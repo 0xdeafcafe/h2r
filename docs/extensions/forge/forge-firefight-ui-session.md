@@ -8,10 +8,30 @@ The behaviour (what each button does, the tools, the settings, the
 properties by kind) is [forge-editing.md](forge-editing.md). This
 section is how each piece is drawn.
 
+The monitor uses a Halo 1-inspired translucent blue panel. A pale arrow
+and bright rules mark the current row. The panel leaves the centre of
+the view clear and the rest of the image at its normal brightness.
+
 ### The monitor HUD
 
-A HUD kit `Hud` named `forge`, registered by `forge_glue` and published
-when the tool's state changes.
+The native renderer draws a centre crosshair and a compact tool strip
+at the lower right (`game-render/src/hud_overlay/forge.rs`). It shows
+the target, object count and budget bar, grid, angle and axes. Keycaps
+describe the current action, including placement, resizing, linking and
+path editing.
+
+A gold **Unsaved** label marks pending edits. The strip
+hides when a screen takes input.
+
+`forge_readout` supplies one line of context, such as position and
+heading for a held object. The editing seat hides the duplicate title,
+facts and ordinary guide in the lower left. Refusals, warnings and
+world marks stay visible.
+
+`forge_glue` also registers the HUD kit named `forge` and publishes
+its values when the tool's state changes. The tool strip covers actions,
+the current tool and the budget. The live feed hides their matching
+kit widgets and the training box to keep the picking ray clear.
 
 In play, the native HUD walks the current
 biped's definition. While flying, `native_hud_glue` selects the parked
@@ -21,14 +41,7 @@ monitor widgets within that definition.
 
 | Element | Kind | Place | Shows |
 |---|---|---|---|
-| `forge.reticle` (not built) | Icon, `Art::Widget` of a retail weapon reticle | centre | always in the monitor |
-| `forge.prompt` | Prompt | the prompt line | the one action A does: "Press (A) to pick up Beacon", "Press (A) to place Beacon", "Press (X) for the object menu"; while manipulating, the value that is changing ("Heading 45") |
 | `forge.notice` | Message | the notification list | a refusal ("The object budget is full."), Saved, Loaded, a setting changed by a button ("Fine movement on"); it fades as a pickup line does |
-| `forge.teach` | Training | the training box | the first time a state is reached: hold Y to delete, hold RT to turn, Start for the menu |
-| `forge.budget.pill`, `forge.budget.pill.end` | Icon, `Art::GrenadePill` | the grenade row's first place | always |
-| `forge.budget.count` | Text, `Font::Lcd`, longest "9999" | on the pill | objects left to place |
-| `forge.budget.meter` | Meter, `Art::StripMeter` | under the pill (`rects::below`) | used over limit; `Flash(Pulse::TimeWarning)` from 90% |
-| `forge.tool` | Text, `Font::Hud`, longest "VOLUMES" | top right, where a weapon's name line sits | the tool; capitals |
 | `forge.rebuild.pill`, `.pill.end`, `.count` | Icon and LCD Text | the grenade row's second place | pending Rebuild edits; hidden at 0 |
 | `forge.enemies.pill`, `.pill.end`, `.count` | Icon and LCD Text | the grenade row's third place (`views::forge::ENEMIES_STEP`, 60) | enemies left while a wave test runs; hidden otherwise |
 | `forge.nav.target` | Navpoint | over the held, aimed or placed thing; in the Links tool, over the aimed end | while there is one; the number is the distance in metres |
@@ -36,45 +49,67 @@ monitor widgets within that definition.
 | `forge.nav.monitor.1`, `.2` | Navpoint | over the nearest two other monitors | while another seat's monitor is up |
 | `forge.gizmo.x`, `.y`, `.z` | world mark, `Shape::Segment` in `Style::Axis(0..3)` | from the held or aimed object's origin to its end along each axis, in world space | in the Objects tool while an object is held, placed or aimed at |
 
-- **The retail widgets are off in the monitor, but the motion tracker.**
-  A monitor has no shield, weapon or grenades. The kit's gate hook
-  answers for the retail widgets of a user whose HUD is in monitor mode
-  (`Handle::retail(user, false)`, slice K1), except the motion
-  tracker, which stays drawn (decision 3). The grenade row's origins
+- **The editing seat** hides the retail widgets through the kit's gate
+  (`Handle::retail(user, false)`, slice K1). The native sensor pass skips
+  this seat's motion tracker outside wave tests. The grenade row's origins
   (`Origin::NextGrenadePill`) then resolve to the row's first place.
-- **No reticle yet.** The kit has no reticle element until a retail
-  weapon's reticle widget is chosen from the disc census (**S**): a text
-  at the screen's centre is inside the retail reticle's reserved
-  rectangle and fails the `retail` check, so the monitor draws none.
 - **Copy** is the game's form: sentence case, the button as the font's
   glyph, one line. The count is digits only, as the LCD font has no
   slash. A prompt's button is read from the bindings table
   (`forge_controls::bindings::BINDINGS`), never written in the string.
-- **No legend bar.** The full control list is the **Controls** page.
+- The **Controls** page lists the full bindings.
 - **The feed** (`forge_hud.rs`): the editor publishes the kit's `View`
   each tick (`Editor::monitor_hud`), the tool, what the hand has, the
   budget, the rebuilds pending, and the heading while a held thing is
   turned with RT. The feed publishes the values when they change and
   sends the session's notice once, as a notification: a sentence the
   list cannot keep whole sends its first sentence, and one with no short
-  first sentence none (`forge_hud::notice_line`). A hint is shown the
-  first time its state is reached, for seven seconds, and not again
-  (`forge_hud::Teaching`); the Links tool has none. The prompt names a
-  name over 24 characters by its verb alone.
+  first sentence none (`forge_hud::notice_line`).
 - The agent API's `forge.status` carries the same values; `hud.kit`
   reports what the gate drew.
 
 ### The screens
 
-Each is a list class of ours on a retail screen tag
+Forge keeps the world in focus and shows up to seven rows in a
+translucent right-hand panel. Moving between visible rows leaves
+the list in place. Moving beyond its edge scrolls the list.
+
+The count, scroll thumb and help follow the cursor. A child picker
+uses the same space and restores the parent's selection when the
+player goes back.
+
+The highlight follows focus. **Current** stays beside the saved item
+while browsing a setting. An arrow on the right opens another list.
+
+The footer keys also take pointer clicks. Left and right change tabs
+or nudge coordinates. The body picker shares this panel in Settings
+and Game Setup.
+
+`forge_screens::panel` reads the active screen and list focus after
+each UI update. `forge_view` passes the visible rows to the native
+renderer. Only a Forge list or its picker replaces the menu drawing
+and blur. The keyboard and the game's own pause menu draw normally.
+Studio's screen preview shows the underlying list and its content.
+
+A picker above a Forge dialog takes the top window. The dialog keeps
+its cursor on the original row. The picker records which Forge screen
+opened it, so a regular pause-menu picker keeps its own layout.
+B and Back close a root list through `dialog_tag::close_page` at the next UI
+update, including a list with no earlier screen on its stack.
+
+Each list uses a retail screen tag
 (`forge_screens::sheet::Look`): the large dialog, `error_dialog_large`
 (screen 240), laid out as the value picker for the object menu and
 Tools and with a body for Link and the questions; the in-game Controller
 Settings (screen 200) for the list pages. Both are in `shared.map`
-(`each_base_resolves_in_shared`). A screen asked for opens at the next
-UI update for player one, once nothing is pending on the dialogs'
-window (`forge_screens::step`): a dialog class over the screen beneath,
-a list page through the game's screen opener. While a screen is up, ours
+(`each_base_resolves_in_shared`).
+
+A root request opens at the next UI update for player one, once nothing
+is pending on the dialogs' window (`forge_screens::step`). For a child
+such as **Edit**, `forge_screens::push` prepares the sheet and returns
+`Chosen::Push`. The list handler opens it once on the current stack.
+
+While a screen is up, ours
 or the game's (GAME MENU, the picker, the keyboard), the monitor's
 camera and tool take no input (`forge_screens::ui_up`, published to
 `forge_controls::State`, `screen`).
@@ -100,7 +135,7 @@ camera and tool take no input (`forge_screens::ui_up`, published to
 | Screen | Opened by | Built as | Slice |
 |---|---|---|---|
 | Object menu | X with nothing aimed at | `kit.picker.game` twice: groups, then the group's objects | U4 |
-| Object actions | X on the thing aimed at or held | a [floating menu](../game/ui-screens.md#the-floating-menu) at the object (`forge.object-actions`, `forge_screens::object_menu`): Edit, Duplicate, Delete, Properties | U4 |
+| Object actions | X on the thing aimed at or held | the selected object’s action list (`forge.object-actions`, `forge_screens::object_menu`): Edit, Duplicate, Delete, Properties | U4 |
 | Properties | the Properties row of Object actions; X on a thing being placed | a list page on the in-game Controller Settings host; rows from a table by kind | U4 |
 | Tools | D-pad Right | `kit.picker.game` over the tools that are built | U4 |
 | Tool settings | D-pad Down; a row of the Forge menu | a list page on the same host, a row per setting | U4, rows in P1 |
@@ -109,7 +144,7 @@ camera and tool take no input (`forge_screens::ui_up`, published to
 | Questions | delete with links, overwrite, leave unsaved | the same dialog with Yes and No | U4 |
 | Forge menu | Back, while the player flies the monitor | `forge.menu`, a list page on the Controller Settings host with its pages as tabs | U4 |
 | Controls | a row of the Forge menu | a list page made from the bindings table | U4 |
-| Coordinates | a row of Properties | a list page on the same host; A opens the keyboard | P1 |
+| Coordinates | Edit in Object actions or the Coordinates row of Properties | a list page on the same host; A opens the keyboard | P1 |
 | Placed objects | the row of the Forge menu's Objects tab | `kit.picker.game` over the objects placed, each flying the monitor to it | built |
 | Map limits | the Forge menu's Limits tab | the rows of `forge.map-limits`, read-only | built (P4) |
 | Waves, Round, Wave, Squad | **Waves...** on the Forge menu's Waves tab | list pages on the Controller Settings host, value rows opening `kit.picker.game` ("The Waves screens") | built (FA5) |

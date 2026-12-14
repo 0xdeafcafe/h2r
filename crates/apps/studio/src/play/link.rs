@@ -75,6 +75,7 @@ pub enum Purpose {
     ForgeCapacity,
     /// One `vr.grip.set` or `vr.grip.reset` of the grip inspector (`play::grip`).
     Grip(u64),
+    Possession(u64),
     /// One call of the VR section (`play::vr`): status, poll, enable, disable, pose or capture.
     Vr(&'static str),
     /// One call of the VR bench (`play::vr_bench`).
@@ -318,7 +319,10 @@ impl Drop for Link {
 }
 
 fn connect(ep: &Endpoint, options: &Options, stop: &Receiver<Close>) -> Result<Client, String> {
-    let until = Instant::now() + options.wait;
+    // A launched game binds a private local socket. Catch it within one
+    // display frame on a normal start, then back off for long image builds.
+    let started = Instant::now();
+    let until = started + options.wait;
     loop {
         match Client::connect_to(ep) {
             Ok(c) => return Ok(c),
@@ -329,7 +333,12 @@ fn connect(ep: &Endpoint, options: &Options, stop: &Receiver<Close>) -> Result<C
             }
             Err(_) => {}
         }
-        match stop.recv_timeout(Duration::from_millis(300)) {
+        let interval = if matches!(ep, Endpoint::Unix(_)) && started.elapsed() < Duration::from_secs(5) {
+            Duration::from_millis(16)
+        } else {
+            Duration::from_millis(300)
+        };
+        match stop.recv_timeout(interval.min(until.saturating_duration_since(Instant::now()))) {
             Err(RecvTimeoutError::Timeout) => {}
             _ => return Err("stopped".into()),
         }

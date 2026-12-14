@@ -253,7 +253,7 @@ fn row<'a>(
     };
     let word = |at: usize, n: usize| now.as_deref().map_or(0, |b| le(&b[at..at + n]));
     let scene = matches!(f.kind, Kind::Block(_)) && doc.scene_block(tag, a).is_some();
-    let read_only = reason(&f.kind, scene, refusal);
+    let read_only = reason(&f.kind, scene, refusal).or_else(|| f.storage_refusal());
     let (effect, why) = tag_sync::effect(doc, tag, a, f);
     let live = cx
         .link
@@ -421,6 +421,14 @@ pub fn type_words(kind: &Kind) -> &'static str {
         Kind::Unknown { .. } => "Unnamed value",
         Kind::Pad { .. } => "Padding",
     }
+}
+
+/// The definition's component names take priority over inferred bounds.
+pub(super) fn axis(f: &Field, index: usize) -> Option<&str> {
+    if f.axes.is_empty() && matches!(f.kind, Kind::Float { count: 2, hint: Hint::Bounds }) {
+        return ["min", "max"].get(index).copied();
+    }
+    f.axes.get(index).map(String::as_str)
 }
 
 /// The unit in words: the definition's `unit=`, else `degrees` for an
@@ -899,6 +907,9 @@ impl Row<'_> {
             "path": self.path,
             "summary": self.summary,
         });
+        if axis(f, 0).is_some() {
+            out["axes"] = Value::Array((0..).map_while(|i| axis(f, i)).map(Value::from).collect());
+        }
         match &f.kind {
             Kind::Enum { values, .. } => {
                 out["choices"] = named(values, "value");

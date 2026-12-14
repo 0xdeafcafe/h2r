@@ -12,8 +12,8 @@
 //! at most 256) and its 2D references (BSP `+0x1c`) whose plane word equals
 //! a recorded entry are walked with the plane-tree walk `0x1de220`, after
 //! the projection axis, the side and the centre's 2D position are stored in
-//! the context (`+0x21c`, `+0x21e`, `+0x220`, `+0x224`). A set stop byte
-//! (`+0x21f`) ends the walk once a leaf is listed.
+//! the context (`+0x21c`, `+0x21e`, `+0x220`, `+0x224`). Leaf-only modes
+//! (`+0x21f`) skip 2D references after recording the leaf index.
 //!
 //! The body replays retail register, stack and flag effect for effect, with
 //! one change: a leaf's first 2D reference is read through
@@ -26,10 +26,12 @@
 //! ([`Fpu`]). Every flag consumer is a `jcc` evaluated from its operands,
 //! and every exit's last flag producer is the epilogue's `add esp, 14h`.
 use sim_collision::bsp::{LEAF, Leaf};
+use crate::clusters::volume_walk;
+use crate::preflight::CollisionMemory;
 use crate::glue::{Memory, Result, add_flags, call, pop, push, ret};
 use crate::queries::regs::{self, addr, addss, lo, load, low8, movaps, mulr, mulss, set_lo, subss};
 use crate::replay::{Fpu, above, below, unary_op};
-use runtime::{CpuAbi, GuestFault};
+use runtime::{CpuAbi, GuestFault, abi};
 
 const WHO: &str = "volume tree";
 pub const ENTRY: u32 = 0x001d_dea0;
@@ -73,6 +75,61 @@ fn exit(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     ret(g, c, 8)
 }
 
+/// A single runner invocation of the sphere walk. Keep the recursive
+/// calls' retail return words on the guest stack. Only the number of
+/// frames owned here survives an external plane-tree call.
+#[derive(Default)]
+pub struct Batch {
+    depth: u8,
+}
+
+impl Batch {
+    /// Consume a matched reference and its plane walk without leaving this
+    /// batch. A front-child recursion, trapped access or oversized batch
+    /// still yields at a genuine call. The guest stack owns the plane frame.
+    pub fn advance_native(&mut self, c: &mut CpuAbi, g: &mut impl CollisionMemory, mut pc: u32) -> Result {
+        let mut walks = 0;
+        loop {
+            let in_walk = pc == WALK || volume_walk::NATIVE_SITES.contains(&pc);
+            let t = if in_walk {
+                volume_walk::advance(c, g, pc)?
+            } else {
+                self.advance(c, g, pc)?
+            };
+            match (t.kind, t.target_pc) {
+                (abi::CALL, WALK) if !in_walk && walks < 128 && !g.trapped() => walks += 1,
+                (abi::RETURN, AFTER_WALK) if in_walk => {}
+                _ => return Ok(t),
+            }
+            pc = t.target_pc;
+            c.eip = pc;
+        }
+    }
+
+    /// Run the same segments as [`run`] without a runner continuation
+    /// per node. Hand a long traversal back to the runner at a real call
+    /// boundary, so even a malformed cycle cannot monopolise dispatch.
+    pub fn advance(&mut self, c: &mut CpuAbi, g: &mut impl Memory, mut pc: u32) -> Result {
+        const LIMIT: u8 = 128;
+        let mut calls = 0;
+        loop {
+            let transfer = run(c, g, pc)?;
+            match (transfer.kind, transfer.target_pc) {
+                (abi::CALL, ENTRY) if self.depth < LIMIT && calls < LIMIT => {
+                    self.depth += 1;
+                    calls += 1;
+                }
+                (abi::RETURN, AFTER_FIRST | AFTER_SECOND | AFTER_ONE) if self.depth != 0 => {
+                    self.depth -= 1;
+                }
+                _ => return Ok(transfer),
+            }
+            pc = transfer.target_pc;
+            c.eip = pc;
+        }
+    }
+}
+
 pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
     match pc {
         ENTRY => entry(c, g),
@@ -81,7 +138,7 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
         AFTER_ONE => exit(c, g),
         AFTER_WALK => {
             if next(c, g)? {
-                return refs(c, g);
+                return refs(c, g, c.eax);
             }
             exit(c, g)
         }
@@ -165,11 +222,12 @@ fn node(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     call(c, g, ENTRY, AFTER_FIRST)
 }
 
-/// The stop byte: AL from `+0x21f`; true when it is set and the result
-/// lists a leaf (EAX, ECX or EDX hold the result and its count as retail's).
+/// Only the object locator can stop after listing the first leaf. The
+/// cluster lookup needs every leaf, including duplicates, in walk order.
 fn stopped(c: &mut CpuAbi, g: &impl Memory, second: bool) -> Fault<bool> {
-    c.eax = low8(c.eax, g.u8(w(c.esi, 0x21f))?);
-    if c.eax & 0xff == 0 {
+    let mode = g.u8(w(c.esi, 0x21f))?;
+    c.eax = low8(c.eax, mode);
+    if mode == 0 || mode == super::volume_search::ALL_LEAVES_ONLY {
         return Ok(false);
     }
     let count = if second {
@@ -250,7 +308,7 @@ fn leaf_refs(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     if c.ebx as i32 >= c.edx as i32 {
         return exit(c, g);
     }
-    refs(c, g)
+    refs(c, g, count)
 }
 
 /// `0x1de1f4`: the next reference; false past the leaf's last.
@@ -266,7 +324,45 @@ fn next(c: &mut CpuAbi, g: &impl Memory) -> Fault<bool> {
 
 /// `0x1de080`: the references from EBX on; the first whose plane word is
 /// recorded is walked.
-fn refs(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+fn refs(c: &mut CpuAbi, g: &mut impl Memory, count: u32) -> Result {
+    // Nothing writes guest memory until matched() or exit(). Snapshot
+    // exactly the recorded planes for this scan, never across a callback.
+    // A trap, an invalid span or a nonstandard count keeps scalar ordering.
+    if g.physical_read(c.esi, 0x1c).is_none() {
+        return refs_scalar(c, g);
+    }
+    let bsp = g.u32(c.esi)?;
+    let refs = g.u32(w(bsp, 0x1c))?;
+    let n = g.u32(w(c.esi, 0x18))?;
+    let mut planes = [0u8; 0x200];
+    let len = (n as usize).saturating_mul(4);
+    let start = w(c.esi, 0x1c);
+    if len > planes.len()
+        || (n != 0 && (g.physical_read(start, len).is_none()
+            || g.read_bytes(start, &mut planes[..len], 1).is_err()))
+    {
+        return refs_scalar(c, g);
+    }
+    c.edi = bsp;
+    if n != 0 {
+        while c.ebx < c.edx {
+            c.ebp = w(refs, c.ebx << 2);
+            c.eax = movsx16(g.u16(c.ebp)?);
+            let word = c.eax.to_le_bytes();
+            if planes[..len].chunks_exact(4).any(|p| p == word) {
+                return matched(c, g);
+            }
+            c.ebx += 1;
+        }
+        c.ecx = n;
+    }
+    // Last unsuccessful next(): EDX is still first + count, EAX the
+    // leaf's byte count. With no recorded planes ECX stays untouched.
+    c.eax = count;
+    exit(c, g)
+}
+
+fn refs_scalar(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     loop {
         c.edi = g.u32(c.esi)?;
         c.eax = g.u32(w(c.edi, 0x1c))?;
@@ -293,6 +389,25 @@ fn refs(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     }
 }
 
+/// The projection spills at ESP+10h..30h can overlap the inputs through
+/// another mapping. Forward values only on plain, physically disjoint
+/// spans. Traps and uncertain spans retain every load in retail order.
+fn independent_projection(g: &impl Memory, stack: u32, plane: u32, center: u32) -> bool {
+    let Some(frame) = g.physical_read(w(stack, 0x10), 0x20) else {
+        return false;
+    };
+    [plane, center].into_iter().all(|input| {
+        g.physical_read(input, 12).is_some_and(|base| {
+            u64::from(base) + 12 <= u64::from(frame) || u64::from(frame) + 0x20 <= u64::from(base)
+        })
+    })
+}
+
+#[inline]
+fn reload(g: &impl Memory, independent: bool, address: u32, value: u32) -> Fault<u32> {
+    if independent { Ok(value) } else { g.u32(address) }
+}
+
 /// `0x1de0b4`: the reference at EBP lies on the recorded plane EAX. Pick
 /// the plane normal's largest axis, the side, and the centre projected
 /// onto the plane; walk the reference's 2D tree.
@@ -303,48 +418,55 @@ fn matched(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     c.xmm[1] = [0; 16];
     c.eax &= 0x7fff;
     c.eax <<= 4;
-    x.fld32(g.u32(w(c.eax, c.ecx))?);
+    let nx = g.u32(w(c.eax, c.ecx))?;
+    x.fld32(nx);
     c.eax = w(c.eax, c.ecx);
     c.ecx = g.u32(w(c.esi, 0xc))?;
+    let independent = independent_projection(g, c.esp, c.eax, c.ecx);
     x.unary(unary_op::ABS);
     // xmm2: the centre's signed distance from the plane.
-    load(c, 2, g.u32(w(c.ecx, 8))?);
-    mulss(c, &mut fp, 2, g.u32(w(c.eax, 8))?);
-    load(c, 0, g.u32(w(c.ecx, 4))?);
-    mulss(c, &mut fp, 0, g.u32(w(c.eax, 4))?);
+    let cz = g.u32(w(c.ecx, 8))?;
+    load(c, 2, cz);
+    let nz = g.u32(w(c.eax, 8))?;
+    mulss(c, &mut fp, 2, nz);
+    let cy = g.u32(w(c.ecx, 4))?;
+    load(c, 0, cy);
+    let ny = g.u32(w(c.eax, 4))?;
+    mulss(c, &mut fp, 0, ny);
     addr(c, &mut fp, 2, 0);
-    load(c, 0, g.u32(c.ecx)?);
-    mulss(c, &mut fp, 0, g.u32(c.eax)?);
+    let cx = g.u32(c.ecx)?;
+    load(c, 0, cx);
+    mulss(c, &mut fp, 0, reload(g, independent, c.eax, nx)?);
     addr(c, &mut fp, 2, 0);
     subss(c, &mut fp, 2, g.u32(w(c.eax, 0xc))?);
-    let v = x.fstp32_store();
-    g.set_u32(w(c.esp, 0x10), v)?;
-    x.fld32(g.u32(w(c.eax, 4))?);
+    let abs_x = x.fstp32_store();
+    g.set_u32(w(c.esp, 0x10), abs_x)?;
+    x.fld32(reload(g, independent, w(c.eax, 4), ny)?);
     movaps(c, 0, 1);
     x.unary(unary_op::ABS);
     let neg = fp.sub(lo(c, 0), lo(c, 2));
     set_lo(c, 0, neg);
-    let v = x.fstp32_store();
-    g.set_u32(w(c.esp, 0x2c), v)?;
-    x.fld32(g.u32(w(c.eax, 8))?);
+    let abs_y = x.fstp32_store();
+    g.set_u32(w(c.esp, 0x2c), abs_y)?;
+    x.fld32(reload(g, independent, w(c.eax, 8), nz)?);
     // The projected centre: centre - distance * normal, at [esp+18h].
     movaps(c, 2, 0);
-    mulss(c, &mut fp, 2, g.u32(c.eax)?);
+    mulss(c, &mut fp, 2, reload(g, independent, c.eax, nx)?);
     x.unary(unary_op::ABS);
-    addss(c, &mut fp, 2, g.u32(c.ecx)?);
+    addss(c, &mut fp, 2, reload(g, independent, c.ecx, cx)?);
     g.set_u32(w(c.esp, 0x18), lo(c, 2))?;
     movaps(c, 2, 0);
-    mulss(c, &mut fp, 2, g.u32(w(c.eax, 4))?);
-    addss(c, &mut fp, 2, g.u32(w(c.ecx, 4))?);
+    mulss(c, &mut fp, 2, reload(g, independent, w(c.eax, 4), ny)?);
+    addss(c, &mut fp, 2, reload(g, independent, w(c.ecx, 4), cy)?);
     g.set_u32(w(c.esp, 0x1c), lo(c, 2))?;
-    load(c, 2, g.u32(w(c.eax, 8))?);
-    let v = x.fstp32_store();
-    g.set_u32(w(c.esp, 0x28), v)?;
-    x.fld32(g.u32(w(c.esp, 0x2c))?);
+    load(c, 2, reload(g, independent, w(c.eax, 8), nz)?);
+    let abs_z = x.fstp32_store();
+    g.set_u32(w(c.esp, 0x28), abs_z)?;
+    x.fld32(reload(g, independent, w(c.esp, 0x2c), abs_y)?);
     mulr(c, &mut fp, 2, 0);
-    x.fld32(g.u32(w(c.esp, 0x28))?);
-    addss(c, &mut fp, 2, g.u32(w(c.ecx, 8))?);
-    load(c, 0, g.u32(w(c.esp, 0x10))?);
+    x.fld32(reload(g, independent, w(c.esp, 0x28), abs_z)?);
+    addss(c, &mut fp, 2, reload(g, independent, w(c.ecx, 8), cz)?);
+    load(c, 0, reload(g, independent, w(c.esp, 0x10), abs_x)?);
     // |z| below |y| (or unordered): CF.
     let (_, _, z_below_y) = x.fcomip_flags();
     x.pop_st0();
@@ -352,13 +474,13 @@ fn matched(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     g.set_u32(w(c.esp, 0x20), lo(c, 2))?;
     let mut z = false;
     if !z_below_y {
-        load(c, 2, g.u32(w(c.esp, 0x28))?);
+        load(c, 2, reload(g, independent, w(c.esp, 0x28), abs_z)?);
         z = !below(fp.comiss(lo(c, 2), lo(c, 0)));
     }
     c.ecx = if z {
         2
     } else {
-        load(c, 2, g.u32(w(c.esp, 0x2c))?);
+        load(c, 2, reload(g, independent, w(c.esp, 0x2c), abs_y)?);
         if below(fp.comiss(lo(c, 2), lo(c, 0))) { 0 } else { 1 }
     };
     g.set_u16(w(c.esi, 0x21c), c.ecx as u16)?;

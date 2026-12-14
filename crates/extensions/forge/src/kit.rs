@@ -105,8 +105,12 @@ pub enum ItemGroup {
 /// map names: a vehicle collection is a vehicle, a collection whose path
 /// names powerups or equipment is equipment, any other is a weapon.
 pub fn item_group(tag: &TagKey) -> ItemGroup {
-    let path = tag.path.to_ascii_lowercase();
-    if tag.group == "vehc" || path.contains("vehicle") {
+    collection_group(&tag.group, &tag.path)
+}
+
+pub(crate) fn collection_group(group: &str, path: &str) -> ItemGroup {
+    let path = path.to_ascii_lowercase();
+    if group == "vehc" || path.contains("vehicle") {
         ItemGroup::Vehicles
     } else if path.contains("powerup") || path.contains("equipment") {
         ItemGroup::Equipment

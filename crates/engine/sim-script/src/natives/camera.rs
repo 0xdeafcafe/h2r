@@ -1,6 +1,6 @@
 //! The camera and what it sees: the PVS override, the texture camera, the
 //! camera clock, the far clip and the bloom override (builtins at
-//! `0x2a2f50`, `0x2a8bd0`, `0x2a8dc0`, `0x2a8e70`, `0x2ab400`,
+//! `0x2a2f50`, `0x2a8b80`, `0x2a8bd0`, `0x2a8dc0`, `0x2a8e70`, `0x2ab400`,
 //! `0x2ac620`, and the near clip `0x2ab3b0`). Each body is checked against its evaluator's disassembly
 //! (`h2 disasm`).
 use super::{Body, Host, HostResult, NONE, Spec, VOID, handle};
@@ -11,6 +11,8 @@ const CAMERA_TIME_SCALE: f32 = 30.0;
 
 /// Camera state the builtins reach.
 pub trait CameraHost {
+    /// Enable first person (mode 4) on the given unit.
+    fn camera_first_person(&mut self, unit: u32) -> HostResult<()>;
     /// The camera clock's tick count (`[[0x00510c6c] + 0x14]`).
     fn camera_clock(&mut self) -> HostResult<i32>;
     /// The seconds in a game tick (`[[0x00510c54] + 4]`), bits.
@@ -40,6 +42,7 @@ pub trait CameraHost {
 }
 
 pub const SPECS: &[Spec] = &[
+    Spec::new(0x002a_8b80, "camera_set_first_person", camera_set_first_person),
     Spec::new(0x002a_8bd0, "camera_time", camera_time as Body),
     Spec::new(0x002a_8dc0, "pvs_set_object", pvs_set_object),
     Spec::new(0x002a_8e70, "pvs_clear", pvs_clear),
@@ -48,6 +51,15 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_b3b0, "cinematic_set_near_clip_distance", set_near_clip_distance),
     Spec::new(0x002a_c620, "rasterizer_bloom_override", bloom_override),
 ];
+
+/// `0x2a8bab` leaves the current view alone when the script has no unit.
+fn camera_set_first_person(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let unit = handle(args, 0);
+    if unit != NONE {
+        h.camera_first_person(unit)?;
+    }
+    Ok(VOID)
+}
 
 /// `0x002a8bd0` (`camera_time`): the clock times the tick length times 30,
 /// each product rounded to a single, then `fistp` (nearest, ties to even)

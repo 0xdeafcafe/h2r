@@ -446,7 +446,9 @@ not connected and the method answers `UNAVAILABLE`.
 
 - **Capture.** Nothing is kept until the first request. Then the last
   10 seconds of output (`KEEP_SECONDS`) stay in a ring, counted in frames
-  from that request.
+  from that request. [`audio.pcm`](../../extensions/agent/agent-api-input.md#audiopcm)
+  reads this ring in stereo frames for synchronized recordings. It uses
+  the same tap and keeps a separate cursor per reader.
 - **Levels.** `audio::meter::measure_f32` gives the sample peak and RMS
   in dBFS, integrated loudness after ITU-R BS.1770-4 (K-weighting, 400 ms
   blocks stepped 100 ms, gated at -70 LUFS and 10 LU under the gated

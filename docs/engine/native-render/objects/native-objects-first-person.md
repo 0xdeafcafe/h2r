@@ -51,10 +51,15 @@ with the selected parts and shader rows. `frame_draw` queues the mounted
 models in the existing first-person pass; a missing non-base shader pass
 panics with the shader and its layer mask.
 
-`frame_draw` runs when the gather's model count (`0x004c1bd4`) is
-non-zero and opens the view before it walks the models. At the first missing
-node map it leaves the view empty for that frame. The host checks that
-request for a failed or lost answer. Loading models never holds a frame.
+`frame_draw` checks the gather's model count (`0x004c1bd4`) and the
+host's `hidden_reason` for the local seat before opening a view. The
+Forge editing camera keeps the seat's HUD and omits the posed arms,
+weapon and look-down body. The gather still identifies the first-person
+owner for the world pass.
+
+A visible view requests missing models through `Host::want`. At the
+first missing node map it leaves the view empty for that frame. The
+host checks for a failed or lost answer. Loading models never holds a frame.
 
 The load compiles every drawn part of each section, a transparent one
 (kind 4) too, so the layer-15 items of a part with no layer 3 find their
@@ -136,7 +141,7 @@ gate that closed, `first_person_gather_<why>` in `render.scene`
 
 | `<why>` | Gate |
 |---|---|
-| `observer_unit` | the observer record `[0x00510c6c]` selects a unit |
+| `observer_unit` | the scripted camera at `[0x00510c6c]` is active in mode 4 and the gather accepts its target unit at `+0x3c` into `0x004c1bd0` |
 | `view_unit_word` | `[0x004b72c0]` is not -1 |
 | `no_user` | the view's user `[0x004b9ed8]` is -1 |
 | `camera_kind_<kind>`, `camera_blend` | the user's camera is not the first person's (`0x0023c110`), or its blend is not `[0x0045dbd8]` (`0x00155760` not 0) |

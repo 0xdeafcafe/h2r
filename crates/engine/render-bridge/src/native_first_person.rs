@@ -145,18 +145,69 @@ pub fn skipped(why: Skipped) {
     }
 }
 
-/// One layer-3 part of a [`SeenInstance`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The section-remapped transforms the part actually uploads, before
+/// display interpolation. Their origins are not bounds of the mesh.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeenPalette {
+    pub matrices: u32,
+    pub first: [frame_scene::Row; 3],
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub axis_lengths: [f32; 2],
+}
+
+fn palette(rows: &[frame_scene::Row]) -> Option<SeenPalette> {
+    let (matrices, tail) = rows.as_chunks::<3>();
+    let first = *matrices.first()?;
+    if !tail.is_empty() {
+        return None;
+    }
+    let mut min = first.map(|r| r[3]);
+    let mut max = min;
+    let mut lengths = [f32::INFINITY, 0.0f32];
+    for matrix in matrices {
+        for axis in 0..3 {
+            let origin = matrix[axis][3];
+            let [x, y, z] = matrix.map(|row| row[axis]);
+            let length2 = x * x + y * y + z * z;
+            if !origin.is_finite() || !length2.is_finite() {
+                return None;
+            }
+            min[axis] = min[axis].min(origin);
+            max[axis] = max[axis].max(origin);
+            lengths = [lengths[0].min(length2), lengths[1].max(length2)];
+        }
+    }
+    Some(SeenPalette { matrices: matrices.len() as u32, first, min, max, axis_lengths: lengths.map(f32::sqrt) })
+}
+
+/// The host's decision for a native family part, independent of any
+/// translated part with the same model, section and part number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    Pending,
+    MissingModel,
+    MissingPart,
+    Submitted,
+}
+
+/// A translated layer-3 part or a native family's part.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeenPart {
     pub section: u16,
     pub part: u8,
     pub layer: u8,
     pub shader: u32,
+    pub auxiliary_depth: bool,
+    pub palette: Option<SeenPalette>,
+    pub change_colours: Option<[[f32; 3]; 4]>,
+    pub admission: Option<Admission>,
 }
 
 /// One instance of the first-person view as the scene held it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeenInstance {
+    pub family: &'static str,
     /// The object's datum handle.
     pub object: u32,
     pub definition: u32,
@@ -166,11 +217,11 @@ pub struct SeenInstance {
 }
 
 /// What the newest first-person frame held and did (`render.first_person`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Last {
     pub frame: u64,
     /// `drawn`, a [`Skipped`] name, `no_host`, `no_pose`, `unresident`,
-    /// `sections` or `nothing_drawn`.
+    /// `sections`, `hidden` or `nothing_drawn`.
     pub outcome: String,
     pub detail: Option<String>,
     /// The model an `unresident` view waits on.
@@ -208,6 +259,45 @@ pub fn note_drawn(parts: Vec<(u32, u16, u8, u8)>) {
     record(|last| last.drawn = parts);
 }
 
+/// Keep source order, including repeated parts on distinct owners. A
+/// skipped view still names the family parts awaiting admission.
+pub fn note_family(family: &'static str, parts: &[crate::native_scene_lists::FirstPersonNative], auxiliary: bool) {
+    if parts.is_empty() {
+        return;
+    }
+    record(|last| {
+        for p in parts {
+            if !last.instances.last().is_some_and(|i| {
+                (i.family, i.object, i.model) == (family, p.owner, p.model)
+            }) {
+                last.instances.push(SeenInstance {
+                    family, object: p.owner, definition: p.definition, model: p.model, nodes: p.nodes,
+                    parts: Vec::new(),
+                });
+            }
+            let instance = last.instances.last_mut().expect("the part's owner");
+            instance.parts.push(SeenPart {
+                section: p.section, part: p.part, shader: p.shader, layer: 0,
+                auxiliary_depth: auxiliary && p.flags.contains(frame_scene::PartFlags::AUX_DEPTH),
+                palette: palette(&p.rows),
+                change_colours: Some(p.change_colours),
+                admission: Some(Admission::Pending),
+            });
+        }
+    });
+}
+
+/// One decision per native part in the same order as [`note_family`].
+pub fn note_admissions(family: &str, decisions: &[Admission]) {
+    record(|last| {
+        for (part, decision) in last.instances.iter_mut().filter(|i| i.family == family)
+            .flat_map(|i| &mut i.parts).zip(decisions)
+        {
+            part.admission = Some(*decision);
+        }
+    });
+}
+
 /// The host's loader state for `model`; `None` with no host or no load.
 pub fn model_load(model: u32) -> Option<native_render::hand_pose::body::ModelLoad> {
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
@@ -219,6 +309,7 @@ fn seen_instances(scene: &FrameScene, view: &View) -> Vec<SeenInstance> {
         .instances_of(view)
         .iter()
         .map(|instance| SeenInstance {
+            family: "translated",
             object: instance.key.0,
             definition: instance.definition,
             model: instance.model,
@@ -226,7 +317,13 @@ fn seen_instances(scene: &FrameScene, view: &View) -> Vec<SeenInstance> {
             parts: scene
                 .parts_of(instance)
                 .iter()
-                .map(|p| SeenPart { section: p.key.section, part: p.key.part, layer: p.layer, shader: p.key.shader })
+                .map(|p| SeenPart {
+                    section: p.key.section, part: p.key.part, layer: p.layer, shader: p.key.shader,
+                    auxiliary_depth: view.aux_depth.is_some() && p.flags.contains(frame_scene::PartFlags::AUX_DEPTH),
+                    palette: palette(scene.rows_of(p)),
+                    change_colours: None,
+                    admission: None,
+                })
                 .collect(),
         })
         .collect()
@@ -260,6 +357,18 @@ impl Outcome {
 /// What draws the first person: boot's glue over the GPU models.
 pub trait Host: Send + Sync {
     fn retire_map(&self) {}
+
+    /// A local camera may retain its player's HUD while hiding the
+    /// viewmodel. The pose still identifies the world object to exclude.
+    fn hidden_reason(&self, _player: u8) -> Option<&'static str> {
+        None
+    }
+
+    /// A third-person view still uses the player's HUD. Keep the unit
+    /// and its attachments in the world pass instead of posing arms.
+    fn show_world_body(&self, _player: u8) -> bool {
+        false
+    }
 
     /// The model set drawn natively now; starts the load on a first call.
     fn native(&self, mem: &mut dyn GuestMemory, prepare_draw: bool) -> Option<Arc<NativeSet>>;
@@ -537,16 +646,37 @@ fn count(out: &Outcome) {
 // (0x165f16). The function writes model data only.
 const POSE_GATHER: u32 = 0x0003_d2c0;
 
+const GATHERED_UNIT: u32 = 0x004c_1bd0;
+const GATHERED_COUNT: u32 = GATHERED_UNIT + 4;
+
+fn prepare_world_body(m: &mut dyn GuestMemory, show: impl FnOnce(u8) -> bool)
+    -> Result<bool, guest_layout::memory::MemFault>
+{
+    let user = m.u32(engine::render_loop::occlusion::guest::VIEW_PLAYER)?;
+    if user >= 4 || !show(user as u8) {
+        return Ok(false);
+    }
+    // The previous view can still own this table. An owner hides its
+    // whole attachment tree even when the later arms pass is skipped.
+    m.set_u32(GATHERED_UNIT, u32::MAX)?;
+    m.set_u32(GATHERED_COUNT, 0)?;
+    Ok(true)
+}
+
 pub(crate) async fn frame_prepare(cx: &Cx) -> Result<(), EntryError> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(host) = &host
+        && cx.write(|m| prepare_world_body(m, |user| host.show_world_body(user)))?
+    {
+        *GATES.lock().unwrap_or_else(|e| e.into_inner()).entry("third_person".into()).or_default() += 1;
+        return Ok(());
+    }
     cx.call(guest_layout::entry::GuestCall::new(POSE_GATHER)).await?;
     if cx.read(|m| m.u32(0x004c_1bd4))? == 0 {
         let why = cx.read(gather_gate);
         *GATES.lock().unwrap_or_else(|e| e.into_inner()).entry(why).or_default() += 1;
-    } else {
-        let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Some(host) = host {
-            cx.write(|m| prefetch(&*host, m));
-        }
+    } else if let Some(host) = host {
+        cx.write(|m| prefetch(&*host, m));
     }
     Ok(())
 }
@@ -589,7 +719,7 @@ pub(crate) async fn frame_effects(cx: &Cx) -> Result<(), EntryError> {
 ///
 /// | Gate | Guest | Name |
 /// |---|---|---|
-/// | the observer record `[0x00510c6c]` selects a unit | `0x0003d2d9`..`0x0003d2fd` | `observer_unit` |
+/// | the active mode-4 scripted camera selects a valid unit | `0x0003d2d9`..`0x0003d306` | `observer_unit` |
 /// | the view word `[0x004b72c0]` is not -1 | `0x0003d308`..`0x0003d314` | `view_unit_word` |
 /// | the view's user `[0x004b9ed8]` is -1 | `0x0003d316`..`0x0003d31f` | `no_user` |
 /// | the user's camera is not the first person's with no blend (`0x00155760` not 0) | `0x0003d328`..`0x0003d32a` | `camera_blend`, `camera_kind_<kind>` |
@@ -610,8 +740,13 @@ fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     const GLOBALS: u32 = 0x004e_8c20;
     const PLAYERS: u32 = 0x004e_8c24;
     let observer = m.u32(OBSERVER)?;
-    if observer != 0 && m.u8(observer)? == 0 && m.u16(observer.wrapping_add(2))? & 1 != 0 {
-        return Ok("observer_unit".to_owned());
+    // The gather copies the scripted camera's target only after 0xbadc0
+    // validates it as a live unit. A stopped camera can retain its mode.
+    if observer != 0 && m.u8(observer)? != 0 && m.u16(observer.wrapping_add(2))? == 4 {
+        let target = m.u32(observer.wrapping_add(0x3c))?;
+        if target != u32::MAX && m.u32(GATHERED_UNIT)? == target {
+            return Ok("observer_unit".to_owned());
+        }
     }
     if m.u32(VIEW_WORD)? != u32::MAX {
         return Ok("view_unit_word".to_owned());
@@ -700,6 +835,11 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         begin_last("no_host");
         return;
     };
+    if let Some(reason) = host.hidden_reason(key.player) {
+        begin_last("hidden");
+        record(|last| last.detail = Some(reason.to_owned()));
+        return;
+    }
     begin_last("posed");
     crate::scene_step::with_builder(|builder| {
         builder.open_view(frame_scene::ViewKey { kind: ViewKind::FirstPerson, ..key }, camera)
@@ -907,6 +1047,37 @@ mod gate_tests {
     }
 
     #[test]
+    fn chase_releases_the_body_and_attachments_but_preserves_the_hud_user() {
+        let mut g = guest(7, 7);
+        g.map(GATHERED_UNIT, 8).put_u32(GATHERED_UNIT, 7).put_u32(GATHERED_COUNT, 2);
+        assert!(!prepare_world_body(&mut g, |_| false).unwrap());
+        assert_eq!(g.u32(GATHERED_UNIT).unwrap(), 7);
+        assert_eq!(g.u32(GATHERED_COUNT).unwrap(), 2);
+        assert!(prepare_world_body(&mut g, |user| user == 0).unwrap());
+        assert_eq!(g.u32(USER).unwrap(), 0);
+        assert_eq!(g.u32(GATHERED_UNIT).unwrap(), u32::MAX);
+        assert_eq!(g.u32(GATHERED_COUNT).unwrap(), 0);
+        g.put_u32(USER, u32::MAX);
+        assert!(!prepare_world_body(&mut g, |_| panic!("playerless view")).unwrap());
+    }
+
+    #[test]
+    fn only_the_active_scripted_unit_camera_preempts_the_pose() {
+        let mut g = guest(7, 7);
+        let observer = 0x0063_0400;
+        g.put_u32(0x0051_0c6c, observer).put_u16(observer + 2, 1);
+        g.put_u8(SLOT, 0);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
+        g.map(0x004c_1000, 0x1000).put_u32(0x004c_1bd0, u32::MAX);
+        g.put_u8(observer, 1).put_u16(observer + 2, 4).put_u32(observer + 0x3c, 7);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
+        g.put_u32(0x004c_1bd0, 7);
+        assert_eq!(gate(&g).unwrap(), "observer_unit");
+        g.put_u8(observer, 0);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
+    }
+
+    #[test]
     fn a_zero_count_names_the_gate_that_closed() {
         assert_eq!(gate(&guest(7, 7)).unwrap(), "pose_zero_past_gates");
         assert_eq!(gate(&guest(u32::MAX, 7)).unwrap(), "pose_zero_block_empty");
@@ -960,6 +1131,24 @@ mod skip_tests {
         assert_eq!(count("pipelines_warming"), b + 1);
         assert!(crate::frame_wait::held().is_some(), "a warming pipeline holds the frame");
         assert!(counters().iter().any(|(n, _)| n == "first_person_skipped_stale_set"));
+    }
+
+    #[test]
+    fn palette_reports_origins_and_scale_across_all_matrix_columns() {
+        let mut rows = [
+            [1.0, 0.0, 0.0, 4.0], [0.0, 1.0, 0.0, 5.0], [0.0, 0.0, 1.0, 6.0],
+            [0.0, -2.0, 0.0, -1.0], [0.5, 0.0, 0.0, 8.0], [0.0, 0.0, 1.0, 3.0],
+        ];
+        let p = palette(&rows).unwrap();
+        assert_eq!(p.matrices, 2);
+        assert_eq!(p.first, [rows[0], rows[1], rows[2]]);
+        assert_eq!(p.min, [-1.0, 5.0, 3.0]);
+        assert_eq!(p.max, [4.0, 8.0, 6.0]);
+        assert_eq!(p.axis_lengths, [0.5, 2.0]);
+        assert!(palette(&[]).is_none());
+        assert!(palette(&rows[..5]).is_none());
+        rows[5][1] = f32::NAN;
+        assert!(palette(&rows).is_none());
     }
 
     #[test]

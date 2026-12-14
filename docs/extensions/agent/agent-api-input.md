@@ -199,6 +199,27 @@ h2 agent audio.meter '{"play": "pogo/spring"}'
   5 seconds. Bad params and unknown clips are `INVALID_PARAMS`. Audio
   time is logical, so a paused game does not answer until it runs.
 
+### `audio.pcm`
+
+Read the stereo game mix before the device queue, including host clips.
+Claim control first. The output can include other players' voices.
+This uses the same ten-second buffer as [audio.meter](#audiometer).
+
+Send `{}` to arm capture and get the current frame cursor. Send
+`{"from":0}` with the returned `next` value in place of 0 to read up to
+4096 frames.
+
+Each response contains `{rate, channels, from, next, end,
+samples}`. The signed 16-bit samples alternate left and right from frame
+`from` up to but excluding `next`. The sample rate is in Hz.
+
+Read again from `next` while it is below `end`. Each reader keeps its own
+cursor. Reads return immediately, even on pause. For stepped video, use
+[logical audio time](../../runtime/switches.md) and read between steps.
+
+An expired or future cursor returns `INVALID_PARAMS` with the retained
+range. Clock-only games return `UNAVAILABLE`.
+
 ### `audio.play`
 
 Starts a sound tag at a player's unit, so a sound can be heard and read
@@ -423,6 +444,8 @@ panel calls them ([cinematics.md](../../apps/studio/cinematics.md)).
 
 | Method | Access | Params | Result |
 |---|---|---|---|
+| `unit.targets` | read | `{player?}` | `{targets: [{unit, name, team, distance, abilities}], possessed, abilities}` |
+| `unit.ability` | act | `{id, unit?}` | `{unit, id}` |
 | `unit.possess` | act | `{name or unit, player?}` | `{player, unit, own, actor?}` |
 | `unit.release` | act | `{player?}` | `{player, unit, released}` |
 | `unit.capture.start` | act | `{name?, unit?, player?}` | `{unit, first_tick}` |
@@ -446,22 +469,35 @@ possesses a cutscene's actor and records a take with them
   its index in the scenario's object names block (`scnr +0x48`), then the
   engine's object name table (`[0x4de2d0]`). `unit` is a handle, eight hex
   digits. Either must be a live biped or vehicle.
-- **Possess.** The engine's own handoff, `player_set_unit_index`
+- **Targets.** Read the nearest live AI bipeds first, including actors without
+  a scenario name. Distance is in world units. The list excludes players,
+  seated units and depleted bodies. The active unit has its own list of
+  abilities. Each entry contains an `id` and a `label`.
+- **Abilities.** Pass a current ability ID and the expected unit handle.
+  The game checks the player, actor and unit again when the command runs.
+  Camouflage and berserk read back as their opposite actions while active.
+  Movement uses local forward, left and up velocity in world units per second.
+  Flight recovers after six ticks, dodges and retreats after fifteen, and
+  charges and leaps after thirty. Unknown bipeds keep normal player controls.
+  See `crates/extensions/agent/src/sim/possess/abilities.rs`.
+- **Possess.** Only a local player can take control. The engine runs
+  `player_set_unit_index`
   (`0x14cad0`, `sim::calls::Call::Possess`), at the start of the next
-  tick; the answer waits for it. From then the player's input drives the
+  tick. The answer waits for it. From then the player's input drives the
   unit and the player camera follows it. The player's own unit stays where
   it stands, unowned (`own`). A second possession keeps that `own`.
   `actor` is the unit's AI actor, which the possession does not detach.
 - **Release.** The same handoff back to `own`. `GONE` when `own` died
   meanwhile: the player keeps the possessed unit.
-- **Capture.** A ticker samples the unit after every tick: throttle
+- **Capture.** Capture stops at a map change, even when the new map reuses
+  the handle. A ticker samples the unit after every tick: throttle
   (`+0x1b0`), control flags (`+0x148`), facing, aiming and looking vectors
   (`+0x150`, `+0x15c`, `+0x180`) and the weapon indices (`+0x212`,
   `+0x213`). Without `name` or `unit` it captures the possessed unit, else
   the player's own. It stops by itself (`stopped` says why) when the unit
   goes or after 18000 samples. `hs::recording_capture::encode` turns the
   samples into a recorded animation's stream.
-- **Who may ask.** Possess and release follow the host-write rule
+- **Who may ask.** Possession, abilities and release require Play and follow the host-write rule
   (`SimHandle::writable_session`) and need the agent-calls feature
   (`UNAVAILABLE` without it). A name the map lacks lists a few it has
   (`INVALID_PARAMS`); a unit that is not a biped or vehicle is
@@ -487,6 +523,21 @@ its backing state is unreadable or uninitialized.
   `until_release` retains suppression through button-up after a reset. Bit
   0 of each mask denotes the mapped action/reload button. The state is
   shared by local controls, so the method takes no player index.
+
+### `hs.faults`
+
+`hs.faults {}` reads the current VM's retained errors in occurrence order
+without clearing them. It returns `{"faults":[]}` for a clean VM and
+`UNAVAILABLE` when no map's scripts are loaded. Pass `{"script":"bridge"}`
+to match the thread's script name exactly, ignoring ASCII case.
+
+Each row has the thread slot `thread` at failure, the scenario definition's
+`script` name and `script_index`, the current frame's `expression` datum
+in hex and the VM's `error` message. The script fields are null for a
+global initializer or transient evaluation. A missing expression is null.
+
+Slots can be reused after a thread stops. The response's `at` stamp
+identifies the read boundary. The VM stores no tick for individual faults.
 
 ### `hs.calls`
 
@@ -580,10 +631,17 @@ canvas. `pointer.set` moves the pointer; the hover walk then follows at the
 next pad reads, so read `pointer.state` and `ui.audit` to see the focus
 arrive.
 
-`pointer.click` holds the button, waits for the tap to walk the focus to the
-widget and to press and release A (B for `secondary`), and answers then,
-the way `ui.press` does. `delivered` is false, with a `reason`, when the tap
-gave up (the focus did not reach the widget, or the screen changed). It is
+On a Forge panel, `under` uses the panel's visible rows. A footer
+command reports `kind: "button"`, the owning screen's widget and a null
+row. A primary click on that command sends Select, Back, Left or Right.
+
+`pointer.click` waits for the tap to walk the focus to the widget and send
+the press. Each focus step has 500 ms to complete. A screen change after
+the first pad read releases the button and counts as delivery.
+
+If the tap gives up before sending the press, `delivered` is false and
+`reason` explains why. Check `ui.audit` to see the resulting selection.
+The call returns
 `GONE` when nothing is under the pointer (`primary`), `UNAVAILABLE` when no
 menu takes the pad or the game is paused, `BUSY` while an earlier pointer
 action is still in flight, and `INVALID_PARAMS` for `primary` with no `pos`

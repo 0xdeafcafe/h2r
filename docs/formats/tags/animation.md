@@ -64,8 +64,8 @@ graphs this is evidence for the strides listed as V.
 ### Nodes (stride `0x20`)
 
 `+0x00` string-ID name, `+0x04` next sibling, `+0x06` first child, `+0x08`
-parent (i16 node indices, -1 for none), `+0x0a` u16 flags, `+0x0c` u32 flags,
-`+0x10` three floats, `+0x1c` float. Names are V (every one resolves to a
+parent (i16 node indices, -1 for none), `+0x0a` u16 model flags, `+0x0c` u32 joint flags,
+`+0x10` base vector (three floats), `+0x1c` vector range. Names are V (every one resolves to a
 string such as a bone name), the links form a valid tree. Field names other than the
 links are S; the three floats are zero on every node examined.
 
@@ -104,6 +104,7 @@ range for its graph or inheritance list.
 | `+0x13` | node count | E |
 | `+0x14` | frame count (i16); valid frames are `0..frame_count` | E |
 | `+0x16` | flags; `0x10`: data lives in a cache resource | E |
+| `+0x20` | graph sentinel, identical for every clip in a graph | V, −1 or 0, purpose unconfirmed |
 | `+0x24`, `+0x28` | resource index, byte offset of the animation's blob inside it | E |
 | `+0x2c` | static pose index, -1 for none | E |
 | `+0x2e` | loop start frame, signed i16 | E: `0x1c6810..0x1c6835` adds it to elapsed time after wrapping. Coagulation Chief's 79-frame rifle airborne loop starts at 40 |
@@ -117,9 +118,15 @@ range for its graph or inheritance list.
 
 Data sizes (16 bytes at `+0x3c`): byte `+0` size of the static flag set, byte `+1`
 size of the animated flag set (both `0x18` for 33 nodes: three arrays of 8
-bytes), bytes `+2`, `+3`, u16 `+4` and u32 `+8` are unexplained (the engine's
-sampling path does not read them), u16 `+6` is the size of the static stream and
-u32 `+0xc` the size of the animated stream.
+bytes). The remaining fields give byte counts.
+
+| Offset in sizes | Type | Meaning |
+|---|---|---|
+| `+2` | u16 | Movement data. On every Xbox clip, frame count times 0, 8, 12 or 16 for frame-info types 0 through 3. Both campaign converters write this field. |
+| `+4` | u16 | Per-frame offset data. On 1,978 clips including climbing and cover, 12 bytes per frame. Zero elsewhere. |
+| `+6` | u16 | Static stream. |
+| `+8` | u32 | Reserved on Xbox. The matching [Halo 3 size record](../../games/h3/animation.md) calls this the uncompressed stream. Zero on all Xbox clips. |
+| `+0xc` | u32 | Animated stream. |
 
 ### Data resources (stride `0x14`) and static poses
 
@@ -133,6 +140,11 @@ rounded up to `0x200` bytes. One resource holds many animations.
 A static pose is four i16 (rotation, normalised), three floats, one float. The
 engine uses it for one transform of an animation (`0x001dd8f0`); this crate
 decodes it and does not use it.
+
+The relocation schema treats the two packed rotation words as data.
+An aligned pair can resemble a metadata pointer. In an installed store
+whose loose graph omits static poses, `firefight_kit::transplant` reads
+the graph again from that donor's stored map with the current schema.
 
 ## Animation data
 
@@ -363,9 +375,9 @@ not a proof of every value.
 - `reverse_*` codecs: same functions as the plain keyframe codecs. The two ints in
   each codec table record (`(1,0)`, `(2,1)`, `(2,2)`) and the engine's reason for
   separate ids are not explained.
-- The movement/frame-info data after the flag sets (`frame_info_type` 1 to 3), the
-  last two data-size bytes, `unknown_4`/`unknown_8`, and the blend-screen field
-  semantics (only their size and finite values are checked) are not decoded.
+- The sampler leaves the movement and per-frame offset streams after the flag
+  sets undecoded. It checks the size and finite values of the blend-screen
+  fields. The graph sentinel's purpose remains unconfirmed.
 - The blocks at `+0x3c`, `+0x44`, the `+0x54` string-ID pairs, `+0x5c..+0x88`,
   the `ik` blocks inside modes and classes, and the three unmodelled blocks of a
   weapon type are counted, not decoded.

@@ -1,6 +1,9 @@
 # Forge monitor appearance
 
-Status: Partly built (ML1 to ML8). The look, its profile keys, its refusals, the census, the offline agent methods, the presentation body (ML4: the host model list, a seat's draw, the model read from its campaign map in the mounted game, and the frame graph's bodies stage that draws it in each game view, `native_render::bodies`; the draw is the model's own base maps and the tint, with no change-colour areas and the model's default variant), the Appearance page's body (ML4b: its place, `forge_glue::appearance_body`, and a picture of the monitor in the right share of the page's model widget, `monitor_model::gpu::appearance_view`), the host light (ML5: in each game view's light list and the Vibey light choice, last, and drawn by the native light passes over the structure), the session channel (ML7: the hello's declaration, the host's table, `look` and `pose` on the session's lanes, the refusals, the join reset, interpolation and staleness), film and Theater records (ML8: the record subtypes, the recorder and its checkpoint, the playback seats, the camera subjects and the `monitor_look_source` reason; the game writes the records, Theater's reader feeds them to the playback, the camera rig, the bar, `theater.state`, `theater.compat` and the film's detail page read it, and the playback's draws go to the same bodies stage), the kit's `Scene3d` preview widget and the look page's rows (ML6's `forge::look::page`: the seven rows, their values, locks, picks and focus previews) exist; none of the drawn parts has been seen in a running game. The look's page as a Forge screen (ML6: the screen kind, `Pick::on_focus`, the Forge menu row, the `Scene3d` draw and `forge.look.preview`), the lobby row (ML9, waits for F14) and a real body (ML10, waits for F10) do not.
+Status: Settings and the Forge lobby share the local profile's body
+choice. A kit can carry the Monitor, Sentinel and Prophet in his chair.
+The presentation model, light, profile keys, session messages and
+film records have separate paths. The full look editor remains a design.
 Code: `crates/extensions/forge/src/look.rs` and `look/` (the look, `census`, `saved`), `crates/apps/cmd-live/src/forge_looks.rs` (the disc reader behind `h2 forge looks`), `crates/extensions/forge/src/look/monitors.rs` (the seat's look and the agent methods' rules), `look/body.rs`, `look/appearance.rs` and `look/page.rs` (the drawn body in the world, on the Appearance page and the page's rows), `crates/engine/native-render/src/bodies.rs` and `frame_graph/bodies.rs` (the bodies stage), `crates/extensions/game-forge/src/monitor_model.rs` and `monitor_model/gpu.rs` (the models read from the disc, the published set and the page's picture), `render_bridge::native_hud::Host::model_view`, `crates/engine/frame-scene/src/light.rs` (`Light::host_light`), `crates/engine/render-bridge/src/scene_step.rs` (`set_host_lights`), `crates/engine/native-render/src/light_choice.rs`, `crates/extensions/game-forge/src/forge_hud.rs` (`Points`, the navpoints over other monitors), `crates/extensions/game-forge/src/forge_controls/render.rs` (the parked biped and the monitor's view), `crates/extensions/forge/src/camera.rs` (the pose), `crates/extensions/game-core/src/ui_kit/view.rs` (`Kind::Scene3d`). Tests: `look/tests.rs`, `forge_looks.rs`, `forge_hud_tests.rs` and `crates/extensions/agent/src/forge/tests.rs`; `look/appearance.rs` (ML4b); `bodies.rs`, `monitor_model.rs` and `monitor_model/gpu.rs` (ML4, ML4b); `look/page.rs` (ML6's rows); the tag rule in `look/tests.rs`; `forge_glue.rs`, `frame-scene/src/builder.rs` and `light_choice.rs` (ML5); each later slice names its own.
 Switch: `forge`, listed in [switches.md](../../runtime/switches.md). No switch of its own.
 
@@ -22,10 +25,11 @@ Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
 
 ### What is drawn today
 
-- Entering the monitor makes the player's chosen Forge body their unit
-  and parks their biped, undamageable and left out of the render list.
-  The view is the player's own, drawn from the body (**Code**,
-  `forge_glue/editing/body.rs`, `forge_controls/render.rs`: `park`;
+- Entering the monitor parks the player's biped, undamageable and left
+  out of the render list. On a kit map, the player's chosen Forge body
+  becomes their unit. A bare local map supports free flight without a
+  body. The player's view follows the tool camera in either case (**Code**,
+  `forge_glue/editing/body.rs`, `forge_controls/render.rs`,
   [forge-design-slices.md](../../game/forge-design-slices.md), "The monitor body").
 - The monitor is a `forge::camera::Camera`: a position, a yaw and a
   pitch. It is published to the input bridge and to `forge.status`
@@ -83,7 +87,7 @@ There are three sources, in the order they are built.
 |---|---|---|---|
 | **Marker** | the HUD kit's navpoint over the monitor, with the distance as its number | nothing: no disc tag, no renderer feature | cannot happen |
 | **Disc model** | the render model of a flying biped on a campaign map of the user's own disc, read by the host process and drawn by the native renderer at the monitor's pose | that campaign map on this machine; the native renderer | the choice is refused (below) |
-| **Real body** (F10) | the biped itself, transplanted into the map; the player's unit | F10, tag headroom, a Rebuild | the document is refused at the gate (forge-design.md, "Saving and sharing on Live") |
+| **Real body** (F10) | the kit's unit and, for the Prophet, its chair | donor tags and room in the map | choose an available body for this session or fly a free camera locally |
 
 A disc model is **not** a transplant. The tag stays in its own map file;
 the host process reads it from there, as the Live art extractor reads
@@ -382,9 +386,11 @@ pose:   {seat, position, yaw, pitch, monitor: bool, held: OpId?}
 The monitor is a transplanted unit (`forge_doc::bodies`). Its look is
 part of the game:
 
-- The model is the kit's body and the unit swap. The body is chosen by
-  the `forge.body` setting: Monitor, Sentinel or Prophet in chair. A body
-  the kit left out is shown greyed with its reason (`forge::body::rows`).
+- Choose Monitor, Sentinel or Prophet from **Settings > Forge Body** or
+  the Forge lobby's **Game Setup > Forge Body...**. Both menus save
+  `forge.body` for the first local profile. The running session checks
+  which bodies the map carries and reports any refusals through
+  `forge::body::rows`.
 - Its colours are the unit's change colours in guest memory, which the
   object update evaluates (`OBJECT_CHANGE_COLORS`, **Code**,
   `crates/hooking/guest-layout/src/points.rs`). Setting them is a Forge

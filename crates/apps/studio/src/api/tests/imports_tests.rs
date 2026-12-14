@@ -84,6 +84,10 @@ fn imports_log_reads_a_maps_lines() {
     assert_eq!((r["exists"].clone(), r["lines"].clone(), r["total"].clone()), (json!(true), json!(["the map has no BSP"]), json!(4)));
     let all = call(&mut api, &mut app, m::IMPORTS_LOG, json!({"game": "halo1", "lines": 1}));
     assert_eq!(all["lines"], json!(["the map has no BSP"]));
+    call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"game":"halo1","map":"alpha","log":true}));
+    assert_eq!(app.imports.log.as_ref().unwrap().lines, ["ok"]);
+    call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map":"beta"}));
+    assert!(app.imports.log.is_none());
 }
 
 #[test]
@@ -114,7 +118,8 @@ fn imports_view_opens_the_drawer_tab() {
     assert_eq!(app.frame.drawer, None, "closing puts the drawer away");
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": null, "log": true}));
     assert_eq!(v["map"], Value::Null);
-    assert!(std::mem::take(&mut app.imports.show_console));
+    assert!(app.imports_visible());
+    assert!(app.imports.log.as_ref().unwrap().path.is_none());
     assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"game": "nope"}))), code::INVALID_PARAMS);
 }
 

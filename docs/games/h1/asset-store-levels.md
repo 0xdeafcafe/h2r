@@ -39,7 +39,12 @@ The import runs three steps per source (the table in
 [asset-store.md](asset-store.md), "Import CLI"). The level step runs only
 when no tag its Halo 1 scenario reaches errored.
 
-For a multiplayer level, the import builds the Elite first-person arms at
+For a multiplayer level, the importer walks the Elite biped's loose
+dependencies on the campaign disc, including its body, collision, movement,
+shield and animation graph. The source mission stays outside the level
+list. Shared assets keep the multiplayer map's own variants.
+
+The import builds the Elite first-person arms at
 `halo1\characters\elite\fp\fp.mode`. The shoulder-cut mesh and its shader
 come from the disc's first Elite biped by tag key. The importer exports
 its shader and bitmaps even for a multiplayer-only import, then releases
@@ -49,6 +54,15 @@ A later PC-only import can reuse the stored arms if the converter version
 and cyborg bind pose match and all material dependencies are present.
 Otherwise it requires the Halo 1 disc. A failed fit refuses the level.
 [Node mapping and skin](objects/models.md#first-person-graphs).
+
+## Model material selections
+
+For a model with several images per material, the object converter
+selects the shader entry's image unless the object overrides it.
+`h1_objects::to_store` follows the `hlmt` to that `mode`, then to the
+selected `shad` instances and their single-image `bitm` tags. This keeps
+each Grunt armour texture paired with its own reflection and rank colour
+masks. Models without a selection use the asset converter's shared copy.
 
 ## The closure test
 

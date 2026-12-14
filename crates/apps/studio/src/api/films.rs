@@ -33,8 +33,8 @@ const SCREENSHOTS_LIST: MethodDef = def(
 
 const FILM_OPEN: MethodDef = def(
     m::FILM_OPEN,
-    "Open a film in the player and replay it in Studio's one game session: `h2 theater play <film> --editor`, the film's game on its map from its first tick, its picture in the Game view. It replaces a game Studio started; one Studio only connected to is left alone. Answers at once; the player's phase goes starting, then playing once the game answers theater.state (read it with film.control op=state). Needs the editor window or h2-editor --serve",
-    r#"{"path":"string (a .h2film)"}"#,
+    "Open a film in the player and replay it in Studio's one game session: `h2 theater play <film> --editor`, the film's game on its map from its first tick, its picture in the Game view. Set replace to true to stop a game Studio started. Disconnect from an external game first. Answers at once; the player's phase goes starting, then playing once the game answers theater.state (read it with film.control op=state). Needs the editor window or h2-editor --serve",
+    r#"{"path":"string (a .h2film)","replace?":"boolean, allow replacing the current Studio game"}"#,
     r#"{"film":"string","phase":"starting|playing|idle|{ended}","tick":"integer","length_ticks":"integer","paused":"boolean|null","speed":"number|null","camera":"string|null","camera_player":"string|null","seeking":"{target,progress,line}|null","note":"string|null","last_shot":"string|null"}"#,
     r#"{"path":"$DATA/films/auto-1765000000.h2film"}"#,
 );
@@ -133,7 +133,12 @@ fn open(app: &mut App, p: &P) -> Reply {
         return Err(refused(format!("{}: {why}", path.display())));
     }
     super::game_link::need_window(app)?;
-    app.open_film(&path);
+    let replace = p.bool("replace")?;
+    let session = app.film_replacement().map_err(refused)?;
+    if session.is_some() && !replace {
+        return Err(refused("Watching this film would stop Studio’s running game. Set replace to true to continue."));
+    }
+    app.request_film(&path, session);
     Ok(app.films.player.json())
 }
 
@@ -257,6 +262,30 @@ mod tests {
         let headless = api.call(&mut app, m::FILM_OPEN, json!({"path": film})).unwrap_err();
         assert_eq!(headless.code, code::REFUSED, "{}", headless.message);
         assert!(app.films.player.film.is_none());
+    }
+
+    #[test]
+    fn film_open_needs_explicit_replacement_of_a_studio_game() {
+        let dir = root();
+        let path = dir.path().join("films/a.h2film");
+        crate::app::films::tests::write_film(&path, "lockout", 300);
+        let mut app = App::default();
+        app.pairing.published = Some(json!({"state":"connected"}));
+        app.pairing.link = Some(std::sync::Arc::new(crate::play::Play::new().link_view(&app)));
+        app.pairing.resolver.begin(
+            crate::play::session::Origin::Launched,
+            agent_proto::Endpoint::Unix(dir.path().join("game.sock")),
+            Some(42),
+        ).unwrap();
+        let mut api = Api::new();
+        let err = api.call(&mut app, m::FILM_OPEN, json!({"path":path})).unwrap_err();
+        assert_eq!(err.code, code::REFUSED);
+        assert!(err.message.contains("replace"));
+        assert!(app.pairing.requests.is_empty());
+        assert!(app.films.confirm_watch.is_none());
+        let state = api.call(&mut app, m::FILM_OPEN, json!({"path":path,"replace":true})).unwrap();
+        assert_eq!(state["phase"], "starting");
+        assert_eq!(app.pairing.requests.len(), 1);
     }
 
     #[test]

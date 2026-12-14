@@ -389,6 +389,39 @@ fn disc_level(s: &mut Store, source: &Source, variants: &[(&TagKey, &String)]) {
     s.add_level(e).unwrap();
 }
 
+#[test]
+fn disc_variants_survive_an_unindexed_main_file_in_mixed_maps_and_pc_imports() {
+    use tags::repo::TagSource;
+
+    let (dir, mut s) = open();
+    let key = key::key(g(b"nhdt"), "hud\\panel").unwrap();
+    // A repository can outlive its import index. Both disc maps then put
+    // variants beside an older HUD that has no index line.
+    s.repo().put(&tag(&key, 0, &[])).unwrap();
+    let mp = src(SourceKind::Disc, "bloodgulch");
+    let campaign = Source {
+        level: LevelKind::Campaign,
+        ..src(SourceKind::Disc, "b30")
+    };
+    let maps = [(&mp, 1), (&campaign, 2)];
+    for (source, marker) in maps {
+        let hud = tag(&key, marker, &[]);
+        let Outcome::Variant(v) = s.put(source, marker.into(), &hud, h(marker)).unwrap() else {
+            panic!("expected a variant beside the old HUD");
+        };
+        disc_level(&mut s, source, &[(&key, &v)]);
+    }
+    assert!(s.entries(&key).iter().all(|e| e.variant.is_some()));
+    for (source, marker) in maps {
+        let copies = Store::exported_copies(s.game(), dir.path(), source.level).unwrap();
+        let mut view = h1_store::View::new(s.repo(), &copies);
+        assert_eq!(view.read(&key).unwrap(), Some(tag(&key, marker, &[])));
+    }
+    let pc = src(SourceKind::Pc, "timberland");
+    let variant = Some(s.level(&mp.stem).unwrap().variants[&key].clone());
+    assert_eq!(s.decide(&key, &pc, h(9)).unwrap(), Action::Reuse { variant });
+}
+
 /// A converter upgrade leaves the main file as the first converter's (a
 /// campaign map put it), and the new copy a variant. A multiplayer disc
 /// map with the same inputs reuses that variant and puts no index line,
@@ -706,6 +739,23 @@ fn a_levels_map_name_carries_its_game_and_splits_back() {
     assert_eq!(split_map_name("zanzibar"), None);
     assert_eq!(split_map_name("halo2_zanzibar"), None, "Halo 2's maps have no prefix");
     assert_eq!(split_map_name("halo3_"), None);
+}
+
+#[test]
+fn rally_points_round_trip_without_other_menu_data() {
+    let scnr = key::key(g(b"scnr"), "levels\\test\\yard\\yard").unwrap();
+    let mut e = entry("yard", &scnr);
+    e.kind = LevelKind::Campaign;
+    let old = e.to_toml();
+    assert!(!old.contains("rally_points"));
+    assert!(h1_store::LevelEntry::from_toml("yard", &old).unwrap().info.rally_points.is_empty());
+    e.info.rally_points.push(h1_store::RallyPoint {
+        ordinal: 2,
+        initial_zone: 7,
+        names: [("en".into(), "Bravo".into())].into(),
+        descriptions: [("de".into(), "Brücke".into())].into(),
+    });
+    assert_eq!(h1_store::LevelEntry::from_toml("yard", &e.to_toml()).unwrap(), e);
 }
 
 #[test]

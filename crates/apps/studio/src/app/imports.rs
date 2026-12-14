@@ -71,10 +71,17 @@ pub struct Imports {
     pub picked: Option<String>,
     /// The last refusal, under the list.
     pub note: Option<String>,
-    /// The window opens the console on the last install's log (taken once).
-    pub show_console: bool,
+    /// Read the selected section only on request, never on the draw path.
+    pub log: Option<ImportLog>,
     /// The last read of the stores and when.
     read: Option<(Instant, Vec<GameRead>)>,
+}
+
+pub struct ImportLog {
+    pub game: StoreGame,
+    pub map: Option<String>,
+    pub path: Option<PathBuf>,
+    pub lines: Vec<String>,
 }
 
 /// One game's conversions as the store files say.
@@ -607,6 +614,15 @@ impl App {
         })
     }
 
+    pub fn show_import_log(&mut self, game: StoreGame) {
+        let map = self.imports.picked.clone();
+        let (path, lines) = match self.imports_log_text(game) {
+            Ok((path, text)) => (Some(path), log_lines(&text, map.as_deref(), LOG_LINES)),
+            Err(why) => (None, vec![why]),
+        };
+        self.imports.log = Some(ImportLog { game, map, path, lines });
+    }
+
     /// The text of `game`'s last import log, whole.
     pub fn imports_log_text(&self, game: StoreGame) -> Result<(PathBuf, String), String> {
         let path = ::content::store::tags_root(&self.data_root()).join(game.dir()).join("import.log");
@@ -646,22 +662,15 @@ impl App {
         Ok((job, id))
     }
 
-    /// Open `stem` of `game` the way its Home card does.
+    /// Open the converted store entry. Only reconversion needs the original source.
     pub fn imports_open(&mut self, game: StoreGame, stem: &str) -> Result<(), String> {
         let rows = self.imports_rows(game, true);
         let row = rows.iter().find(|r| r.stem.eq_ignore_ascii_case(stem)).ok_or_else(|| format!("no {} map {stem}", super::store_levels::label(game)))?;
         if row.state == "not_converted" || row.state == "failed" {
             return Err(format!("{} {} is {}: convert it first", super::store_levels::label(game), row.stem, row.state.replace('_', " ")));
         }
-        let stem = row.stem.clone();
-        let source = row
-            .source
-            .as_deref()
-            .and_then(|id| self.content_source(id).ok())
-            .or_else(|| self.imports_sources(game).into_iter().next())
-            .ok_or_else(|| "the disc folder holds no source of that game".to_owned())?;
-        self.run_action(super::Action::OpenContent { kind: source.kind, path: source.path.clone(), map: stem });
-        Ok(())
+        let action = super::Action::OpenStoreLevel { game, map: row.stem.clone() };
+        self.perform(action, false).map(|_| ()).map_err(|e| e.to_string())
     }
 
     /// The drawer tab's label: **Imports**, with the share done while a

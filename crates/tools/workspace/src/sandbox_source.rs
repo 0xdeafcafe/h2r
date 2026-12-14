@@ -46,14 +46,21 @@
 //! A swap that has a target tag points the palette entry (or a new one) at
 //! it; one that drops removes the placement. An object a script names
 //! (`name_index` set) stays the level's own when the target's `keep` says
-//! `scripted`. A palette entry the swap left with no placement is removed and
+//! `scripted`. Campaign weapon replacements keep the scripted placement
+//! and replace the weapon in its existing slot, also used by squad starts.
+//! For other kinds, an entry the swap left with no placement is removed and
 //! the placements are numbered again, as is each `object_names` entry that
 //! named a placement. A role with no row, alias or `none` in the target is an
 //! error naming the role and the sandbox file; nothing falls back to another
 //! game's tag.
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
+
+mod first_person;
+mod rider;
+mod seat_modes;
+mod weapon_modes;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
@@ -195,6 +202,8 @@ pub struct SandboxSource<S> {
     applied: Applied,
     material_remap: Option<sheets::MaterialRemap>,
     done: HashMap<TagKey, LooseTag>,
+    /// Graphs created for the first-person slots of individual ported items.
+    port_graphs: BTreeMap<TagKey, LooseTag>,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
@@ -246,6 +255,7 @@ impl<S: TagSource> SandboxSource<S> {
             applied: Applied::default(),
             material_remap: None,
             done: HashMap::new(),
+            port_graphs: BTreeMap::new(),
             held: None,
             hud_globals: None,
             player_huds: None,
@@ -368,6 +378,57 @@ impl<S: TagSource> SandboxSource<S> {
         })
     }
 
+    /// A script asks for a seat by its label. The admission check
+    /// (0xc8200) requires a mode of that name on the rider's own graph.
+    /// Keep the seat and the script intact, and share the rider's matching
+    /// animations under the mission label in this image only.
+    pub(crate) fn campaign_seats(&mut self, store: &std::path::Path) -> Result<()> {
+        let sandbox = self.resolved.get(&self.target).expect("checked in new");
+        if sandbox.campaign_seats.is_empty() {
+            return Ok(());
+        }
+        let mut key = sandbox.player_campaign.clone();
+        let configured = sandbox.campaign_seats.clone();
+        // Read the palette after swapping roles. Named or scripted vehicles
+        // can still belong to the mission even under a different preset.
+        let scenario = self.read(&self.scenario.clone())?;
+        let Some(tree) = scenario.as_ref().and_then(LooseTag::tree) else { return Ok(()) };
+        let aliases = seat_modes::requested(tree, &configured);
+        let mut wanted = BTreeSet::new();
+        if level_store::key::Game::ALL.into_iter().any(|g| g.owns(&key)) {
+            let vehicles: BTreeSet<_> = tree.nodes.iter().flat_map(|n| &n.fields).filter_map(|(_, v)| match v {
+                Value::Ref(k) if k.group == FourCC(*b"vehi") => Some(k),
+                _ => None,
+            }).collect();
+            for vehicle in vehicles {
+                if let Some(tag) = self.inner.read(vehicle)? && let Some(t) = tag.tree() {
+                    wanted.extend(rider::seats(t).cloned());
+                }
+            }
+            wanted.extend(aliases.values().cloned());
+        }
+        if aliases.is_empty() && wanted.is_empty() {
+            return Ok(());
+        }
+        for (offset, group) in [(0x34, *b"hlmt"), (0x10, *b"jmad")] {
+            key = self.inner.read(&key)?
+                .and_then(|t| t.tree()?.nodes.first().and_then(|n| sheets::ref_at(n, offset)))
+                .filter(|k| k.group == FourCC(group))
+                .ok_or_else(|| self.fail(&key, format!("player.campaign_seats needs a {} reference", FourCC(group))))?;
+        }
+        // Keep the selected weapon bindings when the rider graph is cached.
+        let mut graph = self.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
+        rider::complete(store, &mut graph, wanted).map_err(|e| self.fail(&key, e))?;
+        let Body::Tree(tree) = &mut graph.body else {
+            return Err(self.fail(&key, "expected a campaign animation graph"));
+        };
+        if !aliases.is_empty() {
+            seat_modes::add(tree, &aliases).map_err(|e| self.fail(&key, e))?;
+        }
+        self.done.insert(key, graph);
+        Ok(())
+    }
+
     fn resolve_elite(&mut self) -> Result<()> {
         let Some(elite) = self.resolved.get(&self.target).and_then(|s| s.player_elite.clone())
         else {
@@ -483,6 +544,42 @@ impl<S: TagSource> SandboxSource<S> {
             .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
     }
 
+    /// Ranked, scripted and promoted characters may each name a unique
+    /// colour variant of the same unit. Its model still identifies the
+    /// underlying body. Keep the character identity used by scripts and
+    /// the mission's perception, equipment and major references intact.
+    fn character_unit(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        const UNIT: usize = 0x0c;
+        const MODEL: usize = 0x34;
+        let Body::Tree(tree) = &mut tag.body else { return Ok(tag) };
+        let Some(root) = tree.nodes.first_mut() else { return Ok(tag) };
+        let Some(unit) = sheets::ref_at(root, UNIT).filter(|k| k.group == FourCC(*b"bipd")) else {
+            return Ok(tag);
+        };
+        let base = if self.resolved.character_role_of(&unit).is_some() {
+            unit.clone()
+        } else if let Some(model) = self.inner.read(&unit)?
+            .and_then(|t| sheets::ref_at(t.tree()?.nodes.first()?, MODEL))
+            .filter(|k| k.group == FourCC(*b"hlmt"))
+        {
+            TagKey::new(unit.group, model.path)
+        } else {
+            return Ok(tag);
+        };
+        match self.character(&base)? {
+            CharSwap::Replace { biped, .. } if unit != biped => {
+                if root.bytes.len() < UNIT + 8 {
+                    return Err(self.fail(&tag.key, "short character unit reference"));
+                }
+                sheets::set_ref(root, UNIT, Some(&biped));
+                self.applied.characters += 1;
+            }
+            CharSwap::Drop => return Err(self.fail(&tag.key, format!("cannot drop the AI unit {unit}"))),
+            _ => {}
+        }
+        Ok(tag)
+    }
+
     fn keeps_scripted(&self) -> bool {
         self.resolved
             .get(&self.target)
@@ -527,6 +624,8 @@ impl<S: TagSource> SandboxSource<S> {
         ) else {
             return Ok(None);
         };
+        let campaign_weapons = kind.group == b"weap"
+            && matches!(rec.get("scenario_type"), Some(Val::Int(0)));
         let mut palette = palette;
         let mut placed = placed;
         // What each palette entry becomes, by its tag.
@@ -546,6 +645,18 @@ impl<S: TagSource> SandboxSource<S> {
                 }),
             };
             plan.push(plan_of);
+        }
+        // Squad and starting-location loadouts index this same palette, even
+        // slots with no ground placement. Never reorder or deduplicate it.
+        if campaign_weapons {
+            for (entry, action) in palette.iter_mut().zip(&plan) {
+                if let Some((Plan::To(to), _)) = action {
+                    if to.group != FourCC(*b"weap") {
+                        return Err(self.fail(key, format!("weapon palette requires a weapon, got {to}")));
+                    }
+                    set_palette_ref(entry, to);
+                }
+            }
         }
         let used_before: BTreeSet<usize> = placed
             .iter()
@@ -570,7 +681,10 @@ impl<S: TagSource> SandboxSource<S> {
                 kept_rows.push(p);
                 continue;
             }
-            if keep_scripted && name >= 0 {
+            // A named pickup can be created or destroyed by script. Its
+            // name belongs to the placement, independent of the weapon tag.
+            let replace_pickup = campaign_weapons && matches!(what, Plan::To(_));
+            if keep_scripted && name >= 0 && !replace_pickup {
                 self.applied.kept += 1;
                 kept_rows.push(p);
                 continue;
@@ -582,19 +696,21 @@ impl<S: TagSource> SandboxSource<S> {
                     gone.push(n);
                 }
                 Plan::To(to) => {
-                    let at = match palette
-                        .iter()
-                        .position(|e| palette_ref(e).is_some_and(|(_, k)| k == to))
-                    {
-                        Some(i) => i,
-                        None => {
-                            let mut fresh = palette[pi].clone();
-                            set_palette_ref(&mut fresh, &to);
-                            palette.push(fresh);
-                            palette.len() - 1
-                        }
-                    };
-                    set_placement_index(&mut p, at);
+                    if !campaign_weapons {
+                        let at = match palette
+                            .iter()
+                            .position(|e| palette_ref(e).is_some_and(|(_, k)| k == to))
+                        {
+                            Some(i) => i,
+                            None => {
+                                let mut fresh = palette[pi].clone();
+                                set_palette_ref(&mut fresh, &to);
+                                palette.push(fresh);
+                                palette.len() - 1
+                            }
+                        };
+                        set_placement_index(&mut p, at);
+                    }
                     if let Some(v) = &variant {
                         set_variant(&mut p, v).map_err(|e| {
                             self.fail(key, format!("{} placement {n}: {e}", kind.placements))
@@ -604,6 +720,11 @@ impl<S: TagSource> SandboxSource<S> {
                     kept_rows.push(p);
                 }
             }
+        }
+        if campaign_weapons {
+            rec.set(kind.palette, Val::Block(palette)).map_err(|e| self.fail(key, e))?;
+            rec.set(kind.placements, Val::Block(kept_rows)).map_err(|e| self.fail(key, e))?;
+            return Ok(Some(gone));
         }
         // A palette entry the swap emptied goes; the others keep their order.
         let used_after: BTreeSet<usize> = kept_rows
@@ -674,11 +795,11 @@ impl<S: TagSource> SandboxSource<S> {
         if !matches!(rec.get("scenario_type"), Some(Val::Int(0))) {
             return Ok(());
         }
-        let Some(Val::Block(profiles)) = rec.get_mut("block_f8") else {
+        let Some(Val::Block(profiles)) = rec.get_mut("player_starting_profiles") else {
             return Ok(());
         };
         for (index, profile) in profiles.iter_mut().enumerate() {
-            for slot in ["tagref_28", "tagref_34"] {
+            for slot in ["primary_weapon", "secondary_weapon"] {
                 let Some(Val::Ref { target, .. }) = profile.get_mut(slot) else {
                     continue;
                 };
@@ -1066,14 +1187,25 @@ impl<S: TagSource> SandboxSource<S> {
         let Some(LooseTag { body: Body::Tree(base), .. }) = export.read(&key)? else {
             return Err(self.fail(&key, "missing exported multiplayer globals"));
         };
-        let Some(LooseTag { body: Body::Tree(level), .. }) = self.inner.read(&key)? else {
+        let Some(mut tag) = self.inner.read(&key)? else {
             return Err(self.fail(&key, "missing level globals"));
         };
-        self.material_remap = sheets::MaterialRemap::between(&base, &level).map_err(|e| self.fail(&key, e))?;
-        if self.material_remap.is_some() {
-            self.read(&key)?;
-        }
+        let Body::Tree(level) = &mut tag.body else {
+            return Err(self.fail(&key, "level globals must be a tree"));
+        };
+        self.material_remap = sheets::MaterialRemap::prepare(&base, level).map_err(|e| self.fail(&key, e))?;
+        // Keep the prepared globals through the normal swaps and closure.
+        let built = self.build_globals(tag)?;
+        self.done.insert(key, built);
         Ok(())
+    }
+
+    fn build_globals(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let tag = self.swap_globals(tag)?;
+        let tag = self.globals_sheet(tag)?;
+        let tag = self.materials(tag)?;
+        let tag = self.damage_table(tag)?;
+        self.player_numbers(tag)
     }
 
     /// The globals: Halo 3's global materials appended after Halo 2's
@@ -1132,29 +1264,46 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(tag)
     }
 
-    /// The globals: the target's player globals sheet's extension (the
-    /// player information and the biped movement table a registered movement
-    /// step reads) copied in, the globals taking the sheet's format
-    /// ([`sheets::copy_extension`]). A sheet the store lacks is an error.
-    fn player_numbers(&mut self, tag: LooseTag) -> Result<LooseTag> {
+    fn player_sheet(&mut self, key: &TagKey) -> Result<tags::repo::Tree> {
+        let Some(LooseTag { body: Body::Tree(sheet), .. }) = self.inner.read(key)? else {
+            return Err(self.fail(key, "the player globals sheet is missing, run `h2 import halo3 --force` to convert it"));
+        };
+        Ok(sheet)
+    }
+
+    /// The idle timer follows the first-person graph and arms on the
+    /// weapons axis. Its reader takes the original matg even when the
+    /// movement extension lives in a separate tag.
+    fn player_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let target = self.resolved.get(&self.target).expect("checked in new");
+        let timing = facets::axis_sandbox(&self.resolved, target, "weapons").player_globals.clone();
+        let movement = target.player_globals.clone();
+        if let Some(key) = timing {
+            let sheet = self.player_sheet(&key)?;
+            let Body::Tree(tree) = &mut tag.body else {
+                return Err(self.fail(&tag.key, "the level globals are not a tree"));
+            };
+            sheets::copy_first_person_timing(tree, &sheet).map_err(|why| self.fail(&key, why))?;
+            if self.numbers_apart.is_none() && movement.as_ref() == Some(&key) {
+                return self.install_numbers(tag, &key, &sheet);
+            }
+        }
         if self.numbers_apart.is_some() {
             return Ok(tag);
         }
         self.copy_numbers(tag)
     }
 
-    /// `tag` (a globals) with the player globals sheet's extension copied in.
-    fn copy_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+    fn copy_numbers(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let Some(key) = self.resolved.get(&self.target).and_then(|s| s.player_globals.clone()) else {
             return Ok(tag);
         };
-        let Some(LooseTag { body: Body::Tree(sheet), .. }) = self.inner.read(&key)? else {
-            return Err(self.fail(
-                &key,
-                "the player globals sheet is not in the store, and the match's movement step reads the \
-                 player information from it: run `h2 import halo3 --force` to convert it",
-            ));
-        };
+        let sheet = self.player_sheet(&key)?;
+        self.install_numbers(tag, &key, &sheet)
+    }
+
+    /// Only the gameplay axis supplies the movement extension.
+    fn install_numbers(&mut self, mut tag: LooseTag, key: &TagKey, sheet: &tags::repo::Tree) -> Result<LooseTag> {
         let Body::Tree(tree) = &mut tag.body else {
             return Ok(tag);
         };
@@ -1168,9 +1317,9 @@ impl<S: TagSource> SandboxSource<S> {
             self.target,
             sheet.nodes.first().map_or(0, |n| n.bytes.len()),
             sheet.format,
-            if sheets::child(&sheet, 0, sheets::H3_MOVEMENT as u32).is_some() { "present" } else { "absent" },
+            if sheets::child(sheet, 0, sheets::H3_MOVEMENT as u32).is_some() { "present" } else { "absent" },
         );
-        match sheets::copy_extension(tree, &sheet) {
+        match sheets::copy_extension(tree, sheet) {
             Ok(n) => self.applied.player_numbers += n,
             Err(why) => return Err(self.fail(&tag.key, why)),
         }
@@ -1566,11 +1715,12 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     fn keys(&self) -> Vec<TagKey> {
         let mut keys = self.inner.keys();
         keys.extend(self.numbers_apart.clone());
+        keys.extend(self.port_graphs.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key) {
+        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)) {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1582,14 +1732,16 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         if let Some(remap) = self.material_remap {
             remap.apply(&mut tag, self.applied.materials).map_err(|why| self.fail(key, why))?;
         }
+        if key.group == FourCC(*b"jmad") {
+            weapon_modes::bind(&self.resolved, &self.target, &mut tag)
+                .map_err(|why| self.fail(key, why))?;
+        }
         let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
             self.swap_scenario(tag)?
+        } else if key.group == FourCC(*b"char") {
+            self.character_unit(tag)?
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
-            let tag = self.swap_globals(tag)?;
-            let tag = self.globals_sheet(tag)?;
-            let tag = self.materials(tag)?;
-            let tag = self.damage_table(tag)?;
-            self.player_numbers(tag)?
+            self.build_globals(tag)?
         } else if self.elite_camera.as_ref().is_some_and(|(k, _)| k == key) {
             let tag = self.elite_biped(tag)?;
             self.fill(tag)?
@@ -1603,6 +1755,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
             self.player_hud(tag)?
+        } else if key.group == FourCC(*b"weap") && self.ported_weapon(key) {
+            let tag = self.fill(tag)?;
+            self.bind_ported_weapon(tag)?
         } else if self.steps.iter().any(|s| s.object == *key && s.rung.fills()) {
             self.fill(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {

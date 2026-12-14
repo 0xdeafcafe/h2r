@@ -101,7 +101,9 @@ map k offset += value (translation x, y)              h3_illum_xform: the self-i
 intensity     = value                                 h3_intensity (else self_illum_intensity)
 ```
 
-`t` is the camera block's `z` (`h3::world::Camera::time`, wall seconds since the first frame, set each frame by `H3World::camera`, which the object parts share). **S**: the input is taken as the time over `time_period`, looping, as the water's (`h3_convert::water`); a translation adds to the transform's offset, in the map's own uv. Kinds other than 8 and 1 (periodic, splines) are not read for scalars: those parameters stay at their first values. Colours are "Colour functions".
+`t` is the camera block's `z` (`h3::world::Camera::time`, wall seconds since the first frame, set each frame by `H3World::camera`, which the object parts share). **S**: the input is taken as the time over `time_period`, looping, as the water's (`h3_convert::water`); a translation adds to the transform's offset, in the map's own uv.
+
+The converter also reads a time-driven map translation with a scalar kind 2 transition, shape 0 and unit interval. The light beams in `110_hc` use this form to scroll the detail texture once every 100 seconds. Other transition shapes and periodic scalar functions stay at their first values. For animated colours see "Colour functions".
 
 ### Colour functions
 
@@ -225,12 +227,23 @@ Each option's albedo entry point (sets 113 `constant_color`, 125 `two_detail`, 1
 
 ### Change colours
 
+For actors with named colour choices, `characters::actor_colours::read`
+copies the biped’s default variant and initial colour permutations from
+`bipd +0x30` and `+0xd4` into Halo 2’s `obje.default_variant` and
+`obje.change_colors`. Halo 2 selects eligible rows by **variant name**
+(`0xbe3c7..0xbe44d`), then applies their weights and RGB bounds.
+
+Both Brute armour channels have twelve named choices. For example,
+`captain_major` is model variant 11 and colour row 8. The
+`two_change_color` armour shader reads both channels.
+Multiplayer players keep their profile colour slots.
+
 A Halo 3 material on an object reads the object's change colours where Halo 2's own shaders do: the object's render-state record (`object_lighting::colours_at`, `0x0003dd10`) packs the body's change colours (the second half of the 12-byte colours at `body + body[+0x126]`, `body[+0x124]` bytes, `0x000bad50`) into colour slots 0 to 3 at the lighting's `+0x64`, its count at `+0x74`; vector inputs 42 to 45 unpack them, the default colour past the count (`scene_extract::layout::object_lighting::change_colours`). Slot 0 is the primary, 1 the secondary, 2 the tertiary, 3 the quaternary.
 
 | Draw | Colours from |
 |---|---|
 | A third-person object (`native_objects_glue/frame.rs`, `H3Draws::add`) | its published lighting copy and the inputs' defaults |
-| The first person (`FirstPersonNative::change_colours`) | the private record's lighting the first-person walk refreshed for the record's owner: the record's owner (the unit for the arms), as Halo 2's first-person shaders read them |
+| The first person (`FirstPersonNative::change_colours`) | the private record's owner (the unit for arms). The walk refreshes colour slots from the live body even on a static tag because a profile change can recolour the player |
 | The sky, a structure part | white (`h3::reference::WHITE_CHANGE_COLOURS`); a structure material that reads them is logged once |
 
 The object pass puts them in the batch's `change_colors` (`h3::world::put_change_colours`), one material group per material and colour set (`h3::objects::GroupKey`) for a material that reads them (`h3::world::reads_change_colours`).

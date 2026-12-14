@@ -3,9 +3,12 @@ use map::build::FixupKind;
 
 // Lay out just the four fresh HS fields. The real decoder checks the
 // roots, salts, function-name children and sibling links on entry.
-fn decode(root: &Block) -> hs::Scenario {
+pub(in crate::scenario::campaign) fn decode(root: &Block) -> hs::Scenario {
     let mut bytes = root.bytes.clone();
     for f in &root.fixups {
+        if !matches!(f.offset, 0x1b0 | 0x1b8 | 0x1c0 | 0x238) {
+            continue;
+        }
         let (count, child) = match &f.kind {
             FixupKind::Block { count, child } => (*count, child),
             FixupKind::Data(data) => (data.bytes.len() as u32, data),
@@ -25,10 +28,11 @@ fn decode(root: &Block) -> hs::Scenario {
 fn the_startup_keeps_the_pitch_and_the_ordered_transition_operands() {
     let mut root = Block::zeroed(0x3e0);
     let transition = Transition {
-        before: [2, 3, 4, 5],
+        before: vec![2, 3],
+        between: [4, 5],
         colour: [0.25f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits()],
         duration: 11,
-        after: 13,
+        after: vec![13],
     };
     emit(&mut root, -11, &transition).unwrap();
     let scenario = decode(&root);

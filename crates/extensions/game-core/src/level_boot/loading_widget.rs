@@ -35,16 +35,19 @@ pub fn declare_profile_calls(b: &mut Builder) {
     b.calls_guest_slice(profile::GUEST_CALLS);
 }
 
-/// Whether the campaign loading screen is drawn for `req`. Editor mode never
-/// draws it: a tool holds that game and the level boots straight in
-/// (docs/apps/studio/game-view.md, "Own mode").
-pub fn eligible(req: &Request, rendered: bool, editor: bool) -> bool {
+/// Retail allocates the saved-file index ([0x51ea14]) on the menu map
+/// (0x2157e0 → 0x215880). Replacing the first menu request skips that step,
+/// so even a populated disk looks empty to 0x215900. Every indexed campaign
+/// requesting a local profile must reach the widget before signing in.
+/// A recording carries its own players. The editor boots without the shell.
+pub fn eligible(req: &Request, rendered: bool, editor: bool, local_profile: bool) -> bool {
     rendered
         && !editor
         && req.kind == Kind::Campaign
         && req.options.is_none()
-        && req.campaign == crate::campaigns::RETAIL_CAMPAIGN
+        && req.campaign != u32::MAX
         && req.map != u32::MAX
+        && (local_profile || req.campaign == crate::campaigns::RETAIL_CAMPAIGN)
 }
 
 /// The latch's name, for the widget's log lines.
@@ -161,7 +164,7 @@ fn choose_widget(
 async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool) -> Result<Ret, EntryError> {
     let player = if local_profile {
         cx.write(clear_temporary_sign_in)?;
-        match profile::sign_in_local(&cx, PROFILE_SCRATCH, "Player").await {
+        match profile::sign_in_campaign(&cx, PROFILE_SCRATCH).await {
             Ok(player) => Some(player),
             Err(e) => {
                 logging::warn!(target: "level_boot", "local profile sign-in failed; starting with the default player: {e}");
@@ -196,7 +199,7 @@ async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool) -> Result<R
             })?;
         }
         None => {
-            cx.call(GuestCall::new(OPTIONS_PLAYERS).args([1, BUFFER])).await?;
+            cx.call(GuestCall::new(OPTIONS_PLAYERS).esi(BUFFER).args([1, BUFFER])).await?;
         }
     }
     let checked = cx.call(GuestCall::new(OPTIONS_CHECK).args([BUFFER])).await?;
@@ -376,17 +379,114 @@ mod tests {
     }
 
     #[test]
-    fn only_rendered_retail_campaign_requests_go_through_the_menu_assets() {
+    fn the_loading_widget_requires_an_indexed_rendered_campaign() {
         let mut level = super::super::tests::request(Difficulty::Heroic);
-        assert!(eligible(&level, true, false));
-        assert!(!eligible(&level, false, false));
-        assert!(!eligible(&level, true, true), "editor mode draws no loading screen");
+        assert!(eligible(&level, true, false, false));
+        assert!(eligible(&level, true, false, true));
+        assert!(!eligible(&level, false, false, true));
+        assert!(!eligible(&level, true, true, true));
         level.options = Some(vec![0; OPTIONS_SIZE as usize]);
-        assert!(!eligible(&level, true, false));
+        assert!(!eligible(&level, true, false, true));
         level.options = None;
-        level.campaign = 2;
-        assert!(!eligible(&level, true, false));
-        assert!(!eligible(&super::super::tests::mp_request(), true, false));
+        level.map = u32::MAX;
+        assert!(!eligible(&level, true, false, true));
+        assert!(!eligible(&super::super::tests::mp_request(), true, false, true));
+    }
+
+    #[test]
+    fn imported_campaigns_mount_the_menu_for_local_profile_selection() {
+        let mut level = super::super::tests::request(Difficulty::Normal);
+        for (campaign, map) in [(2, 0x1005), (3, 0x2001)] {
+            level.campaign = campaign;
+            level.map = map;
+            assert!(eligible(&level, true, false, true));
+            assert!(!eligible(&level, true, false, false));
+            assert!(!eligible(&level, false, false, true));
+            assert!(!eligible(&level, true, true, true));
+        }
+        level.options = Some(vec![0; OPTIONS_SIZE as usize]);
+        assert!(!eligible(&level, true, false, true));
+    }
+
+    #[test]
+    fn campaign_start_uses_the_menus_profile_before_building_players_and_never_creates_one() {
+        use guest_layout::entry::{EntryFuture, Regs, testing};
+        use guest_layout::testing::FakeGuest;
+
+        const SAVED: u32 = 0x1ec0_0100;
+        const DEFAULT: u32 = 0x1ee0_0000;
+        let start = |cx: Cx| -> EntryFuture {
+            let mut level = super::super::tests::request(Difficulty::Normal);
+            level.campaign = 2;
+            level.map = 0x1005;
+            level.scenario = r"halo1\levels\b40\halo1_b40".into();
+            let mut writes = Writes::default();
+            assert!(fill_options(&mut writes, BUFFER, &level));
+            Box::pin(start_campaign(cx, writes, true))
+        };
+        for (last, listed, expected) in [
+            (Some(SAVED), &[][..], Some(SAVED)),
+            (None, &[DEFAULT, SAVED][..], Some(SAVED)),
+            (None, &[DEFAULT][..], Some(DEFAULT)),
+            (None, &[][..], None),
+        ] {
+            let mut guest = FakeGuest::new();
+            guest.map(BUFFER, 0x2000)
+                .map(PLAYER_ONE_FLAGS, 0xc70)
+                .put_u32(PLAYER_ONE_FLAGS, SIGNED_IN)
+                .put_u8(TEMPORARY_SIGN_IN, 1);
+            let run = testing::run(&start, guest, Regs::default(), |call, m| {
+                let eax = match call.target {
+                    profile::LAST_PROFILE => {
+                        assert_eq!(m.u32(PLAYER_ONE_FLAGS).unwrap() & SIGNED_IN, 0);
+                        m.set_u32(call.ecx.unwrap(), last.unwrap_or(u32::MAX)).unwrap();
+                        u32::from(last.is_some())
+                    }
+                    profile::SAVED_FILES => {
+                        assert!(last.is_none());
+                        assert_eq!(call.args[4], 1);
+                        m.set_u16(call.args[2], listed.len() as u16).unwrap();
+                        for (i, &file) in listed.iter().enumerate() {
+                            m.set_u32(call.args[3] + 4 * i as u32, file).unwrap();
+                        }
+                        0
+                    }
+                    profile::RECORD_LOAD => {
+                        assert_eq!(call.edi, expected);
+                        1
+                    }
+                    profile::RECORD_SIGN_IN => {
+                        m.set_u32(PLAYER_ONE_FLAGS, SIGNED_IN).unwrap();
+                        0
+                    }
+                    profile::RECORD_RESET | profile::REMEMBER | OPTIONS_NEW => 0,
+                    CAMPAIGN_PLAYERS => {
+                        assert_eq!(m.u32(PLAYER_ONE_FLAGS).unwrap() & SIGNED_IN, SIGNED_IN);
+                        m.set_u32(PLAYER_COUNT, 1).unwrap();
+                        m.write(OPTIONS_PLAYER_ID, b"player").unwrap();
+                        0
+                    }
+                    OPTIONS_PLAYERS => {
+                        assert!(expected.is_none());
+                        0
+                    }
+                    OPTIONS_CHECK => 1,
+                    OPTIONS_QUEUE => {
+                        assert_eq!(m.u32(BUFFER + OPT_CAMPAIGN).unwrap(), 2);
+                        assert_eq!(m.u32(BUFFER + OPT_MAP).unwrap(), 0x1005);
+                        if expected.is_some() {
+                            assert_eq!(m.bytes(OPTIONS_LOCAL_ID, 6).unwrap().as_slice(), b"player");
+                        }
+                        0
+                    }
+                    other => panic!("unexpected campaign guest call {other:#x}"),
+                };
+                Regs { eax, ..Default::default() }
+            });
+            assert_eq!(run.result.unwrap(), Ret::new(0, 0));
+            assert_eq!(run.calls.last().unwrap().target, OPTIONS_QUEUE);
+            assert_eq!(run.calls.iter().any(|c| c.target == profile::RECORD_LOAD), expected.is_some());
+        }
     }
 
     /// Every level a Studio start boots (`h2 play --editor`: a mission at
@@ -406,9 +506,9 @@ mod tests {
         starts.push(super::super::tests::mp_request());
         for req in &starts {
             for rendered in [true, false] {
-                assert!(!eligible(req, rendered, true), "{} {:?}", req.name, req.difficulty);
+                assert!(!eligible(req, rendered, true, true), "{} {:?}", req.name, req.difficulty);
             }
         }
-        assert!(eligible(&starts[0], true, false), "a player's campaign start keeps retail's loading screen");
+        assert!(eligible(&starts[0], true, false, true), "a player's campaign start keeps retail's loading screen");
     }
 }

@@ -119,7 +119,7 @@ port that owns the behaviour, not a kept body to hang the hook on:
 | `ANNOUNCER_QUEUE_UPDATE` | `game_shared::timers::announcer` | `timers::hold_announcer` |
 | `SCREEN_CONVOLUTION_BLUR`'s scope arm | `native_post_glue::plan_effect` | `scope_zoom_hud::zoom_blur`, in the plan |
 | `UNIT_DIALOGUE_UPDATE`, `UNIT_LIGHT_UPDATE` | the typed unit update (`sim_units`) | `sim_units::keep_guest_body`: a feature that hooks one keeps its guest body, and the update runs it through the chain |
-| `HUD_GLYPH_PIXELS` | `game_render::hud_overlay::fill_glyphs` | none yet: the hook is `optional`, so the rest of `h1-hud-text` installs |
+| `HUD_GLYPH_PIXELS` | `game_render::hud_overlay::fill_with_map` | `hud_overlay::map_glyphs::Source` supplies inline HUD pictures to the native layout and atlas. The guest upload hook is optional |
 
 A hook that is not essential to its feature is marked
 `HookRef::optional()`: install drops it with a note and the feature stays on.

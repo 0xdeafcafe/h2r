@@ -287,7 +287,7 @@ fn a_jump_back_reads_as_progress_not_a_problem() {
 fn film_ops_go_out_as_theater_calls() {
     assert_eq!(FilmOp::Seek(90).method(), Some(agent_proto::theater::SEEK));
     assert_eq!(FilmOp::Seek(90).params(), json!({"tick": 90}));
-    assert_eq!(FilmOp::Open("a".into()).method(), None);
+    assert_eq!(FilmOp::Open("a".into(), None).method(), None);
     let free = CameraRequest { mode: CameraMode::Free, player: None, look: [0.1, 0.0], movement: [0.0; 3] };
     assert_eq!(FilmOp::Camera(free).params(), json!({"mode": "free", "look": [0.1f32, 0.0f32]}));
     let follow = CameraRequest::mode(CameraMode::FirstPerson, Some("Chief".into()));
@@ -301,4 +301,38 @@ fn clocks_sizes_and_words_read_as_people_say_them() {
     assert_eq!(size_line(1536), "2 KB");
     assert_eq!(size_line(38_700_000), "38.7 MB");
     assert_eq!(title_words("zanzibar"), "Zanzibar");
+}
+
+#[test]
+fn opening_a_film_confirms_only_the_game_that_would_be_replaced() {
+    use crate::play::session::Origin;
+    use agent_proto::Endpoint;
+    let dir = root();
+    let path = dir.path().join("films/watch.h2film");
+    write_film(&path, "lockout", 30);
+    let mut app = crate::App::default();
+    app.films.scanned = true;
+    let socket = Endpoint::Unix(dir.path().join("game.sock"));
+    app.pairing.resolver.begin(Origin::Launched, socket.clone(), Some(1)).unwrap();
+    app.open_film(&path);
+    let (_, first) = app.films.confirm_watch.take().unwrap();
+    assert!(app.pairing.requests.is_empty());
+    assert!(app.films.player.film.is_none());
+    app.pairing.resolver.end();
+    app.pairing.resolver.begin(Origin::Launched, socket.clone(), Some(2)).unwrap();
+    app.request_film(&path, Some(first));
+    assert!(app.pairing.requests.is_empty());
+    let (_, second) = app.films.confirm_watch.take().unwrap();
+    assert_ne!(first, second);
+    app.request_film(&path, Some(second));
+    assert_eq!(app.pairing.requests.len(), 1);
+    app.films.film_session = Some(second);
+    app.open_film(&path);
+    assert!(app.films.confirm_watch.is_none(), "another film can play directly");
+    assert_eq!(app.pairing.requests.len(), 2);
+    app.pairing.resolver.end();
+    app.pairing.resolver.begin(Origin::Connected, socket, Some(3)).unwrap();
+    app.open_film(&path);
+    assert!(app.films.confirm_watch.is_none());
+    assert_eq!(app.pairing.requests.len(), 2, "external game is protected");
 }

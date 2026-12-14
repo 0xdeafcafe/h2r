@@ -430,3 +430,36 @@ fn ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name() {
     }
     assert!(found.is_empty(), "{found:#?}");
 }
+
+/// Exercise the convention even for dialogs the workspace fixtures do
+/// not open. Raw primitives in the probe's deliberately broken fixtures
+/// and in the theme are outside this scan.
+#[test]
+fn studio_commands_use_the_shared_controls() {
+    use std::path::Path;
+    fn check(path: &Path, found: &mut Vec<String>) {
+        if path.is_dir() {
+            for entry in std::fs::read_dir(path).unwrap() {
+                let entry = entry.unwrap();
+                if !entry.file_type().unwrap().is_symlink() {
+                    check(&entry.path(), found);
+                }
+            }
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            for (i, line) in std::fs::read_to_string(path).unwrap().lines().enumerate() {
+                let code = line.split("//").next().unwrap_or_default();
+                if ["ui.button(", "ui.small_button(", "ui.button_with_size(", "ui.checkbox("]
+                    .iter().any(|raw| code.contains(raw))
+                {
+                    found.push(format!("{}:{}", path.display(), i + 1));
+                }
+            }
+        }
+    }
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    for part in ["fields.rs", "fields", "ui.rs", "ui", "web/shell.rs"] {
+        check(&src.join(part), &mut found);
+    }
+    assert!(found.is_empty(), "Use theme or controls for commands and toggles: {found:?}");
+}

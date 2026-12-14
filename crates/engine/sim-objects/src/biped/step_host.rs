@@ -9,7 +9,7 @@
 //!
 //! | Order | Where | What |
 //! |---|---|---|
-//! | 1 | [`prepare`] | the biped's `bipd`, the pill built from it, the contacts at rest, the root motion and the world's gravity |
+//! | 1 | [`prepare`] | the biped's `bipd`, the pill built from it, the contacts at rest and support velocity if requested, the root motion and the world's gravity |
 //! | 2 | [`motion`] | the [`Motion`] read from the body: velocity, forward, up, crouch, the control flags, the kept ground normal, the landing the last move left |
 //! | 3 | the step | the game's maths on the motion and the contacts |
 //! | 4 | [`finish`] | the new velocity, crouch and ground normal written back; the pill slid by one tick of the velocity; the position and the landing it left written |
@@ -50,10 +50,11 @@ pub const TICK: f32 = 1.0 / 30.0;
 /// move landed on; a steeper one is a wall.
 pub const FLOOR: f32 = 0.866_025_4;
 
-/// The two unit-part bits the control record carries that the step reads:
-/// the jump request (the control flags' bit 1, `e4680`) and the crouch
-/// request (the unit flags' bit 23, `dd7d0`).
+/// The control flags' jump request (`e4680`).
 const JUMP_REQUEST: u32 = 1 << 1;
+/// `e0241` and `e055b` use control bit 3 to override the tag's idle turn threshold.
+const PRECISE_FACING: u32 = 1 << 3;
+/// The unit flags' crouch request (`dd7d0`).
 const CROUCH_REQUEST: u32 = 1 << 23;
 
 /// The captures that want each slide hit's source: [`Classifying`] holds one
@@ -110,7 +111,7 @@ const NO_ROOT_MOTION: f32 = 1e-6;
 
 /// The biped part's flag bit the unit's airborne state is (the animation
 /// reads it; [`Motion::unit_airborne`]).
-const UNIT_AIRBORNE: u8 = 1 << 2;
+pub(super) const UNIT_AIRBORNE: u8 = 1 << 2;
 
 /// The phantom loop marks the biped at 1d2765 (def30, body +348 bit 7)
 /// before applying its impulse to the rigid body at 1d30c0. Only an active
@@ -266,7 +267,7 @@ const ROUNDS: usize = 32;
 /// A sphere of `radius` at `start` swept by `delta` against the level's
 /// structure and objects: where its centre stops (`fraction` of `delta`) and
 /// the unit normal of the surface it touches. It advances by the gap to the
-/// nearest surface ([`BipedHost::step_surface_near`] within `radius + LOOK`)
+/// nearest surface ([`BipedHost::step_surface_near`] up to `radius + LOOK`)
 /// until the gap closes, so the surface a ray along the centre misses (an
 /// edge, a corner) stops it. A sphere that touches a surface it is not
 /// moving into goes on. `None` for a clear move.
@@ -280,7 +281,13 @@ pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f
     let mut approaching = None;
     for _ in 0..ROUNDS {
         let center = add(start, scale(dir, t));
-        let Some(point) = host.step_surface_near(center, radius + LOOK).await else {
+        // In the remaining travel the sphere can close at most len - t
+        // of a gap, including on a diagonal. Keep TOUCH at the endpoint
+        // and a second TOUCH of slack so a tangent still gives the volume
+        // query a nonzero push to cast against. Distant faces otherwise
+        // enter the mean push and the BSP edge walk on every short step.
+        let reach = radius + (len - t + 2.0 * TOUCH).min(LOOK);
+        let Some(point) = host.step_surface_near(center, reach, radius + LOOK, dir).await else {
             approaching = None;
             if t >= len {
                 return None;
@@ -358,7 +365,7 @@ pub async fn contacts_of<H: BipedHost>(host: &mut H, pill: &Pill, margin: f32) -
     if out.is_empty() && host.step_sweeps() {
         // The ray under the foot missed: the sphere may still rest on an
         // edge or a corner.
-        if let Some(point) = host.step_surface_near(pill.bottom, reach).await {
+        if let Some(point) = host.step_surface_near(pill.bottom, reach, reach, [0.0; 3]).await {
             let off = sub(pill.bottom, point);
             let dist = length(off);
             if dist > 1e-6 && dist - pill.radius <= margin {
@@ -379,7 +386,7 @@ async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill
     }
     let dir = scale(left, 1.0 / len);
     let reach = len + pill.radius;
-    let from = if pill.bottom == pill.top { vec![pill.bottom] } else { vec![pill.bottom, pill.top] };
+    let from = std::iter::once(pill.bottom).chain((pill.bottom != pill.top).then_some(pill.top));
     let sweeps = host.step_sweeps();
     for start in from {
         if sweeps {
@@ -387,6 +394,11 @@ async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill
             if let Some(hit) = sweep_sphere(host, start, left, pill.radius).await {
                 if best.is_none_or(|b| hit.fraction < b.fraction) {
                     best = Some(Hit { fraction: hit.fraction, normal: hit.normal });
+                    // Fractions are nonnegative and the first normal wins
+                    // ties. No remaining sweep or ray can improve on zero.
+                    if hit.fraction == 0.0 {
+                        return best;
+                    }
                 }
             }
         }
@@ -406,6 +418,9 @@ async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill
         let fraction = (travel / len).max(0.0);
         if fraction <= 1.0 && best.is_none_or(|b| fraction < b.fraction) {
             best = Some(Hit { fraction, normal: hit.normal });
+            if fraction == 0.0 {
+                return best;
+            }
         }
     }
     best
@@ -434,7 +449,7 @@ pub async fn depenetrate<H: BipedHost>(host: &mut H, pill: &Pill) -> Pill {
         let centres = if at.bottom == at.top { vec![at.bottom] } else { vec![at.bottom, at.top] };
         let mut pushes: Vec<[f32; 3]> = Vec::new();
         for c in centres {
-            let Some(point) = host.step_surface_near(c, at.radius).await else { continue };
+            let Some(point) = host.step_surface_near(c, at.radius, at.radius, [0.0; 3]).await else { continue };
             let off = sub(c, point);
             let d = length(off);
             if d <= 1e-6 || d >= at.radius - TOUCH {
@@ -544,6 +559,10 @@ fn kept_normal<H: BipedHost>(host: &H, object: u32) -> Option<[f32; 3]> {
 /// Reads what the step needs asynchronously, for the object whose body the
 /// host holds. `None` for a host that runs no move ([`BipedHost::step_collides`]).
 pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared> {
+    prepare_for_step(host, object, true).await
+}
+
+async fn prepare_for_step<H: BipedHost>(host: &mut H, object: u32, ground: bool) -> Option<Prepared> {
     if !host.step_collides() {
         return None;
     }
@@ -551,7 +570,9 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
     let position = core(host, object, ObjectCore::POSITION);
     let crouch = unit(host, object, UnitPart::CROUCH);
     let pill = bipd.as_deref().map(|b| pill_of(b, position, crouch));
-    let contacts = match &pill {
+    // A placed move still needs the pill for object_clip even if the
+    // step does all its ground fitting through the borrowed structure.
+    let contacts = match pill.as_ref().filter(|_| ground) {
         Some(p) => {
             let found = contacts_of(host, p, GROUND_MARGIN).await;
             Some(Contacts {
@@ -589,7 +610,11 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
     let gravity = host.step_gravity();
     // A biped standing on something that moves is carried with it: the step
     // adds the ground's velocity to the biped's.
-    let ground_velocity = host.step_ground_velocity(object).await.filter(|v| *v != [0.0; 3]);
+    let ground_velocity = if ground {
+        host.step_ground_velocity(object).await.filter(|v| *v != [0.0; 3])
+    } else {
+        None
+    };
     Some(Prepared { bipd, numbers: None, pill, contacts, root_motion, gravity, ground_velocity, info, traits })
 }
 
@@ -618,6 +643,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         up: core(host, object, ObjectCore::UP),
         throttle: unit(host, object, UnitPart::THROTTLE),
         desired_facing: unit(host, object, UnitPart::DESIRED_FACING),
+        precise_facing: control & PRECISE_FACING != 0,
         desired_aim: unit(host, object, UnitPart::DESIRED_AIM),
         aim: unit(host, object, UnitPart::AIM),
         ground_normal: kept_normal(host, object),
@@ -1139,7 +1165,8 @@ pub(crate) async fn run<H: BipedHost>(
         undo_lift(host, object).await;
         keep_velocity(host, object);
     }
-    let mut prepared = prepare(host, object).await;
+    let ground = steps.for_model(model).is_none_or(|step| step.needs_biped_ground());
+    let mut prepared = prepare_for_step(host, object, ground).await;
     if let Some(p) = prepared.as_mut() {
         p.numbers = table.zip(p.bipd.as_deref()).map(|(t, b)| Arc::new(t.applied_to(b)));
     }
@@ -1243,6 +1270,17 @@ mod tests {
         let read = StepView::new(&mut f, &prepared, MovementModel::Halo3, 0x1234).biped(o).unwrap();
         assert_eq!((read.jump_velocity, read.gravity_scale, read.stun_duration), (1.0, 1.0, 1.0));
         assert_eq!((read.radius, read.height_standing), (own.radius, own.height_standing), "the object's shape stays");
+    }
+
+    #[test]
+    fn precise_facing_follows_control_bit_three() {
+        let (mut f, o) = standing(0.0);
+        let prepared = Prepared::default();
+        // A body turn with the other control flags left in place.
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 0x0800_8008);
+        assert!(motion(&f, o, &prepared).precise_facing);
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 0x0800_8000);
+        assert!(!motion(&f, o, &prepared).precise_facing);
     }
 
     #[test]
@@ -1728,6 +1766,8 @@ mod tests {
         ]);
         let pill = Pill::upright([0.0, 0.0, -0.05], 1.5, RADIUS);
         let out = block_on(depenetrate(&mut f, &pill));
+        assert!(!f.ray_reaches.is_empty());
+        assert!(f.ray_reaches.iter().all(|&reach| reach == pill.radius));
         near(out.bottom[2], RADIUS, 1e-2);
         assert!(out.bottom[0].abs() <= 0.06, "the walls' pushes cancel or nearly: {:?}", out.bottom);
         // A one-sided wall pushes it along the wall's normal.
@@ -1860,6 +1900,46 @@ mod tests {
         f.floor = Some(-100.0);
         f.boxes = sweeps.then_some(boxes);
         block_on(slide(&mut f, &Pill::upright(origin, 1.5, RADIUS), delta))
+    }
+
+    #[test]
+    fn a_short_sweep_bounds_its_query_and_still_meets_an_endpoint_corner() {
+        let mut f = Fake::default();
+        let step = 0.035;
+        // A centre ray misses the corner. At the endpoint it lies within
+        // TOUCH of the pill, so the volume probe must still see it.
+        let lateral = RADIUS * 0.6;
+        let x = step + ((RADIUS + TOUCH * 0.5).powi(2) - lateral * lateral).sqrt();
+        f.boxes = Some(vec![([x, lateral, -1.0], [2.0, 2.0, 1.0])]);
+        let hit = block_on(sweep_sphere(&mut f, [0.0; 3], [step, 0.0, 0.0], RADIUS)).unwrap();
+        assert!(hit.fraction > 0.9 && hit.fraction <= 1.0);
+        assert!(hit.normal[0] < -0.7 && hit.normal[1] < -0.5);
+        near(f.sphere_radii[0], RADIUS + step + 2.0 * TOUCH, 1e-6);
+        assert!(f.ray_reaches.iter().all(|&reach| reach == RADIUS + LOOK));
+        assert!(f.sphere_radii.windows(2).all(|pair| pair[0] >= pair[1]));
+    }
+
+    #[test]
+    fn a_long_sweep_caps_the_search_and_checks_the_last_short_step() {
+        let mut f = Fake::default();
+        f.boxes = Some(Vec::new());
+        let delta = [2.0 * LOOK + 0.01, 0.0, 0.0];
+        assert!(block_on(sweep_sphere(&mut f, [0.0; 3], delta, RADIUS)).is_none());
+        assert_eq!(f.sphere_radii.len(), 4);
+        near(f.sphere_radii[0], RADIUS + LOOK, 1e-6);
+        near(f.sphere_radii[2], RADIUS + 0.01 + 2.0 * TOUCH, 1e-6);
+        near(f.sphere_radii[3], RADIUS + 2.0 * TOUCH, 1e-6);
+    }
+
+    #[test]
+    fn a_sphere_already_touching_a_wall_stops_the_search_before_the_rays() {
+        let mut f = Fake::default();
+        f.boxes = Some(vec![([RADIUS, -5.0, -5.0], [2.0, 5.0, 5.0])]);
+        let pill = Pill::upright([0.0; 3], 1.5, RADIUS);
+        let hit = block_on(nearest(&mut f, None, &pill, [1.0, 0.0, 0.0])).unwrap();
+        assert_eq!(hit.fraction, 0.0);
+        near(hit.normal[0], -1.0, 1e-6);
+        assert!(f.rays.is_empty());
     }
 
     #[test]
@@ -2070,6 +2150,9 @@ mod tests {
         fn model(&self) -> MovementModel {
             MovementModel::Halo1
         }
+        fn needs_biped_ground(&self) -> bool {
+            false
+        }
         fn serves(&self, kind: Kind) -> bool {
             kind == Kind::Biped
         }
@@ -2078,6 +2161,8 @@ mod tests {
         }
         fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
             let Some(mut m) = host.motion(object) else { return Step::Unported("no motion") };
+            assert!(host.contacts(object).is_none());
+            assert_eq!(m.ground_velocity, [0.0; 3]);
             m.position[1] += 1.0;
             m.velocity = [0.0, 30.0, 0.0];
             m.placed = true;
@@ -2097,6 +2182,7 @@ mod tests {
 
     fn walks_into_a_wall(objects: bool) -> ([f32; 3], [f32; 3]) {
         let (mut f, o) = standing(pill::SKIN);
+        f.ground = Some([3.0, 0.0, 0.0]);
         f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0]), ([-5.0, 0.5, 0.0], [5.0, 5.0, 3.0])]);
         f.objects = objects;
         let mut steps = MovementSteps::default();

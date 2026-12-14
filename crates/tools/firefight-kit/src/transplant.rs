@@ -33,7 +33,7 @@ use map::{
     build::{TagPayload, TagSet},
 };
 use serde::Serialize;
-use tags::repo::{TagKey, TagRepo};
+use tags::repo::{self, TagKey, TagRepo, TagSource};
 use tag_repo_build::build::add_closure;
 
 const VEHI: FourCC = FourCC(*b"vehi");
@@ -103,6 +103,7 @@ pub struct ClassCost {
 
 /// A donor's view of the tree: its tags as that map had them.
 struct View {
+    donor: String,
     repo: TagRepo,
     /// The tags the map's manifest lists.
     held: HashSet<TagKey>,
@@ -124,10 +125,50 @@ impl View {
             .find(|k| k.group == gestalt::UGH)
             .cloned();
         Ok(View {
+            donor: donor.to_owned(),
             repo,
             held: manifest.tags.into_iter().map(|(k, _)| k).collect(),
             ugh,
         })
+    }
+}
+
+impl TagSource for View {
+    fn keys(&self) -> Vec<TagKey> {
+        self.repo.keys()
+    }
+
+    fn read(&mut self, key: &TagKey) -> repo::Result<Option<repo::LooseTag>> {
+        let tag = self.repo.read(key)?;
+        // An older extraction can omit an animation's static poses
+        // when a packed quaternion looks like a pointer. Read the
+        // graph again under the current schema from this same donor's
+        // stored map. Never accept a partial graph or edit the store.
+        if key.group == FourCC(*b"jmad")
+            && let Some(repo::Body::Tree(graph)) = tag.as_ref().map(|t| &t.body)
+            && !graph.losses.is_empty()
+            && self.held.contains(key)
+            && self.repo.has_skeleton(&self.donor)
+        {
+            let map = map::Map::from_reader(self.repo.store_file(&self.donor)?)?;
+            let mut shared = tag_repo_build::SharedFiles::default();
+            let schema = tags::schema::Schema::builtin();
+            let mut src = tag_repo_build::MapSource::new(schema, map, &mut shared)?;
+            return src.read(key);
+        }
+        Ok(tag)
+    }
+
+    fn raw(&mut self, raw: &repo::RawRes) -> repo::Result<Vec<u8>> {
+        self.repo.raw(raw)
+    }
+
+    fn groups(&self) -> Vec<map::TagGroup> {
+        self.repo.groups()
+    }
+
+    fn low_detail_region(&mut self, key: &TagKey) -> repo::Result<Option<repo::LowDetail>> {
+        self.repo.low_detail_region(key)
     }
 }
 
@@ -211,7 +252,7 @@ impl<'a, 'b> Copier<'a, 'b> {
         let before = self.sounds.raw;
         let added = add_closure(
             set,
-            &mut view.repo,
+            view,
             std::slice::from_ref(&key),
             Some(&mut self.sounds),
         )

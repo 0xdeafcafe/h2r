@@ -305,6 +305,36 @@ fn a_byte_form_shows_the_value_after_quantisation() {
     assert_eq!(open.colour.rgba, [0.5, 0.5, 0.5, 1.0], "no alpha on rgb");
 }
 
+#[test]
+fn cancelling_a_live_colour_restores_the_opening_edit_and_respects_later_writes() {
+    let t = Temp::new("cancel");
+    let (mut app, _) = open(&t);
+    let mut settings = app.tag_fields.clone();
+    let paint = |x| Colour::new([x, x, x, 1.0], None);
+    let mut earlier = dialog(&app, "paint");
+    app.dispatch(colour::pick(&app.tags, &mut earlier, paint(0.2)).unwrap());
+    app.dispatch(colour::finish(&mut earlier, &mut settings).unwrap());
+    let before = bytes(&app, 0x1c, 4);
+    let mut picker = dialog(&app, "paint");
+    for x in [0.4, 0.8] {
+        app.dispatch(colour::pick(&app.tags, &mut picker, paint(x)).unwrap());
+        app.dispatch(colour::finish(&mut picker, &mut settings).unwrap());
+    }
+    let mut actions = Vec::new();
+    colour::cancel(&app.tags, &picker, &mut actions);
+    for action in actions.drain(..) {
+        app.dispatch(action);
+    }
+    assert_eq!(bytes(&app, 0x1c, 4), before);
+    app.dispatch(colour::pick(&app.tags, &mut picker, paint(0.5)).unwrap());
+    app.dispatch(colour::pick(&app.tags, &mut earlier, paint(0.6)).unwrap());
+    colour::cancel(&app.tags, &picker, &mut actions);
+    for action in actions {
+        app.dispatch(action);
+    }
+    assert_eq!(word(&bytes(&app, 0x1c, 4)), 0xff99_9999);
+}
+
 /// A drag (several picks, then the mouse let go) is one undo step.
 #[test]
 fn a_drag_is_one_undo_step() {

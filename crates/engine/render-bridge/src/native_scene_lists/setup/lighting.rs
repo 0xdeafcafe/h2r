@@ -77,13 +77,18 @@ pub(super) fn refresh(
     m: &mut Staged<'_>,
     handle: u32,
     body: u32,
-    definition: u32,
+    refresh_colours: bool,
     entry: u32,
     frame: u32,
     pixels: f32,
 ) -> Result<()> {
-    // `0x0003dd10` on the object's record, which `entry` is (`cache`).
-    if m.u8(at(definition, 0x1c)?)? & 1 != 0 {
+    // A published sample can reach the walk before its initial colours.
+    // Static colours have no function to trigger another refresh. Complete
+    // only an empty copy from the body's current RGBs, as a new record does.
+    // Each slot occupies two RGB triples (initial and current) in the body.
+    if refresh_colours
+        || (m.records().is_some() && m.u16(at(body, 0x124)?)? >= 24 && m.u8(at(entry, 0xb8)?)? == 0)
+    {
         object_lighting::colours_at(m, body, entry, SETUP_FPU).map_err(refused)?;
     }
     // The frame path: the class, the light and the pass's answer the sim
@@ -399,9 +404,8 @@ mod tests {
         for k in (0..0x84).step_by(4) {
             m.put_f32(SCENE + k, k as f32);
         }
-        let definition = BODY + 0x100;
         let mut staged = Staged::new(&m);
-        refresh(&mut staged, HANDLE, BODY, definition, ENTRY, 5, 1.0).unwrap();
+        refresh(&mut staged, HANDLE, BODY, false, ENTRY, 5, 1.0).unwrap();
         // The record's +0x54.. is the scene's +0x1c.. for 0x54 bytes.
         for k in (0..0x54).step_by(4) {
             assert_eq!(staged.u32(ENTRY + 0x54 + k).unwrap(), ((0x1c + k) as f32).to_bits(), "+{k:#x}");
@@ -447,6 +451,42 @@ mod tests {
         m
     }
 
+    #[test]
+    fn a_body_without_colour_slots_keeps_its_empty_sample_without_a_write() {
+        let m = record_only();
+        let records = published(LightClass::Own, None, Some(LightPass::Refreshed));
+        let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+        refresh(&mut staged, HANDLE, BODY, false, ENTRY, 40, 200.0).unwrap();
+        assert!(staged.finish().writes.is_empty());
+    }
+
+    #[test]
+    fn a_reused_sample_with_empty_colour_slots_takes_the_current_static_colours_once() {
+        let mut m = fixture(30, 1, 1, 0);
+        m.put_u16(BODY + 0x124, 2 * 24)
+            .put_u16(BODY + 0x126, 0x140)
+            .put_f32(0x0045_dc38, 255.0)
+            .put_f32(BODY + 0x140 + 24, 1.0)
+            .put_f32(BODY + 0x140 + 28, 1.0)
+            .put_f32(BODY + 0x140 + 44, 1.0);
+        let records = published(LightClass::Own, None, Some(LightPass::Refreshed));
+        let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+        let mut sample = Box::new([0; super::super::cache_store::RECORD as usize]);
+        sample[3] = 1;
+        sample[4..8].copy_from_slice(&HANDLE.to_le_bytes());
+        sample[0x54] = 0xab;
+        let entry = staged.records_mut().unwrap().insert(HANDLE, sample).unwrap();
+        assert_eq!(cache(&mut staged, HANDLE).unwrap(), entry);
+        refresh(&mut staged, HANDLE, BODY, false, entry, 40, 200.0).unwrap();
+        assert_eq!(staged.u8(entry + 0xb8).unwrap(), 2);
+        assert_eq!(staged.u32(entry + 0xa8).unwrap(), 0xffff00);
+        assert_eq!(staged.u32(entry + 0xac).unwrap(), 0x0000ff);
+        assert_eq!(staged.u8(entry + 0x54).unwrap(), 0xab);
+        staged.set_u32(entry + 0xa8, 0x123456).unwrap();
+        refresh(&mut staged, HANDLE, BODY, false, entry, 41, 200.0).unwrap();
+        assert_eq!(staged.u32(entry + 0xa8).unwrap(), 0x123456);
+    }
+
     /// The frame path copies the light the sim published with a scene- or
     /// structure-lit object into the record's `+0x54`, and reads neither
     /// the scene lighting nor the active structure.
@@ -460,7 +500,7 @@ mod tests {
         for class in [LightClass::Scene, LightClass::Structure(2)] {
             let records = published(class, Some(SourceLight::Light(light)), None);
             let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
-            refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 5, 1.0).unwrap();
+            refresh(&mut staged, HANDLE, BODY, false, ENTRY, 5, 1.0).unwrap();
             assert_eq!(staged.bytes(ENTRY + 0x54, 0x54).unwrap(), light.to_vec(), "{class:?}");
         }
     }
@@ -471,7 +511,7 @@ mod tests {
         let records = published(LightClass::Structure(4), Some(SourceLight::OutOfRange { index: 4, count: 4 }), None);
         let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
         assert_eq!(
-            refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 5, 1.0),
+            refresh(&mut staged, HANDLE, BODY, false, ENTRY, 5, 1.0),
             Err(Refusal::Lighting(LightingRefusal::BspLight { object: HANDLE, index: 4, count: 4 }))
         );
     }
@@ -484,11 +524,11 @@ mod tests {
         let m = fixture(NONE, 0, 0, 0);
         let records = published(LightClass::Own, None, Some(LightPass::Refreshed));
         let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
-        assert_eq!(refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 40, 200.0), Ok(()));
+        assert_eq!(refresh(&mut staged, HANDLE, BODY, false, ENTRY, 40, 200.0), Ok(()));
         let records = published(LightClass::Own, None, Some(LightPass::NoStore));
         let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
         let Err(Refusal::Lighting(LightingRefusal::SampleDue { cause, period, .. })) =
-            refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 40, 200.0)
+            refresh(&mut staged, HANDLE, BODY, false, ENTRY, 40, 200.0)
         else {
             panic!("a root the step did not refresh is due");
         };
@@ -504,11 +544,11 @@ mod tests {
         let records = published(LightClass::Own, None, Some(LightPass::NoStore));
         let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
         assert_eq!(light_sample(&m, ENTRY, BODY, 40, 200.0), Ok(Sample::Due { period: 3 }));
-        assert_eq!(refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 40, 200.0), Ok(()));
+        assert_eq!(refresh(&mut staged, HANDLE, BODY, false, ENTRY, 40, 200.0), Ok(()));
         let m = fixture(NONE, 0, 0, 0);
         let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
         assert!(matches!(
-            refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 40, 200.0),
+            refresh(&mut staged, HANDLE, BODY, false, ENTRY, 40, 200.0),
             Err(Refusal::Lighting(LightingRefusal::SampleDue { .. }))
         ));
     }
@@ -519,10 +559,10 @@ mod tests {
         let records = published(LightClass::Scene, None, None);
         let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
         assert_eq!(
-            refresh(&mut staged, HANDLE + 1, BODY, BODY + 0x100, ENTRY, 5, 1.0),
+            refresh(&mut staged, HANDLE + 1, BODY, false, ENTRY, 5, 1.0),
             Err(Refusal::Lighting(LightingRefusal::Unpublished { object: HANDLE + 1 }))
         );
         // Published without its light (the source did not read).
-        assert_eq!(refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 5, 1.0), Err(Refusal::Memory));
+        assert_eq!(refresh(&mut staged, HANDLE, BODY, false, ENTRY, 5, 1.0), Err(Refusal::Memory));
     }
 }

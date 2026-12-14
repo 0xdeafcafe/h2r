@@ -312,6 +312,7 @@ impl Water {
                         Some(t) => {
                             let layers = match dim {
                                 D::Cube => 6,
+                                D::D2Array if m.layout == Layout::Flat => 1,
                                 D::D2Array => (t.height / t.width.max(1)).max(1),
                                 _ => 1,
                             };
@@ -321,7 +322,11 @@ impl Water {
                             if m.layout != Layout::None {
                                 logging::warn_once!(target: "native_render", "water look {look}: map {:#x} is not in the texture pack; drawn with a neutral stand-in", m.key);
                             }
-                            let (texel, layers) = missing(slot);
+                            let (texel, layers) = if m.layout == Layout::Flat && matches!(slot, map::DISPLACEMENT | map::SLOPE) {
+                                ([128, 128, 0, 255], 1)
+                            } else {
+                                missing(slot)
+                            };
                             (solid(device, queue, texel, layers, "water stand-in"), 0.0)
                         }
                     };

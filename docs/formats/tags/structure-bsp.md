@@ -85,6 +85,7 @@ Cluster-only fields:
 | `6e` i8 | The sky drawn while the camera is in this cluster: `0x0002b865` passes the camera's cluster to `0x0014b360`, which reads `+0x6e` (-1 is sky 0 when the scenario's `+0x12` bit 1 is set, else no sky) and returns whether that sky has a model; the index reaches the sky draw `0x0003ede0` through `0x004b9eec`, the flag through `0x004b9ee9`. When the sky's `+0x10` has bit 5, its RGB at `+0xa0` replaces the view's clear colour | E |
 | `72`, `74` i16 | Background sound and sound environment: indices into the structure's own palettes `sbsp+0xd4` (`0x64` each) and `+0xdc` (`0x48` each), -1 none. The ambience pass reads the listener's cluster (its collision leaf's, `sbsp+0x2c` `i16` at `+0`) and keeps 64-entry arrays, so an index must be below 64 | E `0x0011bf46`, `0x0018d730`..`0x0018d8a5`, `0x0018ddf0`..`0x0018de0d`; V: all 4,191 retail clusters in range; on all 160 structures the two palettes name the scenario's (`scnr+0x250`, `+0x258`) entry for entry (`h1-convert/tests/h2_sbsp.rs`) |
 | `78`, `7a` i16 | Ambience and reverb sound cluster (`sbsp+0x148`, `+0x150`) | E `0x0018d7b4`, `0x0018dd10` (unchecked) |
+| `7c`, `7e` i16 | First runtime decal and count | V. The cluster ranges concatenate in order to cover `sbsp+0xf4` exactly. Empty runs have first index -1. |
 | `84` block, 8 | Predicted resources (the cluster's; not the root's `sbsp+0x84`, the weather palette, E `0x00036cb8`, `0x000385a3`, which the converter leaves empty): u16 type, u16 index, tag datum. Type 0 is image *index* of a bitmap (E `0x0016e656`, unchecked against the image count), 3 cluster *index*'s geometry block (E `0x0016e68e`), 2 a render model, 4 and 6..8 instanced and lightmap geometry buckets (E `0x0016e770`..`0x0016e8f0`, which index the lightmap group's tables unchecked). The engine predicts the camera cluster's list and those of the clusters it sees (E `0x0003f495`, `0x0003f4da` → `0x0016e5e0`) | E; V: every retail multiplayer cluster has one, including its own type 3 and type 7 entries and its shaders' bitmaps |
 | `8c` block, u16 | Portals | V |
 | `94` u32 | The structure checksum (`sbsp+0x08`) | V: equal on every retail multiplayer cluster |
@@ -97,10 +98,12 @@ Placements:
 | `04`, `10`, `1c` f32×3 | Forward, left, up basis rows | V: orthonormal and right-handed (tolerance 1e-3) on every placement |
 | `28` f32×3 | Translation | V: finite; rendered instances sit on their host geometry |
 | `34` i16 | Definition index | E `0x000410c5` (`movsx word [inst+34h]`); V: always in range |
+| `3c` f32×3 | World-space bounding sphere centre | V. Matches the transformed definition centre (`+0x60`) within 0.01 world units per axis. |
+| `48` f32 | World-space bounding sphere radius | V. Matches the definition radius (`+0x6c`) times the instance scale within 0.01 world units. |
 
 World position = `translation + scale × (x·forward + y·left + z·up)`. The
-split into a scalar and a rigid basis is V (the checks above, which the
-validator enforces), not E; nothing is claimed for the bytes from `+36`.
+validator checks the scale and the rigid basis. The stored sphere comes from
+applying that transform to the definition’s local sphere.
 
 ### Geometry block info (`0x24` bytes)
 
@@ -119,6 +122,7 @@ validator enforces), not E; nothing is claimed for the bytes from `+36`.
 
 Lightmap cluster and instance geometry never has a raw block on the disc. Most
 of those headers keep a nonzero section and resource size with no resources.
+
 In 44 of them (in-tag sections) the runtime block at `4c` points into the tag
 with count 1, and the block info may carry resource entries and runtime state.
 These are range-checked, kept in `GeometryHeader::embedded_section` and not
@@ -129,7 +133,9 @@ decoded. Anywhere else, an absent block must have no resources.
 A raw block is `blkh` (FourCC), u32 resource size, the section struct, the
 resource area, then `blkf`. Every resource is preceded by an `rsrc` FourCC and
 its offset is relative to the start of the resource area. E: the fixup adds 8
-to skip the header (`0x00223c7e`, `0x00223cc0`). V: framing and markers hold on
+to skip the header (`0x00223c7e`, `0x00223cc0`).
+
+V: framing and markers hold on
 every loaded block. The FourCC values are verified framing, not engine checks;
 the engine does not test them. The decoder refuses blocks over 16 MiB before
 reading them.
@@ -214,7 +220,9 @@ first code's size rounded up to 16 (`0x00044f7a`..`0x00044fac`, then
 `0x00045a80`); that layout is not decoded. A table count of 0 sends the
 cluster down the object branch, which reads the render entry's null object
 (E `0x0004539c`); a mask count (`+0x24`) of 0 keeps the cluster out of the
-pass. Lightmap buckets use an 8-byte struct whose only field is
+pass.
+
+Lightmap buckets use an 8-byte struct whose only field is
 a descriptor block at `00` (`BUCKET_SECTION`). Render models use a `0x70`
 byte struct (`MODEL_SECTION`, map-format.md).
 
@@ -314,7 +322,9 @@ The engine multiplies the selected offset by 4 and writes it into the
 bucket's first descriptor (`0x0004d3a1`, `0x0004d331`). For an instance it
 reads the first entry (E `0x0004d37f`, `0x0004d386`); for a cluster it reads
 the entry chosen by a 9-bit field of the render key (E `0x0004d309`..
-`0x0004d311`). Neither path tests for `0xffff`. The decoder's `None` for
+`0x0004d311`). Neither path tests for `0xffff`.
+
+The decoder's `None` for
 `0xffff` is a disc observation only: 66 references hold it as their first
 entry, and the validator skips those. The engine reads an entry
 unconditionally, so an empty offsets block is rejected.

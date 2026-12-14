@@ -43,7 +43,7 @@
 //! | `1ec500` | `edi`, `esi` object | `al` |
 //! | `d6660` | `edx` `&packet`, stack: effect | the packet |
 //! | `d66d0` | stack: object, `&packet + 8` | |
-//! | `d7b80` | stack: `&packet`, object, -1, -1, -1, 0 | |
+//! | `d7b80` | `eax` packet, `ecx` from packet setup, `esi` object (caller `dda82`), stack: `&packet`, object, -1, -1, -1, 0 | |
 //! | `b7740` | `eax` object, `ecx` `&linear`, `edi` 0, stack: 0 | |
 //! | `1c4b00` | `eax` object, `ebx` `&velocity`, stack: 0, 1 | the velocity |
 //! | `b9b90` | `edx` 0, stack: object | |
@@ -216,8 +216,8 @@ pub struct BipedCalls {
     /// The object being updated: a callout's return reads its tree again.
     object: u32,
     /// The game stores a registered step reads, taken from the process the
-    /// first time the step asks ([`BipedHost::step_store`]) and given back at
-    /// the entry's end.
+    /// first time the step asks ([`BipedHost::step_store`]) and given back
+    /// before the next callout or at the entry's end.
     stores: Option<sim_objects::steps::HeldStores>,
     /// Whether the collision queries take the objects a placed biped must
     /// not pass ([`BipedHost::step_solid_objects`]).
@@ -235,10 +235,31 @@ const ONLY_IN_WORLD: u32 = 1 << 18;
 /// here, by its own collision model (as Halo 1's biped is stopped by it).
 const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 15) | (1 << 16);
 
-/// `flags` for the objects a placed biped must not pass: the in-world test
-/// off and [`SOLID_TYPES`] named.
-fn solid_flags(flags: u32) -> u32 {
-    (flags & !ONLY_IN_WORLD) | SOLID_TYPES
+/// Both the ray (1697c0) and volume (16a440) search the base BSP with
+/// bit 0, its instances with bit 2 and object lists with bit 3.
+const STRUCTURE_AND_INSTANCES: u32 = 1 | 4;
+const OBJECT_LISTS: u32 = 8;
+
+/// The ground probe's in-world bit also excludes structure instances
+/// without a pathfinding reference (1689b0). A pill must still hit those
+/// surfaces, including steep rocks that have no walkable sector. Only
+/// the separate object clip adds the placed biped's solid object types.
+fn movement_flags(probe: u32, object_clip: bool) -> u32 {
+    let flags = probe & !ONLY_IN_WORLD;
+    if object_clip {
+        // The movement step already placed the pill against the level
+        // and static instances. Mixing them into this second sweep both
+        // repeats their contacts and can hide the object behind a floor hit.
+        (flags & !STRUCTURE_AND_INSTANCES) | OBJECT_LISTS | SOLID_TYPES
+    } else {
+        flags
+    }
+}
+
+/// The call at `0xdda82` uses the packet address loaded into EAX at
+/// `0xdda7d` and the unit in ESI. ECX carries through from packet setup.
+fn damage_send(packet: u32, object: u32, setup_ecx: u32) -> GuestCall {
+    GuestCall::new(DAMAGE_SEND).eax(packet).ecx(setup_ecx).esi(object).args([packet, object, NONE, NONE, NONE, 0])
 }
 
 /// The table the last biped entry worked on, for the next one
@@ -246,13 +267,23 @@ fn solid_flags(flags: u32) -> u32 {
 /// end, so an entry that runs inside another's callout imports its own.
 static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
 
+/// Each vector occupies a 16-byte slot. Zero the padding and any output
+/// record in the same write, before the guest can observe the frame.
+fn vector_frame<const BYTES: usize>(vectors: &[[f32; 3]]) -> [u8; BYTES] {
+    let mut bytes = [0; BYTES];
+    for (i, vector) in vectors.iter().enumerate() {
+        let slot = &mut bytes[i * 16..][..16];
+        for (word, value) in slot.chunks_exact_mut(4).zip(vector) {
+            word.copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    bytes
+}
+
 impl BipedCalls {
-    /// The collision query's flags: the ground probe's (`e30c0`'s second
-    /// `push`, read from the image), or, while [`BipedHost::step_solid_objects`]
-    /// holds, those with the in-world test off and the solid types named.
+    /// Derive physical step queries from the ground probe at `e30c0`.
     fn ray_flags(&self) -> u32 {
-        let flags = self.read32(RAY_FLAGS);
-        if self.solid { solid_flags(flags) } else { flags }
+        movement_flags(self.read32(RAY_FLAGS), self.solid)
     }
 
     /// The host for one entry on `object`. The table is the one the last
@@ -279,14 +310,16 @@ impl BipedCalls {
     /// table is kept for the next entry.
     pub fn finish(mut self) {
         self.flush();
-        if let Some(stores) = self.stores.take() {
-            sim_objects::steps::put_stores(stores);
-        }
         *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
     }
 
-    /// The changed slots go back to the arena.
+    /// Publish both kinds of state before calling another entry. A movement
+    /// request can send falling damage through `d7b80`, whose aftermath needs
+    /// the same store even when the object table has no changes to scatter.
     fn flush(&mut self) {
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
         let dirty = self.table.dirty_slots();
         if dirty.is_empty() {
             return;
@@ -350,6 +383,17 @@ impl BipedCalls {
             .unwrap_or_else(|e| panic!("biped: the slot of {raw:08x} is unreadable after a callout: {e:?}"));
     }
 
+    /// Run the same collision query for both the contact plane and the
+    /// hit source. The result is scratch, read before the next callout.
+    async fn cast_step_ray(&mut self, start: [f32; 3], delta: [f32; 3], label: &str) -> Option<u32> {
+        let s = self.scratch(0x80);
+        self.put(s.at(0), &vector_frame::<0x80>(&[start, delta]));
+        let hit = s.at(0x20);
+        let args = [self.ray_flags(), s.at(0), s.at(0x10), self.object, self.held_child(), hit];
+        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args(args));
+        (self.go(label, g).await.eax as u8 != 0).then_some(hit)
+    }
+
     /// A link of object `raw`, none when the table holds no such object.
     fn link(&self, raw: u32, field: guest_layout::Off<guest_layout::Datum>) -> u32 {
         self.table.at_slot_of(raw).map_or(NONE, |(_, r)| r.field(field).raw())
@@ -396,24 +440,32 @@ impl BipedCalls {
         self.reload();
     }
 
-    /// The damage packet of `effect` sent to `object`, as `dd990` and
-    /// `e3700` send it ([`BipedHost::damage_packet`]). A `share` is written
-    /// over the packet's `+54` after `d6660` (which leaves 1 there): the
-    /// weight `d9b60` gives the damage's range against its lower bound.
-    async fn damage(&mut self, object: u32, effect: u32, share: Option<f32>) {
-        let s = self.scratch(0x88);
-        self.put(s.at(0x7c), &0xffffu16.to_le_bytes());
-        let g = s.below(GuestCall::new(points::DAMAGE_DATA_INIT.base).edx(s.at(0)).args([effect]));
-        self.go("biped damage init d6660", g).await;
+    /// Finish the packet initialized by `d6660`. A scaled landing only
+    /// changes the share that `d9b60` applies to the damage range. Keep
+    /// the unowned packet and leave its flags clear. On a terminal fall
+    /// `dd990` and `e3700` set bit 2, which makes `d7b80` deplete the
+    /// victim before applying the damage, and fill the owner via `d66d0`.
+    fn prepare_damage(&mut self, s: Scratch, object: u32, share: Option<f32>) -> Option<GuestCall> {
         if let Some(share) = share {
             self.put(s.at(PACKET_SHARE), &share.to_le_bytes());
+            return None;
         }
         let word = self.read32(s.at(4)) | 4;
         self.put(s.at(4), &word.to_le_bytes());
         self.put(s.at(0x84), &[1]);
-        let g = s.below(GuestCall::new(DAMAGE_APPLY).args([object, s.at(8)]));
-        self.go("biped damage d66d0", g).await;
-        let g = s.below(GuestCall::new(DAMAGE_SEND).args([s.at(0), object, NONE, NONE, NONE, 0]));
+        Some(s.below(GuestCall::new(DAMAGE_APPLY).args([object, s.at(8)])))
+    }
+
+    /// Send a scaled landing or the terminal packet of [`BipedHost::damage_packet`].
+    async fn damage(&mut self, object: u32, effect: u32, share: Option<f32>) {
+        let s = self.scratch(0x88);
+        self.put(s.at(0x7c), &0xffffu16.to_le_bytes());
+        let g = s.below(GuestCall::new(points::DAMAGE_DATA_INIT.base).edx(s.at(0)).args([effect]));
+        let mut regs = self.go("biped damage init d6660", g).await;
+        if let Some(g) = self.prepare_damage(s, object, share) {
+            regs = self.go("biped damage d66d0", g).await;
+        }
+        let g = s.below(damage_send(s.at(0), object, regs.ecx));
         self.go("biped damage send d7b80", g).await;
     }
 
@@ -481,6 +533,8 @@ impl FrameHost for BipedCalls {
         self.frame_words(s.at(0x68))
     }
 }
+
+mod surface;
 
 impl BipedHost for BipedCalls {
     fn table(&self) -> &ObjectTable {
@@ -820,37 +874,18 @@ impl BipedHost for BipedCalls {
         // start and delta at `+0` and `+10`, the hit record (`+4` the
         // fraction, `+28` the plane) at `+20`. The biped is the object it
         // ignores.
-        let s = self.scratch(0x80);
-        let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
-        self.put(s.at(0), &words);
-        self.put(s.at(0x20), &[0; 0x60]);
-        let flags = self.ray_flags();
-        let ignore = self.object;
-        let held = self.held_child();
-        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, held, s.at(0x20)]));
-        if self.go("biped step ray 1697c0", g).await.eax as u8 == 0 {
-            return None;
-        }
-        let at = s.at(0x20);
-        let f = |off: u32| f32::from_bits(self.read32(at + off));
-        Some(biped::step_host::RayHit { fraction: f(4), normal: [f(0x28), f(0x2c), f(0x30)] })
+        let at = self.cast_step_ray(start, delta, "biped step ray 1697c0").await?;
+        let (fraction, normal) = self.cx.read(|m| (m.f32(at + 4), m.vec3(at + 0x28)));
+        Some(biped::step_host::RayHit {
+            fraction: fraction.unwrap_or_else(|e| panic!("biped: read hit fraction at {at:#x}: {e:?}")),
+            normal: normal.unwrap_or_else(|e| panic!("biped: read hit normal at {at:#x}: {e:?}")),
+        })
     }
 
     async fn step_source(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<biped::step_host::HitSource> {
         // `1697c0` as `step_ray`; the record's word `+0` is 1 for a structure
         // hit and 4 for an object's, whose handle is at `+40`.
-        let s = self.scratch(0x80);
-        let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
-        self.put(s.at(0), &words);
-        self.put(s.at(0x20), &[0; 0x60]);
-        let flags = self.ray_flags();
-        let ignore = self.object;
-        let held = self.held_child();
-        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, held, s.at(0x20)]));
-        if self.go("biped step source 1697c0", g).await.eax as u8 == 0 {
-            return None;
-        }
-        let at = s.at(0x20);
+        let at = self.cast_step_ray(start, delta, "biped step source 1697c0").await?;
         Some(match self.read32(at) {
             4 => biped::step_host::HitSource::Object(self.read32(at + 0x40)),
             _ => biped::step_host::HitSource::Structure,
@@ -865,7 +900,7 @@ impl BipedHost for BipedCalls {
         self.solid = on;
     }
 
-    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, ray_reach: f32, direction: [f32; 3]) -> Option<[f32; 3]> {
         // The sphere contact query `16a8e0` (a guest callout, as the light
         // link's: `entry/live_in/table.rs` has it): flags, the centre, the
         // radius, the object it ignores, none, a point out at `+10` and a
@@ -881,9 +916,7 @@ impl BipedHost for BipedCalls {
         // until its top sphere met it (riverworld, lockout). The surface is
         // found by a ray (`1697c0`) from the centre against that push.
         let s = self.scratch(0x20);
-        let words: Vec<u8> = center.iter().chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
-        self.put(s.at(0), &words);
-        self.put(s.at(0x10), &[0; 0x10]);
+        self.put(s.at(0), &vector_frame::<0x20>(&[center]));
         let flags = self.ray_flags();
         let ignore = self.object;
         let held = self.held_child();
@@ -892,16 +925,9 @@ impl BipedHost for BipedCalls {
             return None;
         }
         let at = s.at(0x10);
-        let mean = [0, 4, 8].map(|off| f32::from_bits(self.read32(at + off)));
+        let mean = self.cx.read(|m| m.vec3(at)).unwrap_or_else(|e| panic!("biped: read sphere push at {at:#x}: {e:?}"));
         let push = [mean[0] - center[0], mean[1] - center[1], mean[2] - center[2]];
-        let len = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
-        if !(len > 1e-6) {
-            // No surface the sphere reaches pushes it.
-            return None;
-        }
-        let back = push.map(|x| -x / len * radius);
-        let hit = self.step_ray(center, back).await?;
-        Some([0, 1, 2].map(|i| center[i] + back[i] * hit.fraction))
+        surface::nearest(center, push, ray_reach, direction, self).await
     }
 
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
@@ -1016,8 +1042,7 @@ impl BipedHost for BipedCalls {
         // edx the up; stdcall `(object, 0, 0)`), as the teleport calls it: it
         // tells the character physics component of the move.
         let s = self.scratch(0x30);
-        let words: Vec<u8> = position.iter().chain(&[0.0]).chain(&forward).chain(&[0.0]).chain(&up).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
-        self.put(s.at(0), &words);
+        self.put(s.at(0), &vector_frame::<0x30>(&[position, forward, up]));
         let g = s.below(GuestCall::new(OBJECT_SET_POSITION).eax(s.at(0)).ecx(s.at(0x10)).edx(s.at(0x20)).args([object, 0, 0]));
         self.go("biped place b75a0", g).await;
     }
@@ -1049,6 +1074,13 @@ impl BipedHost for BipedCalls {
             Request::FallingDamage { scale } => {
                 if let Some(effect) = self.falling_effect(FALLING_DAMAGE).filter(|_| !self.network_mode_4()) {
                     self.damage(object, effect, Some(scale)).await;
+                }
+            }
+            Request::CheckTerminalFall => {
+                // Registered movement replaces airborne_move. Its e3700
+                // call checks the final velocity and the unit's immunity.
+                if !self.network_mode_4() {
+                    self.seat_exit(object).await;
                 }
             }
             Request::TerminalDamage => {
@@ -1300,6 +1332,63 @@ fn ramp_timing_matters(multiplier: f32) -> bool {
     multiplier != 1.0
 }
 
+#[test]
+fn scaled_landing_does_not_force_depletion_even_at_full_share() {
+    use runtime::guest::{Guest, Permissions};
+    use std::sync::Mutex;
+
+    let mut guest = Guest::new();
+    let s = Scratch { base: 0x700000, bytes: 0x90 };
+    guest.map(s.base, 0x1000, 0x10_0000, Permissions::RW).unwrap();
+    let mut host = BipedCalls {
+        cx: Cx::new(Mutex::new(guest), Regs::default()),
+        held: 0,
+        table: ObjectTable::default(),
+        object: 1,
+        stores: None,
+        solid: false,
+    };
+    // The initialized packet has no owner, a full share and zero flags.
+    host.put(s.at(8), &NONE.to_le_bytes());
+    for scale in [0.0f32, 0.125, 1.0] {
+        host.put(s.at(PACKET_SHARE), &1.0f32.to_le_bytes());
+        assert!(host.prepare_damage(s, 1, Some(scale)).is_none());
+        assert_eq!(host.read32(s.at(PACKET_SHARE)), scale.to_bits());
+        assert_eq!(host.read32(s.at(4)), 0);
+        assert_eq!(host.read32(s.at(8)), NONE);
+        assert_eq!(host.read32(s.at(0x84)), 0);
+    }
+    let owner = host.prepare_damage(s, 1, None).expect("terminal fall takes the victim as owner");
+    assert_eq!(owner.target, DAMAGE_APPLY);
+    assert_eq!(owner.args, [1, s.at(8)]);
+    assert_eq!(host.read32(s.at(4)), 4);
+    assert_eq!(host.read32(s.at(0x84)), 1);
+    assert_eq!(host.read32(s.at(PACKET_SHARE)), 1.0f32.to_bits());
+}
+
+#[test]
+fn a_nested_damage_call_releases_the_movement_stores_even_with_a_clean_table() {
+    use std::future::Future;
+    use std::sync::Mutex;
+    use std::task::{Context, Waker};
+
+    let mut host = BipedCalls {
+        cx: Cx::new(Mutex::new(runtime::guest::Guest::new()), Regs::default()),
+        held: 0,
+        table: ObjectTable::default(),
+        object: 1,
+        stores: Some(Default::default()),
+        solid: false,
+    };
+    // Suspend at the guest boundary, before the damage host takes the stores.
+    {
+        let call = damage_send(0x1000, host.object, 0x1008);
+        let mut send = std::pin::pin!(host.go("biped damage send d7b80", call));
+        assert!(send.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    }
+    assert!(host.stores.is_none());
+}
+
 #[cfg(test)]
 mod ramp_gap_tests {
     use super::ramp_timing_matters;
@@ -1315,7 +1404,26 @@ mod ramp_gap_tests {
 
 #[cfg(test)]
 mod solid_type_tests {
-    use super::{ONLY_IN_WORLD, SOLID_TYPES, solid_flags};
+    use super::{ONLY_IN_WORLD, SOLID_TYPES, movement_flags};
+
+    #[test]
+    fn step_call_frames_keep_vector_bits_padding_and_clear_results() {
+        let vectors = [[-0.0, 1.0, -2.5], [3.0, f32::from_bits(0x7fc0_0007), 0.25], [0.0, 0.0, 1.0]];
+        let check = |bytes: &[u8], n| {
+            let mut expected = Vec::new();
+            for v in &vectors[..n] {
+                for f in v {
+                    expected.extend_from_slice(&f.to_le_bytes());
+                }
+                expected.extend_from_slice(&[0; 4]);
+            }
+            expected.resize(bytes.len(), 0);
+            assert_eq!(bytes, expected);
+        };
+        check(&super::vector_frame::<0x80>(&vectors[..2]), 2);
+        check(&super::vector_frame::<0x20>(&vectors[..1]), 1);
+        check(&super::vector_frame::<0x30>(&vectors), 3);
+    }
 
     /// A query's type bit for an object type (`1 << (4 + type)`).
     const fn bit(object_type: u32) -> u32 {
@@ -1326,18 +1434,35 @@ mod solid_type_tests {
     fn a_placed_biped_is_stopped_by_bipeds_vehicles_scenery_crates_and_creatures() {
         for (name, ty) in [("biped", 0), ("vehicle", 1), ("scenery", 6), ("crate", 11), ("creature", 12)] {
             assert_ne!(SOLID_TYPES & bit(ty), 0, "{name} is solid");
-            assert_ne!(solid_flags(0) & bit(ty), 0, "{name} is named whatever the probe asked");
+            assert_ne!(movement_flags(0, true) & bit(ty), 0, "{name} is named whatever the probe asked");
         }
         // Weapons, equipment, projectiles and garbage are walked over.
         for ty in [2, 3, 4, 5] {
-            assert_eq!(solid_flags(0) & bit(ty), 0, "type {ty} stays out");
+            assert_eq!(movement_flags(0, true) & bit(ty), 0, "type {ty} stays out");
         }
+    }
+
+    #[test]
+    fn object_clip_excludes_level_surfaces_but_keeps_the_object_list() {
+        let solid = movement_flags(0x0084_000d, true);
+        assert_eq!(solid, 0x0080_0008 | SOLID_TYPES);
+        assert_eq!(movement_flags(0, true), 8 | SOLID_TYPES);
+        // A step that delegates placement still needs the entire level.
+        assert_eq!(movement_flags(0x0084_000d, false), 0x0080_000d);
+    }
+
+    #[test]
+    fn pill_slide_keeps_collision_only_instances_without_changing_object_types() {
+        // Probe immediate at e323e. The ray also has to see static
+        // instances that the sphere contact query does not visit.
+        assert_eq!(movement_flags(0x0084_000d, false), 0x0080_000d);
+        assert_eq!(movement_flags(bit(7) | ONLY_IN_WORLD, false), bit(7));
     }
 
     #[test]
     fn the_solid_query_drops_the_in_world_test_and_keeps_the_probes_other_bits() {
         let probe = ONLY_IN_WORLD | (1 << 19) | bit(9);
-        let solid = solid_flags(probe);
+        let solid = movement_flags(probe, true);
         assert_eq!(solid & ONLY_IN_WORLD, 0);
         assert_ne!(solid & (1 << 19), 0);
         assert_ne!(solid & bit(9), 0);

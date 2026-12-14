@@ -7,6 +7,9 @@
 //! listed here is preserved untouched; see docs/tools/scenario-edit/scenario-editor.md for the
 //! per-field addresses.
 
+/// Cluster-qualified, world-space BSP switch volumes.
+pub mod cluster_switch;
+
 /// The scenario blocks the editor and Forge share.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum BlockKind {

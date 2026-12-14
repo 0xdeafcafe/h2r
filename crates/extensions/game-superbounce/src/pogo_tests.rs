@@ -51,7 +51,7 @@ fn bounced(chain: u32, monster: bool, vz: f32) -> Vec<RiderTick> {
 }
 
 #[test]
-fn the_trick_is_the_chains_count_and_a_monster_is_a_front_flip() {
+fn the_trick_is_the_charge_and_a_monster_is_a_front_flip() {
     use Trick::*;
     assert_eq!(trick_for(0, false), None);
     assert_eq!(trick_for(0, true), None);
@@ -112,7 +112,7 @@ fn on_the_ground_the_stick_is_carried() {
         assert_eq!(s.mounted, 0.0);
         assert_eq!(s.compress, 0.0);
         assert_eq!(s.trick, None);
-        assert!(!s.posed());
+        assert!(s.posed());
         assert_eq!(s.style, STYLE);
     }
 }
@@ -151,9 +151,11 @@ fn a_takeoff_mounts_over_the_mount_ticks() {
 }
 
 #[test]
-fn a_touchdown_compresses_and_a_bounce_springs_with_the_chains_trick() {
+fn a_touchdown_compresses_and_a_bounce_springs_with_the_charged_trick() {
     let mut r = riding();
-    let steps = run(&mut r, &bounced(5, false, 12.0));
+    r.charge = 4;
+    let steps = run(&mut r, &bounced(1, false, 12.0));
+    assert_eq!(r.charge(), 5);
     assert_eq!(sample(&steps[0]).phase, Phase::Compress);
     assert_eq!(steps[0].cue, Some(Cue::Compress));
     // The piston is in by the second tick and stays in until the verdict.
@@ -225,7 +227,7 @@ fn the_piston_springs_out_and_the_flare_fades() {
 }
 
 #[test]
-fn every_chain_count_shows_its_trick_and_a_monster_the_front_flip() {
+fn every_charge_level_shows_its_trick_and_a_monster_the_front_flip() {
     for (chain, monster, want) in [
         (1, false, Trick::NoHander),
         (2, false, Trick::CanCan),
@@ -236,11 +238,13 @@ fn every_chain_count_shows_its_trick_and_a_monster_the_front_flip() {
         (7, false, Trick::HeelClicker),
         (8, false, Trick::ThreeSixty),
         (9, false, Trick::Flair),
-        (20, false, Trick::Flair),
         (2, true, Trick::FrontFlip),
     ] {
         let mut r = riding();
-        run(&mut r, &bounced(chain, monster, 17.0));
+        for _ in 1..chain {
+            run(&mut r, &bounced(1, false, 12.0));
+        }
+        run(&mut r, &bounced(1, monster, 17.0));
         let at_apex = sample(&r.step(Some(&tick(true, 0.0))));
         assert_eq!(at_apex.trick.map(|t| t.0), Some(want), "chain {chain}");
         let p = at_apex.trick.unwrap().1;
@@ -283,6 +287,27 @@ fn a_trick_takes_a_share_of_the_hang_time_up_to_its_longest() {
     assert_eq!(trick_progress(-100.0, 1.0), 1.0);
     assert_eq!(trick_progress(f32::NAN, 1.0), 1.0);
     assert_eq!(trick_progress(1.0, 0.0), 1.0);
+    assert_eq!(trick_progress(1.0, f32::NAN), 1.0);
+}
+
+#[test]
+fn windup_and_recovery_mirror_each_other_around_the_apex() {
+    for trick in Trick::ALL {
+        let seconds = trick_seconds(trick, 12.0).unwrap();
+        assert!((1.2..=2.0).contains(&seconds));
+        let at = |t: f32| trick_progress((0.5 - t) * GRAVITY * seconds, seconds);
+        assert_eq!(at(0.5), 0.5);
+        // The first and last frames move less than a frame near the apex.
+        let frame = 1.0 / (seconds * TICK_RATE);
+        let middle = at(0.5) - at(0.5 - frame);
+        assert!(at(frame) > 0.0 && at(frame) < middle * 0.25, "{trick:?}");
+        assert!(1.0 - at(1.0 - frame) < middle * 0.25, "{trick:?}");
+        for i in 0..50 {
+            let t = i as f32 / 100.0;
+            assert!(at(t) < at(t + 0.01), "{trick:?} at {t}");
+            assert!((at(t) + at(1.0 - t) - 1.0).abs() < 1e-6, "{trick:?} at {t}");
+        }
+    }
 }
 
 #[test]
@@ -304,6 +329,8 @@ fn a_landing_with_no_bounce_settles_and_dismounts() {
     assert_eq!(last.phase, Phase::Carried);
     assert_eq!(last.mounted, 0.0);
     assert_eq!(last.compress, 0.0);
+    // The carry takes over without an unposed frame at zero mount weight.
+    assert!(steps[settle..].iter().all(|s| sample(s).posed()));
     // Getting off only goes one way.
     let mounted: Vec<_> = steps[settle..].iter().map(|s| sample(s).mounted).collect();
     assert!(mounted.windows(2).all(|w| w[1] <= w[0]), "{mounted:?}");
@@ -352,7 +379,9 @@ fn a_bounce_filed_while_carried_still_springs() {
     assert_eq!(sample(&s).phase, Phase::Spring);
     assert_eq!(s.cue, Some(Cue::Spring));
     let at_apex = sample(&run(&mut r, &[tick(true, 6.0), tick(true, 0.0)])[1]);
-    assert_eq!(at_apex.trick.map(|t| t.0), Some(Trick::CanCan));
+    // The fresh stick earns its first cell even though the chain is at two.
+    assert_eq!(r.charge(), 1);
+    assert_eq!(at_apex.trick.map(|t| t.0), Some(Trick::NoHander));
 }
 
 #[test]
@@ -367,7 +396,13 @@ fn a_forced_trick_plays_from_its_start_on_the_ground() {
     assert!(shown.iter().all(|(t, _)| *t == Trick::BarSpin));
     assert!(shown.windows(2).all(|w| w[1].1 > w[0].1));
     assert!(shown[0].1 > 0.0 && shown[shown.len() - 1].1 < 1.0);
-    // Shown on the stick, then back to the hands.
+    // The preview follows the flight's windup and recovery tick for tick.
+    for (i, &(_, p)) in shown.iter().enumerate() {
+        let seconds_to_apex = (of as f32 * 0.5 - (i + 1) as f32) / TICK_RATE;
+        let live = trick_progress(seconds_to_apex * GRAVITY, of as f32 / TICK_RATE);
+        assert!((live - p).abs() < 1e-6, "tick {i}: {live} vs {p}");
+    }
+    // Shown on the stick, then back under the arm.
     assert_eq!(sample(&steps[0]).mounted, 1.0);
     assert_eq!(sample(steps.last().unwrap()).trick, None);
     assert_eq!(sample(steps.last().unwrap()).mounted, 0.0);
@@ -454,4 +489,42 @@ fn riders_keep_one_per_slot_and_drop_those_who_left() {
     riders.keep(&[5]);
     assert_eq!(riders.rider(2), Some(&Rider::new()));
     assert_ne!(riders.rider(5), Some(&Rider::new()));
+}
+
+#[test]
+fn pack_survives_separate_landings_pays_for_flair_and_ignores_previews() {
+    let mut r = riding();
+    r.force(Trick::Flair);
+    run(&mut r, &[tick(false, 0.0); 90]);
+    assert_eq!(r.charge(), 0);
+    run(&mut r, &bounced(1, true, 17.0));
+    assert_eq!(r.charge(), 2);
+    for level in 3..=CAPACITY {
+        run(&mut r, &[tick(false, 0.0); 60]);
+        run(&mut r, &bounced(1, false, 12.0));
+        assert_eq!(r.charge(), level);
+    }
+    let apex = sample(&r.step(Some(&tick(true, 0.0))));
+    assert_eq!(apex.trick.unwrap().0, Trick::Flair);
+    assert_eq!(r.charge(), CAPACITY);
+    r.step(Some(&tick(true, -6.0)));
+    r.step(Some(&tick(false, 0.0)));
+    assert_eq!(r.charge(), 0);
+    r.step(Some(&bounce(10.0, 10, false)));
+    assert_eq!(r.charge(), 1);
+    r.step(None);
+    assert_eq!(r.charge(), 0);
+}
+
+#[test]
+fn charge_follows_a_single_equipped_stick_and_its_rider() {
+    let mut riders = Riders::new();
+    for pair in [(1, 3), (2, 3), (2, 4)] {
+        riders.equip(0, Some(pair));
+        assert_eq!(riders.rider(0).unwrap().charge(), 0);
+        riders.step(0, Some(&bounce(12.0, 1, false)));
+        riders.equip(0, Some(pair));
+        assert_eq!(riders.rider(0).unwrap().charge(), 1);
+        assert_eq!(riders.rider(1).unwrap().charge(), 0);
+    }
 }

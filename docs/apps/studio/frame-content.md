@@ -19,7 +19,7 @@ A blue selection fill distinguishes the active tool from neutral hover. [Studio 
 |---|---|
 | Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
-| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
+| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
 | Radius | 4 controls, tabs, chips, wells, child wells and the focus ring (`CONTROL_R`), 3 checkboxes and slider grabs, 6 popups, menus, combo lists and tooltips (`POPUP_R`), 5 scrollbars; panes and full-width list rows stay square |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
 | Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
@@ -72,14 +72,32 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 
 ### Content menu
 
-Open **Game types & modes** to choose a map editor, rule script or
-variant. **Firefight**, **Siege** and **Forge** also have direct entries.
-When no compatible map is open, the mode explains how to choose one.
+**Content** groups scenario tools, library items and sources. **New
+picture** sits in the library with its generator settings. **Rules →
+Browse rules** lists scripts for all modes. Selecting Firefight or Siege
+also exposes its map setup. Variants and playlists sit under **Rules**.
 
 ### Drawer
 
-The bottom row toggles Jobs, Problems, Console and Imports. Open Jobs
-from the tag’s delivery menu to inspect a pending edit or reload.
+The footer (`ui/frame/footer.rs`) shares one vertical centre across its
+tabs, counts and status. Tabs collapse to icons when the labels would
+crowd the status. Hover to see counts or a full message. Clicking the
+message opens Console and its context menu copies the message.
+
+Drawer-only panels use the footer as their tab strip, with dragging
+and a context menu for docking. Imports stays in the footer. Mixed docks
+keep their own strip.
+
+**Pending edits** lists changes waiting for the game. **Console** has
+Terminal and Agent views. **Jobs** lists background tasks and their
+logs. **Imports** tracks map conversions.
+
+The **Problems** badge counts errors and warnings. Use **Notes** to include
+informational rows. The panel groups repeated messages by source, check
+and severity.
+
+Expand a group to open an individual location. The panel totals and
+`problems.list` include every occurrence.
 
 ### Tag browser
 
@@ -126,11 +144,14 @@ Reveal in tree opens its folders.
 
 A click, double-click or Enter opens a tag in its editor
 (`library::open_editor`), which is the field form for a type with no other;
-with Alt it opens the fields (`library::open_fields`). Bitmap and model
+with Alt it opens the fields (`library::open_fields`).
+
+Bitmap and model
 previews are on the [tag hover card](frame.md#tag-hover-card) and at the top of the tag
-form. Links sits beside the form. The fields are editable at
-once; the sheet's edit line says whether edits go inside this map or to
-every map that uses the tag, and a click on its scope chip switches it.
+form, with Links beside the fields.
+
+The fields are editable at once. The Bench head says which maps an edit
+reaches. Click the scope chip beside the size to change where edits go.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. Choose a language, then click a row to edit its text
@@ -303,19 +324,21 @@ The chain row's links are the chips Space reaches today (`Frame::hovered`).
 Cmd/Ctrl+K opens Go to anything (`ui::palette`; its rows come from
 `command.list`, see [studio-redesign.md](studio-redesign.md)): a
 modal panel centred a little above the middle of the window, no title bar,
-at most 980 by 540 points.
+at most 980 by 540 points. The search field and close button share a row.
+Commands with arguments open a shorter form when the fields fit. **Run**
+submits the command. **Back** returns to the same query and selection.
 
 ```
 +----------------------------------------------------------+
-| (search) big field                                       |
+| (search) big field                                    [x]|
 | All  > Commands  # Tags  @ Objects ...      map › tab    |
 +------------------------------+---------------------------+
-| TAGS                      3  | [glyph] name              |
-| [g] name  …\folder  [Shader] | Shader · shad             |
-| COMMANDS                  2  | full\path\of\the\tag      |
-| [z] name  detail      [Cmd+S]| Map, Size, Used by        |
+| TAGS                      3  | [Open] [New tab] [Reveal] |
+| [g] name  …\folder  [Shader] | [glyph] name              |
+| COMMANDS                  2  | Shader · shad             |
+| [g] name  detail      [Cmd+S]| full\path\of\the\tag      |
+|                              | Map, Size, Used by        |
 |                              | [ picture / waveform ]    |
-|                              | [Open] [New tab] [Reveal] |
 +------------------------------+---------------------------+
 | Enter open  Cmd+Enter new tab  ...  Tab section  Esc     |
 +----------------------------------------------------------+
@@ -325,11 +348,11 @@ at most 980 by 540 points.
 |---|---|
 | Keys | The field has keyboard focus from the frame the bar opens (the request repeats until the field is active, because a window that is still sizing drops one), and again after a click or Tab, with the caret at the end so typing adds to the query (`keys::CaretEnd`). Esc closes from anywhere in the bar (in an argument form it steps back to the list); Cmd/Ctrl+K again closes; a click outside closes. Up, Down, Page Up, Page Down, Home and End move; Enter opens; Tab jumps a section. For a tag, Cmd/Ctrl+Enter opens it in a new tab, Cmd/Ctrl+Shift+E reveals it in Tags, Cmd/Ctrl+Shift+C copies its path and, for a sound, Cmd/Ctrl+Y plays or stops it (`keys::shortcut`). `verdict` and `Focus` hold the rules |
 | Rows | `theme::ROW_H` high: the type glyph in its colour (`theme::type_glyph`), the name with the matched letters in the accent colour, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. After the name, dim: a tag's folder, cut from the front so its end stays (`identity::elide_front`), with its map first when that is not the open one; any other row's detail. The selected row is filled |
-| Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). At the right of the strip, the open map and the front tab's name |
+| Filters | A chip for each prefix of `command.list` (`>` commands, `#` tags, `@` objects, `:` places, `=` values; **All**, or **Go to** in Quick open): the one the query starts with is lit, and clicking another swaps the prefix and keeps the words (`keys::Filter`). Chips wrap as needed. Spare space on the right shows the open map and front tab |
 | Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row |
-| Footer | Key hints (`theme::key_hint`) for open, close and section, then the selected tag's action keys, or move for any other row |
+| Footer | Key hints (`theme::key_hint`) for the selected action, close and section, then shortcuts that fit the width. Errors replace the hints |
 | Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its name, type in words and group, full path, map, size, the maps that use it (`Index::reach`), and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture (bitmaps, render models, objects; the bitmap an effect, decal or shader uses) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A voice (`palette_pane::VoiceInfo`): its state, what is left to set up, the dataset's clips and minutes, and a few of its lines with their length. A package item (`palette_pane::ItemInfo`): its kind and, for a PNG bitmap, its picture. A level: its card's thumbnail and description, and `Open now` when it is the open one. A command: its description and shortcut. A picture or sound that is not read yet shows `Loading preview` for a frame, then reads (on the UI thread, once per row; the pane keeps the last one). The tag's size, picture and sound need the tag open in the shown map; a tag from another map shows its path, type and users, with a prompt to open that level for its preview |
-| Actions | Under the preview, a rule and buttons for the kind, wrapping to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
+| Actions | Buttons above the scrolling preview wrap to the pane's width (`controls::action_off`, ids `palette-*`), each one Studio already does: **Open** (Enter's action; **Set up voice** for a voice with no dataset, **Open level**, **Run**, **Go to**, **Go to field** by kind), and for a tag **Open in new tab** (`Action::OpenTagBeside`, off until the tag is in the shown map), **Reveal in Tags** (`frame::open_in_tags`), **Copy path** and, for a sound, **Play sound** / **Stop sound** (`Sound::toggle`). **Open in new tab** and **Reveal in Tags** close the bar; the others keep it open |
 
 ## The test, read-only
 

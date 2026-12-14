@@ -20,7 +20,7 @@
 //! lists them.
 
 use crate::ui::controls;
-use dear_imgui_rs::{ColorButtonFlags, ColorPickerFlags, Key, MouseButton, Ui, WindowFlags};
+use dear_imgui_rs::{ColorButtonFlags, ColorPickerDisplayFlags, ColorPickerFlags, Key, MouseButton, Ui};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, FieldView, Hint, Kind};
@@ -61,6 +61,9 @@ impl Colour {
 /// `rgb` for a three-float field whose name says colour (the name match
 /// kept from before the words). `None` for a field that is not a colour.
 pub fn form(f: &Field) -> Option<FieldView> {
+    if f.reserved {
+        return None;
+    }
     match (f.view, &f.kind) {
         (Some(v), _) if v.is_colour() => Some(v),
         (
@@ -145,6 +148,11 @@ pub fn decode(form: FieldView, bytes: &[u8]) -> Colour {
     }
 }
 
+/// Packed ARGB shared by the picker, hex display and gradient stops.
+pub(super) fn packed_argb([r, g, b, a]: [f32; 4]) -> u32 {
+    byte(a) << 24 | byte(r) << 16 | byte(g) << 8 | byte(b)
+}
+
 /// The bytes `c` is stored as in `form`. `old` is the field's bytes now:
 /// a packed form without alpha keeps its top byte. Float forms store the
 /// channels as given (`hdr_rgb` times the intensity); byte forms round.
@@ -192,32 +200,29 @@ pub fn held(form: FieldView, c: Colour) -> Colour {
 /// `#aarrggbb` of a colour (alpha `ff` for a form without it; an
 /// `hdr_rgb` colour at intensity 1).
 pub fn hex(c: Colour) -> String {
-    let [r, g, b, a] = c.rgba;
-    format!(
-        "#{:02x}{:02x}{:02x}{:02x}",
-        byte(a),
-        byte(r),
-        byte(g),
-        byte(b)
-    )
+    format!("#{:08x}", packed_argb(c.rgba))
 }
 
 /// The red, green, blue and alpha of `#rrggbb` or `#aarrggbb` (the `#`
 /// optional; alpha 1 when left out).
 pub fn parse_hex(text: &str) -> Option<[f32; 4]> {
+    let v = parse_word(text)?;
+    Some(decode(FieldView::Argb8, &v.to_le_bytes()).rgba)
+}
+
+/// The same alpha-first convention for tag values and curve stops.
+pub(crate) fn parse_word(text: &str) -> Option<u32> {
     let t = text.trim();
     let t = t.strip_prefix('#').unwrap_or(t);
-    if !t.chars().all(|c| c.is_ascii_hexdigit()) {
+    if !t.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     let v = u32::from_str_radix(t, 16).ok()?;
-    let a = match t.len() {
-        6 => 0xff,
-        8 => v >> 24,
-        _ => return None,
-    };
-    let ch = |shift: u32| ((v >> shift) & 0xff) as f32 / 255.0;
-    Some([ch(16), ch(8), ch(0), a as f32 / 255.0])
+    match t.len() {
+        6 => Some(v | 0xff00_0000),
+        8 => Some(v),
+        _ => None,
+    }
 }
 
 /// A pasted hex colour in `form`, over the field's colour now: alpha is
@@ -336,6 +341,12 @@ pub struct Open {
     /// A drag is under way: its writes merge into one undo step, which
     /// [`finish`] ends.
     pub dragging: bool,
+    /// Hex draft in tag order, which differs from ImGui's alpha-last hex.
+    hex_input: String,
+    // Preserve all stored bits, including HDR and packed padding. A later
+    // external edit supersedes this dialog's preview and its rollback.
+    baseline: Vec<u8>,
+    preview: Option<Vec<u8>>,
     opening: bool,
 }
 
@@ -346,18 +357,22 @@ impl Open {
         let form = form(f)?;
         let n = width(form) as u32;
         let now = doc.read(tag, address, n)?;
+        let colour = decode(form, &now);
         let file = doc
             .read_source(tag, address, n)
-            .map_or(decode(form, &now), |b| decode(form, b));
+            .map_or(colour, |b| decode(form, b));
         Some(Open {
             tag,
             address,
             form,
             field: f.clone(),
             title: title.to_owned(),
-            colour: decode(form, &now),
+            colour,
             file,
             dragging: false,
+            hex_input: hex(colour),
+            baseline: now,
+            preview: None,
             opening: true,
         })
     }
@@ -370,11 +385,13 @@ impl Open {
 pub fn pick(doc: &TagDoc, open: &mut Open, c: Colour) -> Option<Action> {
     let c = held(open.form, c);
     open.colour = c;
+    open.hex_input = hex(c);
     let old = doc.read(open.tag, open.address, width(open.form) as u32)?;
     let new = encode(open.form, c, &old);
     if new == old {
         return None;
     }
+    open.preview = Some(new.clone());
     open.dragging = true;
     Some(write_action(open.tag, open.address, new, &open.field.name))
 }
@@ -390,16 +407,29 @@ pub fn finish(open: &mut Open, settings: &mut Settings) -> Option<Action> {
 }
 
 /// Follow a change made elsewhere (undo, the row's numbers, `tag.set`)
-/// while no drag is under way: the picker shows the field's bytes.
+/// including between drag frames. The picker shows the field's bytes.
 fn follow(doc: &TagDoc, open: &mut Open) {
-    if open.dragging {
-        return;
-    }
     if let Some(now) = doc.read(open.tag, open.address, width(open.form) as u32)
-        && encode(open.form, open.colour, &now) != now
+        && now != *open.preview.as_ref().unwrap_or(&open.baseline)
     {
         open.colour = decode(open.form, &now);
+        open.hex_input = hex(open.colour);
+        open.baseline = now;
+        open.preview = None;
     }
+}
+
+/// Restore only our own preview. Undo, an agent edit or a change of
+/// write scope while the picker was open must win over cancellation.
+pub(crate) fn cancel(doc: &TagDoc, open: &Open, actions: &mut Vec<Action>) {
+    let Some(preview) = &open.preview else { return };
+    if preview != &open.baseline
+        && doc.refusal(open.tag).is_none()
+        && doc.read(open.tag, open.address, preview.len() as u32).as_ref() == Some(preview)
+    {
+        actions.push(write_action(open.tag, open.address, open.baseline.clone(), &open.field.name));
+    }
+    actions.push(Action::Tag(TagAction::Seal));
 }
 
 /// The swatch colour of `c`: at intensity 1, opaque for a form without
@@ -547,16 +577,9 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     if opening {
         ui.open_popup(&title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(&title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
-        let mut s = st.settings.clone();
-        if let Some(a) = finish(&mut open, &mut s) {
-            actions.push(a);
-            st.set_settings(s);
-        }
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
+        cancel(doc, &open, actions);
         return;
     };
     let mut settings = st.settings.clone();
@@ -578,6 +601,10 @@ fn editor(
     actions: &mut Vec<Action>,
 ) -> bool {
     follow(doc, open);
+    if ui.is_key_pressed(Key::Escape) {
+        cancel(doc, open, actions);
+        return true;
+    }
     let read_only = doc.refusal(open.tag);
     if let Some(why) = read_only {
         ui.text_colored(theme::WARN, why);
@@ -601,11 +628,26 @@ fn editor(
     if ui
         .color_picker4_config("##picker", &mut rgba)
         .flags(flags)
+        .display_flags(ColorPickerDisplayFlags::RGB | ColorPickerDisplayFlags::HSV)
         .reference_color(swatch(open.file))
         .build()
     {
         let c = Colour::new(rgba, open.colour.intensity);
         actions.extend(pick(doc, open, c));
+    }
+    ui.text_disabled("Hex (A)RRGGBB");
+    ui.same_line();
+    ui.set_next_item_width(120.0);
+    let enter = ui.input_text("##tag-hex", &mut open.hex_input).enter_returns_true(true).build();
+    let candidate = paste(open.form, &open.hex_input, open.colour);
+    ui.same_line();
+    if let Some(c) = candidate {
+        if controls::ghost(ui, "Set hex", "set-hex") || enter {
+            actions.extend(pick(doc, open, c));
+            actions.extend(finish(open, settings));
+        }
+    } else {
+        ui.text_colored(theme::WARN, "Use 6 or 8 hex digits");
     }
     ui.text_disabled(format!("Original {}", hex(open.file)));
     ui.same_line();
@@ -661,11 +703,15 @@ fn editor(
     drop(off);
 
     ui.separator();
-    let close = ui.button("Done") || ui.is_key_pressed(Key::Escape);
-    if close {
+    let (apply, discard) = controls::action_group(ui, |row| {
+        (row.button("Done", theme::ButtonKind::Primary), row.ghost("Cancel", "cancel-colour"))
+    });
+    if discard {
+        cancel(doc, open, actions);
+    } else if apply {
         actions.extend(finish(open, settings));
     }
-    close
+    apply || discard
 }
 
 /// A row of colour chips with its words; a click sets `chosen`.

@@ -204,7 +204,7 @@ fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
         }
     }
     ui.separator();
-    if ui.button("Import...##import") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Import…##import") {
         *ask = Some(Ask::Import);
     }
 }
@@ -259,18 +259,23 @@ fn import_dialog(ui: &Ui, app: &mut App) {
     if !ui.is_popup_open(IMPORT) {
         ui.open_popup(IMPORT);
     }
-    let Some(_modal) = ui.begin_modal_popup_config(IMPORT).begin() else {
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, IMPORT, Some(&mut shown)) else {
+        if !shown {
+            app.patch_state.import = None;
+        }
         return;
     };
+    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 480.0));
     let a = &open.archive;
-    ui.text(format!("{} ({})", a.name, a.id));
+    theme::section(ui, format!("{} ({})", a.name, a.id));
     ui.text_disabled(format!("{} files, {} patches", a.files.len(), a.patches.len()));
     ui.separator();
     let summary = open
         .preflight
         .as_ref()
         .map_or("no patches", |p| p.summary.as_str());
-    ui.text_wrapped(summary);
+    ui.text(summary);
     if !open.tree && !a.patches.is_empty() {
         ui.text_colored(theme::WARN, "No tag tree here: the counts are for the open scenario only.");
     }
@@ -291,19 +296,25 @@ fn import_dialog(ui: &Ui, app: &mut App) {
     if a.exists {
         ui.text_colored(theme::WARN, "A package of this id is here: importing replaces it.");
     }
-    ui.text_disabled("It is off until you tick it.");
+    ui.text_disabled("Enable the package after importing to use it.");
+    drop(wrap);
     ui.separator();
-    let label = if a.exists { "Replace##import-go" } else { "Import##import-go" };
-    if ui.button(label) {
-        match app.import_apply(a.exists) {
-            Ok(_) => {}
-            Err(e) => app.error(e),
-        }
-        ui.close_current_popup();
-    }
-    ui.same_line();
-    if ui.button("Cancel##import-cancel") {
+    let (cancel, apply) = controls::action_group(ui, |row| {
+        let cancel = row.button("Cancel##import-cancel", theme::ButtonKind::Ghost) || ui.is_key_pressed(dear_imgui_rs::Key::Escape);
+        let apply = if a.exists {
+            row.button("Replace##import-go", theme::ButtonKind::Danger)
+        } else {
+            row.button("Import##import-go", theme::ButtonKind::Primary)
+        };
+        (cancel, apply)
+    });
+    if cancel {
         app.patch_state.import = None;
         ui.close_current_popup();
+    } else if apply {
+        match app.import_apply(a.exists) {
+            Ok(_) => ui.close_current_popup(),
+            Err(e) => app.error(e),
+        }
     }
 }

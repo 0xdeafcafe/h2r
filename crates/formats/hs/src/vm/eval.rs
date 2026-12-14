@@ -100,14 +100,32 @@ impl super::Vm<'_> {
             *self.stats.builtins.entry(index).or_default() += 1;
         }
         let f = self.catalog.function(index)?;
-        match self.binding(index) {
+        let marked = if self.marked_slots[index as usize] {
+            let head = self.node(Datum(n.data))?;
+            // A synthetic, unnamed call carries only its catalog signature.
+            if head.string_offset == u32::MAX {
+                None
+            } else {
+                self.scenario.marked_operation(expr.slot(), index, &head)?
+            }
+        } else {
+            None
+        };
+        let binding = match self.binding(index) {
+            // The guest hook implements the marked operation even when
+            // the retail descriptor points at a discard stub.
+            Binding::Native(Native::DiscardedEvaluated | Native::DiscardedUnevaluated)
+                if marked.is_some() => Binding::Engine,
+            binding => binding,
+        };
+        match binding {
             Binding::Null => Err(VmError::NullEvaluator { index }),
             Binding::Native(native) => self.native(e, t, native, index, expr, first),
             Binding::Override | Binding::Engine if f.flags & 2 != 0 => {
                 Err(VmError::UnsupportedCustom { index })
             }
             Binding::Override | Binding::Engine => {
-                let parameters = f.parameters.clone();
+                let parameters = marked.map_or(f.parameters(), |op| op.parameters).to_vec();
                 let Some(args) = self.arguments(e, t, index, expr, &parameters, first)? else {
                     return Ok(());
                 };
@@ -117,7 +135,7 @@ impl super::Vm<'_> {
                     name: f.name.as_deref(),
                     evaluate: f.evaluate,
                     return_type: HsType(f.return_type),
-                    parameters: &f.parameters,
+                    parameters: &parameters,
                     arguments: &args,
                     thread: t as u16,
                 };

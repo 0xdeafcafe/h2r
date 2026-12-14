@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use content::campaign_list::{Built, BuiltLevel};
 use guest_layout::GuestMemory;
 
-use super::{CampaignProgress, State};
+use super::{CampaignProgress, RETAIL_CAMPAIGN, RETAIL_KEY, SavedRun, State};
 use crate::skulls::{LOCAL_PLAYERS, SLOT_SIGNED_IN, SLOT_STRIDE, SLOTS};
 
 pub fn filename(key: &str) -> String {
@@ -17,20 +17,29 @@ pub fn filename(key: &str) -> String {
     format!("cp-{}.bin", &hash[..32])
 }
 
-// 0x18fc44 supplies the slot's file id. 0x216800 resolves it to a
-// 64-byte save record; its first 20 bytes are the profile directory.
-fn profile_directory(m: &dyn GuestMemory) -> Option<(String, String)> {
+/// 0x18fada and 0x18fb0d return the sole signed-in slot and its file ID.
+/// Bit 21 marks a built-in profile (also set on the no-file sentinel).
+pub(crate) fn solo_file(m: &dyn GuestMemory) -> Option<(u32, u32)> {
     let mut slots = (0..LOCAL_PLAYERS)
         .filter(|i| m.u32(SLOTS + i * SLOT_STRIDE).unwrap_or(0) & SLOT_SIGNED_IN != 0);
     let slot = slots.next()?;
     if slots.next().is_some() {
         return None;
     }
-    let profile = crate::skulls::slot_name(&crate::layout_glue::ReadGm(m), slot)?;
     let id = m.u32(SLOTS + slot * SLOT_STRIDE + 0x1f8).ok()?;
-    if id == u32::MAX || id & (1 << 21) != 0 {
+    Some((slot, id))
+}
+
+pub(crate) const BUILTIN: u32 = 1 << 21;
+
+// 0x216800 resolves the ID to a 64-byte save record. Its first 20 bytes
+// are the profile directory.
+fn profile_directory(m: &dyn GuestMemory) -> Option<(String, String)> {
+    let (slot, id) = solo_file(m)?;
+    if id & BUILTIN != 0 {
         return None;
     }
+    let profile = crate::skulls::slot_name(&crate::layout_glue::ReadGm(m), slot)?;
     let cache = m.u32(0x0051_ea14).ok()?;
     let record = if cache != 0 {
         let bank = cache.checked_add(0xbef8 + ((id >> 4) & 15) * 0x40004)?;
@@ -138,22 +147,71 @@ fn copy_once(source: &mut File, dest: &Path) -> io::Result<()> {
     result
 }
 
+fn save_dir(s: &State, m: &dyn GuestMemory) -> Option<(String, std::path::PathBuf)> {
+    let root = s.progress.path.as_deref()?.parent()?.parent()?;
+    let (profile, folder) = profile_directory(m)?;
+    Some((
+        profile,
+        root.join("disk/Partition1/UDATA/4D530064").join(folder),
+    ))
+}
+
+/// 0x2b1556 calls 0x1904cb for exactly one signed-in player. Its file
+/// id must exist, and bit 1 of the profile's flags (+0x18 + 4) must be set.
+/// A file alone can outlive the profile's checkpoint.
+pub(crate) fn has_checkpoint(m: &dyn GuestMemory) -> bool {
+    let Some((slot, id)) = solo_file(m) else {
+        return false;
+    };
+    id & BUILTIN == 0
+        && m.u32(SLOTS + slot * SLOT_STRIDE + 0x1c)
+            .is_ok_and(|flags| flags & 2 != 0)
+}
+
+/// Read only the saved launch options. Let the native reader validate
+/// the signed payload when the player actually chooses Resume.
+pub(crate) fn retail_run(
+    s: &State,
+    m: &dyn GuestMemory,
+    missions: &[(u32, String)],
+) -> Option<(String, SavedRun)> {
+    let (profile, dir) = save_dir(s, m)?;
+    let mut file = File::open(dir.join("auxilary.bin")).ok()?;
+    let mut bytes = [0; 0x25c];
+    file.read_exact(&mut bytes).ok()?;
+    let map = super::u32_at(&bytes, 0x148);
+    let difficulty = u16::from_le_bytes(bytes[0x25a..].try_into().ok()?);
+    if super::u32_at(&bytes, 0x130) != crate::level_boot::MODE_CAMPAIGN
+        || super::u32_at(&bytes, 0x144) != RETAIL_CAMPAIGN
+        || matches!(map, 0 | u32::MAX)
+        || difficulty > 3
+    {
+        return None;
+    }
+    let level = missions.iter().find(|(id, _)| *id == map)?.1.clone();
+    let saved = s
+        .progress
+        .get(&profile, RETAIL_KEY)
+        .filter(|p| p.checkpoint && p.last == i64::from(map) && p.difficulty == Some(difficulty));
+    Some((
+        profile,
+        SavedRun {
+            map,
+            level,
+            difficulty: Some(difficulty),
+            checkpoint: true,
+            skulls: saved.as_ref().and_then(|p| p.skulls.clone()),
+            sandbox: saved.and_then(|p| p.sandbox),
+        },
+    ))
+}
+
 /// Whether this profile's retail slot actually contains an imported campaign.
 /// Its signed bytes remain intact. Repeated visits preserve newer saves.
 pub fn recover(s: &State, m: &dyn GuestMemory) -> bool {
-    let Some(root) = s
-        .progress
-        .path
-        .as_deref()
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-    else {
+    let Some((profile, dir)) = save_dir(s, m) else {
         return false;
     };
-    let Some((profile, folder)) = profile_directory(m) else {
-        return false;
-    };
-    let dir = root.join("disk/Partition1/UDATA/4D530064").join(folder);
     let Ok(mut old) = File::open(dir.join("auxilary.bin")) else {
         return false;
     };
@@ -187,6 +245,8 @@ pub fn recover(s: &State, m: &dyn GuestMemory) -> bool {
             p.last_map = Some(level.map.clone());
             p.difficulty = Some(difficulty);
             p.checkpoint = true;
+            p.skulls = None;
+            p.sandbox = None;
             ((), true)
         });
         Ok(())

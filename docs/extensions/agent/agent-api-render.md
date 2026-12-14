@@ -1015,6 +1015,18 @@ u32 payload length (at most 16 MiB), then a u32 header length, the
 (`agent_proto::picture::read_stream_frame`). At most three frames wait
 for the socket; a frame that finds the queue full is not read back.
 
+**Recording with game sound.** In a private local game with logical audio
+time (`H2_AUDIO_CLOCK=logical`, `H2_MIX_THREAD=0`), run
+`python3 scripts/agent-record.py "$H2_AGENT" reel.mp4 --ticks 300`.
+The recorder steps once per picture, streams RGBA to FFmpeg and reads
+the mixer every 12 ticks. It multiplexes [stereo PCM](agent-api-input.md#audiopcm)
+from the same ticks. A missing tick holds the preceding picture. The report
+counts those holds separately.
+
+Playback is 30 fps regardless of capture
+speed. macOS uses VideoToolbox by default. Use `--encoder x264` for CPU
+encoding. Voice chat can be audible in the mix.
+
 **Cost and the idle skip.** A worker thread (`agent-picture`), running
 while any picture is open, reads the newest presented frame back once per
 due frame of the fastest picture, scales it on the CPU by averaging, and

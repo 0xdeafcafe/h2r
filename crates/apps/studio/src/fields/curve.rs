@@ -15,11 +15,11 @@
 use crate::ui::controls;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, Ui, WindowFlags};
+use dear_imgui_rs::{ColorEditFlags, Key, Ui};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::effects::function::{Function, FunctionType, Set, Tables};
-use tags::registry::{Field, Layout};
+use tags::registry::{Field, FieldView, Layout};
 
 use super::{Cx, PanelState, Row, write_action};
 use crate::app::{Action, TagAction, TagDoc};
@@ -346,11 +346,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     if opening {
         ui.open_popup(&title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(&title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
         return;
     };
     if editor(ui, doc, &mut open, actions) {
@@ -437,7 +434,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
     // The type row and the ranged switch.
     ui.text_disabled("Type");
     ui.same_line();
-    if ui.button_with_size(format!("{}##type", type_name(f.kind)), [150.0, 0.0]) {
+    if crate::theme::ButtonKind::Secondary.draw_sized(ui, format!("{}##type", type_name(f.kind)), 150.0) {
         open.pick = Some(Pick::Type);
         open.problem = None;
     }
@@ -452,36 +449,19 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
     }
     drop(off);
 
-    // The output range, unless the output is used as it is.
-    ui.text_disabled("Output range");
-    ui.same_line();
-    ui.set_next_item_width(90.0);
-    header(
-        ui,
-        open,
-        actions,
-        start,
-        read_only,
-        &f,
-        "##lo",
-        lo,
-        |f, v| f.range[0] = v,
-    );
-    ui.same_line();
-    ui.set_next_item_width(90.0);
-    header(
-        ui,
-        open,
-        actions,
-        start,
-        read_only,
-        &f,
-        "##hi",
-        hi,
-        |f, v| f.range[1] = v,
-    );
     if f.is_raw_output() {
-        ui.text_disabled("The output is used as it is, not mapped onto the range.");
+        // Here the range words can be packed ARGB (including NaN bit
+        // patterns). Never feed them to float drags.
+        colour_controls(ui, open, actions, start, read_only, &f);
+    } else {
+        ui.text_disabled("Output range");
+        for (index, value) in [lo, hi].into_iter().enumerate() {
+            ui.same_line();
+            let id = ["##lo", "##hi"][index];
+            header(ui, open, actions, start, read_only, &f, id, value, |f, v| {
+                f.range[index] = v;
+            });
+        }
     }
 
     handles(ui, open, actions, start, read_only, &f, 0);
@@ -490,8 +470,60 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
         handles(ui, open, actions, start, read_only, &f, 1);
     }
     ui.separator();
-    done |= ui.button("Close##curve");
+    done |= theme::button(ui, "Close##curve", theme::ButtonKind::Ghost);
     done
+}
+
+/// The header selects the stop layout. Only a colour-valued consumer
+/// blends these words, so make that interpretation explicit.
+fn colour_controls(
+    ui: &Ui,
+    open: &Open,
+    actions: &mut Vec<Action>,
+    start: u32,
+    read_only: bool,
+    f: &Function,
+) {
+    let (_, stops) = f.colour_stops();
+    if stops.is_empty() {
+        ui.text_disabled("Direct output, no editable range or colour stops.");
+        return;
+    }
+    ui.text_disabled("Colour stops");
+    ui.set_item_tooltip("These values affect colour properties only. Click a swatch to edit it.");
+    let [x, y] = ui.cursor_screen_pos();
+    let width = PLOT[0];
+    let height = 16.0;
+    ui.dummy([width, height]);
+    let draw = ui.get_window_draw_list();
+    let rgba = |word: u32| super::colour::decode(FieldView::Argb8, &word.to_le_bytes()).rgba;
+    // Match function.colours, including the game's fixed-point interpolation.
+    for column in 0..128 {
+        let left = x + width * column as f32 / 128.0;
+        let right = x + width * (column + 1) as f32 / 128.0;
+        let c = rgba(f.output_colour(column as f32 / 127.0));
+        draw.add_rect([left, y], [right, y + height], c).filled(true).build();
+    }
+    for (i, word) in stops.into_iter().enumerate() {
+        let mut colour = rgba(word);
+        let _off = ui.begin_disabled_with_cond(read_only);
+        ui.set_next_item_width(width - 105.0);
+        if ui.color_edit4_config(format!("##stop{i}"), &mut colour)
+            .flags(ColorEditFlags::ALPHA_BAR | ColorEditFlags::ALPHA_PREVIEW_HALF)
+            .build()
+        {
+            let new = super::colour::packed_argb(colour);
+            let mut next = f.clone();
+            if new != word && next.set_colour_stop(i, new).is_ok() {
+                write(actions, open, start, &next);
+            }
+        }
+        if ui.is_item_deactivated_after_edit() {
+            actions.push(Action::Tag(TagAction::Seal));
+        }
+        ui.same_line();
+        ui.text_disabled(format!("#{word:08x}"));
+    }
 }
 
 /// A type change: the blob rebuilt at the new type's length, written as
@@ -786,9 +818,10 @@ fn selector(
     ui.text_disabled(label);
     ui.same_line();
     let off = ui.begin_disabled_with_cond(read_only);
-    if ui.button_with_size(
+    if crate::theme::ButtonKind::Secondary.draw_sized(
+        ui,
         format!("{}##{label}-{set}", name(f.sub_types[set])),
-        [150.0, 0.0],
+        150.0,
     ) {
         open.pick = Some(Pick::Selector { set });
         open.problem = None;
@@ -860,7 +893,7 @@ fn choices(
         }
     }
     ui.separator();
-    if ui.button("Cancel##pick-cancel") {
+    if theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost) {
         open.pick = None;
         open.problem = None;
     }

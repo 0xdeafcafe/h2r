@@ -1627,8 +1627,14 @@ impl Mind {
                 // never gets closer (the stuck machine's repath loop).
                 let there = dist_xy(me.position, to) <= near_enough.max(crate::nav::REACHED)
                     && (me.position[2] - to[2]).abs() <= near_enough.max(objective::TAKE_HEIGHT);
-                if !there {
-                    walk = self.go(me.position, to, p.tick, map, &mut pad, bodies);
+                let precise = matches!(g, Goal::Go(_))
+                    && self.decisions.order() == Some(crate::brain::Order::GoUntilCleared(to));
+                if precise || !there {
+                    walk = if precise {
+                        self.go_until::<true>(me.position, to, p.tick, map, &mut pad, bodies)
+                    } else {
+                        self.go(me.position, to, p.tick, map, &mut pad, bodies)
+                    };
                     if self.gave_up {
                         self.follower = None;
                     }
@@ -2016,12 +2022,25 @@ impl Mind {
         pad: &mut HostPadState,
         bodies: &[Vec3],
     ) -> Option<Walk> {
+        self.go_until::<false>(at, goal, tick, map, pad, bodies)
+    }
+
+    /// A precise order leaves the final arrival check to its caller.
+    fn go_until<const PRECISE: bool>(
+        &mut self,
+        at: Vec3,
+        goal: Vec3,
+        tick: u32,
+        map: Option<&MapData>,
+        pad: &mut HostPadState,
+        bodies: &[Vec3],
+    ) -> Option<Walk> {
         self.navigated = true;
         let (dir, waypoint, pace, follower_jump) = match map {
             None => {
                 let d = [goal[0] - at[0], goal[1] - at[1]];
                 let l = (d[0] * d[0] + d[1] * d[1]).sqrt();
-                if l <= crate::nav::REACHED {
+                if l <= 1e-6 || (!PRECISE && l <= crate::nav::REACHED) {
                     return None;
                 }
                 (
@@ -2041,7 +2060,7 @@ impl Mind {
                     .follower
                     .as_ref()
                     .and_then(Follower::goal)
-                    .is_none_or(|g| len(sub(g, goal)) > 1.0);
+                    .is_none_or(|g| if PRECISE { g != goal } else { len(sub(g, goal)) > 1.0 });
                 if !committed
                     && (needs_route || self.foot_refresh)
                     && self
@@ -2067,9 +2086,12 @@ impl Mind {
                     self.foot_plan.idle();
                 }
                 let f = self.follower.as_mut()?;
-                let s = f.steer_with_clearance(at, u64::from(tick), |d, reach| {
-                    crate::moves::standable_within(m, at, d, reach)
-                });
+                let s = f.steer_until(
+                    at,
+                    u64::from(tick),
+                    |d, reach| crate::moves::standable_within(m, at, d, reach),
+                    PRECISE,
+                );
                 if s.replan {
                     let done = f.done();
                     if s.traversing

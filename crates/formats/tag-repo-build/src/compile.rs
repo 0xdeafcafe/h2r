@@ -77,6 +77,18 @@ impl DiscMap {
         extract::file_hash(f.take(self.len))
     }
 
+    /// The SHA-256 recorded by extraction when this exact region still
+    /// has its original stamp. Readers can use this without rehashing the
+    /// disc or updating the store.
+    pub fn stamped_hash(&self, root: &Path) -> Option<String> {
+        let (stamp, hash) = read_stamps(root).remove(&self.stem)?;
+        (self.stamp().ok()? == stamp
+            && self.base.checked_add(self.len)? <= stamp.size
+            && hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some(hash)
+    }
+
     fn stamp(&self) -> Result<Stamp> {
         let md = fs::metadata(&self.path)?;
         let mtime = md

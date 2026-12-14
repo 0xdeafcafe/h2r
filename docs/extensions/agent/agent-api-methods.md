@@ -111,14 +111,16 @@ connection to hold `session.claim`.
 | `pointer.set`, `pointer.click`, `pointer.scroll`, `pointer.state` | act, act, act, read | [`pointer`](agent-api-input.md#pointer-the-menu-pointer) |
 | `audio.voices`, `audio.requests`, `audio.listeners`, `audio.loops` | read | [`audio`](agent-api-input.md#audio-voice-routing) |
 | `audio.meter` | read | [`audio.meter`](agent-api-input.md#audiometer) |
+| `audio.pcm` | act | [`audio.pcm`](agent-api-input.md#audiopcm) |
 | `audio.play` | act | [`audio.play`](agent-api-input.md#audioplay) |
 | `recording.play` | act | [`recording.play`](agent-api-input.md#recordingplay) |
 | `cinematic.list` | read | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
 | `cinematic.play`, `cinematic.stop`, `cinematic.skip`, `cinematic.point.set` | act | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
-| `unit.capture.status` | read | [`unit`](agent-api-input.md#unit-possess-and-capture) |
-| `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop` | act | [`unit`](agent-api-input.md#unit-possess-and-capture) |
+| `unit.targets`, `unit.capture.status` | read | [`unit`](agent-api-input.md#unit-possess-and-capture) |
+| `unit.possess`, `unit.ability`, `unit.release`, `unit.capture.start`, `unit.capture.stop` | act | [`unit`](agent-api-input.md#unit-possess-and-capture) |
 | `hs.threads`, `hs.globals`, `hs.player_actions` | read | [HaloScript state](agent-api-input.md#haloscript-state) |
 | `hs.calls` | read | [`hs.calls`](agent-api-input.md#hscalls) |
+| `hs.faults` | read | [Errors retained by the current script VM](agent-api-input.md#hsfaults) |
 | `hs.eval` | read | [`hs.eval`](agent-api-input.md#hseval) |
 | `input.pad`, `release`, `record`, `replay`, `stop` | act | [`input`](agent-api-input.md#input-act-like-a-player) |
 | `input.state`, `input.host` | read | [`input`](agent-api-input.md#input-act-like-a-player) |
@@ -133,6 +135,8 @@ connection to hold `session.claim`.
 | `player.goto_status` | read | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
 | `player.bot` | act | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
 | `campaign.route` | read | [`campaign.route`](agent-api-sim.md#campaignroute-the-levels-waypoints) |
+| `campaign.checkpoint` | read | [`campaign.checkpoint`](agent-api-sim.md#campaigncheckpoint) |
+| `campaign.revert` | act | [`campaign.revert`](agent-api-sim.md#campaignrevert) |
 | `player.mark`, `player.recall` | act | [Saved places](agent-api-sim.md#saved-places-playermark-and-playerrecall) |
 | `player.appearance` | act | [The appearance](agent-api-sim.md#the-appearance-playerappearance) |
 | `profile.view` | act | [The player overhead, for profiling](agent-api-sim.md#profileview-the-player-overhead-for-profiling) |

@@ -35,7 +35,14 @@ written from a definition has a defined value in every byte.
 - **A name needs a known role.** A field whose type is known but not its
   role (a reference, a string ID, a block found by the schema) gets a name
   ending in `_<offset in hex>`: `string_1c`, `phys_ref_18`, `block_5c`.
-  The coverage report counts those as **typed**, not **named**.
+  The coverage report counts those as **typed**. Give a known field
+  whose ordinal coincides with its offset an explicit label, as in
+  `node_index_0 label="Node index 0"`. The registry and generated
+  readers keep its name.
+- **Storage has a role too.** Cache headers, inactive descriptors and
+  sentinels can have a known position and representation while their
+  exact runtime use is uncertain. Give these a storage name and
+  `reserved=1`, and describe the evidence. Keep actual gaps explicit.
 - **No retail values at length.** Files record offsets, types and names.
   `seen=` summarises an unknown span's retail values as `zero`, `const`,
   a count of distinct values, or `many`. A `default=` holds a small
@@ -74,6 +81,7 @@ group scen 0xc4                       # a group's root
 A field line is `<offset> <type> <name> [key=value ...] [-- meaning]`.
 Fields must tile the element exactly, with no gap and no overlap. The
 parser refuses a gap ("every byte needs a field or an unknown span").
+
 An optional `doc="..."` before the evidence gives the editor a single-line
 description. Use `\"` for a quotation mark and `\\` for a backslash.
 
@@ -109,10 +117,11 @@ review, as a name does: the evidence goes in the line's meaning text.
 | `axes=a\|b\|...` | an integer or float array | One word per component, as many as the array has. |
 | `title="..."` | a `group` or `struct` line | The kind in words (`Weapon`). |
 | `title=<field>` | a `block` line | The element's field whose value titles each element. It names a field with a value: not a block, data reference, struct, `unknown` or `pad`. |
-| `view=<word>` | a field line | How a rich editor shows the field: `rgb`, `hdr_rgb` (`f32[3]`), `argb` (`f32[4]`), `rgb8`, `argb8`, `xrgb8` (a `u32`) or `function` (a `data` reference). A word on another type, or any other word, fails the parse ([rich-editors.md](../../apps/studio/rich-editors.md)). Needs evidence of the stored form in the meaning text. |
+| `view=<word>` | a field line | How a rich editor shows the field: `rgb`, `hdr_rgb` (`f32[3]`), `argb` (`f32[4]`), `rgb8`, `argb8`, `xrgb8` (a 32-bit integer or `word`) or `function` (a `data` reference). A word on another type, or any other word, fails the parse ([rich-editors.md](../../apps/studio/rich-editors.md)). Needs evidence of the stored form in the meaning text. |
 | `applies=frame\|use\|creation` | a field, `block`, `struct`, `group` line | When a live write shows. Inherited, below. |
 | `beside=<field>` | a field line of a group root | A display group: the field is listed right after the named field of the same element, in Studio's field panel and `h2 object`. Byte order is unchanged. See [Engine extensions](#engine-extensions). |
 | `retail=<size>` | a `group` line | The retail root's size, below the group's: the bytes past it are an engine extension. See [Engine extensions](#engine-extensions). |
+| `reserved=1` | a numeric field without a rich view | Named storage preserved by Studio and the web editor. Includes compiled values, fixed sentinels and inactive descriptors without relocations. Readers omit it from the generated simulation types. A storage name alone does not establish what gameplay uses the value for. |
 | `runtime=1` | a field line | The game writes the field while it plays. The generated structs of the simulation's typed tag store leave it out ([tag-store.md](../../engine/sim-tags/tag-store.md)). Needs evidence of the write in the meaning text. |
 
 ```text
@@ -156,6 +165,12 @@ In the registry (`tags::registry`), `Field` carries `label`, `unit`,
 `Layout::section_titles` maps the path of each embedded struct
 (`Field::section`) to its `title="..."`.
 
+Schema `word` markers can sit inside integer arrays or straddle adjacent
+integers. The registry keeps the named components for static poses,
+inline pixel shaders and layer masks. A relocation inside the same range
+still conflicts. A script node's `nodedata` keeps its per-element
+relocation in the schema and appears as one named word in the editor.
+
 `default=<value>` gives a fresh tag's value: an integer, floats
 `a,b,c`, an enum value name, flag names joined by `|`, or hex bytes for
 an unknown span. Without it the value is zero, null or empty.
@@ -163,10 +178,12 @@ an unknown span. Without it the value is zero, null or empty.
 **Shared layers.** The object header is `struct obje` (`0..0xbc`,
 [objects.md](objects.md)). `struct unit` (`0..0x1c8`) and `struct item`
 (`0..0x12c`) embed it, and the groups embed those. The unit layer stops
-at `0x1c8`, before the seat block: the schema infers its element as
-`0xb4` in `bipd` and `0xb0` in `vehi`. One of the two is an inference
-artefact (objects.md has `0xb0` from the layout). A shared struct can't
-hold both, so each group has its own copy from `0x1c8`.
+at `0x1c8`.
+
+Both seat bodies occupy `0xb0` bytes. Retail Xbox bipeds
+only populate single Hunter seats. The inferred `bipd` stride includes
+four varying bytes after that body, preserved as read-only storage.
+The separate layouts retain the schema's `0xb4` and `0xb0` strides.
 
 ## Engine extensions
 
@@ -449,8 +466,8 @@ summary:
     The engine never reads it.
 - **`bitm`**: image fields from the repo's own pixel decoder (size,
   format, flags, levels of detail, sizes; the cache handles, E
-  `0x0012c9fb`). The root scalars stay unknown: nothing of ours supports
-  their meaning.
+  `0x0012c9fb`). Root names describe the source processing settings.
+  The compressed plate size survives without its source data.
 - **`jmad`**: [animation.md](animation.md), E fields of the animation
   record, events, modes, classes and actions (`0x001db170`), and static
   poses (`0x001dd8f0`).
@@ -458,19 +475,18 @@ summary:
   pitch ranges and the extra-info index (E the engine requests the
   sound's extra-info resource for lip sync, V the index names an `ugh!`
   extra info or is `ffff`; [sounds.md](../../games/h1/assets/sounds.md)). Flags, class
-  and playback index stay unknown (nothing of ours supports their
-  meaning).
+  and playback index follow the Xbox sound header.
 - **`lsnd`**: the Halo 2 layout the Halo 1 sound converter writes
   (`h1sounds::looping`), D.
 
 ### Editor-name groups
 
-These files exist so the tag editor shows names. They have not been taken
-through the disc proof above, only checked against the schema
-(`builtin_definitions_agree_with_the_schema`). Each one is the schema
-layout with typed-only names (`tagref_44`) and `unknown` spans. On top of
-that come names for the offsets our own decoders read, each with its source
-file in the meaning text:
+Every retail group has a definition. The registry checks the field
+offsets, block strides and relocations against the Xbox schema.
+
+Numeric fields may identify storage whose effect is still uncertain. Studio
+counts those marked `reserved=1` separately within the named total.
+The following code paths supply evidence for the editor names.
 
 - `bloc`, `ssce`, `crea`: the `obje` header (`crea` also has two `jpt!`
   references, from `tags::object` `CREA`).
@@ -483,8 +499,8 @@ file in the meaning text:
   [halo1/sounds.md](../../games/h1/assets/sounds.md) (E). The extra-info names - the
   permutation's descriptor index, the block, its resource, its locators
   and the owner datum - come from the lip-sync read there ("Dialogue
-  mouth curves", E and V). The fields that doc marks S
-  stay unnamed.
+  mouth curves", E and V). The locator header preserves the source field
+  offset and resource kind in read-only form.
 - `pmov`: `tags::effects::movement`, with the property layout from
   `effects::mem`.
 - `MGS2`, `snde`, `fpch`, `fog `: `tags::lighting` and
@@ -508,21 +524,14 @@ file in the meaning text:
   - start levels and level select (`content::campaign_list`);
   - the locale descriptors ([localisation.md](localization.md)).
 
-  Some level-select text slots and map ids stay unnamed, because the
-  schema has a raw pointer or a raw size at those offsets.
+  Level-select text and map IDs retain the schema's raw pointer and size
+  types wherever those fixups occur.
 
 ## Open
 
-- **Unknown spans** are largest in the unit layer (`bipd`, `vehi`), the
-  `weap` tuning, `mode`'s nested blocks, and the `bitm` and `snd!` roots.
-  Each needs the engine's reader found to be named.
-- **More groups:** `sky` (the second tier asked for; `effe`, `ligh`,
-  `deca`, `udlg`, `proj` and `jpt!` done; open: damage parts in effects,
-  particle systems and Halo 1's particles as `prt3`, contrails; `lens`
-  and `garb` done, their open fields in
-  [rebuild-effects.md](../../games/h1/objects/rebuild-effects.md), "Lens flares, debris and light
-  fixtures"), and the other object groups (`bloc`, `crea`, `ssce`),
-  which `struct obje` already covers.
+- **Cache semantics** include the animation graph sentinel, the scenario
+  camera cache word and the secondary fog colour. Verify their consumers
+  before exposing edits. Padding and unused descriptors are distinct.
 - **Physics shapes from Halo 1**: built from the collision BSP's solid
   cells ([rebuild.md](../../games/h1/objects/rebuild.md), "Physics models from Halo 1"). Open: whether a device's bodies need retail's
   `block_30` node pairs, the shape header's material index table, and

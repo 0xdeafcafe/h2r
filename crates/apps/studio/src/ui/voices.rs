@@ -13,7 +13,7 @@
 //! asked; the clone's install, transcription and fine-tune run in the
 //! background; the pane shows their progress. Like the sound editor, the
 //! document draws over the Tags tool's surface while its tab is in front.
-use dear_imgui_rs::{ItemHoveredFlags, Ui};
+use dear_imgui_rs::Ui;
 
 use crate::app::announcer::Said;
 use crate::app::voices::{ANNOUNCER, Pane};
@@ -117,15 +117,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut VoicesUi, dialogs: bool) {
 /// A button that is off, with its reason shown on hover, when `why` is
 /// set. True when it was clicked and is on.
 fn action(ui: &Ui, label: &str, why: Option<&str>) -> bool {
-    let off = ui.begin_disabled_with_cond(why.is_some());
-    let clicked = ui.button(label);
-    off.end();
-    if let Some(w) = why
-        && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-    {
-        ui.tooltip_text(w);
-    }
-    clicked && why.is_none()
+    crate::ui::controls::label_action(ui, label, why)
 }
 
 fn contains(hay: &str, needle: &str) -> bool {

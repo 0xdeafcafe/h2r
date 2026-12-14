@@ -1,0 +1,112 @@
+screen: skulls.start
+kind: list
+layout: level_select
+backing: shell
+states:
+  focus-0:
+    focus: 0
+widgets:
+  title:
+    component: title
+    text: "START MISSION"
+  description:
+    component: description
+    at: [-215, -84]
+    size: [475, 100]
+  legend:
+    component: legend
+    prompts: [[A, "START"], [B, "BACK"]]
+  art.0:
+    component: art
+    at: [-259, 177]
+    size: [128, 256]
+    art: { screen: 11, pane: 0, index: 1, image: 0 }
+  art.1:
+    component: art
+    at: [39, 177]
+    size: [220, 207]
+    art: { screen: 11, pane: 0, index: 0, image: 0 }
+  text.game:
+    component: text.label
+    text: "{game}"
+    at: [-215, 124]
+    size: [230, 20]
+  text.level:
+    component: text.emphasis
+    text: "{level}"
+    at: [-215, 103]
+    size: [230, 40]
+  text.difficulty:
+    component: text.label
+    text: "Difficulty"
+    at: [-215, 60]
+    size: [116, 20]
+  text.skill:
+    component: text.value
+    text: "{skill}"
+    at: [-93, 60]
+    size: [122, 20]
+  text.axis_0:
+    component: text.label
+    text: "{text_axis_0}"
+    at: [-215, 40]
+    size: [116, 20]
+  text.choice_0:
+    component: text.value
+    text: "{text_choice_0}"
+    at: [-93, 40]
+    size: [122, 20]
+  text.axis_1:
+    component: text.label
+    text: "{text_axis_1}"
+    at: [-215, 20]
+    size: [116, 20]
+  text.choice_1:
+    component: text.value
+    text: "{text_choice_1}"
+    at: [-93, 20]
+    size: [122, 20]
+  text.axis_2:
+    component: text.label
+    text: "{text_axis_2}"
+    at: [-215, 0]
+    size: [116, 20]
+  text.choice_2:
+    component: text.value
+    text: "{text_choice_2}"
+    at: [-93, 0]
+    size: [122, 20]
+  text.axis_3:
+    component: text.label
+    text: "{text_axis_3}"
+    at: [-215, -20]
+    size: [116, 20]
+  text.choice_3:
+    component: text.value
+    text: "{text_choice_3}"
+    at: [-93, -20]
+    size: [122, 20]
+  text.axis_4:
+    component: text.label
+    text: "{text_axis_4}"
+    at: [-215, -40]
+    size: [116, 20]
+  text.choice_4:
+    component: text.value
+    text: "{text_choice_4}"
+    at: [-93, -40]
+    size: [122, 20]
+  text.axis_5:
+    component: text.label
+    text: "{text_axis_5}"
+    at: [-215, -60]
+    size: [116, 20]
+  text.choice_5:
+    component: text.value
+    text: "{text_choice_5}"
+    at: [-93, -60]
+    size: [122, 20]
+rows:
+  row.0:
+    kind: action
+    text: "Start Level"

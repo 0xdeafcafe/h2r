@@ -16,6 +16,7 @@
 //! dominant slices.
 
 pub mod zone;
+pub(crate) mod reflections;
 
 use std::io::{Read, Seek};
 
@@ -617,6 +618,14 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
         }
     }
 
+    let reflection_probes = reflections::read(set, &scnr.root, bsp)?;
+    for probe in &reflection_probes {
+        hash.update(&probe.cluster.to_le_bytes());
+        hash.update(&probe.key.to_le_bytes());
+        for v in probe.position {
+            hash.update(&v.to_le_bytes());
+        }
+    }
     let structure_checksum = int(lit, "checksum_from_structure_bsp")? as u32;
     hash.update(&structure_checksum.to_le_bytes());
     let state_hash: Sha256 = hash.finish();
@@ -636,6 +645,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
     manifest.exposure_weights = exposure_weights;
     let no_sky_sun = sky.as_ref().err().cloned();
     manifest.sky_sun = sky.ok();
+    manifest.reflection_probes = reflection_probes;
     Ok(Lighting {
         bundle: Bundle {
             manifest,

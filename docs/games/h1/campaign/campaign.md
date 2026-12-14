@@ -16,9 +16,9 @@ synthetic bytes, or read the disc at run time in `#[ignore]` tests.
 
 | # | Decision | Chosen |
 |---|---|---|
-| 1 | Where Halo 1 and Halo 2 differ | **Halo 2** wins: physics, AI, damage, rendering, scripting, saves. Halo 1 data is converted to what Halo 2's code expects |
-| 2 | Health | **Exception: Halo 1's** health bar and health packs (§6) |
-| 3 | Characters, weapons, vehicles | **Halo 1's own, converted.** `game.sandbox` switches to Halo 2's (§5) |
+| 1 | Where Halo 1 and Halo 2 differ | Halo 2 runs AI, rendering, scripting and saves. Gameplay selects the movement and health rules. Halo 1 data is converted to what Halo 2's code expects |
+| 2 | Health | Halo 1 Gameplay uses its health bar and health packs (§6) |
+| 3 | Characters, weapons, vehicles | **Halo 1's own, converted.** `game.sandbox.campaign` switches to Halo 2's (§5) |
 | 4 | First walkable level | **a30**: open outdoor ground |
 | 5 | When conversion happens | **Offline, at import**: `h2 import halo1` writes assets and a level entry per level into the tag store; the game builds the map when the level opens ([asset-store.md](../asset-store.md)) (§10) |
 
@@ -68,7 +68,29 @@ disc/halo1.iso ──xiso──▶ maps/*.map (cache v5, zlib)
 | `ustr`, `hmt ` | string IDs, `unic` | [text.md](text.md) |
 | recorded animations | recorded animations | versions differ |
 
-**Shaders.** No Halo 2 `shad` bytes are copied. Each Halo 1 type (and flags) picks a stem in `shared.map`; `h1_convert::shad` fills its parameters from Halo 1's maps and tiling. The look is close, not exact. Per-type rules and the proof: [reference](notes/2026-12-05-campaign-reference.md#shaders).
+**Shaders.** Each Halo 1 material selects a Halo 2 template. The converter
+fills its parameters from the source textures and tiling. See the
+[per-type rules](notes/2026-12-05-campaign-reference.md#shaders).
+
+For an opaque environment shader (`senv`) with a base and an illumination
+map, the BSP converter extends the selected lighting template with an
+additive RGB pass on layer 7 at every LOD. The original base, detail,
+lightmap, cube reflection and fog passes keep their bindings. The reflection
+uses the same half-alpha base as the asset converter. The illumination
+sampler has its own UV scale.
+
+| Illumination channel | Contribution |
+|---|---|
+| Red and green | Weight the primary and secondary animated colours independently |
+| Blue | Weighs the plasma pulse and its colour offset |
+| Alpha | Shifts the pulse in time at that texel |
+
+`h1_convert::shad::program::environment` encodes the Xbox lighting
+combiner (`0x78261` to `0x78523`) and uses Halo 2 pixel-constant animations
+for the three waves. The pass writes only where the surface wrote depth.
+An alpha-tested surface or one with a custom detail program retains its
+existing shader. A monitor with just an illumination map uses the
+self-illuminated template.
 
 
 ## 3. Order of work
@@ -106,22 +128,51 @@ store as `maps\<map>.map`.
 
 ## 5. The sandbox setting
 
-Set on the campaign's pregame page (the "Sandbox" row, `game_core::h1_options`)
-or `--set game.sandbox=<id>`: `native` (default: Halo 1's own, converted),
-`halo1`, or `halo2` (Halo 2's retail tags). The sandbox is a data table over
-the store, not a second conversion: the build on open swaps the level's
-placements, palettes, starting profiles, AI characters and the globals'
-player unit through the table's rows ([asset-store.md](../asset-store.md),
-"The sandbox table", "Build on load", "Settings"). The choice applies at the
-level's next open; each (level, sandbox) pair has its own image.
+The campaign’s Skulls page offers three choices.
 
-`content/core/sandboxes/halo2.sandbox.yaml` swaps Halo 1's weapons, vehicles, grenades and the cyborg for Halo 2's (assault rifle to SMG, pistol to Magnum, flamethrower to Shotgun, health pack to `none`). Row table: [reference](notes/2026-12-05-campaign-reference.md#sandbox-swaps).
+| Row | What changes | Default |
+|---|---|---|
+| Sandbox | Player, vehicles, weapons and HUD | Native |
+| Gameplay | Movement and health rules | Native |
+| AI Characters | The bodies used by the mission’s squads | Follow Sandbox |
+
+Choose Halo 2 for AI Characters and Native for Sandbox to play as the
+original player alongside Halo 2 Marines. Native on the AI row selects
+the mission’s own cast even with a different player. Each mix opens a
+separate [image](../asset-store.md#mixed-sandboxes).
+
+For Halo 2 units on a Halo 1 mission, choose Sandbox Halo 2.
+`content/core/sandboxes/halo2.sandbox.yaml` supplies the player, character,
+vehicle and equipment roles. The mission retains its scripts and recordings.
 
 An object with no row (a Pelican, a cutscene prop, the hunter's fuel rod
 cannon) fills no role and stays the level's own. A role with no row, alias or
 `none` is a build error naming the role and sandbox file; the Halo 1 object
 is never placed instead. A named placement stays the level's own when `keep`
 has `scripted`, so script references resolve.
+
+On b30 the insertion Pelicans keep their original seats and flight physics.
+A recording supplies throttle and facing each tick, so the same inputs
+under a different movement model would take a different route. The vehicle
+uses its definition's physics through playback and scripted hover, independently
+of its passengers' sandbox ([physics.md](../physics.md#which-objects)).
+
+The [passenger modes](../objects/models.md#animation-names) follow the
+seat markers. The insertion script's `P-riderLF` selects the original
+front left seat and the campaign player's `pelican_p_l05` pose.
+The Marines' graphs have modes for all five rows on each side.
+The rider's graph supplies the animations and the Pelican supplies
+the seat transform.
+
+The cryotube uses the `CT-driver` seat, converted to `c_turret_ap_d`.
+The Halo 3 Chief supplies the `turret_g` animations for that seat.
+The script and seat marker stay on the original vehicle.
+
+For driving, the Halo 3 Chief's Sierra 117 graph lacks the Warthog
+driver mode. A mixed campaign can take it from an installed version
+of that same animation graph, such as the one exported with Valhalla.
+The [seat lookup](../asset-store.md) keeps the Chief's own skeleton,
+combat animations and Pelican poses.
 
 **Kept Halo 1's in every sandbox:** cutscene casts (animated on Halo 1
 skeletons, so they need retargeting first; they play on eight of ten levels,

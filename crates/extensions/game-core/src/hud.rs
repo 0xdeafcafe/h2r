@@ -3,16 +3,76 @@
 //! for a level served from its own file. No setting of the player's
 //! decides it.
 //!
-//! This is the switch, the way `crate::health::set_mode` is the health
-//! model's: each game start picks the style from the loaded map
-//! ([`style_for_map`], the `hud` feature's game-start observer). The Halo 1
-//! HUD itself is another lane's; it reads [`style`] and draws Halo 1's when
-//! it says so. Until then nothing reads it, and Halo 2's HUD shows whatever
-//! it says.
+//! The game-start observer publishes the active style. The loaded
+//! map's tag index supplies the matching weapon HUD for the Pogo Stick.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use hooks::{BuildError, Builder, Manifest};
+
+const SEATS: usize = crate::hud_kit::USERS as usize;
+
+/// The shared, empty kit definition identifies the stick even on maps
+/// packaged before the game selected a native energy HUD.
+#[derive(Default)]
+struct PogoHud {
+    definitions: Option<(u32, u32)>,
+    battery: [Option<f32>; SEATS],
+}
+
+static POGO: Mutex<PogoHud> = Mutex::new(PogoHud {
+    definitions: None,
+    battery: [None; SEATS],
+});
+
+fn energy_hud(style: HudStyle, mut find: impl FnMut(&str) -> Option<u32>) -> Option<(u32, u32)> {
+    let source = find(&format!(r"{}\pogo", pogo::FOLDER))?;
+    let preferred: &[&str] = match style {
+        HudStyle::Halo1 => &[
+            r"halo1\weapons\plasma rifle\plasma rifle_h1_weapon_hud",
+            r"halo1\weapons\plasma pistol\plasma pistol_h1_weapon_hud",
+        ],
+        HudStyle::Halo3 => &[
+            r"halo3\ui\chud\sword_h3_hud",
+            r"halo3\ui\chud\plasma_rifle_h3_hud",
+            r"halo3\ui\chud\plasma_pistol_h3_hud",
+        ],
+        HudStyle::Halo2 => &[],
+    };
+    let common = [r"ui\hud\plasma_sword", r"ui\hud\pr_hud", r"ui\hud\pp_test"];
+    let native = preferred.iter().chain(&common).find_map(|path| find(path))?;
+    Some((source, native))
+}
+
+/// Resolve once when the loaded map's tag index changes, including a
+/// snapshot restore. A missing kit or energy HUD leaves the record alone.
+pub(crate) fn bind_pogo(style: HudStyle) {
+    let definitions = energy_hud(style, |path| sim_bridge::tag_names::datum_of(path, *b"nhdt"));
+    *POGO.lock().unwrap_or_else(|e| e.into_inner()) = PogoHud {
+        definitions,
+        ..Default::default()
+    };
+}
+
+pub fn set_pogo(user: u8, remaining: Option<f32>) {
+    let mut hud = POGO.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(slot) = hud.battery.get_mut(user as usize) {
+        *slot = remaining;
+    }
+}
+
+pub fn clear_pogo() {
+    POGO.lock().unwrap_or_else(|e| e.into_inner()).battery.fill(None);
+}
+
+/// The source and native definition and this user's battery fraction.
+/// A stowed stick has an icon but carries no charge.
+pub fn pogo_battery(user: u32) -> Option<(u32, u32, f32)> {
+    let hud = POGO.lock().unwrap_or_else(|e| e.into_inner());
+    let (source, native) = hud.definitions?;
+    Some((source, native, hud.battery.get(user as usize)?.unwrap_or_default()))
+}
 
 /// A HUD style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +83,14 @@ pub enum HudStyle {
 }
 
 impl HudStyle {
+    pub fn layout(self) -> hud_kit_core::layout::Profile {
+        let name = match self {
+            HudStyle::Halo1 => "halo1",
+            HudStyle::Halo2 => "halo2",
+            HudStyle::Halo3 => "halo3",
+        };
+        hud_kit_core::layout::Profile::named(name).expect("built-in HUD layout")
+    }
     fn code(self) -> u8 {
         match self {
             HudStyle::Halo1 => 1,
@@ -74,6 +142,7 @@ pub fn style_of(built: Option<&crate::sandbox::Built>) -> HudStyle {
 
 /// A game is starting on map `name`: its style from now on.
 pub fn start(name: &str) -> HudStyle {
+    clear_pogo();
     let s = style_for_map(name);
     ACTIVE.store(s.code(), Ordering::SeqCst);
     s
@@ -170,6 +239,31 @@ mod tests {
         assert_eq!(style_for_map("hud_h3"), HudStyle::Halo3);
         assert_eq!(HudStyle::Halo3.name(), "Halo 3");
         crate::sandbox::record("hud_h3", None);
+    }
+
+    #[test]
+    fn pogo_uses_only_the_loaded_maps_energy_hud_and_each_users_charge() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let find = |name: &str| match name {
+            r"objects\weapons\multiplayer\pogo\pogo" => Some(11),
+            r"ui\hud\plasma_sword" => Some(12),
+            r"halo3\ui\chud\sword_h3_hud" => Some(13),
+            r"halo1\weapons\plasma rifle\plasma rifle_h1_weapon_hud" => Some(14),
+            _ => None,
+        };
+        assert_eq!(energy_hud(HudStyle::Halo3, find), Some((11, 13)));
+        assert_eq!(energy_hud(HudStyle::Halo1, find), Some((11, 14)));
+        assert_eq!(energy_hud(HudStyle::Halo2, |_| None), None);
+        POGO.lock().unwrap().definitions = energy_hud(HudStyle::Halo2, find);
+        set_pogo(0, Some(0.0));
+        set_pogo(1, Some(1.0));
+        assert_eq!(pogo_battery(0), Some((11, 12, 0.0)));
+        assert_eq!(pogo_battery(1), Some((11, 12, 1.0)));
+        set_pogo(1, None);
+        assert_eq!(pogo_battery(1), Some((11, 12, 0.0)));
+        assert_eq!(pogo_battery(u32::MAX), None);
+        *POGO.lock().unwrap() = PogoHud::default();
+        assert_eq!(pogo_battery(0), None);
     }
 
     #[test]

@@ -62,15 +62,29 @@ synthetic scenario/options/BSP lifecycle are explicit test seams. It does not
 replace checkpoint policy, copies, count checks, header checks, XAPI metadata,
 file wrappers or signatures. Native save overrides remain disabled.
 
-This validates the storage boundaries, not a campaign playthrough. The
+The fixture validates storage boundaries. The
 `game_save -> 0x226050` safety/delay policy, concurrent worker scheduling,
 asset-backed scenario loading, save-and-quit UI/profile selection and game-level
-signature rejection still need runner acceptance. N: is disposable cache;
-reopening its scratch snapshots does not establish persistent resume. The U:
-fixture deliberately tests persistence separately. The boot must supply a stable
-per-title/console signing-key policy before generated signing runs; the test's
-synthetic key is not a retail key or an interoperability claim. Runtime's
-unconfigured key DATA exports remain placeholders.
+signature rejection still need runner acceptance.
+
+N: holds disposable snapshots. The U: fixture tests persistence separately.
+The fixture uses a synthetic key.
+
+Boot must supply a stable per-title and console signing-key policy before
+generated signing runs. Runtime's unconfigured key DATA exports remain
+placeholders.
+
+## Extension records on a full restore
+
+The in-process checkpoint slots in `sim_world::ext::State` belong to the
+world that wrote them. A full restore from a file replaces that world.
+The file has no extension records, so `sim_bridge::sim_ext` discards both
+slot copies and the live records on a complete arena read.
+
+At `GAME_STATE_FINISH_CALLBACKS` (`0x199540`), return address `0x12445f`
+identifies the full restore path. AL still holds the read result from
+`0x124640`. The callbacks can change it before `0x124380` returns.
+Header rejections, short reads and ordinary reverts skip this reset.
 
 ## SaveMeta.xbx initial allocation
 
@@ -80,17 +94,21 @@ NtCreateFile reads the input allocation before publishing the IOSB and
 passes it through VFS's allocated-open methods. Negative sizes are rejected.
 
 HostBackend reserves cluster-rounded **logical FATX capacity** without extending
-EOF. Writes consume the reservation; EOF changes and the owner's last handle
-close trim unused capacity. Each reservation retains its creating file-object
-identity. Independent reader/writer closes cannot release it; duplicate handles
-share its lifetime, and overwriting transfers ownership to the new file object.
-Ordinary cleanup still flushes data/timestamps independently. Unwritten
-reservations are session state, while file bytes and metadata persist.
+EOF. Writes consume the reservation. EOF changes and the owner's last handle
+close trim unused capacity.
+
+Each reservation belongs to its creating file object and its duplicate handles.
+Closing an independent handle leaves the reservation intact. Overwriting
+transfers ownership to the new file object.
+
+Ordinary cleanup flushes data and timestamps independently. Unwritten
+reservations last for the session, while file bytes and metadata persist.
 Capacity checks precede create/overwrite so disk-full failures
-do not truncate an older file. Existing ordinary opens ignore the allocation
-hint; directories ignore it too. Backends without reservation support (the
-`Backend` default) ignore the hint and create or overwrite an empty file; EOF
-is never affected.
+do not truncate an older file.
+
+Ordinary opens of existing files and directories ignore the allocation hint.
+Backends without reservation support (the `Backend` default) ignore the hint
+and create or overwrite an empty file. The hint never changes EOF.
 
 The NT initial-allocation contract is documented in
 [Microsoft's NtCreateFile reference](https://learn.microsoft.com/windows/win32/api/winternl/nf-winternl-ntcreatefile).

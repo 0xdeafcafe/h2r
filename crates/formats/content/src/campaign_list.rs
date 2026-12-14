@@ -263,7 +263,12 @@ impl CampaignManifest {
     /// The built-in manifest of the same campaign ([`HALO1`] for `halo1`),
     /// when there is one.
     pub fn builtin(key: &str) -> Option<CampaignManifest> {
-        (key == "halo1").then(|| CampaignManifest::parse(HALO1).ok())?
+        let text = match key {
+            "halo1" => HALO1,
+            "halo3" => HALO3,
+            _ => return None,
+        };
+        Self::parse(text).ok()
     }
 
     /// Descriptions this manifest lacks, from `from` (the campaign's, and
@@ -356,6 +361,71 @@ impl LevelInfo {
             .unwrap_or_else(|| format!("scenarios\\solo\\{0}\\{0}", self.map))
     }
 }
+
+/// Halo 3 missions in disc order. The store determines which
+/// entries are playable. An authored campaign.toml takes precedence.
+pub const HALO3: &str = r#"format = 1
+
+[campaign]
+key = "halo3"
+name = "Halo 3"
+description = "Back on Earth, the Chief rejoins the fight."
+order = 30
+
+[[level]]
+map = "010_jungle"
+name = "Sierra 117"
+game = "halo3"
+description = "Follow the river through the jungle. Experimental opening."
+
+[[level]]
+map = "020_base"
+name = "Crow’s Nest"
+game = "halo3"
+description = "Regroup in the command center. Experimental opening."
+
+[[level]]
+map = "030_outskirts"
+name = "Tsavo Highway"
+game = "halo3"
+description = "Head for the highway. Experimental opening."
+
+[[level]]
+map = "040_voi"
+name = "The Storm"
+game = "halo3"
+description = "Reach the industrial district. Experimental opening."
+
+[[level]]
+map = "050_floodvoi"
+name = "Floodgate"
+game = "halo3"
+description = "Return to the factory district. Experimental opening."
+
+[[level]]
+map = "070_waste"
+name = "The Ark"
+game = "halo3"
+description = "Explore the landing zone. Experimental opening."
+
+[[level]]
+map = "100_citadel"
+name = "The Covenant"
+game = "halo3"
+description = "Approach the beach. Experimental opening."
+
+[[level]]
+map = "110_hc"
+name = "Cortana"
+game = "halo3"
+description = "Enter High Charity. Experimental opening."
+
+[[level]]
+map = "120_halo"
+name = "Halo"
+game = "halo3"
+description = "Leave the crash site. Experimental opening."
+"#;
 
 /// The Halo 1 campaign (`h2 import halo1` writes the levels' maps beside
 /// it): the ten levels in play order, with their names and a line each for

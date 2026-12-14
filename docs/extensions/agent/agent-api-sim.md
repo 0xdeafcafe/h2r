@@ -274,13 +274,13 @@ glue is `crates/extensions/game-superbounce/src/player_bot.rs`.
 | In a campaign | the seat is played alone (`bots::coop::set_solo`): the brain reads the campaign as a co-op Clanker does, its enemies the level's AI actors on teams the engine counts hostile to the player (`bots::coop::read_enemies`), never Marines; with no people to assist it plays free, fighting, picking up weapons and ammo |
 | Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game |
 
-Params: `on`; with `on: true`, `difficulty` (`easy`, `normal` (default),
+With `on: true`, set `difficulty` (`easy`, `normal` (default),
 `heroic`, `legendary`), `style`, the Clankers page's Aggression
 (`calm`, `normal` (default), `wild`), and a route (below). No params
 reads the state; a new ask starts a new brain.
 
-The reply, every time, is `{on, driving, difficulty, style, name,
-ticks, off, game, route}`:
+The reply includes `on`, `driving`, `difficulty`, `style`, `engage`, `name`,
+`ticks`, `off`, `game` and `route`.
 
 - `driving`: the brain's pad reached the game at the last read.
 - `name`: the name its personality comes from.
@@ -291,6 +291,30 @@ ticks, off, game, route}`:
 - `game`: `campaign` or `multiplayer`, at the last read.
 - `route`: the route's progress, while one is set and after the seat is
   handed back (as it stood then).
+
+### One destination
+
+Send `player.bot` a point, scenario trigger or flag in `to`. The Clanker
+steers, turns, jumps and replans on the local player's controller. A
+destination implies `on: true` and cannot be combined with `route` or
+`loop: true`.
+
+```sh
+h2 agent --timeout 65 player.bot '{"to":[-2.625,-93.25,58.69],"engage":false,"wait_ticks":1500}'
+h2 agent --timeout 65 player.bot '{"to":{"trigger":"pass_mouth"},"engage":true,"wait_ticks":1500}'
+```
+
+| Option | Behaviour |
+|---|---|
+| `engage` | Defaults to true. False keeps the Clanker on navigation, ignoring combat and pickup opportunities. Applies to `to` and `route`. |
+| `within` | A single point or flag uses 3D distance, default 0.5 world units. A single trigger requires entering the volume. |
+| `wait_ticks` | Wait for handback or route completion, up to this many seat ticks or 55 seconds. By default the reply is immediate. A wait alone reads the current drive. |
+
+A single destination releases the pad on arrival (`off: "arrived"`),
+when the bot gives up (`"stuck"`) or if the map changes (`"map_changed"`).
+A real pad press still takes priority. A wait that expires returns the
+current progress and leaves the drive running. Read `route.reached` and
+`route.skipped` to distinguish success from a completed attempt.
 
 ### A route
 
@@ -309,16 +333,26 @@ waypoints are found in the scenario by `agent::campaign_route::resolve`.
 Each tick the brain's goal is the current waypoint, given as an outside
 order (`bots::brain::Order::Go`, the one a rules script's `bot_go`
 gives): it walks there along the nav mesh and fights from it as from any
-goal. A trigger volume's goal is the middle of its floor.
+goal. A trigger volume's goal is the middle of its floor. For a volume
+that spans a pit, give a reachable point inside it before the trigger.
+
+Both single destinations and routes test a trigger against the unit’s
+bounding centre, as campaign scripts do. Point and flag distances use
+the unit’s origin. Passing near a trigger does not count as entering it.
+
+With automatic navigation enabled, a player drive requests the active
+campaign's mesh and the worker builds it if missing or stale. Until it
+loads, the bot walks straight towards the goal. With automatic navigation
+off, `h2 bots nav <map>` supplies a cached mesh.
 
 ```text
    step (each tick, player.0's position)
      │
-     ├─ inside the volume, or within `within` across and 2.5 up/down ──▶ reached: next waypoint
+     ├─ trigger contains centre, or point within XY and Z limits ──▶ reached: next waypoint
      ├─ nearer than ever by 0.5 ──▶ progress: the stall count restarts
      ├─ `stuck_seconds` of ticks not nearer (firing ticks not counted, nor cutscene ticks) ──▶ replan (`PadSource::replan`)
      └─ twice that, or 6x that counting fights ──▶ skipped, with a note
-   last waypoint: `loop` ? back to 0 : done (the order is dropped; it plays free)
+   last waypoint: loop → back to 0, else done (free play with engagement, handback without)
 ```
 
 | Param | Default | |
@@ -329,7 +363,7 @@ goal. A trigger volume's goal is the middle of its floor.
 | `stuck_seconds` | 20 | the stall window, 1 to 3600 |
 
 `route` and its params go with `on: true`; a call with `on: true`, the
-same `difficulty` and `style` and no route keeps the route the brain
+same `difficulty`, `style` and engagement mode and no route keeps the route the brain
 walks (a new ask starts a new brain, with none). `route` in the reply:
 
 | Field | |
@@ -377,14 +411,75 @@ and converted Halo 1 levels (a10 .. d40) share.
 | Boxes | `scnr+0x108`, stride `0x44`. A volume parented to an object, or degenerate, has no world box: named in `left_out` |
 
 Reply: `{route: [{trigger, index, centre, script, why}], volumes,
-scripts, left_out}`, `why` `player` or `save`. `player.bot` takes the
+scripts, left_out, switches}`, `why` `player` or `save`. `player.bot` takes the
 entries as `{"trigger": index}` waypoints; `scripts/campaign-sweep` does
 just that.
+
+`switches` lists automatic BSP changes in scenario order, independently of
+script waits. Each entry reports `volume`, `from`, `to` and `centre`. The
+volume index distinguishes alternate boxes with the same name. A parented,
+unresolved or cluster-only volume has a null centre.
+
+For a cluster-qualified switch, `clusters` gives the first cluster and the
+exclusive upper bound in the active structure. A vehicle transfer keeps
+both `centre` and `clusters`. One player or their vehicle must enter the
+box while all controlled players occupy the retained cluster range.
+
+`sim.bsps` reports whether the runtime completed a change. Empty switch
+lists are omitted.
 
 ```sh
 h2 agent campaign.route
 h2 agent campaign.route '{"saves":false}'
 ```
+
+### `campaign.checkpoint`
+
+`campaign.checkpoint {}` reads the running campaign at a tick boundary.
+The [checkpoint reader](../../../crates/extensions/agent/src/campaign_route/checkpoint.rs)
+returns `UNAVAILABLE` outside campaign ticks, for unreadable state or for an
+invalid slot number. Extra parameters are rejected.
+
+| Field | Meaning |
+|---|---|
+| `tick` | Signed script clock. A revert can move it backwards. |
+| `save_level` | Outstanding request level. 0 idle, 1 regular, 2 no timeout, 3 immediate, 4 cinematic. |
+| `save_tick` | Script tick recorded when a request was accepted. This value can remain after the request clears. |
+| `check_wait`, `safe_checks` | Ticks until the next save check and the consecutive passes so far. A regular request needs three. |
+| `blocker` | Raw blocking datum, or `null` for the engine's none sentinel. Some checks report no object. The value can outlive a check. |
+| `last_save_tick` | Tick stamped by the save policy, or `null` without an available stamp. Slot completion is checked separately. |
+| `saving` | Main loop's save-in-flight flag. |
+| `slot` | Selected write slot, 0 or 1, or `null` before the first save. |
+| `valid` | Two boolean completion markers in slot order. A failed write can leave only the older slot valid. |
+| `revert_requested` | The main loop has a request to revert now. |
+| `revert_refused` | Current refusal flag for a failed slot restore. |
+| `reverted_tick` | Raw tick stamp that `game_reverted` compares to the script clock. |
+
+Read before and after a checkpoint trigger in the same map activation.
+Correlate [`hs.calls`](agent-api-input.md#hscalls) with a change of slot,
+`valid[slot]` true, `save_level` zero and `saving` false. A script request
+alone can time out.
+
+### `campaign.revert`
+
+`campaign.revert {activation, slot, last_save_tick}` asks the game to
+load the last checkpoint. This discards progress since that save. Use
+`at.activation`, `slot` and `last_save_tick` from `campaign.checkpoint`.
+They must match the running activation and the selected complete slot.
+
+The method follows the host write rule and requires an unpaused campaign
+gameplay tick. A pending save, pending revert or refusal blocks the act.
+
+The [request](../../../crates/extensions/agent/src/campaign_route/checkpoint.rs)
+returns `{requested_at, slot}` when it queues the same operation as
+`game_revert`. The game loop performs the restore on a subsequent tick.
+
+After a gameplay revert, check the changed
+`reverted_tick` and the restored objectives with `hs.globals`. The flags
+are instantaneous and two saves can return to the same slot between reads.
+Only an actual restore exercises the read path. The
+[in-session slots](../../runtime/checkpoints.md) give no assurance of
+save-and-quit persistence.
 
 ### Saved places: `player.mark` and `player.recall`
 
@@ -925,6 +1020,10 @@ boundary from the next, `TIMEOUT` after 30 ticks, held while paused). The
 of the next tick, makes the calls, then runs the tick itself, as our
 skulls do. The answer comes after that tick. A snapshot is refused while
 calls are queued.
+
+With simulation unmounted, the frame boundary drains queued calls and
+delivers answers without advancing the simulation. This works while the
+game renders the editor view. A session pause alone keeps calls queued.
 
 - **Teleport** (`sim.state.set` with `pos`, `yaw`/`pitch` or `facing`) is
   HaloScript `object_teleport`'s body (`0x29ffb0`) for a player's unit,

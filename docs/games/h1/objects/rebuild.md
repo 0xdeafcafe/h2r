@@ -26,9 +26,12 @@ Each Halo 1 scenery object becomes three tags (`rebuild::scenery`,
 | `mode` | converted by `h1_assets::models::mode`; material list rewritten: one material per Halo 1 shader, shader set or null, rest default |
 
 **Physics.** Scenery has no `phmo`. Its `coll` keeps one BSP physics slot
-per BSP, as retail scenery without a `phmo` does, and each placement's
-collision merges into the level's instead (`h1_convert::scenery_collision`,
-[multiplayer.md](../multiplayer/multiplayer.md), "Collision"). Retail has both forms
+per BSP, as retail scenery without a `phmo` does. Campaign builds
+[collision instances](../campaign/campaign-levels.md#solid-scenery) for
+permanent scenery and uses named model variants for different physical
+shapes. Multiplayer merges placement collision into the level
+(`h1_convert::scenery_collision`, [multiplayer.md](../multiplayer/multiplayer.md),
+"Collision"). Retail has both forms
 (V: 05a 11 scenery with collision and no `phmo`, 5 with one; beavercreek 6
 and 3; coagulation 0 and 6).
 
@@ -57,6 +60,20 @@ pod chairs, the fighterbomber and the Halo ring. The scripts seat the
 player in the cryotube and open it as the opening cinematic ends
 (`unit_open cryotube_1`); an unplaced name would fault there, which
 `h1_campaign::scripts::compile::NONE_UNSAFE` guards for any unplaced name.
+
+The tutorial seats the player in a vehicle while the other cryotubes are
+machines. Both forms use the same source frame and lid. Each collision
+body follows its own node with keyframed motion
+(`scripted_props::SEAT_BODY`, tag motion 4, Havok 6). The frame stays at the
+scenario placement while the lid follows the hinge over all 154 frames.
+
+The source model has an occupied high-detail section and an empty section.
+The vehicle uses `cryotube_player` for its model and render model so every
+detail level draws the empty section. The seated player supplies the body.
+Background machines retain their original detail choices.
+
+The pilot chair, pod chair and docked lifepod use the same stationary seat
+rule. Flying lifepods retain their flight physics.
 
 A rebuilt vehicle is Halo 1's header, bounds and model, an `hlmt` and
 `mode` as for scenery, and a required physics model (`vehicle_new` fails when

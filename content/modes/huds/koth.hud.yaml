@@ -8,19 +8,19 @@ elements:
     font: hud
     justify: start
     longest: "Hill: Held by the enemy"
-    at: {anchor: bottom-left, full: [101, -47]}
+    at: {anchor: bottom-left, full: [101, -89]}
   - id: koth.time
     kind: text
     font: hud
     justify: start
     longest: "Held 99:59"
-    at: {anchor: bottom-left, full: [101, -26]}
+    at: {anchor: bottom-left, full: [101, -68]}
   - id: koth.phase
     kind: text
     font: hud
     justify: start
     longest: "Phase 99:59"
-    at: {anchor: bottom-left, full: [101, -68]}
+    at: {anchor: bottom-left, full: [101, -110]}
   - id: koth.mark
     kind: navpoint
     longest: "999"

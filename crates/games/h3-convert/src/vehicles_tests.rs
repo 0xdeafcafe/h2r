@@ -274,11 +274,11 @@ fn every_halo_3_vehicle_has_one_template_and_the_table_is_case_blind() {
         template_of("objects\\vehicles\\brute_chopper\\brute_chopper"),
         Some("objects\\vehicles\\warthog\\warthog")
     );
-    for b in ["vtol_type", "chopper_type"] {
+    for b in ["vtol_type", "chopper_type", "human_plane_type"] {
         assert!(!UNSUPPORTED_TYPES.contains(&b), "{b}");
     }
-    for (_, t) in TYPE_BLOCKS {
-        assert!(DRIVE_FIELDS.iter().any(|(b, _)| TYPE_BLOCKS.iter().any(|(x, y)| x == b && y == t)));
+    for (block, _) in TYPE_BLOCKS {
+        assert!(DRIVE_FIELDS.iter().any(|(b, _)| b == block), "{block}");
     }
 }
 
@@ -364,7 +364,7 @@ fn a_written_variant_maps_each_region_to_its_entry() {
     assert_eq!(regions[0].get("model_region"), Some(&Val::Int(1)));
     assert!(matches!(regions[0].get("region"), Some(Val::String(Str::Text(t))) if t == "turret"));
     let Some(Val::Block(objects)) = out[0].get("objects") else { panic!("objects") };
-    assert!(matches!(objects[0].get("string_0"), Some(Val::String(Str::Text(t))) if t == "turret"));
+    assert!(matches!(objects[0].get("parent_marker"), Some(Val::String(Str::Text(t))) if t == "turret"));
     let bad = HlmtVariant { name: "x".into(), regions: vec![(5, vec![(0, 1.0)])], objects: Vec::new(), states: Vec::new() };
     assert!(hlmt_variants(&m, &[bad]).is_err());
 }
@@ -435,11 +435,11 @@ fn a_written_permutation_carries_its_states() {
     let out = hlmt_variants(&m, &[v]).unwrap();
     let Some(Val::Block(regions)) = out[0].get("regions") else { panic!("regions") };
     let Some(Val::Block(perms)) = regions[0].get("permutations") else { panic!("permutations") };
-    let Some(Val::Block(states)) = perms[0].get("block_c") else { panic!("states") };
+    let Some(Val::Block(states)) = perms[0].get("states") else { panic!("states") };
     assert_eq!(states.len(), 1);
-    assert!(matches!(states[0].get("string_0"), Some(Val::String(Str::Text(t))) if t == "damaged"));
-    assert!(matches!(states[0].get("string_10"), Some(Val::String(Str::Text(t))) if t == "smoke"));
-    assert!(matches!(states[0].get("tagref_8"), Some(Val::Ref { group, target: Target::Id(_) }) if *group == FourCC(*b"effe").as_u32()));
+    assert!(matches!(states[0].get("permutation_name"), Some(Val::String(Str::Text(t))) if t == "damaged"));
+    assert!(matches!(states[0].get("looping_effect_marker_name"), Some(Val::String(Str::Text(t))) if t == "smoke"));
+    assert!(matches!(states[0].get("looping_effect"), Some(Val::Ref { group, target: Target::Id(_) }) if *group == FourCC(*b"effe").as_u32()));
 }
 
 // ---- the Hornet and the Chopper ---------------------------------------------------
@@ -486,6 +486,54 @@ fn dropship() -> LooseTag {
     let mut r = defs::default_record(d);
     r.set("vehicle_type", Val::Enum(3)).unwrap();
     defs::encode(d, k(b"vehi", "objects\\vehicles\\pelican\\pelican"), &r, Region::Metadata).unwrap()
+}
+
+#[test]
+fn sierra_dropships_use_plane_speeds_and_report_unmapped_rise() {
+    let mut src = source();
+    src.type_block = "human_plane_type".into();
+    src.vehicle_type = 3;
+    src.drive = fields(&[], &[
+        ("maximum_forward_speed", num(16.0)),
+        ("maximum_reverse_speed", num(7.0)),
+        ("speed_acceleration", num(12.0)),
+        ("speed_deceleration", num(24.0)),
+        ("maximum_left_slide", num(9.0)),
+        ("maximum_right_slide", num(8.0)),
+        ("slide_acceleration", num(11.0)),
+        ("slide_deceleration", num(18.0)),
+        ("flying_torque_scale", num(0.5)),
+        ("air_friction_deceleration", num(0.25)),
+        ("thrust_scale", num(1.5)),
+        ("rise_acceleration", num(5.0)),
+    ]);
+    src.gears.clear();
+    src.friction.clear();
+    let (tag, losses) = vehicle_tag(&dropship(), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("vehicle_type"), Some(&Val::Enum(3)));
+    assert_eq!(float(&r, "maximum_forward_speed"), 16.0);
+    assert_eq!(float(&r, "maximum_reverse_speed"), 7.0);
+    assert_eq!(float(&r, "maximum_left_slide"), 9.0);
+    assert_eq!(float(&r, "maximum_right_slide"), 8.0);
+    assert_eq!(float(&r, "flight_torque_scale"), 0.5);
+    assert_eq!(float(&r, "air_drag_deceleration"), 0.25);
+    assert_eq!(float(&r, "thrust_multiplier"), 1.5);
+    assert!(losses.iter().any(|loss| loss.contains("rise_acceleration")));
+    assert!(!losses.iter().any(|loss| loss.contains("speeds derived")));
+}
+
+#[test]
+fn sierra_vehicle_variants_select_only_their_own_family() {
+    let chin = r"objects\vehicles\phantom\turrets\chin_gun\chin_gun";
+    let pod = r"objects\vehicles\pelican\pelican_rocket_pod\pelican_rocket_pod";
+    for path in [chin, pod, r"objects\vehicles\phantom\phantom", r"objects\vehicles\pelican\pelican"] {
+        assert_eq!(template_of(path), Some(path));
+    }
+    assert_eq!(template_of(&format!("{chin}_friendly")), Some(chin));
+    assert_eq!(template_of(r"objects\vehicles\pelican\pelican_rocket_pod02\pelican_rocket_pod02"), Some(pod));
+    assert_eq!(template_of(r"objects\vehicles\banshee\banshee_ambient"), Some(r"objects\vehicles\banshee\banshee"));
+    assert_eq!(template_of(&format!("{chin}_unknown")), None);
 }
 
 /// The Hornet's thrust meets its drag at the thrust itself: below
@@ -674,7 +722,7 @@ fn synthetic(key: &TagKey) -> std::result::Result<LooseTag, String> {
     let d = vehi_def();
     let mut r = defs::default_record(d);
     let path = VEHICLES.iter().find(|(_, t)| t.eq_ignore_ascii_case(&key.path)).map(|(h3, _)| *h3).unwrap_or("");
-    let ty = if path.contains("turret") || path.contains("shade") {
+    let ty = if path.contains("turret") || path.contains("shade") || path.contains("pelican_rocket_pod") {
         6
     } else if path.contains("ghost") || path.contains("wraith") {
         4
@@ -682,13 +730,57 @@ fn synthetic(key: &TagKey) -> std::result::Result<LooseTag, String> {
         5
     } else if path.contains("scorpion") {
         0
-    } else if path.contains("hornet") {
+    } else if path.contains("hornet") || path.contains("phantom") || path.contains("pelican") {
         3
     } else {
         1
     };
     r.set("vehicle_type", Val::Enum(ty)).unwrap();
     defs::encode(d, key.clone(), &r, Region::Metadata).map_err(|e| e.to_string())
+}
+
+/// Exercise every Sierra vehicle with the campaign's exported templates and
+/// the shared material index used by h3_store_import. No H2 map is opened.
+#[test]
+#[ignore = "reads Sierra 117 ($H3_ISO) and an extracted Halo 2 tag tree ($H2_TAGS)"]
+fn disc_sierra_vehicles_convert_from_loose_tags() {
+    use tags::repo::{TagRepo, TagSource};
+
+    let path = iso_path().expect("set H3_ISO");
+    let root = std::path::PathBuf::from(std::env::var_os("H2_TAGS").expect("set H2_TAGS"));
+    let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign).unwrap();
+    let mut shared = TagRepo::gameplay(&root, map::CacheType::Multiplayer).unwrap();
+    let globals = h1_objects::base::stored_materials(&mut shared).unwrap();
+    let mut set =
+        h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle").unwrap();
+    let globals = crate::materials::globals(&globals, &crate::materials::read_globals(&mut set.main).unwrap());
+    let mut templates = |key: &TagKey| {
+        repo.read(key).map_err(|e| e.to_string())?.ok_or_else(|| format!("missing {key}"))
+    };
+    let ids = set.main.tags_of_group(group());
+    assert_eq!(ids.len(), 9);
+    let mut failures = Vec::new();
+    for id in ids {
+        let name = set.main.tag_name(id).unwrap().to_owned();
+        let c = match convert_vehicle(&mut set, id, "halo3\\", &globals, &mut templates) {
+            Ok(c) => c,
+            Err(e) => {
+                failures.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        assert_eq!(c.vehicles[0].key, k(b"vehi", &format!("halo3\\{name}")));
+        for tag in &c.object.tags {
+            tag.to_store().unwrap_or_else(|e| panic!("{name}: {}: {e}", tag.key));
+        }
+        if matches!(name.as_str(), r"objects\vehicles\phantom\phantom" | r"objects\vehicles\pelican\pelican") {
+            let r = defs::decode(vehi_def(), &c.vehicles[0]).unwrap();
+            assert_eq!(r.at("vehicle_type"), Some(&Val::Enum(3)));
+            assert_eq!(float(&r, "maximum_reverse_speed"), 10.0);
+            assert_eq!(float(&r, "slide_acceleration"), 12.0);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Riverworld's warthog (with its chaingun, gauss and troop turrets),
@@ -1606,4 +1698,22 @@ fn a_piece_halo_3_names_none_of_keeps_the_template_s_and_says_so() {
     let r = defs::decode(vehi_def(), &tag).unwrap();
     assert!(key_ref(&r, "seats[0].unit_hud_interface[0].hud_interface").is_some());
     assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d) HUD") && l.contains("template's stay")), "{losses:?}");
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_last_resort_gauss_vehicle_keeps_its_source_identity() {
+    let path = iso_path().expect("set H3_ISO");
+    let mut set =
+        h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "zanzibar").unwrap();
+    let globals = crate::materials::globals(&disc_halo2_globals(), &crate::materials::read_globals(&mut set.main).unwrap());
+    let name = r"objects\vehicles\warthog\warthog_gauss";
+    let id = set.main.find_tag(name, group()).expect("Last Resort Gauss Warthog");
+    let converted = convert_vehicle(&mut set, id, "halo3\\", &globals, &mut synthetic).unwrap();
+    assert_eq!(converted.object.key.path, format!("halo3\\{name}"));
+    let vehicle = defs::decode(vehi_def(), &converted.vehicles[0]).unwrap();
+    assert!(matches!(vehicle.at("seats"), Some(Val::Block(seats)) if !seats.is_empty()));
+    for tag in &converted.object.tags {
+        tag.to_store().unwrap_or_else(|e| panic!("{}: {e}", tag.key));
+    }
 }

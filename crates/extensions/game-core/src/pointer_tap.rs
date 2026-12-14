@@ -14,19 +14,28 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::DatumHandle;
-use input::gamepad::{Buttons, Gamepad};
+use input::gamepad::{AnalogButton, Buttons, Gamepad};
 use scene_extract::GuestRead;
 use xapi::tap::{InputTap, PACKET};
 
 use crate::ui_audit::{self, BUTTON, ITEM, LIST, TABS, Widget};
 
-/// The pad's `XINPUT_GAMEPAD_A` and `_B` (wButtons).
+// Private pulse masks. The original Xbox stores A/B in the pressure
+// array, so these bits must never go into the guest's digital field.
 const A: u16 = 0x1000;
 const B: u16 = 0x2000;
+
+fn apply_pulse(pad: &mut Gamepad, bits: u16) {
+    pad.buttons.0 |= bits & !(A | B);
+    for (mask, button) in [(A, AnalogButton::A), (B, AnalogButton::B)] {
+        if bits & mask != 0 {
+            pad.analog[button.index()] = u8::MAX;
+        }
+    }
+}
 /// Reads a pulse is held, and then released: one d-pad step is one pair.
 const HOLD_READS: u32 = 2;
-/// How long a click waits for the focus to reach its widget (0x24c1c5's
-/// steps are one per press; ui_press.rs gives the same grace).
+/// Maximum wait for each step of the focus walk.
 pub const CLICK_MS: u64 = 500;
 /// Steps one hover or click may take before it gives up.
 const MAX_STEPS: u32 = 48;
@@ -117,7 +126,7 @@ pub struct TapShared {
     reads: AtomicU64,
     /// A hover, a click or a pulse is still being walked.
     pending: AtomicBool,
-    /// A and B pulses the tap has held and released.
+    /// Click pulses the tap has held and released, including Forge tab changes.
     delivered: AtomicU64,
     out_w: AtomicU32,
     out_h: AtomicU32,
@@ -152,6 +161,8 @@ pub enum Kind {
     Row,
     /// A button (type 3).
     Button,
+    /// An in-game Forge footer control, owned by the list screen.
+    Panel(crate::forge_view::PanelAction),
     /// The tab strip (type 5) where no selected-child widget is.
     Tabs,
 }
@@ -252,6 +263,34 @@ fn rect_of(m: &dyn GuestMemory, widget: u32) -> Option<[f32; 4]> {
 /// `None` with no menu, during a screen transition, or off every widget.
 pub fn hit(m: &dyn GuestMemory, pos: [f32; 2], output: (u32, u32)) -> Option<Under> {
     let owner = ui_audit::pointed(m)?;
+    if let Some(panel) = crate::forge_view::panel().filter(|p| p.screen == owner.target.screen) {
+        if let Some((action, [l, t, r, b])) = panel.command_at(pos, output) {
+            let [x0, y0] = frame_to_canvas([l, t], output);
+            let [x1, y1] = frame_to_canvas([r, b], output);
+            return Some(Under {
+                widget: panel.screen,
+                kind: Kind::Panel(action),
+                target: owner.target,
+                list: None,
+                row: None,
+                rect: [x0, y0, x1, y1],
+            });
+        }
+        let (row, [l, t, r, b]) = panel.hit(pos, output)?;
+        let [x0, y0] = frame_to_canvas([l, t], output);
+        let [x1, y1] = frame_to_canvas([r, b], output);
+        // A scrolled item can be rebound to another widget en route.
+        // Aim at the logical list row and let the usual handler select it.
+        let list = owner.list?;
+        return Some(Under {
+            target: owner.target,
+            widget: list,
+            kind: Kind::Row,
+            list: Some(list),
+            row: Some(row as u32),
+            rect: [x0, y0, x1, y1],
+        });
+    }
     let tree = Widget::read(m, owner.target.screen, &mut HashSet::new(), 0, true)?;
     let mut cands = Vec::new();
     collect(m, &tree, 0, &mut cands);
@@ -351,10 +390,23 @@ impl PointerTap {
     }
 
     fn reset(&mut self) {
+        // A menu may close on the first read of a pulse. Count that
+        // press, but never carry the second read onto the next screen.
+        if let Some((bits, _)) = self.hold {
+            self.finish_pulse(bits);
+        }
         self.goal = None;
         self.hold = None;
         self.gap = 0;
         self.queued = None;
+    }
+
+    fn finish_pulse(&self, bits: u16) {
+        if bits & (A | B) != 0
+            || (self.goal.is_none() && (bits == Dir::Left.bits() || bits == Dir::Right.bits()))
+        {
+            self.shared.delivered.fetch_add(1, Relaxed);
+        }
     }
 
     /// The pad bits to add at this read.
@@ -399,11 +451,32 @@ impl PointerTap {
                 self.queued = Some(if p.scroll > 0 { Dir::Up } else { Dir::Down }.bits());
             }
             let under = p.pos.and_then(|pos| hit(m, pos, output));
-            if p.moved && self.goal.as_ref().is_none_or(|goal| goal.click_at.is_none()) {
-                self.goal = under.as_ref().map(|u| Self::goal_of(u, None));
+            if p.moved
+                && self
+                    .goal
+                    .as_ref()
+                    .is_none_or(|goal| goal.click_at.is_none())
+            {
+                self.goal = under
+                    .as_ref()
+                    .filter(|u| !matches!(u.kind, Kind::Panel(_)))
+                    .map(|u| Self::goal_of(u, None));
             }
-            if p.primary_edge == Some(true) {
-                if let Some(u) = under { self.goal = Some(Self::goal_of(&u, Some(now))) }
+            if p.primary_edge == Some(true)
+                && let Some(u) = under
+            {
+                if let Kind::Panel(command) = u.kind {
+                    use crate::forge_view::PanelAction;
+                    self.goal = None;
+                    self.queued = Some(match command {
+                        PanelAction::Back => B,
+                        PanelAction::Select => A,
+                        PanelAction::Left => Dir::Left.bits(),
+                        PanelAction::Right => Dir::Right.bits(),
+                    });
+                } else {
+                    self.goal = Some(Self::goal_of(&u, Some(now)));
+                }
             }
         }
 
@@ -411,9 +484,7 @@ impl PointerTap {
             self.hold = (left > 1).then_some((bits, left - 1));
             if self.hold.is_none() {
                 self.gap = HOLD_READS;
-                if bits & (A | B) != 0 {
-                    self.shared.delivered.fetch_add(1, Relaxed);
-                }
+                self.finish_pulse(bits);
             }
             return bits;
         }
@@ -439,7 +510,12 @@ impl PointerTap {
             self.goal = None;
             return 0;
         }
-        if focused(m, owner.leaf, goal.widget) {
+        let arrived = if goal.kind == Kind::Row && goal.list == Some(goal.widget) {
+            owner.list == goal.list && owner.row == goal.row
+        } else {
+            focused(m, owner.leaf, goal.widget)
+        };
+        if arrived {
             let click = goal.click_at.is_some();
             self.goal = None;
             if click {
@@ -459,6 +535,11 @@ impl PointerTap {
             self.goal = None;
             return 0;
         };
+        // Traversing several rows takes four pad reads per step. Give
+        // each successful move the same grace even on a slow frame.
+        if goal.click_at.is_some() {
+            goal.click_at = Some(now);
+        }
         goal.before = Some(here);
         goal.steps += 1;
         self.hold = Some((dir.bits(), HOLD_READS - 1));
@@ -535,7 +616,7 @@ impl InputTap for PointerTap {
                 let raw: &[u8; Gamepad::SIZE] =
                     (&packet[4..]).try_into().expect("a packet is a number and a gamepad");
                 let mut pad = Gamepad::from_bytes(raw);
-                pad.buttons.0 |= bits;
+                apply_pulse(&mut pad, bits);
                 packet[4..].copy_from_slice(&pad.to_bytes());
             }
         }

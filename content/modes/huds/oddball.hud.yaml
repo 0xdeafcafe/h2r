@@ -8,13 +8,13 @@ elements:
     font: hud
     justify: start
     longest: "Ball: Carried by AAAAAAAAAAAAAAA"
-    at: {anchor: bottom-left, full: [101, -47]}
+    at: {anchor: bottom-left, full: [101, -89]}
   - id: odd.time
     kind: text
     font: hud
     justify: start
     longest: "Held 99:59"
-    at: {anchor: bottom-left, full: [101, -26]}
+    at: {anchor: bottom-left, full: [101, -68]}
   - id: odd.mark
     kind: navpoint
     longest: "999"

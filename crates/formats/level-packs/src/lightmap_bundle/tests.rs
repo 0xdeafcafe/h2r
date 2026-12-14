@@ -321,6 +321,18 @@ fn halo2_layer_names_are_unchanged() {
 }
 
 #[test]
+fn reflection_probes_round_trip_full_texture_keys_and_default_to_empty() {
+    let mut b = halo3_sample();
+    let old = b.to_bytes().unwrap();
+    assert!(Bundle::from_bytes(&old).unwrap().manifest.reflection_probes.is_empty());
+    let p = ReflectionProbe { cluster: 4, position: [-4.5, 1.0, 2.0], key: 0xfedc_ba98_7654_3210 };
+    b.manifest.reflection_probes.push(p);
+    let back = Bundle::from_bytes(&b.to_bytes().unwrap()).unwrap();
+    assert_eq!(back.manifest.reflection_probes, [p]);
+    assert!(Bundle::from_bytes(&halo2_sample().to_bytes().unwrap()).unwrap().manifest.reflection_probes.is_empty());
+}
+
+#[test]
 fn halo3_bundle_round_trips_with_charts_and_a_stream() {
     let dir = tmp("halo3");
     let b = halo3_sample();

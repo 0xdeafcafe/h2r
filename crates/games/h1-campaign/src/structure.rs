@@ -5,6 +5,8 @@
 //! BSP"), plus AI pathfinding generated from the collision
 //! (`pathfind::generate`, docs/formats/tags/pathfinding.md) at `sbsp+0xc4`.
 
+mod scenery;
+
 use std::collections::BTreeMap;
 
 use h1_convert::structure::{self, Mesh, Section, Structure, Templates};
@@ -27,6 +29,10 @@ pub struct Prepared {
     /// Halo 1 BSP tag name.
     pub name: String,
     pub collision: Bsp,
+    /// Collision-only instances for this BSP's permanent scenery.
+    pub instances: h1_convert::instances::Instances<Bsp>,
+    /// Source scenery placement index to the matching visual shape.
+    pub scenery_variants: std::collections::HashMap<usize, String>,
     pub collision_materials: usize,
     pub sections: Vec<Section>,
     /// Per structure material, the base material it draws with.
@@ -133,9 +139,10 @@ pub fn prepare_all(
     report: &mut Report,
 ) -> Result<Vec<Prepared>> {
     let refs = h1.structure_bsps()?;
+    let parents = scenery::attachment_parents(h1);
     let mut out = Vec::new();
     for (i, r) in refs.iter().enumerate() {
-        let p = prepare(h1, r, i, base, ambience)?;
+        let p = prepare(h1, r, i, base, ambience, &parents)?;
         report.bsps.push(BspReport {
             index: i,
             clusters: p.sections.len().max(1),
@@ -167,6 +174,7 @@ fn prepare(
     index: usize,
     base: &Base,
     ambience: &h1_convert::ambience::Ambience,
+    parents: &std::collections::HashSet<i16>,
 ) -> Result<Prepared> {
     let src = h1.structure_bsp(r)?;
     let [col] = src
@@ -232,14 +240,22 @@ fn prepare(
     let skyless = h1_convert::clusters::skyless(&src)?;
     let lightmap = h1_convert::clusters::lightmap_bitmap(h1, &src, &laid.pages)?
         .map(|(name, _, bitmap)| (name, bitmap));
-    let mopp = h1_convert::convert::structure_mopp(&collision)?;
+    let (instances, scenery_variants) = scenery::instances(
+        h1, src.world_bounds(), parents, &base.materials, &mut textures.collision,
+    )?;
+    let collision_materials = textures.collision.len();
+    let mopp = instances.level_mopp(&collision)?;
     let checksum = fnv(&sections);
-    let pathfinding = pathfind::generate::generate(&collision, 0, checksum, &Default::default())
+    let pathfinding = pathfind::generate::generate(
+        &collision, instances.placements.len(), checksum, &Default::default(),
+    )
         .map_err(|e| invalid(format!("bsp {index} pathfinding: {e:?}")))?;
     Ok(Prepared {
         index,
         name: r.name.clone(),
         collision,
+        instances,
+        scenery_variants,
         collision_materials,
         sections,
         materials,
@@ -342,6 +358,8 @@ impl Prepared {
         let TagPayload::Built(root) = &mut tag.payload else {
             return Err(invalid("the converted sbsp should be built"));
         };
+        let clusters = scenery::clusters(&self.instances.placements, self.sections.iter().map(Section::bounds))?;
+        self.instances.write_instances(root, TagId::NULL, &clusters)?;
         root.fixups.retain(|f| f.offset != PATHFINDING);
         root.block(PATHFINDING, 1, element);
         Ok(section)

@@ -122,7 +122,7 @@ pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_ble
 /// "The halogram family").
 pub const HALOGRAM: &[(&str, &[&str])] = &[
     ("albedo", &["default", "constant_color"]),
-    ("self_illumination", &["simple", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
+    ("self_illumination", &["simple", "illum_detail", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("warp", &["none", "from_texture"]),
     ("overlay", &["none", "additive_detail", "multiply_and_additive_detail", "multiply"]),
@@ -190,8 +190,9 @@ pub fn approximations_of(group: FourCc, picks: &[(String, String)]) -> Vec<&'sta
 
 /// What [`Family::Standard`] does not draw of the materials it covers.
 pub const STANDARD_LOSSES: &[&str] = &[
-    "specular (two_lobe_phong analytical and area specular, specular_mask)",
-    "environment_mapping (dynamic and per_pixel cube maps)",
+    "specular outside charted dynamic two_lobe_phong and constant object cook_torrance with diffuse alpha masks",
+    "constant object cook_torrance area tables (drawn from the residual probe)",
+    "environment_mapping outside dynamic charted two_lobe_phong and constant object cook_torrance",
     "simple (dynamic) lights",
 ];
 
@@ -424,16 +425,22 @@ pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
     }
 }
 
-/// The ramp a mapping function blob gives: kind 8 (a linear map of the
-/// input onto its first and second value, as the frame-index overlay's
-/// `08 34 00 00`, 0.0, 10.0) from its first value to its second. `None`
+/// Kind 8 maps the input from its first value to its second. A scalar
+/// transition (kind 2) with the linear shape and a unit input interval
+/// represents the same ramp. Its payload follows the 0x20-byte header. `None`
 /// for a constant (kind 1: it holds still), a function that does not move
 /// (equal values) or a kind not read (periodic, spline, colour graphs:
 /// drawn at their first values, named in [`APPROXIMATED`]).
 pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
     let at = |o: usize| function.get(o..o + 4).map(|b| f32::from_be_bytes(b.try_into().expect("4")));
-    if function.first() != Some(&8) {
-        return None;
+    match function.first()? {
+        8 => {}
+        // Only the single, uncoloured, linear transition. Other shapes
+        // require the curve evaluator instead of a straight ramp.
+        2 if function.len() == 0x2c && function[1..4] == [0x34, 0, 0]
+            && function[0x1c..0x20] == 12u32.to_be_bytes()
+            && function[0x20] == 0 && at(0x24)? == 0.0 && at(0x28)? == 1.0 => {}
+        _ => return None,
     }
     let (from, to) = (at(4)?, at(8)?);
     (from != to && from.is_finite() && to.is_finite()).then_some((from, to))
@@ -442,6 +449,85 @@ pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
 impl Params {
     pub fn float(&self, name: &str) -> Option<[f32; 4]> {
         self.floats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    // The charted opaque branch masks the specular lobes with base alpha.
+    // Keep the authored anti-shadow control even when it is nonzero.
+    fn phong(&self, picks: &[(String, String)]) -> Option<h3_tags::shader::TwoLobePhong> {
+        let has = |name: &str, option: &str| picks.iter().any(|(k, v)| k == name && v == option);
+        if !has("material_model", "two_lobe_phong")
+            || !has("specular_mask", "specular_mask_from_diffuse")
+            || !has("environment_mapping", "dynamic")
+            || !has("blend_mode", "opaque")
+            || self.blend_mode != BlendMode::OPAQUE
+        {
+            return None;
+        }
+        let scalar = |name| self.float(name).map(|v| v[0]);
+        let rgb = |name| self.float(name).map(|[r, g, b, _]| [r, g, b]);
+        let [r, g, b] = rgb("env_tint_color")?;
+        let dynamic = [r, g, b, scalar("env_roughness_scale")?];
+        let p = h3_tags::shader::TwoLobePhong {
+            coefficient: scalar("specular_coefficient")?,
+            area: scalar("area_specular_contribution")?,
+            analytical: scalar("analytical_specular_contribution")?,
+            environment: scalar("environment_map_specular_contribution")?,
+            normal_tint: rgb("normal_specular_tint")?,
+            normal_power: scalar("normal_specular_power")?,
+            glancing_tint: rgb("glancing_specular_tint")?,
+            glancing_power: scalar("glancing_specular_power")?,
+            fresnel_steepness: scalar("fresnel_curve_steepness")?,
+            albedo_blend: scalar("albedo_specular_tint_blend")?,
+            anti_shadow: scalar("analytical_anti_shadow_control")?,
+            dynamic: Some(dynamic),
+        };
+        (p.rows()
+            .into_iter()
+            .flatten()
+            .chain(dynamic)
+            .all(|x| x.is_finite() && x >= 0.0)
+            && p.normal_power > 0.0
+            && p.glancing_power > 0.0
+            && p.albedo_blend <= 1.0
+            && p.anti_shadow <= 1.0)
+            .then_some(p)
+    }
+
+    // static_sh, the constant material branch. The textured branch takes
+    // its strengths and slope from material_texture instead of these slots.
+    fn cook(&self, picks: &[(String, String)]) -> Option<h3_tags::shader::CookTorrance> {
+        let has = |name: &str, option: &str| picks.iter().any(|(k, v)| k == name && v == option);
+        let scalar = |name| self.float(name).map(|v| v[0]);
+        let rgb = |name| self.float(name).map(|[r, g, b, _]| [r, g, b]);
+        if !has("material_model", "cook_torrance")
+            || !has("specular_mask", "specular_mask_from_diffuse")
+            || !has("blend_mode", "opaque")
+            || scalar("use_material_texture")? != 0.0
+            || scalar("analytical_anti_shadow_control").unwrap_or(0.0) != 0.0
+        {
+            return None;
+        }
+        let environment = scalar("environment_map_specular_contribution").unwrap_or(0.0);
+        let dynamic = if environment > 0.0 && has("environment_mapping", "dynamic") {
+            rgb("env_tint_color").zip(scalar("env_roughness_scale"))
+                .map(|([r, g, b], scale)| [r, g, b, scale])
+                .filter(|row| row.iter().all(|x| x.is_finite() && *x >= 0.0))
+        } else {
+            None
+        };
+        let c = h3_tags::shader::CookTorrance {
+            coefficient: scalar("specular_coefficient")?,
+            roughness: scalar("roughness")?,
+            area: scalar("area_specular_contribution")?,
+            analytical: scalar("analytical_specular_contribution")?,
+            tint: rgb("specular_tint")?,
+            albedo_blend: scalar("albedo_blend")?,
+            fresnel: rgb("fresnel_color")?,
+            environment,
+            dynamic,
+        };
+        (c.rows().into_iter().flatten().all(|x| x.is_finite() && x >= 0.0)
+            && c.roughness > 0.0 && c.albedo_blend <= 1.0).then_some(c)
     }
 }
 
@@ -509,6 +595,11 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
         // The halogram reads the standard family's albedo and
         // self-illumination parameters by the same names.
         Family::Standard | Family::Halogram => {
+            if family == Family::Standard && chart == Chart::None {
+                shader.cook = params.cook(picks);
+            } else if family == Family::Standard {
+                shader.phong = params.phong(picks);
+            }
             let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && (o == "standard" || o == "detail"));
             if let Some(c) = params.float("albedo_color") {
                 shader.albedo_color = c;
@@ -1082,8 +1173,16 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
                 }
                 continue;
             }
-            if let (Some((from, to)), true) = (ramp_of(&function), period > 0.0) {
-                params.animated.push((name.clone(), a.int("type").unwrap_or(-1), [from, to, period]));
+            let kind = a.int("type").unwrap_or(-1);
+            // The renderer loops translations on its clock. An object
+            // function or a ranged input would need a different driver.
+            if function.first() == Some(&2)
+                && (!matches!(kind, 5 | 6) || a.int("input_name") != Some(0) || a.int("range_name") != Some(0))
+            {
+                continue;
+            }
+            if let (Some((from, to)), true) = (ramp_of(&function), period > 0.0 && period.is_finite()) {
+                params.animated.push((name.clone(), kind, [from, to, period]));
             }
         }
     }

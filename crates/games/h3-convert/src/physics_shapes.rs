@@ -107,6 +107,48 @@ pub struct Shapes {
     pub losses: Vec<String>,
 }
 
+impl Shapes {
+    /// Resolve a rigid body's node to the render model's default pose.
+    /// The physics and render models can number the same nodes differently.
+    pub(crate) fn node_transform(
+        &self,
+        node: i16,
+        model: &h1_assets::models::h1::Model,
+        world: &[([[f32; 3]; 3], [f32; 3])],
+    ) -> Option<h1_objects::physics::Transform> {
+        use h1_objects::physics::Transform;
+        if node == -1 {
+            return Some(Transform::IDENTITY);
+        }
+        let i = usize::try_from(node).ok()?;
+        let by_name = self.nodes.get(i).and_then(|n| model.nodes.iter().position(|m| m.name == n.0));
+        let &(r, t) = world.get(by_name.unwrap_or(i))?;
+        Some(Transform { r, t })
+    }
+
+    /// A single moving body can have far fewer solid shapes than the BSP
+    /// cells cut from its collision mesh. Keep the whole compound or leave
+    /// the caller's collision intact. Partial hulls would leave holes.
+    pub(crate) fn solid_compound(
+        &self,
+        model: &h1_assets::models::h1::Model,
+        world: &[([[f32; 3]; 3], [f32; 3])],
+    ) -> Option<Vec<h1_objects::physics::Hull>> {
+        let [(node, pieces)] = self.bodies.as_slice() else { return None };
+        if !self.losses.is_empty() || pieces.is_empty() || pieces.len() > h1_objects::physics::MAX_PIECES {
+            return None;
+        }
+        let transform = self.node_transform(*node, model, world)?;
+        pieces
+            .iter()
+            .map(|piece| {
+                let (hull, slab) = crate::phantoms::hull_or_slab(piece)?;
+                (!slab).then(|| hull.transformed(&transform))
+            })
+            .collect()
+    }
+}
+
 /// A Halo 3 phantom type (`phantom_types`, `defs/phmo.txt`): what a push
 /// volume does to what enters it.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -829,11 +871,9 @@ pub struct BodyMotion {
     pub phantoms: usize,
 }
 
-/// The motion of the rigid bodies of the `phmo` `id`: dynamic when any body
+/// The motion of the rigid bodies of the `phmo`: dynamic when any body
 /// is not keyframed (4) or fixed (5).
-pub(crate) fn bodies_of<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<BodyMotion> {
-    let tag = set.main.read_typed(id)?;
-    let s = &tag.root;
+pub(crate) fn bodies_of(s: &Struct) -> Result<BodyMotion> {
     let mut out = BodyMotion::default();
     for b in block(s, "rigid_bodies")? {
         let m = int(b, "motion_type")?;

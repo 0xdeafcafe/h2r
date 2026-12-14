@@ -428,6 +428,21 @@ fn run_box(count: u32, float: bool) -> f32 {
     }
 }
 
+/// Reserve room for a component caption only when the numeric control
+/// remains legible. Narrow rows still give the full name on hover.
+fn component_width(ui: &Ui, axis: Option<&str>, width: f32) -> f32 {
+    if let Some(axis) = axis {
+        let room = ui.calc_text_size(axis)[0] + 4.0;
+        if width - room >= 58.0 {
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(axis);
+            ui.same_line_with_spacing(0.0, 4.0);
+            return width - room;
+        }
+    }
+    width
+}
+
 /// The width a field's value takes when the row has more: a number is a
 /// number wide, a vector a box per component, a choice and a string ID
 /// wide enough for their words. None for a value that uses the row (a tag
@@ -855,7 +870,9 @@ impl Cx<'_, '_> {
                     let label = row::section_label(self.doc, layout, &section);
                     let rows = named.iter().filter(|row| row.field.section == section).count();
                     let label = hierarchy::section_words(&label, rows);
-                    crate::theme::group_header_reserving(ui, &label, 105.0);
+                    let copy = crate::theme::ButtonKind::Ghost;
+                    let room = crate::theme::action_width(ui, "Copy section", copy) + ui.clone_style().item_spacing()[0];
+                    crate::theme::group_header_reserving(ui, &label, room);
                     let names: Vec<String> = named.iter()
                         .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_)))
                         .map(|row| row.field.name.clone())
@@ -863,7 +880,7 @@ impl Cx<'_, '_> {
                     let _id = ui.push_id(r.field.offset as usize);
                     ui.same_line();
                     let _off = ui.begin_disabled_with_cond(names.is_empty());
-                    if ui.small_button("Copy section") {
+                    if copy.draw(ui, "Copy section") {
                         self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
                             crate::app::interact::Source::Fields {
                                 tag: self.tag,
@@ -1230,6 +1247,14 @@ impl Cx<'_, '_> {
             ui.text_disabled(format!("{}: outside the tag's address space", r.label));
             return;
         };
+        if let Some(why) = f.storage_refusal() {
+            self.label(at, layout, r);
+            let hex = b.iter().take(8).map(|v| format!("{v:02X}")).collect::<Vec<_>>().join(" ");
+            let more = if b.len() > 8 { " …" } else { "" };
+            ui.text_disabled(format!("{hex}{more}"));
+            ui.set_item_tooltip(format!("{why}  {} bytes", b.len()));
+            return;
+        }
         match &f.kind {
             Kind::Block(child) => return self.block(at, layout, r, child),
             Kind::Data => return self.data(at, layout, r, &b),
@@ -1268,11 +1293,18 @@ impl Cx<'_, '_> {
                 // One or many, equal fields over the value column.
                 let each = ((value_width - 4.0 * (v.len().max(1) - 1) as f32) / v.len().max(1) as f32).max(1.0);
                 let mut changed = false;
+                let mut seal = false;
                 for (i, x) in v.iter_mut().enumerate() {
                     if i > 0 {
                         ui.same_line_with_spacing(0.0, 4.0);
                     }
-                    changed |= crate::theme::number_i64(ui, &format!("##v{i}"), x, each, 0.2, lo, hi);
+                    let axis = f.axes.get(i).map(String::as_str);
+                    let width = component_width(ui, axis, each);
+                    changed |= theme::number_i64(ui, &format!("##v{i}"), x, width, 0.2, lo, hi);
+                    if let Some(axis) = axis {
+                        ui.set_item_tooltip(axis);
+                    }
+                    seal |= ui.is_item_deactivated_after_edit();
                 }
                 if changed {
                     let mut out = Vec::with_capacity(w as usize);
@@ -1281,7 +1313,9 @@ impl Cx<'_, '_> {
                     }
                     self.write(a, out, &f.name);
                 }
-                self.after();
+                if seal {
+                    self.actions.push(Action::Tag(TagAction::Seal));
+                }
             }
             Kind::Float { count, hint } => {
                 self.float(a, f, &b, *count, *hint, value_width);
@@ -1453,38 +1487,46 @@ impl Cx<'_, '_> {
         let mut v: Vec<f32> = (0..count as usize)
             .map(|i| f32::from_bits(le(b, 4 * i, 4) as u32))
             .collect();
-        let deg = 180.0 / std::f32::consts::PI;
         // A run of 2 to 6 floats can be read another way (View as).
         let run = view_as::eligible(count as usize);
         let chosen = if run { self.chosen_view(f, count as usize) } else { None };
         let width = if run { (width - self.view_menu_width(chosen)).max(96.0) } else { width };
         let mut open_math = false;
-        let changed = if let Some(kind) = chosen {
+        if let Some(kind) = chosen {
             let text = view_as::summary(kind, &view_as::display(kind, &v, false));
             if theme::field_button(ui, "view-summary", &text, theme::Trail::None, width) {
                 open_math = true;
             }
             ui.set_item_tooltip(format!("{text} · Click for the math tool"));
-            false
-        } else {
-            match hint {
-                Hint::Bounds if count == 2 => {
-                    crate::theme::number_row_f32(ui, "##v", &mut v, width, 0.01, 4, false)
+        } else if !f.axes.is_empty() || matches!(hint, Hint::Bounds | Hint::Angle) {
+            let each = (width - 4.0 * count.saturating_sub(1) as f32) / count.max(1) as f32;
+            let degrees = hint == Hint::Angle;
+            let (speed, precision) = if degrees { (0.5, 2) } else { (0.01, 4) };
+            for (i, value) in v.iter_mut().enumerate() {
+                if i > 0 {
+                    ui.same_line_with_spacing(0.0, 4.0);
                 }
-                Hint::Angle => {
-                    let mut d: Vec<f32> = v.iter().map(|x| x * deg).collect();
-                    let ch = crate::theme::number_row_f32(ui, "##v", &mut d, width, 0.5, 2, count > 1);
-                    v = d.iter().map(|x| x / deg).collect();
-                    ch
+                let axis = row::axis(f, i);
+                let width = component_width(ui, axis, each);
+                let mut shown = if degrees { value.to_degrees() } else { *value };
+                if theme::number_f32(ui, &format!("##v-{i}"), &mut shown, width, speed, precision) {
+                    *value = if degrees { shown.to_radians() } else { shown };
+                    // Keep untouched radians bit-exact through a degree edit.
+                    let mut out = b.to_vec();
+                    out[4 * i..4 * i + 4].copy_from_slice(&value.to_le_bytes());
+                    self.write(a, out, &f.name);
                 }
-                _ => crate::theme::number_row_f32(ui, "##v", &mut v, width, 0.01, 4, count > 1),
+                if let Some(axis) = axis {
+                    ui.set_item_tooltip(axis);
+                }
+                self.after();
             }
-        };
-        if changed {
-            let out = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-            self.write(a, out, &f.name);
+        } else {
+            if theme::number_row_f32(ui, "##v", &mut v, width, 0.01, 4, count > 1) {
+                self.write(a, v.iter().flat_map(|x| x.to_le_bytes()).collect(), &f.name);
+            }
+            self.after();
         }
-        self.after();
         if run {
             self.view_as_menu(a, f, &v, chosen, open_math);
         }
@@ -1943,6 +1985,7 @@ mod tests {
             applies: None,
             label: None,
             unit: None,
+            reserved: false,
             axes: Vec::new(),
             view: None,
         };

@@ -186,6 +186,78 @@ fn the_fall_row_is_the_drop_window_and_the_way_to_the_seam() {
 }
 
 #[test]
+fn primed_tracks_the_approach_even_without_segments_or_miss_info() {
+    let mut s = State {
+        word: Some(mode::PRIMED_WORD as u32),
+        bounce: 1,
+        nav_target: Some(mode::NavTarget {
+            at: seam().stand,
+            kind: mode::NavKind::Strip,
+            distance: 3.0,
+            fall: seam().fall,
+        }),
+        ..alive()
+    };
+    let options = Options {
+        charge_segments: false,
+        miss_info: false,
+        ..Options::DEFAULT
+    };
+    let rows = |s: &State| {
+        let v = View {
+            kinds: kinds_row(s, TargetMode::Likely, 25, rd::FLASHLIGHT, None),
+            ..view(s, options, None)
+        };
+        let values = rd::values(&v);
+        [rd::KINDS, INFO].map(|id| values.get(id).unwrap().text.clone())
+    };
+    let [header, target] = rows(&s);
+    assert_eq!(header, "Primed / Likely (25)");
+    assert_eq!(target, "Target drop 7.4 m");
+    s.verb = Some(mode::Verb::KeepMoving);
+    assert_eq!(rows(&s), [header.clone(), String::new()]);
+    s.verb = None;
+    s.airborne = true;
+    s.phase = Some(phase(3.45));
+    s.tick = Some(900);
+    assert_eq!(rows(&s), [header, "Drop 10.5 m  Edge 0.06 m".into()]);
+    // The pair word can survive both launch and a crouch request.
+    s.vz = Some(BOUNCE_VZ);
+    let normal = [
+        "Targets: Likely (25)  \u{e105}\u{e105}".to_string(),
+        String::new(),
+    ];
+    assert_eq!(rows(&s), normal);
+    s.vz = Some(-1.0);
+    s.medals = awarded(&[(1, Some(0), &[Medal::Superbounce])], 1, true).medals;
+    assert_eq!(rows(&s)[0], normal[0]);
+    s.medals = on().medals;
+    s.charge = Some(mode::Charge {
+        phase: mode::ChargePhase::Lost,
+        fill: 0.0,
+        lost: None,
+    });
+    assert_eq!(rows(&s), normal);
+    s.charge = None;
+    s.word = None;
+    assert_eq!(rows(&s), normal);
+}
+
+#[test]
+fn entering_the_recipe_retires_the_previous_crouch_hint() {
+    let mut s = alive();
+    let mut info = Info::default();
+    let hint = |_: &Landing| Some(Miss::NotPrimed);
+    info.step(&s, 0, hint);
+    s.last_landing = Some(landing(LandingResult::NotPrimed, 1, [0.0; 3]));
+    assert_eq!(info.step(&s, 1, hint), Some(Miss::NotPrimed));
+    s.verb = Some(mode::Verb::WalkOutToStand);
+    assert_eq!(info.step(&s, 2, hint), None);
+    s.verb = None;
+    assert_eq!(info.step(&s, 3, hint), None);
+}
+
+#[test]
 fn a_primed_fall_shows_its_drop_and_nearest_edge() {
     let mut s = on();
     s.word = Some(0xffff_fffd);
@@ -956,8 +1028,8 @@ fn the_line_up_is_to_the_landing_point_and_wants_the_seams_drift() {
 #[test]
 fn the_approach_guide_is_the_states_with_its_option() {
     use crate::superbounce_guide::{Body, guide};
-    use hud_kit_core::views::superbounce_guide::{BOX, Call, DRIFT, MARKS, PIPPER, TAKEOFF, TICKS};
     use hud_kit_core::model::Style;
+    use hud_kit_core::views::superbounce_guide::{BOX, Call, DRIFT, MARKS, PIPPER, TAKEOFF, TICKS};
     let spot = Spot {
         drift: [1.0, 0.0],
         ..seam()
@@ -1279,4 +1351,63 @@ fn the_waypoint_bottom_inset_is_raised_while_the_mode_is_on() {
     assert_eq!(g.f32(at), Ok(WAYPOINT_BOTTOM_INSET));
     keep_waypoint_inset(&mut g, false);
     assert_eq!(g.f32(at), Ok(4.0), "the map's own is put back");
+}
+
+#[test]
+fn pogo_focus_turns_from_the_prime_to_the_landing_and_respects_the_guide() {
+    use rd::Focus;
+    let focus = |s: &State, o| pogo_focus(s, o, &view(s, o, None));
+    let o = Options::DEFAULT;
+    let mut s = on();
+    s.position = Some([0.0; 3]);
+    s.nav_target = Some(mode::NavTarget {
+        at: [0.0, -1.0, 0.0],
+        kind: mode::NavKind::Crouch,
+        distance: 1.0,
+        fall: 0.0,
+    });
+    assert_eq!(
+        focus(&s, o),
+        Some(Focus::Target {
+            label: "Prime",
+            heading: FRAC_PI_2,
+            metres: M,
+        })
+    );
+    s.charge = Some(mode::Charge {
+        phase: mode::ChargePhase::Under,
+        fill: 0.3,
+        lost: None,
+    });
+    assert_eq!(focus(&s, o), Some(Focus::Action("Release crouch")));
+    s.charge.as_mut().unwrap().phase = mode::ChargePhase::Held;
+    assert_eq!(focus(&s, o), Some(Focus::Action("Walk out")));
+    s.charge = None;
+    s.word = Some(mode::PRIMED_WORD as u32);
+    assert_eq!(focus(&s, o), None);
+    s.airborne = true;
+    s.landing = Some(predicted([9.0, 0.0, 2.0], 5.4));
+    assert_eq!(
+        focus(&s, o),
+        Some(Focus::Steering(Steer::Off {
+            heading: 0.0,
+            metres: M
+        }))
+    );
+    assert_eq!(
+        focus(
+            &s,
+            Options {
+                approach_guide: false,
+                ..o
+            }
+        ),
+        None
+    );
+    s.landing = None;
+    s.phase = Some(phase(3.45));
+    s.phase.as_mut().unwrap().edge = Some(0.05);
+    assert_eq!(focus(&s, o), Some(Focus::Edge(0.05 * M)));
+    s.vz = Some(14.0);
+    assert_eq!(focus(&s, o), None);
 }

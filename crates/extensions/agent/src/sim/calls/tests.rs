@@ -398,6 +398,50 @@ fn a_successful_spawn_can_enroll_the_new_object_before_the_tick() {
 }
 
 #[test]
+fn a_held_edit_runs_on_a_zero_tick_frame_without_entering_the_tick() {
+    let (mut w, id) = vehicle();
+    let q = shared();
+    lock(&q).arm();
+    let ticket = submit(&q, Call::ObjectDelete { id }).unwrap();
+
+    // A mounted zero-tick frame and a held cinematic burst both leave
+    // calls for the next real tick. A blocked transition leaves them too.
+    assert!(rest_calls(&q, false, 0, || panic!("playing")).is_none());
+    assert!(rest_calls(&q, true, 2, || panic!("stepping")).is_none());
+    assert!(rest_calls(&q, true, 0, || rest_ready(&w.g)).is_none(), "missing barrier");
+    w.g.map(OPTIONS_PENDING, 1).put_u8(OPTIONS_PENDING, 1);
+    w.g.map(0x0054_7f6e, 9).map(0x004e_6470, 0x34);
+    assert!(rest_calls(&q, true, 0, || rest_ready(&w.g)).is_none(), "map transition");
+    w.g.put_u8(OPTIONS_PENDING, 0).put_u32(0x004e_6470, 1);
+    assert!(rest_calls(&q, true, 0, || rest_ready(&w.g)).is_none(), "cinematic transition");
+    w.g.put_u32(0x004e_6470, 0);
+
+    let queue = q.clone();
+    let f = move |cx: Cx| -> EntryFuture {
+        let work = rest_calls(&queue, true, 0, || cx.read(|m| rest_ready(m))).unwrap();
+        Box::pin(run_batch(cx, queue.clone(), work, SCRATCH, None))
+    };
+    let r = drive(&f, w.g, Regs::default(), |_, _| Regs::default());
+    assert_eq!(r.result, Ok(Ret::new(0, 0)));
+    assert_eq!(r.calls.iter().map(|c| c.target).collect::<Vec<_>>(), [addr::OBJECT_DELETE]);
+    assert!(ticket.outcome().unwrap().is_ok());
+    assert!(rest_calls(&q, true, 0, || panic!("empty queue")).is_none());
+}
+
+#[test]
+fn cancelling_the_last_held_edit_does_not_request_a_tick() {
+    let q = shared();
+    lock(&q).arm();
+    let ticket = submit(&q, Call::ReactivateStructure).unwrap();
+    let work = rest_calls(&q, true, 0, || {
+        drop(ticket);
+        true
+    });
+    assert!(work.is_none());
+    assert!(lock(&q).live().is_none());
+}
+
+#[test]
 fn queued_calls_run_then_the_tick_with_reentry_set() {
     let w = world();
     let q = shared();
@@ -1906,6 +1950,7 @@ fn a_forge_body_is_made_then_given_to_the_player() {
             guard,
             player,
             step: BodyStep::Enter {
+                chair: None,
                 tag: 0xe300_0001,
                 pos: [1.0, 2.0, 3.0],
                 forward: [0.0, 1.0, 0.0],
@@ -1940,6 +1985,107 @@ fn a_forge_body_is_made_then_given_to_the_player() {
     assert!(!targets.contains(&addr::OBJECT_DELETE), "the biped is kept");
 }
 
+#[test]
+fn forge_seats_the_prophet_before_handoff_and_unwinds_a_refused_seat() {
+    use guest_layout::tags::{TAG_ENTRIES_GLOBAL, TAG_INDEX_GLOBAL, index_layout};
+    const CHAIR: u32 = 0x8050_0000;
+    const INDEX: u32 = 0x8060_0000;
+    const TABLE: u32 = 0x8070_0000;
+    const DEFINITION: u32 = 0x8080_0000;
+    const SEATS: u32 = 0x8090_0000;
+    const LABEL: u32 = 0x0800_0123;
+    const VEHICLE_TAG: u32 = 0xe401_0001;
+    for accept in [false, true] {
+        let (mut w, made, guard) = body_world();
+        let (player, biped) = (w.player, w.unit);
+        let objects = objects::array(&w.g).unwrap().unwrap();
+        let (chair, header) = fake::push(&mut w.g, &objects);
+        header.set_kind(&mut w.g, objects::VEHICLE).unwrap();
+        header.set_body(&mut w.g, CHAIR).unwrap();
+        w.g.map(CHAIR, 0x400)
+            .put_u32(TAG_INDEX_GLOBAL, INDEX)
+            .put_u32(TAG_ENTRIES_GLOBAL, TABLE)
+            .put_u32(INDEX + index_layout::TAG_COUNT, 2)
+            .put_u32(TABLE + 0x14, VEHICLE_TAG)
+            .put_u32(TABLE + 0x18, DEFINITION)
+            .put_u32(DEFINITION + 0x1c8, 1)
+            .put_u32(DEFINITION + 0x1cc, SEATS)
+            .put_u32(SEATS + 4, LABEL);
+        Body::at(CHAIR).set_definition(&mut w.g, Some(DatumHandle(VEHICLE_TAG))).unwrap();
+        let enter = BodyStep::Enter {
+            tag: 0xe300_0001,
+            chair: Some(VEHICLE_TAG),
+            pos: [1., 2., 3.],
+            forward: [0., 1., 0.],
+        };
+        let mut spawned = [made, chair.raw()].into_iter();
+        let (out, calls, g) = one(w, Call::ForgeBody { guard, player, step: enter }, |c, m| {
+            match c.target {
+                addr::OBJECT_NEW => return al(spawned.next().unwrap()),
+                target if target == guest_layout::points::UNIT_ENTER_VEHICLE.base => {
+                    assert_eq!(c.ebx, Some(chair.raw()));
+                    assert_eq!(c.args, [made, LABEL]);
+                    if accept {
+                        body_of(m, made).unwrap().set_parent(m, Some(chair)).unwrap();
+                    }
+                }
+                addr::PLAYER_SET_UNIT => {
+                    assert_eq!(body_of(m, made).unwrap().parent(m).unwrap(), Some(chair));
+                    assign_unit(m, player, c.ebx.unwrap());
+                }
+                _ => {}
+            }
+            Regs::default()
+        });
+        if !accept {
+            assert!(out.unwrap_err().message.contains("seat"));
+            assert_eq!(player_unit(&g, player).unwrap().unwrap().0, biped);
+            let deleted: Vec<_> = calls.iter().filter(|c| c.target == addr::OBJECT_DELETE)
+                .map(|c| c.args[0]).collect();
+            assert_eq!(deleted, [chair.raw(), made]);
+            continue;
+        }
+        assert_eq!(out.unwrap()["chair"], hex(chair.raw()));
+        assert_eq!(player_unit(&g, player).unwrap().unwrap().0, made);
+
+        let fly = BodyStep::Fly {
+            body: made,
+            chair: Some(chair.raw()),
+            pos: [4., 5., 6.],
+            forward: [1., 0., 0.],
+        };
+        let (out, calls, mut g) = one(
+            World { g, player, unit: made },
+            Call::ForgeBody { guard, player, step: fly },
+            |_, _| Regs::default(),
+        );
+        out.unwrap();
+        let moved: Vec<_> = calls.iter().filter(|c| c.target == addr::OBJECT_SET_POSITION)
+            .map(|c| c.args[0]).collect();
+        assert_eq!(moved, [chair.raw(), chair.raw()]);
+
+        Body::at(CHAIR).set_position(&mut g, [4., 5., 6.]).unwrap();
+        let leave = BodyStep::Leave { body: made, chair: Some(chair.raw()), biped };
+        let (out, calls, g) = one(
+            World { g, player, unit: made },
+            Call::ForgeBody { guard, player, step: leave },
+            |c, m| {
+                match c.target {
+                    addr::PLAYER_SET_UNIT => assign_unit(m, player, c.ebx.unwrap()),
+                    addr::PLAYER_PLACE_NEAR => assert_eq!(vec3(m, c.esi.unwrap()), [4., 5., 6.]),
+                    _ => {}
+                }
+                al(1)
+            },
+        );
+        out.unwrap();
+        assert_eq!(player_unit(&g, player).unwrap().unwrap().0, biped);
+        let deleted: Vec<_> = calls.iter().filter(|c| c.target == addr::OBJECT_DELETE)
+            .map(|c| c.args[0]).collect();
+        assert_eq!(deleted, [made, chair.raw()]);
+    }
+}
+
 /// Leave gives the kept biped back, places it where the body is, level on
 /// the body's heading, then deletes the body. A body the player is not in
 /// is refused before any call.
@@ -1956,7 +2102,7 @@ fn leaving_a_forge_body_puts_the_biped_where_the_body_is() {
         Call::ForgeBody {
             guard,
             player,
-            step: BodyStep::Leave { body: made, biped },
+            step: BodyStep::Leave { body: made, biped, chair: None },
         },
         |c, m| match c.target {
             addr::PLAYER_SET_UNIT => {
@@ -1996,7 +2142,7 @@ fn leaving_a_forge_body_puts_the_biped_where_the_body_is() {
         Call::ForgeBody {
             guard,
             player,
-            step: BodyStep::Leave { body: made, biped },
+            step: BodyStep::Leave { body: made, biped, chair: None },
         },
         |_, _| Regs::default(),
     );
@@ -2009,6 +2155,7 @@ fn a_forge_handoff_must_change_the_players_unit() {
     let (w, made, guard) = body_world();
     let (player, biped) = (w.player, w.unit);
     let enter = BodyStep::Enter {
+        chair: None,
         tag: 0xe300_0001,
         pos: [1., 2., 3.],
         forward: [0., 1., 0.],
@@ -2025,7 +2172,7 @@ fn a_forge_handoff_must_change_the_players_unit() {
     let (mut w, made, guard) = body_world();
     let (player, biped) = (w.player, w.unit);
     assign_unit(&mut w.g, player, made);
-    let leave = BodyStep::Leave { body: made, biped };
+    let leave = BodyStep::Leave { body: made, biped, chair: None };
     let (out, calls, g) = one(w, Call::ForgeBody { guard, player, step: leave }, |_, _| al(1));
     assert!(out.unwrap_err().message.contains("did not take back"));
     assert_eq!(player_unit(&g, player).unwrap().unwrap().0, made);

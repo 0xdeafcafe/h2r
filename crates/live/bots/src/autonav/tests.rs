@@ -462,6 +462,33 @@ fn the_menu_and_shared_maps_are_never_used_and_multiplayer_is_built() {
 }
 
 #[test]
+fn a_player_drive_builds_only_the_requested_campaign_mesh() {
+    let dir = tmp("campaign-drive");
+    let builds: Log = Arc::default();
+    let list = maps(&[("intro", CAMPAIGN, 1), ("island", CAMPAIGN, 1)]);
+    for _ in 0..2 {
+        let (worker, handle) = Worker::new(dir.clone(), scan_of(Arc::clone(&list), Arc::clone(&builds)));
+        let log = Arc::clone(&builds);
+        let worker = worker.on_demand(move |name, _| {
+            let kind = if name == "unknown" { 9 } else { CAMPAIGN };
+            Some(Box::new(Fake {
+                key: name.to_owned(),
+                header: header(name, kind, 1),
+                bsps: 1,
+                builds: Arc::clone(&log),
+            }))
+        });
+        handle.want("intro");
+        handle.want_active("island", Some(r"D:\maps\island.map".into()), 7);
+        handle.want_active("unknown", None, 7);
+        let sum = worker.log(|_| {}).run();
+        assert!(sum.failed.is_empty());
+        assert_eq!(*builds.lock().unwrap(), ["island"], "reuse the mesh on the next request");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn the_worker_never_wants_scans_or_builds_the_menu_and_shared_maps() {
     let dir = tmp("ui");
     let builds: Log = Arc::default();

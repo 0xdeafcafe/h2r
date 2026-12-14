@@ -34,7 +34,8 @@
 //! put back unless a phantom pushed the active component. In either case
 //! the crouch height's velocity change, the jump update (the
 //! step jumps the biped itself; Halo 2's would launch it a second time and
-//! hand Havok the launch) and the physics step do not run.
+//! hand Havok the launch) and the physics step do not run. A grounded
+//! step still publishes the matching component contact for pathfinding.
 //!
 //! The record the physics step fills and the output block are guest frames
 //! ([`BipedHost::frame`]); the output block overlays the root velocity's, as
@@ -208,6 +209,15 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     let unparented = core(host, object, ObjectCore::PARENT).raw() == NONE;
     let input = (unparented && (core(host, object, ObjectCore::PHYSICS_FLAGS) >> 6) & 1 != 0)
         || (part(host, object, BipedPart::STATE) == 3 && core(host, object, tail::STATE3_WORD) != NONE);
+    if stepped && unparented && core(host, object, LATCH) & 1 == 0 {
+        if let Some((index, point)) = stepped_support(host, object, component) {
+            contact_switch(host, object, component, index).await;
+            set_part(host, object, BipedPart::CONTACT_VECTOR, point);
+            set_part(host, object, BipedPart::WORLD_POSITION, point);
+            let marks = part(host, object, BipedPart::MARKS);
+            set_part(host, object, BipedPart::MARKS, marks | 0x10);
+        }
+    }
     if !input || stepped {
         exit(host, object);
         return;
@@ -262,6 +272,43 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
         set_part(host, object, BipedPart::FLAGS, flags | 1);
     }
     exit(host, object);
+}
+
+/// The step tested its own pill. Its contact index cannot address the
+/// component's independent manifold. Match the supporting plane at the
+/// feet and leave the step's normal intact for the next movement tick.
+fn stepped_support<H: BipedHost>(host: &H, object: u32, component: u32) -> Option<(u32, [u32; 3])> {
+    let ground = part(host, object, BipedPart::CONTACT_NORMAL).map(f32::from_bits);
+    if part(host, object, BipedPart::FLAGS) & step_host::UNIT_AIRBORNE != 0 || ground[2] <= 0.0 {
+        return None;
+    }
+    let base = host.read32(at(component, 0x88));
+    let count = host.read32(at(component, 0x8c)) as i32;
+    // The guest buffer is also bounded to 32 contacts by live telemetry.
+    if base == 0 || base == NONE || !(1..=32).contains(&count) {
+        return None;
+    }
+    let feet = core(host, object, ObjectCore::POSITION);
+    // Allow slight differences between the two queries at triangle edges.
+    let mut best = 0.99;
+    let mut found = None;
+    for index in 0..count as u32 {
+        let record = at(base, index * 0x48);
+        if host.read8(at(record, 0x44)) & 2 != 0 {
+            continue;
+        }
+        let words = |offset: u32| [0, 1, 2].map(|i| host.read32(at(record, offset + 4 * i)));
+        let n = words(0x28).map(f32::from_bits);
+        let alignment = ground[0] * n[0] + ground[1] * n[1] + ground[2] * n[2];
+        let point = words(0x1c);
+        let [x, y, z] = point.map(f32::from_bits);
+        let distance2 = (x - feet[0]).powi(2) + (y - feet[1]).powi(2) + (z - feet[2]).powi(2);
+        if n[2] > 0.0 && alignment > best && distance2 <= PUT_BACK_LIMIT * PUT_BACK_LIMIT {
+            best = alignment;
+            found = Some((index, point));
+        }
+    }
+    found
 }
 
 /// The five contact words in retail's order for a kind: the structure
@@ -373,6 +420,50 @@ mod tests {
     use super::super::input::STATE_TABLE;
     use super::*;
     use crate::biped::set_core;
+
+    #[test]
+    fn stepped_ground_publishes_the_matching_surface_without_replacing_motion() {
+        let mut f = Fake::default();
+        let o = f.biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, 0xe300_0005);
+        f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
+        f.put(0x1800 + DATA, 0x2000);
+        let component = 0x2000 + 5 * 0xa0;
+        f.put(component + 0x88, 0x3000);
+        f.put(component + 0x8c, 5);
+        let up = [0.0f32, 0.0, 1.0].map(f32::to_bits);
+        set_part(&mut f, o, BipedPart::CONTACT_NORMAL, up);
+        let velocity = [1.0, 2.0, 0.0];
+        // Wall, ignored floor, distant floor, nearby slope and a better match.
+        for (i, (nx, nz, z)) in [
+            (1.0f32, 0.0f32, 0.0f32), (0.0, 1.0, 0.0), (0.0, 1.0, 2.0),
+            (0.10, 0.995, 0.01), (0.02, 0.9998, 0.002),
+        ].into_iter().enumerate() {
+            let r = 0x3000 + i as u32 * 0x48;
+            f.put(r + 4, 0x2000_0000 | (100 + i as u32));
+            f.put(r + 0x24, z.to_bits());
+            f.put(r + 0x28, nx.to_bits());
+            f.put(r + 0x30, nz.to_bits());
+            f.put(r + 0x44, if i == 1 { 2 } else { 0 });
+        }
+        step_host::mark_stepped(o, Some(velocity));
+        block_on(post_update(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::GROUND_SURFACE), 104);
+        assert_eq!(part(&f, o, BipedPart::GROUND_AUX), NONE);
+        assert_eq!(part(&f, o, BipedPart::CONTACT_NORMAL), up);
+        let point = [0, 0, 0.002f32.to_bits()];
+        assert_eq!(part(&f, o, BipedPart::CONTACT_VECTOR), point);
+        assert_eq!(part(&f, o, BipedPart::WORLD_POSITION), point);
+        assert_eq!(part(&f, o, BipedPart::MARKS) & 0x10, 0x10);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), velocity);
+
+        // A retained manifold after takeoff must not republish the floor.
+        set_part(&mut f, o, BipedPart::FLAGS, step_host::UNIT_AIRBORNE);
+        step_host::mark_stepped(o, Some(velocity));
+        block_on(post_update(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::GROUND_SURFACE), NONE);
+        assert_eq!(part(&f, o, BipedPart::MARKS) & 0x10, 0);
+    }
 
     #[test]
     fn a_contact_normalises_the_vector_at_374_and_the_position_takes_the_one_at_380() {

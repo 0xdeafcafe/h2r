@@ -26,6 +26,10 @@ impl Controller for Window {
         boot::forge_controls::mouse_look(dx, dy)
     }
 
+    fn mouse_wheel(&self, notches: f32) {
+        boot::forge_controls::mouse_wheel(notches);
+    }
+
     fn mouse_button(&self, left: bool, down: bool) -> bool {
         boot::forge_controls::mouse_button(left, down)
     }

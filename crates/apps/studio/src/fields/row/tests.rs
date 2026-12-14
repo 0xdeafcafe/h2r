@@ -264,6 +264,7 @@ fn field(offset: u32, kind: Kind) -> Field {
         applies: None,
         label: None,
         unit: None,
+        reserved: false,
         axes: Vec::new(),
         view: None,
     }
@@ -487,4 +488,35 @@ fn section_rules_use_the_definitions_titles() {
     assert_eq!(section_title(&layout, "unit.obje"), "Object");
     assert_eq!(section_title(&layout, "unit"), "Unit");
     assert_eq!(section_title(&layout, "unit.weapon_hud"), "Weapon HUD");
+}
+
+#[test]
+fn component_labels_prefer_declared_axes_and_bound_their_indices() {
+    let mut f = field(0, Kind::Float { count: 2, hint: Hint::Bounds });
+    assert_eq!([axis(&f, 0), axis(&f, 1), axis(&f, 2)], [Some("min"), Some("max"), None]);
+    f.axes = vec!["base".into(), "variance".into()];
+    assert_eq!([axis(&f, 0), axis(&f, 1)], [Some("base"), Some("variance")]);
+}
+
+#[test]
+fn reserved_storage_is_readable_but_refuses_edits_and_reset() {
+    static REGISTRY: std::sync::OnceLock<tags::registry::Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group weap 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into("test", "group weap 0x10\n  0x0 f32 speed\n  0x4 u32 handle reserved=1\n  0x8 pad 8\n").unwrap();
+        tags::registry::Registry::build(&schema, &defs)
+    });
+    let t = crate::play::testing::Temp::new("reserved-field");
+    let (app, _, _) = tag_tests::app_with_registry(&t.0, tag_tests::map(), registry);
+    let id = tag_tests::weap_id();
+    let layout = app.tags.layout(id).unwrap().clone();
+    let all = rows(&app.tags, id, tag_tests::WEAP, &layout, &context(Link::Off));
+    let handle = all.iter().find(|r| r.path == "handle").unwrap();
+    let why = handle.read_only.unwrap();
+    assert!(why.contains("Reserved"));
+    assert_eq!(crate::app::tag_api::value(&app.tags, id, tag_tests::WEAP, handle.field), 0x20001);
+    assert!(set_field(&app.tags, id, "handle", &serde_json::json!(0)).is_err_and(|e| e.contains(why)));
+    assert!(crate::app::tag_api::reset(&app.tags, id, "handle").is_err_and(|e| e.contains(why)));
+    assert!(set_field(&app.tags, id, "speed", &serde_json::json!(2.0)).is_ok());
 }

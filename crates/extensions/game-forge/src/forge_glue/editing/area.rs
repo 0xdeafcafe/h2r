@@ -343,7 +343,7 @@ impl Draft {
                         _ => input.movement[0],
                     };
                     if let Some(camera) = camera {
-                        camera.fly([right, 0., input.movement[2]], input.look, seconds);
+                        input.fly(camera, [right, 0., input.movement[2]]);
                     }
                     Ok(match action {
                         Some(A::Accept) => Next::Save,
@@ -353,7 +353,7 @@ impl Draft {
                 }
                 Shape::Path(_) => {
                     let floor = camera.as_mut().and_then(|camera| {
-                        camera.fly(input.movement, input.look, seconds);
+                        input.fly(camera, input.movement);
                         let (distance, normal) = surface(*camera)?;
                         (distance.is_finite() && distance >= 0. && normal[2] >= FLOOR_NORMAL)
                             .then(|| camera.point(distance))

@@ -97,6 +97,35 @@ fn narrow<T: TryFrom<u32>>(what: &str, v: u32) -> Result<T> {
     T::try_from(v).map_err(|_| invalid(format!("collision {what} {v} does not fit Halo 2's field")))
 }
 
+/// A structure can contain several sets with the same local bit numbers.
+/// Flatten the pair before partitioning. Object and instance collision
+/// have their own masks.
+pub(crate) fn decode_structure(
+    blocks: &[Vec<u8>; 8],
+    material: impl FnMut(i16) -> Result<u16>,
+    dropped: &mut Dropped,
+) -> Result<Bsp> {
+    let mut bsp = decode_counted(blocks, material, dropped)?;
+    let mut bits = std::collections::BTreeMap::new();
+    for (surface, bytes) in bsp.surfaces.iter_mut().zip(blocks[5].chunks_exact(STRIDES[5])) {
+        if surface.flags & 8 == 0 {
+            continue;
+        }
+        let set = be16(bytes, 6) as i16;
+        let local = be16(bytes, 8);
+        if set < 0 || local > u8::MAX as u16 {
+            return Err(invalid("breakable structure surface without a set or bit"));
+        }
+        let next = bits.len();
+        let bit = *bits.entry((set, local)).or_insert(next);
+        if bit >= usize::from(u8::MAX) {
+            return Err(invalid("structure exceeds Halo 2's breakable surface mask"));
+        }
+        surface.breakable_surface = bit as u8;
+    }
+    Ok(bsp)
+}
+
 /// The BSP of `blocks` ([`read_blocks`]) in Halo 2's layout. `material`
 /// maps a surface's Halo 3 material (-1 for none) to the Halo 2 one.
 pub fn decode(blocks: &[Vec<u8>; 8], material: impl FnMut(i16) -> Result<u16>) -> Result<Bsp> {

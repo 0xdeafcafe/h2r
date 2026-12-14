@@ -1,9 +1,11 @@
-//! Offline composition of an adjacent pair of campaign BSPs into the single
+//! Offline composition of a campaign zone’s active BSPs into the single
 //! active structure used by H2's collision and visibility walks. The member
 //! spans keep lighting and pathfinding indices tied to their source BSP.
 
 mod collision;
 mod navigation;
+mod partition;
+pub use navigation::DoorLink;
 mod seam;
 #[cfg(test)]
 mod tests;
@@ -42,12 +44,14 @@ pub struct Member {
 /// member maps before a campaign zone can be installed.
 #[derive(Debug)]
 pub struct Geometry {
-    /// Both original members in scenario order.
-    pub members: [Member; 2],
-    /// A single structure with the two trees' open space and render sections.
+    /// Original members in scenario order.
+    pub members: Vec<Member>,
+    /// A single structure with the members' open space and render sections.
     pub structure: Converted,
     /// Portal polygons created at the shared seam.
     pub seam_faces: usize,
+    /// Source machine bindings for door crossings in the static graph.
+    pub door_links: Vec<DoorLink>,
 }
 
 /// Compose both members of a two-BSP zone from this scenario. Reject
@@ -59,13 +63,63 @@ pub fn compose<R: Read + Seek>(
     prefix: &str,
     structures: [Converted; 2],
 ) -> Result<Geometry> {
-    let members: [ZoneMember; 2] =
-        mission
-            .zone_members(zone)?
-            .try_into()
-            .map_err(|v: Vec<_>| {
-                invalid(format!("zone {zone} has {} members, expected two", v.len()))
-            })?;
+    compose_members(map, mission, zone, prefix, Vec::from(structures))
+}
+
+/// Combine every source member in scenario order. Cinematic spaces can be
+/// disconnected from the playable area. Only authored seams open portals.
+pub fn compose_members<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    mission: &Mission,
+    zone: usize,
+    prefix: &str,
+    structures: Vec<Converted>,
+) -> Result<Geometry> {
+    let mut slots = compose_slots(map, mission, zone, prefix, structures)?;
+    if slots.len() != 1 {
+        return Err(invalid(format!(
+            "zone {zone} needs {} collision slots",
+            slots.len()
+        )));
+    }
+    Ok(slots.pop().unwrap().geometry)
+}
+
+/// One standard H2 structure. All slots render the complete zone. Each
+/// source structure has a home slot holding all of its collision cells.
+#[derive(Debug)]
+pub struct ActiveSlot {
+    /// Source zone index. Each zone owns one contiguous set of H2 slots.
+    pub zone: usize,
+    /// Ready to link with this slot's lighting.
+    pub geometry: Geometry,
+    /// Full member collision, indexed in source zone order.
+    pub full: Vec<bool>,
+    /// Source clusters represented by at least one cell in the overlap or a full member.
+    pub resident: Vec<Vec<bool>>,
+    /// World-space source cluster boxes, indexed before render spills.
+    pub cluster_bounds: Vec<[[f32; 2]; 3]>,
+    /// Pairs of global clusters at authored crossings.
+    pub crossings: Vec<[u16; 2]>,
+}
+
+/// Produce the whole set or fail before publishing any structure. Collision
+/// references remain local to each slot. Render indices stay zone-wide.
+pub fn compose_slots<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    mission: &Mission,
+    zone: usize,
+    prefix: &str,
+    mut structures: Vec<Converted>,
+) -> Result<Vec<ActiveSlot>> {
+    let members = mission.zone_members(zone)?;
+    if members.is_empty() || members.len() != structures.len() {
+        return Err(invalid(format!(
+            "zone {zone} has {} members, got {} active structures",
+            members.len(),
+            structures.len()
+        )));
+    }
     if map.singleton(FourCc::new("scnr").unwrap())? != mission.scenario.id {
         return Err(invalid("zone source scenario mismatch"));
     }
@@ -85,18 +139,135 @@ pub fn compose<R: Read + Seek>(
             )));
         }
     }
-    let left = map.read_typed(members[0].bsp)?;
-    let right = map.read_typed(members[1].bsp)?;
-    let seam = seam::read([&left.root, &right.root], [&structures[0], &structures[1]])?;
-    let path = map
+    let sources = members
+        .iter()
+        .map(|m| map.read_typed(m.bsp))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let roots: Vec<_> = sources.iter().map(|t| &t.root).collect();
+    if structures.len() == 1 {
+        // One original BSP already has the correct keys, checksum and
+        // collision numbering. Attach navigation without rebaking it.
+        let structure = structures.into_iter().next().unwrap();
+        check(&structure)?;
+        let member = Member {
+            source: members.into_iter().next().unwrap(),
+            checksum: structure.checksum,
+            clusters: 0..structure.source_clusters,
+            placements: 0..structure.placements.len(),
+            materials: 0..structure.materials.len(),
+            surfaces: (0..structure.collision.surfaces.len())
+                .map(|i| {
+                    u16::try_from(i)
+                        .map(Some)
+                        .map_err(|_| invalid("surface index overflow"))
+                })
+                .collect::<Result<_>>()?,
+        };
+        let resident = vec![vec![true; structure.source_clusters]];
+        let geometry = Geometry {
+            members: vec![member],
+            structure,
+            seam_faces: 0,
+            door_links: Vec::new(),
+        };
+        let (geometry, cluster_bounds) = link(geometry, &roots, mission, None)?;
+        return Ok(vec![ActiveSlot {
+            zone,
+            geometry,
+            cluster_bounds,
+            full: vec![true],
+            resident,
+            crossings: Vec::new(),
+        }]);
+    }
+    let seam = seam::read_all(&roots, &structures)?;
+    let split_navigation = navigation::needs_partition(&roots)?;
+    let plans = partition::plan_with_navigation(&structures, &seam, split_navigation)?;
+    let count = plans.len();
+    let name = map
         .tag_name(mission.scenario.id)
         .ok_or_else(|| invalid("unnamed zone scenario"))?;
-    let path = format!("{path}\\zone_{zone}");
-    let mut geometry = combine(structures, members, seam)?;
-    for (side, root) in [&left.root, &right.root].into_iter().enumerate() {
+    let mut slots = Vec::with_capacity(count);
+    let crossings: Vec<_> = seam.portals.iter().map(|p| p.clusters).collect();
+    for (index, plan) in plans.into_iter().enumerate() {
+        let mut input = if index + 1 == count {
+            std::mem::take(&mut structures)
+        } else {
+            structures.clone()
+        };
+        let mut local = seam.clone();
+        let surfaces = if count > 1 {
+            Some(partition::apply(&plan, &mut input, &mut local)?)
+        } else {
+            None
+        };
+        let mut geometry = combine(input, members.clone(), local)?;
+        let mut path = format!(r"{name}\zone_{zone}");
+        if index != 0 {
+            path.push_str(&format!("_slot_{index}"));
+        }
+        if let Some(maps) = surfaces {
+            let mut hash = content_hash::Hasher::default();
+            hash.update(b"h3-convert/zone-slot/1");
+            hash.update(&geometry.structure.checksum.to_le_bytes());
+            for (owner, original) in geometry.members.iter_mut().zip(maps) {
+                let local = &owner.surfaces;
+                owner.surfaces = original
+                    .into_iter()
+                    .map(|i| {
+                        i.map(|n| {
+                            local
+                                .get(n)
+                                .copied()
+                                .ok_or_else(|| invalid("partition surface out of range"))
+                        })
+                        .transpose()
+                        .map(Option::flatten)
+                    })
+                    .collect::<Result<_>>()?;
+            }
+            if let Some(margin) = plan.corridor {
+                // Identical cluster masks can retain different cells.
+                if margin == 5 {
+                    hash.update(b"seam-corridor/2");
+                } else {
+                    hash.update(b"seam-corridor/3");
+                    hash.update(&[margin]);
+                }
+            }
+            for mask in &plan.clusters {
+                hash.update(&(mask.len() as u32).to_le_bytes());
+                hash.update(&mask.iter().copied().map(u8::from).collect::<Vec<_>>());
+            }
+            geometry.structure.checksum =
+                u32::from_le_bytes(hash.finish().0[..4].try_into().unwrap());
+        }
+        geometry.structure.sbsp = key(prefix, FourCC(*b"sbsp"), &path);
+        geometry.structure.ltmp = key(prefix, FourCC(*b"ltmp"), &path);
+        let full = split_navigation.then_some(plan.full.as_slice());
+        let (geometry, cluster_bounds) = link(geometry, &roots, mission, full)?;
+        slots.push(ActiveSlot {
+            zone,
+            geometry,
+            cluster_bounds,
+            full: plan.full,
+            resident: plan.clusters,
+            crossings: crossings.clone(),
+        });
+    }
+    Ok(slots)
+}
+
+fn link(
+    mut geometry: Geometry,
+    roots: &[&h3_map::tag::Struct],
+    mission: &Mission,
+    full: Option<&[bool]>,
+) -> Result<(Geometry, Vec<[[f32; 2]; 3]>)> {
+    let mut cluster_bounds = Vec::with_capacity(geometry.structure.source_clusters);
+    for (side, root) in roots.iter().enumerate() {
         // The source cluster lists only cover placements in their own
         // structure. Include instances on the other side within reach.
-        let other = geometry.members[1 - side].placements.clone();
         let owner = &geometry.members[side];
         for (i, cluster) in super::block(root, "clusters")?.iter().enumerate() {
             let bounds = [
@@ -104,23 +275,28 @@ pub fn compose<R: Read + Seek>(
                 super::floats(cluster, "bounds_y")?,
                 super::floats(cluster, "bounds_z")?,
             ];
-            cross_instances(
-                &mut geometry.structure,
-                owner.clusters.start + i,
-                bounds,
-                other.clone(),
-            );
+            cluster_bounds.push(bounds);
+            for (other, member) in geometry.members.iter().enumerate() {
+                if side != other {
+                    cross_instances(
+                        &mut geometry.structure,
+                        owner.clusters.start + i,
+                        bounds,
+                        member.placements.clone(),
+                    );
+                }
+            }
         }
     }
-    geometry.structure.pathfinding = navigation::convert(
-        [&left.root, &right.root],
+    (geometry.structure.pathfinding, geometry.door_links) = navigation::convert(
+        roots,
         &geometry.members,
+        full,
+        super::block(&mission.scenario.root, "machines")?.len(),
         geometry.structure.checksum,
         &mut geometry.structure.left_out,
     )?;
-    geometry.structure.sbsp = key(prefix, FourCC(*b"sbsp"), &path);
-    geometry.structure.ltmp = key(prefix, FourCC(*b"ltmp"), &path);
-    Ok(geometry)
+    Ok((geometry, cluster_bounds))
 }
 
 fn cross_instances(c: &mut Converted, cluster: usize, bounds: [[f32; 2]; 3], other: Range<usize>) {
@@ -141,8 +317,8 @@ fn cross_instances(c: &mut Converted, cluster: usize, bounds: [[f32; 2]; 3], oth
 
 // A spill link is the outside of the whole playable world. Retaining a
 // member's smaller link box would let the camera get outside those faces.
-fn relink_spills(c: &mut Converted, bounds: [f32; 6]) -> Result<()> {
-    use crate::visibility::{LINK_FACES, build};
+fn relink_spills(c: &mut Converted, faces: &[crate::visibility::LinkFace]) -> Result<()> {
+    use crate::visibility::{LINK_FACES, build_with_faces};
     if c.spill_parents.is_empty() {
         return Ok(());
     }
@@ -171,15 +347,19 @@ fn relink_spills(c: &mut Converted, bounds: [f32; 6]) -> Result<()> {
     for indices in &mut old.clusters {
         indices.retain(|&i| (i as usize) < first);
     }
+    // Seam planes already address the concatenated member tables. Keep
+    // unused trailing plane slots so later members retain their offsets.
+    let spare = c.collision.planes.split_off(base + faces.len());
     c.collision.planes.truncate(base);
-    c.visibility = build(
+    c.visibility = build_with_faces(
         old.portals,
         old.clusters,
         &c.spill_parents,
         &mut c.collision,
-        bounds,
+        faces,
     )?
     .visibility;
+    c.collision.planes.extend(spare);
     Ok(())
 }
 
@@ -253,37 +433,62 @@ fn compact_definitions(c: &mut Converted) -> Result<()> {
 }
 
 fn combine(
-    [mut a, mut b]: [Converted; 2],
-    [left, right]: [ZoneMember; 2],
+    mut structures: Vec<Converted>,
+    members: Vec<ZoneMember>,
     seam: seam::Seam,
 ) -> Result<Geometry> {
-    check(&a)?;
-    check(&b)?;
-    compact_definitions(&mut a)?;
-    compact_definitions(&mut b)?;
-    if a.fogged != b.fogged
-        || a.camera_slots != b.camera_slots
-        || a.cluster_slots.is_empty() != b.cluster_slots.is_empty()
+    if structures.len() < 2
+        || structures.len() != members.len()
+        || seam.removed.len() != members.len()
     {
-        return Err(invalid("zone members use incompatible atmosphere tables"));
+        return Err(invalid("zone requires every original member"));
     }
-    let na = a.source_clusters;
-    let nb = b.source_clusters;
-    let n = a.sections.len() + b.sections.len();
-    let portals = a.visibility.portals.len() + b.visibility.portals.len() + seam.portals.len();
+    let first = &structures[0];
+    for c in &structures {
+        check(c)?;
+        if first.fogged != c.fogged
+            || first.camera_slots != c.camera_slots
+            || first.cluster_slots.is_empty() != c.cluster_slots.is_empty()
+        {
+            return Err(invalid("zone members use incompatible atmosphere tables"));
+        }
+    }
+    let mut bounds = structures[0].bounds;
+    for c in &structures[1..] {
+        for (i, edge) in bounds.iter_mut().enumerate() {
+            *edge = if i % 2 == 0 {
+                edge.min(c.bounds[i])
+            } else {
+                edge.max(c.bounds[i])
+            };
+        }
+    }
+    let portal_count = |members: &[Converted]| {
+        members
+            .iter()
+            .map(|c| c.visibility.portals.len())
+            .sum::<usize>()
+            + seam.portals.len()
+    };
+    let faces = if portal_count(&structures) > MAX_PORTALS {
+        crate::visibility::compact_link_faces(bounds).to_vec()
+    } else {
+        crate::visibility::link_faces(bounds)
+    };
+    for c in &mut structures {
+        compact_definitions(c)?;
+        relink_spills(c, &faces)?;
+    }
+    let total = |f: fn(&Converted) -> usize| structures.iter().map(f).sum::<usize>();
     for (what, count, max) in [
-        ("clusters", n, 512),
-        ("portals", portals, MAX_PORTALS),
-        ("placements", a.placements.len() + b.placements.len(), 65536),
-        (
-            "definitions",
-            a.definitions.len() + b.definitions.len(),
-            32768,
-        ),
-        ("materials", a.materials.len() + b.materials.len(), 65536),
+        ("clusters", total(|c| c.sections.len()), 512),
+        ("portals", portal_count(&structures), MAX_PORTALS),
+        ("placements", total(|c| c.placements.len()), 65536),
+        ("definitions", total(|c| c.definitions.len()), 32768),
+        ("materials", total(|c| c.materials.len()), 65536),
         (
             "collision materials",
-            a.collision_materials.len() + b.collision_materials.len(),
+            total(|c| c.collision_materials.len()),
             4096,
         ),
     ] {
@@ -291,19 +496,8 @@ fn combine(
             return Err(invalid(format!("zone has {count} {what}, limit {max}")));
         }
     }
-    let bounds = std::array::from_fn(|i| {
-        if i % 2 == 0 {
-            a.bounds[i].min(b.bounds[i])
-        } else {
-            a.bounds[i].max(b.bounds[i])
-        }
-    });
-    relink_spills(&mut a, bounds)?;
-    relink_spills(&mut b, bounds)?;
-    let mut bsp = Bsp {
-        nodes: collision::union(&a.collision, &b.collision, bounds)?,
-        ..Bsp::default()
-    };
+    let mut spill = total(|c| c.source_clusters);
+    let mut bsp = Bsp::default();
     let mut cm = 0;
     let mut mat = 0;
     let mut defs = 0;
@@ -312,13 +506,16 @@ fn combine(
     let mut portal_base = 0;
     let mut audio = [0; 2];
     let mut owners = Vec::new();
-    let mut spill = na + nb;
-    for ((c, source), removed) in [(&mut a, left), (&mut b, right)]
-        .into_iter()
-        .zip(seam.removed)
-    {
+    let mut start = 0;
+    for ((c, source), removed) in structures.iter_mut().zip(members).zip(seam.removed) {
+        // append() rebases the planes and leaves into the same order as
+        // union(). Preserve that order when another tree joins the world.
+        bsp.nodes = if owners.is_empty() {
+            std::mem::take(&mut c.collision.nodes)
+        } else {
+            collision::union(&bsp, &c.collision, bounds)?
+        };
         let count = c.source_clusters;
-        let start = if owners.is_empty() { 0 } else { na };
         let cluster = |i| rebase(i, count, start, "cluster");
         let mut cluster_ids: Vec<_> = (start..start + count).collect();
         cluster_ids.extend(spill..spill + c.spill_parents.len());
@@ -403,6 +600,7 @@ fn combine(
             materials: mat..mat + c.materials.len(),
             surfaces,
         });
+        start += count;
         instances += c.placements.len();
         defs += c.definitions.len();
         portal_base += c.visibility.portals.len();
@@ -413,8 +611,8 @@ fn combine(
         return Err(invalid(format!("zone collision: {e}")));
     }
     h1_convert::collision::check_bounds(&bsp)?;
-    // Each cluster-indexed column has the same permutation. Both members'
-    // source clusters precede either member's spare render-only sections.
+    // Each cluster-indexed column has the same permutation. All members'
+    // source clusters precede the spare render-only sections.
     fn join<T>(a: &mut Vec<T>, mut b: Vec<T>, na: usize, nb: usize) {
         let mut tail = a.split_off(na);
         let mut rest = b.split_off(nb);
@@ -422,14 +620,48 @@ fn combine(
         a.append(&mut tail);
         a.append(&mut rest);
     }
-    join(&mut a.sections, b.sections, na, nb);
-    join(&mut a.cluster_placements, b.cluster_placements, na, nb);
-    join(&mut a.visibility.clusters, b.visibility.clusters, na, nb);
-    join(&mut a.acoustics.clusters, b.acoustics.clusters, na, nb);
-    if !a.cluster_slots.is_empty() {
-        join(&mut a.cluster_slots, b.cluster_slots, na, nb);
+    let mut parts = structures.into_iter();
+    let mut a = parts.next().unwrap();
+    for b in parts {
+        let (na, nb) = (a.source_clusters, b.source_clusters);
+        a.rewound_portals += b.rewound_portals;
+        join(&mut a.sections, b.sections, na, nb);
+        join(&mut a.cluster_placements, b.cluster_placements, na, nb);
+        join(&mut a.visibility.clusters, b.visibility.clusters, na, nb);
+        join(&mut a.acoustics.clusters, b.acoustics.clusters, na, nb);
+        if !a.cluster_slots.is_empty() {
+            join(&mut a.cluster_slots, b.cluster_slots, na, nb);
+        }
+        a.visibility.portals.extend(b.visibility.portals);
+        a.acoustics.backgrounds.extend(b.acoustics.backgrounds);
+        a.acoustics.environments.extend(b.acoustics.environments);
+        a.acoustics.lost.extend(b.acoustics.lost);
+        a.acoustics.census.extend(b.acoustics.census);
+        a.source_clusters += nb;
+        a.spill_parents.extend(b.spill_parents);
+        a.leaf_clusters.extend(b.leaf_clusters);
+        a.definitions.extend(b.definitions);
+        a.scaled_definitions += b.scaled_definitions;
+        a.placements.extend(b.placements);
+        a.materials.extend(b.materials);
+        a.collision_materials.extend(b.collision_materials);
+        a.pieces.extend(b.pieces);
+        a.water.extend(b.water);
+        a.source.vertices += b.source.vertices;
+        a.source.triangles += b.source.triangles;
+        a.losses.structure.add(b.losses.structure);
+        a.losses.definitions.add(b.losses.definitions);
+        a.decals.listed += b.decals.listed;
+        a.decals.placed += b.decals.placed;
+        a.decals.triangles += b.decals.triangles;
+        for (loss, n) in b.decals.losses {
+            *a.decals.losses.entry(loss).or_default() += n;
+        }
+        for (loss, n) in b.left_out {
+            *a.left_out.entry(loss).or_default() += n;
+        }
+        a.camera_lost = a.camera_lost.or(b.camera_lost);
     }
-    a.visibility.portals.extend(b.visibility.portals);
     let seam_faces = seam.portals.len();
     for portal in seam.portals {
         let i = a.visibility.portals.len() as u16;
@@ -446,40 +678,10 @@ fn combine(
         bounds,
     )?;
     a.visibility = vis.visibility;
-    a.rewound_portals += b.rewound_portals + vis.rewound;
-    a.acoustics.backgrounds.extend(b.acoustics.backgrounds);
-    a.acoustics.environments.extend(b.acoustics.environments);
-    a.acoustics.lost.extend(b.acoustics.lost);
-    a.acoustics.census.extend(b.acoustics.census);
-    a.source_clusters += nb;
-    a.spill_parents.extend(b.spill_parents);
-    a.leaf_clusters.extend(b.leaf_clusters);
+    a.rewound_portals += vis.rewound;
     a.collision = bsp;
     a.bounds = bounds;
-    a.definitions.extend(b.definitions);
-    a.scaled_definitions += b.scaled_definitions;
-    a.placements.extend(b.placements);
-    a.materials.extend(b.materials);
-    a.collision_materials.extend(b.collision_materials);
-    a.pieces.extend(b.pieces);
-    a.water.extend(b.water);
-    a.source.vertices += b.source.vertices;
-    a.source.triangles += b.source.triangles;
-    a.losses.structure.add(b.losses.structure);
-    a.losses.definitions.add(b.losses.definitions);
-    a.decals.listed += b.decals.listed;
-    a.decals.placed += b.decals.placed;
-    a.decals.triangles += b.decals.triangles;
-    for (loss, n) in b.decals.losses {
-        *a.decals.losses.entry(loss).or_default() += n;
-    }
-    for (loss, n) in b.left_out {
-        *a.left_out.entry(loss).or_default() += n;
-    }
-    a.camera_lost = a.camera_lost.or(b.camera_lost);
-    let members: [Member; 2] = owners
-        .try_into()
-        .map_err(|_| invalid("zone lost a member"))?;
+    let members = owners;
     let mut hash = content_hash::Hasher::default();
     hash.update(b"h3-convert/zone/2");
     for m in &members {
@@ -492,5 +694,6 @@ fn combine(
         structure: a,
         members,
         seam_faces,
+        door_links: Vec::new(),
     })
 }

@@ -207,7 +207,9 @@ A face is explained by Studio from the level it has open, not by the game.
 `render.pick` already names `bsp`, `cluster` or `instance`, `part` and
 `triangle` of the drawn structure, and the open level's `sbsp` holds the
 same mesh. So the Face lens has a Draft, works with no game, and the same
-analysis runs over a whole level as a check.
+analysis runs over a whole level as a check. The **Draft geometry** heading
+marks the source. The inspector groups vertices and neighbours separately
+and lists findings only when it detects a seam.
 
 | Studio method | Params | Result |
 |---|---|---|
@@ -386,16 +388,14 @@ The listing grows so a client can draw a row without a table of its own:
 
 ## Views
 
-`render.mode` (and Studio's `inspect.mode`) chooses how the game draws
-the scenario: the default **Lit** view is the finished game picture, the
-geometry and lighting groups inspection views, each private to the
-editor view and leaving the simulation unchanged. In the World
-the View menu's **Shading** picks the views it offers (Game, Flat,
-Lightmap only, Texel density, Collision: [frame.md](frame.md#one-world)); the rest are
-reached through the API.
-Every view but Lit draws the structure with the fixed pass from each batch's base map and lightmap page, in the game's view too (`GpuWorld::write_debug_frame`): the first such `render.mode` reloads the world with them bound (`debug_mode::take_world_reload`), and the structure's passes in other layers stand aside (`debug_mode::world_debug_view`), only while the world that draws is one with the maps (`GpuWorld::draws_debug_view` notes it; a replacement built but not yet published leaves the older world's layers whole). A layer stage drops those runs for the frame it records and draws the runs it was made with when recorded again (`LayerViewPass::record`).
-Cut-out materials keep their holes: each material's layer-3 alpha test (`cutouts::world_layer3_cutouts`, read once a view is asked; a later shader level of the material, a synthetic slot, takes its base material's) runs in the casters' test (`sun_tiles_gpu::CUT_TEST_WGSL`; [native-shadows.md](../../engine/native-render/lighting/native-shadows.md#cutout-casters)), each split-screen view copies its own frame block in draw order, into its own rectangle, and a lake mirror's replay draws the view from the mirrored camera, clipped at the water plane (`GpuWorld::write_debug_frame_rows`, `WorldPass::mirrored_draws`).
-Objects but the 3D sky's draw a flat grey in `lightmap`, `lightmap_seams`, `lightmap_density` and `flat` (`debug_mode::objects_grey`; `PixelOptions::debug_grey`, `object_program::debug_grey_module`, chosen in `LitObjects::request_draw`), as their base map is a stage of a translated program; first-person draws and widget models keep their colour.
+Use `render.mode` or Studio’s `inspect.mode` to choose how the game draws
+the scenario. **Lit** shows the finished game picture by default. Geometry
+and lighting inspection views are private to the editor and leave the
+simulation unchanged.
+
+In World, [View → Shading](frame.md#one-world) offers Game, Flat,
+Lightmap only, Texel density and Collision. The API exposes the remaining
+views.
 
 | View group | Modes | API projection |
 |---|---|---|

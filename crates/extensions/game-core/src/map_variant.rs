@@ -611,5 +611,46 @@ pub fn package() -> Option<(MapId, PathBuf)> {
     })
 }
 
+/// The lobby keeps the base map selected. Only the matching multiplayer
+/// start takes the kit's installed offer, leaving later play copies alone.
+pub fn queue_kit<M: crate::layout_glue::Gm>(memory: &mut M, options: u32) {
+    use crate::level_boot::{MODE_MULTIPLAYER, OPT_MAP, OPT_MODE, OPT_PATH, OPT_PATH_LEN};
+    let Some(pick) = picked().filter(|p| p.kit && matches!(p.prep, Prep::Ready(_))) else { return };
+    let Some(base) = pick.lobby_map else { return }; // direct boots have their own request
+    if crate::lobby_start::mode() != crate::lobby_start::Mode::Forge
+        || options.checked_add(OPT_PATH + OPT_PATH_LEN).is_none()
+        || memory.u32(options + OPT_MODE) != Some(MODE_MULTIPLAYER)
+        || memory.u32(options + OPT_MAP) != Some(base)
+    {
+        return;
+    }
+    let Some(catalogue) = crate::map_select::current() else { return };
+    let Some(map) = pick.id.and_then(|id| catalogue.package_map(id)) else { return };
+    let mut path = [0; OPT_PATH_LEN as usize];
+    if !memory.rd(options + OPT_PATH, &mut path) {
+        return;
+    }
+    let end = path.iter().position(|b| *b == 0).unwrap_or(path.len());
+    if let Some(next) = kit_options(base, &path[..end], &pick.map, map) {
+        // Write the id and its scenario together.
+        if !memory.wr(options + OPT_MAP, &next) {
+            logging::warn!(target: "forge", "could not queue the Forge kit for {}", pick.map);
+        }
+    }
+}
+
+fn kit_options(base: u32, path: &[u8], name: &str, map: &crate::map_select::Map) -> Option<Vec<u8>> {
+    let stem = std::str::from_utf8(path).ok()?.rsplit('\\').next()?;
+    if !stem.eq_ignore_ascii_case(name) || map.id == base
+        || map.path.len() >= crate::level_boot::OPT_PATH_LEN as usize || map.path.contains('\0')
+    {
+        return None;
+    }
+    let mut next = vec![0; 4 + crate::level_boot::OPT_PATH_LEN as usize];
+    next[..4].copy_from_slice(&map.id.to_le_bytes());
+    next[4..4 + map.path.len()].copy_from_slice(map.path.as_bytes());
+    Some(next)
+}
+
 #[cfg(test)]
 mod tests;

@@ -15,6 +15,8 @@ An `impl.` name is an implementation switch
 
 | Switch | What |
 |---|---|
+| `game.sandbox.campaign` | Campaign preset. Choose `native` (default), `halo1`, `halo2` or `halo3` in Mission Setup → Sandbox ([sandbox settings](../games/h1/asset-store.md#settings)). |
+| `game.sandbox.campaign.hud`, `game.sandbox.campaign.gameplay`, `game.sandbox.campaign.bipeds`, `game.sandbox.characters`, `game.sandbox.campaign.weapons`, `game.sandbox.campaign.vehicles` | Campaign choices for HUD, Gameplay, Player, AI Characters, Weapons and Vehicles. Each accepts `sandbox` (Follow Sandbox, default), `native`, `halo1`, `halo2` or `halo3`. |
 | sandbox `movement` (`halo1`, `halo2`, `halo3`) | not an environment variable: a field of the `*.sandbox.yaml` file, carried in the image entry and read at each game start into the match's movement model (`crates/engine/sim-objects/src/movement.rs`; [h1-physics.md](../games/h1/physics.md), "Which objects"). A rules capability may override it before the first tick. The Sandbox page's Gameplay axis sets it; there is no separate physics setting |
 | Every setting in `crates/extensions/game-core/src/setting_defs.rs` | the Settings menu's values; each has its env name there (`H2_FOV`, `H2_PAD_*`, `H2_VOICE_*`, `H2_TOUCH_*`, `H2_STEAM_*`...) |
 | `H2_BAKE_PRESSURE` | A file holding a running game's frame times, which `h2 lighting lightmaps --gpu-share low` or `menu` waits on while the game is over budget (`light_bake::pace`; [gpu-lightmaps.md](../engine/native-render/lighting/gpu-lightmaps.md#who-bakes)). Unset, a paced bake keeps its duty cycle and waits on nothing. Not a player switch. |
@@ -56,7 +58,7 @@ An `impl.` name is an implementation switch
 | `h2 play --editor --bots N`, `--bot-difficulty easy\|normal\|heroic\|legendary\|mixed` | seat N (1 to 15) Clankers in an editor-mode multiplayer level, each a phantom peer: the level is hosted as a playerless System Link lobby on loopback XNet instead of the level boot's local game. Difficulty is normal by default; mixed is Normal, Heroic and Easy in turn ([game-view.md](../apps/studio/game-view.md#bots)) |
 | `editor-bots` | On by default; `-editor-bots` refuses `h2 play --editor --bots`. The loopback System Link host of an editor-mode game with bots (`crates/extensions/game-core/src/editor_bots/host.rs`, [game-view.md](../apps/studio/game-view.md#bots)) |
 | `h2 play --editor --forge [--map-variant FILE]` | boot an editor-mode multiplayer level as a Forge session, opening with that `.h2mapvariant` of the level's map ([forge-editing.md](../extensions/forge/forge-editing.md#starting-in-forge)) |
-| `H2_MAP_DIR` | Startup directory for disc map overrides. The first lookup, including a directory listing, selects the source for each map. A paired editor can request a separate play copy. [Map overrides](vfs/storage.md#map-overrides) |
+| `H2_MAP_DIR` | Startup directory for disc map overrides or a Studio store level descriptor. The first lookup, including a directory listing, selects the source for each map. A paired editor can request a separate play copy. [Map overrides](vfs/storage.md#map-overrides) |
 | `H2_MAPPACK=0`, `H2_HALO1=0`, `H2_HALO3=0` | Studio launches the editor session from the installed store and sets no `H2_HALO` variables. Leave the `map-pack`, `halo1` or `halo3` converter out of the import before boot and of `h2 package prepare`, so the adjacent Map Pack, Halo 1 or Halo 3 disc is not imported ([Halo 3](../games/h3/import.md), [map pack](../formats/content/map-pack.md), [Halo 1 into the tag store](../games/h1/asset-store.md), [conversions](../apps/studio/studio-redesign.md)). |
 | `H2_H2X_DIR`, `H2_H2X=0` | The folder of Xbox-format maps `h2 tags extract` and Studio's extraction read with the disc (default: `h2x/` beside the disc image; `h2 tags extract --h2x DIR` and `--no-h2x` override per run). `H2_H2X=0` (`false`, `no`, `off`) leaves auto-discovery out (`crates/tools/editor-core/src/h2x.rs`, [tag repo](../formats/tags/tag-repo.md)). |
 | `H2_IMPORT_VERBOSE=1` | The Halo 3 import (before boot, `h2 package prepare`, Studio's conversion) prints every conversion loss tag by tag, as `h2 import halo3 --verbose` does; else a summary, the full list in `<data>/tags/halo3/losses.txt` ([Halo 3 losses](../games/h3/import.md#losses)). |
@@ -126,6 +128,10 @@ build and run (`crates/recompiler/emit/src/compile.rs`,
 
 ## Tools
 
+The [CE boot sweep](../games/h1-runtime/parity.md#boot-sweep) uses
+`SWEEP_SANDBOXES` for its space-separated presets and `SWEEP_TICKS` for
+the earliest map tick to check. `H2_BIN` selects the built CLI.
+
 `H2_THEATER_EXPORT_JOB` passes a private job directory from the watching
 Theater process to its offline clip worker. The worker reports progress and
 the final result through that directory.
@@ -164,10 +170,10 @@ the final result through that directory.
 | `H2_STUDIO_AGENT` | An agent session's grant. With it set, `h2 studio` and `h2-editor call` bind on the agent socket `$H2_STUDIO` names (`session.bind`) before their call, and never try the cache directory's socket (`crates/apps/studio-proto/src/cli.rs`, [studio-agent.md](../apps/studio/studio-agent.md#the-scoped-read)). |
 | `H2_STUDIO_SOURCE`, `H2_STUDIO_MAP`, `H2_STUDIO_PACKAGE`, `H2_STUDIO_EDITOR`, `H2_STUDIO_CHAT` | Set by Studio on the Chat's Rush session, never read by Studio: the source, level and package open at its start, Studio's executable (for `call` with no `h2` on PATH), and `full` (the whole API but the owner's verdicts). `H2_STUDIO` there is the Chat's socket (`crates/apps/studio/src/app/chat_session.rs`, [studio-chat.md](../apps/studio/studio-chat.md)). |
 | `H2_STUDIO_REDRAW` | `continuous`: the Studio window draws every turn of its event loop. Unset, it draws on input, agent requests and motion, else every 100 ms (`crates/apps/studio/src/perf.rs`, [agent-api-perf.md](../apps/studio/agent-api/agent-api-perf.md#redraw)). |
-| `H2_IMAGEGEN` | Studio image source. `openai` uses the Images API with the macOS Keychain generic password under service `openai`. Studio selects it when the key exists and otherwise selects `codex` (Codex CLI with ChatGPT sign-in). `fake` draws an offline test image. See [Generating images](../apps/studio/agent-api/agent-api-media.md#generating-images). Concept paintings (`concept.*`) always run on `codex`, key or not; only `fake` changes them. |
+| `H2_IMAGEGEN` | Studio image source. `claude` runs Claude Code in print mode for text-only vector art rendered to PNG. `openai` uses the Images API with the macOS Keychain generic password under service `openai`. Studio selects it when the key exists and otherwise selects `codex` (Codex CLI with ChatGPT sign-in). `fake` draws an offline test image. See [Generating images](../apps/studio/agent-api/agent-api-media.md#generating-images). Concept paintings (`concept.*`) always run on `codex`, key or not; only `fake` changes them. |
 | `H2_MAKE_PYTHON` | The interpreter Studio's generator scripts run under (`make.code.*`, [asset makers](../apps/studio/asset-makers.md)). Defaults to `python3`. |
 | `H2_IMAGEGEN_MODEL` | OpenAI Images model. Defaults to `gpt-image-1`. |
-| `H2_IMAGEGEN_CODEX_MODEL` | Codex model for the `codex` image source, passed as `--model` (for example `gpt-6.2-astra`). The model chosen in Account > Codex (`codex.model`, saved in `<data>/studio/codex.json`) wins over it. Unset uses Codex's default. See [codex-link.md](../apps/studio/codex-link.md). |
+| `H2_IMAGEGEN_CODEX_MODEL` | Codex model for the `codex` image source, passed as `--model` (for example `gpt-6.2-astra`). The model chosen in Content > New picture > Codex (`codex.model`, saved in `<data>/studio/codex.json`) wins over it. Unset uses Codex's default. See [codex-link.md](../apps/studio/codex-link.md). |
 | `H2_CODEX` | The Codex program Studio runs (`codex.*`, the `codex` image source). Defaults to `codex` on `PATH`. |
 | `H2_IMAGEGEN_QUALITY` | OpenAI Images quality. Use `low`, `medium`, `high` or the default `auto`. |
 | `H2_FFMPEG` | Selects the local ffmpeg executable for movie conversion (`crates/formats/movies/src/install.rs`). |
@@ -409,7 +415,7 @@ Read only by ignored tests, examples and benches. Most need the disc (`H2_DISC`)
 | `H2_SCHEMA_MAPS`, `H2_SCHEMA_OUT`, `H2_SCHEMA_PROBE`, `H2_SCHEMA_WHY`, `H2_SCHEMA_ODD`, `H2_SHUFFLE_LAYOUT`, `H2_TRANSPLANT`, `H2_TRANSPLANT_FROM` | `crates/formats/tags/tests/tag_schema.rs`: maps to infer from, schema output file, root-word probe (`hlmt:0x58`), diagnostics, child layout, and the tag to transplant and its source. |
 | `H2_DEFS_GROUPS`, `H2_DEFS_MAPS`, `H2_DEFS_SKELETON`, `H2_DEFS_ANNOTATE`, `H2_DEFS_EXTRA`, `H2_DEFS_DUMP`, `H2_DEFS_DUMP_NODES` | `crates/formats/tag-repo-build/tests/tag_defs.rs`: tag groups and maps to check, skeleton and annotated modes, extra definition files, and dumps. |
 | `H2_BUILD_MAPS`, `H2_GROW_TAGS`, `H2_REPO_MAPS`, `H2_REPO_DIR`, `H2_REPO_COUNT_RAW`, `H2_PROBE`, `H2_PROBE_MAP` | Tag-repository and map-build tests: maps to use, extra tags to add (default 500), where to keep the repository, sizing without writing, and BSP root probes. |
-| `H2_TAGS` | The extracted tag tree for the ignored Waterworks arena check (`crates/tools/firefight-kit/src/builtin/ensure/tests.rs`; default `tags`; needs `H2_DISC`). |
+| `H2_TAGS` | The extracted tag tree for the Sierra vehicle conversion test and the ignored Waterworks arena check (`crates/tools/firefight-kit/src/builtin/ensure/tests.rs`; default `tags`; needs `H2_DISC`). |
 | `H2_STAGE_BASE` | The base map of the content stage's disc test (`crates/tools/content-kit/tests/stage_disc.rs`; default: the project's, `lockout`). |
 | `H2_HS_MAP`, `H2_HS_TICKS` | The disc script-VM test (`crates/formats/hs/tests/vm_disc.rs`): limit the map and set ticks per phase (default 3000). The disc differential in `crates/engine/sim-bridge/src/sim_native/hs_differential.rs` reads them too (default 60 ticks), and `H2_HS_REPORT`, a file that gets one line per map. |
 | `H2_SAVED_VARIANT` | A game-written saved variant payload to check (`crates/formats/variants/tests/disc.rs`). |

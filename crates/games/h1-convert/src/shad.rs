@@ -30,7 +30,7 @@
 //!   bitmap the stem draws as the picture, the mirror entry indexes it;
 //! - `bitmap_images`, one entry per non-null postprocess bitmap in order,
 //!   its image the number of earlier entries naming the same bitmap (V);
-//! - `slit_ref_34` the `slit` group with no tag, as on every retail tag;
+//! - `light_response` the `slit` group with no tag, as on every retail tag;
 //! - each bitmap's `lod_offset` from its size ([`lod_offset`]);
 //! - no animation unless the layout has an [`AnimTree`] and the shader
 //!   something to drive it: the LOD/layer/pass/implementation tree and
@@ -79,7 +79,7 @@ pub enum Role {
     Bump,
     /// A reflection cube map (Halo 1 `senv +0x324`).
     Cube,
-    /// A cloud layer's mask (`two_alpha_clouds` stage 1).
+    /// An environment illumination mask or cloud layer's mask (`two_alpha_clouds` stage 1).
     Mask,
     /// A cloud layer's tiled texture (stage 2).
     Tile,
@@ -954,7 +954,7 @@ pub const SKY_ADDITIVE: Layout = Layout {
 /// (bump environment), stage 3 the fresnel ramp, whose alpha weighs the
 /// reflection against the scene (`h2 shader` on Coagulation's
 /// `coag_water_pool`). Bitmaps 2 and 4 aren't bound by the pass; they
-/// hold retail's commonest. V (all 14 retail instances): integer inputs
+/// hold the coverage map and the common default. V (all 14 retail instances): integer inputs
 /// (1, 0) on 12, bitmap 1 a cube on 5 and 2D on 9, no colours, one
 /// vector.
 pub const WATER_POOL: Layout = Layout {
@@ -964,7 +964,7 @@ pub const WATER_POOL: Layout = Layout {
     bitmaps: &[
         Bm::Role(Role::Bump, Fixed::DefaultVector),
         Bm::Role(Role::Cube, Fixed::DefaultCube),
-        Bm::Fixed(Fixed::Default2d),
+        Bm::Role(Role::Mask, Fixed::Default2d),
         Bm::Fixed(Fixed::Fresnel),
         Bm::Fixed(Fixed::ColorWhiteAlphaBlack),
     ],
@@ -1040,6 +1040,8 @@ pub struct Extras {
     /// of [`AMMUNITION_DIGITS`] ([`counter_properties`]); over
     /// [`Self::scroll`]. `None`: no counter.
     pub counter: Option<&'static str>,
+    /// RGB emission masks and plasma phase on an opaque environment surface.
+    pub illumination: Option<Box<program::environment::Illumination>>,
     /// Separate Halo 1 operations after the details are blended, then
     /// after sampling the micro detail. The retail stem already does [0, 0].
     pub detail_blend: [DetailBlend; 2],
@@ -1047,6 +1049,8 @@ pub struct Extras {
     /// ([`water::RIPPLE_VECTOR`]) for the renderer to read; `None`: the
     /// shader has the one vector.
     pub ripples: Option<WaterRipples>,
+    /// Independent transforms of the four masked-wave texture stages.
+    pub wave_uvs: Option<Box<program::force_field::FourUvs>>,
 }
 
 /// What a `swat` has beyond the one ripple the layout's vector 0 and tree
@@ -1057,6 +1061,10 @@ pub struct WaterRipples {
     pub root: [f32; 3],
     /// The ripples block, at most [`water::MAX_RIPPLES`].
     pub layers: Vec<water::Ripple>,
+    /// Facing and grazing RGBA for the masked reflection pass.
+    pub ramp: Option<[[f32; 4]; 2]>,
+    /// Ripple mip count, fade and sampler bias.
+    pub mips: [f32; 3],
 }
 
 impl Extras {
@@ -1078,7 +1086,8 @@ pub struct Library {
     stems: HashMap<&'static str, TagId>,
     fixed: HashMap<Fixed, Bound>,
     detail: Option<detail::Program>,
-    model_lighting: Option<std::sync::Arc<tags::shader::TemplatePostprocess>>,
+    lighting: HashMap<&'static str, std::sync::Arc<tags::shader::TemplatePostprocess>>,
+    illumination_vertex: Option<TagId>,
     glass_vertex: Option<TagId>,
 }
 
@@ -1097,6 +1106,7 @@ impl Library {
                 .map(|t| t.id)
         };
         out.glass_vertex = find(base, b"vrtx", program::glass::GLASS_VERTEX);
+        out.illumination_vertex = find(base, b"vrtx", program::model_defaults::VERTEX);
         for l in LAYOUTS {
             if let Some(id) = find(base, b"stem", l.stem) {
                 out.stems.insert(l.stem, id);
@@ -1131,7 +1141,8 @@ impl Library {
             stems: stems.iter().copied().collect(),
             fixed: fixed.iter().copied().collect(),
             detail: None,
-            model_lighting: None,
+            lighting: HashMap::new(),
+            illumination_vertex: None,
             glass_vertex: None,
         }
     }
@@ -1152,6 +1163,9 @@ impl Library {
     /// Whether the base has `layout`'s stem and every default bitmap it
     /// needs.
     pub fn has(&self, layout: &Layout) -> bool {
+        if layout.stem == program::waves::WAVES.stem {
+            return true;
+        }
         if layout.stem == program::glass::CLEAR.stem {
             return self.glass_vertex.is_some();
         }
@@ -1203,6 +1217,9 @@ impl Library {
                 Bm::Null => None,
             });
         }
+        if let Some(uvs) = &extras.wave_uvs {
+            return uvs.record(layout, stem, &bitmaps);
+        }
         let scale = |r: &Role| maps.get(r).map_or([1.0, 1.0], |m| m.scale);
         let vectors: Vec<[f32; 4]> = layout
             .vectors
@@ -1251,7 +1268,11 @@ impl Library {
         if let Some(r) = &extras.ripples {
             if layout.stem == WATER_POOL.stem && vectors.len() == water::RIPPLE_VECTOR {
                 vectors.push([r.root[0], r.root[1], r.root[2], r.layers.len() as f32]);
-                vectors.extend(r.layers.iter().take(water::MAX_RIPPLES).map(water::Ripple::vector));
+                water::Ripple::append_layers(&r.layers, &mut vectors);
+                if let Some(ramp) = r.ramp {
+                    vectors.extend(ramp);
+                    vectors.push([r.mips[0], r.mips[1], r.mips[2], 0.0]);
+                }
             }
         }
         let picture = match layout.root {
@@ -1289,6 +1310,12 @@ impl Library {
                 colors.extend_from_within(first..first + 4);
                 colors.push(MODEL_REFLECTION_SIGNATURE);
             }
+        }
+        if extras.illumination.is_some() {
+            let mask = *maps.get(&Role::Mask)
+                .ok_or(Error::Invalid("missing environment illumination mask"))?;
+            bitmaps.push(Some(mask));
+            vectors.push([mask.scale[0], mask.scale[1], 0.0, 0.0]);
         }
         let mut rec = build_record(layout, stem, &bitmaps, &colors, &vectors, picture)?;
         if let Some(tree) = layout.animation {
@@ -1330,10 +1357,17 @@ impl Library {
     pub(crate) fn build_surface(
         &self,
         set: &mut map::build::TagSet,
+        path: &str,
         layout: &Layout,
         maps: &HashMap<Role, Bound>,
         extras: &Extras,
     ) -> Result<Block> {
+        if layout.stem == program::waves::WAVES.stem {
+            let stem = program::waves::install(set)?;
+            let record = self.record_on_stem(layout, maps, extras, stem)?;
+            return defs::to_built(shad_def(), &record, &mut |_| None)
+                .map_err(|e| Error::Textures(format!("shad: {e}")));
+        }
         if layout.stem == program::glass::CLEAR.stem {
             use map::build::TagPayload;
             use program::glass;
@@ -1361,6 +1395,9 @@ impl Library {
                 id
             };
             return glass::clear_instance(id);
+        }
+        if let Some(light) = &extras.illumination {
+            return light.build(self, set, path, layout, maps, extras);
         }
         if !uses_detail_program(layout, extras) {
             return self.build_with(layout, maps, extras);
@@ -1764,7 +1801,7 @@ fn build_record(
     set(&mut root, "parameters", Val::Block(vec![params]))?;
     set(
         &mut root,
-        "unknown_14",
+        "lod_flags",
         Val::Bytes(layout.word_14.to_le_bytes().to_vec()),
     )?;
 
@@ -1826,7 +1863,7 @@ fn build_record(
             .and_then(|id| bitmaps.iter().position(|b| b.map(|b| b.id) == Some(id)))
             .map_or(-1, |k| k as i64);
         set(&mut r, "bitmap_index", Val::Int(index))?;
-        set(&mut r, "unknown_2", Val::Bytes(vec![0xff, 0xff]))?;
+        set(&mut r, "animated_parameter_index", Val::Int(-1))?;
         pbs.push(r);
     }
     set(&mut pp, "parameter_bitmaps", Val::Block(pbs))?;
@@ -1867,7 +1904,7 @@ fn build_record(
     set(&mut root, "bitmap_images", Val::Block(imgs))?;
     set(
         &mut root,
-        "slit_ref_34",
+        "light_response",
         Val::Ref {
             group: FourCC(*b"slit").as_u32(),
             target: Target::Null,
@@ -2055,6 +2092,9 @@ pub const SENV_MICRO: usize = environment::MICRO;
 /// - `schi`, `scex` additive with maps multiplied together
 ///   ([`multiply_chain`]): [`TWO_ADD_CLOUDS`] (two maps, one scrolling,
 ///   the rest folded into the tint), falling back to [`ONE_ADD_ILLUM`].
+/// - Two masked waves with colour detail use the four UV sets of [program::waves].
+/// - An additive `sotr` whose only stage multiplies two textures
+///   ([`generic_product`]) uses [`TWO_ADD_CLOUDS`] with both maps.
 /// - `sotr` additive and one of Halo 1's plasma programs ([`is_plasma`]):
 ///   [`PLASMA_ALPHA`] ([`plasma_shader`]), falling back to the next rule's.
 /// - `schi`, `scex`, `sotr` otherwise: their least tiled map
@@ -2358,6 +2398,14 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
                 c.fallback = Some(Box::new(out));
                 out = c;
             }
+            if group == "senv"
+                && !alpha_tested
+                && !uses_detail_program(out.layout, &out.extras)
+                && let Some((light, mask)) = program::environment::Illumination::read(d)
+            {
+                out.maps.push((Role::Mask, mask));
+                out.extras.illumination = Some(Box::new(light));
+            }
             Some(out)
         }
         "swat" => {
@@ -2411,6 +2459,9 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
             })
         }
         "schi" | "scex" | "sotr" => {
+            if group == "sotr" && let Some(waves) = program::waves::read(h1, tag).ok()? {
+                return Some(waves);
+            }
             let s = crate::sky_shaders::read_h1(h1, tag.id)?;
             let k = match crate::sky_shaders::recipe(&s)? {
                 crate::sky_shaders::Recipe::Picture(k) | crate::sky_shaders::Recipe::Additive(k) => k,
@@ -2439,10 +2490,16 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
             {
                 return Some(chain.shader(&tag.name, &group, &chained, fade));
             }
-            let plasma = (s.additive && !s.chicago)
+            let generic = (s.additive && !s.chicago)
                 .then(|| generic_maps(h1, d))
-                .flatten()
-                .filter(|(maps, stages)| is_plasma(maps, *stages));
+                .flatten();
+            if let Some((maps, stages)) = &generic
+                && stages.count == 1
+                && let Ok(stage) = h1.block(*stages, SOTR_STAGE)
+                && let Some(chain) = generic_product(d, maps, stage)
+            {
+                return Some(chain.shader(&tag.name, &group, maps, fade));
+            }
             let mut out = H1Shader {
                 name: tag.name.clone(),
                 group,
@@ -2458,7 +2515,8 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
             if s.additive {
                 out.extras.tint = Some(Tint::faded([1.0; 3], fade));
             }
-            if let Some((maps, _)) = plasma
+            if let Some((maps, stages)) = generic
+                && is_plasma(&maps, stages.count as usize)
                 && let Some(hue) = h1_hue(h1, maps[3].bound.bitmap)
             {
                 let light = PlasmaLight {
@@ -2756,7 +2814,7 @@ pub struct ChainMap {
     pub mean: [f32; 3],
 }
 
-/// An additive chicago shader whose maps multiply together, as the two
+/// An additive shader whose maps multiply together, as the two
 /// maps [`TWO_ADD_CLOUDS`] draws: `tile` (bitmap 0, the scrolling slot)
 /// and `mask` (bitmap 1, unanimated), indices into the maps.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2930,13 +2988,13 @@ pub const SOTR_STAGES: usize = generic::STAGES;
 pub const SOTR_PLASMA_STAGES: usize = 7;
 
 /// A `sotr`'s maps (each as a [`ChainMap`], function 0) and its stage
-/// count, `d` its data. `None` when a map lacks a 2D bitmap or its mean
+/// block, `d` its data. `None` when a map lacks a 2D bitmap or its mean
 /// colour.
-fn generic_maps(h1: &h1_map::H1Map, d: &[u8]) -> Option<(Vec<ChainMap>, usize)> {
+fn generic_maps(h1: &h1_map::H1Map, d: &[u8]) -> Option<(Vec<ChainMap>, h1_map::Block)> {
     use crate::sky_shaders::{MAPS, SOTR_ANIMATION, SOTR_MAP};
     let f32_at =
         |b: &[u8], at: usize| Some(f32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?));
-    let stages = h1_map::Block::read(d, SOTR_STAGES)?.count as usize;
+    let stages = h1_map::Block::read(d, SOTR_STAGES)?;
     let (size, bitmap, scale) = SOTR_MAP;
     let bytes = h1.block(h1_map::Block::read(d, MAPS)?, size).ok()?;
     let maps = bytes
@@ -2964,6 +3022,45 @@ fn generic_maps(h1: &h1_map::H1Map, d: &[u8]) -> Option<(Vec<ChainMap>, usize)> 
         })
         .collect::<Option<Vec<_>>>()?;
     Some((maps, stages))
+}
+
+/// A single unscaled RGB product, t0 × t1 → r0 via AB. On a10's command
+/// display the first map is the atlas, the second a small patch of noise.
+/// Choosing the least tiled map alone fills every indicator quad with noise.
+/// Keep the atlas as the mask even when its partner's object-driven slide
+/// has no game-time equivalent. The stem can scroll only one map.
+fn generic_product(d: &[u8], maps: &[ChainMap], stage: &[u8]) -> Option<Chain> {
+    let [first, second] = maps else { return None };
+    if d.get(CHICAGO_FLAGS)? & CHICAGO_SCREENSPACE != 0
+        || d.get(CHICAGO_FIRST_MAP_TYPE..CHICAGO_FIRST_MAP_TYPE + 2)? != [0, 0]
+        || generic::Generic::read(d).ok()?.blend() != crate::sky_shaders::BLEND_ADD
+        || h1_map::Block::read(d, generic::LAYERS)?.count != 0
+        || stage.len() != SOTR_STAGE
+    {
+        return None;
+    }
+    let combiner = generic::Stage::read(stage).ok()?;
+    // +0x4c AB goes to r0, no dot products, CD, sum, bias or scaling.
+    if combiner.flags != 0
+        || combiner.inputs != [(5, 0), (6, 0), (0, 0), (0, 0)]
+        || stage[0x4c..0x4e] != 1u16.to_le_bytes()
+        || stage[0x4e..0x58] != [0; 10]
+    {
+        return None;
+    }
+    let tile = if first.scroll.iter().any(Option::is_some) {
+        if second.scroll.iter().any(Option::is_some) {
+            return None;
+        }
+        0
+    } else {
+        1
+    };
+    Some(Chain {
+        tile,
+        mask: 1 - tile,
+        factor: 1.0,
+    })
 }
 
 /// Whether an additive `sotr` is one of Halo 1's plasma programs: seven
@@ -3246,9 +3343,19 @@ fn swat_water(d: &[u8], ripples: &[u8]) -> Option<(Vec<(Role, H1Bound)>, Extras)
     };
     let scroll = [slide(velocity * angle.cos()), slide(velocity * angle.sin())];
     let layers = water::Ripple::read_all(ripples);
+    let ramp = water::reflection_ramp(d).zip(bitmap(water::BASE)).map(|(ramp, bitmap)| {
+        maps.push((Role::Mask, H1Bound { bitmap, scale: [1.0; 2] }));
+        ramp
+    });
     let extras = Extras {
         scroll: scroll.iter().any(Option::is_some).then_some(scroll),
-        ripples: (!layers.is_empty()).then_some(WaterRipples {
+        ripples: (!layers.is_empty() || ramp.is_some()).then_some(WaterRipples {
+            ramp,
+            mips: [
+                f32::from(i16::from_le_bytes(d.get(water::RIPPLE_MIPS..)?.get(..2)?.try_into().ok()?).clamp(1, 4)),
+                f32_at(water::RIPPLE_FADE)?.clamp(0.0, 1.0),
+                f32_at(water::RIPPLE_BIAS)?.clamp(-16.0, 15.99),
+            ],
             root: [angle, velocity, scale],
             layers,
         }),
@@ -3705,8 +3812,8 @@ impl Library {
 /// needed ([`crate::textures::bind_to_store`]).
 ///
 /// A shader Halo 1 draws as nothing has no `shad`, and a layout whose stem
-/// the build generates (the terrain's detail program, the glass's clear
-/// stem) is converted with the structure it is drawn on
+/// the build generates (terrain details, environment emission or clear
+/// glass) is converted with the structure it is drawn on
 /// (`Library::build_surface` writes the stem into the set): neither gives
 /// a tag here, and neither is an error.
 pub fn to_store(
@@ -3737,7 +3844,11 @@ pub fn to_store(
         }
         return Err(ctx.fail(tag, unsupported_definition(ctx.map, tag)));
     };
-    if s.layout.stem == program::glass::CLEAR.stem || uses_detail_program(s.layout, &s.extras) {
+    if s.layout.stem == program::glass::CLEAR.stem
+        || s.layout.stem == program::waves::WAVES.stem
+        || uses_detail_program(s.layout, &s.extras)
+        || s.extras.illumination.is_some()
+    {
         // The stem is generated with the structure the shader is drawn on
         // (`Library::build_surface` writes it into the level's set): the
         // level puts this `shad` and its stems (`h1_store_import`), so no
@@ -4191,6 +4302,7 @@ mod tests {
             e[water::RIPPLE_CONTRIBUTION..][..4].copy_from_slice(&c.to_le_bytes());
             e[water::RIPPLE_ELEMENT_ANGLE..][..4].copy_from_slice(&a.to_le_bytes());
             e[water::RIPPLE_ELEMENT_VELOCITY..][..4].copy_from_slice(&v.to_le_bytes());
+            e[0x30..][..4].copy_from_slice(&c.to_le_bytes());
             e[water::RIPPLE_ELEMENT_REPEATS..][..2].copy_from_slice(&r.to_le_bytes());
             e
         };
@@ -4204,9 +4316,25 @@ mod tests {
         );
         assert_eq!(vec(water::RIPPLE_VECTOR + 1), Some(Val::floats(&[0.5, 1.0, 0.02, 3.0])));
         assert_eq!(vec(water::RIPPLE_VECTOR + 2), Some(Val::floats(&[0.25, 2.0, 0.03, 5.0])));
-        assert_eq!(vec(water::RIPPLE_VECTOR + 3), None);
+        assert_eq!(vec(water::RIPPLE_VECTOR + 3), Some(Val::floats(&[0.5, 0.0, 0.25, 0.0])));
+        assert_eq!(vec(water::RIPPLE_VECTOR + 4), None);
         assert_eq!(vec(0), Some(Val::floats(&[4.0, 4.0, 0.0, 0.0])));
 
+        d[water::FLAGS] = 1;
+        put_ref(&mut d, water::BASE, 0xe400_0003);
+        d[water::RIPPLE_MIPS] = 4;
+        put(&mut d, water::RIPPLE_FADE, 0.9);
+        put(&mut d, water::RIPPLE_BIAS, 0.6);
+        put(&mut d, water::FACING, 0.1);
+        put(&mut d, water::GRAZING, 1.0);
+        let (maps, masked) = swat_water(&d, &block).unwrap();
+        assert_eq!(maps.last(), Some(&(Role::Mask, bound(0xe400_0003, 1.0))));
+        let mut on = on;
+        on.insert(Role::Mask, b(0xe300_0003, 1.0));
+        let record = lib.record_with(&WATER_POOL, &on, &masked).unwrap();
+        assert_eq!(record.at("postprocess[0].bitmaps[2].bitmap"), Some(&Val::Datum(Target::Id(TagId(0xe300_0003)))));
+        assert_eq!(record.at("postprocess[0].vectors[5].vector"), Some(&Val::floats(&[0.0, 0.0, 0.0, 0.1])));
+        assert_eq!(record.at("postprocess[0].vectors[7].vector"), Some(&Val::floats(&[4.0, 0.9, 0.6, 0.0])));
         // Still water has no tree; no ripple map, no water.
         put(&mut d, SWAT_RIPPLE_VELOCITY, 0.0);
         assert_eq!(swat_water(&d, &[]).unwrap().1.scroll, None);
@@ -4547,6 +4675,49 @@ mod tests {
             scroll: [scroll.then_some(s), None],
             mean: [mean, mean * 0.5, 0.0],
         }
+    }
+
+    #[test]
+    fn generic_product_requires_a_single_additive_texture_multiply() {
+        let mut d = [0; generic::ROOT_LEN];
+        d[generic::BLEND] = crate::sky_shaders::BLEND_ADD as u8;
+        let mut stage = [0; SOTR_STAGE];
+        stage[STAGE_INPUTS] = 5;
+        stage[STAGE_INPUTS + 4] = 6;
+        stage[0x4c] = 1;
+        stage[0x68] = 1;
+        let maps = [chain_map(1, 0, false, 0.6), chain_map(2, 0, false, 0.4)];
+        let chain = generic_product(&d, &maps, &stage).unwrap();
+        assert_eq!((chain.mask, chain.tile, chain.factor), (0, 1, 1.0));
+        let shader = chain.shader("indicators", "sotr", &maps, 0);
+        assert_eq!(shader.layout, &TWO_ADD_CLOUDS);
+        assert_eq!(shader.extras.tint.unwrap().color, [0.5; 3]);
+        assert_eq!(shader.fallback.unwrap().maps, [(Role::Base, maps[0].bound)]);
+        let moving = chain_map(3, 0, true, 0.5);
+        let scrolling = generic_product(&d, &[moving, maps[1]], &stage).unwrap();
+        assert_eq!((scrolling.mask, scrolling.tile), (1, 0));
+        assert!(generic_product(&d, &[moving, moving], &stage).is_none());
+        for at in [0, STAGE_INPUTS + 2, STAGE_INPUTS + 8, 0x4c, 0x4e, 0x54, 0x56] {
+            let mut other = stage;
+            other[at] ^= 1;
+            assert!(
+                generic_product(&d, &maps, &other).is_none(),
+                "stage +{at:#x}"
+            );
+        }
+        assert!(generic_product(&d, &maps[..1], &stage).is_none());
+        assert!(generic_product(&d, &maps, &[stage, stage].concat()).is_none());
+        for at in [CHICAGO_FIRST_MAP_TYPE, generic::LAYERS] {
+            let mut other = d;
+            other[at] = 1;
+            assert!(generic_product(&other, &maps, &stage).is_none());
+        }
+        d[CHICAGO_FLAGS] |= CHICAGO_SCREENSPACE;
+        assert!(generic_product(&d, &maps, &stage).is_none());
+        d[CHICAGO_FLAGS] = 0;
+        // The command display's perimeter grid has identical RGB inputs.
+        d[generic::BLEND] = 6;
+        assert!(generic_product(&d, &maps, &stage).is_none());
     }
 
     /// Fade when parallel: opaque facing the eye, gone at a grazing angle;

@@ -382,10 +382,13 @@ pub trait BipedHost {
     }
 
     /// The nearest point of the level's structure and objects within
-    /// `radius` of `center`, `None` when there is none. The sphere sweep of
-    /// [`step_host`] is built on it.
-    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
-        let _ = (center, radius);
+    /// `radius` of `center`, `None` when there is none. For a mean push
+    /// between two faces the ray to either can be longer than the radius.
+    /// `ray_reach` bounds that ray independently. The sphere sweep of
+    /// [`step_host`] supplies its direction so a second approaching face
+    /// can stop a move tangent to the nearest one. A resting query passes zero.
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, ray_reach: f32, _direction: [f32; 3]) -> Option<[f32; 3]> {
+        let _ = (center, radius, ray_reach);
         None
     }
 
@@ -485,6 +488,10 @@ pub(crate) mod fake {
         pub(crate) length: u32,
         /// What the registered fake step answers; `None` registers no step.
         pub(crate) registered: Option<crate::steps::Step>,
+        /// Register the step under another key and let it turn the biped itself.
+        pub(crate) turns: Option<(crate::movement::MovementModel, sim_tags::formats::TagFormat)>,
+        /// Optional second model, which owns its facing, for mixed matches.
+        pub(crate) other_step: Option<(crate::movement::MovementModel, sim_tags::formats::TagFormat)>,
         /// The fake step's calls, shared with the registry's copies.
         pub(crate) step_log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         /// The match's movement model.
@@ -531,6 +538,8 @@ pub(crate) mod fake {
         pub(crate) stores: crate::steps::HeldStores,
         /// The rays asked of `step_ray`.
         pub(crate) rays: Vec<([f32; 3], [f32; 3])>,
+        pub(crate) sphere_radii: Vec<f32>,
+        pub(crate) ray_reaches: Vec<f32>,
         /// The boxes (`[min, max]`) the fake's sphere queries answer from;
         /// `None` is a host that cannot sweep.
         pub(crate) boxes: Option<Vec<([f32; 3], [f32; 3])>>,
@@ -555,22 +564,25 @@ pub(crate) mod fake {
         }
     }
 
-    /// A registered step for a game under the `halo3` model key that
-    /// claims definitions in that key's format and serves bipeds only.
+    /// A registered biped step. By default the host turns the biped.
     pub(crate) struct FakeStep {
+        turns: Option<(crate::movement::MovementModel, sim_tags::formats::TagFormat)>,
         pub(crate) answer: crate::steps::Step,
         pub(crate) log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     }
 
     impl crate::steps::MovementStep for FakeStep {
         fn model(&self) -> crate::movement::MovementModel {
-            crate::movement::MovementModel::Halo3
+            self.turns.map_or(crate::movement::MovementModel::Halo3, |(model, _)| model)
         }
         fn serves(&self, kind: crate::movement::Kind) -> bool {
             kind == crate::movement::Kind::Biped
         }
         fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
-            format == sim_tags::formats::TagFormat::Halo3
+            format == self.turns.map_or(sim_tags::formats::TagFormat::Halo3, |(_, format)| format)
+        }
+        fn owns_facing(&self, _: crate::movement::Kind) -> bool {
+            self.turns.is_some()
         }
         fn step(&self, _: crate::movement::Kind, object: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
             self.log.lock().unwrap().push(format!("step({object:#x})"));
@@ -778,7 +790,10 @@ pub(crate) mod fake {
         fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
             let mut steps = crate::steps::MovementSteps::default();
             if let Some(answer) = self.registered {
-                steps.register(std::sync::Arc::new(FakeStep { answer, log: self.step_log.clone() }));
+                steps.register(std::sync::Arc::new(FakeStep { turns: self.turns, answer, log: self.step_log.clone() }));
+                if let Some(other) = self.other_step {
+                    steps.register(std::sync::Arc::new(FakeStep { turns: Some(other), answer, log: self.step_log.clone() }));
+                }
             }
             std::sync::Arc::new(steps)
         }
@@ -818,7 +833,9 @@ pub(crate) mod fake {
         fn step_sweeps(&self) -> bool {
             self.boxes.is_some()
         }
-        async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+        async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, ray_reach: f32, _direction: [f32; 3]) -> Option<[f32; 3]> {
+            self.sphere_radii.push(radius);
+            self.ray_reaches.push(ray_reach);
             let mut best: Option<([f32; 3], f32)> = None;
             for (lo, hi) in self.boxes.as_deref()? {
                 let p = [0, 1, 2].map(|i| center[i].clamp(lo[i], hi[i]));

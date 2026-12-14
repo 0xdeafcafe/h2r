@@ -1,8 +1,8 @@
 //! The Chat's session and the `rush` command lines Studio runs for it
 //! (docs/apps/studio/studio-chat.md). Studio starts one Rush session on the
 //! user's own Claude or Codex sign-in in Rush, keeps its id in the
-//! workspace (`session.json`, `chat`) and shows it with `rush open <id>
-//! --hosted --bare` in a PTY of the Console. The session drives the whole
+//! workspace (`session.json`, `chat`) and draws its messages in Console.
+//! Rush view opens `rush open <id> --hosted --bare` for approvals. The session drives the whole
 //! app through the Chat's listener (`api::server::Listener::chat`), which
 //! refuses only the owner's verdicts (`api::scope::OWNER_ONLY`). Closing
 //! the view only ends that `rush open` child: Studio never builds `rush
@@ -215,6 +215,20 @@ Read the guide below, then reply in one line with the map and package Studio has
     )
 }
 
+/// A session keeps its original tool socket for its lifetime. History must not
+/// redirect a request to another Studio window using the same checkout.
+pub fn binding_key(env: &[(String, String)]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for key in [studio_proto::ENV, "H2_DATA"] {
+        if let Some((_, value)) = env.iter().find(|(k, _)| k == key) {
+            hash.update(value.as_bytes());
+        }
+        hash.update([0]);
+    }
+    format!("{:x}", hash.finalize())
+}
+
 /// `rush session start`: a new session under `id`, bound by `env`, on
 /// `agent` when one is named, its first message read from `prompt`.
 /// Never `--resume`: a stored id that Rush still knows opens without a
@@ -237,6 +251,7 @@ pub fn start_args(
         args.extend(["--prompt-file".to_owned(), prompt.display().to_string()]);
     }
     args.extend(["--meta".to_owned(), META.to_owned()]);
+    args.extend(["--meta".to_owned(), format!("studioBinding={}", binding_key(env))]);
     for (k, v) in env {
         args.push("--env".to_owned());
         args.push(format!("{k}={v}"));
@@ -487,6 +502,10 @@ impl App {
         Some((key, self.edit_context(self.tab_scope(super::Doc::Tag(id)))?))
     }
 
+    pub fn has_chat_messages(&self) -> bool {
+        !self.chat_outbox.is_empty()
+    }
+
     /// The next queued message for the Chat's session.
     pub fn next_chat_message(&mut self) -> Option<String> {
         (!self.chat_outbox.is_empty()).then(|| self.chat_outbox.remove(0))
@@ -556,6 +575,7 @@ mod tests {
         let want: Vec<String> = [
             "session", "start", "--cwd", "/repo", "--agent", "codex", "--session-id", ID, "--name", "Studio",
             "--prompt-file", "/data/studio/chat/start.md", "--meta", "studio=chat",
+            "--meta", &format!("studioBinding={}", binding_key(&env)),
             "--env", "H2_STUDIO=/tmp/me/studio-chat.sock", "--env", "H2_DATA=/data",
             "--env", "H2_STUDIO_SOURCE=/maps/disc.iso", "--env", "H2_STUDIO_MAP=ascension",
             "--env", "H2_STUDIO_EDITOR=/Apps/h2-editor", "--env", "H2_STUDIO_CHAT=full", "--json",

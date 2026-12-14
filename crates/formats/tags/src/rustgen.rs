@@ -238,7 +238,7 @@ impl Gen {
         let off = f.offset;
         let o = off as usize;
         let skip_typed = !matches!(f.kind, Kind::Struct(_)) && f.typed_only();
-        if f.runtime || skip_typed {
+        if f.runtime || f.reserved || skip_typed {
             return None;
         }
         let ident = ident(&f.name);

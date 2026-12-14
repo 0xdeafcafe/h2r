@@ -70,9 +70,11 @@ impl State {
         }
     }
 
-    /// The guest restored a whole game from a save file: no copy of its
-    /// records exists, so drop them. Returns how many were dropped.
+    /// The guest loaded a whole game from a file without extension data.
+    /// Forget the previous world's slots as well as its live records.
+    /// Returns the number of live records dropped.
     pub fn full_restore(&mut self) -> usize {
+        self.slots = Default::default();
         self.ext.clear()
     }
 

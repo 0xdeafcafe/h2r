@@ -44,8 +44,8 @@ pub const WEAPON_WORDS: &[(&str, usize)] = &[
     ("age_misfire_chance", 0x44c), // misfire chance at full age
     ("autoaim_angle", 0x3e4), // aim cone angle
     ("autoaim_range", 0x3e8), // aim cone range
-    ("unknown_210", 0x3ec), // pull angle
-    ("unknown_214", 0x3f0), // pull range
+    ("aim_magnetism_angle", 0x3ec), // pull angle
+    ("aim_magnetism_range", 0x3f0), // pull range
     ("deviation_angle", 0x3f4), // bend angle
 ];
 
@@ -60,19 +60,19 @@ pub const BARREL_WORDS: &[(&str, usize)] = &[
     ("blurred_rate_of_fire", 0x14), // spin fraction for the firing transition
     ("magazine_index", 0x20), // i16 magazine, i16 rounds per shot
     ("minimum_rounds_loaded", 0x24), // i16 minimum rounds loaded, i16 rounds between tracers
-    ("unknown_38", 0x38), // error acceleration time
-    ("unknown_3c", 0x3c), // error deceleration time
+    ("error_acceleration_time", 0x38), // error acceleration time
+    ("error_deceleration_time", 0x3c), // error deceleration time
     // H2 blends two error profiles (0xff474, 0x104dd1); H1 has one.
-    ("unknown_48", 0x38),
-    ("unknown_4c", 0x3c),
+    ("dual_error_acceleration_time", 0x38),
+    ("dual_error_deceleration_time", 0x3c),
     ("minimum_error", 0x78),
     ("error_angle", 0x7c),
     ("error_angle+0x4", 0x80),
     ("distribution_function", 0x6c), // i16 distribution function, i16 projectiles per shot
     ("distribution_angle", 0x70), // distribution angle
-    ("unknown_70", 0x78), // minimum error
-    ("unknown_74", 0x7c), // error angle, from
-    ("unknown_78", 0x80), // error angle, to
+    ("dual_minimum_error", 0x78), // minimum error
+    ("dual_error_angle_min", 0x7c), // error angle, from
+    ("dual_error_angle_max", 0x80), // error angle, to
     ("first_person_offset", 0x84), // first-person offset
     ("first_person_offset+0x4", 0x88),
     ("first_person_offset+0x8", 0x8c),
@@ -581,7 +581,7 @@ pub fn check_trigger_flags(trigger: usize, flags: u32) -> Result<()> {
 /// times. The H2-only gun climb has zero duration.
 fn barrel_rates(e: &mut Record, trigger: &[u8]) -> Result<()> {
     for (path, source) in [
-        ("unknown_50", Some(0x38)), ("unknown_54", Some(0x3c)),
+        ("runtime_dual_error_acceleration_rate", Some(0x38)), ("runtime_dual_error_deceleration_rate", Some(0x3c)),
         ("angle_change_acceleration_rate", None), ("angle_change_deceleration_rate", None),
         ("illumination_recovery_rate", Some(0xa8)), ("ejection_port_recovery_rate", Some(0xa4)),
         ("rate_of_fire_acceleration_rate", Some(0xc)), ("rate_of_fire_deceleration_rate", Some(0x10)),

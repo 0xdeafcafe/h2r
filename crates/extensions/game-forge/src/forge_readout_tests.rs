@@ -353,3 +353,77 @@ fn the_budget_shows_from_a_tenth_left_and_names_the_binding_limit() {
     let (values, _) = frame(&scene);
     assert_eq!(values.get(fr::GUIDE).unwrap().text.as_str(), "Item spawners are full (100).");
 }
+
+#[test]
+fn the_editor_moves_facts_to_the_strip_without_removing_world_marks() {
+    let mut scene = Scene {
+        monitor: true,
+        target: Some(aim([1., 2., 3.])),
+        things: vec![placed(&spawn(1, [1., 0., 0.], 0), None).unwrap()],
+        ..Default::default()
+    };
+    let (values, _) = frame(&scene);
+    let own = editing_rows(&scene, &values).unwrap();
+    for id in [fr::NAME_ROW, fr::FACTS, fr::GUIDE] {
+        assert!(shown(&values, id));
+        assert!(!shown(&own, id));
+    }
+    for id in [fr::SEL, fr::FACE, fr::NEARS[0]] {
+        assert!(shown(&own, id));
+        assert_eq!(own.get(id), values.get(id));
+    }
+    assert_eq!(detail(&scene).as_deref(), Some("Team 2"));
+    scene.hold = Some(hold([1., 2., 3.], 0.5, None, false, None));
+    assert_eq!(
+        detail(&scene).as_deref(),
+        Some("X 1.00  Y 2.00  Z 3.00  Yaw 90")
+    );
+    scene.monitor = false;
+    assert!(editing_rows(&scene, &values).is_none());
+    assert_eq!(detail(&scene), None);
+}
+
+#[test]
+fn ordinary_objects_do_not_repeat_a_generic_source_line() {
+    let mut scene = Scene {
+        monitor: true,
+        target: Some(aim([1., 2., 3.])),
+        ..Default::default()
+    };
+    scene.target.as_mut().unwrap().target.thing = Thing::Object {
+        group: String::new(),
+    };
+    assert_eq!(detail(&scene), None);
+    scene.target.as_mut().unwrap().target.source = Source::FromMapChanged;
+    assert_eq!(detail(&scene).as_deref(), Some("From the map, changed"));
+}
+
+#[test]
+fn the_editors_guide_still_warns_on_refusals_budget_and_invalid_placements() {
+    let mut scene = Scene {
+        monitor: true,
+        target: Some(aim([1., 2., 3.])),
+        ..Default::default()
+    };
+    let guide = |scene: &Scene| {
+        let (values, _) = frame(scene);
+        let own = editing_rows(scene, &values).unwrap();
+        own.get(fr::GUIDE)
+            .filter(|v| v.shown)
+            .map(|v| v.text.clone())
+    };
+    scene.target.as_mut().unwrap().target.not_in = Some("Slayer".into());
+    assert_eq!(guide(&scene).as_deref(), Some("Not in Slayer"));
+    scene.hold = Some(hold([1., 2., 3.], 0.5, None, false, None));
+    assert_eq!(guide(&scene), None);
+    scene.hold.as_mut().unwrap().blocked = Some("Outside the map.".into());
+    assert_eq!(guide(&scene).as_deref(), Some("Outside the map."));
+    scene.budget = Some(Budget {
+        left: 1,
+        singular: "spawn".into(),
+        plural: "spawns".into(),
+    });
+    assert_eq!(guide(&scene).as_deref(), Some("1 spawn left"));
+    scene.refusal = Some("The object is locked.".into());
+    assert_eq!(guide(&scene).as_deref(), Some("The object is locked."));
+}

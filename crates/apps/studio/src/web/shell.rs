@@ -610,15 +610,21 @@ impl WebStudio {
             );
             ui.spacing();
             if let Some(name) = self.remembered.clone()
-                && ui.button(format!("{} Continue with {name}", icon::DISC))
+                && theme::ButtonKind::Primary.draw(ui, format!("{} Continue with {name}", icon::DISC))
             {
                 self.requests.push(Request::ContinueLast);
             }
-            if ui.button(format!("{} Open disc image...", icon::DISC)) {
+            if theme::ButtonKind::Secondary.draw(ui, format!("{} Open disc image…", icon::DISC)) {
                 self.requests.push(Request::PickDisc);
             }
-            ui.same_line();
-            if ui.button(format!("{} Open game folder...", icon::FOLDER_OPEN)) {
+            let folder = format!("{} Open game folder…", icon::FOLDER_OPEN);
+            let width = theme::action_width(ui, &folder, theme::ButtonKind::Secondary);
+            if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] + width
+                <= ui.cursor_screen_pos()[0] + ui.content_region_avail()[0]
+            {
+                ui.same_line();
+            }
+            if theme::ButtonKind::Secondary.draw(ui, folder) {
                 self.requests.push(Request::PickFolder);
             }
             ui.text_disabled("Or drop a disc image, a folder or .map files on the window.");

@@ -18,7 +18,7 @@
  * stride between the watched-store mirror's planes. Equals
  * runtime::guest::RAM_SIZE (map::arena::RAM); a runtime test pins it. */
 #ifndef H2_RAM_SIZE
-#define H2_RAM_SIZE UINT32_C(0x04800000)
+#define H2_RAM_SIZE UINT32_C(0x06000000)
 #endif
 /* One dirty bit per 4 KiB physical page of guest RAM, 64 to a word. */
 #define H2_DIRTY_WORDS (H2_RAM_SIZE >> 18)

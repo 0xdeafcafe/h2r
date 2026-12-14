@@ -198,7 +198,7 @@ pub struct Zone {
 }
 
 /// One area an order sends a squad to (`8` bytes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AreaRef {
     /// Area type (`u16 +0x00`).
     pub kind: u16,

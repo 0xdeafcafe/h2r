@@ -1,7 +1,7 @@
 # Halo 1 HUD: weapon HUDs
 
 Status: Built. Panels, meters, counts, warnings, zoom labels, scope mask, blur and colour filters convert; the scope's in-game look is not verified.
-Code: `crates/games/h1-objects/src/h1hud.rs` (`weapon_entries`, `weapon_widget`, `weapon_number`, `h1hud::scope`), `crates/games/h1-objects/src/convert.rs` (`Converter::weapon_hud`), `crates/games/h1-runtime/src/h1_hud_text/weapon.rs` (warnings), `crates/games/h1-runtime/src/h1_scope_zoom.rs` (scope filters).
+Code: `crates/games/h1-objects/src/h1hud.rs` (`weapon_entries`, `weapon_widget`, `weapon_number`, `h1hud::scope`), `crates/games/h1-objects/src/h1hud/weapon.rs` (hand layouts), `crates/games/h1-objects/src/convert.rs` (`Converter::weapon_hud`), `crates/games/h1-runtime/src/h1_hud_text/weapon.rs` (inputs, warnings and reticles), `crates/games/h1-runtime/src/h1_scope_zoom.rs` (scope filters).
 Tests: `crates/games/h1-objects/tests/hud_layout_disc.rs`, `h1hud` unit tests.
 Switch: feature `h1-scope-zoom` ([switches.md](../../runtime/switches.md)).
 
@@ -24,7 +24,16 @@ Weapon HUD conversion, split from [hud.md](hud.md), which holds the unit HUD, pl
 
 Halo 2 calls a weapon's `nhdt` for the primary, off-hand and stowed weapons, looking each up separately (Halo 2 `0x00139ca0`, `0x00139d00`, `0x00139dba`) and setting word C to `0x01`, `0x02` or `0x04` for their passes (`0x0013a1d8`). The widget gate (`0x0013ac87`) accepts a match on **any** show word. Retail panels hide on `0x06`; the stowed weapon's `backpack` widget shows on `0x04`.
 
-Halo 1 draws a single weapon HUD, so every converted bitmap and text widget sets the primary panel's hide mask `0x06` in word C (`h1hud::primary_weapon_state`). Using the shield meter's state for weapon widgets would draw a stowed weapon's whole panel on top of the held one. There is no backpack icon.
+Halo 2 reads the right and left inventory slots at unit `+0x212` and `+0x213`. With two occupied hands it sets HUD byte `+0x31` (word A `0x20`), with one it sets `+0x30` (word A `0x10`). See `0xcb45d`..`0xcb4a0`, `0x139a07` and `hud_kit_core::walk::state_words`. The two walks use different weapon records even when both objects have the same definition.
+
+| Hand | HUD record | Hide C | Layout in HUD pixels |
+|---|---|---|---|
+| Right | `+0x88` | `0x06` | Source ammo panel and warning position |
+| Left | `+0xc0` | `0x05` | Second panel 48 pixels inward vertically, warnings 24 pixels below the originals |
+
+`h1hud::weapon::Interface` uses the same bitmaps, shaders, digits, meter ramps and screen selectors for both layouts. The additional widgets show only on word A `0x20`. The hide masks exclude the opposite hand and the backpack. Hidden elements, seat HUDs, zoom graphics, sniper readouts and the unit's grenade warning stay single.
+
+A single weapon draws its complete aim sprite. In dual wield, each weapon supplies its own half of the reticle at the same aim point. The bitmap special type at `+0x60` selects the left (`0x400`) or right (`0x401`) half. `h1_hud_text::weapon::select_sprite` splits the selected sprite's horizontal texture bounds after target acquisition, or the whole image for a direct overlay. Registration X of 1 on the left and 0 on the right keeps both inner edges at the authored centre through scaling and split screen.
 
 ### Elements
 
@@ -68,11 +77,13 @@ Warning crosshairs (types 2 and up, `h1hud::crosshair_type`) sit on `hud_reticle
 | 10 | nothing in reserve, loaded at or below `+0x16` (`0x000da8e7`) | "Low ammo" | `master rounds` |
 | 18 | battery spent, trigger held (`0x000da855`) | "Battery depleted" | `master plasma` |
 
-The game samples the active weapon and the local unit on simulation ticks (`h1_hud_text::weapon`). For type 9, H1 checks the idle action byte at unit `+0x23d` (`0xda8bb`); Halo 2 keeps it at action block `+0x0c`; the biped supplies the signed block displacement at `+0x346` (`0xe775b`, `0xe78d4`, `0xe78e9`). 
+The game samples both held weapons, the vehicle weapon and the local unit on simulation ticks (`h1_hud_text::weapon`). For type 9, H1 checks the idle action byte at unit `+0x23d` (`0xda8bb`). Halo 2 keeps it at action block `+0x0c`. The biped supplies the signed block displacement at `+0x346` (`0xe775b`, `0xe78d4`, `0xe78e9`).
 
-Each local user has independent clocks for personal and vehicle weapons, started as H1 does at `0xda9d4`. Most warnings draw while their predicate holds; the empty-trigger and failed-throw branches keep their clock through the authored display window after release (`0xdb052`). The flash record carries both colours, period, delay, count, flags and on-time (retail periods include 3 seconds for ammunition, 4.05 for low battery, 1 for vehicle arrows); the arrows also advance their sequence from the clock (`0xdb094`).
+Each local user has independent clocks for the right hand, left hand and vehicle, started as H1 does at `0xda9d4`. The right and left triggers read unit control bits 16 and 17 respectively (Halo 2 `0x1867d3`). A change of weapon object clears just that slot's clocks. The draw matches the walk's object handle to its user's clocks.
 
-A converted warning stores the owning interface's four signed thresholds and the original 24-byte flash record in the inactive rotation-data slot of its bitmap effect. The native bitmap draw at `0x22aff1` saves its caller at frame `+0x68`; the tint adapter verifies the return to `0x13a62a` before looking up the weapon that supplied the widget. Switching HUDs returns the native widgets to the normal paths. Halo 2 supplies weapon state in `0x13afa9`.
+Most warnings draw while their predicate holds; the empty-trigger and failed-throw branches keep their clock through the authored display window after release (`0xdb052`). The flash record carries both colours, period, delay, count, flags and on-time (retail periods include 3 seconds for ammunition, 4.05 for low battery, 1 for vehicle arrows); the arrows also advance their sequence from the clock (`0xdb094`).
+
+A converted warning stores the owning interface's four signed thresholds and the original 24-byte flash record in the inactive rotation-data slot of its bitmap effect. The native walk passes each widget's user and weapon record to the gate, sprite and tint adapters. Switching HUDs returns the native widgets to the normal paths. Halo 2 supplies weapon state in `0x13afa9`.
 
 The thresholds word (`00 0b 01 00` at the widget's `+0x18`) is left out of the inferred schema (`tags::schema::infer::ENGINE_DATA`), or the from-scratch map build would type it as a raw-resource pointer and write a copy's offset there. A live gate test that writes thresholds with `edit.set` after the build cannot see a wrong word in the built map ([notes/hud.md](notes/hud.md), "The reload warning's thresholds").
 
@@ -118,7 +129,7 @@ The sniper's `wphi` has two statics on `angle_ticks_black` at (92, 85) and (445,
 | 1 | magazine `+8`, loaded | `0x30` = `[ecx+6]`, magazine `+0x22c` |
 | 3 | `(1 - age) * 100`, battery percent | `0x32` = `100 - [ecx+0x10] * 100` |
 
-The order matches by field order (inferred). A converted reserve count reads the active weapon's own reserve directly, as H1 does (`0xbe3c5`).
+The order matches by field order (inferred). A converted reserve count reads the hand's own magazine in the frame's object table via the weapon handle at record `+0`, as H1 does (`0xbe3c5`). Loaded rounds, battery age and heat come from that hand's record at `+6`, `+0x10` and `+0x14`.
 
 On Blood Gulch (V) full-screen counts are one per weapon: reserve, three digits at (29, 3) on the ballistic weapons and needler; battery, three digits at (26, 3), on the plasma weapons. Rounds loaded and reserve in magazines are split-screen only. The scale field is 0: the number draw reads its scale from its eighth argument (E `0x000e1b3d`), and not above 0 is 1.0 (`0x000e1b58`), so they are not refused as scaled.
 
@@ -142,4 +153,4 @@ A colour with alpha 0 but some RGB adds the sprite's colour in Halo 1; Halo 2's 
 | Zoom-label widgets | draw not checked in a game run | "Zoom level" |
 | Overlays shown on a condition or animated | refused; none on the disc | "Overlay elements" |
 | Overlay and static flashing | not carried | "Overlay elements" |
-| Backpack icon for the stowed weapon | none; Halo 1 draws one weapon HUD | "Held and stowed weapons" |
+| Backpack icon for the stowed weapon | none, only held weapons draw panels | "Held and stowed weapons" |

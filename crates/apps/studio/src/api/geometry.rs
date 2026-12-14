@@ -451,7 +451,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             )?;
             let edit = app
                 .modeling
-                .level_collision
+                .session
+                .collision_boxes()
                 .get(&structure)
                 .ok_or_else(|| err(code::FAILED, "the box was not added"))?;
             let level = &edit.added.level;
@@ -465,7 +466,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::GEOMETRY_COLLISION_CLEAR => {
             let structure = parse_tag(p.str("structure")?)?;
-            let cleared = app.modeling.level_collision.contains_key(&structure);
+            let cleared = app.modeling.session.collision_boxes().contains_key(&structure);
             run(app, ModelAction::ClearCollision { structure })?;
             Ok(json!({ "structure": format!("{:#010x}", structure.0), "cleared": cleared }))
         }

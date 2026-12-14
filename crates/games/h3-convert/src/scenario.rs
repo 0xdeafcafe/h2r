@@ -1861,13 +1861,6 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 + sounds.placements.len()) as u32;
             // The block is the converted object's group: a crate with no
             // shape to collide with is scenery ([`crate::objects::halo2_group`]).
-            // A control is placed on its `ctrl` tag, written beside the
-            // machine stand-in the object step returns.
-            let to = if matches!(p.block, "controls" | BSP_CONTROLS) && &to.group.0 == b"mach" {
-                TagKey::new(FourCC(*b"ctrl"), to.path.clone())
-            } else {
-                to
-            };
             let (placed, ty, len) = match &to.group.0 {
                 b"ctrl" => (&mut controls, object_type::CONTROL, CONTROL_PLACEMENT),
                 b"scen" => (&mut scenery, object_type::SCENERY, SCENERY_PLACEMENT),

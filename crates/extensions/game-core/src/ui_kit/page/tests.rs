@@ -362,10 +362,8 @@ fn list_page(name: &str) -> ListPage {
     crate::ui_kit::screens::list_page(name).unwrap_or_else(|| panic!("{name} is not a list"))
 }
 
-/// The campaign skulls page: Start Level first and A on it goes on through
-/// the action; A on a collected skull opens the value picker, A on a locked
-/// one does nothing; left and right do nothing anywhere; X and Start are
-/// not the page's; the focus stops at either end.
+/// A opens confirmation or a collected skull's picker. Consume Start
+/// before the Controls list can treat it as A. Locked rows stay put.
 #[test]
 fn game_options_page() {
     use ListEffect as E;
@@ -374,14 +372,14 @@ fn game_options_page() {
     let last = p.count() - 1;
     let make = || list_page("skulls");
     let cases = vec![
-        list_case("focus-0", &[A], vec![E::Action], "focus 0 Start Level"),
+        list_case("focus-0", &[A], vec![E::Open("skulls.start")], "focus 0 Review Mission"),
         list_case(
             "focus-0",
             &[X, Start, Y, Left, Right],
-            vec![E::None; 5],
-            "focus 0 Start Level",
+            vec![E::None, E::Hook, E::None, E::None, E::None],
+            "focus 0 Review Mission",
         ),
-        list_case("focus-0", &[Up], vec![E::None], "focus 0 Start Level"),
+        list_case("focus-0", &[Up], vec![E::None], "focus 0 Review Mission"),
         list_case(
             "focus-0",
             &[Down, Left, Right],
@@ -400,8 +398,8 @@ fn game_options_page() {
             vec![E::Focus(1), E::Focus(2), E::None, E::None, E::None],
             "focus 2 Thunderstorm",
         ),
-        list_case("focus-0", &[B], vec![E::Close], "focus 0 Start Level"),
-        list_case("focus-0", &[Back], vec![E::Close], "focus 0 Start Level"),
+        list_case("focus-0", &[B], vec![E::Close], "focus 0 Review Mission"),
+        list_case("focus-0", &[Back], vec![E::Close], "focus 0 Review Mission"),
     ];
     check(make, cases);
     // The last row: down goes no further.
@@ -410,33 +408,58 @@ fn game_options_page() {
     assert_eq!(s, Focus(last));
 }
 
-/// The Halo 1 campaign's page: its Sandbox row opens the value picker on
-/// A and takes no left or right; its locked skulls do nothing.
 #[test]
-fn halo1_game_options_rows() {
+fn campaign_review_back_edits_and_only_start_level_launches() {
     use ListEffect as E;
-    check(
-        || list_page("skulls.h1"),
-        vec![
-            list_case(
-                "focus-0",
-                &[Down, Left, Right, A],
-                vec![
-                    E::Focus(1),
-                    E::None,
-                    E::None,
-                    E::Open(crate::ui_kit::picker::NAME),
-                ],
-                "focus 1 Sandbox = Native",
-            ),
-            list_case(
-                "focus-0",
-                &[Down, Down, Down, Down, Down, Down, A],
-                vec![E::Focus(1), E::Focus(2), E::Focus(3), E::Focus(4), E::Focus(5), E::Focus(6), E::None],
-                "focus 6 Blind",
-            ),
-        ],
-    );
+    for setup in ["skulls", "skulls.h1"] {
+        let stack = StackPage::new(setup, list_page(setup))
+            .screen("skulls.start", list_page("skulls.start"));
+        let mut state = stack.after(&[A]);
+        assert_eq!(StackPage::top(&state), Some("skulls.start"));
+        assert_eq!(stack.spec(&state).rows[0].label, "Start Level");
+        assert_eq!(
+            run(&stack, &mut state, [X, Start, Left, Right]),
+            [E::None, E::Hook, E::None, E::None]
+        );
+        assert_eq!(stack.step(&mut state, B), E::Close);
+        assert_eq!(StackPage::top(&state), Some(setup));
+        assert_eq!(stack.step(&mut state, Down), E::Focus(1));
+        assert_eq!(stack.step(&mut state, Up), E::Focus(0));
+        assert_eq!(stack.step(&mut state, A), E::Open("skulls.start"));
+        assert_eq!(stack.step(&mut state, A), E::Action);
+    }
+}
+
+#[test]
+fn campaign_sandbox_opens_pickers_and_back_returns_to_setup() {
+    use ListEffect as E;
+    use crate::h1_options::CAMPAIGN_SCREEN;
+
+    let stack = StackPage::new("skulls.h1", list_page("skulls.h1"))
+        .screen(CAMPAIGN_SCREEN, list_page(CAMPAIGN_SCREEN));
+    let mut state = stack.after(&[Down]);
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 1 Sandbox");
+    assert_eq!(stack.step(&mut state, A), E::Open(CAMPAIGN_SCREEN));
+    assert_eq!(StackPage::top(&state), Some(CAMPAIGN_SCREEN));
+    assert_eq!(stack.spec(&state).rows.len(), 7);
+    assert_eq!(stack.step(&mut state, B), E::Close);
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 1 Sandbox");
+    assert_eq!(stack.step(&mut state, Down), E::Focus(2));
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 2 Assassins = On");
+    assert_eq!(stack.step(&mut state, Down), E::Focus(3));
+    assert_eq!(stack.step(&mut state, A), E::None, "Thunderstorm is locked");
+
+    let page = list_page(CAMPAIGN_SCREEN);
+    let mut focus = Focus(0);
+    for row in 0..7 {
+        if row > 0 {
+            assert_eq!(page.step(&mut focus, Down), E::Focus(row));
+        }
+        assert_eq!(
+            run(&page, &mut focus, [Left, Right, Start, A]),
+            [E::None, E::None, E::Hook, E::Open(crate::ui_kit::picker::NAME)]
+        );
+    }
 }
 
 /// The multiplayer skulls screen, as the campaign page: A on a collected
@@ -476,6 +499,7 @@ fn skull_row_kind(r: &crate::ui_kit::spec::RowSpec) -> &'static str {
     use crate::ui_kit::spec::Press;
     match &r.press {
         Press::Act => "start",
+        Press::Open(n) if n == "skulls.start" || n == "skulls.sandbox" => "select",
         Press::Open(n) if n == crate::ui_kit::picker::NAME => "setting",
         Press::Nothing => "locked",
         p => panic!("{}: a skulls page row presses {p:?}", r.label),
@@ -486,16 +510,20 @@ fn skull_row_kind(r: &crate::ui_kit::spec::RowSpec) -> &'static str {
 /// one design: each row kind has the same legend on every page (`A START
 /// B BACK`, `A CHANGE  B BACK`, `B BACK`), no legend offers left and
 /// right and no page takes them, a locked skull is its name alone with no
-/// value, and every page has the same title.
+/// value, and the title distinguishes campaign setup from multiplayer.
 #[test]
 fn skulls_pages_share_a_legend_per_row_kind() {
     use crate::ui_kit::input::{Glyph, footer_legend};
     use std::collections::BTreeMap;
     let mut legends: BTreeMap<&str, String> = BTreeMap::new();
-    let mut titles = Vec::new();
-    for name in ["skulls", "skulls.h1", "skulls.mp"] {
+    for name in ["skulls", "skulls.h1", "skulls.mp", "skulls.sandbox", "skulls.start"] {
         let s = crate::ui_kit::screens::sample(name).unwrap();
-        titles.push(s.title.clone());
+        assert_eq!(s.title, match name {
+            "skulls.mp" => "SKULLS",
+            "skulls.sandbox" => "SANDBOX",
+            "skulls.start" => "START MISSION",
+            _ => "MISSION SETUP",
+        });
         assert!(s.footer, "{name}: the legend is in the footer");
         assert!(
             !s.inputs.contains(&Left) && !s.inputs.contains(&Right),
@@ -523,18 +551,18 @@ fn skulls_pages_share_a_legend_per_row_kind() {
         legends.into_iter().collect::<Vec<_>>(),
         [
             ("locked", crate::skulls_menu::LOCKED_PROMPT.to_string()),
+            ("select", crate::skulls_menu::REVIEW_PROMPT.to_string()),
             ("setting", crate::skulls_menu::SETTING_PROMPT.to_string()),
             ("start", crate::skulls_menu::PROMPT.to_string()),
         ]
     );
-    assert!(titles.iter().all(|t| t == crate::skulls_menu::PAGE_TITLE), "{titles:?}");
 }
 
 /// The skulls pages and the inline pick row's specimen keep to the design
 /// system: no consistency finding.
 #[test]
 fn skulls_pages_keep_to_the_design_system() {
-    let names = ["skulls", "skulls.h1", "skulls.mp", "design.row.pick-inline"];
+    let names = ["skulls", "skulls.h1", "skulls.mp", "skulls.sandbox", "skulls.start", "design.row.pick-inline"];
     let r = crate::ui_kit::consistency::check(None);
     let ours: Vec<_> = r
         .findings

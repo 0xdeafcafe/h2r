@@ -71,11 +71,13 @@ pub const ADAPTERS: &[(&str, &str, Adapter)] = &[
     ("ai_command_list_advance", "set", Adapter::CommandList),
     ("ai_command_list_advance_by_unit", "set", Adapter::CommandList),
     ("ai_command_list_status", "set", Adapter::CommandList),
-    // Halo 2 adds an exit mode; every retail Halo 2 call passes 1.
+    // Halo 1's 0xf37e0 requests the seated exit clip (unit slot 8,
+    // 0x428f0). Halo 2's 0x11af90 selects that action (0x1d) for mode
+    // zero. Mode one selects 0x20, which detaches the rider immediately.
     (
         "unit_exit_vehicle",
         "unit_exit_vehicle",
-        Adapter::AppendShort(1),
+        Adapter::AppendShort(0),
     ),
     // Halo 2 first takes the device that changes the group.
     ("device_group_set", "device_group_set", Adapter::PrependNone),

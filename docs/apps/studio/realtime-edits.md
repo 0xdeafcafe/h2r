@@ -675,8 +675,8 @@ reads the new bytes and writes its own copy at the same boundary.
   `play/objects/drive/placements.rs` sends it, one at a time, and keeps
   the block under Reload with the game's reason when refused or when the
   answer is lost.
-- `play/raw_sync.rs` (built) diffs the Modeling tool's patches
-  (`GeometrySession::changes`, each `RawWrite` naming its section and
+- `play/raw_sync.rs` diffs the Modeling tool's patches
+  (`GeometrySession::changes_live`, each `RawWrite` naming its section and
   each patch carrying the file's bytes as `was`) and the Textures tool's
   painted layers, encoded by `assets::encode::encode_tiles` into every
   LOD chain and mip the image stores, against `raw_sync::RawBaseline`:
@@ -686,6 +686,12 @@ reads the new bytes and writes its own copy at the same boundary.
   back, so undo sends the old bytes. Every entry carries `was`, inline up
   to 64 bytes and as `{hash}` beyond; the bounds go as `writes` in the
   same batch.
+- Studio merges the ordered raw bytes in one pass. When the diff is empty
+  or the game acknowledges the final batch with no Reload rows outstanding,
+  Studio records the document revision, tag layout and loaded tags. Moving
+  a placement then skips encoding the unchanged meshes and painted images.
+  A new stroke, undo, residency change or baseline reset requires a fresh
+  diff.
 - A grown section is two requests: `edit.raw.append` with the encoded
   block (aligned to `geometry_edit::RAW_ALIGN`), then one batch with the
   pointer word the append returned, the record and bounds writes, and
@@ -708,7 +714,7 @@ reads the new bytes and writes its own copy at the same boundary.
   owner the image's pointer names, which the overlay serves.
 - A play copy's baseline (`RawBaseline::of_copy`) holds the geometry the
   save wrote; pixel edits are not in the copy.
-- `play/collision_sync.rs` diffs `Modeling::level_collision` (one
+- `play/collision_sync.rs` diffs `GeometrySession::collision_boxes` (one
   `geometry_edit::level_collision::LevelEdit` per structure, set through
   `App::set_level_collision`) and the geometry session's collision
   (`GeometrySession::live_collision`: a sculpted structure's rebuilt

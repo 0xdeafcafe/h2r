@@ -47,10 +47,10 @@ fn two_open_cells_join_across_their_shared_face() {
         vertices: a.collision.vertices.iter().map(|v| v.point).collect(),
     };
     let seam = seam::Seam {
-        removed: [vec![true], vec![true]],
+        removed: vec![vec![true], vec![true]],
         portals: vec![portal],
     };
-    let zone = combine([a, b], [member(0), member(1)], seam).unwrap();
+    let zone = combine(vec![a, b], vec![member(0), member(1)], seam).unwrap();
     let mut c = zone.structure;
     assert_eq!(c.source_clusters, 2);
     assert_eq!(c.spill_parents, [0]);
@@ -103,6 +103,40 @@ fn a_rebased_face_preserves_its_plane_sign_ring_and_leaf_reference() {
 }
 
 #[test]
+fn breakable_panes_are_local_to_their_source_set_and_member() {
+    let decode = |pairs: &[(i16, i16)]| {
+        let mut raw: [Vec<u8>; 8] = Default::default();
+        for &(set, bit) in pairs {
+            let mut row = [0u8; 12];
+            row[6..8].copy_from_slice(&set.to_be_bytes());
+            row[8..10].copy_from_slice(&bit.to_be_bytes());
+            row[10] = 9;
+            raw[5].extend(row);
+        }
+        crate::collision::decode_structure(&raw, |_| Ok(0), &mut Default::default())
+    };
+    let panes = decode(&[(0, 2), (1, 2), (0, 2), (1, 2)]).unwrap();
+    let ids = |b: &tags::collision::Bsp| {
+        b.surfaces.iter().map(|s| s.breakable_surface).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&panes), [0, 1, 0, 1]);
+    let mut out = floor().collision;
+    out.surfaces[0].flags |= 8;
+    out.surfaces[0].breakable_surface = 0;
+    let mut member = out.clone();
+    member.surfaces = panes.surfaces;
+    collision::append(&mut out, member, &[false; 4], 0).unwrap();
+    assert_eq!(ids(&out), [0, 1, 2, 1, 2]);
+    assert!(decode(&[(0, -1)]).is_err());
+    assert!(decode(&[(-1, 2)]).is_err());
+    assert!(decode(&(0..256).map(|set| (set, 1)).collect::<Vec<_>>()).is_err());
+    let mut full = floor().collision;
+    full.surfaces[0].flags |= 8;
+    full.surfaces[0].breakable_surface = 254;
+    assert!(collision::append(&mut full, out, &[false; 5], 0).is_err());
+}
+
+#[test]
 fn discard_only_unused_definitions_and_keep_placement_indices() {
     let mut c = floor();
     let mut scaled = c.definitions[0].scaled(2.0);
@@ -130,11 +164,52 @@ fn bad_indices_and_oversize_pairs_are_refused() {
     assert!(collision::append(&mut a.collision, b.collision.clone(), &[false], 0).is_err());
     b.cluster_placements[0][0] = 1;
     let seam = seam::Seam {
-        removed: [vec![false], vec![false]],
+        removed: vec![vec![false], vec![false]],
         portals: vec![],
     };
-    let e = combine([floor(), b], [member(0), member(1)], seam).unwrap_err();
+    let e = combine(vec![floor(), b], vec![member(0), member(1)], seam).unwrap_err();
     assert!(e.to_string().contains("cluster placement"), "{e}");
+}
+
+#[test]
+#[ignore = "reads the upper tower zone from the Halo 3 disc ($H3_ISO)"]
+fn disc_citadel_upper_tower_geometry() {
+    let Some(path) = iso_path() else {
+        return;
+    };
+    let stem = "100_citadel";
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let inventory = campaign::inventory(open().unwrap()).unwrap();
+    let entry = inventory.iter().find(|m| m.info.scenario == stem).unwrap();
+    let mut set = h3_map::disc::open_set(open, stem).unwrap();
+    let mission = campaign::read_mission(&mut set.main, entry).unwrap();
+    let zone = 4;
+    assert_eq!(mission.zones[zone].name, "set_cell_a_int02");
+    let members = mission.zone_members(zone).unwrap();
+    let indices: Vec<_> = members.iter().map(|m| m.bsp_index).collect();
+    assert_eq!(indices, [3, 4, 8, 9]);
+    let prefix = "halo3\\";
+    let mut structures = Vec::new();
+    for member in members {
+        let mut c = crate::structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+        c.fogged = false;
+        structures.push(c);
+    }
+    let mut slots = compose_slots(&mut set.main, &mission, zone, prefix, structures).unwrap();
+    assert!((0..4).all(|i| slots.iter().any(|s| s.full[i])));
+    let globals = crate::materials::globals(
+        &halo2_globals(),
+        &crate::materials::read_globals(&mut set.main).unwrap(),
+    );
+    for slot in &mut slots {
+        let zone = &mut slot.geometry;
+        crate::lighting::zone::convert_for_start(&mut set, zone, stem, prefix, 3).unwrap();
+        let c = &zone.structure;
+        let pf = c.pathfinding.as_ref().unwrap();
+        assert!(pf.validate(Some(c.collision.surfaces.len())).is_empty());
+        assert_eq!(pf.sectors.len(), 6235);
+        c.to_store(&globals).unwrap();
+    }
 }
 
 #[test]
@@ -291,4 +366,73 @@ fn campaign_writer_attaches_the_checked_graph_to_the_h2_structure() {
     c.to_store(&halo2_globals()).unwrap();
     c.checksum ^= 1;
     assert!(c.written(&halo2_globals()).is_err());
+}
+
+#[test]
+fn compact_spill_links_cover_the_zone_and_keep_later_seam_planes() {
+    let mut a = floor();
+    let mut b = floor();
+    b.collision.nodes[0].back = Child::Leaf(0);
+    b.collision.nodes[0].front = Child::None;
+    b.collision.surfaces[0].plane |= 0x8000;
+    b.bounds = [-100., 318., -27., 80., -7., 151.];
+    // 86 spills and one seam would need 517 portals with six per spill.
+    for c in [&mut a, &mut b] {
+        for _ in 0..43 {
+            c.spill_parents.push(0);
+            c.sections.push(Default::default());
+            c.acoustics.clusters.push([-1; 2]);
+            c.cluster_placements.push(Vec::new());
+        }
+        c.visibility = crate::visibility::build(
+            vec![],
+            vec![vec![]],
+            &c.spill_parents,
+            &mut c.collision,
+            c.bounds,
+        )
+        .unwrap()
+        .visibility;
+    }
+    let second = a.collision.planes.len();
+    let plane = b.collision.planes[0];
+    let portal = Portal {
+        clusters: [1, 0],
+        plane: second as u32,
+        centroid: [0.5, 0.5, 0.0],
+        radius: 1.0,
+        flags: 0,
+        vertices: b.collision.vertices.iter().map(|v| v.point).collect(),
+    };
+    let seam = seam::Seam {
+        removed: vec![vec![true], vec![true]],
+        portals: vec![portal],
+    };
+    let zone = combine(vec![a, b], vec![member(0), member(1)], seam).unwrap();
+    let c = zone.structure;
+    assert_eq!(c.collision.planes[second], plane);
+    assert_eq!(c.visibility.portals.len(), 4 * 86 + 1);
+    assert_eq!(c.visibility.portals.last().unwrap().plane, second as u32);
+    for (i, faces) in c.visibility.portals.chunks_exact(4).enumerate() {
+        let parent = (i / 43) as u16;
+        let mut edges = std::collections::BTreeSet::new();
+        for (j, face) in faces.iter().enumerate() {
+            assert_eq!(face.clusters, [parent, 2 + i as u16]);
+            assert!(c.visibility.clusters[parent as usize].contains(&((4 * i + j) as u16)));
+            assert!(c.visibility.clusters[2 + i].is_empty());
+            let [x, y, z, d] = c.collision.planes[face.plane as usize].0;
+            assert_eq!(face.vertices.len(), 3);
+            for k in 0..3 {
+                let p = face.vertices[k].map(f32::to_bits);
+                let q = face.vertices[(k + 1) % 3].map(f32::to_bits);
+                assert!(edges.insert((p, q)));
+            }
+            for corner in 0usize..8 {
+                let [a, b, h] = std::array::from_fn(|k| c.bounds[2 * k + ((corner >> k) & 1)]);
+                assert!(x * a + y * b + z * h < d - 1.);
+            }
+        }
+        assert_eq!(edges.len(), 12);
+        assert!(edges.iter().all(|&(p, q)| edges.contains(&(q, p))));
+    }
 }

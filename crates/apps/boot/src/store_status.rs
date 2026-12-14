@@ -14,6 +14,31 @@ pub use content::store::tags_root as root;
 /// main menu (the cache slots 0 to 2, docs/runtime/cache-slots.md).
 pub const FIRST_MAPS: [&str; 3] = ["shared", "single_player_shared", "mainmenu"];
 
+/// Halo 2 campaign scenarios use the same built-image slots as imports.
+/// The validator compares the internal name, which can differ from the
+/// manifest's filename. A broken manifest does not register a larger slot.
+pub(crate) fn campaign_headers(store: &Path) -> Vec<String> {
+    let inventory = tags::repo::TagRepo::open(store)
+        .and_then(|repo| repo.maps().map(|maps| (repo, maps)));
+    let (repo, maps) = match inventory {
+        Ok(v) => v,
+        Err(e) => {
+            logging::warn!(target: "sandbox", "cannot list campaign headers: {e}");
+            return Vec::new();
+        }
+    };
+    maps.into_iter().filter_map(|stem| {
+        match repo.scenario_identity(&stem) {
+            Ok(Some((map::CacheType::Campaign, name))) => Some(name),
+            Ok(_) => None,
+            Err(e) => {
+                logging::warn!(target: "sandbox", "cannot read scenario identity for {stem}: {e}");
+                None
+            }
+        }
+    }).collect()
+}
+
 /// The store's levels as the VFS's level backend serves them
 /// (docs/games/h1/asset-store.md, "Build on load"): built for the sandbox
 /// in force under the set's sandboxes (`packages`' `sandbox` items), with
@@ -97,20 +122,49 @@ fn serve_levels(
         builds,
         active: game::sandbox::active(),
         paths: game::sandbox::level_paths(),
+        preview: None,
     })
 }
 
-/// The Halo 2 map file of the store level `level` (a map name or a stem,
-/// `halo3_guardian`, `halo3/guardian`) as the game would load it: the same
-/// image [`level_serve`]'s backend gives for the level's own game
-/// (`vfs::level_map::NATIVE`), built when the store has none, read whole.
-/// What Studio opens a Halo 1 or Halo 3 store level from. `Err` is one line
-/// saying why the level cannot be built.
-pub fn level_map_bytes(
+/// Open an imported level for the foreground nav worker using the sim's
+/// package selection, saved sandbox and level index. The worker retains
+/// the image through the loader's ordinary VFS source.
+pub fn nav_source(data: &Path, map: &str, stem: &str) -> anyhow::Result<Box<dyn bots::autonav::Source>> {
+    use anyhow::Context;
+    use std::sync::{Arc, Mutex};
+
+    let switches = hooks::Switches::from_env().map_err(anyhow::Error::msg)?;
+    let set = crate::packages::read_set(data, &|feature| switches.feature(feature, true));
+    let levels = level_serve(data, &set)
+        .with_context(|| format!("cannot serve {map} from the tag store in {}", data.display()))?;
+    let active = vfs::level_map::ActiveSandbox::default();
+    active.set(&crate::sandbox::boot_id_of(&crate::setting_defs::load(data, &[]).0));
+    // Mount only level images. There is deliberately no disc file behind
+    // this path that could supply collision if the store build fails.
+    let backend = vfs::level_map::LevelMapBackend::new(
+        vfs::MemoryBackend::new("levels", 0, 0),
+        levels.root,
+        levels.builds,
+        active,
+    );
+    let mut vfs = vfs::Vfs::new();
+    vfs.mount(vfs::CDROM_DEVICE, backend)?;
+    let path = format!("{}\\maps\\{map}.map", vfs::CDROM_DEVICE);
+    // The path is qualified, but the worker and bot_glue both read the
+    // cache name from the rebuilt header. The fingerprint distinguishes
+    // same-name maps from different sources in that cache.
+    crate::bots_nav_auto::vfs_source(&Arc::new(Mutex::new(vfs)), stem, &path)
+        .with_context(|| format!("opening rebuilt level {map} for bot navigation"))
+}
+
+/// Open a native sandbox level for Studio through the same seekable
+/// store file as the game. The skeleton and extent table are shared by
+/// all readers. Raw files are opened only as their ranges are requested.
+pub fn level_store_file(
     data_root: &Path,
     packages: &[workspace::Loaded],
     level: &str,
-) -> Result<Vec<u8>, String> {
+) -> Result<tags::repo::StoreFile, String> {
     use vfs::level_map::LevelBuilds as _;
     let store = root(data_root);
     if !store.is_dir() {
@@ -127,30 +181,7 @@ pub fn level_map_bytes(
     let image = levels
         .image(level, vfs::level_map::NATIVE)?
         .ok_or_else(|| format!("{level} is the disc's own map, not an imported level"))?;
-    read_image(&image, &store.join("raw"), level)
-}
-
-/// A level image read whole.
-fn read_image(image: &vfs::store_map::LevelImage, raw_root: &Path, name: &str) -> Result<Vec<u8>, String> {
-    use tags::repo::skeleton::{Extents, Skeleton};
-    let skeleton = std::fs::read(&image.skeleton)
-        .map_err(|e| format!("{}: {e}", image.skeleton.display()))
-        .and_then(|b| Skeleton::decode(&b).map_err(|e| e.to_string()))?;
-    let extents = std::fs::read_to_string(&image.extents)
-        .map_err(|e| format!("{}: {e}", image.extents.display()))
-        .and_then(|t| Extents::parse(&t).map_err(|e| e.to_string()))?;
-    let mut file = tags::repo::StoreFile::from_parts(name, skeleton, extents, raw_root.to_path_buf())
-        .map_err(|e| e.to_string())?;
-    let mut bytes = vec![0u8; file.len() as usize];
-    let mut at = 0usize;
-    while at < bytes.len() {
-        let n = file.read_at(at as u64, &mut bytes[at..]).map_err(|e| e.to_string())?;
-        if n == 0 {
-            return Err(format!("{name}: the built map is shorter than its table says"));
-        }
-        at += n;
-    }
-    Ok(bytes)
+    vfs::store_map::open_image(level, &image, store.join("raw"))
 }
 
 /// The levels step of `h2 import`'s "Finishing": scans the store once and
@@ -266,6 +297,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("maps/fonts")).unwrap();
         d
+    }
+
+    #[test]
+    fn campaign_slots_use_only_campaign_scenario_header_names() {
+        use tags::repo::{TagKey, TagRepo, store::Manifest};
+        let d = scratch("campaign-headers");
+        let repo = TagRepo::create(&d).unwrap();
+        for (stem, name, kind, scenario) in [
+            ("01b_spacestation", "01b_spacestation", 0, true),
+            ("mission", "internal_name", 0, true),
+            ("lockout", "lockout", 1, true),
+            ("mainmenu", "mainmenu", 2, true),
+            ("no_scenario", "no_scenario", 0, false),
+        ] {
+            repo.write_manifest(&Manifest {
+                map: stem.into(),
+                name: name.into(),
+                cache_type: kind,
+                scenario: scenario.then(|| TagKey::new(map::FourCC(*b"scnr"), stem)),
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        std::fs::write(
+            d.join("maps/no-type.txt"),
+            "map\tno-type\nname\tno-type\nscenario\tscnr\tmission\n",
+        )
+        .unwrap();
+        assert_eq!(campaign_headers(&d), ["01b_spacestation", "internal_name"]);
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

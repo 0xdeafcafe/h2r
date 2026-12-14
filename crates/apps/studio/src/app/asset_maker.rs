@@ -294,6 +294,22 @@ impl App {
     pub fn make_code_run(&mut self, script: &Path, name: &str, values: &Map<String, Value>) -> Result<u64, code::RunError> {
         let described = self.make_code_params(script)?;
         let params = described.resolve(values).map_err(|why| code::RunError { kind: "bad_params", why, log: String::new() })?;
+        // A slow running generator still owns its scratch directory.
+        // Bound the number of workers as well as the retained history.
+        for run in &mut self.maker.runs {
+            run.poll();
+        }
+        if self.maker.runs.len() >= 16 {
+            let Some(index) = self.maker.runs.iter().position(|r| matches!(r.state, CodeState::Done(_))) else {
+                return Err(code::RunError {
+                    kind: "busy",
+                    why: "All 16 generators are running. Wait for one to finish.".into(),
+                    log: String::new(),
+                });
+            };
+            let old = self.maker.runs.remove(index);
+            let _ = std::fs::remove_dir_all(&old.dir);
+        }
         let id = self.maker.next_run + 1;
         self.maker.next_run = id;
         let dir = self.scratch(&format!("run-{id}"));
@@ -314,11 +330,6 @@ impl App {
             state: CodeState::Running(rx),
             kept: None,
         });
-        // Old runs' files go with them.
-        while self.maker.runs.len() > 16 {
-            let old = self.maker.runs.remove(0);
-            let _ = std::fs::remove_dir_all(&old.dir);
-        }
         Ok(id)
     }
 

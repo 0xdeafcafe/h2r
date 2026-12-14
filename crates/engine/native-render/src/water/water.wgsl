@@ -10,7 +10,7 @@
 // `water::reference`.
 
 struct Look {
-    // x, y: slope_range_x, _y.
+    // xy: array slope range. z: two flat normal maps instead of arrays.
     slope: vec4<f32>,
     // wave_displacement_array's transform: the main wave's coordinates.
     displ_xform: vec4<f32>,
@@ -60,7 +60,10 @@ struct Look {
     layers: array<vec4<f32>, 4>,
     // x 1 when the look reflects its cube or the live probe only
     // (`Options::cube_reflection`): no mirror, no march.
+    // y is the slope map mip bias.
     reflect: vec4<f32>,
+    facing: vec4<f32>,
+    grazing: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> look: Look;
@@ -183,7 +186,8 @@ fn water_array_fs(a: texture_2d_array<f32>, uv: vec2<f32>, z: f32) -> vec4<f32> 
     let s = fract(z) * n;
     let lo = i32(floor(s)) % i32(n);
     let hi = (lo + 1) % i32(n);
-    return mix(textureSample(a, wrap, uv, lo), textureSample(a, wrap, uv, hi), fract(s));
+    let bias = look.reflect.y;
+    return mix(textureSampleBias(a, wrap, uv, lo, bias), textureSampleBias(a, wrap, uv, hi, bias), fract(s));
 }
 
 // A displacement fetch's three values (`reference::displacement_texel`).
@@ -212,10 +216,13 @@ fn vs_main(i: VIn) -> V {
     let side = -normalize(i.binormal);
     let n = normalize(cross(t, side));
     let shape = water_shape(i.water.zw, i.water.y);
-    let main = water_displacement(water_xform(i.uv, look.displ_xform), look.chop.w);
-    let aux = water_displacement(water_xform(i.uv, look.slope_xform), look.bank.w);
-    let k = i.water.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
-    let d = (main * look.waves.x + aux * look.waves.y) * k;
+    var d = vec3<f32>(0.0);
+    if (look.slope.z == 0.0) {
+        let main = water_displacement(water_xform(i.uv, look.displ_xform), look.chop.w);
+        let aux = water_displacement(water_xform(i.uv, look.slope_xform), look.bank.w);
+        let k = i.water.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
+        d = (main * look.waves.x + aux * look.waves.y) * k;
+    }
     var forward = d.x * select(look.chop.x, look.chop.y, d.x >= 0.0) * shape.y;
     var across = d.y * look.chop.z * shape.y;
     let up = d.z * shape.x;
@@ -245,7 +252,10 @@ fn vs_main(i: VIn) -> V {
         max(distance / max(look.displ_range.w, 1e-6), 1.0),
         i.water.y,
     );
-    let top = 0.5 * i.water.x * look.displ_range.z * (look.waves.x + look.waves.y) * shape.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
+    var top = 0.0;
+    if (look.slope.z == 0.0) {
+        top = 0.5 * i.water.x * look.displ_range.z * (look.waves.x + look.waves.y) * shape.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
+    }
     out.foam = vec4<f32>(i.water.zw, up * 10.0, top * 10.0);
     let fog = water_fog(p, look.eye.xyz);
     out.fog_extinction = fog.extinction;
@@ -260,6 +270,17 @@ fn water_slope(uv: vec2<f32>, z: f32) -> vec2<f32> {
     let b = water_array_fs(slope_array, uv, z).xy;
     let s = (b * 255.0 - 128.0) / 127.0;
     return s * look.slope.xy - 0.5 * look.slope.xy;
+}
+
+// Both XY normals are limited to the unit disk independently. Only the
+// base supplies Z. Reconstruct the tangent slope before ripple interaction.
+fn paired_slope(uv: vec2<f32>) -> vec2<f32> {
+    let base = textureSample(displacement_array, wrap, water_xform(uv, look.displ_xform), 0).xy * 2.0 - vec2<f32>(1.0);
+    let detail = textureSample(slope_array, wrap, water_xform(uv, look.slope_xform), 0).xy * 2.0 - vec2<f32>(1.0);
+    let b2 = dot(base, base);
+    let z = sqrt(1.0 - min(1.0, b2));
+    let xy = base * inverseSqrt(max(1.0, b2)) + detail * inverseSqrt(max(1.0, dot(detail, detail)));
+    return xy / max(z, 0.01);
 }
 
 fn water_degamma(c: vec3<f32>, curve: f32) -> vec3<f32> {
@@ -306,37 +327,47 @@ fn fs_main(v: V) -> Out {
     }
     // The buffer's v slope is the frame's x, its u slope the frame's y.
     let rip_slope = vec2<f32>((rip.z - 0.5) * RIPPLE_SLOPE_GAIN, (rip.y - 0.5) * RIPPLE_SLOPE_GAIN);
-    var lod = max(v.shape.z, 1.0);
-    if (ripple_live) {
-        // The divisor's floor of 1 becomes 1 + sx + sy, 0.3 to 2.1.
-        let floor_k = clamp(1.0 + rip_slope.x + rip_slope.y, 0.3, 2.1);
-        lod = max(length(look.eye.xyz - v.world) / max(look.displ_range.w, 1e-6), floor_k);
+    var slope: vec2<f32>;
+    var bent: vec2<f32>;
+    if (look.slope.z != 0.0) {
+        let xy = paired_slope(v.uv);
+        // Distance attenuates only the normal used for lighting. The
+        // refraction offset takes the full slope and the ripple gain.
+        slope = xy / max(v.shape.z, 1.0) + rip_slope;
+        bent = (xy + rip_slope) * clamp(1.0 + rip_slope.x + rip_slope.y, 0.3, 2.1);
+    } else {
+        var lod = max(v.shape.z, 1.0);
+        if (ripple_live) {
+            // The divisor's floor of 1 becomes 1 + sx + sy, 0.3 to 2.1.
+            let floor_k = clamp(1.0 + rip_slope.x + rip_slope.y, 0.3, 2.1);
+            lod = max(length(look.eye.xyz - v.world) / max(look.displ_range.w, 1e-6), floor_k);
+        }
+        // The three slopes: the main wave, the aux, the detail (the main's
+        // coordinates and slice scaled).
+        let main = water_slope(water_xform(v.uv, look.displ_xform), look.chop.w);
+        let aux = water_slope(water_xform(v.uv, look.slope_xform), look.bank.w);
+        let detail_xform = vec4<f32>(look.displ_xform.xy * look.detail.xy, look.displ_xform.zw);
+        let detail = water_slope(water_xform(v.uv, detail_xform), look.chop.w * look.detail.z);
+        let hk = v.shape.x;
+        let hak = v.shape.y;
+        // The slope layers, each only where it has weight.
+        var layered = vec2<f32>(0.0);
+        if (look.layer_w.x != 0.0) {
+            layered = layered + water_slope(water_xform(v.uv, look.layers[0]), look.bank.w) * look.layer_w.x;
+        }
+        if (look.layer_w.y != 0.0) {
+            layered = layered + water_slope(water_xform(v.uv, look.layers[1]), look.bank.w) * look.layer_w.y;
+        }
+        if (look.layer_w.z != 0.0) {
+            layered = layered + water_slope(water_xform(v.uv, look.layers[2]), look.bank.w) * look.layer_w.z;
+        }
+        if (look.layer_w.w != 0.0) {
+            layered = layered + water_slope(water_xform(v.uv, look.layers[3]), look.bank.w) * look.layer_w.w;
+        }
+        let rest = aux * hak + detail * look.detail.w + layered;
+        slope = (rest + main * hk) / lod + rip_slope;
+        bent = (rest + main * max(hk, look.waves.w)) / lod + rip_slope;
     }
-    // The three slopes: the main wave, the aux, the detail (the main's
-    // coordinates and slice scaled).
-    let main = water_slope(water_xform(v.uv, look.displ_xform), look.chop.w);
-    let aux = water_slope(water_xform(v.uv, look.slope_xform), look.bank.w);
-    let detail_xform = vec4<f32>(look.displ_xform.xy * look.detail.xy, look.displ_xform.zw);
-    let detail = water_slope(water_xform(v.uv, detail_xform), look.chop.w * look.detail.z);
-    let hk = v.shape.x;
-    let hak = v.shape.y;
-    // The slope layers, each only where it has weight.
-    var layered = vec2<f32>(0.0);
-    if (look.layer_w.x != 0.0) {
-        layered = layered + water_slope(water_xform(v.uv, look.layers[0]), look.bank.w) * look.layer_w.x;
-    }
-    if (look.layer_w.y != 0.0) {
-        layered = layered + water_slope(water_xform(v.uv, look.layers[1]), look.bank.w) * look.layer_w.y;
-    }
-    if (look.layer_w.z != 0.0) {
-        layered = layered + water_slope(water_xform(v.uv, look.layers[2]), look.bank.w) * look.layer_w.z;
-    }
-    if (look.layer_w.w != 0.0) {
-        layered = layered + water_slope(water_xform(v.uv, look.layers[3]), look.bank.w) * look.layer_w.w;
-    }
-    let rest = aux * hak + detail * look.detail.w + layered;
-    let slope = (rest + main * hk) / lod + rip_slope;
-    let bent = (rest + main * max(hk, look.waves.w)) / lod + rip_slope;
     let nt = normalize(vec3<f32>(slope, 1.0));
     let n = normalize(nt.z * normalize(v.normal) + nt.y * normalize(v.side) + nt.x * normalize(v.tangent));
     let to_eye = look.eye.xyz - v.world;
@@ -359,6 +390,7 @@ fn fs_main(v: V) -> Out {
     if (refr_fixed) {
         shift_scale = 1.0;
     }
+    let painted_reflection = max(look.facing.a, look.grazing.a) > 0.0;
     let shift = look.refraction.x * bent * shift_scale * select(0.0, 1.0, refr_on);
     var at = v.position.xy + vec2<f32>(shift.x, -shift.y) * size;
     var ratio = water_depth_ratio(at, frag_w);
@@ -433,7 +465,8 @@ fn fs_main(v: V) -> Out {
     let diffuse = clamp(n.z, 0.0, 1.0) * look.diffuse.rgb * light * exposure;
     var bank = 1.0;
     if (look.foam.w > 1.5) {
-        bank = textureSample(watercolor_map, clamped_map, v.foam.xy).a;
+        let mask_uv = select(v.foam.xy, v.uv, painted_reflection);
+        bank = textureSample(watercolor_map, clamped_map, mask_uv).a;
     } else if (look.foam.w > 0.5) {
         bank = clamp(v.shape.w / max(look.bank.x, 1e-6), 0.0, 1.0);
     }
@@ -456,6 +489,20 @@ fn fs_main(v: V) -> Out {
     amount = clamp(amount * foam_t.a * foam_d.a, 0.0, 1.0);
     let foam = water_degamma(foam_t.rgb, look.curves.y) * water_degamma(foam_d.rgb, look.curves.y) * light * exposure;
 
+    // A painted reflection overlays the undistorted background. The
+    // surface normal drives the ramp while the ripples bend the cube.
+    // Apply its tint and opacity in the original screen colour space.
+    if (painted_reflection) {
+        let facing = clamp(dot(normalize(v.normal), view), 0.0, 1.0);
+        let ramp = mix(look.grazing, look.facing, facing);
+        // Cube texels and the live probe are already display colours.
+        // Applying the HDR tone curve again bleaches the horizon.
+        let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;
+        let reflected = select(cube.rgb, probe.rgb, live) * ramp.rgb;
+        let coverage = clamp(bank * ramp.a * look.modes.w, 0.0, 1.0);
+        let over = mix(scene_here, reflected, coverage);
+        return Out(vec4<f32>(mix(over, water_to_screen(foam), amount), 1.0), depth);
+    }
     let water = mix(refraction, reflection, fresnel) + diffuse;
     let banked = mix(behind, water, bank);
     let lit = mix(banked, foam, amount);

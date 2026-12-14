@@ -1,6 +1,6 @@
 # Halo 1 level cards
 
-Status: Partly built. The cameras, the render and the CLI are built; no card has been rendered on a real store yet, and the cameras await review on a contact sheet.
+Status: The Silent Cartographer camera frames the landing beach and bridge. Studio renders it from the imported level. Other cameras await review.
 Code: `crates/tools/workspace/src/card.rs` (`CardCamera`, `default_camera`, `destinations`, `build_native`), `crates/apps/studio/src/api/card.rs` (`card.list`, `card.render`), `crates/apps/cmd-h1/src/h1_cards.rs` (`h2 h1 cards`). Tests: `crates/tools/workspace/src/card_tests.rs`, `h1_cards.rs` (`mod tests`), `crates/apps/studio/src/api/tests.rs` (`card_render_one_level_from_the_store`, ignored).
 Switch: none. The ignored render test reads `H2_CARD_LEVEL`, listed in [switches.md](../../runtime/switches.md).
 
@@ -118,7 +118,7 @@ draws a 4x substitute kept from the 880x828 source in its place
 ## Rules and limits
 
 - No GPU adapter: `card.render` answers `NO_GPU` and `h2 h1 cards` fails naming it, as it does when the editor is lost.
-- A level whose card does not render (its build fails, its BSPs do not load, its entry does not read) is said by name with why, and the run goes on to the next card. `h2 h1 cards` then exits non-zero naming the levels; `h2 import halo1` prints them and finishes (the levels are in place). A card build over a file size limit names the `h2-editor` binary that built it: a Halo 1 campaign level builds under the native campaign slot's limit (`0x2080_0000`, [asset-store.md](asset-store.md), "Build on load"), and an editor older than that rule refuses `a10` (312 MiB) at retail's `0x1180_0000`.
+- A level whose card does not render (its build fails, its BSPs do not load, its entry does not read) is said by name with why, and the run goes on to the next card. `h2 h1 cards` then exits non-zero naming the levels; `h2 import halo1` prints them and finishes (the levels are in place). A card build over a file size limit names the `h2-editor` binary that built it: a Halo 1 campaign level builds under the store campaign slot's limit (`0x2800_0000`, [asset-store.md](asset-store.md), "Build on load"), and an editor older than that rule refuses `a10` (312 MiB) at retail's `0x1180_0000`.
 - A level the store lacks is skipped and said, or an error when `--only` names it.
 - `card.render` replaces Studio's open source; over unsaved edits it is refused unless `discard` (`h2 h1 cards` passes it only to the editor it started).
 

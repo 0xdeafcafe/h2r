@@ -25,6 +25,20 @@ const TAG: u32 = 0xe3e3_0009;
 const EFFECT: u32 = 0xe100_0044;
 const NONE: u32 = u32::MAX;
 
+#[test]
+fn chain_point_passes_the_surface_normal_by_address() {
+    let position = [1., 2., 3.];
+    let ray = [0.6, 0., -0.8];
+    let normal = [0., 0., 1.];
+    let (words, call) = effect_chain(0x4000, 0x4100, position, ray, normal);
+    assert_eq!(call.target, a::CHAIN_POINT);
+    assert_eq!(call.eax, Some(0x4000));
+    assert_eq!(call.ecx, Some(0x4100));
+    assert_eq!(call.edx, Some(0x410c));
+    assert_eq!(call.args, [0x4118]);
+    assert_eq!(words.map(|v| v.map(f32::from_bits)), [position, ray, normal]);
+}
+
 type Writes = Vec<(u32, Vec<u8>)>;
 
 fn put(w: &mut Writes, at: u32, v: u32) {

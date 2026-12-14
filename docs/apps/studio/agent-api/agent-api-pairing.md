@@ -108,7 +108,8 @@ One game session per Studio instance, launched or connected locally or through a
   at rest starts again with the change), and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
-  the warm game"). `game.stop` ends the game even when it would be kept.
+  the warm game"). A loaded preview held at tick zero reports `warm` until
+  Play releases it. `game.stop` ends the game even when it would be kept.
   `play.state` also reports `paused` (the game frozen, by `game.pause` or
   the game's own pause) and `figure`: the Spartan Stop or Pause left standing
   (`tick`, `unit`, `definition`, `position`, `forward`, `up`, `scale`,
@@ -139,6 +140,22 @@ One game session per Studio instance, launched or connected locally or through a
   `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
   It returns `via` as `cinematic.step` in Studio's held game or
   `session.step` for a game paused through the session.
+- **Possession.** `game.possession {"op":"refresh"}` requests the live
+  actor list from Studio’s own game. `{"op":"status"}` reads the last
+  result without contacting the game. Each call returns
+  `{busy, error, snapshot}`. Wait for `busy: false` and check `error`
+  before using the snapshot, which is null before a successful refresh.
+- The snapshot holds `unit.targets` from the
+  [game](../../../extensions/agent/agent-api-input.md#unit-possess-and-capture).
+  Each entry in `targets` has an eight-digit hex `unit`, `name`, `team`,
+  `distance` in world units and `abilities`. The snapshot’s `possessed`
+  names the player and original and current units, or is null.
+- `{"op":"possess","unit":"abcd1234"}` takes a listed actor.
+  `{"op":"ability","id":"…"}` uses an id from the snapshot’s current
+  `abilities` list. `{"op":"release"}` returns to the original body.
+  A successful action refreshes the snapshot. Edit permits reads.
+  Actions require Play in a writable solo session. Resume with
+  `game.mode {"mode":"play"}` before acting.
 - **Physics.** [Physics inspector](../physics-lab.md) describes `physics.inspect`.
   Use `game.status.step` to follow a held step and read `physics.inspect`
   again for the new tick, tracked body and contacts.

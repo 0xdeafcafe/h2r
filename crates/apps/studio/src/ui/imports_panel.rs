@@ -10,7 +10,7 @@
 //!
 //! Every line is fitted or wrapped to its pane: nothing here grows the
 //! window.
-use dear_imgui_rs::{StyleColor, Ui, WindowFlags};
+use dear_imgui_rs::{StyleColor, StyleVar, Ui, WindowFlags};
 use h1_store::key::Game;
 
 use super::frame::{Rect, pinned};
@@ -62,12 +62,14 @@ fn current_game(app: &App) -> Game {
 /// The left pane: tabs, search, the summary, the sources and the maps.
 pub(super) fn list_pane(ui: &Ui, app: &mut App, r: Rect) {
     app.poll_content();
+    let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
     let window = pinned(ui.window("Imports###drawer-imports"), r, WindowFlags::empty());
     window.build(|| list_body(ui, app));
 }
 
 /// The right pane: the picked map's gaps and actions.
 pub(super) fn detail_pane(ui: &Ui, app: &mut App, r: Rect) {
+    let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
     let window = pinned(ui.window("Imports map###drawer-imports-map"), r, WindowFlags::empty());
     window.build(|| detail_body(ui, app));
 }
@@ -75,28 +77,43 @@ pub(super) fn detail_pane(ui: &Ui, app: &mut App, r: Rect) {
 fn list_body(ui: &Ui, app: &mut App) {
     let width = ui.content_region_avail()[0];
     let labels: Vec<&str> = Game::ALL.iter().map(|g| crate::app::store_levels::label(*g)).collect();
-    if let Some(i) = controls::segmented(ui, &labels, "imports-game", app.imports.tab.min(Game::ALL.len() - 1)) {
-        app.imports.tab = i;
-        app.imports.picked = None;
-    }
+    controls::action_group(ui, |row| {
+        let tab = app.imports.tab.min(Game::ALL.len() - 1);
+        if let Some(i) = row.item(0.0, |ui| controls::segmented(ui, &labels, "imports-game", tab)) {
+            app.imports.tab = i;
+            app.imports.picked = None;
+            app.imports.log = None;
+        }
+        let search = (width * 0.34).clamp(120.0, 240.0).min(width);
+        row.item(search, |ui| {
+            theme::search(ui, "imports-search", "Search maps", &mut app.imports.query, search);
+        });
+        let filter = "Problems only";
+        row.item(controls::switch_width(ui, filter), |ui| {
+            controls::toggle(ui, filter, "imports-problems", &mut app.imports.only_problems);
+            ui.set_item_tooltip("Show maps needing conversion or with errors or refused tags");
+        });
+    });
     let game = current_game(app);
-    let wide = width > 520.0;
-    if wide {
-        ui.same_line();
-    }
-    theme::search(ui, "imports-search", "Search maps", &mut app.imports.query, (width * 0.34).clamp(120.0, 240.0));
-    ui.same_line();
-    let mut only = app.imports.only_problems;
-    if controls::toggle(ui, "Problems only", "imports-problems", &mut only) {
-        app.imports.only_problems = only;
-    }
-    ui.set_item_tooltip("Maps that are not converted, failed, out of date or have errors");
     let rows = app.imports_rows(game, false);
     progress(ui, app, game, &rows);
-    summary(ui, app, game, &rows);
-    sources(ui, app, game, &rows);
-    ui.spacing();
-    maps(ui, app, game, &rows, width);
+    if let Some(note) = &app.imports.note {
+        wrapped(ui, note, theme::WARN);
+    }
+    // The outer window owns the inset. Keep filters and progress above
+    // the scrolling list, with a few rows even in a short drawer.
+    theme::section_gap(ui);
+    let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
+    theme::fixed_pane(ui, &format!("##imports-list-{}", game.dir()), [0.0, height], || {
+        // Short drawers should show maps immediately when there is something to open.
+        let has_maps = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
+        if theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {
+            sources(ui, app, game, &rows);
+            theme::section_gap(ui);
+        }
+        summary(ui, &rows);
+        maps(ui, &mut app.imports, game, &rows);
+    });
 }
 
 /// The running conversion's bar, at the top of the list so it is seen the
@@ -109,7 +126,17 @@ fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
     let what = of.unwrap_or_else(|| p.source.clone());
     let share = if p.total > 0 { format!(" {} %", (p.done * 100 / p.total).min(100)) } else { String::new() };
     let step = if p.line.is_empty() { format!("Converting {what}{share}") } else { format!("{what}{share}: {}", p.line) };
-    let room = (ui.content_region_avail()[0] - 190.0).max(60.0);
+    let width = ui.content_region_avail()[0];
+    if width < 260.0 {
+        if p.total > 0 {
+            ui.progress_bar(p.done as f32 / p.total as f32)
+                .size([width.max(1.0), ui.text_line_height()])
+                .build();
+        }
+        line(ui, &step, None);
+        return;
+    }
+    let room = width - 190.0;
     let mut loading = Loading::step(controls::fit_text(ui, &step, room));
     if p.total > 0 {
         loading = loading.fraction(p.done as f32 / p.total as f32);
@@ -117,12 +144,8 @@ fn progress(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
     states::loading(ui, &loading);
 }
 
-/// The converter, when the last import ended, the states and the gaps.
-fn summary(ui: &Ui, app: &App, game: Game, rows: &[MapRow]) {
-    let read = app.imports_header(game);
-    let converter = read.0.as_deref().unwrap_or("not run");
-    let last = read.1.map_or_else(|| "never".to_owned(), imports::stamp);
-    line(ui, &format!("Converter {converter} \u{b7} last import {last}"), None);
+/// How many maps converted and what the conversion left out.
+fn summary(ui: &Ui, rows: &[MapRow]) {
     let s = Summary::of(rows);
     let mut parts = vec![format!("{} converted", s.converted)];
     for (n, what) in [(s.converting, "converting"), (s.stale, "out of date"), (s.failed, "failed"), (s.not_converted, "not converted")] {
@@ -154,6 +177,10 @@ fn gap_text(errors: usize, refused: usize, left_out: usize) -> Option<String> {
 
 /// One row per source of the disc folder with the state the store shows.
 fn sources(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
+    let (converter, last) = app.imports_header(game);
+    let converter = converter.as_deref().unwrap_or("not run");
+    let last = last.map_or_else(|| "never".to_owned(), imports::stamp);
+    line(ui, &format!("Converter {converter} · last import {last}"), None);
     let list = app.imports_source_rows(game, rows);
     if list.is_empty() {
         line(ui, "The disc folder holds no source of this game", Some(theme::FAINT));
@@ -162,22 +189,36 @@ fn sources(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
     let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| format!("{} is converting", p.source));
     let mut ask: Option<(String, bool)> = None;
     for s in &list {
-        ui.text(s.kind.label());
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip(s.id.split_once(':').map_or(s.id.as_str(), |(_, path)| path));
-        }
-        ui.same_line();
-        source_state(ui, s);
-        ui.same_line();
-        let verb = match s.state {
-            "converted" => "Convert again",
-            "stale" => "Update",
-            _ => "Convert",
+        let label = controls::fit_text(ui, s.kind.label(), ui.content_region_avail()[0]);
+        let (state, colour) = source_state(s);
+        let converted = s.state == "converted";
+        let state_width = if converted {
+            ui.calc_text_size(&state)[0]
+        } else {
+            theme::caption_width(ui, &state) + 2.0 * theme::BADGE_PAD
         };
-        if controls::action_off(ui, verb, &format!("imports-convert-{}", s.id), busy.as_deref()) {
-            ask = Some((s.id.clone(), s.state == "converted"));
-        }
-        ui.set_item_tooltip("Converts this source's new or out-of-date maps; again redoes them all");
+        controls::action_group(ui, |row| {
+            row.item(ui.calc_text_size(&label)[0], |ui| {
+                ui.align_text_to_frame_padding();
+                ui.text(&label);
+                let path = s.id.split_once(':').map_or(s.id.as_str(), |(_, path)| path);
+                ui.set_item_tooltip(format!("{}\n{path}", s.kind.label()));
+            });
+            row.item(state_width, |ui| {
+                if converted {
+                    controls::readout(ui, &state, Some(colour));
+                } else {
+                    theme::badge(ui, colour, &state);
+                }
+            });
+            let id = format!("imports-convert-{}", s.id);
+            if row.action_off(convert_label(s.state), &id, busy.as_deref()) {
+                ask = Some((s.id.clone(), converted));
+            }
+            if busy.is_none() {
+                ui.set_item_tooltip(convert_tip(converted));
+            }
+        });
         if let Some((source, Err(e))) = app.content_last_install()
             && *source == s.id
         {
@@ -187,92 +228,177 @@ fn sources(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
     if let Some((id, force)) = ask {
         app.imports.note = app.imports_convert(game, Some(&id), None, force).err();
     }
-    if let Some(note) = app.imports.note.clone() {
-        wrapped(ui, &note, theme::WARN);
-    }
 }
 
 /// A source's state: quiet when it is all converted, a badge when it needs
 /// a look.
-fn source_state(ui: &Ui, s: &SourceRow) {
+fn source_state(s: &SourceRow) -> (String, [f32; 4]) {
     match s.state {
-        "converted" => controls::readout(ui, &format!("{} maps", s.maps), Some(theme::FAINT)),
-        "partial" => theme::badge(ui, theme::TEXT, &format!("{} of {} converted", s.converted, s.maps)),
-        "converting" => theme::badge(ui, theme::TEXT, "Converting"),
-        "stale" => theme::badge(ui, theme::WARN, "Out of date"),
-        _ => theme::badge(ui, theme::TEXT, "Not converted"),
+        "converted" => (crate::app::frame::plural(s.maps, "map", "maps"), theme::FAINT),
+        "partial" => (format!("{}/{} converted", s.converted, s.maps), theme::TEXT),
+        "converting" => ("Converting".into(), theme::TEXT),
+        "stale" => ("Out of date".into(), theme::WARN),
+        _ => ("Not converted".into(), theme::TEXT),
+    }
+}
+
+fn convert_label(state: &str) -> &'static str {
+    match state {
+        "converted" => "Convert again",
+        "stale" => "Update",
+        _ => "Convert",
+    }
+}
+
+fn convert_tip(force: bool) -> &'static str {
+    if force {
+        "Convert every map in this source again"
+    } else {
+        "Convert new and out-of-date maps in this source"
     }
 }
 
 /// The search, the problems switch and the maps by group.
-fn maps(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], width: f32) {
-    let query = app.imports.query.trim().to_lowercase();
+fn maps(ui: &Ui, view: &mut imports::Imports, game: Game, rows: &[MapRow]) {
+    let query = view.query.trim().to_lowercase();
     let shown: Vec<&MapRow> = rows
         .iter()
         .filter(|r| query.is_empty() || r.stem.contains(&query) || r.title.to_lowercase().contains(&query))
-        .filter(|r| !app.imports.only_problems || r.is_problem())
+        .filter(|r| !view.only_problems || r.is_problem())
         .collect();
     if shown.is_empty() {
         line(ui, if rows.is_empty() { "No maps: the disc folder and the store hold none" } else { "No map matches" }, Some(theme::FAINT));
         return;
     }
     for group in Group::ALL {
-        let of: Vec<&&MapRow> = shown.iter().filter(|r| r.group == group).collect();
+        let of: Vec<_> = shown.iter().copied().filter(|r| r.group == group).collect();
         if of.is_empty() {
             continue;
         }
         let label = format!("{}##imp-group-{}-{}", group.label(), game.dir(), group.id());
         if theme::fold_count(ui, &label, of.len(), group != Group::Other) {
             for r in of {
-                map_row(ui, app, game, r, width);
+                let picked = view.picked.as_deref() == Some(r.stem.as_str());
+                if map_row(ui, r, picked) && !picked {
+                    view.log = None;
+                    view.picked = Some(r.stem.clone());
+                }
             }
         }
     }
 }
 
-fn state_chip(state: &str) -> (&'static str, LinkTone) {
-    match state {
+/// Only problems and active conversions need a label beside the counts.
+fn map_status(r: &MapRow) -> (String, [f32; 4]) {
+    let gaps = gap_text(r.errors.len(), r.refused, r.losses.len());
+    let (state, tone) = match r.state {
         "converting" => ("Converting", LinkTone::Live),
         "failed" => ("Failed", LinkTone::Error),
         "stale" => ("Out of date", LinkTone::Warn),
+        "converted" => {
+            let colour = if r.is_problem() { theme::WARN } else { theme::FAINT };
+            return (gaps.unwrap_or_default(), colour);
+        }
         _ => ("Not converted", LinkTone::Notice),
-    }
+    };
+    let text = gaps.map_or_else(|| state.to_owned(), |g| format!("{state} · {g}"));
+    (text, theme::link_colour(tone))
 }
 
-/// One map: its title, its stem, and what needs attention. A converted map
-/// with no gaps says nothing more.
-fn map_row(ui: &Ui, app: &mut App, game: Game, r: &MapRow, width: f32) {
-    let picked = app.imports.picked.as_deref() == Some(r.stem.as_str());
-    if ui.selectable_config(format!("{}###imp-{}-{}", r.title, game.dir(), r.stem)).selected(picked).build() {
-        app.imports.picked = (!picked).then(|| r.stem.clone());
+/// One selectable owns the entire row, including an empty status column.
+/// Painting inside its bounds leaves the cursor at the next row's start.
+fn map_row(ui: &Ui, r: &MapRow, picked: bool) -> bool {
+    let width = ui.content_region_avail()[0].max(1.0);
+    let line = ui.text_line_height();
+    let stacked = width < 36.0 * line;
+    let pitch = theme::row_h().max(line);
+    let height = if stacked { pitch + line + 2.0 } else { pitch };
+    let id = format!("{}###imp-{}-{}", r.title, r.game.dir(), r.stem);
+    let clicked = {
+        // Preserve the accessible name and navigation target.
+        let _text = ui.push_style_color(StyleColor::Text, theme::HIDDEN_TEXT);
+        controls::ListRow::new(&id, picked).height(height).draw(ui)
+    };
+    if !ui.is_item_visible() {
+        return clicked;
     }
-    ui.same_line_with_pos(width * 0.44);
-    ui.text_colored(theme::FAINT, controls::fit_text(ui, &r.stem, width * 0.17));
-    ui.same_line_with_pos(width * 0.62);
-    let mut room = width * 0.36;
-    let gaps = gap_text(r.errors.len(), r.refused, r.losses.len());
-    if r.state != "converted" {
-        let (text, tone) = state_chip(r.state);
-        theme::link_badge(ui, tone, text);
-        room -= 96.0;
-        // Only when gap text follows: a same_line with nothing after it
-        // put the next row on this one.
-        if gaps.is_some() {
-            ui.same_line();
+    let [x, y] = ui.item_rect_min();
+    let top = y + ((pitch - line) * 0.5).round();
+    let (status, colour) = map_status(r);
+    let gap = theme::space().item_spacing[0];
+    let (stem_x, status_x, meta_y) = if stacked {
+        (0.0, (width * 0.38).floor(), top + line + 2.0)
+    } else {
+        ((width * 0.42).floor(), (width * 0.64).floor(), top)
+    };
+    let title_room = if stacked { width } else { stem_x - gap };
+    let stem_end = if status.is_empty() { width } else { status_x - gap };
+    let mut cut = false;
+    {
+        let draw = ui.get_window_draw_list();
+        for (text, ink, left, y, room) in [
+            (r.title.as_str(), theme::TEXT, 0.0, top, title_room),
+            (r.stem.as_str(), theme::FAINT, stem_x, meta_y, stem_end - stem_x),
+            (status.as_str(), colour, status_x, meta_y, width - status_x),
+        ] {
+            if text.is_empty() {
+                continue;
+            }
+            if room < line {
+                cut = true;
+                continue;
+            }
+            let fitted = controls::fit_text(ui, text, room);
+            cut |= fitted != text;
+            draw.add_text([x + left, y], ink, &fitted);
         }
     }
-    if let Some(text) = gaps {
-        // Errors or refused tags warn; tags only left out stay quiet.
-        let colour = if r.is_problem() { theme::WARN } else { theme::FAINT };
-        ui.text_colored(colour, controls::fit_text(ui, &text, room.max(40.0)));
+    if cut && ui.is_item_hovered() {
+        let mut tip = format!("{}\n{}", r.title, r.stem);
+        if !status.is_empty() {
+            tip.push('\n');
+            tip.push_str(&status);
+        }
+        ui.set_item_tooltip(tip);
     }
+    clicked
 }
 
 /// The picked map: what it is, its actions, and its gaps by tag kind.
 fn detail_body(ui: &Ui, app: &mut App) {
     let game = current_game(app);
+    if let Some(log) = &app.imports.log
+        && log.game == game && log.map == app.imports.picked
+    {
+        theme::section(ui, &format!("Import log · {}", log.map.as_deref().unwrap_or(game.dir())));
+        let mut back = false;
+        let mut refresh = false;
+        let mut reveal = None;
+        controls::action_group(ui, |actions| {
+            back = actions.ghost("Back", "imports-log-back");
+            refresh = actions.ghost("Refresh", "imports-log-refresh");
+            if log.path.is_some() && actions.ghost("Reveal in Finder", "imports-log-file") {
+                reveal = log.path.clone();
+            }
+        });
+        if log.lines.is_empty() {
+            controls::note(ui, "The last conversion has no entries for this map.", None);
+        }
+        for text in &log.lines {
+            ui.text_wrapped(text);
+        }
+        if back {
+            app.imports.log = None;
+        } else if refresh {
+            app.show_import_log(game);
+        } else if let Some(path) = reveal {
+            app.dispatch(crate::app::Action::RevealPath(path.to_string_lossy().into_owned()));
+        }
+        return;
+    }
     let Some(stem) = app.imports.picked.clone() else {
-        line(ui, "Pick a map to see what its conversion left out", Some(theme::FAINT));
+        theme::section(ui, "Map details");
+        controls::note(ui, "Select a map to see its conversion details.", None);
         return;
     };
     let rows = app.imports_rows(game, false);
@@ -280,31 +406,38 @@ fn detail_body(ui: &Ui, app: &mut App) {
         line(ui, "That map is not in the list", Some(theme::FAINT));
         return;
     };
-    theme::section(ui, &row.title);
-    let from = row.from.map_or(String::new(), |f| format!(" \u{b7} from {}", f.replace('_', " ")));
-    line(ui, &format!("{} \u{b7} {}{from}", row.stem, row.group.label().to_lowercase()), Some(theme::FAINT));
+    let title = controls::fit_text(ui, &row.title, ui.content_region_avail()[0]);
+    theme::section(ui, &title);
+    if title != row.title {
+        ui.set_item_tooltip(&row.title);
+    }
+    let from = row.from.map_or(String::new(), |f| format!(" · from {}", f.replace('_', " ")));
+    line(ui, &format!("{} · {}{from}", row.stem, row.group.label().to_lowercase()), Some(theme::FAINT));
     let ok = matches!(row.state, "converted" | "stale");
-    if controls::action_off(ui, "Open", "imports-open", (!ok).then_some("Convert the map first")) {
-        app.imports.note = app.imports_open(game, &row.stem).err();
-    }
-    ui.same_line();
-    let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| format!("{} is converting", p.source));
-    let off = busy.or_else(|| row.source.is_none().then(|| "The disc folder holds no source of this map".to_owned()));
-    let verb = if row.state == "converted" { "Convert again" } else { "Convert" };
-    if controls::action_off(ui, verb, "imports-convert-map", off.as_deref()) {
-        app.imports.note = app.imports_convert(game, None, Some(&row.stem), row.state == "converted").err();
-    }
-    ui.set_item_tooltip("Converts the map's source: every map of it that is new or out of date");
-    ui.same_line();
-    if controls::ghost(ui, "Open the log", "imports-log") {
-        app.imports.show_console = true;
-    }
-    ui.set_item_tooltip("The Console's log of the last conversion Studio ran");
+    controls::action_group(ui, |actions| {
+        if actions.action_off("Open", "imports-open", (!ok).then_some("Convert the map first")) {
+            app.imports.note = app.imports_open(game, &row.stem).err();
+        }
+        let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| format!("{} is converting", p.source));
+        let off = busy.or_else(|| row.source.is_none().then(|| "No source found for this map".to_owned()));
+        let force = row.state == "converted";
+        if actions.action_off(convert_label(row.state), "imports-convert-map", off.as_deref()) {
+            app.imports.note = app.imports_convert(game, None, Some(&row.stem), force).err();
+        }
+        if off.is_none() {
+            ui.set_item_tooltip(convert_tip(force));
+        }
+        if actions.ghost("Open log", "imports-log") {
+            app.show_import_log(game);
+        }
+        ui.set_item_tooltip("Read this map’s section of the last conversion log");
+    });
     if row.refused > 0 {
         wrapped(ui, &format!("{} refused: its tags reach an errored tag", thousands(row.refused)), theme::WARN);
     }
     if row.gaps() == 0 {
-        line(ui, "No gaps: nothing was left out", Some(theme::FAINT));
+        let (state, colour) = map_status(row);
+        line(ui, if state.is_empty() { "No gaps" } else { &state }, Some(colour));
         return;
     }
     gaps(ui, row);
@@ -320,7 +453,7 @@ fn gaps(ui: &Ui, row: &MapRow) {
             continue;
         }
         let total: usize = of.iter().map(|g| g.items.len()).sum();
-        theme::section(ui, format!("{heading} ({})", thousands(total)));
+        theme::group_header(ui, &format!("{heading} ({})", thousands(total)));
         for g in of {
             let label = format!("{}##gap-{}-{}-{}", kind_name(&g.kind), row.stem, severity, g.kind);
             if theme::fold_count(ui, &label, g.items.len(), false) {
@@ -337,7 +470,127 @@ fn gaps(ui: &Ui, row: &MapRow) {
 
 #[cfg(test)]
 mod tests {
-    use super::thousands;
+    use super::*;
+
+    fn map(stem: &str, state: &'static str) -> MapRow {
+        use crate::app::imports_titles::{group_of, title_of};
+        let game = Game::Halo1;
+        MapRow {
+            game,
+            stem: stem.to_owned(),
+            title: title_of(game, stem),
+            group: group_of(game, stem, None),
+            state,
+            from: None,
+            source: None,
+            kind: None,
+            errors: vec![],
+            losses: vec![],
+            refused: 0,
+        }
+    }
+
+    #[test]
+    fn a_clean_map_needs_no_status_and_a_failure_keeps_its_counts() {
+        let mut row = map("b30", "converted");
+        assert!(map_status(&row).0.is_empty());
+        row.state = "failed";
+        row.errors.push("missing tag".into());
+        row.refused = 2;
+        assert_eq!(map_status(&row).0, "Failed · 1 error · 2 refused");
+    }
+
+    #[test]
+    fn clean_imports_and_group_headers_each_own_their_row() {
+        use crate::probe;
+        use dear_imgui_rs::Condition;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([1000.0, 800.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        let rows = [
+            map("a10", "converted"),
+            map("b30", "converted"),
+            map("beavercreek", "converted"),
+            map("bloodgulch", "not_converted"),
+            map("carousel", "converted"),
+            map("ui", "converted"),
+        ];
+        let mut view = imports::Imports::default();
+        view.picked = Some("beavercreek".into());
+        for width in [880.0, 240.0] {
+            let ui = ctx.frame();
+            probe::begin();
+            ui.window("Imports list")
+                .size([width, 680.0], Condition::Always)
+                .build(|| maps(ui, &mut view, Game::Halo1, &rows));
+            let items: Vec<_> = probe::items().into_iter()
+                .filter(|item| item.label.contains("##imp-"))
+                .collect();
+            // Three headers and five visible maps, with Other folded.
+            assert_eq!(items.len(), 8, "{items:?}");
+            for pair in items.windows(2) {
+                assert!(pair[0].rect[3] <= pair[1].rect[1], "overlap at {width}: {pair:?}");
+            }
+            for item in items.iter().filter(|item| item.label.contains("###imp-")) {
+                let [x0, y0, x1, y1] = item.rect;
+                assert!(x1 - x0 > width * 0.8, "row starts in another column: {item:?}");
+                assert_eq!(y1 - y0 > theme::row_h(), width < 300.0);
+            }
+            let _ = ctx.render_legacy();
+        }
+    }
+
+    #[test]
+    fn populated_imports_drawer_keeps_maps_in_their_pane_and_on_distinct_rows() {
+        use crate::play::testing::Temp;
+        use crate::probe;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = Temp::new("imports-drawer");
+        let levels = ::content::store::tags_root(&temp.0).join("halo1/levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        for stem in [
+            "a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40",
+            "beavercreek", "bloodgulch", "boardingaction", "carousel", "chillout", "damnation",
+            "dangercanyon", "deathisland", "gephyrophobia", "hangemhigh", "icefields", "infinity",
+            "longest", "prisoner", "putput", "ratrace", "sidewinder", "timberland", "wizard",
+            "a_very_long_custom_multiplayer_level_name", "ui", "shared",
+        ] {
+            let kind = if stem.len() == 3 { "campaign" } else { "multiplayer" };
+            let text = format!(
+                "stem = '{stem}'\nkind = '{kind}'\nsource = 'ce'\nsandbox = 'halo1'\nscenario = 'scnr:halo1\\levels\\{stem}'\n"
+            );
+            std::fs::write(levels.join(format!("{stem}.toml")), text).unwrap();
+        }
+        let mut app = App::new();
+        app.set_data_root(temp.0.clone());
+        app.set_content_folder(temp.0.join("disc"));
+        app.imports_show(true, Some(Game::Halo1));
+        app.imports.picked = Some("beavercreek".into());
+        assert_eq!(app.imports_rows(Game::Halo1, true).len(), 32);
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([1600.0, 2200.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        for width in [1000.0, 260.0] {
+            let ui = ctx.frame();
+            probe::begin();
+            list_pane(ui, &mut app, Rect { pos: [0.0, 80.0], size: [width, 2100.0] });
+            detail_pane(ui, &mut app, Rect { pos: [width + 2.0, 80.0], size: [400.0, 2100.0] });
+            let items: Vec<_> = probe::items().into_iter().filter(|item| item.label.contains("##imp-")).collect();
+            // Ten campaign maps, twenty multiplayer maps, three headers. Other starts folded.
+            assert_eq!(items.len(), 33, "{items:?}");
+            for pair in items.windows(2) {
+                assert!(pair[0].rect[3] <= pair[1].rect[1], "overlap at {width}: {pair:?}");
+            }
+            for item in items.iter().filter(|item| item.label.contains("###imp-")) {
+                let [left, _, right, _] = item.rect;
+                assert!(left >= 0.0 && right <= width && right - left > 0.75 * width, "{item:?}");
+            }
+            let _ = ctx.render_legacy();
+        }
+    }
 
     #[test]
     fn numbers_group_in_thousands() {

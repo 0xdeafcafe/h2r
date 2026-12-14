@@ -26,6 +26,7 @@ const ALL: Offer = Offer {
 fn label(action: i16) -> &'static str {
     match action {
         MAP_VARIANT_ACTION => MAP_VARIANT_LABEL,
+        FORGE_BODY_ACTION => FORGE_BODY_LABEL,
         CHANGE_MAP => "Change Map...",
         CHANGE_RULES => "Change Rules...",
         QUICK_OPTIONS => "Quick Options...",
@@ -69,6 +70,7 @@ fn game_setup_lists_the_rows_of_each_mode() {
             &[
                 "Change Map...",
                 MAP_VARIANT_LABEL,
+                FORGE_BODY_LABEL,
                 "Change Rules...",
                 "Quick Options...",
                 "Clanker Options...",
@@ -138,6 +140,12 @@ fn forge_mode_lists_change_map_and_forge_map() {
         Some(1),
         "Forge Map follows Change Map"
     );
+    assert_eq!(at(FORGE_BODY_ACTION), Some(2));
+    assert!(shown(Mode::Forge, FORGE_BODY_ACTION));
+    assert!(!shown(Mode::Multiplayer, FORGE_BODY_ACTION));
+    assert!(!shown(Mode::Firefight, FORGE_BODY_ACTION));
+    let custom = arrange(Mode::Multiplayer, ALL, &rows).unwrap();
+    assert!(!custom.contains(&FORGE_BODY_ACTION));
     assert!(at(CHANGE_RULES).is_some(), "the game type row stays");
     assert!(at(CLANKERS).is_some(), "Clanker Options stays");
     assert_eq!(at(FIREFIGHT), None);
@@ -152,7 +160,7 @@ fn forge_mode_lists_change_map_and_forge_map() {
     .unwrap();
     assert_eq!(
         h1,
-        [CHANGE_MAP, MAP_VARIANT_ACTION, CHANGE_RULES, OPTIONS_ACTION]
+        [CHANGE_MAP, MAP_VARIANT_ACTION, FORGE_BODY_ACTION, CHANGE_RULES, OPTIONS_ACTION]
     );
 }
 
@@ -832,6 +840,8 @@ fn the_rows_actions_are_their_own() {
     ] {
         assert!(MAP_VARIANT_ACTION > theirs);
     }
+    assert!(FORGE_BODY_ACTION > THEATER_ACTION && THEATER_ACTION > MAP_VARIANT_ACTION);
+    assert!(FORGE_BODY_HELP_SLOT < IDS.len);
 }
 
 #[test]

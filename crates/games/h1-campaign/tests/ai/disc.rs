@@ -198,6 +198,43 @@ fn h1_actor_variants_and_their_characters() {
     }
 }
 
+/// Both source rigs occur together on this gameplay disc map. Follow the
+/// character's actual unit and model links so a same-named but unrelated
+/// tag elsewhere in the cache cannot satisfy the check.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn retained_brute_and_drone_have_their_own_ai_and_rigs() {
+    let mut map = h2_map("07a_highcharity");
+    let objects = tags::object::Context::read(&mut map).unwrap();
+    for (role, kind, nodes) in [("brute", 16, 48), ("bugger", 18, 32)] {
+        let path = format!(r"objects\characters\{role}\ai\{role}");
+        let tag = map
+            .tag(map::TagQuery::NameInGroup(&path, FourCC(*b"char")))
+            .unwrap();
+        let (id, address) = (tag.id, tag.location.unwrap().address);
+        let bytes = map.read_tag_bytes(id).unwrap();
+        let ai = Character::read(&TagView::new(&bytes, address)).unwrap();
+        assert_eq!(ai.kind, Some(kind), "{path}");
+
+        let unit = map.tag(ai.unit).unwrap();
+        let expected = format!(r"objects\characters\{role}\{role}");
+        assert_eq!(unit.group, FourCC(*b"bipd"));
+        assert_eq!(unit.name.as_deref(), Some(expected.as_str()));
+        let model = objects.resolve_object(unit.id).unwrap().model.unwrap();
+        assert_eq!(model.node_count, nodes, "{role}");
+        for (link, group) in [
+            (model.render_model, b"mode"),
+            (model.animation, b"jmad"),
+            (model.collision_model, b"coll"),
+            (model.physics_model, b"phmo"),
+        ] {
+            let link = link.unwrap();
+            assert_eq!(link.group, FourCC(*group));
+            assert_eq!(link.name.as_deref(), Some(expected.as_str()));
+        }
+    }
+}
+
 #[test]
 #[ignore = "reads the Halo 2 disc"]
 fn h2_retail_census() {
@@ -216,6 +253,8 @@ fn h2_retail_census() {
         let payload = m.read_tag_bytes(t.id).unwrap();
         let view = TagView::new(&payload, t.location.unwrap().address);
         let ai = ScenarioAi::read(&view).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let links = common::order_links(&TagView::new(&payload, t.location.unwrap().address));
+        assert_eq!(links, vec![(0, 0); ai.orders.len()], "{name}: retail order padding");
         let bad = ai.check_indices();
         assert!(bad.is_empty(), "{name}: {bad:#?}");
         for z in &ai.zones {
@@ -404,6 +443,7 @@ fn campaign_ai_converts_reads_back_and_sits_on_generated_pathfinding() {
         let (back, palette) = build_and_read(&plan);
         let mut want = plan.ai.clone();
         want.character_palette = palette;
+        want.orders = plan.orders().cloned().collect();
         assert_eq!(back, want, "{level}: read back differs from the plan");
         assert!(
             back.check_indices().is_empty(),
@@ -692,4 +732,96 @@ fn retail_spawn_bindings_keep_every_actor_weapon_and_command() {
         (maps, starts, inherited, empty, commands),
         (23, 10_129, 8_206, 112, 1_614)
     );
+}
+
+#[test]
+#[ignore = "reads the Halo 1 disc"]
+fn b30_squad_orders_keep_each_postures_task_areas() {
+    use h1_campaign::ai::control::{Action, Operation, Request, prepare};
+    use tags::order_areas::{GUARD, PURSUIT, SEARCH, alternate};
+
+    let src = H1Ai::read(&h1_map("b30")).unwrap();
+    let opts = Options::default();
+    let mut plan = convert(&src, &opts).unwrap();
+    let requests: Vec<_> = (0..src.encounters.len())
+        .map(|encounter| Request {
+            operation: Operation::Defend,
+            reference: encounter as u32,
+            target: None,
+        })
+        .collect();
+    let attack: Vec<_> = plan.ai.squads.iter().map(|s| s.initial_order as u16).collect();
+    let controls = prepare(&src, &mut plan, &opts, &requests).unwrap();
+    let defenses: BTreeMap<_, _> = controls
+        .actions
+        .values()
+        .flatten()
+        .filter_map(|action| {
+            if let Action::SetOrder { squad, order } = *action {
+                Some((squad, order))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let (ai, _, links) = common::build_with_orders(&plan);
+    assert!(ai.check_indices().is_empty());
+    let areas = |index: u16, zone: usize| {
+        ai.orders[usize::from(index)]
+            .primary_areas
+            .iter()
+            .fold(0u32, |groups, r| {
+                assert_eq!(r.zone as usize, zone);
+                let letter = ai.zones[zone].areas[r.area as usize].name.as_bytes()[0];
+                groups | (1 << (letter - b'a'))
+            })
+    };
+    let mut different = 0;
+    let mut id = 0;
+    let mut examples = 0;
+    for (zone, enc) in src.encounters.iter().enumerate() {
+        let active = enc
+            .firing_positions
+            .iter()
+            .fold(0u32, |mask, fp| mask | (1 << fp.group));
+        for squad in &enc.squads {
+            let g = squad.groups.map(|mask| mask & active);
+            if [(1, 0), (2, 0), (4, 3), (5, 3), (6, 0)]
+                .iter()
+                .any(|&(i, base)| g[i] != 0 && g[i] != g[base])
+            {
+                different += 1;
+            }
+            let defend = defenses.get(&(id as u16)).copied();
+            if matches!(
+                (enc.name.as_str(), squad.name.as_str()),
+                ("beach_lz", "arch_elite" | "last_elite") | ("beach_lz_marine", "left_marine_rock")
+            ) {
+                assert!(defend.is_some());
+                examples += 1;
+            }
+            for (base, index) in [(0, Some(attack[id])), (3, defend)] {
+                let Some(index) = index else { continue };
+                let (descriptor, first) = links[usize::from(index)];
+                let main = if g[base] == 0 { active } else { g[base] };
+                assert_eq!(areas(index, zone), main);
+                for (task, mask) in [(SEARCH, g[base + 1]), (GUARD, g[base + 2]), (PURSUIT, g[6])] {
+                    let selected = alternate(descriptor, first, task, index, ai.orders.len() as u32);
+                    assert_eq!(
+                        selected.is_some(),
+                        mask != 0 && mask != main,
+                        "{}/{} task {task}",
+                        enc.name,
+                        squad.name
+                    );
+                    assert_eq!(
+                        areas(selected.unwrap_or(index), zone),
+                        if mask == 0 { main } else { mask }
+                    );
+                }
+            }
+            id += 1;
+        }
+    }
+    assert_eq!((id, different, examples), (115, 87, 3));
 }

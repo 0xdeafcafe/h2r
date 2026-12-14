@@ -31,6 +31,11 @@ fn biped_hud(mem: &dyn GuestMemory, definition: u32) -> Option<u32> {
 }
 
 impl Host for Glue {
+    fn weapon_hud(&self, user: u32) -> Option<render_bridge::native_hud::definitions::WeaponHud> {
+        let (source, definition, remaining) = game_core::hud::pogo_battery(user)?;
+        Some(render_bridge::native_hud::definitions::WeaponHud { source, definition, remaining })
+    }
+
     fn hud_unit_definition(&self, mem: &dyn GuestMemory, user: u32) -> Option<u32> {
         use guest_layout::{
             handle::DatumHandle,
@@ -74,6 +79,10 @@ impl Host for Glue {
     }
 
     fn motion_sensor(&self, mem: &mut dyn GuestMemory, draw: &render_bridge::native_hud::sensor::Draw) -> bool {
+        // The editing camera has no player radar. Keep other seats intact.
+        if crate::forge_view::hide_tracker(draw.user) {
+            return true;
+        }
         let overlay = render_bridge::native_hud::sensor::overlay(&*mem, draw)
             .unwrap_or_else(|why| unimplemented!("hud: the motion sensor does not draw ({why})"));
         if !crate::hud_overlay::place_hud(mem, overlay) {
@@ -98,12 +107,19 @@ impl Host for Glue {
         Some(true)
     }
 
-    fn ui_text(&self, _: &dyn GuestMemory) -> Option<Box<dyn render_bridge::native_hud::ui_overlay::UiText>> {
-        Some(Box::new(crate::hud_overlay::menu_text::MenuText(crate::hud_overlay::fonts()?)))
+    fn ui_text(&self, mem: &dyn GuestMemory) -> Option<Box<dyn render_bridge::native_hud::ui_overlay::UiText>> {
+        Some(Box::new(crate::hud_overlay::menu_text::MenuText {
+            fonts: crate::hud_overlay::fonts()?,
+            sprites: crate::hud_overlay::map_glyphs::current(mem),
+        }))
     }
 
     fn ui_custom_widget(&self, mem: &dyn GuestMemory, widget: u32) -> bool {
         crate::skulls_model::gpu::custom_widget(mem, widget)
+    }
+
+    fn replaces_menu(&self) -> bool {
+        crate::hud_overlay::forge::covers_menu()
     }
 
     fn ui_pass(&self, mem: &mut dyn GuestMemory, part: &Arc<frame_scene::Overlay>) -> bool {

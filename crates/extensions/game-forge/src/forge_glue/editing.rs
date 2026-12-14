@@ -123,6 +123,10 @@ pub struct Editor {
     /// The name of the map variant the session was last saved or loaded
     /// as; none for a session opened from Original.
     filename: Option<String>,
+    /// Rebuilds preserve the original palette indices. Qualify names only
+    /// once, instead of walking every path on every tick of the browser.
+    palette_labels: Vec<(Group, String)>,
+    recent: screens::recent::Recent,
     selected: usize,
     rotation_step: usize,
     movement_step: usize,
@@ -228,6 +232,7 @@ pub struct Editor {
     bodies: forge::body::Kit,
     /// The body D-pad Up swaps into: the profile's choice ([`Editor::set_body`]).
     body: forge_doc::bodies::Body,
+    camera_only: bool,
     /// Where the local player's unit is in the swap ([`body`]).
     swap: body::Swap,
     /// Swap into the body as soon as the player has a unit: a Forge
@@ -258,6 +263,8 @@ impl Editor {
         let enter_at_start = crate::lobby_start::mode() == crate::lobby_start::Mode::Forge;
         let piece_tags = Arc::new(piece_tags(&opened));
         Self {
+            palette_labels: groups(opened.session.palette()),
+            recent: screens::recent::Recent::default(),
             session: Arc::new(opened.session),
             piece_tags,
             tags: opened.tags.into(),
@@ -323,6 +330,7 @@ impl Editor {
             wave_presets,
             bodies: opened.bodies,
             body: forge_doc::bodies::Body::Monitor,
+            camera_only: false,
             swap: body::Swap::Biped,
             enter_at_start,
             player: None,
@@ -335,6 +343,7 @@ impl Editor {
     /// (`forge::body::load`).
     pub fn set_body(&mut self, body: forge_doc::bodies::Body) {
         self.body = body;
+        self.camera_only = false;
     }
 
     /// The body the player flies and its unit, for `forge.status`.
@@ -659,7 +668,7 @@ impl Editor {
                 let frame = self.tool.ghost.filter(|_| held).unwrap_or(thing.frame);
                 let mut aimed = readout::aimed(
                     &thing,
-                    thing_name(&thing),
+                    self.thing_name(&thing),
                     frame.position,
                     frame.rotation[0].to_degrees(),
                     self.tool.thing_extent(&self.session, &thing).radius,
@@ -725,6 +734,7 @@ impl Editor {
     }
 
     fn local_status(&self) -> Value {
+        let panel = crate::forge_view::panel().map(|p| p.describe());
         let screen = screens::shown().map(|s| {
             json!({
                 "name":s.kind.screen(), "title":s.title, "focus":(!s.rows.is_empty()).then_some(s.focus),
@@ -733,6 +743,7 @@ impl Editor {
         });
         json!({
             "session":"local", "role":"editor", "monitor":self.tool.monitor,
+            "free_camera":matches!(self.swap, body::Swap::Free { .. }),
             "camera":self.tool.camera.map(|c| json!({"position":c.position,"yaw":c.yaw,"pitch":c.pitch})),
             "aimed":self.tool.aimed, "held":self.tool.held, "placing":self.tool.placing,
             "aimed_thing":self.tool.aimed_thing, "held_thing":self.tool.held_thing,
@@ -740,7 +751,7 @@ impl Editor {
             "show":self.tool.show.name(), "game":self.tool.game,
             "area_edit":self.area.as_ref().map(area::Draft::status),
             "variant":local_api::variant_status(self.session.document(), self.filename.as_deref(), self.dirty()),
-            "screen":screen, "head":self.session.head(), "pending_rebuild":self.session.pending_rebuild(),
+            "screen":screen, "panel":panel, "head":self.session.head(), "pending_rebuild":self.session.pending_rebuild(),
             "tool":if self.tool.nav { "nav" } else if self.tool.ai { "ai" } else if self.tool.links { "links" } else { "objects" }, "fine":controls::fine(),
             "rotation_snap":ANGLE_STEPS[self.rotation_step], "movement_snap":sheet::MOVE_STEPS[self.movement_step],
             "axes":self.tool.axes.name(),
@@ -1208,6 +1219,33 @@ impl Editor {
         )
     }
 
+    /// Preserve the picker's folder qualifiers when aiming at a placed
+    /// object. A map's own tag can also be outside its placeable palette.
+    fn tag_label(&self, block: BlockKind, tag: &forge::TagKey) -> String {
+        self.session
+            .palette()
+            .iter()
+            .zip(&self.palette_labels)
+            .find(|(item, _)| item.block == block && &item.tag == tag)
+            .map_or_else(|| forge::palette::tag_label(tag), |(_, (_, name))| name.clone())
+    }
+
+    fn thing_name(&self, thing: &Thing) -> String {
+        if thing.kind == ThingKind::Piece
+            && let Some(piece) = self.session.piece(thing.id)
+        {
+            return screens::blockout::name(&piece.def);
+        }
+        thing
+            .fields
+            .iter()
+            .find_map(|(_, value)| match value {
+                forge::Value::Tag(Some(tag)) => Some(self.tag_label(thing.block, tag)),
+                _ => None,
+            })
+            .unwrap_or_else(|| forge::palette::leaf(thing.kind.name()))
+    }
+
     /// What is placed, held or aimed at: its name, block and frame (the
     /// ghost's while it is carried).
     fn target(&self) -> Option<(String, BlockKind, forge::Frame)> {
@@ -1223,16 +1261,16 @@ impl Editor {
         }
         if let Some(index) = self.tool.placing {
             let item = self.session.palette().get(index)?;
-            return Some((label(item), item.block, self.tool.ghost.unwrap_or_default()));
+            let name = self.palette_labels
+                .get(index)
+                .map_or_else(|| forge::palette::tag_label(&item.tag), |(_, name)| name.clone());
+            return Some((name, item.block, self.tool.ghost.unwrap_or_default()));
         }
         let id = self.tool.held_thing.or(self.tool.aimed_thing)?;
         let thing = self.session.thing(id)?;
-        let name = match self.session.piece(id) {
-            Some(piece) => screens::blockout::name(&piece.def),
-            None => self
-                .marker_words(id)
-                .map_or_else(|| thing_name(&thing), |(name, _)| name),
-        };
+        let name = self
+            .marker_words(id)
+            .map_or_else(|| self.thing_name(&thing), |(name, _)| name);
         Some((name, thing.block, self.tool.ghost.unwrap_or(thing.frame)))
     }
 
@@ -1483,7 +1521,7 @@ impl Editor {
                 .objects()
                 .iter()
                 .find(|o| o.id == id)
-                .map_or_else(|| "Machine".into(), |o| label(&o.item)),
+                .map_or_else(|| "Machine".into(), |o| self.tag_label(o.item.block, &o.item.tag)),
         }
     }
 
@@ -1539,7 +1577,10 @@ impl Editor {
             )
         } else {
             let ai = self.tool.ai;
-            let hand = if self.tool.placing.is_some() {
+            let hand = if self.tool.placing.is_some()
+                || self.tool.placing_piece.is_some()
+                || self.tool.draft.is_some()
+            {
                 Hand::Placing
             } else if self.tool.held_thing.is_some() {
                 Hand::Holding
@@ -1560,6 +1601,8 @@ impl Editor {
             .flatten()
             .map(|frame| format!("Heading {}", heading_degrees(frame.rotation[0])));
         crate::forge_hud::Published {
+            area: self.area.as_ref().map(area::Draft::mode),
+            resizing: self.tool.draft.is_some(),
             view: View {
                 monitor: true,
                 tool,
@@ -1714,6 +1757,7 @@ impl Editor {
             || self.tool.placing.is_some()
             || self.tool.placing_piece.is_some()
             || self.tool.link_from.is_some()
+            || !self.tool.selection().is_empty()
     }
 
     fn stage(
@@ -1931,7 +1975,7 @@ impl Editor {
                 }
             }
         }
-        self.player = body::local_player(memory).map(|p| p.0);
+        self.observe_player(memory);
         self.poll_body(tick);
         if !self.busy() {
             // Reconcile even if the screen changed outside the UI update.
@@ -1980,6 +2024,9 @@ impl Editor {
         if swap {
             self.enter_at_start = false;
             if let Err(why) = self.toggle_body(memory) {
+                if matches!(self.swap, body::Swap::Biped) && self.bodies.unit(self.body).is_err() {
+                    self.offer_bodies(&why);
+                }
                 self.refuse(why, tick);
             }
         }
@@ -2067,7 +2114,7 @@ impl Editor {
     /// The added objects as the placed objects browser lists them.
     fn placed(&self) -> Vec<sheet::Placed> {
         let palette = self.session.palette();
-        let names = groups(palette);
+        let names = &self.palette_labels;
         let objects: Vec<_> = self
             .session
             .objects()
@@ -2247,6 +2294,7 @@ impl Editor {
                 menu = Some(screens::blockout::with_groups(menu));
                 let menu = sheet::with_prefabs(menu, &self.prefab_items());
                 let mut menu = menu.ok_or("This map has nothing to place.")?;
+                self.recent.add_to(&mut menu);
                 // The AI tool opens the menu on its group.
                 if self.tool.ai
                     && let Some(at) = menu.rows.iter().position(|r| r.label == sheet::AI_PAGE)
@@ -2497,28 +2545,30 @@ impl Editor {
     /// The palette as the object menu lists it: each object's group, name,
     /// how many are placed and how many more fit.
     fn items(&self) -> Vec<sheet::Item> {
-        let left = self
-            .session
-            .budget()
-            .saturating_sub(self.session.objects().len());
-        groups(self.session.palette())
-            .into_iter()
-            .enumerate()
-            .map(|(i, (group, name))| sheet::Item {
-                group,
-                name,
-                placed: self
-                    .session
-                    .objects()
-                    .iter()
-                    .filter(|o| self.session.palette().get(i) == Some(&o.item))
-                    .count(),
-                left,
-                hidden: self
-                    .session
-                    .palette()
-                    .get(i)
-                    .is_some_and(forge::piece::is_piece_item),
+        let mut room = BTreeMap::new();
+        let mut placed = BTreeMap::new();
+        for object in self.session.objects() {
+            let key = (object.item.block, &object.item.tag.group, &object.item.tag.path);
+            *placed.entry(key).or_insert(0usize) += 1;
+        }
+        self.session
+            .palette()
+            .iter()
+            .zip(&self.palette_labels)
+            .map(|(item, (group, name))| sheet::Item {
+                group: *group,
+                name: name.clone(),
+                placed: placed
+                    .get(&(item.block, &item.tag.group, &item.tag.path))
+                    .copied()
+                    .unwrap_or(0),
+                left: *room.entry(item.block).or_insert_with(|| {
+                    self.session.budget_for(item.block).map_or_else(
+                        || self.session.budget().saturating_sub(self.session.objects().len()),
+                        |budget| budget.left as usize,
+                    )
+                }),
+                hidden: forge::piece::is_piece_item(item),
             })
             .collect()
     }
@@ -2526,27 +2576,18 @@ impl Editor {
     /// What the kit adds to the object menu: the items its spawners can
     /// name, and the rows each block has left.
     fn kit_menu(&self) -> sheet::KitMenu {
-        let items = self
-            .session
-            .kit_items()
-            .into_iter()
-            .enumerate()
-            .map(|(index, tag)| sheet::KitItem {
-                index,
-                group: match forge::kit::item_group(&tag) {
-                    forge::kit::ItemGroup::Weapons => Group::Weapons,
-                    forge::kit::ItemGroup::Vehicles => Group::Vehicles,
-                    forge::kit::ItemGroup::Equipment => Group::Equipment,
-                },
-                name: tag
-                    .path
-                    .rsplit('\\')
-                    .next()
-                    .unwrap_or(&tag.path)
-                    .replace('_', " "),
-            })
-            .collect();
-        let left = |block| self.session.kit_left(block).unwrap_or(0);
+        let tags = self.session.kit_items();
+        let items = forge::palette::labels(tags.iter().map(|tag| {
+            (Group::collection(&tag.group, &tag.path), tag.path.as_str())
+        }))
+        .into_iter()
+        .enumerate()
+        .map(|(index, (group, name))| sheet::KitItem { index, group, name })
+        .collect();
+        let left = |block| {
+            let spare = self.session.kit_left(block).unwrap_or(0);
+            self.session.budget_for(block).map_or(spare, |b| spare.min(b.left))
+        };
         sheet::KitMenu {
             items,
             items_left: left(BlockKind::NetgameEquipment),
@@ -2566,7 +2607,22 @@ impl Editor {
 
     /// A screen's choice.
     fn choose(&mut self, tick: u32, choice: Choice) -> Result<(), String> {
+        self.recent.remember(&choice, &self.prefabs);
         match choice {
+            Choice::Fly(body) => {
+                if !matches!(self.swap, body::Swap::Biped) {
+                    return Err("Return to player mode before changing bodies.".into());
+                }
+                if let Some(body) = body {
+                    self.bodies.unit(body)?;
+                    self.set_body(body);
+                } else if !self.is_shared() {
+                    self.camera_only = true;
+                } else {
+                    return Err("Free camera is local only.".into());
+                }
+                self.enter_at_start = true;
+            }
             Choice::Select(i) => {
                 self.selected = i;
                 self.tool.select(i);
@@ -2681,14 +2737,7 @@ impl Editor {
                 }
             }
             Choice::Duplicate(id) => {
-                // The copy is made in front of the monitor, as a prefab is
-                // placed, and held at once.
-                let eye = self.tool.camera.ok_or("The monitor has no view.")?;
-                let frame = forge::Frame {
-                    position: eye.point(MARKER_REACH),
-                    rotation: [eye.yaw, 0., 0.],
-                };
-                return self.command(tick, Command::Duplicate { id, frame });
+                return self.command(tick, self.tool.duplicate(&self.session, id)?);
             }
             Choice::PlacePrefab(i) => {
                 let prefab = self.prefabs.get(i).ok_or("That prefab is gone.")?;
@@ -3276,32 +3325,6 @@ fn heading_degrees(radians: f32) -> i32 {
     (radians.to_degrees().rem_euclid(360.0).round() as i32) % 360
 }
 
-/// A thing's name as the readout and the Properties header show it: the
-/// tag's base name for an object and an item spawner, else its kind.
-fn thing_name(thing: &Thing) -> String {
-    thing
-        .fields
-        .iter()
-        .find_map(|(_, value)| match value {
-            forge::Value::Tag(Some(tag)) => Some(
-                tag.path
-                    .rsplit('\\')
-                    .next()
-                    .unwrap_or(&tag.path)
-                    .replace('_', " "),
-            ),
-            _ => None,
-        })
-        .unwrap_or_else(|| {
-            let kind = thing.kind.name();
-            let mut chars = kind.chars();
-            chars
-                .next()
-                .map(|c| c.to_uppercase().chain(chars).collect::<String>())
-                .unwrap_or_default()
-        })
-}
-
 fn piece_tags(opened: &Opened) -> BTreeMap<String, u32> {
     opened.session.palette().iter().zip(&opened.tags)
         .filter(|(item, _)| forge::piece::is_piece_item(item))
@@ -3335,55 +3358,10 @@ fn resolve(
         .ok_or_else(|| format!("The map has no {} tag named {}.", tag.group, tag.path))
 }
 
-/// Each palette item's object-menu group and name. Items of one block
-/// that share a name are told apart by the nearest folder of their path
-/// that differs from the name, as `name (folder)`; the full path only when
-/// that too is shared.
 fn groups(items: &[PaletteItem]) -> Vec<(Group, String)> {
-    let mut counts = std::collections::BTreeMap::new();
-    for item in items {
-        *counts.entry((item.block, label(item))).or_insert(0usize) += 1;
-    }
-    let names: Vec<String> = items
-        .iter()
-        .map(|item| {
-            let name = label(item);
-            if counts[&(item.block, name.clone())] > 1 {
-                qualified(&item.tag.path)
-            } else {
-                name
-            }
-        })
-        .collect();
-    let mut qualified_counts = std::collections::BTreeMap::new();
-    for (item, name) in items.iter().zip(&names) {
-        *qualified_counts.entry((item.block, name)).or_insert(0usize) += 1;
-    }
-    items
-        .iter()
-        .zip(&names)
-        .map(|(item, name)| {
-            let group = Group::of_block(item.block);
-            let name = if qualified_counts[&(item.block, name)] > 1 {
-                item.tag.path.clone()
-            } else {
-                name.clone()
-            };
-            (group, name)
-        })
-        .collect()
-}
-
-/// `leaf (folder)`: the nearest folder of `path` that differs from its
-/// leaf, both as words.
-fn qualified(path: &str) -> String {
-    let mut parts = path.rsplit('\\');
-    let leaf = parts.next().unwrap_or(path);
-    let words = |s: &str| s.replace('_', " ");
-    match parts.find(|p| !p.is_empty() && *p != leaf) {
-        Some(folder) => format!("{} ({})", words(leaf), words(folder)),
-        None => words(leaf),
-    }
+    forge::palette::labels(items.iter().map(|item| {
+        (Group::of_block(item.block), item.tag.path.as_str())
+    }))
 }
 
 fn linkable_json(thing: Linkable) -> Value {
@@ -3392,15 +3370,6 @@ fn linkable_json(thing: Linkable) -> Value {
         Linkable::Flag(id) => json!({"flag":id}),
         Linkable::Object(id) => json!({"object":id}),
     }
-}
-
-fn label(item: &PaletteItem) -> String {
-    item.tag
-        .path
-        .rsplit('\\')
-        .next()
-        .unwrap_or(&item.tag.path)
-        .replace('_', " ")
 }
 
 #[cfg(test)]

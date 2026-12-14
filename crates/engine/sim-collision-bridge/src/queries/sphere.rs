@@ -15,7 +15,7 @@ const FRAME_BYTES: u32 = 12;
 struct Plan {
     radius: u32,
     offset: SphereOffset,
-    sweep: Option<([u32; 3], Sweep)>,
+    sweep: Option<([u32; 3], Sweep, u32)>,
     /// The MXCSR after the pretest's arithmetic.
     mxcsr: u32,
 }
@@ -38,8 +38,18 @@ fn plan(c: &CpuAbi, g: &impl CollisionMemory) -> Result<Plan, Bail> {
         let sweep = offset.sweep_with(&mut fp, delta)?;
         // All three direction words are read before the original spills
         // them. The return address remains live after the spills.
-        Outputs::new(g, c.esp, FRAME_BYTES, [])?;
-        Some((delta, sweep))
+        let frame = c.esp.checked_sub(FRAME_BYTES).ok_or(Bail::Fault)?;
+        let target = if !g.trapped() && g.physical_range(frame, FRAME_BYTES + 4).is_some() {
+            // One contiguous range proves the spills and return word
+            // cannot alias. Only the spills need write permission.
+            if !g.writable(frame, FRAME_BYTES) {
+                return Err(Bail::Fault);
+            }
+            mem.u32(c.esp)?
+        } else {
+            Outputs::new(g, c.esp, FRAME_BYTES, [])?.target
+        };
+        Some((delta, sweep, target))
     };
     Ok(Plan {
         radius: sphere.radius,
@@ -62,7 +72,10 @@ pub fn object_sphere_pretest(
     let planned = plan(c, g);
     world.record(Entry::ObjectSphere, &planned);
     let Ok(plan) = planned else { return Ok(None) };
-    let target = g.u32(c.esp)?;
+    let target = match &plan.sweep {
+        Some((_, _, target)) if !g.trapped() => *target,
+        _ => g.u32(c.esp)?,
+    };
     c.mxcsr = plan.mxcsr;
 
     let frame = c.esp.wrapping_sub(FRAME_BYTES);
@@ -81,7 +94,7 @@ pub fn object_sphere_pretest(
     {
         xmm(c, i, word);
     }
-    if let Some(([dx, dy, dz], sweep)) = plan.sweep {
+    if let Some(([dx, dy, dz], sweep, _)) = plan.sweep {
         g.set_u32(frame + 8, dz)?;
         g.set_u32(frame + 4, dy)?;
         g.set_u32(frame, dx)?;

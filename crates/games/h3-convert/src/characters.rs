@@ -1,5 +1,5 @@
-//! The Halo 3 Spartan as Halo 2 tags: its third-person render model, its
-//! first-person hands and body, its animation graph and the first-person
+//! Halo 3 player and AI bipeds as Halo 2 tags. Players also carry their
+//! first-person hands and body and the first-person
 //! weapon graphs (docs/games/h3/animation.md, "The Spartan").
 //!
 //! The first-person keys a weapon names are [`first_person_hands`],
@@ -27,6 +27,8 @@ use crate::objects::{
 use crate::structure::key;
 use crate::{Result, animation, invalid, model};
 
+pub(crate) mod actor_colours;
+pub use actor_colours::ActorColours;
 pub mod actor_variants;
 
 /// The Spartan's third-person render model.
@@ -76,10 +78,23 @@ pub fn graph_out_modes<R: Read + Seek>(
     set: &mut MapSet<R>,
     id: H3Id,
     prefix: &str,
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+) -> Result<(Out, Vec<String>, Vec<String>, Vec<String>)> {
+    graph_for_model(set, id, prefix, sounds, None)
+}
+
+fn graph_for_model<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
     mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    ai_model: Option<&model::RenderModel>,
 ) -> Result<(Out, Vec<String>, Vec<String>, Vec<String>)> {
     let k = h3_key(&set.main, id, prefix)?;
     let g = animation::read(set, id)?;
+    if let Some(m) = ai_model {
+        check_ai_graph(m, &g)?;
+    }
     let mut refs = Refs::new();
     let mut ids = Vec::new();
     let mut why: BTreeMap<String, usize> = BTreeMap::new();
@@ -176,7 +191,7 @@ pub const SPARTAN_HUD: &str = "ui\\chud\\spartan";
 pub const H3_HLMT_MATERIALS: usize = 0x7c;
 pub const H3_HLMT_MATERIAL: usize = 0x14;
 
-/// What the Spartan's `bipd` takes from its Halo 3 tags.
+/// What the converted `bipd` takes from its Halo 3 tags.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BipedSource {
     pub key: TagKey,
@@ -186,8 +201,12 @@ pub struct BipedSource {
     pub bounding_offset: [f32; 3],
     /// The render model's node names, in order.
     pub nodes: Vec<String>,
+    /// The node carrying the head marker on rigs without a node named head.
+    pub head_marker_node: Option<usize>,
     /// The render model's marker group names.
     pub markers: Vec<String>,
+    /// The right and left hand markers named by the campaign biped.
+    pub hand_markers: [Option<String>; 2],
     /// The HUD step's `nhdt` for the player's `chdt` ([`SPARTAN_HUD`],
     /// `arsenal::hud_key`), which the biped names in its HUD interfaces;
     /// `None` when the map has no such `chdt` (the template's HUD stays,
@@ -196,6 +215,9 @@ pub struct BipedSource {
     /// Halo 3's movement numbers ([`biped_numbers`]); `None` leaves the
     /// template's (a test's).
     pub numbers: Option<Biped>,
+    /// H2 colour channels keyed by the source actor's model variants.
+    /// Players and actors without named permutations keep their template.
+    pub actor_colours: Option<ActorColours>,
     /// The Halo 2 global material names of the living and dead bodies
     /// (`living_global_material_name`, `dead_global_material_name`), the
     /// Halo 3 names resolved through the conversion's list; `None` keeps
@@ -238,6 +260,9 @@ pub struct Player {
 #[derive(Clone, Copy, Debug)]
 pub enum Character<'a> {
     Player(&'a Player),
+    /// A selectable body. Its host character already supplies the rank
+    /// and behavior, so it does not require named Sierra variants.
+    Sandbox(AiUnit),
     Actor { biped: &'a str, halo2_template: &'a str },
 }
 
@@ -245,6 +270,7 @@ impl<'a> Character<'a> {
     pub fn biped(self) -> &'a str {
         match self {
             Self::Player(p) => p.biped,
+            Self::Sandbox(unit) => unit.biped,
             Self::Actor { biped, .. } => biped,
         }
     }
@@ -252,31 +278,152 @@ impl<'a> Character<'a> {
     pub fn halo2_template(self) -> &'a str {
         match self {
             Self::Player(p) => p.halo2_template,
+            Self::Sandbox(unit) => unit.halo2_template,
             Self::Actor { halo2_template, .. } => halo2_template,
         }
     }
 }
 
+const ELITE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\elite\elite",
+    halo2_template: r"objects\characters\elite\elite",
+};
+const ARBITER_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\dervish\dervish_ai",
+    halo2_template: r"objects\characters\dervish\dervish",
+};
+const MARINE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\marine\marine",
+    halo2_template: r"objects\characters\marine\marine",
+};
+
+const FEMALE_MARINE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\marine\marine_female\marine_female",
+    halo2_template: r"objects\characters\marine\marine_female\marine_female",
+};
+
 /// The distinct units of the crater squads and their parent characters.
 /// The AI Arbiter has a separate model tag, even though it shares meshes.
 pub const CRATER_ACTORS: [Character<'static>; 4] = [
+    MARINE_ACTOR,
+    FEMALE_MARINE_ACTOR,
+    ARBITER_ACTOR,
+    ELITE_ACTOR,
+];
+
+/// Distinct units referenced by The Storm's first three encounter areas.
+pub const STORM_ACTORS: [Character<'static>; 5] = [
+    MARINE_ACTOR,
+    FEMALE_MARINE_ACTOR,
+    JUNGLE_ACTORS[0],
+    JUNGLE_ACTORS[1],
+    JACKAL_ACTOR,
+];
+
+/// Shared by the Storm and the infantry and sniper squads in Grunt Camp.
+pub const JACKAL_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\jackal\jackal",
+    halo2_template: r"objects\characters\jackal\jackal",
+};
+
+/// The first Jungle Walk infantry and the Heavy Grunts piloting the
+/// Phantoms. Keep these dependencies separate from the crater insertion.
+pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     Character::Actor {
-        biped: r"objects\characters\marine\marine",
-        halo2_template: r"objects\characters\marine\marine",
+        biped: r"objects\characters\grunt\grunt",
+        halo2_template: r"objects\characters\grunt\grunt",
     },
     Character::Actor {
-        biped: r"objects\characters\marine\marine_female\marine_female",
-        halo2_template: r"objects\characters\marine\marine_female\marine_female",
-    },
-    Character::Actor {
-        biped: r"objects\characters\dervish\dervish_ai",
-        halo2_template: r"objects\characters\dervish\dervish",
-    },
-    Character::Actor {
-        biped: r"objects\characters\elite\elite",
-        halo2_template: r"objects\characters\elite\elite",
+        biped: r"objects\characters\brute\brute",
+        halo2_template: r"objects\characters\brute\brute",
     },
 ];
+
+/// The Covenant's tower defenders and post-crash combat forms.
+pub const TOWER_ACTORS: [Character<'static>; 10] = [
+    FLOODGATE_ACTORS[0],
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
+    SUMMIT_ACTORS[2],
+    ELITE_ACTOR,
+    Character::Actor {
+        biped: r"objects\characters\hunter\hunter",
+        halo2_template: r"objects\characters\hunter\hunter",
+    },
+    Character::Actor {
+        biped: r"objects\characters\bugger\bugger",
+        halo2_template: r"objects\characters\bugger\bugger",
+    },
+    MARINE_ACTOR,
+    JUNGLE_ACTORS[1],
+    Character::Actor {
+        biped: r"objects\characters\brute\brute_chieftain",
+        halo2_template: r"objects\characters\brute\brute",
+    },
+];
+
+/// Workertown's Arbiter, Marine and two Flood combat forms, plus the
+/// Arbiter's parent Elite. Each source unit is read from Floodgate.
+/// Halo 2's Flood Elite supplies the Brute's biped behaviour only.
+pub const WORKERTOWN_ACTORS: [Character<'static>; 5] = [
+    MARINE_ACTOR,
+    ARBITER_ACTOR,
+    ELITE_ACTOR,
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
+];
+
+const FLOOD_HUMAN_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\floodcombat_human\floodcombat_human",
+    halo2_template: r"objects\characters\floodcombat_human\floodcombat_human",
+};
+const FLOOD_BRUTE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\floodcombat_brute\floodcombat_brute",
+    halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
+};
+
+/// Additional Floodgate units. Read all three from the current mission.
+pub const FLOODGATE_ACTORS: [Character<'static>; 3] = [
+    Character::Actor {
+        biped: r"objects\characters\floodcarrier\floodcarrier",
+        halo2_template: r"objects\characters\floodcarrier\floodcarrier",
+    },
+    SUMMIT_ACTORS[2],
+    SUMMIT_ACTORS[3],
+];
+
+/// Halo's summit actors, exported from this mission's own units. The
+/// shielded promotion uses the same biped as the unshielded Elite.
+pub const SUMMIT_ACTORS: [Character<'static>; 4] = [
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
+    Character::Actor {
+        biped: r"objects\characters\floodcombat_elite\floodcombat_elite",
+        halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
+    },
+    Character::Actor {
+        biped: r"objects\characters\flood_stalker\flood_stalker",
+        halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
+    },
+];
+
+pub(crate) const MONITOR_BIPED: &str = r"objects\characters\monitor\monitor";
+const JOHNSON_BOSS_BIPED: &str = r"objects\characters\marine\marine_johnson_boss";
+
+/// Halo's control room. Johnson's parent and boss have separate biped
+/// records, even though the source bipeds share the Marine model.
+pub const CONTROL_ROOM_ACTORS: [Character<'static>; 3] = [
+    MARINE_ACTOR,
+    Character::Actor {
+        biped: JOHNSON_BOSS_BIPED,
+        halo2_template: r"objects\characters\marine\marine",
+    },
+    Character::Actor { biped: MONITOR_BIPED, halo2_template: MONITOR_BIPED },
+];
+
+/// Additional Workertown Marine biped for the second encounter. The
+/// sergeant uses the same biped as the initial Marines.
+pub const WORKERTOWN_REINFORCEMENTS: [Character<'static>; 1] = [FEMALE_MARINE_ACTOR];
 
 /// The Spartan.
 pub const SPARTAN: Player = Player {
@@ -347,7 +494,7 @@ pub const ELITE: Player = Player {
 
 /// What a unit shows while camouflaged, shot at through its shield,
 /// overshielded, or while its shield falls and recharges: Halo 2 draws all of
-/// it from the unit's `hlmt` (`shad_ref_94`, the camouflage shader, and the
+/// it from the unit's `hlmt` (`active_camo_shader`, the camouflage shader, and the
 /// damage information's shield and overshield shaders and effects). Halo 3
 /// holds the same looks in shaders and effects of its own that do not convert
 /// to Halo 2's passes, so a converted player's `hlmt` names Halo 2's own for
@@ -414,7 +561,7 @@ pub fn apply_shield_looks(r: &mut Record, refs: &mut Refs, looks: &ShieldLooks, 
         let id = refs.id(&TagKey::new(FourCC(*group), tag.to_owned()));
         r.set(path, Val::tag(FourCC(*group), id)).map_err(|e| invalid(format!("hlmt {path}: {e}")))
     };
-    put(r, "shad_ref_94", b"shad", looks.camo)?;
+    put(r, "active_camo_shader", b"shad", looks.camo)?;
     if damage {
         let at = "new_damage_info[0]";
         put(r, &format!("{at}.shield_damaged_first_person_shader"), b"shad", looks.hit_fp)?;
@@ -433,7 +580,7 @@ pub fn apply_shield_looks(r: &mut Record, refs: &mut Refs, looks: &ShieldLooks, 
 /// Where the Elite's first-person weapon graphs are.
 pub const ELITE_FIRST_PERSON_GRAPHS: &str = "objects\\characters\\dervish\\fp\\weapons\\";
 
-/// The Spartan converted: its tags and what its `bipd` takes.
+/// A converted character, its tags and what its `bipd` takes.
 #[derive(Debug, Clone)]
 pub struct Spartan {
     pub object: Object,
@@ -494,6 +641,12 @@ pub fn hlmt_materials<R: Read + Seek>(set: &mut MapSet<R>, hlmt: H3Id) -> Result
 /// each body keeps one enclosing piece. The second value says what it
 /// built.
 pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> {
+    character_physics(c, h1, false)
+}
+
+// A floating Monitor has a single rigid shell. Keep the articulated
+// minimum for humanoids so a partially decoded model is still rejected.
+fn character_physics(c: &Collision, h1: &h1m::Model, shell: bool) -> Result<(Block, String)> {
     use h1_objects::physics::{self as cells, MAX_PIECES};
     let mut by_node: BTreeMap<usize, Vec<cells::Hull>> = BTreeMap::new();
     for g in &c.regions {
@@ -509,7 +662,11 @@ pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> 
             by_node.entry(at).or_default().extend(found);
         }
     }
-    if by_node.len() < 3 {
+    if shell {
+        if by_node.len() != 1 {
+            return Err(invalid(format!("expected one rigid shell, got {} solid nodes", by_node.len())));
+        }
+    } else if by_node.len() < 3 {
         return Err(invalid(format!("{} collision nodes with solid cells: too few for a ragdoll", by_node.len())));
     }
     let total: usize = by_node.values().map(Vec::len).sum();
@@ -531,17 +688,102 @@ pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> 
             first_child: n.first_child,
         })
         .collect();
-    let joints = h1_objects::convert::biped_ragdoll(&h1.nodes, &bodies);
+    let joints = if shell {
+        Vec::new()
+    } else {
+        h1_objects::convert::biped_ragdoll(&h1.nodes, &bodies)
+    };
     let pieces: usize = bodies.iter().map(|b| b.pieces.len()).sum();
-    let how = format!(
-        "built from the collision: {} rigid bodies, {pieces} convex pieces{}, ragdoll of {} constraints",
-        bodies.len(),
-        if total > MAX_PIECES { " (one enclosing piece a body)" } else { "" },
-        joints.len()
-    );
+    let how = if shell {
+        format!("built from the collision: one rigid shell, {pieces} convex pieces")
+    } else {
+        format!(
+            "built from the collision: {} rigid bodies, {pieces} convex pieces{}, ragdoll of {} constraints",
+            bodies.len(),
+            if total > MAX_PIECES { " (one enclosing piece a body)" } else { "" },
+            joints.len()
+        )
+    };
     let root = h1_objects::rebuild::physics_model(&bodies, &nodes, h1_objects::rebuild::BIPED_BODY, &joints)
         .map_err(|e| invalid(format!("phmo: {e}")))?;
     Ok((root, how))
+}
+
+/// The retail disc fixture containing all seven campaign roles. Production
+/// imports locate these by biped path in the disc index.
+pub const AI_MAP: &str = "020_base";
+
+/// A campaign biped and the same role's Halo 2 unit template. These
+/// paths are relative to their respective games, without a store prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AiUnit {
+    pub role: &'static str,
+    pub biped: &'static str,
+    pub halo2_template: &'static str,
+}
+
+/// The two discs use the same biped paths for these roles. The Elite is
+/// already imported by the multiplayer step (see [`ELITE`]).
+pub const AI_UNITS: &[AiUnit] = &[
+    AiUnit::shared("grunt", r"objects\characters\grunt\grunt"),
+    AiUnit::shared("jackal", r"objects\characters\jackal\jackal"),
+    AiUnit::shared("hunter", r"objects\characters\hunter\hunter"),
+    AiUnit::shared("marine", r"objects\characters\marine\marine"),
+    AiUnit::shared("crewman", r"objects\characters\marine\crewman\crewman"),
+    AiUnit::shared("brute", r"objects\characters\brute\brute"),
+    AiUnit::shared("bugger", r"objects\characters\bugger\bugger"),
+];
+
+impl AiUnit {
+    pub fn actor(&self) -> Character<'static> {
+        Character::Sandbox(*self)
+    }
+
+    const fn shared(role: &'static str, path: &'static str) -> Self {
+        Self { role, biped: path, halo2_template: path }
+    }
+}
+
+/// Halo 2 reads the converted animation channels in skeleton order. Check
+/// both the rig and a usable idle after inherited clips have been resolved.
+/// The Hunter uses the any-mode idle instead of a combat weapon class.
+pub(crate) fn check_ai_graph(m: &model::RenderModel, g: &animation::Graph) -> Result<()> {
+    if m.nodes.is_empty() || m.nodes.len() != g.nodes.len()
+        || !m.nodes.iter().zip(&g.nodes).all(|(a, b)| a.name == b.name && a.parent == b.parent)
+    {
+        return Err(invalid(format!("{}: skeleton does not match {}", m.path, g.path)));
+    }
+    let idle = g.modes.iter()
+        .filter(|mode| matches!(mode.label.as_str(), "combat" | "any"))
+        .flat_map(|mode| &mode.classes)
+        .flat_map(|class| &class.types)
+        .flat_map(|ty| &ty.actions)
+        .filter(|a| a.label == "idle" && a.graph == -1)
+        .filter_map(|a| g.animations.get(a.animation as usize))
+        .any(|a| {
+            // Unsupported morph clips are encoded as a channel-free rest
+            // pose. Such an entry cannot stand in for a working idle.
+            a.clip.static_stream.iter().chain(&a.clip.animated_stream)
+                .any(|s| s.channels.iter().any(|nodes| !nodes.is_empty()))
+        });
+    if !idle {
+        return Err(invalid(format!("{}: no resolved combat or any-mode idle for {}", g.path, m.path)));
+    }
+    Ok(())
+}
+
+/// Convert a campaign character with its own skinned model, collision,
+/// ragdoll and graph. The caller writes [`spartan_biped`] over the role's
+/// Halo 2 template. No player HUD, arms or first-person graphs are needed.
+pub fn convert_ai_with<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    halo2: &[String],
+    unit: &AiUnit,
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+) -> Result<Spartan> {
+    convert_character(set, prefix, halo2, unit.actor(), sounds, particles)
 }
 
 /// The Spartan: its models (third person, first-person hands and body),
@@ -604,7 +846,8 @@ pub fn convert_character<R: Read + Seek>(
         losses.push((k, "Halo 3's physics model is not read: the biped's is built from its collision (by design: the biped dies and ragdolls on Halo 2's physics model, which Halo 2 builds from the collision model's regions; Halo 3's rigid bodies and joints are not a Halo 2 ragdoll)".to_owned()));
     }
 
-    let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
+    let actor = (!matches!(character, Character::Player(_))).then_some(hlmt);
+    let (mode_key, m) = crate::objects::render_model_with_attachments(set, render, prefix, &mut losses, actor)?;
     let (h1, extra) = model::to_halo1_skinned(&m, false)?;
     materials.extend(m.materials.iter().map(|x| x.key.clone()));
 
@@ -682,9 +925,24 @@ pub fn convert_character<R: Read + Seek>(
         bounding_radius: h.bounding_radius,
         bounding_offset: h.bounding_offset,
         nodes: m.nodes.iter().map(|n| n.name.clone()).collect(),
+        // The Hunter attaches its head marker to headextend.
+        head_marker_node: m.markers.iter().find(|g| g.name == "head")
+            .and_then(|g| g.markers.first())
+            .and_then(|marker| usize::try_from(marker.node).ok())
+            .filter(|&i| i < m.nodes.len()),
         markers: m.markers.iter().map(|g| g.name.clone()).collect(),
+        // A Halo 2 Brute can name right_hand_brute. Its Halo 3 rig
+        // names right_hand. The Drone intentionally reverses the hands.
+        hand_markers: ["right_hand_node", "left_hand_node"].map(|field| {
+            if matches!(character, Character::Player(_)) {
+                return None;
+            }
+            let id = root.int(field)? as u32;
+            let name = set.main.string_id(id)?;
+            m.markers.iter().any(|g| g.name == name && !g.markers.is_empty()).then(|| name.to_owned())
+        }),
         hud: match character {
-            Character::Actor { .. } => None,
+            Character::Actor { .. } | Character::Sandbox(_) => None,
             Character::Player(p) => match find(set, "chdt", p.hud) {
                 Ok(id) => Some(crate::arsenal::hud_key(&set.main, id, prefix)?),
                 Err(e) => {
@@ -694,6 +952,12 @@ pub fn convert_character<R: Read + Seek>(
             },
         },
         numbers: Some(numbers),
+        actor_colours: match character {
+            Character::Player(_) => None,
+            Character::Actor { .. } | Character::Sandbox(_) => {
+                actor_colours::read(&root, |id| set.main.string_id(id).map(str::to_owned))?
+            }
+        },
         materials: materials_of,
         melee,
         melee_empty,
@@ -715,11 +979,18 @@ pub fn convert_character<R: Read + Seek>(
             ),
         ));
     }
-    let (phmo_root, how) = biped_physics(&col, &h1).map_err(|e| invalid(format!("{what}: {e}")))?;
+    let (phmo_root, how) = character_physics(&col, &h1, character.biped() == MONITOR_BIPED)
+        .map_err(|e| invalid(format!("{what}: {e}")))?;
     losses.push((coll_key.clone(), format!("{what}: physics model {how}")));
     let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
 
-    let (graph_tag, lost) = graph_out(set, graph, prefix, sounds.as_mut().map(|s| &mut **s))?;
+    let (graph_tag, lost, _, _) = graph_for_model(
+        set, graph, prefix, sounds.as_deref_mut(), match character {
+            Character::Player(p) if p == &ELITE => Some(&m),
+            Character::Sandbox(_) => Some(&m),
+            _ => None,
+        },
+    )?;
     let graph_key = graph_tag.key.clone();
     losses.extend(lost.into_iter().map(|l| (graph_key.clone(), l)));
 
@@ -740,12 +1011,21 @@ pub fn convert_character<R: Read + Seek>(
         None => DamageMaterials::default(),
     };
     let mut damage_losses = Vec::new();
-    let variants = if matches!(character, Character::Actor { .. }) {
-        let (variants, issues) = actor_variants::convert(&mut set.main, hlmt, &h1)?;
-        losses.extend(issues.into_iter().map(|why| (hlmt_key.clone(), why)));
-        variants
-    } else {
-        Vec::new()
+    let variants = match character {
+        Character::Player(_) => Vec::new(),
+        Character::Actor { .. } | Character::Sandbox(_) => {
+            match actor_variants::convert(&mut set.main, hlmt, &h1) {
+                Ok((variants, issues)) => {
+                    losses.extend(issues.into_iter().map(|why| (hlmt_key.clone(), why)));
+                    variants
+                }
+                Err(e @ crate::Error::Unsupported(_)) if matches!(character, Character::Sandbox(_)) => {
+                    losses.push((hlmt_key.clone(), format!("sandbox body uses the default variant: {e}")));
+                    Vec::new()
+                }
+                Err(e) => return Err(e),
+            }
+        }
     };
     let hlmt_root = hlmt_root_edited(
         &h1,
@@ -765,7 +1045,7 @@ pub fn convert_character<R: Read + Seek>(
             let looks = match character {
                 Character::Player(p) => shield_looks(p),
                 Character::Actor { halo2_template: r"objects\characters\dervish\dervish" | r"objects\characters\elite\elite", .. } => Some(&ELITE_LOOKS),
-                Character::Actor { .. } => None,
+                Character::Actor { .. } | Character::Sandbox(_) => None,
             };
             if let Some(looks) = looks {
                 apply_shield_looks(r, &mut hlmt_refs, looks, info.is_some())?;
@@ -818,14 +1098,14 @@ pub const BIPED_NODES: [(&str, &str); 3] =
 /// The marker-name fields of a Halo 2 unit (`h1_objects::rebuild::UNIT_MARKERS`).
 pub const UNIT_MARKERS: [&str; 3] = ["unit.camera_marker_name", "unit.right_hand_node", "unit.left_hand_node"];
 
-/// The Spartan's `bipd`: Halo 2's player biped `template`
-/// ([`HALO2_PLAYER`], read from the store) with the Spartan's model chain
+/// A converted `bipd` uses Halo 2's matching player or AI biped `template`
+/// from the store with the Halo 3 model chain
 /// (`hlmt`, its `mode` the one predicted resource), bounding sphere and
 /// node indices, and Halo 3's numbers ([`biped_numbers`]: the retail
 /// fields and the `h3` extension; the tag is written in Halo 3's format, so
 /// it carries the `bipd·h3` marker), its melee damage effects and body
-/// materials. Every other field is Halo 2's player's (shapes, HUD,
-/// weapons). Each node or marker the Spartan's model lacks, and each
+/// materials. Shapes, weapons and any HUD without a replacement come
+/// from the template. Each node or marker the model lacks, and each
 /// Halo 3 value with no field, is a returned loss.
 pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag, Vec<String>)> {
     let d = Defs::builtin().group(FourCC(*b"bipd")).expect("a Halo 2 definition");
@@ -834,6 +1114,10 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     put(&mut r, "unit.obje.model", Val::Ref { group: FourCC(*b"hlmt").as_u32(), target: Target::Key(src.hlmt.clone()) })?;
     put(&mut r, "unit.obje.bounding_radius", Val::Float(src.bounding_radius))?;
     put(&mut r, "unit.obje.bounding_offset", Val::floats(&src.bounding_offset))?;
+    if let Some(colours) = &src.actor_colours {
+        put(&mut r, "unit.obje.default_variant", Val::text(&colours.default_variant))?;
+        put(&mut r, "unit.obje.change_colors", Val::Block(colours.channels.clone()))?;
+    }
     let pd = d.child("unit.obje.predicted_resources").expect("bipd predicted resources");
     let mut p = defs::default_record(pd);
     put(&mut p, "type", Val::Enum(2))?;
@@ -852,11 +1136,17 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     }
     let mut losses = Vec::new();
     for (path, name) in BIPED_NODES {
-        let at = src.nodes.iter().position(|n| n.eq_ignore_ascii_case(name));
+        let at = src.nodes.iter().position(|n| n.eq_ignore_ascii_case(name))
+            .or(if name == "head" { src.head_marker_node } else { None });
         if at.is_none() {
             losses.push(format!("{path}: the model has no node {name}"));
         }
         put(&mut r, path, Val::Int(at.map_or(-1, |i| i as i64)))?;
+    }
+    for (path, marker) in ["unit.right_hand_node", "unit.left_hand_node"].into_iter().zip(&src.hand_markers) {
+        if let Some(name) = marker {
+            put(&mut r, path, Val::text(name))?;
+        }
     }
     for path in UNIT_MARKERS {
         if let Some(Val::String(defs::Str::Text(m))) = r.at(path)
@@ -866,7 +1156,22 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
         }
     }
     if let Some(b) = &src.numbers {
-        losses.extend(biped_numbers(&mut r, b)?);
+        // Halo 3's Guilty team is outside H2's team table. The H2
+        // Monitor belongs to the Sentinels, whose player allegiance the
+        // source control-room script breaks before creating the boss.
+        if b.default_team == 8 && template.key.path == MONITOR_BIPED
+            && src.key.path.ends_with(MONITOR_BIPED)
+        {
+            if r.at("unit.default_team") != Some(&Val::Enum(5)) {
+                return Err(invalid("the Halo 2 Monitor must belong to the Sentinel team"));
+            }
+            let mut monitor = b.clone();
+            monitor.default_team = 5;
+            losses.extend(biped_numbers(&mut r, &monitor)?);
+            losses.push("H3 Guilty team shares the H2 Monitor's Sentinel allegiance".into());
+        } else {
+            losses.extend(biped_numbers(&mut r, b)?);
+        }
     }
     for (path, key) in &src.melee {
         put(&mut r, *path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;
@@ -1021,6 +1326,12 @@ pub fn biped_floats(b: &Biped) -> Vec<(&'static str, f32)> {
 /// Halo 3 values Halo 2 has no field for and the Halo 2 values kept.
 pub fn biped_numbers(r: &mut Record, b: &Biped) -> Result<Vec<String>> {
     let put = |r: &mut Record, path: &str, v: Val| r.set(path, v).map_err(|e| invalid(format!("bipd {path}: {e}")));
+    // The two games share team IDs through prophet. Species can change
+    // sides, so inheriting the target template's team is unsafe.
+    if b.default_team > 7 {
+        return Err(invalid(format!("unsupported bipd default team {}", b.default_team)));
+    }
+    put(r, "unit.default_team", Val::Enum(b.default_team))?;
     for (path, v) in biped_floats(b) {
         put(r, path, Val::Float(v))?;
     }

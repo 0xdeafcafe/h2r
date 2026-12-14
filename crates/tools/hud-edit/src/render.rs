@@ -552,7 +552,7 @@ pub struct Placed {
     pub hud: usize,
     pub key: WidgetKey,
     pub name: String,
-    /// The anchor point plus the offset.
+    /// The anchor point plus the offset and any effect translation.
     pub point: Option<[f32; 2]>,
     pub rect: Option<Rect>,
     /// The gate let it through (always, with the gate off).
@@ -625,7 +625,8 @@ pub struct Picture {
 /// The text a text widget draws (E `0x22a871`): with flag 1 the number
 /// its string names (`hud_input1`..`4`: the inputs), padded to two
 /// digits with flag 2 and three with 4; flag 8 the player's name;
-/// otherwise the string ID's name stands for its localized text.
+/// scoreboard tokens use sample values, and other string IDs stand for
+/// their localized text.
 pub fn widget_text(w: &Widget, string: Option<&str>, st: &HudState) -> String {
     let flags = w.flags();
     if flags & 8 != 0 {
@@ -651,7 +652,15 @@ pub fn widget_text(w: &Widget, string: Option<&str>, st: &HudState) -> String {
         };
         return format!("{v:0pad$}");
     }
-    format!("<{name}>")
+    // Runtime scoreboard tokens stand for short values. Measure sample
+    // values in the offline preview just as we do for the player name.
+    match name {
+        "scoreboard_playerscore" => "12".to_owned(),
+        "scoreboard_otherplayerscore" => "9".to_owned(),
+        "scoreboard_timeleft" => "5:00".to_owned(),
+        "scoreboard_variantname" => "Slayer".to_owned(),
+        _ => format!("<{name}>"),
+    }
 }
 
 /// The texel at `(x, y)` of a meter, as `widget_legacy_meter` leaves it:
@@ -738,7 +747,9 @@ fn draw_bitmap<R: Read + Seek>(
     p: &mut Placed,
 ) {
     let mode = st.mode;
-    let Some(point) = p.point else { return };
+    let Some(mut point) = p.point else { return };
+    let scale = crate::effects::apply(map, w, st, &mut point, &mut p.notes);
+    p.point = Some(point);
     let Some(bitmap) = w.bitmap() else {
         p.notes.push("no bitmap".into());
         return;
@@ -755,7 +766,8 @@ fn draw_bitmap<R: Read + Seek>(
         None => sprite,
     };
     p.notes.extend(sprite.note.clone());
-    let rect = place::bitmap_rect(point, sprite.size, w.registration(mode));
+    let size = [sprite.size[0] * scale[0], sprite.size[1] * scale[1]];
+    let rect = place::bitmap_rect(point, size, w.registration(mode));
     p.rect = Some(rect);
     if !p.shown {
         return;
@@ -763,7 +775,11 @@ fn draw_bitmap<R: Read + Seek>(
     let fill = meter_fill(map, w, st, (h, answers));
     let flags = w.flags();
     let [x0, y0] = [rect.x0.round() as i32, rect.y0.round() as i32];
-    let [pw, ph] = sprite.px;
+    let [sw, sh] = sprite.px;
+    let [pw, ph] = size.map(|v| v.round().max(0.0) as u32);
+    if sw == 0 || sh == 0 || pw == 0 || ph == 0 {
+        return;
+    }
     // A turn about the sprite's centre: each pixel reads the texel turned
     // back, within the sprite's own rectangle (corners turned out of it
     // are not drawn).
@@ -773,8 +789,13 @@ fn draw_bitmap<R: Read + Seek>(
         .filter(|a| *a != 0.0)
         .map(|a| (a.sin(), a.cos()));
     let mut cover = Cover::new();
-    for y in 0..ph {
-        for x in 0..pw {
+    // Bound the work by the canvas, even for a very large authored scale.
+    let visible = |origin: i32, len: u32, limit: u32| {
+        let edge = |v: u32| (i64::from(v) - i64::from(origin)).clamp(0, i64::from(len)) as u32;
+        edge(0)..edge(limit)
+    };
+    for y in visible(y0, ph, H) {
+        for x in visible(x0, pw, W) {
             // The texel this pixel shows, before mirroring.
             let (tx, ty) = match turn {
                 None => (x, y),
@@ -790,11 +811,15 @@ fn draw_bitmap<R: Read + Seek>(
                 }
             };
             // Flags bits 0 and 1 mirror the texture (0x22b29c).
-            let sx = if flags & 1 != 0 { pw - 1 - tx } else { tx };
-            let sy = if flags & 2 != 0 { ph - 1 - ty } else { ty };
+            let sample = |d: u32, dst: u32, src: u32| {
+                (((d as f32 + 0.5) * src as f32 / dst as f32) as u32).min(src - 1)
+            };
+            let (sx, sy) = (sample(tx, pw, sw), sample(ty, ph, sh));
+            let sx = if flags & 1 != 0 { sw - 1 - sx } else { sx };
+            let sy = if flags & 2 != 0 { sh - 1 - sy } else { sy };
             let c = match &sprite.rgba {
                 Some(rgba) => {
-                    let i = ((sy * pw + sx) * 4) as usize;
+                    let i = ((sy * sw + sx) * 4) as usize;
                     let t = [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]];
                     let t = match fill {
                         Some(f) => meter(t, f),
@@ -804,14 +829,15 @@ fn draw_bitmap<R: Read + Seek>(
                 }
                 // No texels: a hatched stand-in of the sprite's size.
                 None => {
-                    if (x + y) % 6 < 2 {
+                    if (x % 6 + y % 6) % 6 < 2 {
                         [255, 80, 200, 160]
                     } else {
                         [255, 80, 200, 40]
                     }
                 }
             };
-            let (cx, cy) = (x0 + x as i32, y0 + y as i32);
+            let cx = (i64::from(x0) + i64::from(x)) as i32;
+            let cy = (i64::from(y0) + i64::from(y)) as i32;
             if c[3] > 64 {
                 cover.set(cx, cy);
             }
@@ -832,7 +858,9 @@ fn draw_text<R: Read + Seek>(
     p: &mut Placed,
 ) {
     let mode = st.mode;
-    let Some(point) = p.point else { return };
+    let Some(mut point) = p.point else { return };
+    crate::effects::apply(map, w, st, &mut point, &mut p.notes);
+    p.point = Some(point);
     if w.shader().is_none() {
         p.notes.push("no shader: the engine draws nothing (0x22aa2f)".into());
         return;
@@ -870,7 +898,7 @@ fn draw_text<R: Read + Seek>(
                 for x in 0..b.width {
                     let i = ((y * b.width + x) * 4) as usize;
                     let c = [b.rgba[i], b.rgba[i + 1], b.rgba[i + 2], b.rgba[i + 3]];
-                    let (cx, cy) = (x0 + x as i32, y0 + y as i32);
+                    let (cx, cy) = (x0.saturating_add(x as i32), y0.saturating_add(y as i32));
                     if c[3] > 64 {
                         cover.set(cx, cy);
                     }
@@ -885,9 +913,9 @@ fn draw_text<R: Read + Seek>(
                     if x % FALLBACK_CHAR[0] as i32 != 6 {
                         // Opaque only as the glyphs are (`c[3] > 64`).
                         if colour[3] > 64 {
-                            cover.set(x0 + x, y0 + y);
+                            cover.set(x0.saturating_add(x), y0.saturating_add(y));
                         }
-                        canvas.blend(x0 + x, y0 + y, colour);
+                        canvas.blend(x0.saturating_add(x), y0.saturating_add(y), colour);
                     }
                 }
             }

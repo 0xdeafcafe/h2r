@@ -55,7 +55,7 @@ pub struct Placed {
     /// Where its area came from: `corners` of a hill, else `default`.
     pub area_from: Option<&'static str>,
     pub label: Option<String>,
-    /// The flag's identifier: the hill's number.
+    /// The source flag's identifier. The flag type determines the hill.
     pub number: Option<i64>,
     /// Where the flags of a hill made of flags stand, in block order:
     /// each draws a [`CORNER_MARK`] point in the edit form (hovered or
@@ -408,7 +408,7 @@ pub(crate) fn soften(p: &Placed, faces: &mut [Vertex]) {
 /// Every marker of the placements and volumes, in block order, then the
 /// volumes'. `item` says what an item spawner makes and `modelled`
 /// whether its model draws over the pad.
-/// Three or more flags of one hill (type and identifier) are one `Hill`
+/// Three or more flags of one hill (flag type 11 through 18) are one `Hill`
 /// with the area `Area::of_hill` makes of them in block order: Halo 2's
 /// ring through four or more, the hull of three.
 pub fn placed(
@@ -434,17 +434,16 @@ pub fn placed_with(
 ) -> Vec<Placed> {
     let data: Vec<Gameplay> = markers.iter().map(gameplay).collect();
     let id_of = |m: &Marker| format!("{}[{}]", block_name(m.block), m.index);
-    let mut groups = BTreeMap::<(i64, i64), Vec<usize>>::new();
+    let mut groups = BTreeMap::<i64, Vec<usize>>::new();
     for (i, m) in markers.iter().enumerate() {
-        if let (BlockKind::NetgameFlags, Some(t @ 11..=18), Some(id)) =
-            (m.block, data[i].flag_type, data[i].identifier)
+        if let (BlockKind::NetgameFlags, Some(t @ 11..=18)) = (m.block, data[i].flag_type)
             && area_of(m).is_none()
         {
-            groups.entry((t, id)).or_default().push(i);
+            groups.entry(t).or_default().push(i);
         }
     }
     // The groups that make one hill: three or more flags with a ring.
-    let hulls: BTreeMap<(i64, i64), ([f32; 3], Area)> = groups
+    let hulls: BTreeMap<i64, ([f32; 3], Area)> = groups
         .iter()
         .filter(|(_, g)| g.len() >= 3)
         .filter_map(|(k, g)| {
@@ -484,7 +483,7 @@ pub fn placed_with(
                 corners: Vec::new(),
             }),
             BlockKind::NetgameFlags => {
-                let key = d.flag_type.zip(d.identifier);
+                let key = d.flag_type;
                 if let Some(area) = area_of(m)
                     && let Some(kind) = d.flag_type.and_then(flag_kind)
                     && kind.area().is_some()
@@ -823,7 +822,7 @@ mod tests {
     }
 
     /// Three corners of a hill are one `Hill` at the hull's centre; two
-    /// are two, and another identifier is another hill.
+    /// are two. Like the rules host, group by flag type even when identifiers differ.
     #[test]
     fn a_hills_corners_give_one_hill() {
         let corners = [
@@ -834,7 +833,7 @@ mod tests {
             flag(4, [50.0, 0.0, 0.0]),
             flag(5, [52.0, 0.0, 0.0]),
         ];
-        let fields = [(11, 1), (11, 1), (11, 1), (11, 1), (12, 1), (12, 1)];
+        let fields = [(11, 0), (11, 0), (11, 1), (11, 1), (12, 1), (12, 1)];
         let out = placed(
             &corners,
             |m| Gameplay {

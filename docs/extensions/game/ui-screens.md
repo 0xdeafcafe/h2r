@@ -434,10 +434,15 @@ logs"); the sign-in prompt logs `signin prompt: ...` lines ([live.md](../../live
 
 ## Pointer
 
+Forge uses the panel's visible row bounds for hit testing
+(`forge_view::Panel::hit`). The pointer follows the absolute row index
+as the list scrolls, since the game can reuse a widget for another row.
+Hover and click use the same focus and selection handlers as the pad.
+
 A mouse or a VR hand drives the retail menus through the pad. The pointer
 tap (`crates/extensions/game-core/src/pointer_tap.rs`) sits on controller 0's
-`XInputGetState`, hit-tests the guest's widget tree and adds d-pad, A and B
-bits, so each screen's own handlers run unchanged. It reads the pointer
+`XInputGetState` and hit-tests the guest's widget tree. It sets digital
+d-pad bits and writes A and B to the pad's pressure array. It reads the pointer
 (`input::pointer`: a frame position, a moved flag, button edges, wheel
 notches) and publishes `menu_up`, true while a screen takes the pad.
 
@@ -455,7 +460,7 @@ pointer -> hit(frame pos) -> widget under it
 | Input | Pad |
 |---|---|
 | Hover, pointer moved | d-pad steps until the focus is the widget: up or down between rows of one list, the larger axis between the rest. One step is a press and a release, so a step is one `0x24c1c5` focus step. The focus is left alone while the pointer rests. |
-| Primary press | The same walk, then A held two reads once the focused widget is, or is inside, the hovered one. Dropped after 500 ms. |
+| Primary press | Walk to the hovered widget, allowing 500 ms per step, then hold A for two reads. A screen change ends the pulse immediately. |
 | Secondary press | B. |
 | Wheel notch | One up or down step; the hover walk stops until the pointer moves. |
 
@@ -519,7 +524,7 @@ variant is loaded once per process.
 
 ## Rules and limits
 
-- **Continue on A over the focused row only.** A selects the focused row (Start Level goes on, a value row changes), B goes back, and the class takes no extra buttons (`ListClass::action_buttons(&[])`). A list has a visible Start Level row first. X, Start or A over any row as a continue reads as a mystery.
+- **Continue on A over the focused row only.** A selects the focused row (Start Level goes on, a value row changes), B goes back, and the class takes no extra buttons (`ListClass::action_buttons(&[])`). Mission Setup opens a review with Start Level focused. Only A on that action starts the level.
 - **Give a widget of ours the animation of the retail screen it copies.** A text or bitmap block with animation 0 has no transition: it stays fully drawn through its screen's out transition (`TextBlock::animation`, `PictureSpec::animation`).
 - **Our screens are built on the Controls tag, whose list lays out 6 rows (5 seen).** A layout that wants the page's height sets `ListLayout::visible`; the rows past the Controls handler's six item widgets come from item widgets of ours (`list_class::extra_items`).
 - **Run a level start from the press with our screen up when the press itself pushes the next screen** (the difficulty's loading screen). Running a retail press from the destructor of a closed screen of ours makes the player watch the screen underneath come back first, and races the stack when the close comes early. Otherwise run it after the close (Lifecycle).
@@ -543,6 +548,12 @@ variant is loaded once per process.
   (`tags::ui::justification`: 0 left, 1 right, 2 centred), focused bright,
   others at 55%; the frame (flag bit 0) on every row, lit on the focused
   one; text with a drop shadow, button glyphs in the font's own colours.
+
+`Disc::replace_package_art` overlays the UI package's PNGs at the bitmap
+indices assigned by `ui_art::ALL`. For example, `mp_games2` has eleven
+retail images and the package's first icon is image 11. An unsaved
+`Disc::set_image` edit takes precedence until cleared. Refreshing the
+package drops cached images for missing files and keeps unsaved edits.
 
 ### Font ids
 

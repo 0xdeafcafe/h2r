@@ -4,7 +4,7 @@
 //! man cannons (`h3_store_import_tests`).
 
 use super::*;
-use crate::physics_shapes::{PhantomTerms, PhantomVolume, box_points};
+use crate::physics_shapes::{PhantomTerms, PhantomVolume, box_points, read_shapes};
 
 const IDENTITY: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 

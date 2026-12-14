@@ -126,10 +126,13 @@ type Answer = std::result::Result<Option<LevelImage>, String>;
 
 /// (level, sandbox) to its answer; a pair with none is native.
 #[derive(Default)]
-struct Fake(HashMap<(String, String), Answer>);
+struct Fake {
+    answers: HashMap<(String, String), Answer>,
+    id_checks: usize,
+}
 impl Fake {
     fn answer(&self, level: &str, sandbox: &str) -> Answer {
-        self.0
+        self.answers
             .get(&(level.to_owned(), sandbox.to_owned()))
             .cloned()
             .unwrap_or(Ok(None))
@@ -137,6 +140,7 @@ impl Fake {
 }
 impl LevelBuilds for Fake {
     fn id(&mut self, level: &str, sandbox: &str) -> std::result::Result<Option<String>, String> {
+        self.id_checks += 1;
         self.answer(level, sandbox).map(|a| a.map(|i| i.id))
     }
     fn image(&mut self, level: &str, sandbox: &str) -> Answer {
@@ -178,7 +182,7 @@ impl Rig {
         self.fake
             .lock()
             .unwrap()
-            .0
+            .answers
             .insert((level.to_owned(), sandbox.to_owned()), a);
     }
     fn read(&mut self, n: usize) -> Vec<u8> {
@@ -190,6 +194,16 @@ impl Rig {
 }
 
 const PATH: &str = "maps\\level.map";
+
+#[test]
+fn level_map_only_checks_a_build_id_after_serving_the_map() {
+    let mut r = rig();
+    assert!(!r.backend.map_changed(PATH));
+    assert_eq!(r.fake.lock().unwrap().id_checks, 0);
+    r.backend.stat(PATH).unwrap();
+    assert!(!r.backend.map_changed(PATH));
+    assert_eq!(r.fake.lock().unwrap().id_checks, 1);
+}
 
 /// The native sandbox is the inner backend's file; another is its image,
 /// built for that pair.
@@ -302,6 +316,39 @@ fn level_map_a_failed_build_refuses_the_open() {
     assert_eq!(r.read(LEN), r.disc);
 }
 
+#[test]
+fn level_map_a_refused_stat_can_retry_under_another_sandbox_without_a_slot() {
+    let mut r = rig();
+    r.give("level", "bad", Err("missing tag".into()));
+    r.active.set("bad");
+    assert!(matches!(r.backend.stat(PATH), Err(Error::FileCorrupt)));
+
+    // No slot was copied, so no map_changed call precedes this stat.
+    r.active.set("native");
+    assert_eq!(r.backend.stat(PATH).unwrap().end_of_file, LEN as u64);
+    assert_eq!(r.read(LEN), r.disc);
+}
+
+#[test]
+fn level_map_eviction_does_not_forget_a_copied_slots_build() {
+    let mut r = rig();
+    r.active.set("halo1");
+    for (i, name) in ["level", "other", "third"].iter().enumerate() {
+        let img = image(&r.dir.0, &r.dir.0, name, &bytes(i as u8, LEN));
+        r.give(name, "halo1", Ok(Some(img)));
+        let path = format!("maps\\{name}.map");
+        r.backend.opened(&path);
+        r.backend.closed(&path);
+    }
+    assert_eq!(r.backend.level_of("level"), None);
+    assert!(!r.backend.map_changed(PATH), "eviction alone is no change");
+    assert_eq!(r.backend.level_of("level"), None, "check leaves image cold");
+    r.active.set("native");
+    assert!(r.backend.map_changed(PATH), "the guest still holds halo1");
+    assert!(!r.backend.map_changed(PATH), "reported once");
+    assert_eq!(r.read(LEN), r.disc);
+}
+
 /// An image whose raw file is gone is refused where it loads, with the
 /// hash in the line, not served until a copy of the whole map meets the
 /// extent (a map copy stops there and the game returns to the menu).
@@ -351,4 +398,47 @@ fn level_map_drops_closed_images_past_the_newest_two() {
     let mut buf = vec![0u8; LEN];
     assert_eq!(r.backend.read_at(&path("l1"), 0, &mut buf).unwrap(), LEN);
     assert_eq!(buf, data[1], "a dropped level loads again");
+}
+
+#[test]
+fn studio_pins_the_open_layout_and_streams_raw_ranges_on_both_paths() {
+    use vfs::level_map::{LevelPaths, LevelServe};
+    for imported in [false, true] {
+        let mut r = rig();
+        let data = bytes(0x21, LEN);
+        let hash = tags::repo::hex(&tags::repo::sha256(&data));
+        let img = image(&r.dir.0, &r.dir.0, "studio", &data);
+        if imported {
+            r.give("level", "native", Ok(Some(img)));
+        } else {
+            let maps = r.dir.0.join("maps");
+            std::fs::create_dir_all(&maps).unwrap();
+            std::fs::rename(img.skeleton, maps.join("level.skel")).unwrap();
+            std::fs::rename(img.extents, maps.join("level.extents")).unwrap();
+        }
+        let mut serve = LevelServe {
+            root: r.dir.0.clone(),
+            builds: SharedBuilds(r.fake.clone()),
+            active: r.active.clone(),
+            paths: LevelPaths::default(),
+            preview: None,
+        };
+        assert!(serve.pin_preview("level", &"ab".repeat(32), imported).is_err());
+        assert!(serve.preview.is_none());
+        serve.pin_preview("level", &hash, imported).unwrap();
+        r.give("level", "native", Err("must not rebuild a pinned document".into()));
+        r.backend = r.backend.with_preview(serve.preview.clone());
+        assert_eq!(r.read(LEN), data);
+        assert!(!r.backend.map_changed("maps\\level.map"));
+        assert!(matches!(r.backend.file_source("maps\\level.map"), Some(FileSource::Stream(_))));
+        let path = "offer\\level.map";
+        serve.paths.register(path, "level");
+        let mut offer = LevelMapBackend::on_paths(
+            Disc(path.into(), r.disc), serve.root, serve.builds, serve.active, serve.paths,
+        ).with_preview(serve.preview);
+        let mut range = [0; 64];
+        let at = RAW.0 - 16;
+        assert_eq!(offer.read_at(path, at, &mut range).unwrap(), range.len());
+        assert_eq!(range, &data[at as usize..at as usize + range.len()]);
+    }
 }

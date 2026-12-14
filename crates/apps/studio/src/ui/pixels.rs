@@ -109,6 +109,7 @@ impl Channels {
 /// The bench's own state: the pictures on the GPU and how the image shows.
 #[derive(Default)]
 pub struct PixelsUi {
+    viewed: Option<String>,
     pictures: MapListUi,
     channels: Channels,
     /// The image's picture and what it was made from: revision, mip and
@@ -149,10 +150,14 @@ fn shown(rgba: &[u8], channels: Channels) -> Vec<u8> {
 /// The Pixels bench of `tag` (`bitm:<path>`).
 pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &str) {
     let want = tag_text(tag);
-    if app.pixels.tag.as_deref() != Some(want.as_str()) {
-        if let Err(e) = app.pixels_open(&want, None) {
-            app.pixels.status = e;
-        }
+    if app.pixels.tag.as_deref() != Some(want.as_str())
+        && let Err(e) = app.pixels_open(&want, None)
+    {
+        states::failed(ui, "Could not open the bitmap", &e);
+        return;
+    }
+    if st.viewed.as_deref() != Some(want.as_str()) {
+        st.viewed = Some(want.clone());
         app.bitmap_preview.recall(&want);
         st.manual_zoom = false;
         st.find.clear();
@@ -171,7 +176,7 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
     if panes.beside {
         ui.same_line();
     }
-    theme::fixed_pane(ui, "##px-right", panes.in_use, || in_use(ui, app, gpu, st));
+    theme::inset_pane(ui, "##px-right", panes.in_use, || in_use(ui, app, gpu, st));
     layers(ui, app);
     image(ui, app, gpu, st);
     file(ui, app);
@@ -205,7 +210,7 @@ fn import_row(ui: &Ui, app: &mut App, tag: &str, as_layer: bool) {
     } else {
         "Import PNG##px-import"
     };
-    if ui.button(label) && !app.pixels.path.is_empty() {
+    if crate::theme::ButtonKind::Secondary.draw(ui, label) && !app.pixels.path.is_empty() {
         let path = app.pixels.path.clone();
         let name = path
             .rsplit('/')
@@ -942,7 +947,7 @@ fn file(ui: &Ui, app: &mut App) {
     }
     let tag = app.pixels.tag.clone().unwrap_or_default();
     import_row(ui, app, &tag, true);
-    if ui.button("Save as raw patch##px-save") {
+    if crate::theme::ButtonKind::Primary.draw(ui, "Save as raw patch##px-save") {
         app.pixels.status = match app.pixels_save(None, None) {
             Ok((pkg, id)) => format!("saved: {id} in {pkg}"),
             Err(e) => e,

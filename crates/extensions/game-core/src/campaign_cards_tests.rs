@@ -422,6 +422,14 @@ fn cards_are_read_from_each_campaign_s_folder() {
         .iter()
         .map(|m| ("halo1".to_owned(), (*m).to_owned()))
         .collect();
+    let store = content::store::tags_root(&dir).join("halo3");
+    let level = level_store::level_dir(&store, "010_jungle");
+    std::fs::create_dir_all(&level).unwrap();
+    std::fs::copy(cards.join("a10.png"), level.join("preview.png")).unwrap();
+    let art = read_cards(&dir, &[("halo3".into(), "010_jungle".into())]);
+    assert_eq!(art.len(), 1);
+    assert_eq!(art[0].name, tag_name("halo3", "010_jungle"));
+    assert_eq!(art[0].rgba, c.rgba);
     let got = read_cards(&dir, &levels);
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(got, [c]);

@@ -228,6 +228,68 @@ fn placing(extent: Extent) -> Tool {
 }
 
 #[test]
+fn duplicate_matches_properties_keeps_the_turn_and_leaves_the_source_alone() {
+    let mut s = session(3);
+    let mut w = Fake::default();
+    let source = Frame {
+        position: [5., 0., 0.],
+        rotation: [0.75, 0.1, 0.],
+    };
+    let id = crate::Endpoint::Added(s.place(&mut w, 1, 0, source).unwrap());
+    let mut tool = Tool::default();
+    tool.monitor = true;
+    tool.camera = Some(eye());
+    assert_eq!(Action::named("duplicate"), Some(Action::Duplicate));
+    let shortcut = tool.update(&s, 2, press(Action::Duplicate)).unwrap().unwrap();
+    assert_eq!(shortcut, tool.duplicate(&s, id).unwrap());
+    let Command::Duplicate { frame, .. } = shortcut else { panic!("expected duplicate") };
+    assert_eq!(frame.rotation, source.rotation);
+    assert_eq!(frame.position, [Extent::default().hold(), 0., 0.]);
+    tool.update(&s, 3, press(Action::Accept)).unwrap();
+    tool.set_orientation(1.);
+    let Command::Duplicate { frame, .. } = tool.update(&s, 4, press(Action::Duplicate)).unwrap().unwrap()
+    else { panic!("expected duplicate of the held preview") };
+    assert_eq!(frame.rotation, [1., 0., 0.]);
+    assert_eq!(s.thing(id).unwrap().frame, source);
+    assert_eq!(s.document().ops.len(), 1);
+}
+
+#[test]
+fn a_new_preview_never_duplicates_or_deletes_the_object_behind_it() {
+    let mut s = session(3);
+    let mut w = Fake::default();
+    let source = Frame { position: [5., 0., 0.], ..Default::default() };
+    let id = crate::Endpoint::Added(s.place(&mut w, 1, 0, source).unwrap());
+    let mut tool = placing(Extent::default());
+    assert_eq!(tool.update(&s, 2, press(Action::Duplicate)).unwrap(), None);
+    assert_eq!(tool.aimed_thing, Some(id));
+    assert_eq!(tool.update(&s, 3, press(Action::Delete)).unwrap(), None);
+    assert_eq!(tool.placing, None);
+    assert_eq!(tool.ghost, None);
+}
+
+#[test]
+fn wheel_changes_depth_while_flying_and_uses_the_same_wall_and_near_limits() {
+    let s = session(3);
+    let mut tool = placing(Extent::default());
+    let input = Input {
+        push: 0.5,
+        movement: [1., 0., 0.],
+        seconds: 0.1,
+        ..Default::default()
+    };
+    tool.update(&s, 1, input).unwrap();
+    let [depth, side, _] = tool.ghost.unwrap().position;
+    assert_eq!(depth, 1.75);
+    assert!((side + 0.6).abs() < 1e-5);
+    let scroll = |push| Input { push, ..Default::default() };
+    tool.update_with_surface(&s, 2, scroll(10.), |_| Some(2.)).unwrap();
+    assert_eq!(tool.ghost.unwrap().position[0], 2.);
+    tool.update(&s, 3, scroll(-10.)).unwrap();
+    assert_eq!(tool.ghost.unwrap().position[0], Extent::default().near());
+}
+
+#[test]
 fn a_new_object_is_held_in_front_by_its_size_and_never_around_the_camera() {
     let session = session(2);
     let big = Extent {
@@ -859,6 +921,14 @@ fn push(amount: f32) -> Input {
         seconds: 0.03,
         ..Default::default()
     }
+}
+
+#[test]
+fn precision_flight_does_not_disable_resize_steps() {
+    let (s, _, _, mut tool) = piece_session([64, 64, 64]);
+    let input = Input { fine: true, ..push(1.) };
+    tool.update(&s, 3, input).unwrap();
+    assert_eq!(tool.draft.unwrap().def.size, [80, 64, 64]);
 }
 
 #[test]

@@ -418,6 +418,65 @@ fn a_fall_out_of_the_map_during_a_bounce_is_bounced() {
 }
 
 #[test]
+fn personal_bests_follow_measured_launches_and_rise_from_each_contact() {
+    let mut c = super::Chain::default();
+    let sample = |z, vz| tick([0.0, 0.0, z], vz, true);
+    // A delayed launch on an unmarked seam. Neither the falling origin
+    // nor the position at the end of the verdict window is the takeoff.
+    for t in [sample(40.25, -6.0), sample(40.0, 0.0), sample(40.0, 12.0), sample(40.4, 11.8)] {
+        c.step(Some(&t), &[]);
+    }
+    assert_eq!(c.bests(), Bests::default());
+    c.step(Some(&sample(40.75, 11.6)), &[]);
+    assert_eq!(c.bests(), Bests { longest_chain: 1, fastest_launch: 12.0, highest_climb: 0.75 });
+    c.step(Some(&sample(42.0, 0.0)), &[]);
+    // The higher seam launches more slowly and climbs less. Its absolute
+    // peak is higher and the chain grows, but both earlier records stand.
+    for t in [
+        sample(41.25, -5.0), sample(41.0, 8.0), sample(41.25, 7.8),
+        sample(41.5, 7.6), sample(41.75, 7.4), sample(42.5, 0.0),
+    ] {
+        c.step(Some(&t), &[]);
+    }
+    let two = Bests { longest_chain: 2, fastest_launch: 12.0, highest_climb: 2.0 };
+    assert_eq!(c.bests(), two);
+    c.step(Some(&sample(100.0, 0.0)), &[]); // Teleport
+    c.step(None, &[]);
+    assert_eq!(c.bests(), two);
+    // The next life starts below zero. A single launch improves the
+    // climb alone, even though it never reaches the old elevation.
+    for t in [
+        sample(-9.75, -6.0), sample(-10.0, 9.0), sample(-9.75, 8.8),
+        sample(-9.5, 8.6), sample(-9.25, 8.4), sample(-7.0, 0.0),
+    ] {
+        c.step(Some(&t), &[]);
+    }
+    assert_eq!(c.bests(), Bests { highest_climb: 3.0, ..two });
+}
+
+#[test]
+fn personal_bests_ignore_previews_misses_and_a_replacement_unit() {
+    let mut m = Medals::new();
+    m.test(3, Some(0), 0, 9, false, true);
+    let mut ticks = vec![falling(FLOOR), tick(FLOOR, 2.0, true)];
+    ticks.extend((0..4).map(|_| tick([0.0, 0.0, 1.0], 1.0, true)));
+    for (i, t) in ticks.into_iter().enumerate() {
+        m.step(i as u32, &[Seen { slot: 3, user: Some(0), tick: Some(t) }], &[]);
+    }
+    assert_eq!(m.chain(3).unwrap().bests(), Bests::default());
+    for (i, t) in bounce_and_fly().into_iter().enumerate() {
+        m.step(10 + i as u32, &[Seen { slot: 3, user: Some(0), tick: Some(t) }], &[]);
+    }
+    let next = PlayerTick { unit: UNIT + 1, ..tick(FLOOR, 20.0, true) };
+    m.step(30, &[Seen { slot: 3, user: Some(0), tick: Some(next) }], &[]);
+    assert_eq!(
+        m.chain(3).unwrap().bests(),
+        Bests { longest_chain: 1, fastest_launch: 12.0, highest_climb: 0.0 }
+    );
+    assert_eq!(m.chain(0).unwrap().bests(), Bests::default());
+}
+
+#[test]
 fn every_player_has_a_chain_bots_too() {
     let spots = spots();
     let mut m = Medals::new();

@@ -730,8 +730,14 @@ fn registry_over(
                 .flatten()
                 .map(|store| {
                     Arc::new(
-                        crate::video_screen::model(store, crate::video_screen::Switches::PLATFORM)
-                            .expect("the video screen's model"),
+                        crate::video_screen::model(
+                            store,
+                            crate::video_screen::Switches {
+                                forge_body: local_forge,
+                                ..crate::video_screen::Switches::PLATFORM
+                            },
+                        )
+                        .expect("the video screen's model"),
                     )
                 }),
             campaigns: None,

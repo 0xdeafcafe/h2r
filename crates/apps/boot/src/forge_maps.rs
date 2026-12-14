@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
+use anyhow::Context;
 use content::manifest::{MANIFEST_FILE, Manifest};
 use content::{MapId, store};
 use content_hash::Sha256;
@@ -45,6 +46,53 @@ impl DiscMaps {
             .as_deref()
             .map_err(Clone::clone)
     }
+}
+
+/// Direct Forge starts have no lobby to prepare the editing kit. Leave
+/// custom play copies and non-disc levels on their own source.
+pub fn prepare_level(
+    level: &game::level_boot::Request,
+    disc: &std::path::Path,
+    data: &std::path::Path,
+) -> anyhow::Result<()> {
+    use game::map_variant;
+    if level.kind != game::level_boot::Kind::Multiplayer
+        || level.options.is_some()
+        || level.scenario.contains(':')
+        || game::map_override::dir().is_some_and(|d| {
+            d.join(format!("{}.map", level.name)).is_file()
+                || workspace::serve::StorePreview::read(&d)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|preview| preview.stem.eq_ignore_ascii_case(&level.name))
+        })
+    {
+        return Ok(());
+    }
+    let maps = DiscMaps::new(disc.to_owned(), data.to_owned());
+    if maps.installed(&level.name).is_none() {
+        return Ok(());
+    }
+    let maps: map_variant::SharedMaps = std::sync::Arc::new(Mutex::new(Box::new(maps)));
+    if let Some(worker) = map_variant::pick_kit(&level.name, None, game::skulls::DEFAULT_PROFILE, &maps) {
+        worker.join().map_err(|_| anyhow::anyhow!("Forge kit build stopped"))?;
+    }
+    if let Some(why) = map_variant::hold() {
+        anyhow::bail!("{why}");
+    }
+    Ok(())
+}
+
+/// Resolve after the boot has installed the offers, before the level
+/// loader records the scenario it waits for.
+pub fn select_level(level: &mut game::level_boot::Request) -> anyhow::Result<()> {
+    let Some(id) = game::map_variant::kit_start() else { return Ok(()) };
+    let catalogue = game::map_select::current().context("Forge needs the multiplayer map list")?;
+    let map = catalogue.package_map(id)
+        .with_context(|| format!("The Forge kit for {} has no installed map slot", level.name))?;
+    level.scenario = map.path.clone();
+    level.map = map.id;
+    Ok(())
 }
 
 impl Maps for DiscMaps {
@@ -83,26 +131,24 @@ impl Maps for DiscMaps {
                 .map(|(_, source)| source.clone())
         })
         .map_err(|e| refusal_of(&doc.title, &e))?;
-        built
+        let dir = built
             .write_package(&store::maps_dir(&self.data))
-            .map_err(|e| refusal_of(&doc.title, &e))
+            .map_err(|e| refusal_of(&doc.title, &e))?;
+        // The lobby can start as soon as this worker returns. The watcher
+        // alone leaves a race between Ready and the new slot being visible.
+        game::map_select::publish_packages(&self.disc);
+        Ok(dir)
     }
 }
 
 fn hash_of(source: &MapSource) -> Option<Sha256> {
-    use std::io::{Read, Seek, SeekFrom};
+    if let Some(hash) = source.store_hash() {
+        return hash.parse().ok();
+    }
     if let Some(bytes) = &source.bytes {
         return Some(Sha256::of(bytes));
     }
-    let mut file = std::fs::File::open(&source.path).ok()?;
-    let (start, len) = match source.region {
-        Some(region) => region,
-        None => (0, file.metadata().ok()?.len()),
-    };
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut bytes = vec![0; usize::try_from(len).ok()?];
-    file.read_exact(&mut bytes).ok()?;
-    Some(Sha256::of(&bytes))
+    Some(Sha256::of(&source.read_base().ok()?))
 }
 
 /// The table's refusal a build error is (docs/extensions/forge/forge-map-variants.md,

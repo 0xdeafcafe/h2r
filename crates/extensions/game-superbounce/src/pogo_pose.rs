@@ -31,17 +31,12 @@
 //! landing and stretches out of a bounce. **Lean** turns the whole of the
 //! rider and the stick about the left axis through the pelvis joint.
 //!
-//! **Tricks** change the mounted layout by a weight that eases in over
-//! the first [`TRICK_EASE`] of the trick and out over the last, so each
-//! starts and ends on the mounted pose. The flips turn the whole of it
-//! about the left axis through the pelvis joint, a whole number of turns.
-//! In the Bar Spin the frame turns once about the shaft while the hands
-//! lift clear and the feet hop off the pegs. The 360 and the Flair turn
-//! the whole of it about the up axis through the pelvis joint. The Heel
-//! Clicker brings the heels together over the handlebar.
+//! **Tricks** load, extend and catch on separate beats. Tilt the rig and its
+//! contact targets together before releasing individual hands or feet.
+//! Whole turns carry that articulated pose about the pelvis.
 //!
-//! **Mount and dismount** blend every row from the game's to the mounted
-//! one by the sample's `mounted`, eased.
+//! **Carry** folds the right arm around the shaft, keeping the runner's
+//! stride. Mount and dismount ease between this pose and the mounted one.
 
 use std::sync::OnceLock;
 
@@ -59,8 +54,8 @@ type M3 = [[f32; 3]; 3];
 pub const LEFT: usize = 0;
 /// The right side's.
 pub const RIGHT: usize = 1;
-/// The share of a trick its weight eases in over, and out over.
-pub const TRICK_EASE: f32 = 0.15;
+/// The camera pull eases over this share at either end of a trick.
+pub const TRICK_EASE: f32 = 0.26;
 /// How far the pelvis drops toward the stick at full squash.
 pub const SQUASH_DROP: f32 = 0.045;
 /// How far the pelvis rises off it at full stretch.
@@ -74,7 +69,7 @@ pub const STRETCH_SPINE: f32 = 5.0;
 /// The pitch of the rider and the stick at full lean, degrees.
 pub const LEAN_PITCH: f32 = 14.0;
 /// The Heel Clicker's left foot joint, from the pelvis joint.
-const HEEL_CLICK: V3 = [0.17, 0.015, 0.06];
+const HEEL_CLICK: V3 = [0.211, 0.023, 0.156];
 /// And the arch of its back at each spine segment, degrees.
 const HEEL_CLICK_SPINE: f32 = -6.0;
 /// The node rows a stick has: the frame and the piston.
@@ -182,6 +177,11 @@ fn cols(x: V3, y: V3, z: V3) -> M3 {
 fn ry(a: f32) -> M3 {
     let (s, c) = a.sin_cos();
     [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]]
+}
+
+fn rx(a: f32) -> M3 {
+    let (s, c) = a.sin_cos();
+    [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]]
 }
 
 /// A yaw: about the up axis, +X toward +Y.
@@ -419,6 +419,7 @@ pub struct Skeleton {
     /// Every node, parents before children.
     order: Vec<usize>,
     roles: Result<Roles, String>,
+    carry_grip: Option<CarryGrip>,
 }
 
 impl Skeleton {
@@ -448,6 +449,7 @@ impl Skeleton {
             bones,
             order,
             roles: Err(String::new()),
+            carry_grip: None,
         };
         s.roles = if s.order.len() != n {
             Err("its nodes' parents loop".into())
@@ -456,6 +458,9 @@ impl Skeleton {
         } else {
             s.find_roles(&keys.bones)
         };
+        if let Ok(roles) = &s.roles {
+            s.carry_grip = CarryGrip::bind(&s, roles.arms[RIGHT].end);
+        }
         s
     }
 
@@ -566,7 +571,13 @@ struct Plan {
     spine_pitch: f32,
     neck_pitch: f32,
     head_pitch: f32,
-    foot_pitch: f32,
+    spine_yaw: f32,
+    look: f32,
+    knee: [V3; 2],
+    elbow: [V3; 2],
+    foot: [M3; 2],
+    hand: [M3; 2],
+    tilt: M3,
     /// The stick's origin with no spin.
     stick: V3,
     /// The frame's turn about the shaft, radians.
@@ -593,11 +604,39 @@ fn hand_turn(keys: &Keys, side: usize) -> M3 {
     rz(if side == RIGHT { -yaw } else { yaw })
 }
 
-/// A trick's weight at `progress`: in over the first [`TRICK_EASE`], out
+/// Camera weight at `progress`: in over the first [`TRICK_EASE`], out
 /// over the last.
 pub fn trick_weight(progress: f32) -> f32 {
     let p = clamp01(progress);
     ease(p / TRICK_EASE) * ease((1.0 - p) / TRICK_EASE)
+}
+
+/// Smooth steps in normalized trick time. Separate entry and exit windows
+/// let a limb lead the body on release and trail it on the catch.
+fn ramp(t: f32, start: f32, end: f32) -> f32 {
+    ease((t - start) / (end - start))
+}
+
+fn beat(t: f32, start: f32, peak: f32, release: f32, end: f32) -> f32 {
+    ramp(t, start, peak) * (1.0 - ramp(t, release, end))
+}
+
+impl Plan {
+    /// Tip the shaft about the middle of the bar. Move the four targets
+    /// and their local palm/sole offsets in exactly the same frame.
+    fn move_rig(&mut self, rig: &Rig, shift: V3, pitch: f32, bank: f32) {
+        let pivot = add(self.stick, scale(add(rig.grip_l, rig.grip_r), 0.5));
+        let tilt = m_mul(rx(bank.to_radians()), ry(pitch.to_radians()));
+        let move_point = |v| add(add(pivot, shift), m_vec(tilt, sub(v, pivot)));
+        self.tilt = tilt;
+        self.stick = move_point(self.stick);
+        for side in [LEFT, RIGHT] {
+            self.wrist[side] = move_point(self.wrist[side]);
+            self.ankle[side] = move_point(self.ankle[side]);
+            self.hand[side] = m_mul(tilt, self.hand[side]);
+            self.foot[side] = tilt;
+        }
+    }
 }
 
 fn plan(keys: &Keys, rig: &Rig, sample: &Sample) -> Plan {
@@ -614,7 +653,13 @@ fn plan(keys: &Keys, rig: &Rig, sample: &Sample) -> Plan {
         spine_pitch: k.spine_pitch.to_radians(),
         neck_pitch: k.neck_pitch.to_radians(),
         head_pitch: k.head_pitch.to_radians(),
-        foot_pitch: 0.0,
+        spine_yaw: 0.0,
+        look: 0.0,
+        knee: std::array::from_fn(|s| mirror(k.knee, s)),
+        elbow: std::array::from_fn(|s| mirror(k.elbow, s)),
+        foot: [IDENT; 2],
+        hand: std::array::from_fn(|s| hand_turn(keys, s)),
+        tilt: IDENT,
         stick,
         spin: 0.0,
         ankle: std::array::from_fn(|s| sub(add(stick, pegs[s]), mirror(k.sole, s))),
@@ -647,57 +692,237 @@ fn plan(keys: &Keys, rig: &Rig, sample: &Sample) -> Plan {
     let Some((trick, progress)) = sample.trick else {
         return p;
     };
-    let w = trick_weight(progress);
+    let u = clamp01(progress);
+    if u == 0.0 || u == 1.0 {
+        return p;
+    }
     let t = &keys.tricks;
+    let tucked = clamp01(sample.tuck);
+    // Load into the pegs, open, then absorb the catch. The timing is
+    // local to each move, so shortened flights still get all three beats.
+    let (wind, open, hold, catch) = match trick {
+        Trick::NoHander => (0.13, 0.39, 0.62, 0.88),
+        Trick::CanCan => (0.16, 0.42, 0.56, 0.86),
+        Trick::BarSpin => (0.10, 0.28, 0.71, 0.90),
+        Trick::Superman => (0.14, 0.44, 0.65, 0.91),
+        Trick::HeelClicker => (0.12, 0.38, 0.61, 0.89),
+        Trick::Backflip => (0.13, 0.40, 0.56, 0.83),
+        Trick::DoubleBackflip => (0.09, 0.30, 0.69, 0.91),
+        Trick::FrontFlip => (0.11, 0.34, 0.54, 0.81),
+        Trick::ThreeSixty => (0.17, 0.41, 0.63, 0.86),
+        Trick::Flair => (0.13, 0.36, 0.60, 0.87),
+    };
+    let load = beat(u, 0.0, wind, wind, open);
+    let show = beat(u, wind, open, hold, catch);
+    let land = beat(u, hold, catch, catch, 1.0);
+    let bend = load + 0.78 * land;
+    p.pelvis[2] -= 0.021 * bend;
+    p.spine_pitch += (5.0 * bend).to_radians();
+    p.head_pitch -= (8.0 * bend).to_radians();
+    for side in [LEFT, RIGHT] {
+        p.knee[side] = add(p.knee[side], mirror([0.0, 0.36 * bend, 0.0], side));
+    }
     match trick {
         Trick::NoHander => {
-            for s in [LEFT, RIGHT] {
-                p.wrist[s] = lerp(p.wrist[s], add(p.pelvis, mirror(t.no_hander.hand, s)), w);
+            // Pop the bar forward and fan the hands up, left first.
+            p.move_rig(
+                rig,
+                [0.035 * show, 0.0, -0.032 * show],
+                8.0 * show,
+                -3.0 * show,
+            );
+            p.spine_pitch += show * t.no_hander.spine_pitch.to_radians();
+            p.spine_yaw = (8.0 * show - 5.0 * load).to_radians();
+            for (side, sign) in [(LEFT, 1.0), (RIGHT, -1.0)] {
+                let reach = beat(
+                    u,
+                    wind - sign * 0.04,
+                    open - sign * 0.04,
+                    hold + sign * 0.035,
+                    catch + sign * 0.035,
+                );
+                let target = add(
+                    mirror(t.no_hander.hand, side),
+                    [-0.065 * sign, 0.0, 0.105 + 0.024 * sign],
+                );
+                p.wrist[side] = lerp(p.wrist[side], add(p.pelvis, target), reach);
+                p.wrist[side][1] += sign * 0.18 * reach * (1.0 - reach);
+                p.hand[side] = m_mul(rx(sign * reach * 0.8), p.hand[side]);
+                p.elbow[side] = lerp(p.elbow[side], [-0.8, 0.32 * sign, -1.0], reach);
+                p.knee[side][1] += sign * 0.52 * show;
             }
-            p.spine_pitch += w * t.no_hander.spine_pitch.to_radians();
         }
         Trick::CanCan => {
-            p.ankle[RIGHT] = lerp(p.ankle[RIGHT], add(p.pelvis, t.can_can.foot), w);
+            // Chamber outside the right grip. Cross only once the boot
+            // is ahead of the shaft. Reverse that route to find the peg.
+            let chamber = beat(u, 0.085, 0.30, 0.70, 0.92);
+            let kick = beat(u, 0.28, 0.45, 0.58, 0.73);
+            p.move_rig(
+                rig,
+                [0.01 * show, -0.018 * show, 0.012 * show],
+                4.0 * show,
+                -5.0 * show,
+            );
+            p.spine_yaw = (8.0 * load - 11.0 * show).to_radians();
+            p.look = 0.52 * show;
+            p.knee[LEFT][1] += 0.85 * show;
+            p.knee[RIGHT] = lerp(p.knee[RIGHT], [0.8, -0.85, 0.48], chamber);
+            let across = add(t.can_can.foot, [0.018, 0.060, 0.125]);
+            let boot = lerp([0.19, -0.148, -0.052], across, kick);
+            p.ankle[RIGHT] = lerp(p.ankle[RIGHT], add(p.pelvis, boot), chamber);
+            p.foot[RIGHT] = m_mul(m_mul(rz(0.71 * kick), ry(-0.51 * chamber)), p.tilt);
         }
         Trick::BarSpin => {
-            p.spin = std::f32::consts::TAU * ease(progress);
-            for s in [LEFT, RIGHT] {
-                p.wrist[s] = add(p.wrist[s], scale(mirror(t.bar_spin.hand_lift, s), w));
-                p.ankle[s][2] += w * t.bar_spin.hop;
+            // Throw with the right, float in a split stance, catch left.
+            p.spin = std::f32::consts::TAU * ramp(u, 0.20, 0.80);
+            p.spine_yaw = (12.0 * load - 9.0 * show + 7.0 * land).to_radians();
+            p.spine_pitch -= 0.16 * show;
+            p.look = 0.32 * show;
+            for (side, sign) in [(LEFT, 1.0), (RIGHT, -1.0)] {
+                let release = beat(
+                    u,
+                    0.085 - sign * 0.035,
+                    0.25 - sign * 0.035,
+                    0.75 - sign * 0.035,
+                    0.915 - sign * 0.035,
+                );
+                let sweep = add(
+                    mirror(t.bar_spin.hand_lift, side),
+                    [0.065 * sign, 0.066 * sign, 0.035 - sign * 0.032],
+                );
+                p.wrist[side] = add(p.wrist[side], scale(sweep, release));
+                p.ankle[side] = add(
+                    p.ankle[side],
+                    scale(
+                        [
+                            0.075 * sign,
+                            0.117 * sign,
+                            t.bar_spin.hop + 0.04 + sign * 0.026,
+                        ],
+                        show,
+                    ),
+                );
+                p.foot[side] = m_mul(rz(0.44 * sign * show), ry(-sign * 0.55 * show));
+                p.hand[side] = m_mul(rz(sign * 0.85 * release), p.hand[side]);
             }
         }
         Trick::Superman => {
+            // Hips lead the launch. Sweep the boots out round the pegs
+            // before trailing them in a long, slightly split line.
             let s = &t.superman;
-            p.pelvis = add(p.pelvis, scale(s.pelvis, w));
-            p.pelvis_pitch = mix(p.pelvis_pitch, s.pelvis_pitch.to_radians(), w);
-            p.spine_pitch = mix(p.spine_pitch, s.spine_pitch.to_radians(), w);
-            p.head_pitch = mix(p.head_pitch, s.head_pitch.to_radians(), w);
-            p.foot_pitch = w * s.foot_pitch.to_radians();
-            for side in [LEFT, RIGHT] {
-                p.ankle[side] = lerp(p.ankle[side], add(p.pelvis, mirror(s.foot, side)), w);
+            let sweep = beat(u, 0.08, 0.32, 0.72, 0.93);
+            p.move_rig(
+                rig,
+                [0.0, 0.0, 0.065 * (1.0 - tucked) * show],
+                -13.0 * show,
+                9.0 * show,
+            );
+            p.pelvis = add(p.pelvis, scale(s.pelvis, show));
+            p.pelvis_pitch = mix(p.pelvis_pitch, s.pelvis_pitch.to_radians(), show);
+            p.spine_pitch = mix(p.spine_pitch, s.spine_pitch.to_radians(), show);
+            p.head_pitch = mix(p.head_pitch, s.head_pitch.to_radians(), show);
+            for (side, sign) in [(LEFT, 1.0), (RIGHT, -1.0)] {
+                let trail = beat(
+                    u,
+                    0.21 - sign * 0.035,
+                    0.48 - sign * 0.035,
+                    0.61 + sign * 0.035,
+                    0.84 + sign * 0.035,
+                );
+                let boot = add(mirror(s.foot, side), [0.008, sign * 0.042, sign * 0.061]);
+                let path = lerp([-0.088, sign * 0.161, -0.125], boot, trail);
+                p.ankle[side] = lerp(p.ankle[side], add(p.pelvis, path), sweep);
+                p.foot[side] = m_mul(ry(s.foot_pitch.to_radians() * trail), p.tilt);
+                p.knee[side] = lerp(p.knee[side], [0.1, sign * 0.55, -1.0], sweep);
             }
         }
         Trick::HeelClicker => {
+            // Wide straddle first, then a short click with toes splayed.
+            let click = beat(u, 0.345, 0.475, 0.535, 0.67);
+            let split = beat(u, 0.095, 0.36, 0.65, 0.90);
+            p.move_rig(rig, [0.015 * show, 0.0, -0.022 * show], 7.0 * show, 0.0);
+            p.spine_pitch += show * HEEL_CLICK_SPINE.to_radians();
+            p.head_pitch += 0.28 * show;
             for side in [LEFT, RIGHT] {
-                p.ankle[side] = lerp(p.ankle[side], add(p.pelvis, mirror(HEEL_CLICK, side)), w);
+                let boot = lerp([0.16, 0.222, 0.06], HEEL_CLICK, click);
+                p.ankle[side] = lerp(p.ankle[side], add(p.pelvis, mirror(boot, side)), split);
+                p.knee[side] = lerp(p.knee[side], mirror([0.5, 1.0, 0.22], side), split);
+                let yaw = if side == LEFT { 0.48 } else { -0.48 };
+                p.foot[side] = m_mul(m_mul(rz(yaw * split), ry(-0.70 * split)), p.tilt);
             }
-            p.spine_pitch += w * HEEL_CLICK_SPINE.to_radians();
         }
         Trick::Backflip
         | Trick::DoubleBackflip
         | Trick::FrontFlip
         | Trick::ThreeSixty
         | Trick::Flair => {
-            // Backward is the head going back: a negative pitch.
-            p.flip -= std::f32::consts::TAU * trick.flips() * ease(progress);
-            p.whirl = std::f32::consts::TAU * trick.spins() * ease(progress);
+            // Let the shoulders initiate the turn and the head spot the
+            // landing. Bank the bar relative to the chest, even inverted.
+            let turn = ramp(u, wind * 0.46, 1.0 - wind * 0.46);
+            p.flip -= std::f32::consts::TAU * trick.flips() * turn;
+            p.whirl = std::f32::consts::TAU * trick.spins() * turn;
+            let spot = beat(u, 0.55, 0.75, 0.80, 0.97);
+            let mut forward = 0.018 * show;
+            let (lift, pitch, bank, curl, twist, spread) = match trick {
+                Trick::Backflip => {
+                    // Throw the head back, draw knees in and open early.
+                    p.head_pitch -= 0.36 * load + 0.42 * spot;
+                    p.pelvis_pitch -= 0.23 * load;
+                    (0.039, -10.0, 4.0, 5.0, 3.0, 0.68)
+                }
+                Trick::DoubleBackflip => {
+                    // Squeeze twice, briefly opening through upright.
+                    let squeeze = beat(u, 0.14, 0.29, 0.33, 0.49) + beat(u, 0.51, 0.66, 0.71, 0.86);
+                    p.pelvis_pitch += 0.17 * squeeze;
+                    p.head_pitch -= 0.49 * spot;
+                    p.spine_pitch += 0.09 * squeeze;
+                    // Follow the shoulders through both curls. Otherwise
+                    // the raised grips pass inside the arms' folded reach.
+                    forward += 0.045 * squeeze;
+                    (0.041 + 0.023 * squeeze, -6.0, -3.0, 8.0, -3.0, 1.04)
+                }
+                Trick::FrontFlip => {
+                    // Dive over the bar then kick the piston forward.
+                    p.pelvis_pitch += 0.21 * load;
+                    p.head_pitch += 0.24 * show - 0.65 * spot;
+                    (0.045, -13.0, -6.0, 8.0, -5.0, 0.80)
+                }
+                Trick::ThreeSixty => {
+                    // Wind opposite the spin and extend into a long carve.
+                    p.whirl -= 0.43 * load;
+                    p.look = 0.55 * (load + spot);
+                    p.spine_yaw -= 0.17 * load;
+                    (-0.030 * tucked, 4.0, 13.0, -4.0, 12.0, 0.36)
+                }
+                Trick::Flair => {
+                    // Delay the twist until the back tuck has started.
+                    p.whirl = std::f32::consts::TAU * ramp(u, 0.18, 0.94);
+                    p.look = 0.47 * (show + spot);
+                    p.head_pitch -= 0.38 * spot;
+                    p.spine_yaw -= 0.19 * load;
+                    (0.032, -8.0, -18.0, 3.0, 14.0, 0.84)
+                }
+                _ => unreachable!(),
+            };
+            p.spine_pitch += (curl * show).to_radians();
+            p.spine_yaw += (twist * show).to_radians();
+            p.move_rig(
+                rig,
+                [forward, 0.0, lift * show],
+                pitch * show,
+                bank * show,
+            );
+            for (side, sign) in [(LEFT, 1.0), (RIGHT, -1.0)] {
+                p.knee[side][1] += (sign * spread + bank * 0.022) * show;
+                p.elbow[side][2] += sign * twist * 0.044 * show - 0.45 * load;
+            }
         }
     }
     p
 }
 
 /// Every node's turn and joint in the body frame, before the flip.
-fn solve(sk: &Skeleton, roles: &Roles, keys: &Keys, p: &Plan) -> Vec<(M3, V3)> {
+fn solve(sk: &Skeleton, roles: &Roles, p: &Plan) -> Vec<(M3, V3)> {
     let bones = &sk.bones;
     let at = |i: usize| bones[i].rest.position;
     let pelvis_rest = at(roles.pelvis);
@@ -720,33 +945,38 @@ fn solve(sk: &Skeleton, roles: &Roles, keys: &Keys, p: &Plan) -> Vec<(M3, V3)> {
         } else if let Some(turn) = set[b] {
             q = turn;
         } else if roles.spine.contains(&b) {
-            q = m_mul(ry(p.spine_pitch), q);
+            q = m_mul(rz(p.spine_yaw), m_mul(ry(p.spine_pitch), q));
         } else if roles.neck == Some(b) {
             q = m_mul(ry(p.neck_pitch), q);
         } else if roles.head == Some(b) {
-            q = m_mul(ry(p.head_pitch), q);
+            q = m_mul(rz(p.look), m_mul(ry(p.head_pitch), q));
         } else {
             for side in [LEFT, RIGHT] {
                 let (limb, target, pole, rest_pole, end) = if roles.legs[side].root == b {
                     (
                         roles.legs[side],
                         p.ankle[side],
-                        mirror(keys.mounted.knee, side),
+                        p.knee[side],
                         REST_KNEE,
-                        ry(p.foot_pitch),
+                        p.foot[side],
                     )
                 } else if roles.arms[side].root == b {
                     (
                         roles.arms[side],
                         p.wrist[side],
-                        mirror(keys.mounted.elbow, side),
+                        p.elbow[side],
                         REST_ELBOW,
-                        hand_turn(keys, side),
+                        p.hand[side],
                     )
                 } else {
                     continue;
                 };
                 let (mid, tip) = two_bone(j, target, limb.l1, limb.l2, pole);
+                // Use one bend plane for both segments. Projecting the
+                // original pole onto each bone separately can turn a
+                // deeply folded thigh or forearm inside out mid-kick.
+                let axis = unit(sub(tip, j)).unwrap_or([0.0, 0.0, -1.0]);
+                let pole = square_to(axis, pole);
                 q = bone_turn(
                     sub(mid, j),
                     pole,
@@ -835,12 +1065,179 @@ pub struct Posed {
     pub stick: [NodeMatrix; STICK_NODES],
 }
 
+/// The right hand in model space. Bind once per skeleton. Node indices
+/// need not be contiguous or in parent order.
+#[derive(Clone, Debug, PartialEq)]
+struct CarryGrip {
+    palm: V3,
+    across: V3,
+    distal: V3,
+    /// Absolute turns from rest, in parent order, before turning the hand.
+    fingers: Vec<(usize, M3)>,
+}
+
+impl CarryGrip {
+    fn bind(sk: &Skeleton, hand: usize) -> Option<Self> {
+        let at = |i: usize| sk.bones[i].rest.position;
+        let mut roots = Vec::new();
+        let mut thumb = None;
+        let mut index = None;
+        let mut sum = [0.0; 3];
+        for (i, bone) in sk.bones.iter().enumerate() {
+            if bone.parent != Some(hand) {
+                continue;
+            }
+            let name = bone.name.as_str();
+            // Bip01 numbers the thumb and index 0 and 1. Some rigs
+            // separate the digit and link numbers with underscores.
+            let number = name
+                .split_once("finger")
+                .and_then(|(_, suffix)| suffix.trim_start_matches(['_', ' ']).chars().next());
+            if name.contains("thumb") || number == Some('0') {
+                thumb = Some(i);
+            } else if ["index", "middle", "ring", "pinky", "little", "finger"]
+                .iter()
+                .any(|&digit| name.contains(digit))
+                || name.ends_with("_low")
+            {
+                if name.contains("index") || number == Some('1') {
+                    index = Some(i);
+                }
+                sum = add(sum, at(i));
+                roots.push(i);
+            }
+        }
+        if roots.is_empty() {
+            return None;
+        }
+        let knuckles = scale(sum, 1.0 / roots.len() as f32);
+        let distal = unit(sub(knuckles, at(hand)))?;
+        // The index end of the knuckle line points along the bar. A
+        // grouped finger and thumb also define a palm on simpler rigs.
+        let edge = index
+            .filter(|_| roots.len() > 1)
+            .or(thumb)
+            .unwrap_or(roots[0]);
+        let across = square_to(distal, sub(at(edge), knuckles));
+        let inward = cross(across, distal);
+        // The three grip profiles have radii of 0.0075–0.0095.
+        // Allow for the glove between the rubber and the knuckles.
+        let palm = add(
+            sub(knuckles, at(hand)),
+            add(scale(distal, -0.005), scale(inward, 0.011)),
+        );
+        let mut fingers = Vec::new();
+        for root in roots.into_iter().chain(thumb) {
+            let mut joint = root;
+            let mut last = distal;
+            for (link, angle) in [57_f32, 125.0, 183.0].into_iter().enumerate() {
+                let next = sk.bones.iter().position(|b| b.parent == Some(joint));
+                // Terminal bones have no end marker. Continue the last
+                // rest segment, so the weighted fingertip also turns in.
+                let rest = next
+                    .and_then(|i| unit(sub(at(i), at(joint))))
+                    .unwrap_or(last);
+                let (dir, pole) = if Some(root) == thumb {
+                    // Oppose the fingers on the wrist side of the bar.
+                    let sweep = [0.25, 0.9, 1.6][link];
+                    (
+                        sub(add(inward, scale(distal, 0.35)), scale(across, sweep)),
+                        distal,
+                    )
+                } else {
+                    let (sin, cos) = angle.to_radians().sin_cos();
+                    (add(scale(distal, cos), scale(inward, sin)), across)
+                };
+                fingers.push((joint, bone_turn(dir, pole, rest, pole)));
+                let Some(child) = next else { break };
+                last = rest;
+                joint = child;
+            }
+        }
+        Some(Self {
+            palm,
+            across,
+            distal,
+            fingers,
+        })
+    }
+}
+
+const CARRY_PITCH: f32 = 60_f32.to_radians();
+const CARRY_ROLL: f32 = 119_f32.to_radians();
+
+/// Keep the elbow inside the trailing shaft. Roll the bar outboard and
+/// slope the piston down behind the runner, clear of the hip.
+fn carry(sk: &Skeleton, roles: &Roles, keys: &Keys, rig: &Rig, yaw: M3, out: &mut Posed) {
+    let arm = roles.arms[RIGHT];
+    let shoulder = out.biped[arm.root].position;
+    let reach = arm.l1 + arm.l2;
+    let target = add(shoulder, m_vec(yaw, scale([0.55, -0.40, -0.47], reach)));
+    let pole = m_vec(yaw, [-0.7, 0.25, -1.0]);
+    let (elbow, wrist) = two_bone(shoulder, target, arm.l1, arm.l2, pole);
+    let at = |i: usize| sk.bones[i].rest.position;
+    let upper = bone_turn(
+        sub(elbow, shoulder),
+        pole,
+        sub(at(arm.mid), at(arm.root)),
+        REST_ELBOW,
+    );
+    let lower = bone_turn(
+        sub(wrist, elbow),
+        pole,
+        sub(at(arm.end), at(arm.mid)),
+        REST_ELBOW,
+    );
+    let turn = m_mul(yaw, m_mul(ry(CARRY_PITCH), rz(CARRY_ROLL)));
+    let (hand, offset) = match &sk.carry_grip {
+        Some(grip) => (
+            bone_turn(m_t(turn)[1], sub(wrist, elbow), grip.across, grip.distal),
+            grip.palm,
+        ),
+        None => (
+            m_mul(yaw, rz(std::f32::consts::FRAC_PI_2)),
+            mirror(keys.mounted.palm, RIGHT),
+        ),
+    };
+    for &i in &sk.order {
+        let (q, joint) = if i == arm.end {
+            (hand, wrist)
+        } else if sk.descends(i, arm.end) {
+            let parent = sk.bones[i].parent.unwrap();
+            let parent_turn = m_mul(axes(&out.biped[parent]), m_t(axes(&sk.bones[parent].rest)));
+            let joint = add(
+                out.biped[parent].position,
+                m_vec(parent_turn, sub(at(i), at(parent))),
+            );
+            let q = sk
+                .carry_grip
+                .as_ref()
+                .and_then(|g| g.fingers.iter().find(|(node, _)| *node == i))
+                .map_or(parent_turn, |(_, curl)| m_mul(hand, *curl));
+            (q, joint)
+        } else if i == arm.mid || sk.descends(i, arm.mid) {
+            (lower, add(elbow, m_vec(lower, sub(at(i), at(arm.mid)))))
+        } else if i == arm.root || sk.descends(i, arm.root) {
+            (upper, add(shoulder, m_vec(upper, sub(at(i), at(arm.root)))))
+        } else {
+            continue;
+        };
+        let row = &mut out.biped[i];
+        [row.forward, row.left, row.up] = m_t(m_mul(q, axes(&sk.bones[i].rest)));
+        row.position = joint;
+    }
+    let palm = add(wrist, m_vec(hand, offset));
+    let frame = &mut out.stick[0];
+    [frame.forward, frame.left, frame.up] = m_t(turn);
+    frame.position = sub(palm, m_vec(turn, scale(rig.grip_r, frame.scale)));
+}
+
 /// The rider's and the stick's rows for `sample`, world space, from the
 /// rows the game has (`biped`, one a node of `sk`; `stick`, the frame and
 /// the piston).
 ///
-/// `None` leaves the game's rows as they are: the stick carried with the
-/// piston out, a model the keys' roles are not all found in
+/// `None` leaves the game's rows as they are: a non-finite mount,
+/// a model the keys' roles are not all found in
 /// ([`Skeleton::roles`] says which), a row count that is not the
 /// skeleton's, or rows that are not finite.
 pub fn pose(
@@ -851,7 +1248,7 @@ pub fn pose(
     stick: &[NodeMatrix; STICK_NODES],
     sample: &Sample,
 ) -> Option<Posed> {
-    if !sample.posed() {
+    if !sample.mounted.is_finite() {
         return None;
     }
     let roles = sk.roles().ok()?;
@@ -863,9 +1260,12 @@ pub fn pose(
         biped: biped.to_vec(),
         stick: *stick,
     };
+    let pelvis = &biped[roles.pelvis];
+    let yaw = rz(body_yaw(pelvis, &sk.bones[roles.pelvis].rest)?);
+    if weight < 1.0 {
+        carry(sk, roles, keys, rig, yaw, &mut out);
+    }
     if weight > 0.0 {
-        let pelvis = &biped[roles.pelvis];
-        let yaw = rz(body_yaw(pelvis, &sk.bones[roles.pelvis].rest)?);
         let plan = plan(keys, rig, sample);
         let flip = m_mul(rz(plan.whirl), ry(plan.flip));
         let turn = m_mul(yaw, flip);
@@ -877,7 +1277,7 @@ pub fn pose(
                 m_vec(yaw, add(plan.pelvis, m_vec(flip, sub(v, plan.pelvis)))),
             )
         };
-        for (b, (q, j)) in solve(sk, roles, keys, &plan).into_iter().enumerate() {
+        for (b, (q, j)) in solve(sk, roles, &plan).into_iter().enumerate() {
             let r = m_mul(m_mul(turn, q), axes(&sk.bones[b].rest));
             let mounted = NodeMatrix {
                 scale: biped[b].scale,
@@ -886,20 +1286,72 @@ pub fn pose(
                 up: [r[0][2], r[1][2], r[2][2]],
                 position: place(j),
             };
-            out.biped[b] = blend(&biped[b], &mounted, weight);
+            out.biped[b] = blend(&out.biped[b], &mounted, weight);
+        }
+        // Unwind the wrist around the palm's vertical axis. Blending
+        // the model's arbitrary hand axes can tip the palm off the grip.
+        if weight < 1.0 && sample.trick.is_none() && sk.carry_grip.is_none() {
+            let i = roles.arms[RIGHT].end;
+            let wrist_yaw = mix(
+                std::f32::consts::FRAC_PI_2,
+                -keys.mounted.hand_yaw.to_radians(),
+                weight,
+            );
+            let q = m_mul(m_mul(yaw, ry(plan.flip * weight)), rz(wrist_yaw));
+            let hand = &mut out.biped[i];
+            [hand.forward, hand.left, hand.up] = m_t(m_mul(q, axes(&sk.bones[i].rest)));
         }
         // The frame: turned about the shaft by the spin.
         let spin = rz(plan.spin);
         let shaft = [0.0, shaft_y(rig), 0.0];
-        let r = m_mul(turn, spin);
+        // Swing the shaft down in the sagittal plane while unrolling
+        // the bar. Blending the two sets of axes sweeps the piston
+        // sideways through the runner's legs.
+        let r = if weight < 1.0 {
+            let pitch = mix(CARRY_PITCH, plan.flip, weight);
+            let roll = mix(CARRY_ROLL, plan.spin, weight);
+            m_mul(
+                m_mul(yaw, rz(weight * plan.whirl)),
+                m_mul(ry(pitch), rz(roll)),
+            )
+        } else {
+            m_mul(turn, m_mul(plan.tilt, spin))
+        };
+        let grip = place(add(
+            plan.stick,
+            m_vec(plan.tilt, sub(shaft, m_vec(spin, shaft))),
+        ));
         let frame = NodeMatrix {
             scale: stick[0].scale,
             forward: [r[0][0], r[1][0], r[2][0]],
             left: [r[0][1], r[1][1], r[2][1]],
             up: [r[0][2], r[1][2], r[2][2]],
-            position: place(add(plan.stick, sub(shaft, m_vec(spin, shaft)))),
+            position: if weight < 1.0 {
+                lerp(out.stick[0].position, grip, weight)
+            } else {
+                grip
+            },
         };
-        out.stick[0] = blend(&stick[0], &frame, weight);
+        out.stick[0] = frame;
+    }
+    if weight > 0.0
+        && weight < 1.0
+        && sample.trick.is_none()
+        && let Some(grip) = &sk.carry_grip
+    {
+        // During the handover, keep each joint on its parent's rotated
+        // link and the bar on the palm as it opens into the mounted pose.
+        let i = roles.arms[RIGHT].end;
+        let offset = lerp(grip.palm, mirror(keys.mounted.palm, RIGHT), weight);
+        let palm = attach(&out.biped[i], &sk.bones[i].rest, offset);
+        let frame = &mut out.stick[0];
+        frame.position = sub(palm, m_vec(axes(frame), scale(rig.grip_r, frame.scale)));
+        for &(finger, _) in &grip.fingers {
+            let parent = sk.bones[finger].parent.unwrap();
+            let rest = &sk.bones[parent].rest;
+            let link = sub(sk.bones[finger].rest.position, rest.position);
+            out.biped[finger].position = attach(&out.biped[parent], rest, link);
+        }
     }
     out.stick[1] = piston_row(&out.stick[0], rig, sample.compress);
     out.biped

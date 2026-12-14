@@ -43,6 +43,8 @@ use cmd_dev::mem_cmd;
 #[cfg(feature = "desktop")]
 use cmd_drive::bots_nav;
 #[cfg(feature = "desktop")]
+mod bots_nav_store;
+#[cfg(feature = "desktop")]
 use cmd_drive::bots_test_cmd;
 #[cfg(feature = "desktop")]
 use cmd_drive::coop_probe_cmd;

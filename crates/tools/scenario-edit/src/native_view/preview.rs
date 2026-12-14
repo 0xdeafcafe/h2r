@@ -142,7 +142,7 @@ pub fn object<R: Read + Seek>(
         .as_ref()
         .ok_or("the hlmt names no render model")?
         .id;
-    let geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
+    let mut geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
     if resolved.node_count as usize != geo.nodes.len() {
         return Err(format!(
             "the hlmt has {} nodes, its render model {}",
@@ -156,6 +156,14 @@ pub fn object<R: Read + Seek>(
         .iter()
         .filter_map(|v| {
             let p = likeliest(&v.permutations)?;
+            if p.hidden && v.region.is_some()
+                && let Some(region) = geo.regions.iter_mut().find(|r| r.name == v.region)
+            {
+                // Omitting the pick alone would draw the first permutation.
+                // Keep the region index but remove its choices from this preview.
+                region.permutations.clear();
+                return None;
+            }
             picked.push((
                 v.region.clone().unwrap_or_default(),
                 p.name.clone().unwrap_or_default(),
@@ -1618,6 +1626,7 @@ mod tests {
         let p = |name: &str, probability| PermutationChoice {
             name: Some(name.into()),
             probability,
+            hidden: false,
             model_permutation: None,
         };
         let perms = [p("a", 0.2), p("b", 0.5), p("c", 0.5)];

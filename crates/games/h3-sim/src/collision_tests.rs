@@ -560,6 +560,66 @@ fn host(contacts: Option<Contacts>) -> Host {
 }
 
 #[test]
+fn the_registered_step_recovers_a_sunken_foot_through_the_slide_without_launching() {
+    use crate::ground::{ACCELERATION, DT};
+
+    // Flat support, walking at the animation speed. Model the host missing
+    // the floor in its travel sweep but measuring it on each down ray.
+    for (z, floor_z) in [(-0.1393, 0.0), (-4.97206, -4.90013)] {
+        let mut h = host(None);
+        h.motion.position[2] = z;
+        h.motion.root_motion[0] = 0.05;
+        h.motion.velocity = [1.5, 0.0, -0.24];
+        for _ in 0..40 {
+            h.contacts = Some(contacts(h.motion.position[2], vec![point(floor_z, UP)]));
+            assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);
+            let m = h.written.unwrap();
+            assert!(!m.placed, "the host must still sweep the move");
+            assert_eq!(m.position, h.motion.position);
+            assert_eq!(m.ground_normal, Some(UP));
+            assert!((0.0..=ACCELERATION * DT).contains(&m.velocity[2]));
+            near(m.velocity[0], 1.5, 1e-5);
+            h.motion = m;
+            h.motion.position[2] += m.velocity[2] * DT;
+            assert!(h.motion.position[2] <= floor_z + 1e-6);
+        }
+        near(h.motion.position[2], floor_z, 1e-6);
+        near(h.motion.velocity[2], 0.0, 1e-6);
+    }
+}
+
+#[test]
+fn floor_fit_limits_adhesion_to_the_measured_gap_and_keeps_the_jump() {
+    use crate::ground::DT;
+
+    let mut h = host(Some(contacts(0.0, vec![point(-0.002, UP)])));
+    assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);
+    near(h.written.unwrap().velocity[2] * DT, -0.002, 1e-6);
+    h.contacts = Some(contacts(0.0, vec![point(0.0, UP)]));
+    h.motion.jump_held = true;
+    assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);
+    assert_eq!(h.store.get(7).unwrap().mode, Mode::Airborne);
+    near(h.written.unwrap().velocity[2], 3.0, 1e-6);
+}
+
+#[test]
+fn floor_fit_requires_a_current_static_level_contact() {
+    let base = Motion { velocity: [1.0, 0.5, -0.24], ground_normal: Some(UP), ..Motion::default() };
+    let mut skipped = point(0.1, UP);
+    skipped.ignored = true;
+    for (mut m, points) in [
+        (base, vec![]),
+        (base, vec![skipped, point(0.01, tilted(20.0))]),
+        (base, vec![point(0.175, UP)]),
+        (Motion { fixed_velocity: true, ..base }, vec![point(0.1, UP)]),
+        (Motion { ground_velocity: [0.0, 0.0, -1.0], ..base }, vec![point(0.1, UP)]),
+    ] {
+        contact::fit_floor(&mut m, 0.175, &contacts(0.0, points));
+        assert_eq!(m.velocity, base.velocity);
+    }
+}
+
+#[test]
 fn the_registered_step_takes_the_hosts_contacts() {
     let mut h = host(Some(on_floor()));
     assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);

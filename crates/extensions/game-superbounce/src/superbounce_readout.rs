@@ -29,13 +29,13 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use hud_kit_core::model::Values;
 use hud_kit_core::views::superbounce::Medal;
 use hud_kit_core::views::superbounce_guide as guide_marks;
 use hud_kit_core::views::superbounce_readout::{
-    self as rd, Fall, KindsRow, Launch, Miss, Next, Readout, Side, Speed, Steer, View,
+    self as rd, Fall, KindsRow, Launch, Miss, Next, Prime, Readout, Side, Speed, Steer, View,
 };
 use hud_kit_core::views::superbounce_segments::{self as segs, Segments};
-use hud_kit_core::model::Values;
 use hud_kit_core::world::Pose;
 use superbounce::rule::{DROP_MAX, DROP_MIN};
 use superbounce::{Spot, Vec3};
@@ -43,7 +43,7 @@ use superbounce::{Spot, Vec3};
 use crate::bounce_model::landing::{LAUNCH_TICKS, landing_spot_falling};
 use crate::hud_kit::{self, Handle};
 use crate::superbounce_charge::{
-    Course, GRAVITY, Landing, LandingResult, TOUCHDOWN_VZ, edge_distance_xy, need_of,
+    BOUNCE_VZ, Course, GRAVITY, Landing, LandingResult, TOUCHDOWN_VZ, edge_distance_xy, need_of,
 };
 use crate::superbounce_mode::{self as mode, METRES_PER_UNIT, State};
 use crate::superbounce_options::{Options, TargetMode};
@@ -129,19 +129,65 @@ pub fn live_chain(s: &State) -> Option<u32> {
         .map(|(_, r)| r.chain)
 }
 
+/// A crouch can cancel the charge before the pair word changes. A launch
+/// can likewise precede the award by several ticks, with the word still set.
+fn charged(s: &State) -> bool {
+    s.primed()
+        && s.charge
+            .is_none_or(|c| c.phase == mode::ChargePhase::Primed)
+        && mode::lost(s).is_none()
+}
+
+fn launching(s: &State) -> bool {
+    s.vz.or_else(|| s.velocity.map(|v| v[2]))
+        .is_some_and(|vz| vz >= BOUNCE_VZ)
+}
+
+fn stale_crouch_hint(s: &State, m: Miss) -> bool {
+    m == Miss::NotPrimed && (s.charge.is_some() || s.verb.is_some() || s.primed())
+}
+
+fn predicted_drop(s: &State) -> Option<f32> {
+    if !s.airborne || !charged(s) || launching(s) {
+        return None;
+    }
+    s.phase?.drop.filter(|d| d.is_finite() && *d >= 0.0)
+}
+
+/// Only the approach to the first bounce needs charge guidance. Leave
+/// takeoff timing to the guide and the low-charge warning to the prompt.
+fn prime(s: &State, o: Options, chain: Option<u32>) -> Option<Prime> {
+    if !charged(s) || launching(s) || chain.is_some() || s.second.iter().any(Option::is_some) {
+        return None;
+    }
+    if s.airborne
+        || !o.alignment
+        || s.verb.is_some()
+        || (o.approach_guide && s.guide.is_some_and(|g| g.cue.is_some()))
+    {
+        return Some(Prime::Ready);
+    }
+    Some(match s.nav_target {
+        Some(n) if n.kind == mode::NavKind::Strip && n.fall.is_finite() && n.fall > 0.0 => {
+            Prime::TargetDrop(n.fall * METRES_PER_UNIT)
+        }
+        _ => Prime::LineUp,
+    })
+}
+
 /// In a primed fall, the drop from the apex and the deciding landing's
 /// distance to its floor polygon's nearest edge, in metres. Outside the
 /// window it says by how much, but not in a live chain's flight, whose
 /// next bounce goes by the speed the seam needs.
 pub fn air(s: &State) -> Option<rd::Air> {
-    if !s.airborne || !s.primed() {
-        return None;
-    }
+    let drop = predicted_drop(s)?;
     let p = s.phase?;
-    let drop = p.drop?;
     Some(rd::Air {
         drop: drop * METRES_PER_UNIT,
-        edge: p.edge.map(|e| e * METRES_PER_UNIT),
+        edge: p
+            .edge
+            .filter(|e| e.is_finite() && *e >= 0.0)
+            .map(|e| e * METRES_PER_UNIT),
         off: if live_chain(s).is_some() {
             0.0
         } else {
@@ -315,7 +361,8 @@ pub fn ahead(s: &State) -> [Option<crate::superbounce_targets::Mark>; 2] {
 /// - The speed line: [`speed`], with `velocity`.
 /// - The fall row: in the flight after a bounce the best ranked seam's
 ///   ([`line_up`]), else [`fall`]; with `alignment`.
-/// - The info row: in a primed fall [`air`], else `info` with `miss_info`.
+/// - The targets header: [`prime`] until launch or loss.
+/// - The info row: the live fall, target drop or last miss.
 /// - The ranked line: [`next`], the state's `second` (which the mode
 ///   leaves empty with `second_bounce` off).
 /// - The launch line: not the state's; the runtime adds it ([`Cheer`]).
@@ -331,23 +378,87 @@ pub fn ahead(s: &State) -> [Option<crate::superbounce_targets::Mark>; 2] {
 pub fn view(s: &State, o: Options, info: Option<Miss>) -> View {
     let metres =
         |m: Option<crate::superbounce_targets::Mark>| m.map(|m| m.distance * METRES_PER_UNIT);
+    let chain = live_chain(s);
     View {
+        focus: None,
+        prime: prime(s, o, chain),
         speed: speed(s).filter(|_| o.velocity),
         fall: s.second[0]
             .map(|r| line_up(&r, s.yaw.unwrap_or(0.0), s.phase.and_then(|p| p.drop)))
             .or_else(|| fall(s))
             .filter(|_| o.alignment),
-        info: info.filter(|_| o.miss_info),
+        info: info.filter(|m| o.miss_info && !stale_crouch_hint(s, *m)),
         air: air(s).filter(|_| o.alignment),
         next: next(s),
         launch: None,
-        chain: live_chain(s).filter(|_| o.miss_info),
+        chain: chain.filter(|_| o.miss_info),
         kinds: None,
         tag: metres(s.marks.tag),
         targets: ahead(s).map(metres),
         guide: s.guide.filter(|_| o.approach_guide).map(|g| g.view()),
         segments: segments(s).filter(|_| o.charge_segments),
     }
+}
+
+/// Player-relative guidance in the space above the rider. The steering
+/// arrow is the correction from the predicted landing, not the position
+/// of the seam relative to the camera.
+fn pogo_focus(s: &State, o: Options, v: &View) -> Option<rd::Focus> {
+    use rd::Focus;
+    if !o.approach_guide || launching(s) {
+        return None;
+    }
+    let primed = charged(s);
+    if s.airborne {
+        if !primed || !o.alignment {
+            return None;
+        }
+        if let Some(fall) = v.fall {
+            return Some(Focus::Steering(fall.steer));
+        }
+        if let Some(g) = s.guide
+            && let Some(at) = g.pipper()
+        {
+            if g.caught() {
+                return Some(Focus::Steering(Steer::OnSeam));
+            }
+            let dx = g.seam.point[0] - at[0];
+            let dy = g.seam.point[1] - at[1];
+            return Some(Focus::Steering(Steer::Off {
+                heading: against_aim(dx, dy, s.yaw?),
+                metres: dx.hypot(dy) * METRES_PER_UNIT,
+            }));
+        }
+        return v.air?.edge.map(Focus::Edge);
+    }
+    if !primed {
+        match s.charge.map(|c| c.phase) {
+            Some(mode::ChargePhase::Under) => return Some(Focus::Action("Release crouch")),
+            Some(mode::ChargePhase::Held) => return Some(Focus::Action("Walk out")),
+            _ => {}
+        }
+    } else if let Some(cue) = v.guide.and_then(|g| g.cue) {
+        return Some(Focus::Jump(cue));
+    }
+    let n = s.nav_target?;
+    let at = s.navpoint.unwrap_or(n.at);
+    let label = match (primed, n.kind) {
+        (false, mode::NavKind::Crouch) if n.distance < 0.3 => {
+            return Some(Focus::Action("Crouch"));
+        }
+        (false, mode::NavKind::Crouch) => "Prime",
+        (true, mode::NavKind::Strip) if at != n.at => "Run-up",
+        (true, mode::NavKind::Strip) => "Seam",
+        _ => return None,
+    };
+    let pos = s.position?;
+    let heading = mode::bearing(pos, s.yaw?, [at; 2])?;
+    let metres = (at[0] - pos[0]).hypot(at[1] - pos[1]).hypot(at[2] - pos[2]) * METRES_PER_UNIT;
+    metres.is_finite().then_some(Focus::Target {
+        label,
+        heading,
+        metres,
+    })
 }
 
 /// The charge segments for `s` (docs/tools/hud-kit/hud-kit.md, "The charge
@@ -769,7 +880,12 @@ impl Info {
         if landing.is_some() {
             self.landing = landing;
         }
-        if self.shown.is_some_and(|(_, age)| age >= INFO_TICKS) {
+        // A recipe step supersedes the old crouch instruction permanently,
+        // including if the new charge is lost within the miss hold.
+        if self
+            .shown
+            .is_some_and(|(m, age)| age >= INFO_TICKS || stale_crouch_hint(s, m))
+        {
             self.shown = None;
         }
         self.shown.map(|(m, _)| m)
@@ -827,12 +943,8 @@ impl Live {
         };
         if let (Some(tick), Some(vz)) = (s.tick, s.vz) {
             self.history.push(tick, vz);
-            self.history.note(
-                s.velocity.map(|v| [v[0], v[1]]),
-                s.phase
-                    .filter(|_| s.airborne && s.primed())
-                    .and_then(|p| p.drop),
-            );
+            self.history
+                .note(s.velocity.map(|v| [v[0], v[1]]), predicted_drop(&s));
         }
         let history = &self.history;
         let info = self.info.step(&s, self.ticks, |l| {
@@ -851,7 +963,7 @@ impl Live {
         let o = crate::superbounce_options::current();
         let since = self.flash.step(s.switched, s.tick.unwrap_or(0));
         let launch = self.cheer.step(&s, self.ticks, &self.history);
-        let v = View {
+        let mut v = View {
             launch: launch.filter(|_| o.miss_info),
             kinds: kinds_row(
                 &s,
@@ -862,6 +974,14 @@ impl Live {
             ),
             ..view(&s, o, info)
         };
+        if crate::pogo_ride::local().is_some_and(|r| r.sample.trick.is_none()) {
+            v.focus = pogo_focus(&s, o, &v);
+            if matches!(v.focus, Some(rd::Focus::Edge(_)))
+                && let Some(air) = &mut v.air
+            {
+                air.edge = None;
+            }
+        }
         self.handle.publish(rd::values(&v));
         for (id, pose) in guide_poses(&s, o) {
             self.handle.world_mark(id, pose);

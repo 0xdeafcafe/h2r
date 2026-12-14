@@ -498,6 +498,16 @@ fn read_text(m: &dyn GuestMemory, widget: &Widget) -> Option<String> {
     m.utf16(interface.checked_add(0x44)?, cap - 1).ok()
 }
 
+/// Read the live pane label even when the page supplies its own text buffer.
+pub(crate) fn pane_text_at(m: &dyn GuestMemory, screen: u32, bounds: [i16; 4]) -> Option<String> {
+    let root = Widget::read(m, screen, &mut HashSet::new(), 0, true)?;
+    let label = root.children.iter().find(|w| {
+        w.kind == TEXT && w.enabled && rect(m, w.at)
+            .is_some_and(|r| [r.top, r.left, r.bottom, r.right] == bounds)
+    })?;
+    read_text(m, label).filter(|text| !text.trim().is_empty())
+}
+
 fn label(m: &dyn GuestMemory, widget: &Widget) -> Value {
     let text = read_text(m, widget);
     let status = match &text {
@@ -812,6 +822,10 @@ fn screen(
 }
 
 fn inspect(m: &dyn GuestMemory) -> Value {
+    inspect_with_panel(m, crate::forge_view::panel().as_deref())
+}
+
+fn inspect_with_panel(m: &dyn GuestMemory, panel: Option<&crate::forge_view::Panel>) -> Value {
     let owner = owner(m, None);
     let mut issues = Vec::new();
     let mut current = Value::Null;
@@ -849,7 +863,13 @@ fn inspect(m: &dyn GuestMemory) -> Value {
             }
         }
     }
+    // Keep the backing widgets for diagnostics. Only attach the visible
+    // Forge presentation if the live input owner still matches its page.
+    let panel = panel.filter(|p| {
+        owner.as_ref().is_some_and(|o| o.target.screen == p.screen)
+    });
     json!({"screen":current, "dialogs":dialogs, "active":active, "issues":issues,
+        "forge_panel":panel.map(|p| p.describe()),
         "target":owner.as_ref().map(|o| &o.target.token),
         "focused_row":owner.as_ref().and_then(|o| o.target.focused_row),
         "focused_widget":owner.as_ref().map(|o| o.focus.widget)})
@@ -961,6 +981,23 @@ mod tests {
     }
 
     #[test]
+    fn pane_caption_uses_only_the_visible_text_at_its_bounds() {
+        let mut m = FakeGuest::new();
+        widget(&mut m, SCREEN, 0, 0);
+        widget(&mut m, ITEM_AT, TEXT, SCREEN);
+        let bounds = crate::skulls_menu::DESCRIPTION_TEXT.rect;
+        for (i, edge) in bounds.into_iter().enumerate() {
+            m.put_u16(ITEM_AT + 0x20 + i as u32 * 2, edge as u16);
+        }
+        let caption = "The Silent Cartographer. Restart mission.";
+        text(&mut m, ITEM_AT, caption);
+        assert_eq!(pane_text_at(&m, SCREEN, bounds).as_deref(), Some(caption));
+        assert_eq!(pane_text_at(&m, SCREEN, [0; 4]), None);
+        m.put_u8(ITEM_AT + 0x6d, 0);
+        assert_eq!(pane_text_at(&m, SCREEN, bounds), None);
+    }
+
+    #[test]
     fn the_card_emblem_must_be_a_visible_shader_widget() {
         let mut m = FakeGuest::new();
         widget(&mut m, SCREEN, 0, 0);
@@ -1030,6 +1067,36 @@ mod tests {
             .iter()
             .map(|issue| issue["kind"].as_str().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn forge_presentation_belongs_only_to_the_live_receiver() {
+        use crate::forge_view::{Panel, PanelRow};
+        let m = fixture();
+        let mut panel = Panel {
+            screen: SCREEN,
+            title: "Tools".into(),
+            focus: 0,
+            start: 0,
+            current: None,
+            tab: None,
+            nudge: false,
+            total: 1,
+            rows: vec![PanelRow {
+                label: "Objects".into(),
+                value: None,
+                enabled: true,
+                opens: false,
+            }],
+            help: "Place an object.".into(),
+        };
+        let audit = inspect_with_panel(&m, Some(&panel));
+        assert_eq!(audit["forge_panel"]["rows"][0]["label"], "Objects");
+        assert_eq!(audit["forge_panel"]["focus"], audit["focused_row"]);
+        panel.screen += 1;
+        let other = inspect_with_panel(&m, Some(&panel));
+        assert!(other["forge_panel"].is_null());
+        assert_eq!(audit["target"], other["target"]);
     }
 
     #[test]

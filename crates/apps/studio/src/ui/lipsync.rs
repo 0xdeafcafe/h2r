@@ -75,7 +75,10 @@ pub fn keys(
     if ticks == 0 {
         return None;
     }
-    ui.text_disabled(format!("keys  {}  (click adds, drag moves, right click removes)", l.keys.len()));
+    let remove = if l.keys.len() > 1 { "Right-click to remove a key." } else { "Keep at least one key." };
+    let count = l.keys.len();
+    let noun = if count == 1 { "key" } else { "keys" };
+    crate::ui::controls::note(ui, &format!("{count} {noun} · Click to add, drag to move. {remove}"), None);
     let origin = ui.cursor_screen_pos();
     ui.invisible_button("##lipsync-keys", [width, KEYS_HEIGHT]);
     let hovered = ui.is_item_hovered();
@@ -173,18 +176,18 @@ pub fn keys(
     let options = AutoOptions { gain: 1.0, smoothing: 0.3, phonemes: st.phonemes };
     let mut source = None;
     let off = ui.begin_disabled_with_cond(!decoded);
-    if ui.button("Auto from audio##lipsync-auto") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Auto from audio##lipsync-auto") {
         source = Some(AutoSource::Sound);
     }
     drop(off);
     if let Some(row) = line {
         super::sound::track_same_line(ui, origin[0] + width, "Auto from the new line");
-        if ui.button("Auto from the new line##lipsync-line") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Auto from the new line##lipsync-line") {
             source = Some(AutoSource::Line(row));
         }
     }
     super::sound::track_same_line(ui, origin[0] + width, "Auto from a file…");
-    if ui.button("Auto from a file…##lipsync-file")
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Auto from a file…##lipsync-file")
         && let Some(path) = rfd::FileDialog::new()
             .set_title("Draw the mouth from a WAV or FLAC file")
             .add_filter("Audio", &["wav", "flac"])

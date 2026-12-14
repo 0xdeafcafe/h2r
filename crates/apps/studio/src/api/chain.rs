@@ -346,6 +346,9 @@ fn layout(app: &mut App, p: &P) -> Reply {
         crate::app::bench_share::set_user(app, split);
     }
     if let Some(drawer) = drawer {
+        if drawer.is_some() {
+            app.frame.home = false;
+        }
         app.frame.drawer = drawer;
     }
     // Find uses outlines the placements that reach the tag, as the list does.

@@ -381,7 +381,7 @@ impl Cx<'_, '_> {
             row::element_text(i, title.as_deref())
         };
         // The button reads `2 of 5`; the element's own row text is its tooltip.
-        if ui.button(format!("{}##element", form::position(list.count, shown))) {
+        if crate::theme::ButtonKind::Ghost.draw(ui, format!("{}##element", form::position(list.count, shown))) {
             ui.open_popup("##elements");
         }
         if ui.is_item_hovered() {

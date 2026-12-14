@@ -84,6 +84,12 @@ travel with the snapshot.
 
 ## Cinematic renderer and light caches
 
+Halo 2's campaign reset (`0x13bf60`) starts with full letterbox bars.
+Before the converted campaign scripts start, `h1_cinematics::prepare_letterbox`
+clears the initial amount and target. This lets a skip restore a full gameplay
+frame even when the opening checkpoint precedes `cinematic_start` and the
+skipped scene contains `cinematic_stop`. The scripts control later framing.
+
 | Builtin | Behaviour and evidence |
 |---|---|
 | `cinematic_screen_effect_set_convolution` | Halo 1's blur (`0x6c4c4`, `0x6b9ff`, `0x6bac0`) selects and repeats the kernel; the renderer samples the viewport and alternates two render targets. a30's opening runs it |
@@ -100,6 +106,17 @@ fullscreen effect's lifetime.
 
 ## a10 cryotube action
 
+Both setup scripts create the cryotube and immediately seat the player.
+Halo 2's vehicle constructor starts `opening` and stops it at the last
+frame (`0xeec21`–`0xeec4e`, `0x1cdf50`, `0x1c6500`). Halo 1's tube has
+one clip, `stand opening`, with the lid closed at frame 0 and open at 153.
+
+Before `UNIT_ENTER_VEHICLE`, `h1_script_builtins/cryotube.rs` holds that
+stopped channel at frame 0 and clears its action name. Otherwise
+`0x113fd5` treats the script's later `unit_open` as a repeated request.
+The check matches a10's cryotube by vehicle tag and leaves an opening
+already playing alone. The machines sharing its model keep their own poses.
+
 Solo Normal runs `tutorial_setup`; other difficulties and co-op run
 `fast_setup`, which dismounts the player on a timer. The tutorial creates
 `cryotube_1` (a stationary one-seat vehicle), seats `player0` in `CT-driver`
@@ -107,8 +124,8 @@ with `unit_enter_vehicle`, then `tutorial_action` shows the help row
 `tutorial_action_1` with the action glyph (18), enables input, resets the
 action tests and polls `player_action_test_action` every tick with no timeout;
 one sampled press suffices. On success the script hides the help, fades and
-calls `unit_exit_vehicle` (slot 227 passes mode 1 to `0x11af90`, which checks
-parent and seat; Halo 1 `0xf37e0`). After a 170-tick animation wait it places
+calls `unit_exit_vehicle` (slot 227 passes mode 0 to `0x11af90` to request
+the seat's exit animation). After a 170-tick animation wait it places
 the player at the exit flag and sets `mark_tutorial_action`, which wakes
 `tutorial_moving_1`.
 
@@ -117,7 +134,7 @@ the player at the exit flag and sets `mark_tutorial_action`, which wakes
 | Halo 1 input | mapped control 2 sets packet `+0x18` bit 6 on button-down (`0xfa00a`); the gather (`0xf8a9a`) records Action in bit 0; the hold threshold is a separate bit |
 | Halo 1 script | slot 345 (`0xed420`) reads the bit and claims the button; slot 340 (`0xed520`) clears latch and claim; `0xf8bb3` consumes the claimed action through release |
 | Halo 2 | slots 488 (`0x2a91c0`) and 479 (`0x2a9020`) test and reset. The gather writes action/reload (default X) to packet `+0x20` bit 0 and the hold threshold to bit 1 (`0x186a07`); the script sampler reads bit 2 (`0x187b33`), so holding X leaves the latch clear |
-| Converted campaign | on entry to `0x187b30` the hook records the mapped press in the guest latch; while claimed or suppressed until release it moves the press into bit 2, so `0x187c9b` can track release, clear interaction and mark it handled. An unclaimed press continues to ordinary interaction |
+| Converted campaign | `sim_seats::look` calls `Leaf::Submit` inline. The Halo 1 hook reads the returned packet in ECX after `PLAYER_CONTROL_UPDATE`, before the builder resumes at `0x186b1b`. It latches a mapped press and consumes it only when Submit marked the packet handled (bit 3), carrying suppression until button-up. An unclaimed press continues to ordinary interaction |
 
 The look lesson uses the signed latches and all four directions (slots
 491-495); the pitch-choice lesson uses Accept and Cancel; the shield lesson
@@ -126,15 +143,13 @@ bit sampled at `0x187b73`). Movement, jump and crouch use trigger-volume
 membership and script flags; first-contact doors use power, position,
 automatic-operation calls and volumes.
 
-### Headless exit check
+### Cryotube exit check
 
-With a matching `h2`, a built image and installed a10, start a fresh solo
-Normal session:
+Use a local player in a fresh solo Normal session with a matching `h2`, a built image and installed a10. A headless session without a player cannot run the tutorial.
 
 ```sh
-H2_OPT=2 H2_LEVEL=a10 H2_DIFFICULTY=normal h2 serve disc/halo2.iso \
-  --out "$(getconf DARWIN_USER_TEMP_DIR)/h2boot" \
-  --socket "$(getconf DARWIN_USER_TEMP_DIR)/a10-cryo.sock"
+H2_AGENT="${TMPDIR%/}/a10-cryo.sock" H2_OPT=2 h2 play disc/halo2.iso \
+  --out /Volumes/Builds/h2recomp/image --level halo1_a10 --difficulty normal --no-import
 ```
 
 In a second shell, drive it by game ticks, so dialogue length doesn't decide
@@ -144,7 +159,7 @@ when X is pressed. A failed assertion stops the check; inspect `hs.threads`,
 ```sh
 (
   set -euo pipefail
-  a() { h2 agent --socket "$(getconf DARWIN_USER_TEMP_DIR)/a10-cryo.sock" --timeout 330 "$@"; }
+  a() { h2 agent --socket "${TMPDIR%/}/a10-cryo.sock" --timeout 330 "$@"; }
   ticks() { a wait "{\"ticks\":$1}" 300000 >/dev/null; }
   marked() { a hs.globals | jq -e --arg n "$1" 'any(.globals[]; .name == $n and .value.boolean == true)' >/dev/null; }
   active() { a hs.threads | jq -e --arg n "$1" 'any(.threads[]; .script == $n and .wake >= 0)'; }
@@ -159,7 +174,7 @@ when X is pressed. A failed assertion stops the check; inspect `hs.threads`,
   }
   a wait '{"phase":"gameplay","map":"a10"}' 300000
   await_gate marked mark_tutorial_introduction
-  ticks 90
+  ticks 180
   a pad '{"steps":[{"right":[1,0],"ticks":8},{"right":[-1,0],"ticks":8},{"right":[0,1],"ticks":8},{"right":[0,-1],"ticks":8},{"ticks":2}]}'
   await_gate marked mark_tutorial_looking
   await_gate marked mark_tutorial_hud_health
@@ -193,4 +208,4 @@ dispatch.
 |---|---|---|
 | `magic_seat_name`, `magic_melee_attack`, `object_set_emotion_animation` | no stock calls across the ten campaign maps, so not exercised | `h1_campaign::scripts::unit_builtins` |
 | `player_action_test_move_relative_all_directions` | built from the evaluator; no stock campaign calls it | slot 496 |
-| Exit check in CI | a manual agent-API script against a local serve | the sh block above |
+| Exit check in CI | a manual agent-API script against a local game | the sh block above |

@@ -10,6 +10,7 @@ pub trait Controller: Send + Sync {
     fn key(&self, key: Key, down: bool, repeat: bool) -> bool;
     fn release_keys(&self);
     fn mouse_look(&self, dx: f32, dy: f32) -> bool;
+    fn mouse_wheel(&self, notches: f32);
     fn mouse_button(&self, left: bool, down: bool) -> bool;
 }
 
@@ -47,9 +48,15 @@ pub(crate) fn key(code: winit::keyboard::KeyCode, command: bool, shift: bool) ->
         K::KeyG => Key::Settings,
         K::KeyH => Key::Overlays,
         K::KeyM => Key::Menu,
-        K::Delete => Key::Delete,
+        K::KeyC => Key::Duplicate,
+        K::KeyV => Key::Select,
+        K::KeyY => Key::AreaShape,
+        K::KeyZ if shift => Key::Redo,
+        K::KeyZ => Key::Undo,
+        K::Delete | K::Backspace => Key::Delete,
         K::Escape => Key::Back,
-        K::Enter | K::NumpadEnter | K::Space => Key::Accept,
+        K::Enter | K::NumpadEnter => Key::Enter,
+        K::Space => Key::Accept,
         _ => return None,
     })
 }
@@ -66,6 +73,13 @@ mod tests {
         assert_eq!(key(KeyCode::KeyQ, true, false), None);
         assert_eq!(key(KeyCode::KeyZ, true, false), Some(Key::Undo));
         assert_eq!(key(KeyCode::KeyZ, true, true), Some(Key::Redo));
+        assert_eq!(key(KeyCode::KeyZ, false, false), Some(Key::Undo));
+        assert_eq!(key(KeyCode::KeyZ, false, true), Some(Key::Redo));
+        assert_eq!(key(KeyCode::KeyC, false, false), Some(Key::Duplicate));
+        assert_eq!(key(KeyCode::KeyV, false, false), Some(Key::Select));
+        assert_eq!(key(KeyCode::KeyY, false, false), Some(Key::AreaShape));
+        assert_eq!(key(KeyCode::Enter, false, false), Some(Key::Enter));
+        assert_eq!(key(KeyCode::Space, false, false), Some(Key::Accept));
         assert_eq!(key(KeyCode::KeyF, false, false), Some(Key::Objects));
         assert_eq!(key(KeyCode::KeyT, false, false), Some(Key::Tools));
         assert_eq!(key(KeyCode::KeyH, false, false), Some(Key::Overlays));

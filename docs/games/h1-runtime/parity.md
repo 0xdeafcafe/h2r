@@ -84,26 +84,45 @@ and round ordering have no tolerance.
 
 ## Boot sweep
 
-`scripts/h1-boot-sweep.sh` boots every Halo 1 level in the store in each
-sandbox of `SWEEP_SANDBOXES` (default `native halo2`), one headless serve on
-the fast tier each, and prints one row per run:
+`scripts/h1-boot-sweep.sh` boots each installed CE level on the clang tier.
+The default presets are `halo1` and `halo2` plus `halo3` when imported.
+`SWEEP_SANDBOXES` selects a space-separated list.
+
+Campaigns use `play --level halo1_<stem>`, a local player and
+`game.sandbox.campaign`. Each category follows the campaign preset.
+Multiplayer uses `serve` with `game.sandbox`.
+
+Both use the existing imports. Campaigns pass per-run overrides to
+`play` and use the test data root for settings and saves. Multiplayer
+reads a separate settings directory.
+
+Campaigns sample the player after another 240 ticks. A failed Pelican
+landing can rewind to the opening checkpoint after gameplay begins.
+An `interrupted` row means the wait timed out, the level changed,
+the clock rewound or gameplay was no longer active at that sample.
+
+On Halo and Truth and Reconciliation, `scripts/h1-opening-contacts.py`
+casts rays against the wreck and the landing rocks. Each must hit a
+structure instance within 0.003 world units of the original surface.
+On Halo, `sim.objects` also checks the three Marine bodies by the wreck.
+A `contacts` failure writes the mismatch to the run's `.contacts` file.
 
 | Column | Source |
 |---|---|
 | `stem` | the level's entry, `<data>/tags/halo1/levels/<stem>.toml` |
-| `sandbox` | the `game.sandbox` it booted with |
-| `state` | `ok`; `boot` when `session.wait` for `gameplay` at `SWEEP_TICKS` map ticks (600) failed; `panic` when the serve log holds a panic or `unimplemented!` line |
+| `sandbox` | the requested preset |
+| `state` | `ok` for an opening, `boot` if the requested map fails to reach gameplay at `SWEEP_TICKS` (600), `no-player` for a missing unit or position, `script` for a failed or nonempty fault check, `panic` for a logged panic |
 | `ledger_loops` | `sim.ledger` `loops` |
 | `arms` | `sim.arms` |
-| `first_panic` | the first panic line of the serve log |
+| `first_panic` | the first panic line of the game log |
 
 ```sh
 H2_DISC="$PWD/disc/halo2.iso" H2_IMAGE="/path/to/prebuilt-image" \
 H2_DATA="/path/to/installed-data" scripts/h1-boot-sweep.sh [stem...]
 ```
 
-Each run boots with `H2_LEVEL=<stem>`; the script exits non-zero if any row
-is not `ok`.
+Any failed row returns a nonzero exit status. An opening check leaves player
+movement, mission objectives and the transition to the next level untested.
 
 ## Campaign sweep
 

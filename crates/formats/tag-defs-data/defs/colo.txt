@@ -1,0 +1,5 @@
+# Retail colo fields matched by offset and stride to the Xbox layout.
+group colo 0x8 align 4
+  0x0 block colors 0x30 align 4
+    0x0 u8[32] name
+    0x20 f32[4] color view=argb -- retail reference ARGB floats

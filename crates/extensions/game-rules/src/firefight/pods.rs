@@ -448,27 +448,8 @@ const EXIT_VEHICLE: u32 = 0x1e;
 /// The tag table global (`[4e3b44]`: 16-byte entries, the definition at
 /// `+8`).
 const TAG_TABLE: u32 = 0x004e_3b44;
-/// A vehicle definition's seats block and its elements' size and label
-/// (`docs/live/bots/bots.md`, "seats").
-const SEATS: u32 = 0x1c8;
-const SEAT_LABEL: u32 = 0x04;
 
-/// The label (string ID) of the pod's first seat, which the entry routine
-/// matches. None when the object is no vehicle or its tag has no seat.
-pub fn seat_label(m: &dyn GuestMemory, pod: u32) -> Option<u32> {
-    let (kind, body) = objects::get(m, DatumHandle::from_raw(pod)?).ok()??;
-    if kind != objects::VEHICLE {
-        return None;
-    }
-    let definition = body.definition(m).ok()??;
-    let table = m.u32(TAG_TABLE).ok()?;
-    let tag = m.u32(table.checked_add((definition.index() as u32) * 16 + 8)?).ok()?;
-    if tag == 0 || m.u32(tag + SEATS).ok()? == 0 {
-        return None;
-    }
-    let seats = m.u32(tag + SEATS + 4).ok()?;
-    m.u32(seats.checked_add(SEAT_LABEL)?).ok()
-}
+pub use guest_layout::view::objects::first_seat_label as seat_label;
 
 /// A unit's animation state sits at the signed word at `+0x12a` from the
 /// unit; the state's graph (`jmad`) datum is at `+0x68`; a graph's modes

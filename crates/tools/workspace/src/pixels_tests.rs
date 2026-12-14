@@ -212,3 +212,30 @@ fn a_tag_names_its_document_by_the_last_part_of_its_path() {
     assert_eq!(name_of("bitm:objects\\gear\\crate diffuse"), "crate_diffuse");
     assert_eq!(name_of("bitm:a/b/c"), "c");
 }
+
+#[test]
+fn pixels_save_keeps_history_and_tracks_the_saved_branch() {
+    let mut d = doc();
+    assert!(!d.is_edited());
+    d.add_layer("ink");
+    d.resize(4, 4).unwrap();
+    d.undo();
+    d.mark_saved();
+    assert_eq!((d.undo_len(), d.redo_len()), (1, 1));
+    assert!(!d.is_edited());
+    d.redo();
+    assert!(d.is_edited());
+    d.undo();
+    assert!(!d.is_edited());
+    d.undo();
+    assert!(d.is_edited());
+    d.add_layer("another layer");
+    assert!(d.is_edited(), "this branch never contained the saved layer");
+    assert_eq!(d.redo_len(), 0);
+
+    let png = encode_png(8, 8, &ramp(8, 8)).unwrap();
+    let mut imported = Doc::from_png(&png).unwrap();
+    assert!(imported.is_edited());
+    imported.mark_saved();
+    assert!(!imported.is_edited());
+}

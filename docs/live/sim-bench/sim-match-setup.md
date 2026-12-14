@@ -69,6 +69,7 @@ A wait at `Start` can report `3 of 4 players` or a peer's map status.
 If the squad retires or is replaced during setup, the host releases ownership
 and returns to `Create`. If another network squad is still active, creation
 reports that a network squad already exists.
+
 The co-op hooks (`SESSION_GAME_LIMITS` "peer limit 2",
 `SESSION_GAME_START` "one peer for the campaign check",
 `LOBBY_START_STATE` "co-op over 2 to N consoles") act on campaign
@@ -85,6 +86,7 @@ the last setup step, wait reason, session type and squad state.
 starts once the distributed server has a player and a spawned unit for
 every phantom machine. A run that cannot bind the roster writes its
 diagnostic report and exits with an error.
+
 Startup allows up to 180 wall-clock seconds, subject to a shorter
 `max_wall_s`. Distributed runs boot a fresh session for each match.
 Verify that `match.status` reaches `playing` with every logical seat in
@@ -92,10 +94,12 @@ Verify that `match.status` reaches `playing` with every logical seat in
 
 ### Match file
 
-TOML (or JSON), parsed by `sim::config::MatchConfig` (tested):
+For an imported multiplayer level, the host resolves the qualified map name and looks up its installed lobby slot by filename. The slot supplies both the ID and the scenario path checked at map activation. Missing or duplicate slots stop setup before the match.
+
+`sim::config::MatchConfig` reads TOML or JSON.
 
 ```toml
-map = "lockout"
+map = "lockout"             # or a qualified store level such as halo3/guardian
 game_type = "slayer"        # slayer oddball juggernaut king ctf assault territories
 time_limit_s = 300          # 0: none
 score_limit = 25

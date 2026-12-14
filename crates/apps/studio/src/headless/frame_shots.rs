@@ -458,14 +458,14 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|d| crate::ui::controls::visible(&d.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Imports"].iter().any(|tab| label.starts_with(tab))),
+        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Imports"].iter().any(|tab| label.starts_with(tab))),
         "the footer is the console, problems, jobs and imports: {footer:?}"
     );
     app.frame.repository = false;
     app.frame.chain.restore(kept);
 
     // Packages: the [K] bench.
-    app.frame.drawer = Some(Drawer::Jobs);
+    app.frame.drawer = Some(Drawer::Patches);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
@@ -495,11 +495,11 @@ fn the_frame_screens_render_with_one_shape() {
     shot(&mut h, &mut app, &dir, "8-engine");
     assert!(rect(&h, "bench").is_some());
 
-    // The Jobs drawer, at Here on the level: the edits waiting for the
+    // The Pending edits drawer, at Here on the level: the edits waiting for the
     // game take it whole; the generation pane stands beside them only
     // while an image is picked.
     app.frame.chain.restore(None);
-    app.frame.drawer = Some(Drawer::Jobs);
+    app.frame.drawer = Some(Drawer::Patches);
     assert!(app.image_panel.slot.is_none());
     shot(&mut h, &mut app, &dir, "9-jobs-drawer");
     assert!(rect(&h, "drawer-generate").is_none());
@@ -1417,7 +1417,8 @@ fn the_vr_workspace_shots() {
 
     show(View::Headset, Tab::Performance);
     shot(&mut h, &mut app, &dir, "vr-0-no-game");
-    let on_vr = |h: &Headless| h.scene.find("###vr-status").is_ok() && h.scene.find("###start-vr-test").is_ok();
+    let on_vr = |h: &Headless| h.scene.find("###vr-status").is_ok() && h.scene.find("###vr-test-scene").is_ok();
+    assert!(h.scene.find("###start-vr-test").is_ok(), "the idle canvas offers a VR test");
     assert!(on_vr(&h), "the VR workspace is the bench: {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
 
     // A game with VR on and a headset on USB.
@@ -1498,6 +1499,7 @@ fn the_vr_workspace_shots() {
     fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
     shot(&mut h, &mut app, &dir, "vr-1-headset-performance");
     assert!(on_vr(&h), "still on the VR workspace after pairing");
+    assert!(h.scene.find("###start-vr-test").is_err(), "a paired game keeps its own scene");
     show(View::LeftEye, Tab::Hold);
     shot(&mut h, &mut app, &dir, "vr-2-left-eye-hold");
     app.pairing.picture = Some(still(&body));

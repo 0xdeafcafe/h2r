@@ -53,7 +53,7 @@ pub struct Press {
     pub pressed: bool,
     /// Released, anywhere: a volume drawn on this picture ends.
     pub released: bool,
-    /// Ctrl/Cmd: a select adds to or takes from the selection.
+    /// Ctrl/Cmd extends the selection or keeps the Forge palette item armed.
     pub extend: bool,
     /// Escape: an armed tool goes back to select.
     pub cancel: bool,
@@ -209,6 +209,10 @@ impl ViewportView {
         linked: &BTreeSet<(BlockKind, usize)>,
         actions: &mut Vec<Action>,
     ) {
+        if press.cancel && crate::ui::forge_palette::armed(app) {
+            app.forge_variants.armed = None;
+            return;
+        }
         if press.cancel && self.tool_armed() {
             self.disarm();
             return;
@@ -230,7 +234,7 @@ impl ViewportView {
         // level, as a placing tool, on either surface.
         if press.pressed && crate::ui::forge_palette::armed(app) {
             let hit = self.level_at(app, pointer);
-            crate::ui::forge_palette::place_at_hit(app, hit);
+            crate::ui::forge_palette::place_at_hit(app, hit, press.extend);
             return;
         }
         if self.drawing_volume {

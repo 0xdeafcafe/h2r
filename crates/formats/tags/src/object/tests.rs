@@ -252,6 +252,22 @@ fn the_chosen_variant_lists_the_objects_it_attaches() {
 }
 
 #[test]
+fn only_a_null_permutation_with_a_negative_one_index_hides_the_region() {
+    let mut f = fixture();
+    let region = u32_at(f.ctx.meta.slice(variant(&f, 0), 0x38).unwrap(), 0x18);
+    let perm = u32_at(f.ctx.meta.slice(region, 0x14).unwrap(), 0xc);
+    let hidden = |f: &Fixture| {
+        f.ctx.resolve_model(HLMT, StringId(0)).unwrap().regions[0].permutations[0].hidden
+    };
+    f.poke(perm + 4, 0xff);
+    assert!(!hidden(&f), "a named choice still needs a section");
+    f.poke(perm, 0);
+    assert!(hidden(&f));
+    f.poke(perm + 4, 0);
+    assert!(!hidden(&f), "a null name alone cannot excuse a missing section");
+}
+
+#[test]
 fn variant_lookup_follows_the_engine() {
     let mut f = fixture();
     f.poke(f.scen + 0x30, 0);
@@ -271,6 +287,46 @@ fn object_type_must_match_the_class() {
     let mut f = fixture();
     f.poke(f.scen, 7);
     assert!(f.ctx.decode(SCEN).is_err());
+}
+
+#[test]
+fn machine_transition_effects_and_sounds_resolve_the_render_model() {
+    const MACHINE: TagId = TagId(0x9999_0009);
+    const SOUND: TagId = TagId(0xaaaa_000a);
+    let mut f = fixture();
+    // Share the scenery's object header and model, with a machine extension.
+    let bytes = std::sync::Arc::make_mut(&mut f.ctx.meta.bytes);
+    let start = bytes.len();
+    bytes.extend_from_within(..0xbc);
+    bytes.resize(start + 0x134, 0);
+    let machine = BASE + start as u32;
+    f.poke(machine, 7);
+    for (id, group, location) in [
+        (MACHINE, FourCC(*b"mach"), Some((machine, 0x134))),
+        (SOUND, FourCC(*b"snd!"), None),
+    ] {
+        f.ctx.catalog.tags.insert(
+            id.0,
+            CatalogTag {
+                id,
+                group,
+                name: None,
+                location,
+            },
+        );
+    }
+    for (class, id) in [(b"effe", EFFE), (b"snd!", SOUND)] {
+        for offset in [0xdc, 0xe4, 0xec, 0xf4, 0xfc, 0x104, 0x110] {
+            f.poke(machine + offset, fourcc(class));
+            f.poke(machine + offset + 4, id.0);
+        }
+        let model = f.ctx.resolve_object(MACHINE).unwrap().model.unwrap();
+        assert_eq!(model.render_model.unwrap().id, MODE);
+    }
+    // Even a valid tag of another class cannot act as an open trigger.
+    f.poke(machine + 0xdc, fourcc(b"mode"));
+    f.poke(machine + 0xe0, MODE.0);
+    assert!(f.ctx.resolve_object(MACHINE).is_err());
 }
 
 #[test]

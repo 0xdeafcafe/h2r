@@ -47,6 +47,9 @@ pub struct Pixels {
     /// The tag being painted as `bitm:<path>`.
     pub tag: Option<String>,
     pub doc: Option<Doc>,
+    /// Other edited documents, with the layer that was active. Live map
+    /// handles are resolved again when the tag comes back into view.
+    drafts: std::collections::BTreeMap<String, (Doc, usize)>,
     /// The open map's bitmap the strokes are sent to, with its size.
     pub live: Option<(TagId, (u32, u32))>,
     pub pen: Pen,
@@ -78,6 +81,7 @@ impl Default for Pixels {
         Self {
             tag: None,
             doc: None,
+            drafts: Default::default(),
             live: None,
             pen: Pen::Brush,
             brush: Brush::default(),
@@ -94,6 +98,13 @@ impl Default for Pixels {
             shown: None,
             sent: 0,
         }
+    }
+}
+
+impl Pixels {
+    pub(crate) fn unsaved(&self) -> impl Iterator<Item = &str> {
+        self.tag.as_deref().filter(|_| self.doc.as_ref().is_some_and(Doc::is_edited))
+            .into_iter().chain(self.drafts.keys().map(String::as_str))
     }
 }
 
@@ -123,10 +134,10 @@ impl App {
         if self.pixels.tag.as_deref() == Some(&tag) && self.pixels.doc.is_some() {
             return Ok(());
         }
-        self.pixels.tag = Some(tag.clone());
-        self.pixels.doc = None;
-        self.pixels.live = None;
-        self.pixels.active = 0;
+        // Prepare the next document before moving anything out of the old
+        // one. A malformed package cannot strand the user's active work.
+        let mut next = None;
+        let mut live = None;
         let path = tag.split_once(':').map_or(tag.as_str(), |(_, p)| p).to_owned();
         if let Ok(id) = self.resolve_bitmap(&path)
             && self
@@ -141,20 +152,42 @@ impl App {
                 Some((w, h, rgba))
             });
             if let Some((w, h, rgba)) = read {
-                self.pixels.doc = Some(Doc::new(w, h, rgba)?);
-                self.pixels.live = Some((id, (w, h)));
+                live = Some((id, (w, h)));
+                if !self.pixels.drafts.contains_key(&tag) {
+                    next = Some(Doc::new(w, h, rgba)?);
+                }
             }
         }
-        if let Some(pkg) = package.map(str::to_owned).or_else(|| self.edit_target())
+        if !self.pixels.drafts.contains_key(&tag)
+            && let Some(pkg) = package.map(str::to_owned).or_else(|| self.edit_target())
             && let Ok(dir) = package_dir(&self.data_root(), &pkg)
         {
             let read = |p: &str| std::fs::read(dir.join(p)).ok();
             if let Some(saved) = Doc::load(&px::name_of(&tag), &read)? {
                 // The saved layers win over the disc's pixels: they are what
                 // the package patches the tag to.
-                self.pixels.doc = Some(saved);
+                next = Some(saved);
             }
         }
+        let px = &mut self.pixels;
+        if let (Some(previous), Some(doc)) = (px.tag.take(), px.doc.take())
+            && doc.is_edited()
+        {
+            px.drafts.insert(previous, (doc, px.active));
+        }
+        px.active = 0;
+        if let Some((draft, layer)) = px.drafts.remove(&tag) {
+            next = Some(draft);
+            px.active = layer;
+        }
+        px.tag = Some(tag);
+        px.doc = next;
+        px.live = live;
+        px.shown = None;
+        px.sent = 0;
+        px.mip = 0;
+        px.drag.clear();
+        px.status.clear();
         self.pixels_sync_size();
         Ok(())
     }

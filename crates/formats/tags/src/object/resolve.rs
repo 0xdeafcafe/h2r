@@ -45,6 +45,9 @@ impl VariantChoice {
 pub struct PermutationChoice {
     pub name: Option<String>,
     pub probability: f32,
+    /// A null name with a signed runtime permutation index of -1 (0x16dbee).
+    /// An unresolved name alone is not enough to hide a region.
+    pub hidden: bool,
     /// Index into the hlmt region's permutation list, when the name is there.
     pub model_permutation: Option<usize>,
 }
@@ -232,6 +235,8 @@ fn region_choice(vr: &Record, model_regions: &[Record]) -> RegionChoice {
             .iter()
             .map(|p| PermutationChoice {
                 name: p.sid("permutation").and_then(|s| s.1.map(str::to_owned)),
+                hidden: matches!(p.sid("permutation"), Some((StringId(0), _)))
+                    && matches!(p.get("unknown_04"), Some(Value::U32(n)) if *n as u8 == 0xff),
                 probability: match p.get("probability") {
                     Some(Value::F32(v)) => *v,
                     _ => 0.0,

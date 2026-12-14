@@ -1,6 +1,6 @@
 # Tag editing: the field panel in plain words
 
-Status: Design. T1 (effect words, `play::tag_sync::Effect`), T2 (the row model, `fields::rows`, and the extended `tag.fields`), T3 (the Unnamed fields group, **Show unnamed fields**, **Show as** and `tag.view`), T4 (`label=`, `unit=`, `title=`, `axes=` and section titles in the definitions), T6 (the pick dialog, `fields::picker`, the switches summary and unnamed bits, and `tag.choices`), T7 (the filter row, the hit list, the budget message and `tag.find`), T8 (the Bytes lens following the selected row, **Reset to file value**, **Show bytes**, `tag.bytes` and `tag.reset`), T9 (the header's kind title, path and unsaved count, the link lines, the changed rows' `Sent`, `Waiting`, `Not sent` and `Sent · Not known`, the developer facts folded, and section titles), T10's `tag.names` (`api/tag_names.rs`; no group's names are written yet) T5 (element rows with titles, one open at a time, the filter, **Open alone** and breadcrumbs, `element` in `nav.*`, `tag.elements`) T11 for `shad` (a bitmap slot's `image` and `lod_offset` with the `bitmap` datum; every other group has no `applies` yet) and T13 (`theme::panel_body`, `theme::bounded_list` and every panel in "Panels on short windows") are built; the rest is not. A switches field's hex word is in Field details, under Developer details. `tag.view` takes `tag`, `path`, `field`, `search`, `changed`, `unnamed` and `show_as`. "The built panel" describes the panel before T1, the code the slices replace.
+Status: Design. T1 (effect words, `play::tag_sync::Effect`), T2 (the row model, `fields::rows`, and the extended `tag.fields`), T3 (the Unnamed fields group, **Show unnamed fields**, **Show as** and `tag.view`), T4 (`label=`, `unit=`, `title=`, `axes=` and section titles in the definitions), T6 (the pick dialog, `fields::picker`, the switches summary and unnamed bits, and `tag.choices`), T7 (the filter row, the hit list, the budget message and `tag.find`), T8 (the Bytes lens following the selected row, **Reset to file value**, **Show bytes**, `tag.bytes` and `tag.reset`), T9 (the header's kind title, path and unsaved count, the link lines, the changed rows' `Sent`, `Waiting`, `Not sent` and `Sent · Not known`, the developer facts folded, and section titles), T10's `tag.names` (`api/tag_names.rs`) T5 (element rows with titles, one open at a time, the filter, **Open alone** and breadcrumbs, `element` in `nav.*`, `tag.elements`) T11 for `shad` (a bitmap slot's `image` and `lod_offset` with the `bitmap` datum; every other group has no `applies` yet) and T13 (`theme::panel_body`, `theme::bounded_list` and every panel in "Panels on short windows") are built; the rest is not. A switches field's hex word is in Field details, under Developer details. `tag.view` takes `tag`, `path`, `field`, `search`, `changed`, `unnamed` and `show_as`. "The built panel" describes the panel before T1, the code the slices replace.
 Code: `crates/apps/studio/src/fields.rs` (`panel_with_marks`), `crates/apps/studio/src/fields/row.rs` (`rows`), `crates/apps/studio/src/fields/find.rs` (`find`), `crates/apps/studio/src/ui/tags.rs` (`fields`, `hex`), `crates/apps/studio/src/play/tag_sync.rs` (`effect`), `crates/apps/studio/src/api/tag_fields.rs`. Tests: `crates/apps/studio/src/app/tag_tests.rs`, `headless::tests::the_tags_tool_edits_a_field_through_its_widgets`.
 Switch: none.
 
@@ -27,7 +27,7 @@ marked.
 | 2 | The pill shows with no game connected. `Cx::label` asks only whether the tag is editable, never whether a game is paired. | `fields.rs` `Cx::label` (`if self.editable`) |
 | 3 | Every editable row is two lines: the name, then the pill with the widget beside it. `ui.text` is followed by the pill's `ui.dummy` with no `same_line`. | `fields.rs` `Cx::label` |
 | 4 | Almost every field reads "unknown" because 3 of about 4,850 definition field lines carry `applies=`, all in `shad.txt`. | `rg -c 'applies=' crates/formats/tag-defs-data/defs/*.txt` |
-| 5 | Unnamed fields sit between named ones, labelled `+0x14`, `tagref +0x3c`, `f32 +0x1c`, `block +0x98`. About 1,570 definition lines are `unknown` spans and about 750 more have a typed-only name; the 79 schema groups without a definition have no names at all. | `registry.rs` `fill`, `unnamed_label`; `defs.rs` `FieldDef::typed_only` |
+| 5 | Unnamed fields sit between named ones, labelled `+0x14`, `tagref +0x3c`, `f32 +0x1c`, `block +0x98`. All retail groups have definitions. Use `tag.names` to count unnamed fields and list their paths by group. | `registry.rs` `fill`, `unnamed_label`; `defs.rs` `FieldDef::typed_only` |
 | 6 | A field with a written description but a typed-only name (`scalar_20`) shows as `f32 +0x20`; the description is only in the tooltip. | `registry.rs` `merge` (`named = !f.typed_only() && ...`) |
 | 7 | Names are identifiers: `lod_offset`, `base_map`. Section rules read `unit.obje`. Type words in tooltips are `? 4`, `enum16`, `block 0x50`. | `fields.rs` `Cx::element`, `registry.rs` `Kind::label` |
 | 8 | No units. A float is `%.4f` with nothing after it; only angles get `deg`, chosen from the field's name. | `fields.rs` `Cx::float`, `registry.rs` `hint` |
@@ -127,9 +127,10 @@ Type words, shown in tooltips, details and `tag.fields`:
 | `Unknown` | `Unnamed value` |
 | `Pad` | `Padding` |
 
-Arrays show a letter per component: `x y z` for three floats, `i j k w`
-for four, `r g b` for a colour, `min max` for a range. The definition
-may say otherwise with `axes=` (below).
+Numeric arrays use the definition's `axes=` labels. Two-value bounds
+default to `min` and `max`. Labels appear beside their numbers when
+space permits and on hover in narrow rows. `tag.fields` returns these
+names in `axes`.
 
 ### When it takes effect
 
@@ -267,7 +268,9 @@ Empty lists fold to one line, `Parts    empty`, and do not expand.
 ### Choices, switches and references
 
 A choice opens a picker dialog: a modal with a search box, the list, and
-Cancel. There are no arrow rows and no combos in the panel.
+Cancel. In the search box, Up and Down highlight matches and Enter
+applies the highlighted result. An empty result never clears a reference.
+Choose **No tag** explicitly to clear it.
 
 - **Choice (enum).** The row shows the value's name. The picker lists
   every named value. A value named by a tag group's code (`weap`) shows
@@ -335,8 +338,10 @@ The popover (`Cx::math_popover`) holds a working copy of the run
   size, area (two axes) or volume (three); a rect's edge, centre and area;
   a colour's hex, bytes and luminance; angles in the other unit; a
   quaternion's length and Euler angles.
-- A picture: a vector's arrow, a box for bounds or a rect against the
-  origin, a colour swatch, an angle dial.
+- A vector arrow, bounds or rectangle preview, angle dial or interactive
+  RGB picker. The RGBA view edits alpha last. A pick stays in the draft
+  until **Apply**. **Math...** opens on the angle or bounds view for
+  fields with those hints unless the user has chosen a different view.
 - Operations: **Scale** (bounds and a rect about their centre), **Offset**,
   **Normalise** (a vector to length 1, a colour into 0 to 1, an angle into
   half a turn either side), **Swap min/max**, **Reset**, and an
@@ -420,8 +425,8 @@ fields, editable at once, with the references beside or after them:
  [Filter tags...   ] | weap  objects\weapons\rifle\battle_rifle\battle_rifle [copy]
  All Bitmap Weapon   | Shared - edits reach all 9 maps - saved in street-pass
                      | Fields  VR poses  Bytes  Live  Patches
- v Weapons  (14)     | 8.2 KB - 1 unsaved                                               [Tag v]
- | battle_rifle  weap| Editing in 9 maps  [All scenarios]
+ v Weapons  (14)     | 8.2 KB - 1 unsaved                      [All scenarios] [>] [Tag v]
+ | battle_rifle  weap|
  | smg           weap+--------------------------------+----------------------------+
  v Bitmaps  (96)     | [Search fields] [ ] Changed ...| preview (model, bitmap)    |
  | ...               | Object type      [ Weap     ]  | Links                      |
@@ -437,9 +442,9 @@ The column at the left is the Scenario tags column ([frame.md](frame.md#map-tags
 | Bench head | Back and Forward, type and name, **Tag actions** and [Ask Agent](studio-chat.md). **Tag actions** groups [World beside](frame.md#docking), return to the map or preceding link, **New from this** and **Bring into**. Narrow panes move the actions below the title |
 | Path | The group code and selectable path with Copy share a row with the destination when both fit. Long paths get the whole row and wrap at separators |
 | Destination | What an edit does: **Read-only** and why, **Editable**, or **Shared** with how many maps it reaches, and the package it is saved in. Under it, the lens tabs |
-| Edit line | The sheet's row under the size (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This scenario** or **All scenarios**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This scenario only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it on the same line, and no separate **Read only** pill; the reason is the text's tooltip. The tag's document tab carries the same chip |
-| Size row | The sheet's first row: the size, the unsaved count and the BSP; at the right the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...** |
-| Status chips | On the edit line, only when the tag is not plainly editable (`TagHeader::draw_status`): **Read only** for a tag this map may not write, the reason said once, in its tooltip; **Queued in Patches** or **Sent to the game** while a game is linked; **Shared** with the shared-cache note as its tooltip. A tag that cannot be read says why in words. **Edit in a map** follows them and lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |
+| Size row | The size, unsaved count and BSP share a row with scope, **Open scenario** for scenario tags, the wide sheet's preview toggle and **Tag**. The menu holds favourite, **Export...** with its two options and **Import over this tag...**. Use the lens tabs for each type's own editor |
+| Scope | Click **This scenario** or **All scenarios** to switch where edits go. Hover for the affected maps and package. The tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). The document tab reflects that choice. When browsing a map read-only, the Bench head names the map and **Edit in a map** offers writable destinations |
+| Status chips | Below the size row, only when the tag is not plainly editable (`TagHeader::draw_status`): **Read only** for a tag this map may not write, the reason said once, in its tooltip; **Queued in Patches** or **Sent to the game** while a game is linked; **Shared** with the shared-cache note as its tooltip. A tag that cannot be read says why in words. **Edit in a map** follows them and lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |
 | Form | The field search and the rows, editable as soon as the tag opens. It scrolls on its own |
 | Preview | The tag's picture in a well. A tag with no picture has no well: a group with no preview draws nothing, and one whose preview failed reads a dim `No preview` line with the reason as its tooltip |
 | Links | One section: chips (**All links**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. A kind shows 8 rows beside the form, 4 stacked, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field |
@@ -449,8 +454,8 @@ A sheet narrower than 760 points stacks them: the preview (200 points),
 the form, then Links, History and Resources. On a wide sheet
 `tags::form_and_aside` lays out the two panes one point short of the height
 left, so the sheet itself never scrolls, with a grip between them: a drag
-sets the aside's width, and the chevron at the aside's top folds it away
-(a chevron at the sheet's right brings it back). The session keeps both
+sets the aside's width. The chevron beside **Tag** folds the aside away
+and brings it back in the same place. The session keeps both
 (`Frame::widths`).
 
 ### The designed panel
@@ -553,7 +558,17 @@ folder (`REFUSED`). Other retail games' plugins (`HINTS`) give hints
 only: `tag_names::hints` names a field from one where the layout around
 it lines up, and the name carries its game.
 
-A lane adds names to one group like this:
+Each retail group has a definition. `tag.names` counts the fields in each
+block layout once, skips padding and includes inherited fields.
+The `reserved` count is a subset of `named`. These rows show a read-only
+hex preview of cache storage, including compiled values, inactive
+descriptors and data whose use is still uncertain.
+
+A named vector or range occupies one row even when it spans several raw words.
+The change in row count can therefore differ from the number of names
+added to the definitions.
+
+To add names to a group, follow these steps.
 
 1. `tag.names {"group": "weap"}` lists the group's unnamed fields by
    offset, largest lists first.
@@ -594,7 +609,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 | `tag.bytes` | `{tag, path?}` (an element or a field), or a range and the lens's extras ([bytes-lens.md](bytes-lens.md)) | `{address, offset, size, hex, file_hex, spans: [{offset, size, name, named}], changed}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |
 | `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden, header: [string]}` |
-| `tag.names` | `{group?}` | per group: `{title, named, unnamed, described, with_unit, with_effect, unnamed_fields: [{path, type, size}]}` |
+| `tag.names` | `{group?}` | per group: `{title, named, unnamed, reserved, described, with_unit, with_effect, unnamed_fields: [{path, type, size}], reserved_fields: [{path, offset, type, size, evidence}]}` |
 | `mirror.pending` (changed) | | a row's `class` is replaced by `effect` (an id of the table above, or `object`) and `text` |
 
 `tag.view` drives the panel itself: it sets the element shown, the

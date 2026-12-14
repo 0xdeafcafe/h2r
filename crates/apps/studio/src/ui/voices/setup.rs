@@ -40,7 +40,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut VoicesUi, c: &'static Charac
     let backend = app.voices.backend();
     if let Some(_combo) = theme::combo(ui, "##voices-backend", &backend_label(backend), 300.0) {
         for b in Backend::ALL {
-            if ui.selectable_config(backend_label(b)).selected(b == backend).build() {
+            if crate::ui::controls::option_row(ui, backend_label(b), b == backend) {
                 app.voices.set_backend(b);
             }
         }
@@ -58,7 +58,7 @@ fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, c: &'static Character) {
     ui.text_disabled(
         "Needed once per character. The dataset is built from your own disc and stays on this machine.",
     );
-    if ui.button("Build dataset##voices-build") {
+    if crate::theme::ButtonKind::Primary.draw(ui, "Build dataset##voices-build") {
         let r = app.voice_dataset_build(BuildParams {
             character: c.id.to_owned(),
             asr: true,
@@ -90,7 +90,7 @@ fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, c: &'static Character) {
         }
         ui.same_line();
         let need = f64::from(*floor);
-        if ui.button(if small {
+        if crate::theme::ButtonKind::Secondary.draw(ui, if small {
             "Train anyway##voices-train"
         } else {
             "Fine-tune##voices-train"

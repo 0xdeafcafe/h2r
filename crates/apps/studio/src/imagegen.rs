@@ -24,6 +24,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 use tags::PixelFormat;
 
+pub mod claude;
 pub mod codex;
 pub mod edit;
 pub mod fake;
@@ -140,6 +141,7 @@ pub fn source_from_env() -> Arc<dyn ImageSource> {
 /// ([`crate::codex_link::Linked`]).
 pub fn source_with(codex: impl FnOnce() -> Arc<dyn ImageSource>) -> Arc<dyn ImageSource> {
     match std::env::var(SOURCE_ENV).as_deref() {
+        Ok("claude") => Arc::new(claude::ClaudeCli::default()),
         Ok("fake") => Arc::new(fake::FakeSource::new()),
         Ok("openai") => Arc::new(openai::OpenAi::default()),
         Err(_) if openai::key_present() => Arc::new(openai::OpenAi::default()),
@@ -518,6 +520,11 @@ impl ImageGen {
     /// Starts `spec` on a thread of its own; the job's id. One job runs
     /// at a time.
     pub fn start(&mut self, spec: Spec) -> Result<u64, String> {
+        self.start_with(spec, self.source.clone())
+    }
+
+    /// A one-shot provider selection never changes other image jobs.
+    pub(crate) fn start_with(&mut self, spec: Spec, source: Arc<dyn ImageSource>) -> Result<u64, String> {
         self.poll();
         if let Some(busy) = self.jobs.iter().find(|j| matches!(j.state, State::Running(_))) {
             return Err(format!(
@@ -525,11 +532,15 @@ impl ImageGen {
                 busy.id
             ));
         }
-        self.start_member(spec)
+        self.spawn(spec, source)
     }
 
     /// Starts a member of an already admitted variation batch.
     pub(crate) fn start_member(&mut self, spec: Spec) -> Result<u64, String> {
+        self.spawn(spec, self.source.clone())
+    }
+
+    fn spawn(&mut self, spec: Spec, source: Arc<dyn ImageSource>) -> Result<u64, String> {
         if spec.prompt.trim().is_empty() {
             return Err("the prompt is empty".into());
         }
@@ -537,7 +548,7 @@ impl ImageGen {
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         self.next = id;
         let (tx, rx) = mpsc::channel();
-        let source = Arc::clone(&self.source);
+        let generator = source.name();
         let job_spec = spec.clone();
         let job_dir = dir.clone();
         std::thread::Builder::new()
@@ -550,7 +561,7 @@ impl ImageGen {
             id,
             spec,
             dir,
-            generator: self.source.name(),
+            generator,
             started: Instant::now(),
             state: State::Running(rx),
             applied: None,

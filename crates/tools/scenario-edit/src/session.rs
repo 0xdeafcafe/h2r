@@ -77,11 +77,10 @@ struct Doc {
     /// What [`Doc::native_art`] reads the native art with.
     #[cfg(feature = "native-preview")]
     native_plan: NativePlan,
-    /// A new map (no disc base): `source.bytes` is its whole unedited file,
-    /// and a package saved from it carries that file as its first layer.
+    /// A new map (no disc base). A saved package carries the unedited
+    /// source as its first layer, read from memory or the store.
     derived: bool,
-    /// Imported levels also open as whole files. They keep shipped lighting
-    /// unless saved as a separate Studio package.
+    /// Imports keep shipped lighting unless saved as a separate Studio package.
     imported: bool,
     /// The map's tag memory as opened: its limit and its `+0x1c`; none for
     /// a cache type with no known limit.
@@ -182,6 +181,9 @@ const SCENE_CACHE: usize = 4;
 /// drawn with its base's art.
 pub fn scene_key(source: &MapSource, name: &str, cache_key: &str) -> String {
     use std::hash::{Hash, Hasher};
+    if let Some(hash) = source.store_hash() {
+        return format!("{:?}|{:?}|{name}|{cache_key}|store:{hash}", source.path, source.region);
+    }
     let bytes = source.bytes.as_ref().map_or(String::new(), |b| {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         b.hash(&mut h);
@@ -565,8 +567,8 @@ impl Session {
         self.open_keyed(source, name, "")
     }
 
-    /// Open a new map (a package with no disc base): `source.bytes` holds
-    /// its whole file, and `source`'s location is only where the shared
+    /// Open a new map (a package with no disc base) from memory or the
+    /// store. Its location is only where the shared
     /// caches are found. `package` is the package directory it came from,
     /// which a save then replaces; `None` saves as a new package.
     pub fn open_derived(
@@ -576,8 +578,8 @@ impl Session {
         package: Option<String>,
         cache_key: &str,
     ) -> Result<()> {
-        if source.bytes.is_none() {
-            return Err(Error::Save("a new map opens from its bytes"));
+        if source.bytes.is_none() && !source.is_store() {
+            return Err(Error::Save("a new map needs its bytes or a store image"));
         }
         self.open_keyed(source, name, cache_key)?;
         if let Some(doc) = self.doc.as_mut() {

@@ -418,6 +418,9 @@ pub fn value_of(doc: &WebDoc, f: &Field, b: &[u8]) -> Value {
 
 /// Why a field is shown and not set, if it is.
 fn field_refusal(doc: &WebDoc, tag: TagId, f: &Field) -> Option<&'static str> {
+    if f.reserved {
+        return f.storage_refusal();
+    }
     if let Some(why) = doc.refusal(tag) {
         return Some(why);
     }

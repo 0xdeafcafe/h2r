@@ -16,6 +16,11 @@ off).
 Where to leave from is a bar on the floor, the world's
 ([The takeoff](#the-takeoff)).
 
+With the [Pogo Stick](pogo-stick.md) equipped, a separate cue above
+the rider points to a crouch spot before priming. After priming it
+shows the approach or jump timing, then the steering correction.
+It uses the same guide setting as the world marks.
+
 | Mark | Where | Says |
 |---|---|---|
 | the pipper, a small ring with a cross | where the player's path touches down, on the seam's floor | in the air, the landing itself; on the ground, only while the cue counts to a jump's line, where that jump lands |
@@ -314,7 +319,7 @@ unless a variant turns it off:
 | `miss_info` | bool, on | hides miss advice, launch speed and the live chain count |
 | `medals` | bool, on | no medal line in the notification list and no announcer line; the chain, the score and the recorded events are unchanged ([Medals](superbounce-ghosts-medals.md#medals)) |
 | `second_bounce` | bool, on | no ranked seams after a bounce ([The second bounce](superbounce-game-type.md#the-second-bounce)): launch speed and chain count still follow `miss_info` |
-| `approach_guide` | bool, on | no pipper, box, ticks or drift arrow, no jump cue, and no percentage on the box or the fall row ([The approach guide](#the-approach-guide)); the lock-on's brackets are drawn on a fall as in split screen |
+| `approach_guide` | bool, on | no Pogo aim cue, pipper, box, ticks or drift arrow, no jump cue, and no percentage on the box or the fall row ([The approach guide](#the-approach-guide)); the lock-on's brackets are drawn on a fall as in split screen |
 | `charge_segments` | bool, on | no segments round the motion tracker ([hud-kit.md](../../tools/hud-kit/hud-kit.md), "The charge segments"); priming is the arming bar, the prompt line and the notifications |
 | `pogo` | bool, on | no Pogo Stick: the secondary weapon is the variant's own ([pogo-stick.md](pogo-stick.md)) |
 | `pogo_style` | `unsc`, `covenant` or `forerunner`; `unsc` | picks the stick's look; it has no off |

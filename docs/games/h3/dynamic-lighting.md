@@ -42,7 +42,9 @@ A = max(c21.x / (d² + c18.w) + c21.z, 0) * (max((l · c19.xyz) c21.y + c21.w, 0
 E = c20.rgb * A * max(n · l, 0)
 ```
 
-`h3_light` and `Light::diffuse` compute it. The lights are Halo 2 `ligh` records, so the converter has no Halo 3 constants. `Falloff` fits them (**S**):
+`h3_light` and `Light::diffuse` compute it. The surface normal uses `l` pointing towards the light. The posed Halo 2 frustum's `forward` points from the apex towards the far plane, so the cone cosine is `−l · forward`.
+
+The lights are Halo 2 `ligh` records, so the converter has no Halo 3 constants. `Falloff` fits them (**S**):
 
 | Halo 2 light | `c18.w` | `c21.x` | `c21.z` | Cone |
 |---|---|---|---|---|

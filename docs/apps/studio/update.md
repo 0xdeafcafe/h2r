@@ -40,8 +40,14 @@ Repository was in front. An explicit document on the command line opens
 directly.
 
 
-`Action::RestartStudio` is `Quit` with a request to start again, so unsaved
-edits hold it behind the same save prompt. Once the window has closed,
+Quit and Restart Studio check the same unsaved work (`src/app.rs`).
+After the tool save prompts, Studio lists remaining drafts, including
+inactive Pixels layers, fonts, animations, VR poses, shader overrides,
+rules, variants, skulls, campaigns and mode layouts. Cancel to save them
+in their editors. Only an explicit discard continues with these drafts
+unsaved.
+
+Once the window has closed,
 `main` writes the source, level (or package entry) and the chain to
 `<temp>/h2-editor-restore-<pid>.json` and starts `current_exe` with the
 arguments this Studio had, in place of any `--restore`, plus

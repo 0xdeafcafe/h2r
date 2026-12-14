@@ -187,7 +187,7 @@ fn scaled_weapon_bitmap_keeps_its_anchor_and_each_authored_axis() {
     }
     let effect = "bitmap_widgets[0].effects[0]";
     assert_eq!(r.at(&format!("{effect}.scale_flags")), Some(&Val::Flags(1)));
-    for (field, scale) in [("block_10", 2.0), ("block_24", 0.25)] {
+    for (field, scale) in [("horizontal_scale_function", 2.0), ("vertical_scale_function", 0.25)] {
         let Some(Val::Data(bytes)) = r.at(&format!("{effect}.{field}")) else {
             panic!("missing scale function {field}");
         };
@@ -762,6 +762,22 @@ fn change_colours_go_to_halo2_slots_with_c_first_when_read() {
     assert_eq!(ChangeColour::halo2_slots(&[], false).len(), 4);
 }
 
+#[test]
+fn change_colour_thresholds_keep_zero_weight_and_reject_invalid_ranges() {
+    use crate::h1::ChangeColour;
+    let row = |threshold: f32| {
+        let mut bytes = [0; ChangeColour::PERMUTATION_SIZE];
+        bytes[..4].copy_from_slice(&threshold.to_le_bytes());
+        bytes
+    };
+    let colours = ChangeColour::read_permutations(&[&row(0.25), &row(0.25), &row(1.0)]).unwrap();
+    assert_eq!(colours.iter().map(|p| p.weight).collect::<Vec<_>>(), [0.25, 0., 0.75]);
+    for bad in [0.1, -1., 1.5, f32::NAN, f32::INFINITY] {
+        let error = ChangeColour::read_permutations(&[&row(0.25), &row(bad)]).unwrap_err();
+        assert!(error.to_string().contains("change colour permutation 1"), "{error}");
+    }
+}
+
 /// Rebuilt scenery with change colours: `obje +0xac` holds one element
 /// per slot, each with Halo 1's permutations (weight, lower, upper bound)
 /// as its initial permutations, any variant, and no functions.
@@ -979,7 +995,7 @@ fn rebuilt_vehicle_is_the_definition_with_seats_and_the_turret_role() {
     );
     // References a fresh vehicle must not point at tag 0: the two the
     // schema could not see are null references, not zero words.
-    for r in ["suspension_sound", "foot_ref_294"] {
+    for r in ["suspension_sound", "vehicle_material_effects"] {
         assert_eq!(
             got.at(r),
             Some(&Val::Ref {
@@ -1365,9 +1381,8 @@ fn built_physics_model_round_trips_with_every_piece() {
     );
     // The body words: flags in `+0x18`'s low half, the motion in its high
     // half, `+0x1e` in `+0x1c`'s high half.
-    let words = |r: &tags::defs::Record| match (r.get("unknown_18"), r.get("unknown_1c")) {
-        (Some(Val::Bytes(a)), Some(Val::Bytes(b))) => (a.clone(), b.clone()),
-        other => panic!("{other:?}"),
+    let words = |r: &tags::defs::Record| {
+        (r.bytes("flags", 4).unwrap(), r.bytes("no_phantom_body_index", 4).unwrap())
     };
     assert!(rbs.iter().all(|b| words(b) == (vec![0, 0, 2, 0], vec![0, 0, 5, 0])));
     let biped = physics_model(&bodies, &nodes, crate::rebuild::BIPED_BODY, &[]).unwrap();
@@ -1442,7 +1457,7 @@ fn built_physics_model_round_trips_with_every_piece() {
     let Some(Val::Block(perms)) = regions[0].get("permutations") else {
         panic!()
     };
-    let Some(Val::Block(members)) = perms[0].get("block_4") else {
+    let Some(Val::Block(members)) = perms[0].get("rigid_bodies") else {
         panic!()
     };
     assert_eq!(members.len(), 3, "every body in the one permutation");
@@ -1724,13 +1739,13 @@ fn rebuilt_biped_uses_source_shapes_tracks_weapons_and_hud() {
         assert!(close(f(&format!("{p}.bottom+0x8")), top), "{p}");
         assert!(close(f(&format!("{p}.top+0x8")), 0.2));
         // The Havok header the engine writes stays zero.
-        assert_eq!(f(&format!("{p}.unknown_20")), 0.0);
+        assert_eq!(f(&format!("{p}.runtime_code_pointer")), 0.0);
     }
     for (i, k) in [1.0, 1.35, 1.7].into_iter().enumerate() {
         let p = format!("{BIPD_SPHERES}[{i}]");
         assert!(close(f(&format!("{p}.radius")), 0.2 * k));
         assert!(close(f(&format!("{p}.translation+0x8")), 0.2 * k));
-        assert_eq!(f(&format!("{p}.unknown_3c")), 0.0, "the child pointer");
+        assert_eq!(f(&format!("{p}.transform_child_pointer")), 0.0, "the child pointer");
     }
     // Halo 1's Elite model names its hands `... hand elite`: the unit holds
     // its weapon there, and a model with the plain name keeps that one.
@@ -2038,22 +2053,22 @@ fn dialogue_takes_the_first_slot_holding_a_sound_per_vocalization() {
     .unwrap();
     let def = Defs::builtin().group(FourCC(*b"udlg")).unwrap();
     let r = defs::from_built(def, &root).unwrap();
-    assert_eq!(r.at("unknown_0"), Some(&Val::Bytes(b"glda".to_vec())));
-    assert_eq!(r.at("unknown_4"), Some(&Val::Bytes(vec![0xff; 4])));
+    assert_eq!(r.at("global_dialogue_group"), Some(&Val::Int(i64::from(u32::from_le_bytes(*b"glda")))));
+    assert_eq!(r.at("global_dialogue_datum"), Some(&Val::Int(-1)));
     let Some(Val::Block(els)) = r.at("vocalizations") else { panic!() };
     assert_eq!(els.len(), 5);
     assert_eq!(els[1].at("vocalization"), Some(&Val::String(Str::Text("pain".into()))));
     assert_eq!(
-        els[1].at("unknown_0"),
-        Some(&Val::Bytes((map::H1_NATIVE_DIALOGUE_SLOT | 6).to_le_bytes().to_vec())),
+        els[1].at("vocalization_flags"),
+        Some(&Val::Int(i64::from(map::H1_NATIVE_DIALOGUE_SLOT | 6))),
     );
-    assert_eq!(els[1].at("unknown_8"), Some(&Val::Bytes(b"!dns".to_vec())));
+    assert_eq!(els[1].at("sound_group"), Some(&Val::Int(i64::from(u32::from_le_bytes(*b"!dns")))));
     assert_eq!(els[1].at("sound"), Some(&Val::Datum(Target::Id(sound(1)))));
     assert_eq!(els[2].at("sound"), Some(&Val::Datum(Target::Null)));
     assert_eq!(els[4].at("sound"), Some(&Val::Datum(Target::Id(sound(2)))));
     assert_eq!(
-        els[4].at("unknown_0"),
-        Some(&Val::Bytes((map::H1_DIALOGUE_SLOT | 0x0a).to_le_bytes().to_vec())),
+        els[4].at("vocalization_flags"),
+        Some(&Val::Int(i64::from(map::H1_DIALOGUE_SLOT | 0x0a))),
     );
 }
 
@@ -2075,7 +2090,7 @@ fn a_multi_voice_model_keeps_selectors_and_duplicate_generic_alternatives() {
         let marker = i64::from(map::H1_VOICE_VARIANT | u32::from(selector as u16));
         assert_eq!(row.at("h1_voice_selector"), Some(&Val::Int(marker)));
         assert!(matches!(
-            row.at("udlg_ref_30"),
+            row.at("dialogue"),
             Some(Val::Ref { target: defs::Target::Id(id), .. }) if *id == voice
         ));
     }
@@ -2097,10 +2112,10 @@ fn foot_kinds_keep_their_materials() {
     let Some(Val::Block(s)) = kinds[1].at("sounds") else { panic!() };
     assert_eq!(s[0].at("material"), Some(&Val::String(Str::Text("tough_terrain_dirt".into()))));
     assert_eq!(s[0].at("material_index"), Some(&Val::Int(7)));
-    assert_eq!(s[0].at("unknown_16"), Some(&Val::Bytes(vec![2, 0])));
+    assert_eq!(s[0].at("sweetener_mode"), Some(&Val::Enum(2)));
     let Some(Val::Block(e)) = kinds[1].at("effects") else { panic!() };
     assert_eq!(e[0].at("material_index"), Some(&Val::Int(9)));
-    assert_eq!(e[0].at("unknown_16"), Some(&Val::Bytes(vec![1, 0])));
+    assert_eq!(e[0].at("sweetener_mode"), Some(&Val::Enum(1)));
 }
 
 /// Halo 1's object impact (kind 8) and vehicle kinds (9, 10) land where
@@ -4570,4 +4585,52 @@ fn seat_gaps_name_what_the_seats_leave_to_defaults() {
     assert_eq!(gaps.len(), 1, "{gaps:?}");
     assert!(gaps[0].contains("nobody fires"));
     assert!(seat_gaps("warthog", &passive, &names, 0).is_empty());
+}
+
+#[test]
+fn scenery_variants_select_one_corresponding_render_and_collision_shape() {
+    use crate::rebuild::{self, Permutation, Region};
+    use h1_assets::models::h1 as source;
+    use map::build::FixupKind;
+    let names = ["base00", "base01", "~off", "hidden"].map(String::from);
+    let render = source::Region {
+        name: "body".into(),
+        permutations: names.iter().map(|name| source::Permutation {
+            name: name.clone(), flags: u32::from(name == "hidden"), lods: [0; 5],
+        }).collect(),
+    };
+    let variants = crate::coll::scenery_variants(&[render], &names);
+    assert_eq!(variants, [0, 1]);
+    let model = rebuild::Model {
+        render: TagId::NULL,
+        collision: None,
+        animation: None,
+        physics: None,
+        nodes: (0, Block::zeroed(0)),
+        regions: vec![Region {
+            name: "body".into(), collision: 0, physics: 0,
+            permutations: names.into_iter().enumerate().map(|(i, name)| Permutation {
+                name, collision: i as i8, physics: 0, not_random: i >= 2,
+            }).collect(),
+        }],
+        materials: vec![],
+    };
+    let root = rebuild::model_with_variants(&model, &variants).unwrap();
+    fn block(b: &Block, offset: u32) -> &Block {
+        b.fixups.iter().find_map(|f| match &f.kind {
+            FixupKind::Block { child, .. } if f.offset == offset => Some(child),
+            _ => None,
+        }).unwrap()
+    }
+    let variants = block(&root, 0x50);
+    assert_eq!(variants.bytes.len(), 2 * 0x38);
+    for i in 0..2 {
+        let at = i * 0x38;
+        assert!(variants.fixups.iter().any(|f| f.offset == at as u32
+            && matches!(&f.kind, FixupKind::StringId(s) if s == &crate::coll::scenery_variant_name(i))));
+        let region = block(variants, at as u32 + 0x14);
+        let permutation = block(region, 8);
+        assert_eq!(permutation.bytes[4], i as u8);
+        assert_eq!(tags::bytes::f32_at(&permutation.bytes, 8), 1.);
+    }
 }

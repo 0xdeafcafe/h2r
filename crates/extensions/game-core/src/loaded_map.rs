@@ -32,7 +32,7 @@ fn install_formats(m: &dyn GuestMemory, name: &str) {
     // The match's movement model: its sandbox's (docs/games/h1/physics.md,
     // "Which objects"); Halo 2's for a disc map. Under the level's own
     // Gameplay each vehicle runs the game of its format.
-    let own_game = crate::sandbox::gameplay_is_native(&crate::sandbox::get());
+    let own_game = crate::sandbox::gameplay_is_native(&crate::sandbox::get(), crate::coop_players::is_campaign(m));
     let movement = built.as_ref().map_or_else(String::new, |b| b.movement.clone());
     sim_bridge::tag_store::start_movement(&movement, own_game);
     let table = built.map(|b| b.formats).unwrap_or_default();
@@ -138,7 +138,11 @@ pub fn publish_tags(vfs: &Mutex<vfs::Vfs>, m: &dyn GuestMemory) {
         crate::map_override::active_map_bytes_of(&mut v, m)
     };
     #[cfg(feature = "rules")]
-    crate::mode_hooks::rules_map_tags(source);
+    {
+        crate::mode_hooks::rules_map_tags(source);
+        let name = crate::health::loaded_map_name(m).unwrap_or_default();
+        crate::hud::bind_pogo(crate::hud::style_for_map(&name));
+    }
     #[cfg(not(feature = "rules"))]
     let _ = source;
 }

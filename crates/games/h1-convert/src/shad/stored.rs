@@ -5,8 +5,8 @@ use tags::bytes::{u16_at, u32_at};
 use tags::shader::{ShaderPass, ShaderTemplate};
 
 use super::{
-    Bound, Fixed, LAYOUTS, Library, TEX_BUMP, TEX_BUMP_DETAIL_BLEND_DETAIL, detail, lod_offset,
-    program,
+    Bound, Fixed, LAYOUTS, Library, TEX_BUMP, TEX_BUMP_DETAIL_BLEND_DETAIL, TEX_BUMP_ENV, detail,
+    lod_offset, program,
 };
 use crate::{Error, Result};
 
@@ -52,20 +52,26 @@ impl Library {
             graph.validate()?;
             Ok(graph.clone())
         };
-        if let Some(t) = find(*b"stem", TEX_BUMP.stem) {
-            out.model_lighting = Some(std::sync::Arc::new(
-                graph(t.3).map_err(|e| Error::Textures(format!("{}: {e}", t.2)))?,
-            ));
+        out.illumination_vertex = find(*b"vrtx", program::model_defaults::VERTEX).map(|t| t.0);
+        for layout in [&TEX_BUMP, &TEX_BUMP_ENV, &TEX_BUMP_DETAIL_BLEND_DETAIL] {
+            if let Some(t) = find(*b"stem", layout.stem) {
+                let program = graph(t.3).map_err(|e| Error::Textures(format!("{}: {e}", t.2)))?;
+                out.lighting
+                    .insert(layout.stem, std::sync::Arc::new(program));
+            }
         }
         if let Some(t) = find(*b"stem", TEX_BUMP_DETAIL_BLEND_DETAIL.stem) {
             let load = || -> tags::Result<_> {
-                detail::Program::from_graph(graph(t.3)?, |id| {
-                    let pass = tags
-                        .get(id.index())
-                        .filter(|p| p.0 == id && p.1 == FourCC(*b"spas"))
-                        .ok_or(tags::Error::Invalid("missing terrain colour pass"))?;
-                    Ok(ShaderPass::decode(&view, pass.3)?.compiled()?.clone())
-                })
+                detail::Program::from_graph(
+                    (*out.lighting[TEX_BUMP_DETAIL_BLEND_DETAIL.stem]).clone(),
+                    |id| {
+                        let pass = tags
+                            .get(id.index())
+                            .filter(|p| p.0 == id && p.1 == FourCC(*b"spas"))
+                            .ok_or(tags::Error::Invalid("missing terrain colour pass"))?;
+                        Ok(ShaderPass::decode(&view, pass.3)?.compiled()?.clone())
+                    },
+                )
             };
             out.detail = Some(load().map_err(|e| Error::Textures(format!("{}: {e}", t.2)))?);
         }

@@ -6,7 +6,6 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use map::build::Block;
 use map::{CacheType, FourCC, Map};
 use tags::defs::{Record, StructDef, Target, Val, default_record, encode};
 use tags::repo::{Body, LooseTag, Node, Region, TagKey, TagRepo, Tree, Value};
@@ -420,7 +419,11 @@ fn fixture(name: &str) -> Fx {
         .unwrap();
         rec.set(
             "vehicles",
-            block(scnr_def, "vehicles", 1, |_, r| place(r, 0, -1)),
+            block(scnr_def, "vehicles", 1, |_, r| {
+                place(r, 0, -1);
+                r.set("body_vitality_percentage", Val::Float(3.0)).unwrap();
+                r.set("unit_flags", Val::Flags(6)).unwrap(); // closed, no player entry
+            }),
         )
         .unwrap();
         rec.set(
@@ -430,8 +433,14 @@ fn fixture(name: &str) -> Fx {
             }),
         )
         .unwrap();
-        rec.set("bipeds", block(scnr_def, "bipeds", 1, |_, r| place(r, 0, -1)))
-            .unwrap();
+        rec.set(
+            "bipeds",
+            block(scnr_def, "bipeds", 1, |_, r| {
+                place(r, 0, -1);
+                r.set("unit_flags", Val::Flags(1)).unwrap(); // dead
+            }),
+        )
+        .unwrap();
         rec.set(
             "character_palette",
             block(scnr_def, "character_palette", 1, |_, r| {
@@ -537,12 +546,21 @@ fn profile_swap(
     use tags::repo::TagSource;
 
     let scenario = k("scnr", r"halo3\levels\solo\010_jungle\010_jungle");
-    let inner = InMemory(BTreeMap::from([(scenario.clone(), tag_of(&scenario, rec))]));
+    let mut inner = InMemory(BTreeMap::from([(scenario.clone(), tag_of(&scenario, rec))]));
     let globals = k("matg", r"globals\globals");
     let mode = match rec.get("scenario_type") {
         Some(Val::Int(0)) => CacheType::Campaign,
         _ => CacheType::Multiplayer,
     };
+    // The multiplayer control also resolves the Elite's vitality model.
+    if matches!(mode, CacheType::Multiplayer)
+        && let Some(elite) = &set.get(target).unwrap().player_elite
+    {
+        let key = &elite.unit;
+        let mut unit = default_record(def_of(key.group).unwrap());
+        unit.set("unit.obje.model", as_ref(&k("hlmt", &key.path))).unwrap();
+        inner.0.insert(key.clone(), tag_of(key, &unit));
+    }
     let mut source = SandboxSource::new(
         inner,
         set.for_cache(mode).clone(),
@@ -595,12 +613,12 @@ fn campaign_profiles_swap_sierra_slots_without_moving_script_indices() {
         "weap",
         r"halo3\objects\weapons\turret\machinegun_turret\machinegun_turret",
     );
-    let profiles = block(def, "block_f8", 13, |i, r| {
+    let profiles = block(def, "player_starting_profiles", 13, |i, r| {
         match i {
             0 => {
                 r.set("name", Val::Bytes(b"chief_initial".to_vec())).unwrap();
-                r.set("tagref_28", as_ref(&ar)).unwrap();
-                r.set("tagref_34", as_ref(&magnum)).unwrap();
+                r.set("primary_weapon", as_ref(&ar)).unwrap();
+                r.set("secondary_weapon", as_ref(&magnum)).unwrap();
                 r.set("rounds_loaded", Val::Int(32)).unwrap();
                 r.set("rounds_total", Val::Int(512)).unwrap();
                 r.set("rounds_loaded_2", Val::Int(8)).unwrap();
@@ -611,18 +629,18 @@ fn campaign_profiles_swap_sierra_slots_without_moving_script_indices() {
             }
             // A synthetic explicit drop before the co-op profile.
             5 => {
-                r.set("tagref_28", as_ref(&turret)).unwrap();
+                r.set("primary_weapon", as_ref(&turret)).unwrap();
                 r.set("rounds_loaded", Val::Int(-1)).unwrap();
             }
             11 => {
                 r.set("name", Val::Bytes(b"chief_coop_initial".to_vec())).unwrap();
-                r.set("tagref_28", as_ref(&ar)).unwrap();
-                r.set("tagref_34", as_ref(&battle)).unwrap();
+                r.set("primary_weapon", as_ref(&ar)).unwrap();
+                r.set("secondary_weapon", as_ref(&battle)).unwrap();
             }
             _ => {}
         }
     });
-    rec.set("block_f8", profiles).unwrap();
+    rec.set("player_starting_profiles", profiles).unwrap();
 
     let (native, applied) = profile_swap(&set, "halo3", &rec).unwrap();
     assert_eq!((applied.swapped, applied.dropped), (0, 0));
@@ -632,23 +650,60 @@ fn campaign_profiles_swap_sierra_slots_without_moving_script_indices() {
     let mut expected = rec.clone();
     let rifle = as_ref(&k("weap", r"halo1\weapons\assault rifle\assault rifle"));
     let pistol = as_ref(&k("weap", r"halo1\weapons\pistol\pistol"));
-    expected.set("block_f8[0].tagref_28", rifle.clone()).unwrap();
-    expected.set("block_f8[0].tagref_34", pistol).unwrap();
+    expected.set("player_starting_profiles[0].primary_weapon", rifle.clone()).unwrap();
+    expected.set("player_starting_profiles[0].secondary_weapon", pistol).unwrap();
     expected
         .set(
-            "block_f8[5].tagref_28",
+            "player_starting_profiles[5].primary_weapon",
             Val::Ref {
                 group: turret.group.as_u32(),
                 target: Target::Null,
             },
         )
         .unwrap();
-    expected.set("block_f8[11].tagref_28", rifle.clone()).unwrap();
-    expected.set("block_f8[11].tagref_34", rifle).unwrap();
+    expected.set("player_starting_profiles[11].primary_weapon", rifle.clone()).unwrap();
+    expected.set("player_starting_profiles[11].secondary_weapon", rifle).unwrap();
     assert_eq!(out, expected);
 
     rec.set("scenario_type", Val::Int(1)).unwrap();
     assert_eq!(profile_swap(&set, "halo1", &rec).unwrap().0, rec);
+}
+
+#[test]
+fn campaign_named_pickups_keep_script_names_and_squad_palette_indices() {
+    let fx = fixture("campaign-pickups");
+    let def = def_of(FourCC(*b"scnr")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(0)).unwrap();
+    // Two rifles share a role. The last slot is used only by a squad.
+    let weapons = [r"b\ar", r"b\health", r"b\ar"];
+    let palette = block(def, "weapons_palette", weapons.len(), |i, r| {
+        r.set("object", as_ref(&k("weap", weapons[i]))).unwrap();
+    });
+    rec.set("weapons_palette", palette).unwrap();
+    let pickups = block(def, "weapons", 3, |i, r| {
+        place(r, [0, 1, 0][i], [81, 82, 117][i]);
+    });
+    rec.set("weapons", pickups).unwrap();
+    // As on the first mission, the cafeteria pickup is created by script.
+    rec.set("weapons[2].placement.placement_flags", Val::Int(1)).unwrap();
+    let squads = block(def, "squads", 1, |_, r| {
+        r.set("initial_weapon", Val::Int(2)).unwrap();
+    });
+    rec.set("squads", squads).unwrap();
+    let vehicles = block(def, "vehicles_palette", 1, |_, r| {
+        r.set("object", as_ref(&k("vehi", r"b\hog"))).unwrap();
+    });
+    rec.set("vehicles_palette", vehicles).unwrap();
+    rec.set("vehicles", block(def, "vehicles", 1, |_, r| place(r, 0, 37))).unwrap();
+
+    let (out, applied) = profile_swap(&fx.set, "aa", &rec).unwrap();
+    assert_eq!((applied.swapped, applied.kept, applied.dropped), (2, 2, 0));
+    // The named explicit drop and the scripted vehicle stay intact.
+    let smg = as_ref(&k("weap", r"a\smg"));
+    rec.set("weapons_palette[0].object", smg.clone()).unwrap();
+    rec.set("weapons_palette[2].object", smg).unwrap();
+    assert_eq!(out, rec);
 }
 
 #[test]
@@ -657,10 +712,10 @@ fn campaign_profiles_require_a_role_in_the_target() {
     let def = def_of(FourCC(*b"scnr")).unwrap();
     let mut rec = default_record(def);
     rec.set("scenario_type", Val::Int(0)).unwrap();
-    let profiles = block(def, "block_f8", 1, |_, r| {
-        r.set("tagref_34", as_ref(&k("weap", r"a\extra"))).unwrap();
+    let profiles = block(def, "player_starting_profiles", 1, |_, r| {
+        r.set("secondary_weapon", as_ref(&k("weap", r"a\extra"))).unwrap();
     });
-    rec.set("block_f8", profiles).unwrap();
+    rec.set("player_starting_profiles", profiles).unwrap();
     let err = profile_swap(&fx.set, "bb", &rec).unwrap_err().to_string();
     assert!(err.contains("extra") && err.contains("bb.sandbox.yaml"), "{err}");
 }
@@ -734,6 +789,28 @@ fn level_sandbox_halo2_swaps_replace_drop_and_keep_scripted() {
     }
     for gone in ["b\\health", "b\\hog", "b\\elite"] {
         assert!(!n.contains(gone), "{gone} still in {n:?}");
+    }
+}
+
+#[test]
+fn level_sandbox_unit_swaps_preserve_authored_death_and_vitality() {
+    use tags::bytes::{f32_at, u32_at};
+
+    let fx = fixture("unit-placement");
+    let a = fx.assemble("a10", "aa").unwrap();
+    let mut m = fx.map(&a);
+    let n = names(&m);
+    assert!(n.contains("a\\elite") && n.contains("a\\car"));
+    assert!(!n.contains("b\\elite") && !n.contains("b\\hog"));
+    let id = m.scenario().unwrap().id;
+    let scnr = m.read_tag_bytes(id).unwrap();
+    // Read the bytes consumed by the biped and vehicle post-create callbacks.
+    for (block, vitality, flags) in [(0x60, 0.0, 1), (0x70, 3.0, 6)] {
+        assert_eq!(u32_at(&scnr, block), 1);
+        let offset = m.file_offset(u32_at(&scnr, block + 4), 0x54).unwrap();
+        let row = m.read_file_range(offset, 0x54).unwrap();
+        assert_eq!(f32_at(&row, 0x4c), vitality);
+        assert_eq!(u32_at(&row, 0x50), flags);
     }
 }
 
@@ -1031,6 +1108,48 @@ fn level_sandbox_a_missing_key_fails_with_its_name() {
     assert!(unknown.contains("nope"), "{unknown}");
     let sandbox = fx.assemble("a10", "cc").unwrap_err();
     assert!(sandbox.contains("cc"), "{sandbox}");
+}
+
+#[test]
+fn level_sandbox_direct_resources_match_export_and_split_with_and_without_packages() {
+    use crate::tests::{ADD_C, ADD_C_FILE, C, pkg};
+    use tags::repo::skeleton::{Extents, Skeleton};
+    use std::io::Read;
+
+    let fx = fixture("resources");
+    let level = level_ref(&fx.root, "a10").unwrap();
+    let package = pkg(
+        "one",
+        &[],
+        &[("tag", ADD_C_FILE, Some(C), r#"["halo1_a10"]"#)],
+        &[(ADD_C_FILE, ADD_C.as_bytes())],
+    );
+    for packages in [&[][..], std::slice::from_ref(&package)] {
+        let mut export = build_file(&fx.root, &fx.set, &level, "bb").unwrap();
+        assert!(export.raw.iter().any(|&(_, len)| len > 0));
+        if !packages.is_empty() {
+            let target = crate::build::Target { name: "halo1_a10", scope: crate::scope_of(level.cache_type) };
+            let mut assets = crate::assets::OfMap::of_map(&export.bytes);
+            let patched = crate::onto::build_map_settled(
+                &export.bytes, packages, &target, &BTreeSet::new(), Some(&mut assets),
+            ).unwrap();
+            assert_eq!(patched.report.added.len(), 1);
+            export.raw.extend(patched.raw);
+            export.bytes = patched.bytes;
+        }
+        let expected = crate::level::split(&export.bytes, &Extents::default(), &export.raw,
+            &mut |b| Ok(content_hash::Sha256::of(b).to_string())).unwrap();
+        let assembled = assemble_sandbox(&Request { packages, ..fx.request("a10", "bb") }).unwrap();
+        let image = assembled.image.unwrap();
+        let skel = Skeleton::decode(&std::fs::read(image.skeleton).unwrap()).unwrap();
+        let ext = Extents::parse(&std::fs::read_to_string(image.extents).unwrap()).unwrap();
+        assert_eq!((skel, ext), expected);
+        let (_, mut file) = crate::level::open_image(&fx.images, &fx.root.join("raw"), &assembled.id).unwrap();
+        let mut actual = Vec::new();
+        file.read_to_end(&mut actual).unwrap();
+        assert_eq!(actual, export.bytes);
+        Map::from_reader(Cursor::new(actual)).unwrap().validate_checksum().unwrap();
+    }
 }
 
 #[test]
@@ -1334,6 +1453,64 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
     assert!(levels.image("bad", "bb").is_err());
 }
 
+#[test]
+fn level_sandbox_slot_checks_follow_content_and_retry_failed_reads() {
+    use vfs::level_map::LevelBuilds as _;
+    let fx = fixture("vfs-hashes");
+    let repo = TagRepo::open(&fx.root).unwrap();
+    let mut levels = SandboxLevels::new(
+        fx.root.clone(),
+        fx.images.clone(),
+        fx.set.clone(),
+        Vec::<crate::Loaded>::new(),
+    );
+    let id = |levels: &mut SandboxLevels| levels.id("a10", "bb").unwrap().unwrap();
+    let first = levels.image("a10", "bb").unwrap().unwrap().id;
+    assert_eq!(id(&mut levels), first);
+
+    // A same-length edit with the old modification time must reach both
+    // the slot check and the next open, even on coarse filesystems.
+    let key = k("weap", r"a\smg");
+    let path = repo.path_of(&key, None);
+    let old = std::fs::metadata(&path).unwrap();
+    let mut tag = plain(&key, &[]);
+    let Body::Tree(tree) = &mut tag.body else { unreachable!() };
+    tree.nodes[0].bytes[3] = 9;
+    let bytes = tags::repo::format::encode(&tag);
+    assert_eq!(bytes.len() as u64, old.len());
+    std::fs::write(&path, &bytes).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(old.modified().unwrap())
+        .unwrap();
+    let edited = id(&mut levels);
+    assert_ne!(first, edited);
+    assert_eq!(edited, fx.assemble("a10", "bb").unwrap().id.to_string());
+
+    std::fs::remove_file(&path).unwrap();
+    assert!(levels.id("a10", "bb").is_err());
+    std::fs::write(&path, b"broken").unwrap();
+    assert!(levels.id("a10", "bb").is_err());
+    let other = repo.file(&k("weap", r"a\extra")).unwrap().unwrap();
+    std::fs::write(&path, other).unwrap();
+    assert!(levels.id("a10", "bb").unwrap_err().contains("holds"));
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(id(&mut levels), edited);
+
+    let extract = fx.root.join(tags::repo::store::EXTRACT_FILE);
+    std::fs::write(&extract, "extractor = 7\n").unwrap();
+    let extracted = id(&mut levels);
+    assert_ne!(extracted, edited);
+    std::fs::write(&extract, "# comment\nextractor = 7\n").unwrap();
+    assert_eq!(id(&mut levels), extracted, "canonical extraction identity");
+    std::fs::write(&extract, "# comment\nextractor = 8\n").unwrap();
+    assert_ne!(id(&mut levels), extracted);
+    std::fs::remove_file(&extract).unwrap();
+    assert_eq!(id(&mut levels), edited);
+}
+
 /// `sandbox.apply`'s build ahead: run off the lock, it writes the image the
 /// level's next open hits, tells no one a level was served, and is `None`
 /// for a level the store does not build.
@@ -1503,6 +1680,21 @@ fn level_sandbox_a_campaign_level_takes_the_campaign_axis_and_the_mixs_gameplay(
         "the hud, weapons, vehicles and bipeds axes are the campaign's"
     );
     assert_eq!(target_of(MIXED, &l, &fx.set).unwrap(), "bb");
+    let cast = format!("{MIXED},characters=aa");
+    let target = target_of(&cast, &l, &fx.set).unwrap();
+    assert_eq!(target, format!("{},characters=aa", mixed("bb", "bb", "bb", "bb", "bb", "bb")));
+    let unavailable = target_of(&format!("{MIXED},characters=absent"), &l, &fx.set).unwrap_err();
+    assert!(unavailable.contains("characters") && unavailable.contains("absent"));
+    let custom = format!("{cast},campaign_hud=aa,campaign_vehicles=aa,campaign_gameplay=aa");
+    let campaign = target_of(&custom, &l, &fx.set).unwrap();
+    assert_eq!(
+        campaign,
+        format!("{},characters=aa,campaign_hud=aa,campaign_vehicles=aa", mixed("aa", "bb", "aa", "bb", "aa", "bb"))
+    );
+    assert_eq!(target_of(&campaign, &l, &fx.set).unwrap(), campaign);
+    l.cache_type = map::CacheType::Multiplayer;
+    assert_eq!(target_of(&cast, &l, &fx.set).unwrap(), target_of(MIXED, &l, &fx.set).unwrap());
+    assert_eq!(target_of(&custom, &l, &fx.set).unwrap(), target_of(MIXED, &l, &fx.set).unwrap());
     assert_eq!(target_of("bb", &l, &fx.set).unwrap(), "bb");
 }
 
@@ -1526,7 +1718,8 @@ fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox(
     let sandbox = mixed("bb", "bb", "bb", "aa", "bb", "bb");
     let a = fx.assemble("a10", &sandbox).unwrap();
     assert!(a.built);
-    assert_eq!(a.sandbox, sandbox);
+    // A multiplayer mix takes the character axis from its biped sandbox.
+    assert_eq!(a.sandbox, format!("{sandbox},characters=aa"));
     let e = a.entry.clone().unwrap();
     assert_eq!((e.health.as_str(), e.hud.as_str()), ("halo1", "halo1"));
     let n = names(&fx.map(&a));
@@ -1740,15 +1933,15 @@ fn level_of(cache_type: map::CacheType, game: Option<level_store::key::Game>) ->
     level
 }
 
-/// b40 is over retail's campaign file size but is served from a native
-/// campaign slot, so the build checks it against that slot's limit; every
-/// other level keeps its cache type's.
+/// Both b40 and a rebuilt Cairo Station can exceed the retail campaign
+/// file size. The builder and the package pass use their actual slot limit.
 #[test]
 fn store_campaign_levels_use_the_native_campaign_limit() {
     use map::CacheType::{Campaign, Multiplayer};
-    let native = u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT);
+    let native = u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT);
     let retail = map::writer::cache_size_limit(Campaign).unwrap();
-    assert!(native > retail);
+    assert!(native > u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT));
+    assert_eq!(retail, 280 << 20);
     let h1 = Some(level_store::key::Game::Halo1);
     assert_eq!(file_size_limit(&level_of(Campaign, h1)), Some(native));
     // A store multiplayer level is served from slot 3, grown for it.
@@ -1759,7 +1952,10 @@ fn store_campaign_levels_use_the_native_campaign_limit() {
     // under halo3) is served from the same grown slot.
     assert_eq!(file_size_limit(&level_of(Multiplayer, None)), store_mp);
     assert!(store_mp.unwrap() > u64::from(map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT));
-    assert_eq!(file_size_limit(&level_of(Campaign, None)), None);
+    let cairo = level_of_stem("01b_spacestation", Campaign);
+    assert_eq!(file_size_limit(&cairo), Some(native));
+    assert_eq!(file_size_limit(&level_of(map::CacheType::MainMenu, None)), None);
+    assert_eq!(file_size_limit(&level_of(map::CacheType::Shared, None)), None);
     assert_eq!(file_size_limit(&level_of(Campaign, Some(level_store::key::Game::Halo3))), Some(native));
 }
 
@@ -1834,4 +2030,36 @@ fn check_structure_pairs(kind: CacheType) {
     }
     assert!(failures.is_empty(), "{checked} built, failures\n{}", failures.join("\n"));
     assert!(checked > 0, "no {kind:?} manifests at {}", store.display());
+}
+
+/// Joined layouts put pressure on both the tag arena and the on-disk slot.
+/// Exercise the real sandbox closure, including campaign sounds and bitmaps.
+#[test]
+#[ignore = "reads Floodgate and Tsavo Highway exports under H2_DATA"]
+fn disc_joined_campaign_images_fit_their_slots() {
+    let store = content::store::tags_root(&content::store::default_data_root());
+    let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).unwrap();
+    let set = crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
+    let mut failures = Vec::new();
+    for stem in ["halo3/050_floodvoi", "halo3/030_outskirts"] {
+        let level = level_ref(&store, stem).unwrap();
+        assert_eq!(level.cache_type, CacheType::Campaign);
+        for sandbox in ["halo3", "halo1", "halo2"] {
+            let image = match build_file(&store, &set, &level, sandbox) {
+                Ok(image) => image,
+                Err(why) => {
+                    failures.push(why);
+                    continue;
+                }
+            };
+            let size = image.bytes.len() as u64;
+            assert!(size <= file_size_limit(&level).unwrap());
+            assert!(image.memory <= map::writer::max_metadata_size(level.cache_type).unwrap());
+            let map = Map::from_reader(Cursor::new(image.bytes)).unwrap();
+            assert_eq!(map.header().cache_type, level.cache_type);
+            assert_eq!(map.scenario().unwrap().name.as_ref(), Some(&level.scenario.path));
+            eprintln!("{stem} {sandbox} file {size} metadata {}", image.memory);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

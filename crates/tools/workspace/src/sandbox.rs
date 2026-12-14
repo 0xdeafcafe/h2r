@@ -10,8 +10,10 @@
 //! | Part | What it holds |
 //! |---|---|
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
-//! | `characters` | role name to a biped path and the matching `char` path, or `none` |
+//! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
+//! | `weapon_ports` | prefer a generated weapon or another sandbox's installed role over a local alias |
+//! | `weapon_list` | player alternatives for AI roles, only in the multiplayer globals' weapon list |
 //! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms (its HUD is the role ladder's, [`crate::facets`]), and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
@@ -126,9 +128,15 @@ struct Doc {
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
+    weapon_ports: BTreeMap<String, WeaponPort>,
+    #[serde(default)]
     characters: IndexMap<String, CharDoc>,
     #[serde(default)]
+    character_units: BTreeMap<String, String>,
+    #[serde(default)]
     aliases: BTreeMap<String, String>,
+    #[serde(default)]
+    weapon_list: BTreeMap<String, String>,
     #[serde(default)]
     starting: Vec<String>,
     #[serde(default)]
@@ -140,6 +148,8 @@ struct Doc {
 struct PlayerDoc {
     multiplayer: PickDoc,
     campaign: PickDoc,
+    #[serde(default)]
+    campaign_seats: BTreeMap<String, String>,
     #[serde(default)]
     arms: Option<PickDoc>,
     #[serde(default)]
@@ -190,6 +200,15 @@ struct PickDoc {
     also: Vec<String>,
 }
 
+/// A preference over a local weapon alias. A port names either an
+/// installed sandbox's native role or a generated weapon in this package.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum WeaponPort {
+    Source { from: String },
+    Local { path: String },
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum RowDoc {
@@ -210,6 +229,8 @@ struct PairDoc {
     biped: String,
     #[serde(default)]
     char: Option<String>,
+    #[serde(default)]
+    keep_if_missing: bool,
 }
 
 // ---- the parsed sandbox ----
@@ -241,7 +262,11 @@ pub enum CharRow {
         biped: TagKey,
         /// The matching `char`, where the game has one.
         char: Option<TagKey>,
+        /// Prefer the mission's own pair if this optional body is unavailable.
+        keep_if_missing: bool,
     },
+    /// Preserve the mission’s unit, rank variants and behaviour.
+    Keep,
     None,
 }
 
@@ -322,6 +347,8 @@ pub struct Sandbox {
     pub movement: Game,
     pub player_multiplayer: TagKey,
     pub player_campaign: TagKey,
+    /// Missing mission seat mode to an existing mode on this player's graph.
+    pub campaign_seats: BTreeMap<String, String>,
     /// The first-person arms (`mode`) the player units are drawn with: the
     /// globals' `first_person_hands` of the mode's player representations.
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
@@ -370,7 +397,14 @@ pub struct Sandbox {
     pub player_globals: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
+    /// Additional unit keys used to recognise variants in the source game.
+    pub character_units: BTreeMap<TagKey, String>,
     pub aliases: BTreeMap<String, String>,
+    /// Native weapon rows to borrow, by role and source sandbox.
+    pub weapon_sources: BTreeMap<String, String>,
+    /// Role substitutions for variant starts in multiplayer globals. The
+    /// same roles keep their original tags in the scenario and collections.
+    pub weapon_list: BTreeMap<String, String>,
     pub starting: Vec<String>,
     pub keep: Vec<String>,
     /// Per facet of the catalogue (`unit.hud`), the models (`hud` words)
@@ -463,6 +497,11 @@ impl Sandbox {
         };
         let player_mp = plain("player.multiplayer", &doc.player.multiplayer)?;
         let player_camp = plain("player.campaign", &doc.player.campaign)?;
+        for (seat, mode) in &doc.player.campaign_seats {
+            if seat.trim().is_empty() || mode.trim().is_empty() || seat == mode {
+                return Err(row_err("player.campaign_seats", format!("expected distinct seat and mode names, got {seat:?} and {mode:?}")));
+            }
+        }
         let hands = |row: &str, pick: &Option<PickDoc>| match pick {
             Some(p) if p.group != "mode" => Err(row_err(row, format!("group {:?}: the arms are a render model, `mode`", p.group))),
             Some(p) => Ok(Some(plain(row, p)?.key)),
@@ -540,9 +579,10 @@ impl Sandbox {
         for (name, c) in &doc.characters {
             let row = format!("characters.{name}");
             let value = match c {
+                CharDoc::Word(w) if w == "keep" => CharRow::Keep,
                 CharDoc::Word(w) if w == "none" => CharRow::None,
                 CharDoc::Word(w) => {
-                    return Err(row_err(&row, format!("{w:?}: a row is a biped and char, or `none`")));
+                    return Err(row_err(&row, format!("{w:?}: expected a biped with optional char, `keep` or `none`")));
                 }
                 CharDoc::Pair(p) => {
                     let biped = key(file, &format!("{row}.biped"), "bipd", &p.biped)?;
@@ -555,10 +595,22 @@ impl Sandbox {
                         }
                         None => None,
                     };
-                    CharRow::Pair { biped, char }
+                    CharRow::Pair { biped, char, keep_if_missing: p.keep_if_missing }
                 }
             };
             characters.insert(name.clone(), value);
+        }
+        let mut character_units = BTreeMap::new();
+        for (path, role) in &doc.character_units {
+            let row = format!("character_units.{path}");
+            let unit = key(file, &row, "bipd", path)?;
+            under(&row, &unit)?;
+            if !characters.contains_key(role) {
+                return Err(row_err(&row, format!("unknown character role {role:?}")));
+            }
+            if character_units.insert(unit, role.clone()).is_some() {
+                return Err(row_err(&row, "duplicate unit".into()));
+            }
         }
         for (from, to) in &doc.aliases {
             let row = format!("aliases.{from}");
@@ -567,6 +619,42 @@ impl Sandbox {
             }
             if !roles.contains_key(to) && !characters.contains_key(to) {
                 return Err(row_err(&row, format!("{to:?} is not a role of this file")));
+            }
+        }
+        let mut weapon_sources = BTreeMap::new();
+        for (role, port) in &doc.weapon_ports {
+            let row = format!("weapon_ports.{role}");
+            let local = doc.aliases.get(role).and_then(|a| roles.get(a));
+            if !role.starts_with("weapon.")
+                || !matches!(local, Some(Row::Tag(p)) if p.key.group == FourCC(*b"weap"))
+            {
+                return Err(row_err(&row, "a port requires a local weapon alias".into()));
+            }
+            match port {
+                WeaponPort::Source { from } => {
+                    if from.trim().is_empty() || from == &doc.sandbox {
+                        return Err(row_err(&row, "expected another sandbox".into()));
+                    }
+                    weapon_sources.insert(role.clone(), from.clone());
+                }
+                WeaponPort::Local { path } => {
+                    let key = key(file, &row, "weap", path)?;
+                    under(&row, &key)?;
+                    roles.insert(role.clone(), Row::Tag(Pick {
+                        key, precision: None, variant: None, also: Vec::new(),
+                    }));
+                }
+            }
+        }
+        for (from, to) in &doc.weapon_list {
+            let row = format!("weapon_list.{from}");
+            for role in [from, to] {
+                if !matches!(roles.get(role), Some(Row::Tag(p)) if p.key.group == FourCC(*b"weap")) {
+                    return Err(row_err(&row, format!("{role:?} is not a weapon role with a tag")));
+                }
+            }
+            if doc.weapon_list.contains_key(to) {
+                return Err(row_err(&row, format!("{to:?} must point directly to a player weapon")));
             }
         }
         for s in &doc.starting {
@@ -608,6 +696,7 @@ impl Sandbox {
             movement: doc.movement.unwrap_or(Game::Halo2),
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
+            campaign_seats: doc.player.campaign_seats,
             player_arms,
             player_campaign_arms,
             player_elite,
@@ -619,7 +708,10 @@ impl Sandbox {
             player_globals,
             roles,
             characters,
+            character_units,
             aliases: doc.aliases,
+            weapon_sources,
+            weapon_list: doc.weapon_list,
             starting: doc.starting,
             keep: doc.keep,
             homes: doc.homes,
@@ -659,7 +751,7 @@ impl Sandbox {
             }
         }
         for (name, row) in &self.characters {
-            if let CharRow::Pair { biped, char } = row {
+            if let CharRow::Pair { biped, char, .. } = row {
                 out.push((format!("characters.{name}.biped"), biped.clone()));
                 if let Some(k) = char {
                     out.push((format!("characters.{name}.char"), k.clone()));
@@ -791,7 +883,9 @@ pub struct Resolved {
 /// prefix has no tag in the store is not offered. A role or character row
 /// whose tag the store lacks is dropped and listed in
 /// [`Resolved::unavailable`] (a precision tag the store lacks drops only
-/// the precision). A sandbox whose player unit, arms or player globals
+/// the precision). An optional character row with `keep_if_missing`
+/// becomes `keep` and still reports the missing key.
+/// A sandbox whose player unit, arms or player globals
 /// sheet the store lacks is
 /// not offered either: each such row is in [`Resolved::unavailable`], and
 /// the other sandboxes of the set resolve as before. An Elite (unit and
@@ -901,20 +995,21 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
                 gone(format!("roles.{name}.precision"), &k);
             }
         }
-        let mut drop_chars = Vec::new();
-        for (name, row) in &s.characters {
-            let CharRow::Pair { biped, char } = row else { continue };
-            if let Some(k) = std::iter::once(biped).chain(char).find(|k| !store.has(k)) {
+        s.characters.retain(|name, row| {
+            let CharRow::Pair { biped, char, keep_if_missing } = row else { return true };
+            let missing = std::iter::once(&*biped).chain(char.iter()).find(|k| !store.has(k));
+            if let Some(k) = missing {
                 let part = if k == biped { "biped" } else { "char" };
                 gone(format!("characters.{name}.{part}"), k);
-                drop_chars.push(name.clone());
+                if !*keep_if_missing {
+                    return false;
+                }
+                *row = CharRow::Keep;
             }
-        }
+            true
+        });
         for name in drop_roles {
             s.roles.shift_remove(&name);
-        }
-        for name in drop_chars {
-            s.characters.shift_remove(&name);
         }
         let roles = &s.roles;
         s.starting.retain(|r| roles.contains_key(r));
@@ -927,13 +1022,32 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
             }
         }
         for (name, row) in &s.characters {
-            if let CharRow::Pair { biped, char } = row {
+            if let CharRow::Pair { biped, char, .. } = row {
                 for k in std::iter::once(biped).chain(char) {
                     out.chars.entry(k.clone()).or_insert((n, name.clone()));
                 }
             }
         }
+        for (key, role) in &s.character_units {
+            out.chars.entry(key.clone()).or_insert((n, role.clone()));
+        }
         out.sandboxes.push(s);
+    }
+    // Install preferences only after indexing native keys. A port never
+    // steals a source key or imports a second sandbox's fallback alias.
+    let mut ports = Vec::new();
+    for (i, s) in out.sandboxes.iter().enumerate() {
+        for (role, from) in &s.weapon_sources {
+            let Some(source) = out.plain(from) else { continue };
+            if let Some(Row::Tag(p)) = source.roles.get(role)
+                && p.key.group == FourCC(*b"weap")
+            {
+                ports.push((i, role.clone(), p.clone()));
+            }
+        }
+    }
+    for (i, role, pick) in ports {
+        out.sandboxes[i].roles.insert(role, Row::Tag(pick));
     }
     Ok(out)
 }
@@ -1001,6 +1115,7 @@ impl Resolved {
         let bipeds = part("bipeds", &mix.bipeds)?;
         let gameplay = part("gameplay", &mix.gameplay)?;
         part("campaign", &mix.campaign)?;
+        let cast = part("characters", &mix.characters)?;
         if mix.single().is_some() {
             return Ok(hud.clone());
         }
@@ -1017,11 +1132,12 @@ impl Resolved {
                 }
             }
         }
-        let characters = bipeds.characters.clone();
+        let characters = cast.characters.clone();
         let mut aliases = BTreeMap::new();
-        for s in [weapons, vehicles, bipeds] {
+        for s in [weapons, vehicles, bipeds, cast] {
             for (from, to) in &s.aliases {
-                if std::ptr::eq(by_axis(axis_of(from)), s) {
+                let source = if s.characters.contains_key(to) { cast } else { by_axis(axis_of(from)) };
+                if std::ptr::eq(source, s) {
                     aliases.insert(from.clone(), to.clone());
                 }
             }
@@ -1057,10 +1173,19 @@ impl Resolved {
             player_globals: gameplay.player_globals.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
+            campaign_seats: bipeds.campaign_seats.clone(),
             player_arms: weapons.player_arms.clone(),
             player_campaign_arms: weapons.player_campaign_arms.clone(),
-            // The Elite goes with its arms, which bind the weapons' graphs.
-            player_elite: weapons.player_elite.clone(),
+            // Representation 3 obeys the same two axes as the Chief. Keep
+            // eye heights, collision and vitality with the third-person body.
+            player_elite: bipeds.player_elite.clone().map(|mut body| {
+                if let Some(hands) = &weapons.player_elite {
+                    body.arms = hands.arms.clone();
+                } else if let Some(hands) = &weapons.player_arms {
+                    body.arms = hands.clone();
+                }
+                body
+            }),
             player_alarms: hud.player_alarms.clone(),
             globals: GlobalSheets {
                 water: bipeds.globals.water.clone(),
@@ -1070,7 +1195,10 @@ impl Resolved {
             },
             roles,
             characters,
+            character_units: cast.character_units.clone(),
             aliases,
+            weapon_sources: weapons.weapon_sources.clone(),
+            weapon_list: weapons.weapon_list.clone(),
             starting,
             keep,
             // The ladder reads each axis's own sandbox (`crate::facets`).
@@ -1098,6 +1226,17 @@ impl Resolved {
                 && !out.contains(&g)
             {
                 out.push(g);
+            }
+        }
+        // Only the selected weapons bring their source store variants.
+        if let Some(weapons) = self.plain(&mix.weapons) {
+            for (role, source) in &weapons.weapon_sources {
+                if weapons.roles.contains_key(role)
+                    && let Some(game) = self.plain(source).and_then(Sandbox::store_game)
+                    && !out.contains(&game)
+                {
+                    out.push(game);
+                }
             }
         }
         out
@@ -1191,6 +1330,18 @@ impl Resolved {
     /// names what the game may spawn, not what the level places, so a
     /// vehicle the store lacks is one the level cannot offer.
     pub fn list_entry(&self, target: &str, key: &TagKey) -> Result<Swap, Error> {
+        // Resolve before the same-sandbox shortcut and even if the store
+        // lacks the AI tag. Only the player choice needs to be installed.
+        let sandbox = self.target(target)?;
+        if let Some((_, role)) = self.items.get(key)
+            && let Some(player) = sandbox.weapon_list.get(sandbox.aliases.get(role).unwrap_or(role))
+        {
+            return Ok(match sandbox.roles.get(player) {
+                Some(Row::Tag(p)) => Swap::Replace { key: p.key.clone(), variant: p.variant.clone() },
+                // Parsing checked the role. Resolution drops missing tags.
+                _ => Swap::Drop,
+            });
+        }
         match self.object(target, key, false) {
             Err(Error::NoRow { role, file }) => {
                 let row = format!("roles.{role}");
@@ -1210,17 +1361,20 @@ impl Resolved {
         let Some((n, role)) = self.chars.get(key) else {
             return Ok(CharSwap::Itself);
         };
-        if self.sandboxes[*n].id == target.id {
+        let source = &self.sandboxes[*n];
+        let cast = target.axes.as_ref().map_or(target.id.as_str(), |m| m.characters.as_str());
+        if source.id == cast {
             return Ok(CharSwap::Itself);
         }
         if target.char_row(role) == self.sandboxes[*n].characters.get(role) {
             return Ok(CharSwap::Itself);
         }
         match target.char_row(role) {
-            Some(CharRow::Pair { biped, char }) => Ok(CharSwap::Replace {
+            Some(CharRow::Pair { biped, char, .. }) => Ok(CharSwap::Replace {
                 biped: biped.clone(),
                 char: char.clone(),
             }),
+            Some(CharRow::Keep) => Ok(CharSwap::Itself),
             Some(CharRow::None) => Ok(CharSwap::Drop),
             None => Err(Error::NoRow {
                 role: role.clone(),

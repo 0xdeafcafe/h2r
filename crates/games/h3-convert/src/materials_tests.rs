@@ -45,6 +45,10 @@ fn the_material_effects_surfaces_take_halo_2_s_same_substance() {
     assert_eq!(index("soft_terrain_sand", &halo2), Some(1));
     assert_eq!(index("soft_inorganic_plastic", &halo2), Some(2));
     assert_eq!(index("soft_tough_armor", &halo2), Some(3));
+    assert_eq!(index("soft_tough_armor_hum_kevlar", &halo2), Some(3));
+    let mut exact = halo2.clone();
+    exact.push("soft_tough_armor_hum_kevlar".into());
+    assert_eq!(index("soft_tough_armor_hum_kevlar", &exact), Some(5));
     assert_eq!(index("soft_floodflesh_carrierform", &halo2), Some(4));
 }
 

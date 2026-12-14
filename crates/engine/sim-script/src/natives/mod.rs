@@ -57,6 +57,7 @@ pub mod generated;
 pub mod guest_call_leaves;
 pub mod guest_calls;
 pub mod hand_calls;
+pub mod hud_timer;
 pub mod object;
 pub mod player;
 pub mod sound;
@@ -86,6 +87,7 @@ pub type HostResult<T> = Result<T, Fault>;
 /// implements the area traits and gets this for free.
 pub trait Host:
     game::GameHost
+    + hud_timer::HudTimerHost
     + object::ObjectHost
     + unit::UnitHost
     + ai::AiHost
@@ -102,6 +104,7 @@ pub trait Host:
 }
 impl<T> Host for T where
     T: game::GameHost
+        + hud_timer::HudTimerHost
         + object::ObjectHost
         + unit::UnitHost
         + ai::AiHost
@@ -149,6 +152,7 @@ pub fn specs() -> impl Iterator<Item = &'static Spec> {
         cinematic::SPECS,
         sound::SPECS,
         game::SPECS,
+        hud_timer::SPECS,
         player::SPECS,
         volume::SPECS,
         cs::SPECS,

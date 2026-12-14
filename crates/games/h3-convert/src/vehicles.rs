@@ -64,6 +64,7 @@ use crate::{Error, Result, invalid, model};
 /// [`CHOPPER_EXTENSION`]).
 pub const VEHICLES: &[(&str, &str)] = &[
     ("objects\\vehicles\\warthog\\warthog", "objects\\vehicles\\warthog\\warthog"),
+    ("objects\\vehicles\\warthog\\warthog_gauss", "objects\\vehicles\\warthog\\warthog"),
     ("objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun", "objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun"),
     ("objects\\vehicles\\warthog\\turrets\\gauss\\gauss", "objects\\vehicles\\warthog\\turrets\\gauss\\gauss"),
     ("objects\\vehicles\\warthog\\turrets\\troop\\troop", "objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun"),
@@ -120,6 +121,27 @@ pub const VEHICLES: &[(&str, &str)] = &[
     // docs/games/h3/notes/2026-12-06-hornet-chopper-research.md).
     ("objects\\vehicles\\hornet\\hornet", "objects\\vehicles\\pelican\\pelican"),
     ("objects\\vehicles\\brute_chopper\\brute_chopper", "objects\\vehicles\\warthog\\warthog"),
+    // Sierra's dropships use the plane block, not the Hornet's VTOL block.
+    // Variants share the Halo 2 template but keep distinct Halo 3 keys.
+    (r"objects\vehicles\phantom\phantom", r"objects\vehicles\phantom\phantom"),
+    (
+        r"objects\vehicles\phantom\turrets\chin_gun\chin_gun",
+        r"objects\vehicles\phantom\turrets\chin_gun\chin_gun",
+    ),
+    (
+        r"objects\vehicles\phantom\turrets\chin_gun\chin_gun_friendly",
+        r"objects\vehicles\phantom\turrets\chin_gun\chin_gun",
+    ),
+    (r"objects\vehicles\pelican\pelican", r"objects\vehicles\pelican\pelican"),
+    (
+        r"objects\vehicles\pelican\pelican_rocket_pod\pelican_rocket_pod",
+        r"objects\vehicles\pelican\pelican_rocket_pod\pelican_rocket_pod",
+    ),
+    (
+        r"objects\vehicles\pelican\pelican_rocket_pod02\pelican_rocket_pod02",
+        r"objects\vehicles\pelican\pelican_rocket_pod\pelican_rocket_pod",
+    ),
+    (r"objects\vehicles\banshee\banshee_ambient", r"objects\vehicles\banshee\banshee"),
     // Sandtrap's Elephant (`behemoth`, a tank type block) on the Scorpion;
     // its turret on the warthog's chaingun.
     ("objects\\levels\\multi\\shrine\\behemoth\\behemoth", "objects\\vehicles\\scorpion\\scorpion"),
@@ -140,7 +162,8 @@ pub fn template_of(path: &str) -> Option<&'static str> {
 /// warthog and mongoose fill the jeep block, the ghost and wraith the
 /// scout block, the banshee the fighter block, the scorpion the tank
 /// block, every turret the turret block, the Hornet the vtol block, the
-/// Chopper the chopper block. E: Halo 2's type 3 routine (`f2360`) flies
+/// Chopper the chopper block. Sierra's Phantom and Pelican use the human
+/// plane block and their own Halo 2 dropship templates. E: Halo 2's type 3 routine (`f2360`) flies
 /// on speeds and slide rates; type 1's (`f1f80`) runs the engine and
 /// gears, and the shared tail every type ends in (`206090`) reads the
 /// anti-gravity and friction points, so the jeep runs the Chopper's
@@ -148,6 +171,7 @@ pub fn template_of(path: &str) -> Option<&'static str> {
 pub const TYPE_BLOCKS: &[(&str, u32)] = &[
     ("human_tank_type", 0),
     ("human_jeep_type", 1),
+    ("human_plane_type", 3),
     ("alien_scout_type", 4),
     ("alien_fighter_type", 5),
     ("turret_type", 6),
@@ -157,7 +181,7 @@ pub const TYPE_BLOCKS: &[(&str, u32)] = &[
 
 /// Halo 3's type blocks Halo 2 has no vehicle type for: a vehicle that
 /// fills one is not converted.
-pub const UNSUPPORTED_TYPES: &[&str] = &["human_plane_type", "mantis_type", "guardian_type"];
+pub const UNSUPPORTED_TYPES: &[&str] = &["mantis_type", "guardian_type"];
 
 /// How a value carries from Halo 3's field to Halo 2's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -418,6 +442,24 @@ pub const DRIVE_FIELDS: &[(&str, &[Pair])] = &[
             ("flight_torque_scale", "flying_torque_scale", Same),
         ],
     ),
+    // The plane block already stores its speed limits and rates. There
+    // is no need to derive them from thrust as for the Hornet.
+    (
+        "human_plane_type",
+        &[
+            ("maximum_forward_speed", "maximum_forward_speed", Same),
+            ("maximum_reverse_speed", "maximum_reverse_speed", Same),
+            ("speed_acceleration", "speed_acceleration", Same),
+            ("speed_deceleration", "speed_deceleration", Same),
+            ("maximum_left_slide", "maximum_left_slide", Same),
+            ("maximum_right_slide", "maximum_right_slide", Same),
+            ("slide_acceleration", "slide_acceleration", Same),
+            ("slide_deceleration", "slide_deceleration", Same),
+            ("flight_torque_scale", "flying_torque_scale", Same),
+            ("air_drag_deceleration", "air_friction_deceleration", Same),
+            ("thrust_multiplier", "thrust_scale", Same),
+        ],
+    ),
     ("turret_type", &[]),
     // The owner's map: the turns as they are; Halo 3's thrust maxima as
     // type 3's acceleration rates; the speeds are derived
@@ -593,11 +635,11 @@ pub fn hover_speeds(drive: &Fields) -> Option<[f32; 2]> {
     Some([terminal(f("speed_acceleration"))?, terminal(f("speed_deceleration"))?])
 }
 
-/// A scout or tank block's Halo 3 numbers that reach no Halo 2 field:
+/// A scout, plane or tank block's Halo 3 numbers that reach no Halo 2 field:
 /// those `pairs` do not carry and a hovercraft's derived speeds do not
 /// read (the other blocks name their losses with their extension).
 pub fn dropped_drive(block: &str, drive: &Fields, pairs: &[Pair]) -> Vec<String> {
-    if !matches!(block, "alien_scout_type" | "human_tank_type") {
+    if !matches!(block, "alien_scout_type" | "human_tank_type" | "human_plane_type") {
         return Vec::new();
     }
     let hover = hover_speeds(drive).is_some();
@@ -829,6 +871,7 @@ pub const DRIVE_MUST_BE_POSITIVE: &[(&str, &[&str])] = &[
     ("chopper_type", &["engine_moment", "engine_maximum_angular_velocity", "wheel_circumferance"]),
     ("alien_scout_type", &["maximum_forward_speed", "speed_acceleration"]),
     ("alien_fighter_type", &["maximum_forward_speed", "speed_acceleration"]),
+    ("human_plane_type", &["maximum_forward_speed", "speed_acceleration"]),
 ];
 
 /// The names of `block`'s drive numbers that are not above zero

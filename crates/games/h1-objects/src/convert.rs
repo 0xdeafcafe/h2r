@@ -335,6 +335,9 @@ pub struct Tree {
     /// collects object errors and continues preparing the rest of the palette.
     pub model_shader_error: Option<String>,
     pub tags: Vec<(String, Converted)>,
+    /// Local IDs of single-image shader instances and object-specific
+    /// render models. The asset pass only has the shared source assets.
+    pub(crate) material_variants: std::collections::BTreeSet<TagId>,
     pub reports: Vec<ObjectReport>,
     /// Halo 1 sounds the tags play (effect parts), converted, by path;
     /// the tags name them by [`sound`] placeholders. They need the map's
@@ -407,6 +410,8 @@ pub enum PhysicsKind {
     Crate,
     /// One body per collision node, riding that node.
     Device,
+    /// A stationary seat whose animation drives each collision body.
+    ScriptedSeat,
     /// As a device, with a biped's rigid body words
     /// ([`crate::rebuild::BIPED_BODY`]); no stand-in.
     Biped,
@@ -591,7 +596,11 @@ impl Tree {
         if let Some(reason) = &self.model_shader_error {
             return Err(Error::Invalid(reason.clone()));
         }
-        crate::player_damage::install(set, &self.player_damage_scales)?;
+        // Store scenarios hold only loose references. Their globals are
+        // selected during assembly, so no in-place matrix exists here.
+        if set.pinned.is_some() {
+            crate::player_damage::install(set, &self.player_damage_scales)?;
+        }
         let first = set.slots.len();
         let ids: Vec<TagId> = (0..self.tags.len())
             .map(|k| {
@@ -1036,8 +1045,8 @@ pub struct Converter<'a> {
     done: HashMap<u32, TagId>,
     /// Per rebuilt machine or light, the variants used by fixture placements.
     fixture_variants: HashMap<(TagId, [u32; 4]), TagId>,
-    /// Render models by source, weapon counter maximum and object texture override.
-    render_models: HashMap<(h1_map::TagId, Option<i16>, i16), TagId>,
+    /// Source, weapon counter maximum, texture override and player tube.
+    render_models: HashMap<(h1_map::TagId, Option<i16>, i16, bool), TagId>,
     /// Seat entry markers by vehicle model ([`Self::entry_markers`]).
     entry_markers: HashMap<h1_map::TagId, Vec<h1_assets::models::h1::Marker>>,
     permuted_shaders: HashMap<(h1_map::TagId, i16), TagId>,
@@ -1546,7 +1555,7 @@ impl<'a> Converter<'a> {
         tag: &Tag,
         primary_detonation_part: Option<usize>,
     ) -> Result<TagId> {
-        let e = h1::Effect::read(self.h1, tag)?;
+        let (e, particles) = crate::particles::effect_for_conversion(self.h1, tag)?;
         let mut rep = Self::report(tag, "none: rebuilt from tags::defs");
         let mut targets = Vec::new();
         for (index, p) in e.events.iter().flat_map(|ev| &ev.parts).enumerate() {
@@ -1587,7 +1596,7 @@ impl<'a> Converter<'a> {
         let mut next = targets.into_iter();
         let root = crate::rebuild::effect(&e, &mut |_| next.next().flatten())?;
         let (root, roles) =
-            crate::provenance::capture(|| self.effect_particle_systems(tag, root, &mut rep));
+            crate::provenance::capture(|| self.effect_particle_systems(tag, &e, &particles, root, &mut rep));
         let root = root?;
         self.tree.reports.push(rep);
         let name = if primary_detonation_part.is_some() {
@@ -1676,14 +1685,22 @@ impl<'a> Converter<'a> {
         let mode_tag = self.h1_tag(mode_id)?;
         let (mut h1_model, _) =
             h1_assets::models::model_from_map(self.h1, mode_tag, &ModelOptions::default())?;
-        let key = (mode_id, rounds, obj.texture_override);
+        let vehicle = h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi");
+        let player_tube = vehicle
+            && obj.texture_override == 0
+            && mode_tag.name == name
+            && scripted_props::player_tube(self.h1, name, &mut h1_model);
+        // The machine and vehicle may be imported in separate trees.
+        // Both the hlmt and its mode need stable, distinct store keys.
+        let player_model = player_tube.then(|| format!("{name}_player"));
+        let key = (mode_id, rounds, obj.texture_override, player_tube);
         let mode = match self.render_models.get(&key) {
             Some(&mode) => mode,
             None => {
                 // A vehicle's powered mass points become markers, which
                 // its graph's suspension names (powered_markers). Its
                 // seats' entry points too, which they name.
-                if h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi") {
+                if vehicle {
                     let points = powered_markers(self.h1, obj, &h1_model)?;
                     let markers = point_markers(&h1_model, &points);
                     let entries = self.entry_markers(mode_id, &h1_model)?;
@@ -1711,12 +1728,20 @@ impl<'a> Converter<'a> {
                     &opts,
                 )?;
                 crate::rebuild::mode_materials(&mut mode.root, &opts.shaders)?;
-                let render_name = if obj.texture_override == 0 {
+                let render_name = if let Some(name) = &player_model {
+                    name.clone()
+                } else if obj.texture_override == 0 {
                     mode_tag.name.clone()
                 } else {
                     format!("{}_texture_{}", mode_tag.name, obj.texture_override)
                 };
                 let mode = self.tree.push(&render_name, mode);
+                if player_tube
+                    || obj.texture_override != 0
+                    || opts.shaders.iter().any(|id| self.tree.material_variants.contains(id))
+                {
+                    self.tree.material_variants.insert(mode);
+                }
                 self.render_models.insert(key, mode);
                 mode
             }
@@ -1741,8 +1766,6 @@ impl<'a> Converter<'a> {
                 match self.done.get(&t.id.0) {
                     Some(id) => Some(*id),
                     None => {
-                        let vehicle =
-                            h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi");
                         let opts = h1_assets::models::jmad::GraphOptions {
                             mass_point_markers: if vehicle {
                                 self.mass_point_markers(obj)?
@@ -1772,7 +1795,8 @@ impl<'a> Converter<'a> {
             None => None,
         };
 
-        self.rebuilt_model(rep, obj, &h1_model, mode, coll, jmad, name)
+        let model_name = player_model.as_deref().unwrap_or(name);
+        self.rebuilt_model(rep, obj, &h1_model, mode, coll, jmad, model_name)
     }
 
     /// The `hlmt` from its typed definition ([`crate::rebuild::model`]):
@@ -1822,8 +1846,14 @@ impl<'a> Converter<'a> {
                     .collect(),
             })
             .collect();
+        let variants = match coll_names {
+            [(_, names)] if h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"scen")
+                && obj.animation.is_none() && obj.physics.is_none() =>
+                crate::coll::scenery_variants(&h1_model.regions, names),
+            _ => Vec::new(),
+        };
         let (root, roles) = crate::provenance::capture(|| {
-            crate::rebuild::model(&crate::rebuild::Model {
+            crate::rebuild::model_with_variants(&crate::rebuild::Model {
                 render: mode,
                 collision: coll.map(|c| c.0),
                 animation: jmad,
@@ -1831,7 +1861,7 @@ impl<'a> Converter<'a> {
                 nodes: (count, nodes),
                 regions,
                 materials: coll.map_or_else(Vec::new, |c| self.coll_materials[&c.1].clone()),
-            })
+            }, &variants)
         });
         let root = root?;
         if obj.animation.is_none() {
@@ -1856,9 +1886,8 @@ impl<'a> Converter<'a> {
     /// from their definitions; Halo 1 supplies the object header. Its `coll` has BSP
     /// physics slots, as retail static scenery with no `phmo`; neither
     /// makes scenery solid (the engine gives scenery no Havok body), so
-    /// each placement's collision is merged into the level's
-    /// (`h1_convert::scenery_collision`; docs/games/h1/objects/objects.md, "Collision
-    /// for Havok").
+    /// permanent scenery uses structure collision instances in campaign
+    /// and joins the terrain in multiplayer (docs/games/h1/objects/rebuild.md).
     fn scenery(&mut self, tag: &Tag) -> Result<TagId> {
         let bytes = self.h1.tag_data(tag)?;
         let mut object = h1::Object::read(self.h1, bytes)?;
@@ -2767,7 +2796,13 @@ impl<'a> Converter<'a> {
         let mut rep = Self::report(tag, "none: rebuilt from tags::defs");
         let hlmt = self.model(&mut rep, &dev.object, &tag.name, None)?;
         rep.physics = Some("none (no Halo 1 collision to build from)".into());
-        self.object_physics(&mut rep, hlmt, &dev.object, &tag.name, PhysicsKind::Device)?;
+        // The machine and vehicle start from the same cryotube collision
+        // model. Both need the same motion regardless of import order.
+        let kind = match scripted_props::ScriptedVehicle::of(&tag.name) {
+            Some(scripted_props::ScriptedVehicle::Seat) => PhysicsKind::ScriptedSeat,
+            _ => PhysicsKind::Device,
+        };
+        self.object_physics(&mut rep, hlmt, &dev.object, &tag.name, kind)?;
         let predicted = self.predicted(hlmt);
         // The shader may consume a device function even when it has no attachments.
         let (attachments, creation, functions) =
@@ -2918,7 +2953,7 @@ impl<'a> Converter<'a> {
             );
         }
         let kind = match scripted {
-            Some(scripted_props::ScriptedVehicle::Seat) => PhysicsKind::Device,
+            Some(scripted_props::ScriptedVehicle::Seat) => PhysicsKind::ScriptedSeat,
             Some(scripted_props::ScriptedVehicle::Flyer) => PhysicsKind::ScriptedFlyer,
             None => PhysicsKind::Vehicle,
         };
@@ -2976,7 +3011,7 @@ impl<'a> Converter<'a> {
             .extend(crate::rebuild::seat_gaps(&tag.name, &u.seats, &seats, weapons.len()));
         let mut references = Vec::new();
         for (path, at) in [("suspension_sound", 0x3b0), ("crash_sound", 0x3c0),
-                           ("foot_ref_294", 0x3d0), ("special_effect", 0x3e0),
+                           ("vehicle_material_effects", 0x3d0), ("special_effect", 0x3e0),
                            ("unit.integrated_light_toggle", 0x188), ("unit.melee_damage", 0x288)] {
             let Some(id) = h1::reference(self.h1, b, at) else { continue };
             let t = self.h1_tag(id)?;
@@ -3280,8 +3315,8 @@ impl<'a> Converter<'a> {
                 r.set("h1_dialogue_flags", Val::Int(i64::from(map::H1_PHYSICAL_DIALOGUE | freefall)))
                     .map_err(|e| Error::Invalid(e.to_string()))?;
             }
-            if let Some(v) = native.as_ref().and_then(|c| c.at("shad_ref_94")) {
-                r.set("shad_ref_94", v.clone()).map_err(|e| Error::Invalid(e.to_string()))?;
+            if let Some(v) = native.as_ref().and_then(|c| c.at("active_camo_shader")) {
+                r.set("active_camo_shader", v.clone()).map_err(|e| Error::Invalid(e.to_string()))?;
             }
             if let Some(src) = source_damage {
                 if !voices.is_empty() {
@@ -3658,7 +3693,7 @@ impl<'a> Converter<'a> {
                     mass,
                 }]
             }
-            PhysicsKind::Device | PhysicsKind::Biped => parts
+            PhysicsKind::Device | PhysicsKind::ScriptedSeat | PhysicsKind::Biped => parts
                 .into_iter()
                 .map(|(node, cells)| {
                     let total = cells.len();
@@ -3697,6 +3732,7 @@ impl<'a> Converter<'a> {
         let words = match kind {
             PhysicsKind::Biped => crate::rebuild::BIPED_BODY,
             PhysicsKind::Crate => scripted_props::CRATE_BODY,
+            PhysicsKind::ScriptedSeat => scripted_props::SEAT_BODY,
             PhysicsKind::Vehicle | PhysicsKind::ScriptedFlyer | PhysicsKind::Device => {
                 crate::rebuild::DEVICE_BODY
             }

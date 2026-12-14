@@ -98,10 +98,21 @@ fn skill_name(s: Skill) -> &'static str {
 }
 
 /// How the brain plays.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ask {
     pub skill: Skill,
     pub style: Style,
+    pub engage: bool,
+}
+
+impl Default for Ask {
+    fn default() -> Self {
+        Self {
+            skill: Skill::Normal,
+            style: Style::Normal,
+            engage: true,
+        }
+    }
 }
 
 /// The ask `p` makes.
@@ -115,7 +126,11 @@ pub fn ask_for(p: &BotParams) -> Result<Ask, String> {
         None => Style::Normal,
         Some(s) => Style::parse(s).ok_or_else(|| format!("style {s:?}: calm, normal or wild"))?,
     };
-    Ok(Ask { skill, style })
+    Ok(Ask {
+        skill,
+        style,
+        engage: p.engage.unwrap_or(true),
+    })
 }
 
 // ---- the seat ----
@@ -134,7 +149,7 @@ pub struct View {
     /// A campaign game (else a multiplayer one).
     pub campaign: bool,
     /// The seat's unit's position; `None` with no living unit.
-    pub position: Option<[f32; 3]>,
+    pub position: Option<route::Position>,
 }
 
 /// The name a seat with none plays under.
@@ -153,7 +168,7 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
     let Some(tick) = bots::guest::game_tick(m) else {
         return Ok(None);
     };
-    let read = || -> Result<Option<([u8; 6], String, usize)>, guest_layout::memory::MemFault> {
+    let read = || -> Result<Option<([u8; 6], String, usize, players::Player)>, guest_layout::memory::MemFault> {
         let Some(array) = players::array(m)? else {
             return Ok(None);
         };
@@ -166,17 +181,17 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
             }
             let machine = p.machine(m)?;
             if p.local_user(m)? == PORT as i16 && seat.is_none() {
-                seat = Some((machine, p.name(m).unwrap_or_default()));
+                seat = Some((machine, p.name(m).unwrap_or_default(), p));
             }
             machines.push(machine);
         }
-        Ok(seat.map(|(machine, name)| {
+        Ok(seat.map(|(machine, name, player)| {
             let sharing = machines.iter().filter(|x| **x == machine).count();
-            (machine, name, sharing)
+            (machine, name, sharing, player)
         }))
     };
     match read() {
-        Ok(Some((machine, name, sharing))) => {
+        Ok(Some((machine, name, sharing, player))) => {
             if sharing > 1 {
                 return Err(format!(
                     "player.0 shares its machine with {} other local player(s) (split screen)",
@@ -191,7 +206,18 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
             let map = crate::health::loaded_map_name(m)
                 .ok()
                 .filter(|n| !n.is_empty());
-            let position = crate::superbounce_verify::read_seat(m, PORT).and_then(|(r, _)| r.pos);
+            let position = agent::sim::state::unit(m, player)
+                .ok()
+                .flatten()
+                .and_then(|body| {
+                    let origin = body.position(m).ok()?;
+                    let centre = guest_layout::Object::at(body.addr).bound_center(m).ok()?;
+                    origin
+                        .iter()
+                        .chain(&centre)
+                        .all(|v| v.is_finite())
+                        .then_some(route::Position { origin, centre })
+                });
             Ok(Some(View {
                 tick,
                 machine,
@@ -222,6 +248,7 @@ pub fn brain(ask: Ask, name: &str) -> Box<dyn PadSource> {
     let seed = bots::name_profile::NameProfile::for_name(name).seed;
     let mut b = bots::Brain::new(ask.skill, seed).with_name_profile(name);
     b.set_clanker_style(ask.style.push_bias(), false);
+    b.set_engage(ask.engage);
     Box::new(b)
 }
 
@@ -327,8 +354,17 @@ impl Seat {
                 self.pad.analog(input::gamepad::AnalogButton::RightTrigger) >= BUTTON_PRESS;
             let cinematic = CINEMATIC.load(Ordering::Relaxed);
             let cmd = r.step(v.tick, v.position, firing, cinematic);
+            if r.handback(ask.engage).is_some() {
+                // Never sample a free-play frame after the destination.
+                return Gamepad::default();
+            }
             if cmd.goal != self.issued {
-                source.order(cmd.goal.map(Order::Go));
+                let order = if r.direct {
+                    Order::GoUntilCleared
+                } else {
+                    Order::Go
+                };
+                source.order(cmd.goal.map(order));
                 self.issued = cmd.goal;
             }
             if cmd.replan {
@@ -357,6 +393,8 @@ struct Books {
     last: Ask,
     /// The route as it stood when the seat was handed back.
     last_route: Option<wire::RouteStatus>,
+    /// A waiting call must not report a replacement route as its result.
+    generation: u64,
 }
 
 static BOOKS: Mutex<Books> = Mutex::new(Books {
@@ -364,9 +402,11 @@ static BOOKS: Mutex<Books> = Mutex::new(Books {
     ticks: 0,
     off: None,
     last_route: None,
+    generation: 0,
     last: Ask {
         skill: Skill::Normal,
         style: Style::Normal,
+        engage: true,
     },
 });
 /// The brain has the seat: the tap's one check when it hasn't.
@@ -383,6 +423,9 @@ pub fn active() -> bool {
 fn turn_on_with(ask: Ask, hooks: Hooks, route: Option<route::Route>) {
     let mut b = lock(&BOOKS);
     let same = b.seat.as_ref().is_some_and(|s| s.ask == ask);
+    if !same || route.is_some() {
+        b.generation = b.generation.wrapping_add(1);
+    }
     if !same {
         b.seat = Some(Seat::new(ask, hooks));
         b.ticks = 0;
@@ -392,6 +435,7 @@ fn turn_on_with(ask: Ask, hooks: Hooks, route: Option<route::Route>) {
         // The new route's first goal is given at the next sample.
         seat.issued = None;
         if let Some(s) = &mut seat.source {
+            s.reset_input();
             s.order(None);
         }
     }
@@ -437,13 +481,17 @@ fn off(b: &mut Books, why: &str) {
 
 /// Where the seat stands.
 pub fn status() -> BotStatus {
-    let b = lock(&BOOKS);
+    snapshot(&lock(&BOOKS))
+}
+
+fn snapshot(b: &Books) -> BotStatus {
     let ask = b.seat.as_ref().map_or(b.last, |s| s.ask);
     BotStatus {
         on: b.seat.is_some(),
         driving: b.seat.as_ref().is_some_and(|s| s.driving),
         difficulty: skill_name(ask.skill).into(),
         style: ask.style.name().into(),
+        engage: (b.seat.is_some() || b.last_route.is_some()).then_some(ask.engage),
         name: b.seat.as_ref().and_then(|s| s.name.clone()),
         ticks: b.ticks,
         off: b.off.clone(),
@@ -480,8 +528,22 @@ pub fn pad_read(real: &Gamepad, m: &dyn GuestMemory) -> Option<Gamepad> {
         off(&mut b, "pad");
         return None;
     }
+    if seat.route.as_ref().is_some_and(|r| r.direct)
+        && let (Some(old), Some(new)) = (&seat.map, &v.map)
+        && old != new
+    {
+        off(&mut b, "map_changed");
+        return None;
+    }
     let fresh = seat.tick != Some(v.tick);
     let pad = seat.sample(&v, m);
+    if let Some(why) = seat
+        .route
+        .as_ref()
+        .and_then(|r| r.handback(seat.ask.engage))
+    {
+        off(&mut b, why);
+    }
     if fresh {
         b.ticks += 1;
     }
@@ -538,16 +600,30 @@ pub struct RouteAsk {
 const TICKS_PER_SECOND: u32 = 30;
 
 fn route_ask(p: &BotParams) -> Result<Option<RouteAsk>, String> {
-    let Some(ways) = &p.route else {
-        if p.looped.is_some() || p.within.is_some() || p.stuck_seconds.is_some() {
-            return Err("loop, within and stuck_seconds go with a route".into());
+    let ways = match (&p.to, &p.route) {
+        (Some(_), Some(_)) => return Err("choose to or route".into()),
+        (Some(_), _) if p.looped == Some(true) => return Err("to cannot loop".into()),
+        (Some(goal), None) => std::slice::from_ref(goal),
+        (None, Some(ways)) => ways.as_slice(),
+        (None, None) => {
+            if p.looped.is_some()
+                || p.within.is_some()
+                || p.stuck_seconds.is_some()
+                || p.engage.is_some()
+            {
+                return Err(
+                    "loop, within, engage and stuck_seconds need a route or destination".into(),
+                );
+            }
+            return Ok(None);
         }
-        return Ok(None);
     };
     if ways.is_empty() {
         return Err("route is empty".into());
     }
-    let within = p.within.unwrap_or(wire::WITHIN);
+    let within = p
+        .within
+        .unwrap_or(if p.to.is_some() { 0.5 } else { wire::WITHIN });
     if !(within.is_finite() && within > 0.0) {
         return Err(format!("within {within}: a distance over 0"));
     }
@@ -556,7 +632,7 @@ fn route_ask(p: &BotParams) -> Result<Option<RouteAsk>, String> {
         return Err(format!("stuck_seconds {secs}: 1 to 3600"));
     }
     Ok(Some(RouteAsk {
-        ways: ways.clone(),
+        ways: ways.to_vec(),
         looped: p.looped.unwrap_or(false),
         within,
         window: secs * TICKS_PER_SECOND,
@@ -565,24 +641,28 @@ fn route_ask(p: &BotParams) -> Result<Option<RouteAsk>, String> {
 
 /// What `p` asks for.
 pub fn want(p: &BotParams) -> Result<Want, String> {
-    match p.on {
+    if p.on == Some(false) && (p.to.is_some() || p.wait_ticks.is_some()) {
+        return Err("on: false cancels the drive".into());
+    }
+    match p.on.or_else(|| p.to.as_ref().map(|_| true)) {
         Some(true) => Ok(Want::On(ask_for(p)?, route_ask(p)?)),
         _ if p.difficulty.is_some() || p.style.is_some() => {
             Err("difficulty and style go with on: true".into())
         }
         _ if p.route.is_some()
+            || p.engage.is_some()
             || p.looped.is_some()
             || p.within.is_some()
             || p.stuck_seconds.is_some() =>
         {
-            Err("route, loop, within and stuck_seconds go with on: true".into())
+            Err("a route and its options go with on: true".into())
         }
         Some(false) => Ok(Want::Off),
         None => Ok(Want::Read),
     }
 }
 
-/// `player.bot {on?, difficulty?, style?}`.
+/// `player.bot` starts a drive, returns control or waits for a route result.
 fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     let p: BotParams = if v.is_null() {
         BotParams::default()
@@ -621,12 +701,55 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
                         .read_guest(|m| agent::campaign_route::resolve(m, &r.ways))?
                         .map_err(|e| invalid(format!("{}: {e}", wire::BOT)))?;
                     let legs = legs.into_iter().map(route::Leg::from_resolved).collect();
-                    turn_on_route(ask, route::Route::new(legs, r.looped, r.within, r.window));
+                    let mut route = route::Route::new(legs, r.looped, r.within, r.window);
+                    route.direct = p.to.is_some();
+                    turn_on_route(ask, route);
                 }
             }
         }
     }
-    Ok(serde_json::to_value(status()).expect("player.bot serialises"))
+    let reply = || serde_json::to_value(status()).expect("player.bot serialises");
+    let wait = p.wait_ticks.unwrap_or(0);
+    if wait == 0 {
+        return Ok(reply());
+    }
+    let Some((generation, started)) = pending_route() else {
+        return Ok(reply());
+    };
+    // Read only the host's route book. In an accelerated game the seat
+    // can play many hundreds of ticks inside the normal RPC deadline.
+    let since = std::time::Instant::now();
+    ctx.defer_host_wall(std::time::Duration::from_secs(60), move || {
+        let result = {
+            let b = lock(&BOOKS);
+            if b.generation != generation {
+                return Some(Err(unavailable("another drive replaced this route")));
+            }
+            if b.ticks.saturating_sub(started) < wait
+                && since.elapsed().as_secs() < 55
+                && running_route(&b)
+            {
+                return None;
+            }
+            snapshot(&b)
+        };
+        Some(Ok(
+            serde_json::to_value(result).expect("player.bot serialises")
+        ))
+    });
+    Ok(Value::Null)
+}
+
+fn pending_route() -> Option<(u64, u64)> {
+    let b = lock(&BOOKS);
+    running_route(&b).then_some((b.generation, b.ticks))
+}
+
+fn running_route(b: &Books) -> bool {
+    b.seat
+        .as_ref()
+        .and_then(|s| s.route.as_ref())
+        .is_some_and(|r| !r.done())
 }
 
 pub mod route;

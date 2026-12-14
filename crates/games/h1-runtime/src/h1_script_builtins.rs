@@ -18,6 +18,7 @@ use h1_contract::unit_builtins::{RUNTIME_SLOTS, RuntimeBuiltin, RuntimeSlot};
 
 mod action;
 mod countdown;
+mod cryotube;
 mod flashlight;
 
 use countdown::Countdown;
@@ -53,9 +54,9 @@ struct State {
     countdown: Mutex<Countdown>,
 }
 
-fn converted_campaign(m: &dyn GuestMemory) -> bool {
-    crate::health::loaded_map_name(m)
-        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()))
+pub(crate) fn converted_campaign(m: &dyn GuestMemory) -> bool {
+    crate::health::read_map_name(m, &mut [0; 32])
+        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_ref()))
 }
 
 fn cinematic_active(m: &dyn GuestMemory) -> Result<bool, MemFault> {
@@ -226,6 +227,7 @@ impl Feature for ScriptBuiltins {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
         action::install(b);
+        cryotube::install(b);
         flashlight::install(b)?;
         crate::h1_cinematics::hooks(b);
         for point in [

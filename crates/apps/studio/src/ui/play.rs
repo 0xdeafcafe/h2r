@@ -1,6 +1,7 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
 mod lab;
+pub(super) mod possession;
 mod toasts;
 mod vr_bench;
 mod vr_perf;
@@ -27,7 +28,7 @@ use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
-use crate::theme::{self, icon};
+use crate::theme::{self, ButtonKind, icon};
 use crate::viewport::{Gpu, ViewportView};
 
 use super::game_view::GameViewUi;
@@ -174,7 +175,7 @@ impl PlayUi {
         if app.pairing.prompt.is_some() && !ui.is_popup_open(ASK) {
             ui.open_popup(ASK);
         }
-        if let Some(_modal) = ui.begin_modal_popup_config(ASK).begin() {
+        if let Some(_modal) = super::controls::auto_dialog(ui, ASK, None) {
             let Some(prompt) = app.pairing.prompt.clone() else {
                 ui.close_current_popup();
                 return;
@@ -191,11 +192,11 @@ impl PlayUi {
                 ),
             };
             ui.text(message);
-            let choice = if ui.button(yes) {
+            let choice = if super::controls::primary_action_off(ui, &yes, "play-confirm", None) {
                 Some(prompt.ask.name())
             } else {
                 ui.same_line();
-                ui.button(no).then_some(alternative)
+                super::controls::action(ui, &no, "play-other").then_some(alternative)
             };
             if let Some(choice) = choice {
                 self.play.request(Request::PlayAnswer(prompt, choice.into()));
@@ -220,6 +221,7 @@ impl PlayUi {
             Resume,
             Step,
             Aim,
+            MovePicture,
         }
         let held = app.pairing.held;
         let mut rows: Vec<MenuRow<Session>> = Vec::new();
@@ -240,6 +242,16 @@ impl PlayUi {
             });
         }
         let first_others = rows.len();
+        // Offer the move once World has a frame. A detached window can
+        // always be brought back, including during a reconnect.
+        if app.game_window.hosted() && (app.game_window.popped() || self.show_engine_picture(app)) {
+            let (glyph, label, hint) = if app.game_window.popped() {
+                (icon::UNDO, "Snap back", "Return the game picture to World")
+            } else {
+                (icon::MAXIMIZE, "Move game to window", "Keep the game in view while you edit another tab")
+            };
+            rows.push(MenuItem::new(Session::MovePicture, "session-window", glyph, label, hint).row());
+        }
         if view.step.refusal().is_none() {
             rows.push(
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
@@ -267,6 +279,11 @@ impl PlayUi {
             Some(Session::Pause) => self.play.request(Request::Pause),
             Some(Session::Resume) => self.play.request(Request::Resume),
             Some(Session::Step) => self.step_by(app.pairing.inspect.step_ticks()),
+            Some(Session::MovePicture) => {
+                if let Err(why) = app.game_window.toggle() {
+                    app.error(why);
+                }
+            }
             Some(Session::Aim) => {
                 let enabled = app.pairing.selection.enabled;
                 if let Err(why) = crate::play::Play::set_aim_select(app, !enabled) {
@@ -280,11 +297,11 @@ impl PlayUi {
         }
 
         match &view.state {
-            LinkState::Connecting | LinkState::Reconnecting { .. } if ui.button("Cancel") => {
+            LinkState::Connecting | LinkState::Reconnecting { .. } if ButtonKind::Ghost.draw(ui, "Cancel") => {
                 self.play.request(Request::Unpair);
                 ui.close_current_popup();
             }
-            LinkState::OtherMap { game, .. } if ui.button(format!("Open {game}")) => {
+            LinkState::OtherMap { game, .. } if ButtonKind::Secondary.draw(ui, format!("Open {game}")) => {
                 self.play.open_game_map(app);
                 ui.close_current_popup();
             }
@@ -299,7 +316,7 @@ impl PlayUi {
             {
                 ui.tooltip_text(tip);
             }
-            if note.kind == play::notes::NoteKind::Timeout && ui.small_button("Retry") {
+            if note.kind == play::notes::NoteKind::Timeout && ButtonKind::Secondary.draw(ui, "Retry") {
                 self.play.retry_presence();
             }
         }
@@ -417,23 +434,6 @@ impl PlayUi {
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
     }
 
-    /// What the empty pane says until the game's first frame of this
-    /// level: the launch status or an explanation when Live World is off,
-    /// or `None` once its picture is shown or when it failed or exited
-    /// (`Self::world_note` says why).
-    pub(super) fn world_loading(&self, app: &App) -> Option<String> {
-        if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() || self.show_engine_picture(app) {
-            return None;
-        }
-        app.session.map_name()?;
-        if !app.pairing.live_world && app.pairing.play_state == crate::play::warm::PlayState::Idle
-            && !self.play.is_paired()
-        {
-            return Some("Live World is off".to_owned());
-        }
-        Some(play::STARTING.to_owned())
-    }
-
     /// Both World and the cinematic stage show the same editor game.
     pub(super) fn prepare_world(&mut self, app: &mut App, world_size: [f32; 2]) {
         let asked = app.frame.world.asked;
@@ -471,9 +471,6 @@ impl PlayUi {
         let held = app.pairing.held && on_scenario && view.paired;
         let running = !held && on_scenario && view.can_stop
             && view.own.as_ref().is_some_and(|own| own.running);
-        // A start that failed, in the editor's words (`Play::follow_open_map`
-        // names a level that never opened); never retried on its own.
-        let failure = app.pairing.start_failure.clone();
         let campaign = self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign);
         if running {
             // One button: Edit while the Spartan plays, Play while he is
@@ -485,20 +482,17 @@ impl PlayUi {
                     self.switch_mode(app, !playing, here);
                 }
                 ui.set_item_tooltip(if playing {
-                    "Freeze the Spartan and fly the camera (P)"
+                    "Freeze your character and fly the camera (P)"
                 } else {
-                    "Be the Spartan again from this tick (P); Shift brings him to the camera (Shift+P)"
+                    "Resume control from this tick (P) or move your character to the camera (Shift+P)"
                 });
             }
+            possession::menu(ui, app, self.play.is_playing(app));
             if app.pairing.walkthrough {
                 ui.same_line();
                 super::controls::readout(ui, "Campaign walkthrough", None);
             }
             return;
-        }
-        if let Some(why) = &failure {
-            super::controls::readout(ui, why, None);
-            super::controls::same_line_if_fits(ui, "Walk here");
         }
         let walk_off = (!held).then_some("Wait until the live view of the level is ready");
         if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
@@ -537,32 +531,26 @@ impl PlayUi {
         self.launch_picker(ui, app);
     }
 
-    /// **Launch**'s game type dialog: the game types, scripts and Firefight
-    /// in their groups, searched by name, the last one chosen (else Slayer)
-    /// marked.
+    /// **Launch** searches rules by name and marks the last choice.
     fn launch_picker(&mut self, ui: &Ui, app: &mut App) {
         let Some(document) = app.session.map_name().map(str::to_owned) else { return };
-        let Some(_modal) = ui.begin_modal_popup_config(LAUNCH_POPUP).begin() else { return };
+        let mut open = true;
+        let Some(_modal) = super::controls::auto_dialog(ui, LAUNCH_POPUP, Some(&mut open)) else { return };
         let current = app.pairing.modes.launch_mode(&document);
-        theme::search(ui, "##launch-search", "Search game types", &mut self.launch_search, 320.0);
+        theme::search(ui, "##launch-search", "Search rules", &mut self.launch_search, 320.0);
         let entries = launch_entries(&self.launch_search);
         let mut chosen = None;
         theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
-            let mut group = "";
             for entry in &entries {
-                if entry.group != group {
-                    group = entry.group;
-                    ui.text_disabled(group);
-                }
-                if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == current).build() {
+                if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == current) {
                     chosen = Some(entry.mode.clone());
                 }
             }
             if entries.is_empty() {
-                ui.text_disabled("No game type has that name");
+                ui.text_disabled("No matching rules");
             }
         });
-        if ui.button("Cancel##launch") {
+        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
             ui.close_current_popup();
         }
         if let Some(mode) = chosen {
@@ -598,7 +586,9 @@ impl PlayUi {
             || app.pairing.play_state == crate::play::warm::PlayState::Warm;
         self.game_view.draw(ui, app, gpu, viewport, still, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
-        if viewport.hovered() || viewport.looking() {
+        if app.pairing.input.captured() && let Some(keys) = app.pairing.possession.input_hint() {
+            *hint = Some(keys);
+        } else if viewport.hovered() || viewport.looking() {
             *hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                 "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform".into()
             }));
@@ -662,11 +652,12 @@ impl PlayUi {
             return;
         };
         let mode = app.pairing.modes.get(&document);
-        if ui.button(format!("{}##start mode", mode.label())) {
+        if ButtonKind::Secondary.draw(ui, format!("{}##start mode", mode.label())) {
             ui.open_popup(MODE_POPUP);
         }
-        ui.set_item_tooltip("What the game starts in: a game type, script, variant file or Firefight");
-        let Some(_modal) = ui.begin_modal_popup_config(MODE_POPUP).begin() else {
+        ui.set_item_tooltip("Choose rules or a variant file");
+        let mut open = true;
+        let Some(_modal) = super::controls::auto_dialog(ui, MODE_POPUP, Some(&mut open)) else {
             return;
         };
         let mut chosen = None;
@@ -678,7 +669,7 @@ impl PlayUi {
                     group = entry.group;
                     ui.text_disabled(group);
                 }
-                if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == mode).build() {
+                if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == mode) {
                     chosen = Some(entry.mode.clone());
                 }
             }
@@ -690,7 +681,7 @@ impl PlayUi {
             .build();
         let path = self.mode_file.trim();
         let disabled = ui.begin_disabled_with_cond(path.is_empty());
-        if ui.button("Use file") {
+        if ButtonKind::Primary.draw(ui, "Use file") {
             chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
                 Mode::Script(path.to_owned())
             } else {
@@ -698,8 +689,7 @@ impl PlayUi {
             });
         }
         disabled.end();
-        ui.same_line();
-        if ui.button("Close") {
+        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
             ui.close_current_popup();
         }
         if let Some(chosen) = chosen {
@@ -765,7 +755,7 @@ impl PlayUi {
         ui.separator();
         ui.text("Grip");
         if !self.play.grip.is_open() {
-            if ui.button("Open the shotgun grip") {
+            if ButtonKind::Secondary.draw(ui, "Open the shotgun grip") {
                 self.play.request(Request::Grip(play::pair::GripOp::Open(None)));
             }
             return;
@@ -790,14 +780,14 @@ impl PlayUi {
         }
         {
             let _disabled = ui.begin_disabled_with_cond(!self.play.grip.can_undo());
-            if ui.button("Undo##grip") {
+            if ButtonKind::Secondary.draw(ui, "Undo##grip") {
                 self.play.grip_undo(app);
             }
         }
         ui.same_line();
         {
             let _disabled = ui.begin_disabled_with_cond(!self.play.grip.dirty());
-            if ui.button("Save##grip") {
+            if ButtonKind::Primary.draw(ui, "Save##grip") {
                 self.play.request(Request::Grip(play::pair::GripOp::Save));
             }
         }
@@ -811,14 +801,15 @@ impl PlayUi {
 
     fn player(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         if view.paired {
-            if ui.button(format!("{} Go to player", icon::CROSSHAIR)) {
-                self.play.go_to_player(app);
-            }
-            ui.same_line();
-            if ui.button(format!("{} Teleport player here", icon::MOVE)) {
-                self.play.teleport_to_camera(app);
-            }
-            ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
+            super::controls::action_group(ui, |row| {
+                if row.button(&format!("{} Go to player", icon::CROSSHAIR), ButtonKind::Secondary) {
+                    self.play.go_to_player(app);
+                }
+                if row.button(&format!("{} Teleport player here", icon::MOVE), ButtonKind::Secondary) {
+                    self.play.teleport_to_camera(app);
+                }
+                ui.set_item_tooltip("Move to the ground under the camera focus, or under the cursor (T)");
+            });
         }
         if let Some(_combo) = theme::combo(ui, "Spawn", &self.play.spawn_choice(app).label(), 180.0) {
             for spawn in Spawn::ALL {
@@ -858,56 +849,76 @@ impl PlayUi {
         self.step_ticks = self.step_ticks.clamp(1, 600);
     }
 
-    /// While the game asked for is not shown because it failed to start or
-    /// exited, the World keeps Studio's own frame and says why along its
-    /// foot, with **Restart** after a failure (docs/apps/studio/frame.md,
-    /// "One World"). A game still booting says so through
-    /// [`Self::world_loading`].
+    /// The World and the cinematic stage share one launch status and
+    /// one way to resume. The settings API and this command both enable
+    /// the regular at-rest launch path (`Play::drive_rest`).
     fn world_note(&mut self, ui: &Ui, app: &mut App, [x, y, w, h]: [f32; 4]) {
-        let failed = app.pairing.start_failure.is_some();
-        if app.frame.world.asked != Source::Game
-            || self.show_engine_picture(app)
-            || !(failed || app.pairing.exited.is_some())
-            || matches!(app.game_at(), crate::app::world::GameAt::Here)
-        {
+        use super::controls::{EmptyAction, empty_view};
+
+        if app.frame.world.asked != Source::Game || self.show_engine_picture(app) {
             return;
         }
-        let level = app.session.map_name().unwrap_or("the level").to_owned();
-        let text = render_wait_line(app, self.play.restarting(), &level);
-        let [tw, th] = ui.calc_text_size(&text);
-        let back = ui.cursor_screen_pos();
-        let at = [x + ((w - tw) * 0.5).max(8.0), y + h - th - if failed { 44.0 } else { 16.0 }];
-        ui.get_window_draw_list()
-            .add_rect([at[0] - 8.0, at[1] - 4.0], [at[0] + tw + 8.0, at[1] + th + 4.0], theme::HANDLE_SHADOW)
-            .filled(true)
-            .rounding(4.0)
-            .build();
-        ui.get_window_draw_list().add_text(at, theme::TEXT, &text);
-        crate::ui::controls::record_overlay(&text, at, [tw, th]);
-        if failed {
-            ui.set_cursor_screen_pos([x + ((w - 80.0) * 0.5).max(8.0), at[1] + th + 8.0]);
-            if theme::button(ui, "Restart##render-retry", theme::ButtonKind::Secondary) {
-                self.play.retry_rest(app);
+        let Some(level) = app.session.map_name() else { return };
+        let link = self.play.displayed_link(app);
+        let card = |glyph: &str, title: &str, hint: &str, cmd: Option<EmptyAction<'_>>| {
+            let back = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x, y]);
+            let clicked = empty_view(ui, [w, h], glyph, title, hint, cmd);
+            ui.set_cursor_screen_pos(back);
+            clicked
+        };
+        let failed = app.pairing.start_failure.is_some();
+        if !failed && link.paired && app.game_window.popped() {
+            let cmd = EmptyAction { label: "Snap back", id: "world-snap-back", off: None };
+            if card(icon::EYE, "Live World is in another window", "Bring the picture back into this pane.", Some(cmd))
+                && let Err(why) = app.game_window.request(crate::app::game_window::Placement::Docked)
+            {
+                app.error(why);
             }
-            ui.set_item_tooltip("Start the level's game again");
+            return;
         }
-        ui.set_cursor_screen_pos(back);
+        if !failed && self.play.game_load().is_none() && let LinkState::OtherMap { game, .. } = &link.state {
+            // Follow the same path as Open in the session menu. Opening
+            // the paired level in Studio leaves the running game alone.
+            let cmd = EmptyAction { label: "Open in Studio", id: "world-open-game-map", off: None };
+            let title = format!("Live view of {game}");
+            if card(icon::MAP, &title, "Open the running game's level to see its picture and edit it.", Some(cmd)) {
+                self.play.open_game_map(app);
+            }
+            return;
+        }
+        let idle = !app.pairing.live_world && app.pairing.play_state == play::warm::PlayState::Idle
+            && !link.paired && !link.can_stop && !self.play.restarting();
+        if !failed && !idle {
+            let text = if app.pairing.exited.is_some() {
+                render_wait_line(app, self.play.restarting(), level)
+            } else if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) {
+                link.text.clone()
+            } else {
+                play::STARTING.to_owned()
+            };
+            let label = theme::fit(ui, &text, (w - ui.text_line_height() - 36.0).max(1.0));
+            toasts::loading(ui, [x, y, w, h], &label);
+            return;
+        }
+        let (glyph, title, hint, label, id) = if let Some(why) = app.pairing.start_failure.as_deref() {
+            (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry")
+        } else {
+            (theme::icon::MAP, "Live World is off", "Preview this level without running the simulation.", "Enable Live World", "enable-live-world")
+        };
+        let off = Request::StartOwn.refusal(&link)
+            .or_else(|| app.pairing.resolver.may_replace_map().err())
+            .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
+        if card(glyph, title, hint, Some(EmptyAction { label, id, off })) {
+            app.pairing.live_world = true;
+            self.play.retry_rest(app);
+        }
     }
 
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
         let Some([x, y, w, h]) = rect else { return };
-        if let Some(text) = self.world_loading(app) {
-            if text == play::STARTING {
-                toasts::loading(ui, [x, y, w, h], &text);
-            } else {
-                let [tw, th] = ui.calc_text_size(&text);
-                let at = [x + (w - tw) * 0.5, y + (h - th) * 0.5];
-                ui.get_window_draw_list().add_text(at, theme::TEXT, &text);
-                super::controls::record_overlay(&text, at, [tw, th]);
-            }
-        }
-        toasts::draw(ui, &self.play, [x, y, w, h]);
         self.world_note(ui, app, [x, y, w, h]);
+        toasts::draw(ui, &self.play, [x, y, w, h]);
         let m = ui.io().mouse_pos();
         let inside = m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h;
         self.walk_key(ui, app, inside && ui.is_window_hovered());
@@ -986,7 +997,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     let shown = |n: u8| if n == 0 { "None".to_owned() } else { n.to_string() };
     if let Some(_combo) = theme::combo(ui, "Bots", &shown(count).as_str(), 124.0) {
         for n in 0..=15u8 {
-            if ui.selectable_config(shown(n).as_str()).selected(n == count).build() {
+            if crate::ui::controls::option_row(ui, shown(n).as_str(), n == count) {
                 play.bots = Request::new(n, difficulty).ok();
             }
         }
@@ -1003,7 +1014,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     }
     if let Some(_combo) = theme::combo(ui, "Difficulty##bots", &difficulty.label(), 124.0) {
         for d in Difficulty::ALL {
-            if ui.selectable_config(d.label()).selected(d == difficulty).build() {
+            if crate::ui::controls::option_row(ui, d.label(), d == difficulty) {
                 play.bots = Request::new(count, d).ok();
             }
         }
@@ -1037,7 +1048,7 @@ impl PlayUi {
         use crate::play::Apply;
         let mut action = None;
         if std::mem::take(&mut app.pairing.open_pending) {
-            app.frame.drawer = Some(crate::app::frame::Drawer::Jobs);
+            app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
             self.game_details(ui, app);
@@ -1047,19 +1058,18 @@ impl PlayUi {
                 for c in &app.pairing.journal {
                     ui.text(format!("{}  {}  {}", c["tag"], c["path"], c["holds"]));
                 }
-                if ui.button("Adopt game baseline") {
-                    action = Some(Apply::Adopt);
-                }
-                ui.same_line();
-                if ui.button("Revert game journal") {
-                    action = Some(Apply::Revert);
-                }
+                super::controls::action_group(ui, |row| {
+                    if row.button("Adopt game baseline", ButtonKind::Secondary) {
+                        action = Some(Apply::Adopt);
+                    }
+                    if row.button("Revert game journal", ButtonKind::Danger) {
+                        action = Some(Apply::Revert);
+                    }
+                });
             }
             if let Some(scope) = app.pairing.peer_confirmation {
-                if ui.button(format!(
-                    "Confirm edits visible only on this host ({} other machines)",
-                    scope.peers - 1
-                )) {
+                ui.text_wrapped(format!("Only this host will see the edits. Other machines connected: {}", scope.peers - 1));
+                if ButtonKind::Primary.draw(ui, "Confirm host-only edits") {
                     action = Some(Apply::Confirm(scope));
                 }
             }
@@ -1074,17 +1084,16 @@ impl PlayUi {
                 if let Some(why) = self.play.edits_blocked(app) {
                     states::stale_line(ui, &format!("Not sent yet: {why}"));
                 }
-                if ui.button("Send") {
-                    action = Some(Apply::Send);
-                }
-                if has_reload {
-                    ui.same_line();
-                    if ui.button("Reload map") {
+                super::controls::action_group(ui, |row| {
+                    if row.button("Send", ButtonKind::Primary) {
+                        action = Some(Apply::Send);
+                    }
+                    if has_reload && row.button("Reload map", ButtonKind::Secondary) {
                         action = Some(Apply::Reload);
                     }
-                }
+                });
             }
-            if (self.play.can_respawn() || self.play.can_respawn_definitions(app)) && ui.button("Respawn now") {
+            if (self.play.can_respawn() || self.play.can_respawn_definitions(app)) && ButtonKind::Secondary.draw(ui, "Respawn now") {
                 action = Some(Apply::Respawn);
             }
             if let Some(why) = move_refusal {
@@ -1109,13 +1118,14 @@ impl PlayUi {
                     && let Some(at) = r["at"].as_u64()
                 {
                     let _id = ui.push_id(at as usize);
-                    if ui.button("Take the game's value") {
-                        action = Some(Apply::Take(at as u32));
-                    }
-                    ui.same_line();
-                    if ui.button("Overwrite") {
-                        action = Some(Apply::Overwrite(at as u32));
-                    }
+                    super::controls::action_group(ui, |row| {
+                        if row.button("Take the game's value", ButtonKind::Secondary) {
+                            action = Some(Apply::Take(at as u32));
+                        }
+                        if row.button("Overwrite", ButtonKind::Danger) {
+                            action = Some(Apply::Overwrite(at as u32));
+                        }
+                    });
                 }
             }
             if app.pairing.pending.is_empty()
@@ -1129,11 +1139,11 @@ impl PlayUi {
         if app.pairing.leaving && !ui.is_popup_open(LEAVE) {
             ui.open_popup(LEAVE);
         }
-        if let Some(_modal) = ui.begin_modal_popup_config(LEAVE).begin() {
-            if ui.button("Keep the game as it is") {
+        if let Some(_modal) = super::controls::auto_dialog(ui, LEAVE, None) {
+            if super::controls::primary_action_off(ui, "Keep the game as it is", "leave-keep", None) {
                 action = Some(Apply::Keep);
             }
-            if ui.button("Restore journalled fields") {
+            if super::controls::action(ui, "Restore previous values", "leave-restore") {
                 action = Some(Apply::Restore);
             }
             if action.is_some() || !app.pairing.leaving {

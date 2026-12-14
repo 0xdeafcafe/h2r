@@ -18,7 +18,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::store::Stored;
 use tags::repo::{Body, LooseTag, TagFormat, TagKey, TagRepo, closure};
@@ -418,7 +417,7 @@ impl Store {
         level_store::read_revision(game, root)
     }
 
-    /// The index lines of a key, main file first.
+    /// The index lines of a key, main file first when indexed.
     pub fn entries(&self, key: &TagKey) -> &[IndexEntry] {
         self.index.get(key).map_or(&[], Vec::as_slice)
     }
@@ -657,12 +656,7 @@ impl Store {
 
     pub(crate) fn classify(&self, key: &TagKey, source: &Source, inputs: InputsHash) -> Result<Action> {
         let entries = self.entries(key);
-        let main = entries.iter().find(|e| e.variant.is_none());
-        if let Some(m) = main
-            && !level_own(key)
-            && m.source == SourceKind::Disc
-            && source.kind.is_pc_file()
-        {
+        if source.kind.is_pc_file() && level_store::index::disc_holds(key, entries) {
             return Ok(match self.disc_copy(key, source.level) {
                 Some(v) => Action::Reuse { variant: Some(v) },
                 None => Action::DiscWins,
@@ -796,12 +790,51 @@ impl Store {
         converter: u32,
         built: &crate::Built,
     ) -> Result<Outcome> {
-        let key = &built.tag.key;
+        let tag = self.marked(&built.tag)?;
+        self.put_generated(source, converter, &tag, &built.raws)
+    }
+
+    /// A new visual model on an extracted Halo 2 biped keeps that biped's
+    /// native simulation. The Halo 1 marker would request an `h1mv` movement
+    /// definition that the rig does not have. Only accept a complete retail
+    /// biped tree. Its render resources belong to the separate model tag.
+    pub fn put_generated_halo2_biped(
+        &mut self,
+        source: &Source,
+        converter: u32,
+        tag: &LooseTag,
+    ) -> Result<Outcome> {
+        if self.game != Game::Halo1
+            || tag.key.group != map::FourCC(*b"bipd")
+            || !tag.tree().is_some_and(|tree| {
+                tree.format == TagFormat::Halo2
+                    && tree.raws.is_empty()
+                    && tree
+                        .nodes
+                        .first()
+                        .is_some_and(|n| n.count == 1 && n.size == 0x314 && n.bytes.len() == 0x314)
+            })
+        {
+            return Err(Error::Unsupported {
+                key: tag.key.clone(),
+                what: "expected a native Halo 2 biped for the Halo 1 cast".into(),
+            });
+        }
+        self.put_generated(source, converter, tag, &[])
+    }
+
+    fn put_generated(
+        &mut self,
+        source: &Source,
+        converter: u32,
+        tag: &LooseTag,
+        raws: &[Vec<u8>],
+    ) -> Result<Outcome> {
+        let key = &tag.key;
         if !self.game.owns(key) {
             return Err(Error::NotOwn { game: self.game, key: key.clone() });
         }
-        let tag = self.marked(&built.tag)?;
-        let bytes = tags::repo::format::encode(&tag);
+        let bytes = tags::repo::format::encode(tag);
         let inputs = self.built_inputs(key, converter, &bytes);
         let entries = self.entries(key);
         let main_version = entries.iter().filter(|e| e.variant.is_none()).map(|e| e.converter).max();
@@ -811,10 +844,10 @@ impl Store {
             self.clear_errors(key);
             return Ok(Outcome::Reused { variant });
         }
-        for raw in &built.raws {
+        for raw in raws {
             self.repo.put_raw(raw)?;
         }
-        let mut stored = self.repo.put(&tag)?;
+        let mut stored = self.repo.put(tag)?;
         if upgrade && matches!(stored, Stored::Variant(_)) {
             // Archive the outgoing bytes before replacing main. A hash variant
             // remains readable across upgrades, including one that a previous

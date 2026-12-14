@@ -1069,10 +1069,7 @@ impl super::Play {
                 },
             }
         }
-        // A warm game is not shown: what is owed waits, and the next Play
-        // sends it (`playtest`).
-        let warm = app.pairing.play_state == super::warm::PlayState::Warm;
-        if app.live.owed.send && !warm && !self.edits.interrupted_write() {
+        if app.live.owed.send && !self.defer_warm_edits(app) && !self.edits.interrupted_write() {
             app.live.owed.send = false;
             // An attached game put back in View since the change sends nothing.
             let send = !matches!(target, Target::Attached { edit: false });
@@ -1083,7 +1080,9 @@ impl super::Play {
             let after_reload = app.pairing.pending.iter().any(|r| {
                 Class::of_row(r) == Class::Shape && Effect::is_reload(r)
             });
+            // A layout reload starts play. Leave it pending after Stop.
             if after_reload
+                && app.pairing.play_state != super::warm::PlayState::Warm
                 && target == Target::Own
                 && self.waiting == Waiting::Idle
                 && self.reload_copy.is_none()

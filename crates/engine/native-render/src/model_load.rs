@@ -4,7 +4,8 @@
 //! highest LOD) and the nodes' inverse rest frames. Read from the user's
 //! own map at run time; nothing is copied.
 //!
-//! A model is refused (left to the D3D path) when a region's permutation is
+//! An explicitly hidden region contributes no section. A model is refused
+//! when a region's permutation is
 //! chosen at run time (the variant lists more than one), when a variant
 //! permutation does not name one of the model's, or when the `hlmt` and the
 //! `mode` disagree on the node count (object node `i` must be mode node
@@ -15,7 +16,7 @@ use std::io::{Read, Seek};
 use map::{Map, TagId};
 use tags::geometry::RawSource;
 use tags::model::RenderModelGeometry;
-use tags::object::{Context, ResolvedModel};
+use tags::object::{Context, RegionChoice, ResolvedModel};
 
 use crate::load::{Error, PART_TRANSPARENT};
 use crate::model::{BlendInput, Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix, SkinInput};
@@ -176,15 +177,31 @@ pub fn default_model(geo: &RenderModelGeometry, resolved: &ResolvedModel) -> Res
     if resolved.node_count as usize != geo.nodes.len() {
         return Err(format!("hlmt has {} nodes, mode {}", resolved.node_count, geo.nodes.len()).into());
     }
-    let variant: Vec<VariantRegion<'_>> = resolved
-        .regions
+    let mut regions = section_table(geo);
+    let variant = default_picks(&mut regions, &resolved.regions);
+    require_opaque(build_variant(geo, &regions, &variant)?)
+}
+
+fn default_picks<'a>(regions: &mut [RegionSections<'_>], choices: &'a [RegionChoice]) -> Vec<VariantRegion<'a>> {
+    choices
         .iter()
-        .map(|v| VariantRegion {
-            name: v.region.as_deref(),
-            permutations: v.permutations.iter().map(|p| p.name.as_deref()).collect(),
+        .filter_map(|v| {
+            let name = v.region.as_deref();
+            // Omitting only the pick would draw the region's first permutation.
+            // The resolver requires both a null string ID and a signed index of -1.
+            if let [p] = v.permutations.as_slice()
+                && p.hidden && name.is_some()
+                && let Some(r) = regions.iter_mut().find(|r| r.name == name)
+            {
+                r.permutations.clear();
+                return None;
+            }
+            Some(VariantRegion {
+                name,
+                permutations: v.permutations.iter().map(|p| p.name.as_deref()).collect(),
+            })
         })
-        .collect();
-    variant_model(geo, &variant)
+        .collect()
 }
 
 /// The render model `geo` with `variant`'s permutations picked
@@ -192,7 +209,10 @@ pub fn default_model(geo: &RenderModelGeometry, resolved: &ResolvedModel) -> Res
 /// permutation. A `mode` no `hlmt` names (a weapon's first-person model)
 /// is drawn this way, and no node count is compared.
 pub fn variant_model(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -> Result<DefaultModel, Error> {
-    let built = variant_model_any(geo, variant)?;
+    require_opaque(variant_model_any(geo, variant)?)
+}
+
+fn require_opaque(built: DefaultModel) -> Result<DefaultModel, Error> {
     if built.model.draws.is_empty() {
         return Err("nothing opaque to draw".into());
     }
@@ -203,17 +223,23 @@ pub fn variant_model(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -
 /// a model of transparent sections alone is returned with its
 /// `transparents` (the Studio preview draws them).
 pub fn variant_model_any(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -> Result<DefaultModel, Error> {
-    let regions: Vec<RegionSections<'_>> = geo
-        .regions
+    build_variant(geo, &section_table(geo), variant)
+}
+
+fn section_table(geo: &RenderModelGeometry) -> Vec<RegionSections<'_>> {
+    geo.regions
         .iter()
         .map(|r| RegionSections {
             name: r.name.as_deref(),
             permutations: r.permutations.iter().map(|p| (p.name.as_deref(), p.lod_sections)).collect(),
         })
-        .collect();
-    let sections = pick_sections(&regions, variant)?;
-    let lod_sections = pick_lod_sections(&regions, variant)?;
-    let lod = drawn_lod(&pick_permutations(&regions, variant)?);
+        .collect()
+}
+
+fn build_variant(geo: &RenderModelGeometry, regions: &[RegionSections<'_>], variant: &[VariantRegion<'_>]) -> Result<DefaultModel, Error> {
+    let sections = pick_sections(regions, variant)?;
+    let lod_sections = pick_lod_sections(regions, variant)?;
+    let lod = drawn_lod(&pick_permutations(regions, variant)?);
     let inverse_binds = geo
         .nodes
         .iter()
@@ -336,6 +362,31 @@ mod tests {
             permutations: vec![Some("c")],
         }];
         assert!(pick_sections(&regions, &missing).is_err());
+    }
+
+    #[test]
+    fn default_picks_skip_only_an_explicitly_hidden_region() {
+        use tags::object::PermutationChoice;
+
+        let pick = |name: Option<&str>, hidden| PermutationChoice {
+            name: name.map(str::to_owned),
+            hidden,
+            probability: 1.0,
+            model_permutation: None,
+        };
+        let sections = |permutations| {
+            let choices = [RegionChoice { region: Some("badge".into()), model_region: 1, permutations }];
+            let mut regions = [region("body", &[("base", 0)]), region("badge", &[("plain", 1), ("gold", 2)])];
+            let variant = default_picks(&mut regions, &choices);
+            let sections = pick_sections(&regions, &variant)?;
+            assert_eq!(pick_lod_sections(&regions, &variant)?, sections);
+            Ok::<_, String>(sections)
+        };
+        assert_eq!(sections(vec![pick(None, true)]), Ok(vec![0]));
+        assert_eq!(sections(vec![pick(Some("gold"), false)]), Ok(vec![0, 2]));
+        assert!(sections(vec![pick(None, false)]).is_err());
+        assert!(sections(vec![pick(Some("missing"), false)]).is_err());
+        assert!(sections(vec![pick(None, true), pick(Some("gold"), false)]).is_err());
     }
 
     #[test]

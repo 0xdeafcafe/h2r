@@ -313,24 +313,31 @@ pub static ITEM: Layout = Layout {
         f(0x124, "unknown_effe_ref_124", TagRef(&["effe"]), Disc, ""),
     ],
 };
+
+// Keep the field keys from the disc survey. Its observed classes are a
+// subset of what the trigger accepts, including for a door's open effect.
+const fn device_trigger(offset: u32, name: &'static str) -> Field {
+    f(
+        offset,
+        name,
+        TagRef(&["effe", "snd!"]),
+        Engine,
+        "0x00107980 dispatches the trigger by class to effect or sound playback",
+    )
+}
+
 pub static DEVI: Layout = Layout {
     name: "devi",
     start: 0xbc,
     end: 0x11c,
     fields: &[
-        f(0xdc, "unknown_snd_ref_dc", TagRef(&["snd!"]), Disc, ""),
-        f(0xe4, "unknown_snd_ref_e4", TagRef(&["snd!"]), Disc, ""),
-        f(0xec, "unknown_ref_ec", TagRef(&["effe", "snd!"]), Disc, ""),
-        f(0xf4, "unknown_ref_f4", TagRef(&["effe", "snd!"]), Disc, ""),
-        f(0xfc, "unknown_effe_ref_fc", TagRef(&["effe"]), Disc, ""),
-        f(0x104, "unknown_effe_ref_104", TagRef(&["effe"]), Disc, ""),
-        f(
-            0x110,
-            "unknown_ref_110",
-            TagRef(&["effe", "snd!"]),
-            Disc,
-            "",
-        ),
+        device_trigger(0xdc, "unknown_snd_ref_dc"),
+        device_trigger(0xe4, "unknown_snd_ref_e4"),
+        device_trigger(0xec, "unknown_ref_ec"),
+        device_trigger(0xf4, "unknown_ref_f4"),
+        device_trigger(0xfc, "unknown_effe_ref_fc"),
+        device_trigger(0x104, "unknown_effe_ref_104"),
+        device_trigger(0x110, "unknown_ref_110"),
     ],
 };
 

@@ -1,11 +1,4 @@
-//! Account > Codex (docs/apps/studio/codex-link.md): the link to the
-//! user's Codex account, drawn under the Live account in the Account menu
-//! with a heading of its own: a status line, the sign-in and sign-out
-//! button, the model as a short picker, then Test and New picture. Every
-//! button runs what `codex.*` runs (`crate::codex_link`, `App::codex_test`),
-//! and `shell.menus` names the section `codex`. The menu never sees the
-//! credentials. The status is read on a thread of its own
-//! (`CodexLink::refresh_if_stale`), so opening the menu never waits on the CLI.
+//! Codex settings inside Content > New picture. The CLI owns sign-in.
 
 use dear_imgui_rs::Ui;
 
@@ -14,13 +7,11 @@ use crate::app::App;
 use crate::codex_link::{SUGGESTED_MODELS, Status};
 use crate::theme::{self, icon};
 
-/// The Codex section of the Account menu.
+/// The picture provider settings.
 pub(super) fn section(ui: &Ui, app: &mut App) {
     app.codex_settings();
     app.codex.refresh_if_stale();
     ui.separator();
-    theme::group_header(ui, "Codex");
-    ui.text_disabled("Makes the pictures: textures, icons, decals and sprites");
     let Some((st, _)) = app.codex.status_cached() else {
         controls::readout(ui, "Asking Codex...", None);
         return;
@@ -31,7 +22,8 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
         model(ui, app);
     }
     let ready = st.ready();
-    let off = (!ready).then_some("Codex has to be installed and signed in");
+    let off = (!ready).then_some("Codex has to be installed and signed in")
+        .or_else(|| (app.imagegen.source_name() != "codex").then_some("Test uses the configured default source"));
     if controls::action_off(ui, "Test", "bar-codex-test", off) {
         app.new_asset.codex_note = Some(match app.codex_test() {
             Ok(_) => Ok("Making a tiny test picture...".to_owned()),
@@ -39,11 +31,6 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
         });
     }
     ui.set_item_tooltip("Make one tiny picture to see that Codex can draw");
-    ui.same_line();
-    if controls::action_off(ui, "New picture...", "bar-codex-new-asset", None) {
-        app.new_asset.form.open = true;
-    }
-    ui.set_item_tooltip("Make a texture, icon, decal or sprite with Codex");
     test_line(ui, app);
     match app.new_asset.codex_note.clone() {
         Some(Ok(line)) => controls::readout(ui, &line, None),
@@ -112,12 +99,12 @@ fn model(ui: &Ui, app: &mut App) {
     let shown = chosen.clone().unwrap_or_else(|| "Default".to_owned());
     let mut pick: Option<Option<&str>> = None;
     if let Some(_list) = controls::field_menu(ui, &shown, "bar-codex-model", "The model Codex draws pictures with") {
-        if ui.selectable_config("Default##bar-codex-model-default").selected(chosen.is_none()).build() {
+        if controls::option_row(ui, "Default##bar-codex-model-default", chosen.is_none()) {
             pick = Some(None);
         }
         ui.set_item_tooltip("Codex's own choice");
         for m in SUGGESTED_MODELS {
-            if ui.selectable_config(format!("{m}##bar-codex-model-{m}")).selected(chosen.as_deref() == Some(*m)).build() {
+            if controls::option_row(ui, format!("{m}##bar-codex-model-{m}"), chosen.as_deref() == Some(*m)) {
                 pick = Some(Some(*m));
             }
         }

@@ -10,8 +10,8 @@
 //! ```text
 //! scenario + globals + implicit resources -> SandboxSource -> tag closure
 //!   -> from_source -> sound gestalt, locale tables and sky scale
-//!   -> TagSet::build -> map package items
-//!   -> split -> <images>/<LevelId>.{img,extents,entry}
+//!   -> TagSet::build_resources -> package overlay
+//!   -> <images>/<LevelId>.{img,extents,entry}
 //! ```
 //!
 //! The [`LevelId`] names its inputs ([`content::BuiltInputs`]): the scenario's
@@ -52,13 +52,13 @@ use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC};
 use serde::{Deserialize, Serialize};
 use tag_repo_build::build::from_source;
-use tags::repo::skeleton::Extents;
 use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource};
 use tag_repo_build::BuildOptions;
 
+use crate::base::Base;
 use crate::build::Loaded;
 use crate::builders::BUILDERS_VERSION;
-use crate::level::{Image, image_paths, open_image, put_raw, split, touch, write_image};
+use crate::level::{Image, image_paths, open_image, touch, write_image};
 use crate::sandbox::{Game, Resolved};
 use crate::sandbox_source::{Applied, SandboxSource};
 use vfs::level_map::Mix;
@@ -66,11 +66,12 @@ use vfs::level_map::Mix;
 pub use vfs::level_map::NATIVE;
 
 pub mod preview;
+mod resources;
 pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 17;
+pub const SANDBOX_BUILD_VERSION: u32 = 22;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -318,25 +319,16 @@ pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<
     };
     if Mix::is_mix(req_sandbox) {
         let mix = Mix::parse(req_sandbox).map_err(|e| format!("level {}: {e}", level.stem))?;
-        let part = |id: &str| if id == NATIVE { native() } else { Ok(id.to_owned()) };
-        let mix = Mix {
-            hud: part(&mix.hud)?,
-            weapons: part(&mix.weapons)?,
-            vehicles: part(&mix.vehicles)?,
-            bipeds: part(&mix.bipeds)?,
-            gameplay: part(&mix.gameplay)?,
-            campaign: part(&mix.campaign)?,
-        };
-        // A campaign level takes the campaign's sandbox on every axis but
-        // gameplay; a multiplayer level ignores `campaign` (its id carries
-        // the hud's, so the mixes that differ only there are one image).
+        // Discard the other mode's choices before resolving the image key.
         let mix = if level.cache_type == CacheType::Campaign {
             mix.for_campaign()
         } else {
-            Mix {
-                campaign: mix.hud.clone(),
-                ..mix
-            }
+            mix.for_multiplayer()
+        };
+        let mix = if mix.axes().iter().any(|(_, id)| *id == NATIVE) {
+            mix.resolve_native(&native()?)
+        } else {
+            mix
         };
         return set
             .compose(&mix)
@@ -376,9 +368,54 @@ fn canon_hash(tag: &LooseTag) -> Sha256 {
     Sha256::of(tags::repo::canonical(tag).join("\n").as_bytes())
 }
 
+/// Slot checks run on the game thread. Keep one successful conversion per
+/// resolved key, shared by all levels. Fingerprint the bytes every time so
+/// same-size edits, atomic replacements and read failures stay visible.
+/// The file digest is private to the cache. LevelId uses the canonical hash.
+#[derive(Default)]
+struct InputHashes {
+    rows: BTreeMap<TagKey, (Sha256, Sha256)>,
+    extract: Option<(Sha256, Sha256)>,
+}
+
+impl InputHashes {
+    fn row(&mut self, repo: &TagRepo, key: &TagKey) -> tags::repo::Result<Option<Sha256>> {
+        let Some(bytes) = repo.file(key)? else {
+            return Ok(None);
+        };
+        let file = Sha256::of(&bytes);
+        if let Some(&(previous, hash)) = self.rows.get(key)
+            && previous == file
+        {
+            return Ok(Some(hash));
+        }
+        let hash = canon_hash(&repo.decode_file(key, &bytes)?);
+        self.rows.insert(key.clone(), (file, hash));
+        Ok(Some(hash))
+    }
+
+    fn extract(&mut self, repo: &TagRepo) -> Option<Sha256> {
+        let text = std::fs::read_to_string(repo.root().join(tags::repo::store::EXTRACT_FILE)).ok()?;
+        let file = Sha256::of(text.as_bytes());
+        if let Some((previous, hash)) = self.extract
+            && previous == file
+        {
+            return Some(hash);
+        }
+        let record = tags::repo::ExtractRecord::parse(&text).ok()?;
+        let hash = Sha256::of(record.to_text().as_bytes());
+        self.extract = Some((file, hash));
+        Some(hash)
+    }
+}
+
 /// The hash of the resolved rows of every sandbox: each sandbox's rows and
 /// each row's tag by its content hash.
 pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
+    rows_hash_with(set, repo, &mut InputHashes::default())
+}
+
+fn rows_hash_with(set: &Resolved, repo: &TagRepo, hashes: &mut InputHashes) -> Result<Sha256, String> {
     let mut h = Hasher::default();
     for s in &set.sandboxes {
         h.update(format!("{s:?}").as_bytes());
@@ -386,23 +423,16 @@ pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
             if !set.uses_row(s, &row) {
                 continue;
             }
-            let tag = repo
-                .read(&key)
+            let hash = hashes
+                .row(repo, &key)
                 .map_err(|e| format!("{}: {row}: {key}: {e}", s.file))?
                 .ok_or_else(|| format!("{}: {row}: {key} is not in the store", s.file))?;
             h.update(row.as_bytes());
             h.update(key.to_string().as_bytes());
-            h.update(&canon_hash(&tag).0);
+            h.update(&hash.0);
         }
     }
     Ok(h.finish())
-}
-
-fn extract_identity(repo: &TagRepo) -> String {
-    match repo.extract_record() {
-        Ok(Some(r)) => Sha256::of(r.to_text().as_bytes()).to_string(),
-        _ => "none".to_owned(),
-    }
 }
 
 /// The inputs of the built image of `level` under sandbox `target`.
@@ -412,18 +442,28 @@ pub fn built_inputs(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltInputs, String> {
+    built_inputs_with(store, set, level, target, &mut InputHashes::default())
+}
+
+fn built_inputs_with(
+    store: &Path,
+    set: &Resolved,
+    level: &LevelRef,
+    target: &str,
+    hashes: &mut InputHashes,
+) -> Result<BuiltInputs, String> {
     let set = set.for_cache(level.cache_type);
-    let mut repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
+    let repo = TagRepo::open(store).map_err(|e| format!("level {}: {e}", level.stem))?;
     let mix = Mix::parse(target).map_err(|e| format!("level {}: {e}", level.stem))?;
     let revision = revision_of(store, level, &set.games_of(&mix));
     Ok(BuiltInputs {
         scenario: format!("{}:{}", level.scenario.group, level.scenario.path),
         sandbox: target.to_owned(),
-        rows: rows_hash(set, &mut repo)?,
+        rows: rows_hash_with(set, &repo, hashes)?,
         revision,
         extract: format!(
             "{}; build {SANDBOX_BUILD_VERSION}",
-            extract_identity(&repo)
+            hashes.extract(&repo).map_or_else(|| "none".to_owned(), |hash| hash.to_string())
         ),
     })
 }
@@ -521,9 +561,9 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// The file size a built image of `level` may reach, where it is not the
 /// cache type's (`map::writer::cache_size_limit`): a store campaign level is
 /// served from the native campaign slots (slots 4 and 5, grown to
-/// `NATIVE_CAMPAIGN_FILE_LIMIT` by `game_core::campaign_cache`, which the
-/// header validator reads for it), so that is its limit. Retail's campaign
-/// limit (`0x1180_0000`) holds for every other level. A store multiplayer
+/// `NATIVE_STORE_CAMPAIGN_FILE_LIMIT` by `game_core::campaign_cache`, which the
+/// header validator reads for it), so that is its limit. This includes
+/// Halo 2 scenarios rebuilt from their manifests. A store multiplayer
 /// level of any game is served from slot 3, which the boot grows to
 /// `NATIVE_STORE_MULTIPLAYER_FILE_LIMIT` when the store holds one. So is a
 /// retail Halo 2 multiplayer level built here (`game` is `None`): it is built
@@ -532,11 +572,9 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// Halo 3's weapons, effects and sounds past the 200 MiB of
 /// `NATIVE_MULTIPLAYER_FILE_LIMIT`).
 pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
-    match (level.cache_type, level.game) {
-        (CacheType::Campaign, Some(_)) => {
-            Some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
-        }
-        (CacheType::Multiplayer, _) => {
+    match level.cache_type {
+        CacheType::Campaign => Some(u64::from(map::writer::NATIVE_STORE_CAMPAIGN_FILE_LIMIT)),
+        CacheType::Multiplayer => {
             Some(u64::from(map::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT))
         }
         _ => None,
@@ -570,8 +608,58 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
+    let Prepared { tagset, tags, parts, applied, formats, homes } = prepare(store, set, level, target)?;
+    let (bytes, layout) = tagset.build().map_err(|e| build_error(level, target, e))?;
+    check_layout(level, target, &layout)?;
+    let raw = layout
+        .raw
+        .iter()
+        .zip(&tagset.raw)
+        .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
+        .collect();
+    Ok(BuiltFile {
+        bytes,
+        raw,
+        memory: layout.memory_size,
+        tags,
+        applied,
+        sounds: parts.sounds,
+        strings: parts.strings,
+        skies: parts.skies,
+        formats,
+        homes,
+    })
+}
+
+struct Prepared {
+    tagset: TagSet,
+    tags: usize,
+    parts: Parts,
+    applied: Applied,
+    formats: tags::repo::FormatTable,
+    homes: BTreeMap<u32, BTreeMap<String, String>>,
+}
+
+fn build_error(level: &LevelRef, target: &str, e: impl std::fmt::Display) -> String {
+    format!("level {} under sandbox {target}: {e}", level.stem)
+}
+
+fn check_layout(level: &LevelRef, target: &str, layout: &map::build::BuildLayout) -> Result<(), String> {
+    let fail = |e: &dyn std::fmt::Display| build_error(level, target, e);
+    let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
+    if layout.memory_size > bound {
+        return Err(fail(&format!(
+            "tag memory {:#x} is over the bound {bound:#x} for the cache type",
+            layout.memory_size
+        )));
+    }
+    Ok(())
+}
+
+/// Common closure and per-level fixups for the export and runtime paths.
+fn prepare(store: &Path, set: &Resolved, level: &LevelRef, target: &str) -> Result<Prepared, String> {
     let set = set.for_cache(level.cache_type);
-    let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
+    let fail = |e: &dyn std::fmt::Display| build_error(level, target, e);
     let mut repo = if level.game.is_some() {
         TagRepo::open(store)
     } else {
@@ -626,6 +714,9 @@ pub fn build_file(
     )
     .map_err(|e| fail(&e))?;
     src.prepare_materials(store).map_err(|e| fail(&e))?;
+    if level.game.is_some() && level.cache_type == CacheType::Campaign {
+        src.campaign_seats(store).map_err(|e| fail(&e))?;
+    }
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
     let tags_built = report.tags;
     let closure_tags = closure.tags;
@@ -634,35 +725,10 @@ pub fn build_file(
     }
     tagset.file_size_limit = file_size_limit(level);
     let parts = settle(store, &mut tagset, &closure_tags, &mut src).map_err(|e| fail(&e))?;
-    let (bytes, layout) = tagset.build().map_err(|e| fail(&e))?;
-    let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
-    if layout.memory_size > bound {
-        return Err(fail(&format!(
-            "tag memory {:#x} is over the bound {bound:#x} for the cache type",
-            layout.memory_size
-        )));
-    }
-    let raw = layout
-        .raw
-        .iter()
-        .zip(&tagset.raw)
-        .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
-        .collect();
     let applied = src.applied().clone();
     let formats = tag_repo_build::build::format_table(&tagset, &closure_tags);
     let homes = home_table(&tagset, src.steps());
-    Ok(BuiltFile {
-        bytes,
-        raw,
-        memory: layout.memory_size,
-        tags: tags_built,
-        applied,
-        sounds: parts.sounds,
-        strings: parts.strings,
-        skies: parts.skies,
-        formats,
-        homes,
-    })
+    Ok(Prepared { tagset, tags: tags_built, parts, applied, formats, homes })
 }
 
 /// Missing blocks in a retail export can leave the first BSP query with
@@ -861,15 +927,7 @@ fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Re
     let id = if Mix::is_mix(sandbox) {
         let mix = Mix::parse(sandbox).map_err(|e| err(&stem, e))?;
         let native = halo2_id(set).unwrap_or_default();
-        let one = |id: &str| if id == NATIVE { native.clone() } else { id.to_owned() };
-        let mix = Mix {
-            hud: one(&mix.hud),
-            weapons: one(&mix.weapons),
-            vehicles: one(&mix.vehicles),
-            bipeds: one(&mix.bipeds),
-            gameplay: one(&mix.gameplay),
-            campaign: one(&mix.campaign),
-        };
+        let mix = mix.for_campaign().resolve_native(&native);
         match mix.single() {
             Some(id) => id.to_owned(),
             None => return Ok(false),
@@ -887,11 +945,11 @@ fn err(level: &str, e: impl std::fmt::Display) -> String {
 /// Resolve package items against the image the player will use. Appending
 /// tags preserves the original datums in the format and HUD home tables.
 fn apply_map_items(
-    built: &mut BuiltFile,
+    build: &map::build::ResourceBuild,
     level: &LevelRef,
     packages: &[Loaded],
     strict: &BTreeSet<String>,
-) -> Result<crate::ServedMap, String> {
+) -> Result<(crate::ServedMap, Option<resources::Patch>), String> {
     let scope = crate::scope_of(level.cache_type);
     let name = level
         .game
@@ -902,25 +960,26 @@ fn apply_map_items(
         ..Default::default()
     };
     if packages.is_empty() {
-        return Ok(record);
+        return Ok((record, None));
     }
     let taken = crate::maps::built_names(packages).into_iter().collect();
-    let map =
-        map::Map::from_reader(std::io::Cursor::new(&built.bytes)).map_err(|e| e.to_string())?;
+    let source = resources::Source::new(build);
+    let base = Base::Shared(&source);
+    let map = map::Map::from_reader(base.reader()).map_err(|e| e.to_string())?;
     let (applied, held) = crate::rewrite::applied_to(packages, &taken, &target, &map);
     drop(map);
     record.held = held;
     if applied.is_empty() {
-        return Ok(record);
+        return Ok((record, None));
     }
     let patched = crate::onto::build_sandbox_items(
-        &built.bytes,
+        base,
         &applied,
         &target,
         strict,
         file_size_limit(level),
     )?;
-    crate::level::check_tag_memory(&patched, level.cache_type, built.memory)?;
+    crate::level::check_tag_memory(&patched, level.cache_type, build.layout.memory_size)?;
     record.refused = patched.report.refused;
     record.packages = applied
         .iter()
@@ -931,19 +990,22 @@ fn apply_map_items(
     if !record.packages.is_empty() {
         record.added = patched.report.added.len();
         record.changed = patched.report.changed.len();
-        built.bytes = patched.bytes;
-        built.raw.extend(patched.raw);
+        return Ok((record, Some(resources::Patch { overlay: patched.bytes, raw: patched.raw })));
     }
-    Ok(record)
+    Ok((record, None))
 }
 
 /// The image of `req.level` under `req.sandbox`: a hit, or built and kept.
 /// See the module docs.
 pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
-    assemble_strict(req, &BTreeSet::new())
+    assemble_strict(req, &BTreeSet::new(), &mut InputHashes::default())
 }
 
-fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assembled, String> {
+fn assemble_strict(
+    req: &Request<'_>,
+    strict: &BTreeSet<String>,
+    hashes: &mut InputHashes,
+) -> Result<Assembled, String> {
     // Only resource caches and files without a level manifest use the file backend.
     if retail_native(req.store, req.sandboxes, req.level, req.sandbox)? {
         let l = crate::level::assemble(req.store, req.images, req.packages, req.level)?;
@@ -969,7 +1031,7 @@ fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assem
     let level = level_ref(req.store, req.level)?;
     let target = target_of(req.sandbox, &level, req.sandboxes)?;
     let sandboxes = with_target(req.sandboxes.for_cache(level.cache_type), &target)?;
-    let inputs = built_inputs(req.store, req.sandboxes, &level, &target)?;
+    let inputs = built_inputs_with(req.store, req.sandboxes, &level, &target, hashes)?;
     let revision = inputs.revision.clone();
     let id = built_id(&level, inputs, req.packages);
     let raw_root = req.store.join("raw");
@@ -1021,19 +1083,22 @@ fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assem
             entry: Some(entry),
         });
     }
-    let mut built = build_file(req.store, req.sandboxes, &level, &target)?;
+    let built = prepare(req.store, req.sandboxes, &level, &target)?;
+    let resources = built.tagset.build_resources().map_err(|e| build_error(&level, &target, e))?;
+    check_layout(&level, &target, &resources.layout)?;
     let mut entry = entry_of(sandbox)?;
-    if matches!(level.cache_type, CacheType::Campaign | CacheType::Multiplayer) {
-        let items = apply_map_items(&mut built, &level, req.packages, strict)
+    let patch = if matches!(level.cache_type, CacheType::Campaign | CacheType::Multiplayer) {
+        let (items, patch) = apply_map_items(&resources, &level, req.packages, strict)
             .map_err(|e| err(&level.stem, e))?;
         entry.map_items = Some(items);
-    }
-    let (skel, ext) = split(&built.bytes, &Extents::default(), &built.raw, &mut |b| {
-        put_raw(&raw_root, b)
-    })
-    .map_err(|e| err(&level.stem, e))?;
+        patch
+    } else {
+        None
+    };
+    let (skel, ext) = resources::image(resources, patch, &raw_root)
+        .map_err(|e| err(&level.stem, e))?;
     entry.formats = built.formats.words();
-    entry.homes = built.homes.clone();
+    entry.homes = built.homes;
     std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
     content::store::write_atomic(
         &entry_path(req.images, &id),
@@ -1120,6 +1185,7 @@ pub struct SandboxLevels {
     images: PathBuf,
     sandboxes: Resolved,
     packages: Arc<[Loaded]>,
+    hashes: InputHashes,
     strict: BTreeSet<String>,
     served: crate::Served,
     on_served: Option<OnServed>,
@@ -1138,6 +1204,7 @@ impl SandboxLevels {
             images,
             sandboxes,
             packages: packages.into(),
+            hashes: InputHashes::default(),
             strict: BTreeSet::new(),
             served: Default::default(),
             on_served: None,
@@ -1280,17 +1347,6 @@ impl SandboxLevels {
         vfs::level_map::SharedBuilds(Arc::new(std::sync::Mutex::new(self)))
     }
 
-    fn request<'a>(&'a self, level: &'a str, sandbox: &'a str) -> Request<'a> {
-        Request {
-            store: &self.store,
-            images: &self.images,
-            level,
-            sandbox,
-            sandboxes: &self.sandboxes,
-            packages: &self.packages,
-        }
-    }
-
     fn image_of(a: Assembled) -> Option<vfs::store_map::LevelImage> {
         a.image.map(|i| vfs::store_map::LevelImage {
             id: a.id.to_string(),
@@ -1307,7 +1363,7 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
         };
         let l = level_ref(&self.store, &stem)?;
         let target = target_of(sandbox, &l, &self.sandboxes)?;
-        let inputs = built_inputs(&self.store, &self.sandboxes, &l, &target)?;
+        let inputs = built_inputs_with(&self.store, &self.sandboxes, &l, &target, &mut self.hashes)?;
         Ok(Some(built_id(&l, inputs, &self.packages).to_string()))
     }
 
@@ -1320,7 +1376,15 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
             self.told(level, None);
             return Ok(None);
         };
-        let a = assemble_strict(&self.request(&stem, sandbox), &self.strict)?;
+        let req = Request {
+            store: &self.store,
+            images: &self.images,
+            level: &stem,
+            sandbox,
+            sandboxes: &self.sandboxes,
+            packages: &self.packages,
+        };
+        let a = assemble_strict(&req, &self.strict, &mut self.hashes)?;
         if let Some(mut record) = a.entry.as_ref().and_then(|e| e.map_items.clone()) {
             record.prepared = true;
             if !record.packages.is_empty() {
@@ -1363,7 +1427,7 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
                 sandbox: &sandbox,
                 sandboxes: &sandboxes,
                 packages: &packages,
-            }, &strict)
+            }, &strict, &mut InputHashes::default())
             .map(|_| ())
         })))
     }

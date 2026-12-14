@@ -226,7 +226,12 @@ pub fn reconcile(pose: &mut Option<Pose>, flags: &mut u32, body: &Body, phys: Op
 /// axes' cross products.
 pub fn hand_off(head: &Body, target: &Pose, phys: Option<&Phys>) -> Body {
     let position = origin(target, phys);
-    let velocity = std::array::from_fn(|i| (position[i] - head.position[i]) * TICKS);
+    // Havok advances the centre, then subtracts the rotated local centre
+    // to recover the origin (sim_havok::motion_solve). The converted
+    // rigid body carries the same local centre as the source phys.
+    // Feeding it the change in origin would count a bank twice.
+    let centre = pose_of(head, phys).position;
+    let velocity = std::array::from_fn(|i| (target.position[i] - centre[i]) * TICKS);
     let h = [head.forward, left(head.forward, head.up), head.up];
     let t = [target.forward, left(target.forward, target.up), target.up];
     let mut angular = [0f32; 3];
@@ -354,6 +359,23 @@ mod tests {
         assert!(out.angular[0].abs() < 1e-5 && out.angular[1].abs() < 1e-5);
         assert!((out.angular[2] - a * TICKS).abs() < 1e-3, "{:?}", out.angular);
         assert_eq!(out.forward, target.forward);
+    }
+
+    #[test]
+    fn banking_about_an_offset_centre_does_not_add_linear_velocity() {
+        let head = body([1.0, 2.0, 3.0]);
+        let p = phys([0.0, 0.0, 2.0]);
+        let mut target = pose_of(&head, Some(&p));
+        let angle = 0.01f32;
+        target.up = [0.0, -angle.sin(), angle.cos()];
+        let out = hand_off(&head, &target, Some(&p));
+        // At this offset even a small turn moves the origin farther
+        // than the threshold for adopting a collision response.
+        assert!((out.position[1] - head.position[1]).abs() > POSITION);
+        assert_eq!(out.velocity, [0.0; 3]);
+        assert!((out.angular[0] - angle * TICKS).abs() < 1e-4);
+        target.position[0] += 0.25;
+        assert_eq!(hand_off(&head, &target, Some(&p)).velocity, [7.5, 0.0, 0.0]);
     }
 
     #[test]

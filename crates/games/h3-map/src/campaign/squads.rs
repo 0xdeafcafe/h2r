@@ -1,4 +1,4 @@
-//! Source squads placed by Sierra 117's opening encounter. This module
+//! Source squads placed in Sierra 117, Floodgate and Halo. This module
 //! checks the actual call predicates, then follows the selected source
 //! blocks and their tag references. It does not schedule or spawn AI.
 
@@ -6,6 +6,55 @@ use super::scripts::{Expr, Kind, sierra_117_scripts};
 use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, reference};
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
+
+#[path = "squads_ark.rs"]
+mod ark;
+pub use ark::{BOWL_SNIPERS, read_ark_bowl};
+
+#[path = "squads_grunt.rs"]
+mod grunt;
+pub use grunt::{GRUNT_CAMP, read_grunt_camp};
+
+#[path = "squads_path_a.rs"]
+mod path_a;
+pub use path_a::{PATH_A, read_path_a};
+
+#[path = "squads_substation.rs"]
+mod substation;
+pub use substation::{SUBSTATION, read_substation};
+
+#[path = "squads_storm.rs"]
+mod storm;
+#[path = "squads_storm_convoy.rs"]
+pub mod convoy;
+pub use storm::{Storm, read_storm};
+
+#[path = "squads_summit.rs"]
+mod summit;
+pub use summit::{Summit, SummitAction, SummitGate, read_summit};
+
+#[path = "squads_tower.rs"]
+pub mod tower;
+
+#[path = "squads_cell_c.rs"]
+pub mod cell_c;
+
+#[path = "squads_workertown.rs"]
+mod workertown;
+pub use workertown::{
+    CombatWaves, read_floodgate_combat, FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown, WorkertownWaves,
+    read_floodgate_wave, read_lakebed_pure, read_warehouse_room, read_workertown, read_workertown_waves,
+};
+
+/// A validated world-space command target.
+pub struct CommandPoint {
+    /// Name within its point set.
+    pub name: String,
+    /// World coordinates.
+    pub position: [f32; 3],
+    /// Yaw and pitch.
+    pub facing: [f32; 2],
+}
 
 /// The source condition enclosing one ai_place call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,14 +65,16 @@ pub enum Condition {
     Solo,
     /// An inclusive upper bound on game_coop_player_count.
     AtMostPlayers(u32),
+    /// game_difficulty_get is at least heroic.
+    HeroicOrHigher,
 }
 
-/// Chief’s Crater allies, retaining source indices even when the arrays are sparse.
+/// One encounter's selected squads and ancestors, retaining sparse source indices.
 #[derive(Debug, Clone)]
 pub struct Allies {
     /// Only referenced groups and their ancestors, in source order.
     pub groups: Vec<Group>,
-    /// In encounter placement order, before the first checkpoint gate.
+    /// In encounter placement order.
     pub squads: Vec<Squad>,
 }
 
@@ -151,6 +202,12 @@ pub struct Start {
     pub loadout: Loadout,
     /// Actor variant name, empty if unset.
     pub actor_variant: String,
+    /// Initial movement distance in source world units.
+    pub movement_distance: f32,
+    /// Authored initial movement mode, including flying Drone starts.
+    pub movement_mode: i16,
+    /// Number of swarm members at this location.
+    pub swarm_count: i16,
     /// Placement script index, or -1.
     pub script: i16,
     /// Authored activity name, empty if unset.
@@ -162,7 +219,7 @@ pub struct Start {
 }
 
 fn invalid(reason: impl std::fmt::Display) -> Error {
-    Error::Invalid(format!("Sierra 117 allies: {reason}"))
+    Error::Invalid(format!("campaign squads: {reason}"))
 }
 
 fn builtin(e: &Expr, name: &str, ty: &str, arity: usize) -> bool {
@@ -170,6 +227,15 @@ fn builtin(e: &Expr, name: &str, ty: &str, arity: usize) -> bool {
         && e.name.as_deref() == Some(name)
         && e.ty == ty
         && e.args.len() == arity
+}
+
+fn heroic(test: &Expr) -> bool {
+    builtin(test, ">=", "boolean", 2)
+        && builtin(&test.args[0], "game_difficulty_get", "game_difficulty", 0)
+        && test.args[1].ty == "game_difficulty"
+        && test.args[1].name.as_deref() == Some("heroic")
+        && test.args[1].kind == Kind::Literal(0x0002_ffff)
+        && test.args[1].args.is_empty()
 }
 
 fn placement(statement: &Expr) -> Result<(Condition, &Expr)> {
@@ -185,6 +251,9 @@ fn placement(statement: &Expr) -> Result<(Condition, &Expr)> {
             && let Kind::Literal(max) = test.args[1].kind
         {
             Condition::AtMostPlayers(max)
+        } else if heroic(test)
+        {
+            Condition::HeroicOrHigher
         } else {
             return Err(invalid(format!(
                 "unexpected placement predicate at {:?}",
@@ -210,6 +279,13 @@ fn placements(body: &[Expr]) -> Result<Vec<(usize, Condition, TagId)>> {
         ("sq_arbiter", Condition::Solo),
         ("sq_marines", Condition::AtMostPlayers(2)),
     ];
+    checked_placements(body, &expected)
+}
+
+fn checked_placements(
+    body: &[Expr],
+    expected: &[(&str, Condition)],
+) -> Result<Vec<(usize, Condition, TagId)>> {
     let calls: Vec<_> = body
         .iter()
         .filter(|row| {
@@ -219,13 +295,14 @@ fn placements(body: &[Expr]) -> Result<Vec<(usize, Condition, TagId)>> {
         .collect();
     if calls.len() != expected.len() {
         return Err(invalid(format!(
-            "{} opening placement statements",
-            calls.len()
+            "{} placement statements, expected {}",
+            calls.len(),
+            expected.len()
         )));
     }
     calls
         .into_iter()
-        .zip(expected)
+        .zip(expected.iter().copied())
         .map(|(stmt, (name, predicate))| {
             let (condition, call) = placement(stmt)?;
             let arg = &call.args[0];
@@ -249,8 +326,59 @@ fn placements(body: &[Expr]) -> Result<Vec<(usize, Condition, TagId)>> {
         .collect()
 }
 
+const JUNGLE: [(&str, Condition); 4] = [
+    ("sq_jw_phantom_01", Condition::Always),
+    ("sq_jw_phantom_05", Condition::Always),
+    ("sq_jw_u_cov_01", Condition::Always),
+    ("sq_jw_u_grunts_01", Condition::HeroicOrHigher),
+];
+
+/// The route reader has validated the volume wait, diagnostic and control
+/// assignment. The placement run ends at the very next one-tick sleep.
+fn jungle_placements(body: &[Expr], gate: TagId) -> Result<Vec<(usize, Condition, TagId)>> {
+    let i = body
+        .iter()
+        .position(|e| e.id == gate)
+        .ok_or_else(|| invalid("missing tv_jw_03 wait in enc_jungle_walk"))?;
+    let Some([first, second, debug, third, fourth, sleep]) = body.get(i + 3..i + 9) else {
+        return Err(invalid("truncated placements after tv_jw_03"));
+    };
+    if body[..i + 3]
+        .iter()
+        .flat_map(Expr::walk)
+        .any(|e| e.kind == Kind::Builtin && e.name.as_deref() == Some("ai_place"))
+        || !builtin(first, "ai_place", "void", 1)
+        || !builtin(second, "ai_place", "void", 1)
+        || !builtin(debug, "if", "void", 2)
+        || !matches!(debug.args[0].kind, Kind::Global(_))
+        || debug.args[0].name.as_deref() != Some("debug")
+        || debug.args[0].ty != "boolean"
+        || !builtin(&debug.args[1], "print", "void", 1)
+        || debug.args[1].args[0].ty != "string"
+        || !matches!(debug.args[1].args[0].kind, Kind::Literal(_))
+        || !builtin(third, "ai_place", "void", 1)
+        || !builtin(fourth, "if", "void", 2)
+        || !builtin(sleep, "sleep", "void", 1)
+        || sleep.args[0].ty != "short"
+        || sleep.args[0].kind != Kind::Literal(0x0001_ffff)
+    {
+        return Err(invalid("unexpected placement sequence after tv_jw_03"));
+    }
+    checked_placements(&body[i + 3..i + 8], &JUNGLE)
+}
+
 fn number(row: &Struct, field: &str) -> Result<i16> {
     i16::try_from(fields(row).int(field)?).map_err(|_| invalid(format!("invalid {field}")))
+}
+
+fn difficulty_mask(row: &Struct) -> Result<u16> {
+    let mask = fields(row).u32("place_on")?;
+    if mask & !0xf != 0 {
+        return Err(invalid(format!(
+            "unknown place_on difficulty bits in {mask:#x}"
+        )));
+    }
+    Ok(mask as u16)
 }
 
 fn name(row: &Struct, field: &str) -> Result<String> {
@@ -277,7 +405,8 @@ fn finite<const N: usize>(row: &Struct, field: &str) -> Result<[f32; N]> {
 struct Reader<'a, R> {
     map: &'a H3Map<R>,
     scenario: &'a Struct,
-    opening: &'a Opening,
+    members: &'a [super::ZoneMember],
+    allow_world_starts: bool,
 }
 
 impl<R: Read + Seek> Reader<'_, R> {
@@ -352,16 +481,35 @@ impl<R: Read + Seek> Reader<'_, R> {
         let index = number(row, "placement_script_index")?;
         let scripts = fields(self.scenario).block("scripts")?;
         let expected = match checked(index, scripts.len(), "placement script")? {
-            Some(i) => name(&scripts[i], "script_name")?,
+            Some(i) => {
+                if scripts[i].enum_name("script_type") != Some("command_script")
+                    || scripts[i].enum_name("return_type") != Some("void")
+                    || !fields(&scripts[i]).block("parameters")?.is_empty()
+                {
+                    return Err(invalid(format!("invalid placement command script {i}")));
+                }
+                name(&scripts[i], "script_name")?
+            }
             None => String::new(),
         };
         if name(row, "placement_script_name")? != expected {
             return Err(invalid(format!("placement script {index} name mismatch")));
         }
-        if !fields(row).block("points")?.is_empty() || number(row, "point_set_index")? != -1 {
-            return Err(invalid(
-                "unexpected patrol route in opening fireteam or start",
-            ));
+        // The Storm tank-room teams keep a point-set selection with
+        // activity none and no waypoints. There is no patrol to execute.
+        let point_set = number(row, "point_set_index")?;
+        let inactive = self.map.header().name == "040_voi" && point_set == 2
+            && number(row, "activity")? == 0
+            && matches!(self.string(row, "activity_name")?.as_str(), "" | "stand");
+        let camp = self.map.header().name == "010_jungle"
+            && self.members.iter().map(|m| m.bsp_index).eq([2, 3, 4])
+            && grunt::patrol(row)?;
+        let station = self.map.header().name == "010_jungle"
+            && self.members.iter().map(|m| m.bsp_index).eq([4, 5, 6, 10, 12])
+            && substation::patrol(row)?;
+        let bowl = self.map.header().name == "070_waste" && ark::patrol(row)?;
+        if !camp && !station && !bowl && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
+            return Err(invalid("unexpected patrol route in fireteam or start"));
         }
         Ok(index)
     }
@@ -369,22 +517,28 @@ impl<R: Read + Seek> Reader<'_, R> {
     fn start(&self, index: usize, row: &Struct) -> Result<Start> {
         let f = fields(row);
         let bsp = number(row, "bsp_index")?;
-        if !self
-            .opening
-            .members
-            .iter()
-            .any(|m| m.bsp_index == bsp as usize)
-        {
+        let roll = f.f32("roll")?;
+        let movement_distance = f.f32("initial_movement_distance")?;
+        let movement_mode = number(row, "initial_movement_mode")?;
+        let interior = self.map.header().name == "100_citadel"
+            && self.members.iter().map(|m| m.bsp_index).eq([5, 6, 7]);
+        let swarm_count = number(row, "swarm_count")?;
+        // Floodgate and the Substation rear Jackals have starts without a BSP hint.
+        // The encounter readers check the precise squad and BSP after decoding.
+        let world_start = self.allow_world_starts && bsp == -1;
+        if !world_start && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {
             return Err(invalid(format!(
-                "start {index} lies outside the opening in BSP {bsp}"
+                "start {index} lies outside its encounter in BSP {bsp}"
             )));
         }
-        let roll = f.f32("roll")?;
         if !roll.is_finite()
             || number(row, "reference_frame_index")? != -1
-            || f.f32("initial_movement_distance")? != 0.0
-            || number(row, "initial_movement_mode")? != 0
-            || number(row, "swarm_count")? != 0
+            || !movement_distance.is_finite()
+            || movement_distance < 0.0
+            || swarm_count < 0
+            || (self.map.header().name != "050_floodvoi"
+                && ((!interior && movement_distance != 0.0) || swarm_count != 0))
+            || (movement_mode != 0 && !(interior && bsp == 7 && movement_mode == 2))
             || number(row, "emitter_vehicle_index")? != -1
             || number(row, "giant_body_index")? != -1
             || number(row, "biped_body_index")? != -1
@@ -397,9 +551,12 @@ impl<R: Read + Seek> Reader<'_, R> {
             index,
             bsp,
             roll,
+            movement_distance,
+            movement_mode,
+            swarm_count,
             name: self.string(row, "name")?,
             name_sid: f.u32("name")?,
-            place_on: f.u32("place_on")? as u16,
+            place_on: difficulty_mask(row)?,
             flags: f.u32("flags")?,
             position: finite(row, "position")?,
             facing: finite(row, "facing")?,
@@ -414,7 +571,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         })
     }
 
-    fn fireteam(&self, index: usize, row: &Struct) -> Result<Fireteam> {
+    fn fireteam(&self, index: usize, row: &Struct, allow_empty: bool) -> Result<Fireteam> {
         let f = fields(row);
         let count = number(row, "normal_difficulty_count")?;
         let starts = f
@@ -424,7 +581,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             .map(|(i, start)| self.start(i, start))
             .collect::<Result<Vec<_>>>()?;
         let loadout = self.loadout(row)?;
-        if count <= 0
+        if count < 0 || (count == 0 && !allow_empty)
             || count as usize > starts.len()
             || starts
                 .iter()
@@ -439,7 +596,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             count,
             starts,
             loadout,
-            place_on: f.u32("place_on")? as u16,
+            place_on: difficulty_mask(row)?,
             major_upgrade: number(row, "major_upgrade")?,
             script: self.script(row)?,
             activity_name: self.string(row, "activity_name")?,
@@ -447,7 +604,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         })
     }
 
-    fn squad(&self, index: usize, condition: Condition, expression: TagId) -> Result<Squad> {
+    fn squad(&self, index: usize, condition: Condition, expression: TagId, empty: Option<(usize, usize)>) -> Result<Squad> {
         let scenario = fields(self.scenario);
         let row = scenario
             .block("squads")?
@@ -464,7 +621,18 @@ impl<R: Read + Seek> Reader<'_, R> {
         let zone = number(row, "initial_zone_index")?;
         checked(zone, scenario.block("zones")?.len(), "zone")?;
         let trigger = number(row, "trigger_index")?;
-        checked(trigger, scenario.block("triggers")?.len(), "trigger")?;
+        let triggers = scenario.block("triggers")?;
+        // Script-placed squads on these missions use zero even when
+        // there is no AI trigger table. Never bind it to row zero.
+        let trigger = if matches!(self.map.header().name.as_str(), "040_voi" | "050_floodvoi" | "070_waste" | "100_citadel" | "120_halo")
+            && triggers.is_empty()
+            && trigger == 0
+        {
+            -1
+        } else {
+            checked(trigger, triggers.len(), "trigger")?;
+            trigger
+        };
         let objective = number(row, "initial_objective_index")?;
         let task = number(row, "initial_task_index")?;
         let objectives = scenario.block("ai_objectives")?;
@@ -477,7 +645,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             .block("fire_teams")?
             .iter()
             .enumerate()
-            .map(|(i, team)| self.fireteam(i, team))
+            .map(|(i, team)| self.fireteam(i, team, empty == Some((index, i))))
             .collect::<Result<Vec<_>>>()?;
         if fireteams.is_empty() {
             return Err(invalid(format!("squad {index} has no fireteams")));
@@ -534,14 +702,78 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission) -> Result<Allies>
     {
         return Err(invalid("unexpected nested placement in opening"));
     }
+    read_calls(map, mission, &scripts.placement, calls)
+}
+
+/// Read the four direct placements after tv_jw_03 in enc_jungle_walk.
+/// Retain the authored difficulty condition, alternative starts, vehicles
+/// and command-script indices without evaluating or executing them.
+pub fn read_jungle_walk<R: Read + Seek>(map: &H3Map<R>, mission: &Mission) -> Result<Allies> {
+    let scripts = sierra_117_scripts(map, mission)?;
+    let route = scripts.jungle_route(map, mission)?;
+    let gate = route
+        .jungle
+        .last()
+        .filter(|step| step.name == "tv_jw_03")
+        .ok_or_else(|| invalid("missing Jungle Walk objective 3"))?;
+    // jungle_route checks that this is a unique dormant script woken by
+    // the mission, and binds its waits to this scenario's trigger volumes.
+    let script = scripts
+        .program
+        .scripts
+        .iter()
+        .find(|s| s.name == "enc_jungle_walk")
+        .ok_or_else(|| invalid("missing enc_jungle_walk"))?;
+    let calls = jungle_placements(&script.root.args, gate.gate.expression)?;
+    let rows = fields(&mission.scenario.root).block("squads")?;
+    for (&(index, _, id), (name, _)) in calls.iter().zip(JUNGLE) {
+        if rows.get(index).and_then(|row| row.text("name")).as_deref() != Some(name) {
+            return Err(invalid(format!(
+                "expected {name} in squad {index} at {id:?}"
+            )));
+        }
+    }
+    read_calls(map, mission, &scripts.placement, calls)
+}
+
+pub(super) fn read_calls<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    calls: Vec<(usize, Condition, TagId)>,
+) -> Result<Allies> {
+    read_zone_calls(map, mission, &opening.members, calls, false)
+}
+
+pub(super) fn read_zone_calls<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    members: &[super::ZoneMember],
+    calls: Vec<(usize, Condition, TagId)>,
+    allow_world_starts: bool,
+) -> Result<Allies> {
+    read_calls_with_empty(map, mission, members, calls, allow_world_starts, None)
+}
+
+// Read an explicitly known zero-quota row, preserving its starts so
+// the caller can validate it before lowering to single-count H2 rows.
+fn read_calls_with_empty<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    members: &[super::ZoneMember],
+    calls: Vec<(usize, Condition, TagId)>,
+    allow_world_starts: bool,
+    empty: Option<(usize, usize)>,
+) -> Result<Allies> {
     let reader = Reader {
         map,
         scenario: &mission.scenario.root,
-        opening: &scripts.placement,
+        members,
+        allow_world_starts,
     };
     let squads = calls
         .into_iter()
-        .map(|(i, cond, id)| reader.squad(i, cond, id))
+        .map(|(i, cond, id)| reader.squad(i, cond, id, empty))
         .collect::<Result<Vec<_>>>()?;
     let source = fields(reader.scenario);
     let all = source
@@ -571,3 +803,7 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission) -> Result<Allies>
 #[cfg(test)]
 #[path = "squads_tests.rs"]
 mod tests;
+
+#[path = "squads_control.rs"]
+mod control;
+pub use control::{ControlRoom, read_control_room};

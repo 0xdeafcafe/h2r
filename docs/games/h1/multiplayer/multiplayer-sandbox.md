@@ -23,7 +23,22 @@ installation, then stores references by key. Race flags are race checkpoints
 
 **The Chief is the cyborg (Built, `h1_convert::globals`).** A profile's species byte picks multiplayer representation element 2 (the Chief) or 3 (the Elite) of `matg +0x138`. The sandbox's `player.multiplayer` row makes element 2 the converted cyborg (`globals::set_player_unit` with `Players::MultiplayerChief` in a converter build); `Players::Campaign` does elements 0 and 1. Engine read and disc survey: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-player-is-the-cyborg).
 
-**The Elite (Built: `workspace::sandbox`, the `player.elite` row).** A profile that picks the Elite spawns as Halo 1's campaign Elite (element 3), the AI biped `halo1\characters\elite\elite`, and draws Elite first-person arms skinned to Halo 1's node names. Halo 1 has no player Elite; the sandbox's row names the campaign one, with Halo 1's render model, collision, animation graph and movement: its `h1mv` entry (named by the biped, `h1_objects::to_store`) runs under `movement: halo1`, and the weapons it holds play Halo 1's elite animations. The biped comes from a campaign import (it is in the store with any Halo 1 campaign level); a store without it drops the Elite by name and element 3 is the cyborg.
+**The Elite (Built: `workspace::sandbox`, the `player.elite` row).** A profile that picks the Elite spawns as Halo 1's campaign Elite (element 3), the AI biped `halo1\characters\elite\elite`, and draws Elite first-person arms skinned to Halo 1's node names. Halo 1 has no player Elite; the sandbox's row names the campaign one, with Halo 1's render model, collision, animation graph and movement: its `h1mv` entry (named by the biped, `h1_objects::to_store`) runs under `movement: halo1`, and the weapons it holds play Halo 1's elite animations.
+
+**Multiplayer-only imports.** With the Halo 1 Xbox disc supplied, even
+`--only bloodgulch` takes the biped and arms from the first campaign map
+in disc order that contains the Elite. `h1_store_import::elite_hands`
+converts the biped through `h1_objects::to_store` and follows its loose
+references to convert the assets it needs. This includes the shield's
+generated `shad` alongside its `stem` and `spas`. The importer fits the
+arms to each map's cyborg skeleton and keeps the multiplayer map's own
+copies of shared objects and effects. The donor contributes no level
+entry, scenario, BSP or lightmap.
+
+A later PC or Custom Edition import without the disc can reuse a stored
+Elite from the same level converter when both the body and arms resolve
+and the cyborg bind pose matches. A missing donor or incomplete dependency
+set fails the multiplayer import with a named error.
 
 What an AI biped needs to be a player's:
 
@@ -41,7 +56,6 @@ Gaps (a unit whose graph lacks a mode holds or enters nothing and the lookup mis
 | Warthog passenger, Scorpion driver and riders, `c_turret_ap_d` | the graph names `warthog_d`, `warthog_g`, `ghost_d`, `banshee_d`, `guntower_d`, `wraith_driver`, `s_driver`, `s_gunner`, `s_rider`, `w_rider` only; no `warthog_p`, `scorpion_d`, `scorpion_p_*` | the same graph, [note](notes/2026-12-06-elite-player.md#seats) |
 | Left-hand grip | Halo 1 graphs do not pin the left hand to the weapon; the `left_hand_elite` copy of each weapon's grip (`h1_assets::models::mode::GRIP_MARKERS`) serves Halo 2's Elite and the Halo 2 sandbox | none |
 | Hit areas | the Elite keeps the damage sections its Halo 2 counterpart gave it, not the cyborg's player sections (`biped_hits`) | `h1_objects::convert` |
-| MP-only stores | an import of only multiplayer maps has no campaign Elite; unlike the arms, which a disc donor supplies, the biped is not donated | `elite_hands` |
 
 Halo 2's own `elite_mp` is the Elite of a standalone converter build (below); its graph holds every Halo 1 weapon and seat.
 
@@ -79,7 +93,11 @@ The Halo 1 sandbox gives its multiplayer Elite **90 body and 60 shield** points 
 
 The Halo 1 sandbox's Elite keeps its biped's own eye heights. A standalone converter build keeps Halo 2's `elite_mp` in element 3 and sets its standing eye to **0.697611** and its crouched eye to **0.419055** world units (`h1_convert::vitality`, `STANDALONE_CAMERA`; the `player.elite.camera` row sets the same for a sandbox that names it). The cyborg’s eyes sit at 0.62 and 0.35. Each height preserves the cyborg’s vertical eye-to-head offset for that stance. [Pose measurements and camera routine](notes/2026-12-06-elite-player.md#first-person-eye-height).
 
-**First-person arms.** The Halo 1 sandbox and campaign put Halo 1's arms in the player representation (`globals::set_player_hands`); the Halo 2 sandbox keeps Halo 2's, since the engine binds the arms' nodes to the weapon graph by name. A store level takes them from the sandbox's `player.arms` row, and the Elite's from `player.elite.arms`. The first-person body stays Halo 2's. `every_halo1_first_person_graph_binds_on_the_elite_arms` (`crates/tools/workspace/tests/elite_arms_store.rs`, on the store) checks every node of every Halo 1 first-person weapon graph is a node of the weapon's model or of the arms, with the cyborg's arms as the control. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#first-person-arms).
+**First-person arms.** The Weapons axis supplies the first-person models for both player types through `player.arms` and `player.elite.arms`. The engine matches each arm joint to the held item’s graph by name. The Halo 1 cyborg and Elite share the same joint names. [Binding calls and tag layouts](notes/2026-12-05-multiplayer-sandbox-reference.md#first-person-arms).
+
+For an installed [external weapon port](../asset-store.md), `workspace::sandbox_source::first_person` keeps the item’s own model and clips. It creates a private `jmad` for each distinct graph in `weap.first_person`, updates resource owners and links between those graphs, and fills an absent character slot with the available model and graph together. A partial pair is a build error.
+
+`h1_convert::first_person::bind_hands` checks the primary model’s joint names and parents against the cyborg rig. It maps `base` to `frame bone24`, the hands to the corresponding `wriste` nodes, and finger joints by name so the Elite graph can omit the middle fingers. The item and camera nodes retain their names. The shared graphs and native Halo 1 items remain unchanged. `crates/tools/workspace/tests/elite_arms_store.rs` checks both arm models against the installed graphs.
 
 **The player's camera and hands.** A rebuilt biped names its model's Halo 1 markers in the unit's marker fields (`h1_objects::rebuild::UNIT_MARKERS`): `head` for the camera, `right hand` and `left hand` for the weapons. Offsets and the disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-players-camera-and-hands).
 
@@ -107,11 +125,33 @@ scenery. "Collision" (above) has how.
 
 **Additive chicago chains and plasma `sotr`.** An additive `schi` or `scex` whose maps multiply is rebuilt on `two_add_clouds`, a plasma `sotr` (seven stages over four maps) on `plasma_alpha`, and every additive transparent shader fades as Halo 1's fade mode says (`shad::Tint`). Stage programs, the disc inventory, brightness maths and tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#additive-chicago-chains-the-view-angle-fade-and-plasma-sotr).
 
+An additive `sotr` whose only stage multiplies two 2D textures also uses
+`two_add_clouds` (`shad::generic_product`). On a10's command display the
+atlas shapes the indicators and trajectories, and `static blue-v` supplies
+the noise. Its object-driven slide stays still. Without that template,
+`one_add_illum` draws the atlas tinted by the noise texture's mean colour.
+
 A model material with a null base uses the matching H1 shader rebuild ([role-audit.md](../objects/role-audit.md)); an unsupported material fails conversion with the map and source shader name. A material never names no shader (NONE): the draw reads past the tag table. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#materials-with-no-base-and-the-none-shader).
 
 ### Starting weapons (**Built**)
 
-A game variant's starting weapons are bytes (primary `+0xd6`, secondary `+0xd7`) that `0x0019eda0` turns into an entry of the multiplayer globals' weapon list (`h1_convert::globals::STARTING_WEAPON_ENTRY`). The list is Halo 2's, and the Halo 1 cyborg's graph has no Halo 2 weapon type, so in the Halo 1 sandbox every entry naming a weapon names a Halo 1 one (`sandbox::HALO1_WEAPON_LIST`, `convert::halo1`), the first of its choices the map has. The byte table and the XBE jump table: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#starting-weapon-bytes).
+The variant's primary and secondary bytes (`+0xd6` and `+0xd7`) select
+entries in the multiplayer globals' weapon list (`mulg +0x8[0].+0x68`).
+See the [byte table and XBE jump table](notes/2026-12-05-multiplayer-sandbox-reference.md#starting-weapon-bytes).
+When building the level, `workspace::sandbox_source::SandboxSource::swap_lists`
+resolves each entry through `sandbox::Resolved::list_entry`.
+
+The optional `weapon_list` table maps one role to another after resolving
+aliases. Both roles must name `weap` tags in this sandbox and the destination
+must be a direct choice. Scenario placements, character loadouts and item
+collections keep their original role mappings.
+
+Halo 1's `weapon_list` in `content/halo1/sandboxes/halo1.sandbox.yaml`
+maps the energy sword role to the plasma rifle for variant starts. The
+sword stays available to AI. If the store lacks the rifle, the corresponding
+list entry stays empty. The [sandbox build](../asset-store.md#build-on-load)
+uses the resolved table in its image key, so reopening the level with the
+updated package reuses the converted tags.
 
 | Halo 2 weapon | Halo 1 weapon | Why |
 |---|---|---|
@@ -123,7 +163,7 @@ A game variant's starting weapons are bytes (primary `+0xd6`, secondary `+0xd7`)
 | beam rifle | sniper rifle | **D**: long-range precision |
 | brute shot | rocket launcher | **D**: explosive launcher |
 | brute plasma rifle | plasma rifle | **D**: automatic Covenant plasma |
-| energy sword | plasma rifle | **D**: Halo 1 has no melee weapon; nearest close-range Covenant one |
+| energy sword | plasma rifle | Halo 1's AI sword lacks first-person assets |
 | sentinel beam | plasma rifle | **D**: continuous Covenant beam |
 
 **Byte 0, the map's default** takes the first scenario starting-equipment row whose game type matches (`0x0019ef40`); with no matching row the player spawns unarmed. Halo 1 arms a player the same way (the first matching `scnr +0x390` row replaces the biped's own weapons unless the variant's "generic" bit is set). The XBE chain, flag bits and the built-in variant table: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#byte-0-and-how-halo-1-arms-a-player).

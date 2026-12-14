@@ -92,6 +92,9 @@ pub struct Doc {
     state: State,
     undo: Vec<Step>,
     redo: Vec<Step>,
+    /// Position in the current history, absent for a new PNG or if a
+    /// different edit replaced the branch containing the saved state.
+    saved: Option<usize>,
     /// Bumped by every change, so a view knows to draw again.
     rev: u64,
 }
@@ -191,6 +194,7 @@ impl Doc {
             },
             undo: Vec::new(),
             redo: Vec::new(),
+            saved: Some(0),
             rev: 0,
         })
     }
@@ -198,7 +202,9 @@ impl Doc {
     /// A document from a PNG (any colour type).
     pub fn from_png(png: &[u8]) -> Result<Self, String> {
         let p = decode(png)?;
-        Self::new(u32::from(p.width), u32::from(p.height), p.rgba)
+        let mut imported = Self::new(u32::from(p.width), u32::from(p.height), p.rgba)?;
+        imported.saved = None;
+        Ok(imported)
     }
 
     pub fn width(&self) -> u32 {
@@ -229,15 +235,14 @@ impl Doc {
         self.redo.len()
     }
 
-    /// Whether anything was done since the document was made or saved.
+    /// Whether the current state differs from the last save or open.
     pub fn is_edited(&self) -> bool {
-        !self.undo.is_empty()
+        self.saved != Some(self.undo.len())
     }
 
-    /// Forget the history (after a save).
+    /// Record the save point without interrupting undo or redo.
     pub fn mark_saved(&mut self) {
-        self.undo.clear();
-        self.redo.clear();
+        self.saved = Some(self.undo.len());
     }
 
     fn layer_mut(&mut self, layer: usize) -> Result<&mut Layer, String> {
@@ -249,6 +254,9 @@ impl Doc {
     }
 
     fn push(&mut self, step: Step) {
+        if self.saved.is_some_and(|point| point > self.undo.len()) {
+            self.saved = None;
+        }
         self.undo.push(step);
         self.redo.clear();
         self.rev += 1;
@@ -671,6 +679,7 @@ impl Doc {
             return Err(format!("{}: no layers", sidecar_path(name)));
         };
         d.set_format(&side.format)?;
+        d.undo.clear(); // Reading the format is part of loading the file.
         d.mark_saved();
         Ok(Some(d))
     }

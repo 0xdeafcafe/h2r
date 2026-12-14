@@ -151,11 +151,14 @@ For one placement with an object or item reference, expand its entry in
 **Tags** below the placement fields. For a weapon, open **Model** for
 its model tag or **Render model** for the mesh tag. For a netgame item,
 open the item collection and then a **Collection entry**. Other links
-appear under **All references**. A tag edit affects every placement
+appear under **All references**.
+
+A tag edit affects every placement
 and tag that uses it. The undo and redo buttons beside the tag's path
 step through the tag's history: its fields, and what its editor changed, such
 as a sound's mouth curve. Saving the map includes both tag and placement
 edits.
+
 Use **Show in** on a shared tag to open its cache read-only.
 
 Use a reference field's **Show this tag** button or a node's **Focus
@@ -276,9 +279,9 @@ concern).
 
 ### Save to the edit target, or export a map
 
-Your edits are lines in the edit target, a local package. The first
-change to a disc map asks which package takes it: pick an existing one
-or **New package...**. After that every change, undo and redo updates the
+Your edits are lines in the edit target, a local package. In **Edit target**,
+select a local package or enter a name and click **Create package**.
+Every change, undo and redo updates the
 package's edit lines for the map (`edits/<map>.yaml`), and the document
 tab shows a `*` until **File > Save** (Cmd+S) writes the package's files.
 Saving keeps the disc or loose source map intact.
@@ -289,11 +292,8 @@ plus a description. The game finds it at boot. Pick it from
 [Map selection](../../../extensions/game/map-select.md)
 
 To keep working on a package later, open the same map, choose **File >
-Open package...** and click **Open** next to it.
-
-![The Open package window listing one package, ascension edit in ascension-edit, with an Open button and Close](../../../images/editor/package-open.png)
-
-***Open package** lists this map's packages.*
+Open package...** and click its row. The directory appears under the
+package name when the two differ.
 
 **As a whole `.map` file.** Choose **File > Export map...**
 (Shift+Cmd+S) and pick the destination in your system's save window. The
@@ -329,11 +329,14 @@ Press **F5**, click the Play button beside the game link, or choose
 **Game > Play** in any tool. With no game, the editor launches a copy
 of the open map with your edits. With a game running, it pairs, sends
 pending edits and resumes play. A structural edit reloads a fresh copy.
+
 A game you started yourself asks before accepting edits. If it is on
 another map, choose whether to load your document in the game or open
 the game's map in the editor. A game without reload support needs a
 manual load unless the editor started it and can relaunch it. The same
-applies when a game refuses the play copy. F5 leaves the Edit switch as
+applies when a game refuses the play copy.
+
+F5 leaves the Edit switch as
 you set it. In View, later edits wait for your next F5.
 
 The Game tab's **Spawn** picker offers the level spawn, editor camera,
@@ -409,13 +412,19 @@ A game an agent connected starts in View. Turn **Edit** on
 when you're ready to send tag and placement edits. Open **Pending** to see
 when each edit takes effect, resolve a conflict, or reload the play copy
 for structural edits. **Send**, **Reload map** and **Respawn now** are at
-the top of Pending, above the rows they act on. A red mark on a field or tree row shows why a write
+the top of Pending, above the rows they act on.
+
+A red mark on a field or tree row shows why a write
 was refused. An amber conflict offers **Take the game's value** and
 **Overwrite**. Click the count on the game link to open Pending. Failed
-game actions also appear in the viewport for four seconds. If a co-op session or
+game actions also appear in the viewport for four seconds.
+
+If a co-op session or
 another restriction prevents writes, the pill says "Edits stay here"
 and the frame and **Live** pill turn amber. Hover the pill for the
-reason. If the connection drops while the game is still present, the editor
+reason.
+
+If the connection drops while the game is still present, the editor
 retries for 30 seconds. Click **Cancel** to stop retrying.
 
 An agent drives the same with `game.list`, `game.status`, `game.connect`,
@@ -537,7 +546,9 @@ Halo 1 maps with **Open...** (or start with `--halo1`), and its maps are
 listed under **Halo 1**, by the names Halo 1's own menus give them
 (**Blood Gulch**, **The Pillar of Autumn**) with their pictures, read
 from the disc's `ui.map`. An unlisted level keeps its file name and eye
-icon. The menu cache appears in **Shared and menu**. Click a level to
+icon. The menu cache appears in **Shared and menu**.
+
+Click a level to
 see its geometry, lit by its own lightmaps, and its multiplayer spawn
 points, flags, weapon spawns and vehicles. Select a placement to see
 its details. These maps are read only (the outliner says `Halo 1:

@@ -154,9 +154,12 @@ the window and the API stay one path.
   `films.list`, `screenshots.list`, `film.open` and `film.control`, over
   `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read
   every data root that exists (or the one `root` names) and take `search`
-  and `sort`. `film.open {path}` starts the theater player as Studio's game
-  session (`pair::Request::Film`) and is `REFUSED` without the window or
-  `--serve`. `film.control {op}` takes `play`, `pause`, `seek {tick |
+  and `sort`. `film.open {path, replace?}` starts the theater player as
+  Studio's game session (`pair::Request::Film`) and requires the window or
+  `--serve`. It refuses to stop a running Studio game unless `replace` is
+  true. An external game must be disconnected first.
+
+  `film.control {op}` takes `play`, `pause`, `seek {tick |
   seconds}`, `speed {speed}` (0.25 to 8), `step {ticks?}`, `camera {mode,
   player?, look?, movement?}`, `screenshot`, `state` and `close`, and
   answers with the player: phase, tick, length, speed, camera and, while a
@@ -318,8 +321,15 @@ the window and the API stay one path.
   kind?, package?}` (an element made from the template `<hud>:<widget>`,
   copying its anchor, offsets and registration; no blank element; a new HUD
   needs `package` and is listed as a `hud` item of its manifest) and
-  `hud.kit.render {hud, state?, mode?, out?}` (the Draft: the kit's preview
-  over the retail player HUD, a PNG outside Git). `check.run`'s `hud.kit`
+  `hud.kit.render {hud, state?, mode?, layout?, out?}` (the Draft PNG
+  outside Git). `layout` accepts `halo1`, `halo2` (default) or `halo3`.
+  Each element reports the translated offset for the selected mode,
+  anchor, rectangle, text and visibility. The HUD editor's **Extra HUD
+  fields** selector shows the same named states. Use `base` with
+  `superbounce` for records or `superbounce-all` with `3-primed-targets`
+  for the combined fullscreen guide. The synthetic preview translates
+  added fields and keeps its reference backdrop. The game supplies its
+  loaded sensor positions and actual map artwork. `check.run`'s `hud.kit`
   adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
   (the HUDs the build carries are checked against the disc by `h2 hud
   sheet`).
@@ -368,7 +378,8 @@ the window and the API stay one path.
   (`surfaces`, `planes`, `leaves`, `file_surfaces`); a box with no volume,
   outside the level's open space or on a tag that is not a structure is
   refused with the reason. `geometry.collision.clear {structure}` drops the
-  structure's boxes (`cleared` whether it had any). A paired game gets
+  structure's boxes (`cleared` whether it had any). Adding a box and
+  clearing a nonempty set each record one geometry undo step. A paired game gets
   both live as the `collision` row; the save writes the boxes;
   docs/tools/mesh-edit/modeling.md, "Interfaces".
 - **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,

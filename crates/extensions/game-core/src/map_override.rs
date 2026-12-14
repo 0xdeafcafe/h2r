@@ -114,8 +114,15 @@ pub fn map_file(vfs: &mut vfs::Vfs, name: &str) -> Option<vfs::HostFile> {
         return vfs.host_file(&path);
     }
     let dir = format!("{}\\maps", vfs::CDROM_DEVICE);
-    if let Some(file) = vfs.host_file(&format!("{dir}\\{name}.map")) {
+    let path = format!("{dir}\\{name}.map");
+    if let Some(file) = vfs.host_file(&path) {
         return Some(file);
+    }
+    // A directly named image can be a stream or an overlay. Scanning
+    // for a different host file would build every cold sandbox map and
+    // could substitute another map that happens to share this header.
+    if vfs.query_path(&path).is_ok() {
+        return None;
     }
     disc_map_paths(vfs, &dir)
         .into_iter()
@@ -451,7 +458,7 @@ fn over_disc<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(
     match cfg.levels.clone() {
         Some(l) => over_levels(
             cfg,
-            vfs::level_map::LevelMapBackend::new(dvd, l.root, l.builds, l.active),
+            vfs::level_map::LevelMapBackend::new(dvd, l.root, l.builds, l.active).with_preview(l.preview),
             fonts,
             maps,
         ),
@@ -752,6 +759,28 @@ pub mod tests {
         std::io::Seek::seek(&mut r, std::io::SeekFrom::End(-3)).unwrap();
         std::io::Read::read_exact(&mut r, &mut tail).unwrap();
         assert_eq!(&tail, b"ma!");
+    }
+
+    #[test]
+    fn a_direct_streamed_name_never_builds_other_maps_to_search_their_headers() {
+        struct OnlyLevel;
+        impl vfs::Rewrite for OnlyLevel {
+            fn wants(&self, path: &str) -> bool {
+                path.ends_with(".map")
+            }
+            fn rewrite(&mut self, path: &str, _: &[u8]) -> Option<Vec<u8>> {
+                assert_eq!(path, r"maps\level.map", "unexpected cold map build");
+                Some(named_map("level"))
+            }
+        }
+        let t = Temp::new();
+        for file in ["alias.map", "level.map"] {
+            std::fs::write(t.0.join("maps").join(file), named_map("level")).unwrap();
+        }
+        let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
+        let mut v = mount(cfg, &t.0, Some(OnlyLevel), None).unwrap();
+        assert!(map_file(&mut v, "level").is_none());
+        assert!(matches!(map_source(&mut v, "level", None), Some(vfs::FileSource::Memory(_))));
     }
 
     #[test]

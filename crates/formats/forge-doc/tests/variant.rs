@@ -280,3 +280,17 @@ fn a_variant_name_is_one_to_sixteen_characters() {
     forge_doc::validate(&map, &forge_doc::Limits::default()).unwrap();
     assert_eq!(map.check_variant(), Err(Refusal::Tier));
 }
+
+#[test]
+fn updated_body_donors_only_invalidate_session_packages() {
+    let original = variant();
+    let mut old = original.clone();
+    old.recipes.push(Recipe::Generate {
+        generator: KIT_RECIPE.into(),
+        parameters: vec![],
+    });
+    let fresh = session_form(&old);
+    assert_ne!(fresh.id().unwrap(), old.id().unwrap());
+    assert_eq!(fresh, session_form(&original));
+    assert_eq!(play_form(&fresh), original);
+}

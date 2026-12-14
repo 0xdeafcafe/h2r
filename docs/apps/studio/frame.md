@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Game Types**, **Maps** or [**Device builds**](home.md#device-builds).
+Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Rules**, **Maps** or [**Device builds**](home.md#device-builds).
 
 Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Workspace → Home** brings the page forward while the map and its edits remain open.
 
@@ -20,21 +20,21 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Workspace**, **Content**, **Engine**, **Account**, **Package** (named for the write target), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Global bar | global | **Workspace**, **Content**, **Rules**, **Engine**, [**Devices**](home.md#device-builds), **Live**, **Package** (named for the write target), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
-| Drawer | work waiting or running | Jobs (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
+| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
 
 ## The window
 
 ```text
  +-------------------------------------+-------------------------------------+
- | Workspace ▾ Content ▾ Engine ▾ Account ▾ Package ▾   Search ⌘K     • game ▾ |
- | World  Tags  Scripts  Cinematics  Devices  ascension  |  warthog   hud All scenarios |
+ | Workspace ▾ Content ▾ Rules ▾ Engine ▾ Devices Live ▾ Package ▾   Search ⌘K     • game ▾ |
+ | World  Tags  Scripts  Cinematics   ascension  |  warthog   hud All scenarios |
  +-------------------------------------+-------------------------------------+
- | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
+ | Setup ▾    More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
  |          Scenario viewport          | Level size · BSPs · faces           |
  |                                     | Scripts · cinematics                |
@@ -43,7 +43,7 @@ The words, one each across the window and the guide:
  | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | ▸ Placement tool                    |
  | Pointer · Camera · Speed · Sel · px  |                                     |
  +-------------------------------------+-------------------------------------+
- | Jobs   Problems   Console                                                 |
+ | Console   Problems   Jobs   Pending edits   Imports                                                 |
  +---------------------------------------------------------------------------+
 ```
 
@@ -61,8 +61,9 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 
 | Item | Place |
 |---|---|
-| Menus (Workspace, Content, Engine, Package, the game's session) | the global bar, and nothing else |
-| The two homes, **World** and **Tags** | the switch at the left of the document row; the dock has no tab for either where both share a place |
+| Menus (Workspace, Content, Rules, Engine, Live, Package, the game's session) | the global bar, and nothing else |
+| Device builds and job status | **Devices** in the global bar |
+| The two homes, **World** and **Tags** | the switch at the left of the document row; the default dock omits both tabs even when only Tags is available |
 | Open maps and documents (a tag, a script, a session, a package) | the document row, after the switch, in open order |
 | Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
 | Chain links | the right end of the document row, when the row is 640 points or wider |
@@ -80,7 +81,7 @@ Every panel is a tab of a place in the window's dock (`app::dock`, drawn by
 `ui/frame/docking.rs`): World, Tags (the tag tree), Inspector (the Bench),
 the Map home's tools (Outliner, Scenario tags, Environment, Geometry,
 Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics) and the drawer's
-Console, Problems, Jobs and Imports. A place is a strip of tabs over the front panel;
+Console, Problems, Jobs, Pending edits and Imports. Imports stays at the foot of the workspace, including when restoring layouts that place it beside Inspector or in a floating window. A place is a strip of tabs over the front panel;
 places are split side by side or one over the other.
 
 | Do | Result |
@@ -122,10 +123,11 @@ closes it, a tool's row also picks the tool.
 
 | Part | Rule |
 |---|---|
-| Two homes | The [workspace switch](studio-redesign.md#the-document-strip) groups **World**, **Tags**, **Scripts**, **Cinematics** and [**Devices**](home.md#device-builds) ahead of documents. The viewport and tag tree share a place by default. In separate places both show |
+| Two homes | The [workspace switch](studio-redesign.md#the-document-strip) groups **World**, **Tags**, **Scripts** and **Cinematics** ahead of documents. The viewport and tag tree share a place by default. In separate places both show |
+| HUD tab | The HUD tab includes the HUD label before the source name to distinguish it from the open map |
 | The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
-| Width | The main divider follows the window until a drag pins it: a quarter of the room between 340 and 420 points for the tools in front, the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
-| Drawer | The row's tabs open and close Console, Problems, Jobs and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
+| Width | The main divider follows the window until a drag pins it: the active tool’s width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
+| Drawer | The row's tabs open and close Console, Problems, Jobs, Pending edits and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
 | Kept | One dock for the repository and one for the map, with the floats and the closed panels, in the session (`Frame::docks`, `app/restore.rs`); a panel a session did not know sits beside the Inspector |
 | Lock | **Lock layout** stops the drags, the menu rows and `layout.set` |
 
@@ -188,7 +190,7 @@ placement picked in Here is a hop to `place:` from Here; clearing the pick
 takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
-`chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"imports"|"", tags?: {types?, text?, uses?}}`
+`chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"patches"|"imports"|"", tags?: {types?, text?, uses?}}`
 sets the divider, the home, the Scenario home's tool, the drawer and the [Scenario tags](#map-tags) filters; `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
@@ -222,7 +224,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
-| Global bar | left to right: **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** in five groups, each under a heading and each row with an id `shell.menus` lists and `shell.menu` runs: **Scenario** (**Scenarios**, **New map...**, **Scenario tags**, **Sky** and **Water** (the open level's [3D sky](light-lens.md#original-sky-or-3d-sky) and the [Water tool](water.md)), **Lightmaps**, which opens the [Lightmaps window](light-lens.md#lightmaps): each BSP's lightmap, the shading views and Bake behind a confirm); **Game types & modes** (**Game types & modes...**, the window that lists every mode, rule and variant ([game-setup.md](game-setup.md#game-types--modes)); **Firefight** and **Siege**, always listed, which open their Map home editor on a multiplayer map and else the window with how to open one; **Forge** (the open level as a map variant)); **Rules & variants** (**Game type scripts** (rules scripts), **Game variants** (a game type's settings as a form), **Playlists**, **Skulls**, **Campaigns**); **Library** (**Tags**, **All** (the Tags browser with its search, type, origin and map filters cleared), **Strings**, **Fonts**, **Films & Screenshots**, **Games**); and **Imports** (**Imports**, the [Imports](imports.md) tab of the bottom drawer); **Engine ▾** (**VR**, **UI**, **HUD**, **Session**, **Rendering**, **Objects**, **Simulations**, **Benchmarking**, **Patches**; UI and HUD leave Home, the repository and the open link for their own pages, and Session, Rendering and Objects open the running game's Session, Render and Objects lenses). Playlists brings the playlist document forward even while a script tab is in front (the rows that need no scenario open, **Scenario tags**, **Simulations** and **Patches** among them, say so in their tooltip when none is); **Package ▾**, named for where edits go, **Search** (⌘K), and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
+| Global bar | **Workspace** opens Home and layouts. **Content**, **Rules** and **Engine** open grouped command ribbons. Content groups Scenario, Environment, Library and Sources. Rules holds scripts, variants and rotation. Engine groups Interface, Live game and Test and measure. **Live** shows the signed-in name and account controls. Package, Search and the game link follow. |
 | Chain row | shares the document row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
@@ -298,8 +300,10 @@ as its cards need, up to 80 % of the window, then scrolls.
 The scenario viewport frames the open map and takes the full height of its pane.
 The initial split gives it 75 percent of the editing width.
 
-Select, Move, Rotate and Add placement share its toolbar. The menus at its
-right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
+Select, Move and Rotate stay together on the toolbar. As space shrinks,
+Find placements and BSPs move into **More**, then the three tools switch
+to icons. If the icons no longer fit, all three move into **More**.
+The menus at the right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
 `ui/layers.rs`):
 
 | Menu | Holds |
@@ -381,13 +385,13 @@ each level in the session.
 
 | Part | Rule |
 |---|---|
-| Width | A quarter of the room between 340 and 420 points; the viewport keeps 260 (`level_panel::width`) |
+| Width | Tools take a quarter of the room, bounded to 340–420 points. On narrower windows the Outliner can shrink to 256 points including the tool rail. The viewport keeps 260 where space permits (`level_panel::width`) |
 | Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
 | Kept | The session keeps the dock, with the Scenario tags column's width and the tag sheet's aside (`Frame::widths`, `app/restore.rs`) |
 
 | Tool | In the column |
 |---|---|
-| Outliner | The map's header: its picture, name and description (the package's card, else the source's), then its scenario path, file size, header checksum, BSP count and game types (`App::map_facts`, read from the map and its markers). Then level dimensions, face total, script and cinematic counts, then the placements by kind. Expand a kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Outliner | **Level details** starts collapsed and holds the map card, path, file metadata, game types, dimensions and counts. Placements appear by kind. Counts stay visible beside shortened names. Expand a kind for instances and applicable teams. In a narrow table, hover a named instance for its type. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
 | Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |

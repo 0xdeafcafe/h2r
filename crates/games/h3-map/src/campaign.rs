@@ -8,8 +8,11 @@ use crate::level_info::{self, LevelInfo};
 use crate::tag::Struct;
 use crate::{Error, FourCc, H3Map, MapType, Result, Tag, TagId, def, disc};
 
+mod openings;
+pub use openings::{mission_opening, playable_mission};
 pub mod scripts;
 pub mod squads;
+pub mod transition;
 
 /// A mission in the order given by the disc's campaign manifest.
 #[derive(Debug)]
@@ -439,7 +442,7 @@ fn primitives<'a>(scenario: &'a Struct, script: &Struct) -> Result<Vec<Atom<'a>>
 }
 
 /// A zone member with both sides of the source lighting association.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZoneMember {
     /// Scenario BSP index, also the bit in the selected zone mask.
     pub bsp_index: usize,
@@ -475,14 +478,14 @@ impl Mission {
     }
 }
 
-/// One player slot's start, matched to the insertion script's teleport flag.
+/// One player slot's scenario start or scripted teleport destination.
 #[derive(Debug)]
 pub struct PlayerStart {
-    /// Original campaign player type. Both additional co-op slots use type 4.
+    /// Original campaign player type, including scenarios with four type-0 starts.
     pub player_type: u16,
     /// Source BSP containing this start.
     pub bsp_index: usize,
-    /// Index in the scenario's cutscene flags.
+    /// Index in the scenario's cutscene flags, or [`Self::NO_FLAG`] for a raw start.
     pub flag_index: usize,
     /// Authored start point in world units.
     pub position: [f32; 3],
@@ -490,10 +493,15 @@ pub struct PlayerStart {
     pub facing: [f32; 2],
 }
 
+impl PlayerStart {
+    /// A scenario start with no scripted teleport.
+    pub const NO_FLAG: usize = usize::MAX;
+}
+
 /// The playable insertion, resolved against the source scenario.
 #[derive(Debug)]
 pub struct Opening {
-    /// Zone set requested by the insertion script.
+    /// Zone set requested by the insertion script or selected by the initial cinematic.
     pub zone_index: usize,
     /// All BSP and lightmap pairs selected by the zone mask.
     pub members: Vec<ZoneMember>,
@@ -503,8 +511,8 @@ pub struct Opening {
     pub solo_profile: usize,
     /// Starting profile given to the Chief in cooperative play.
     pub coop_profile: usize,
-    /// Initial short value of `g_player_start_pitch`, passed to the scripted
-    /// pitch setters after teleport. Keep it separate from the start angles.
+    /// Scripted pitch in degrees, zero when there is no setter. This is
+    /// separate from the authored angles in radians on each start.
     pub script_pitch: i16,
 }
 

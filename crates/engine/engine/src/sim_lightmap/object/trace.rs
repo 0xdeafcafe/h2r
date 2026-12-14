@@ -19,6 +19,8 @@ pub struct Trace {
     pub sky: Option<u32>,
     /// What the sample returned (AL).
     pub sampled: bool,
+    /// Number of valid points blended for a sample with spatial offsets.
+    pub footprint_hits: Option<u32>,
 }
 
 /// One direction's ray (`0x0014af40`) and its sample.
@@ -158,6 +160,9 @@ impl Trace {
         if self.rays.is_empty() {
             return "no ray cast".into();
         }
+        if let Some(n) = self.footprint_hits {
+            return format!("lightmap footprint used {n} of {} rays", self.rays.len());
+        }
         let r = self.rays.last().expect("a ray");
         if let Some(s) = r.sampler {
             return match s {
@@ -188,6 +193,12 @@ impl Trace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn footprint_reason_reports_the_combined_result_after_a_miss() {
+        let t = Trace { footprint_hits: Some(1), sampled: true, rays: vec![Ray::default(); 3], ..Trace::default() };
+        assert_eq!(t.reason(), "lightmap footprint used 1 of 3 rays");
+    }
 
     #[test]
     fn a_trace_is_kept_per_object_and_names_where_it_stopped() {

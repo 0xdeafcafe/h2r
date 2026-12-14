@@ -5,6 +5,11 @@
 
 use map::FourCC;
 
+/// Bitmap widget special types (+0x60) for the two halves of a dual
+/// reticle. These leave the digit widget bits (0x100 and 0x200) clear.
+pub const RETICLE_LEFT: u16 = 0x400;
+pub const RETICLE_RIGHT: u16 = 0x401;
+
 /// Scenario reference read by the Halo 2 help and objective setters.
 pub const SCENARIO_HMT: u32 = 0x208;
 

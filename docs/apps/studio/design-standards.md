@@ -29,13 +29,25 @@ Choose a density for the panel with `theme::density`. The panel owns the
 inset, controls own their hit areas and groups own the gaps between
 items. All dimensions are in logical points.
 
+Use `controls::action_group` to wrap a row of commands. A standalone
+command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
+Both share the focus ring and disabled appearance.
+
+The primary action
+has a filled face. Destructive commands use an explicit verb in red.
+Use `controls::action_off` for a disabled command with a reason.
+
 | Component | Use | Examples |
 |---|---|---|
 | `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
+| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
 | `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
+| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Browse rules, sky presets, restore changes |
+| `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic | Edit target, new map, field pickers, lightmaps |
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
+| `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
 | `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
 
@@ -52,18 +64,56 @@ load.
 | Section gap | 14 | 8 |
 | Horizontal inset for a secondary button | 10 | 8 |
 
+Give each control area one inset. A pane supplies it even when the host
+strip has zero padding. Draw the first heading or button directly at the
+content origin. Use a flush pane for a nested list that shares those edges.
+
+Picker dialogs open centred in the work area with 16 pt clear on each
+side. The 40 pt header holds the 16 pt semibold title and a close button.
+Its left edge lines up with the body, which has 16 × 14 pt padding and
+uses comfortable controls. A 1 pt border follows the 6 pt corners.
+
+The body scrolls under the header on small screens. Escape and the close
+button dismiss the dialog without applying a choice.
+
+Use `controls::dialog_width` to fit inputs and lists before a form's first
+layout. Give the field picker and its list clipper the same row pitch.
+When a picker opens inside a form, Escape dismisses just the picker.
+
+Unsaved changes and the edit target require an explicit answer. Both
+keep Cancel and Escape and omit the title bar close button. While a new
+map builds, the dialog disables Cancel and stays open until the job ends.
+Closing the lightmap queue leaves its jobs running.
+
 `ui/controls/actions.rs`, `form.rs` and `list.rs` test wrapping, label
 widths, pane edges and row pitch. Use `shell.capture` at 1024 × 700 and
 at a wider size to check the whole editor, including its layout findings.
+
+### Inspect the native kit
+
+The headless [Studio API](agent-api/agent-api.md) renders the real widgets
+with sample values in `ui/controls/catalogue.rs`. Capture both densities
+when changing shared controls. The catalogue exercises selection, list
+rows, switches, form columns, wrapping commands, disabled actions and
+status colours without starting a game or changing a document.
+
+```sh
+h2 studio shell.capture '{"components":"comfortable","size":[900,640]}'
+h2 studio shell.capture '{"components":"compact","size":[900,640]}'
+```
+
+Check the same controls in a working editor. The catalogue tests the
+shared styles. The enclosing editor owns its available width, overflow
+and what happens after a command.
 
 ## Toolbar controls
 
 | Element | Treatment |
 |---|---|
-| Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas `#191919`, wells `#1D1D1D`, panels `#232323`, popups `#2C2C2C`, raised buttons `#323232`, internal rules `#343434` |
+| Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas and dialog titles `#12151A`, wells `#1D1D1D`, panels `#232323`, popups `#272C34`, raised buttons `#323232`, internal rules `#343434` |
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#283748`, then `#314153` on hover and `#23303F` while pressed. See [Control states](#control-states) |
-| Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
+| Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
 | Documents | The active document uses a raised surface, Medium type and an accent underline. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
 | Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
 | Homes | **World**, **Tags**, **Scripts** and **Cinematics** share one recessed switch before the map name and document tabs. Collapse inactive words to icons before cutting the active document name |
@@ -108,7 +158,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, put the map header (picture, name, description and its facts) first, then level facts in two caption lines, then the hierarchy, selection Properties and the collapsible Placement tool. The footer holds Jobs, Problems and Console (with the Chat) only |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible and group the map picture and facts under Level details. The footer holds Pending edits, Problems, Console and Imports |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
 | Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
@@ -224,16 +274,16 @@ collision alone) is an icon switch beside the badge
 Studio is a map editor. The engine it runs for the World is **the live
 view**, never a game, a test or a launch it was not asked for. Code:
 `play::preparing`, `Play::link_view`, `PlayUi::preview_header`,
-`PlayUi::world_loading`, `App::panel_state` (`Panel::Game`).
+`PlayUi::world_note`, `App::panel_state` (`Panel::Game`).
 
 | Moment | What Studio shows |
 |---|---|
 | The live view starting | One quiet line, the same in the World's pill, the bar's link and the Game panel: `Preparing the live view of <level>…`. No load stage, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line, a thin progress line over the World's own frame; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
-| It failed | A dim line that says what failed in the editor's words (`<level> did not open in the live view: …`, `The live view closed before it showed <level> (…)`) and one primary **Start again**. Nothing starts again on its own |
+| It failed | A centred explanation with **Restart** in the empty World |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
-| The live view on another level | `Live view of <map>` |
-| Off | `No live view` |
+| The live view on another level | `Live view of <map>` with **Open in Studio** |
+| Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
 | An engine build that lacks calls | One quiet line under the session menu's rows (`play::notes::missing_line`), e.g. `This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it`. The features it lacks are named in plain words in its tooltip; method names live only in the agent API (`link.unavailable`) |
 | The engine did not answer | One line, `The engine didn't answer`, with **Retry**. Repeated timeouts stay one line; no method name, code or duration |
 | Rows and lines | A row whose reason is a missing capability is hidden, not greyed; a greyed row keeps a short plain reason. The menu's lines are one per kind, the newest wins (`play::notes::Notes`) |
@@ -292,9 +342,18 @@ Controls that are not commands (the fly speed bar, Camera's mode
 segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
+Content, Rules and Engine use the same command ribbon
+(`ui/controls/ribbon.rs`). The groups in `app/commands/menu_bar.rs` supply
+both the tile order and the groups in `shell.menus`. Each group has
+a heading and a distinct icon tint.
+
+Each tile names its action.
+Hover shows the description or the requirement for a disabled action.
+When width runs short, groups lose a column and then wrap as units.
+
 ### Menu bars
 
-The menus of the global bar (Workspace, Content, Engine, the Package menu
+The menus of the global bar (Workspace, Content, Rules, Engine, Live, the Package menu
 named for the write target, and the status pill) and of the World toolbar
 (More, Camera, View and the others beside them) act as one menu bar, as on
 macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);
@@ -321,7 +380,7 @@ shows the hand.
 |---|---|---|---|---|---|
 | Bare (ghost command, tool, tab, menu) | none | `#2D2D2D` | `#272727` | `#283748`, hover `#314153`, held `#23303F` | none |
 | Raised (secondary, danger, field button, combo) | `#323232` and a 1 pt drop edge below | `#3C3C3C` | `#2A2A2A`, no drop edge | as rest | `#414141`, `#585858` under the pointer, held or open |
-| Primary (one per pane, Medium text) | `#424242` and the drop edge | `#4E4E4E` | `#363636` | as rest | `#585858`, `#696969` under the pointer |
+| Primary (one per pane, Medium text) | `#2B5E94` and the drop edge | `#3169A5` | `#234D7B` | as rest | `#4A83BB`, accent under the pointer |
 | Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#283748`, hover `#314153` | `#414141`, `#585858` under the pointer |
 | Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#909090` held | as rest |
 

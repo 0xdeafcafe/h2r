@@ -279,6 +279,19 @@ fn a_marker_past_its_fade_is_neither_drawn_nor_counted() {
 }
 
 #[test]
+fn spawn_body_fades_out_around_the_eye_even_when_aimed() {
+    let things = [spawn(0, 1, [0.; 3])];
+    let p = Published {
+        entries: Arc::new(entries(&facts(&things))),
+        aimed: Some(things[0].id),
+        ..Default::default()
+    };
+    assert!(spawn_places(&p, [0., 0., 0.6], 1).is_empty());
+    assert!((spawn_places(&p, [1.1, 0., 0.], 1)[0].1 - 0.5).abs() < 1e-5);
+    assert_eq!(spawn_places(&p, [1.5, 0., 0.], 1), [(p.entries[0].place, 1.)]);
+}
+
+#[test]
 fn holograms_share_the_marker_budget_and_follow_the_held_spawn() {
     let things = [
         flag(0, 0, 0, [1., 0., 0.]),

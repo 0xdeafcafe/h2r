@@ -18,6 +18,7 @@
 //! | 4 | `unit_flag`, `deletes_unit`, `hovers_unit` | the unit's `+0x134` bit 0 = the flag, bit 22 cleared; `0xcbf60(unit, 0)`; `0xbeb30(unit)` 0 then `OBJECT_DELETE` `0xb8540(unit)`; `VEHICLE_HOVER` `0xf0fd0` (`eax` the unit, `cl` 1) |
 //! | 5 | `free` | |
 
+use guest_layout::datum::DatumArray;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_players::screen::{Plan, Playback, Playbacks, SCREEN, lock};
@@ -79,6 +80,27 @@ const SIZE: u32 = 0xa0;
 
 /// The pool's first salt when the guest's has not been seeded.
 const SALT_FLOOR: u16 = 0x8000;
+
+/// `recording_kill` (`0x2a2e30..0x2a2e3e`). The lookup at `0x1fb760`
+/// scans the occupancy bitmap in index order and compares the full unit
+/// datum. Only mark the first match. The next playback tick owns cleanup.
+pub fn kill(m: &mut dyn GuestMemory, unit: u32) -> Result<(), MemFault> {
+    let pool = m.u32(POOL)?;
+    if pool == 0 {
+        return Ok(());
+    }
+    let array = DatumArray::at(pool);
+    let mut start = 0;
+    while let Some(index) = array.next_index(m, start)? {
+        let row = array.element_addr(m, index)?;
+        if m.u32(row.wrapping_add(UNIT))? == unit {
+            let flags = row.wrapping_add(FLAGS);
+            return m.set_u8(flags, m.u8(flags)? | 3);
+        }
+        start = index + 1;
+    }
+    Ok(())
+}
 
 /// The typed pool the guest's datum array holds now: allocation state
 /// (`next_salt`, `free_scan_start`) and every live entry. A slot is live
@@ -402,6 +424,49 @@ pub(crate) mod tests {
 
     fn targets(r: &entry::testing::Run) -> Vec<u32> {
         r.calls.iter().map(|c| c.target).collect()
+    }
+
+    #[test]
+    fn recording_kill_marks_only_the_first_live_match_and_defers_cleanup() {
+        let mut g = guest(0x10);
+        g.put_u16(PDATA + FLAGS, 0xab1c);
+        for _ in 0..2 {
+            kill(&mut g, 0xe001_0001).unwrap();
+        }
+        assert_eq!(g.u16(PDATA + FLAGS).unwrap(), 0xab1f);
+        assert_eq!(g.u16(PDATA + SIZE * 2 + FLAGS).unwrap(), 0x10);
+        assert_eq!(g.u16(PDATA + FRAMES).unwrap(), 5);
+        assert_eq!(g.u32(PBITS).unwrap(), 0b101);
+        let r = walk(g, 1);
+        assert!(r.result.is_ok());
+        assert_eq!(
+            targets(&r),
+            [
+                UNIT_RESET,
+                DELETE_TEST,
+                OBJECT_DELETE,
+                VEHICLE_HOVER,
+                READER,
+                APPLY_CONTROL
+            ]
+        );
+        assert_eq!(r.guest.u32(PBITS).unwrap(), 0b100);
+    }
+
+    #[test]
+    fn recording_kill_skips_holes_and_same_index_with_a_different_salt() {
+        let mut g = guest(0x80);
+        g.put_u32(PDATA + UNIT, 0xe002_0001)
+            .put_u32(PDATA + SIZE + UNIT, 0xe001_0001);
+        let before = g.bytes(PDATA, (SIZE * 3) as usize).unwrap();
+        kill(&mut g, 0xe003_0001).unwrap();
+        assert_eq!(g.bytes(PDATA, before.len()).unwrap(), before);
+        kill(&mut g, 0xe001_0001).unwrap();
+        assert_eq!(g.u8(PDATA + FLAGS).unwrap(), 0);
+        assert_eq!(g.u8(PDATA + SIZE + FLAGS).unwrap(), 0);
+        assert_eq!(g.u8(PDATA + SIZE * 2 + FLAGS).unwrap(), 0x83);
+        g.put_u32(POOL, 0);
+        kill(&mut g, 0xe001_0001).unwrap();
     }
 
     #[test]

@@ -6,13 +6,17 @@
 //!   select shows; the campaign of the level started; our campaigns'
 //!   progress kept apart from the profile's.
 //! - The game picker uses our list class ([`crate::list_class`]).
-//!   The main menu opens the picker, then the chosen game’s
-//!   Campaign Options, with the native checkpoint and co-op handlers.
+//!   Campaign opens the current profile's saves, New Campaign and Co-op.
+//!   A new game goes straight from title selection to the mission list.
 //!
 //! [`prepare`] runs before the layouts install (which serve the picker's
 //! strings and register its class) and [`install`] after.
 
+mod home;
+mod missions;
 pub mod options;
+mod stats;
+pub use home::{Home, confirm_coop, home_class};
 mod inspect;
 pub use inspect::inspect;
 pub use options::options_capacity;
@@ -21,8 +25,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use guest_layout::points::{
-    CAMPAIGN_LEVEL_LIST, CAMPAIGN_LEVEL_LOOKUP, CAMPAIGN_START, LAST_LEVEL_SET, LEVEL_SELECT_NEW, NEXT_LEVEL,
-    PROGRESS_MAX, PROGRESS_RAISE, SCREEN_REQUEST,
+    CAMPAIGN_LEVEL_LIST, CAMPAIGN_LEVEL_LOOKUP, CAMPAIGN_START, LAST_LEVEL_SET, LEVEL_SELECT_NEW,
+    NEXT_LEVEL, PROGRESS_RAISE, SCREEN_REQUEST,
 };
 use hooks::{BuildError, Builder, Call, Flow, Manifest};
 use runtime::guest::Permissions;
@@ -37,6 +41,8 @@ use crate::ui::{Chosen, GuestArg};
 
 pub const GUEST_CALLS: &[u32] = &[
     CAMPAIGN_LEVEL_LIST.base,
+    home::CREATE_PROFILE,
+    guest_layout::points::LEVEL_SELECT_CHOSEN.base,
     guest_layout::points::OPEN_SCREEN.base,
 ];
 
@@ -54,7 +60,7 @@ const OPEN_SCREEN_REQUEST_RET: u32 = 0x0014_9f3f;
 /// Our strings: the title, then one label a row.
 pub const ID_BASE: u32 = crate::ui_kit::ids::family("campaign picker").base;
 pub const TITLE_ID: u32 = ID_BASE;
-const TITLE: &str = "Campaign";
+const TITLE: &str = "New Campaign";
 /// The most campaigns the picker lists (Halo 2 and 63 more).
 pub const MAX_ROWS: usize = 64;
 /// Each row's detail text ([`crate::campaign_info`]), the description
@@ -94,7 +100,7 @@ static STRINGS: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
 /// disc's lists. Returns the state when there is at least one, after
 /// which [`strings`] and [`class`] answer. Retail ids come from the disc
 /// (`retail`: campaign ids, map ids), so ours never meet them. `store`
-/// holds the Halo 1 options the detail pane shows.
+/// supplies the local profiles' collected skulls.
 pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> {
     let state = Arc::new(state);
     let picker = Picker::new(&state.built);
@@ -102,6 +108,7 @@ pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> 
     strings.extend(options::STRINGS);
     // Once a boot: the labels live as long as the game.
     let placeholder: &'static str = Box::leak(" ".repeat(INFO_ROOM - 1).into_boxed_str());
+    home::strings(&mut strings, &picker, placeholder);
     for (i, (_, name)) in picker.rows.iter().enumerate().take(MAX_ROWS) {
         strings.push((
             ID_BASE + 1 + i as u32,
@@ -130,6 +137,17 @@ pub fn strings() -> Vec<(u32, &'static str)> {
     STRINGS.get().cloned().unwrap_or_default()
 }
 
+// The level-select tag does not always have a usable locale list. Keep
+// the installed labels available to the widget's literal text path too.
+fn fixed_text(id: u32) -> Option<String> {
+    STRINGS
+        .get()?
+        .iter()
+        .find(|(key, _)| *key == id)
+        .map(|(_, text)| (*text).to_owned())
+        .or_else(|| crate::skulls_menu::page_text(id))
+}
+
 /// The picker's class, once [`prepare`]d.
 pub fn class() -> Option<ListClass> {
     let state = PREPARED.get()?;
@@ -144,17 +162,19 @@ pub fn class() -> Option<ListClass> {
 pub fn picker_class(rows: Arc<PickerRows>) -> ListClass {
     crate::skulls_menu::level_select_list(
         ListClass::with_rows("campaigns-screen", SCREEN, rows),
-        crate::skulls_menu::LIST_LAYOUT,
+        stats::LIST,
     )
     .description(crate::skulls_menu::DESCRIPTION_TEXT)
     .picture(PICTURE)
+    .panel(stats::panel(SCREEN))
+    .footer(crate::skulls_menu::REVIEW_FOOTER_ID)
 }
 
 /// The picker's rows.
 pub struct PickerRows {
     pub picker: Picker,
     pub state: Arc<State>,
-    /// The settings (the Halo 1 options); `None` shows none.
+    /// The local profiles' skull collection, when available.
     pub store: Option<Arc<settings::Store>>,
     /// The detail text each row's string holds now, so only a change is
     /// written.
@@ -173,18 +193,13 @@ impl PickerRows {
     /// Each row's detail, for the profiles seen as the picker opened.
     pub fn infos(&self) -> Vec<crate::campaign_info::Info> {
         let seen = self.state.selection.seen();
-        let options = || {
-            self.store
-                .as_deref()
-                .map(crate::campaign_info::halo1_options)
-                .unwrap_or_default()
-        };
-        crate::campaign_info::infos(
+        crate::campaign_info::infos_with_data(
             &self.state.built,
             &self.picker.rows,
             &self.state.progress,
             &seen.profiles,
-            &options,
+            Some(&self.state.retail_info()),
+            self.store.as_deref(),
         )
     }
 }
@@ -226,12 +241,29 @@ pub fn served(text: &str) -> Vec<u8> {
 }
 
 impl Rows for PickerRows {
+    fn title_text(&self) -> Option<String> {
+        self.text(self.title())
+    }
+
+    fn text(&self, id: u32) -> Option<String> {
+        if INFO_IDS.owns(id) {
+            let row = (id - INFO_IDS.base) as usize;
+            return self
+                .written
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(row)
+                .cloned();
+        }
+        fixed_text(id)
+    }
+
     fn content_spec(&self) -> Option<crate::ui_kit::spec::ScreenSpec> {
         Some(crate::ui_kit::spec::Describe::spec(self))
     }
 
     fn title(&self) -> u32 {
-        TITLE_ID
+        if confirm_coop() { home::COOP } else { TITLE_ID }
     }
     fn count(&self) -> usize {
         self.picker.rows.len().min(MAX_ROWS)
@@ -251,8 +283,13 @@ impl Rows for PickerRows {
         // A valid row with no art clears the previous row's picture.
         Some(card_picture(&self.state, id).unwrap_or(u32::MAX))
     }
+    fn focused_panel(&self, row: i16) -> Option<Vec<String>> {
+        self.infos()
+            .get(usize::try_from(row).ok()?)
+            .map(stats::campaign)
+    }
     fn live_text(&self) -> LiveText {
-        let texts: Vec<String> = self.infos().iter().map(|i| i.text()).collect();
+        let texts: Vec<String> = self.infos().iter().map(stats::caption).collect();
         let mut written = self.written.lock().unwrap_or_else(|e| e.into_inner());
         let mut live = LiveText::default();
         for (row, text) in texts.iter().enumerate().take(INFO_IDS.len as usize) {
@@ -272,23 +309,70 @@ impl Rows for PickerRows {
         let Some(id) = self.picker.campaign(row) else {
             return Chosen::Nothing;
         };
-        self.state.selection.set(id);
-        *self.state.selection.pick.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some(campaigns::Pick { campaign: id, request: None });
-        Chosen::Retail {
-            line: format!(
-                "campaigns: picked campaign {id} ({})",
-                self.picker.rows[row as usize].1
-            ),
-            // The level select's list for that campaign, as `0x19c190`
-            // builds it for campaign 1.
-            calls: vec![(
-                CAMPAIGN_LEVEL_LIST.base,
-                vec![GuestArg::Load(LEVEL_ARRAY), GuestArg::Value(id)],
-            )],
-            loader: OPTIONS_LOADER,
-        }
+        options::cancel_resume(&self.state);
+        let loader = if confirm_coop() {
+            OPTIONS_LOADER
+        } else {
+            LEVEL_SELECT_LOADER
+        };
+        select(&self.state, id, &self.picker.rows[row as usize].1, loader)
     }
+}
+
+fn select(state: &State, id: u32, name: &str, loader: u32) -> Chosen {
+    state.selection.set(id);
+    *state
+        .selection
+        .pick
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(campaigns::Pick {
+        campaign: id,
+        request: None,
+    });
+    Chosen::Retail {
+        line: format!("campaigns: picked campaign {id} ({name})"),
+        // The level select's list for that campaign, as `0x19c190`
+        // builds it for campaign 1.
+        calls: vec![(
+            CAMPAIGN_LEVEL_LIST.base,
+            vec![GuestArg::Load(LEVEL_ARRAY), GuestArg::Value(id)],
+        )],
+        loader,
+    }
+}
+
+fn list_spec(
+    screen: &'static str,
+    title: &'static str,
+    id: u32,
+) -> crate::ui_kit::spec::ScreenSpec {
+    use crate::ui_kit::input::Input;
+    use crate::ui_kit::spec::{ListPlace, ScreenSpec, ValueStyle};
+    use crate::ui_kit::view::{Art, PaneArt};
+    let mut s = ScreenSpec::new(screen, title);
+    s.ids = vec![id, crate::skulls_menu::REVIEW_FOOTER_ID];
+    s.footer = true;
+    s.prompts = crate::skulls_menu::RowLegend::Review.prompts();
+    s.list = ListPlace::from(Some(stats::LIST));
+    s.style = ValueStyle::Inline;
+    s.description = Some(crate::skulls_menu::DESCRIPTION_TEXT.into());
+    s.inputs = vec![Input::Up, Input::Down, Input::A, Input::B];
+    let art = |p: crate::list_class::PictureSpec, size: [u16; 2]| PaneArt {
+        art: Art::Screen {
+            screen_id: p.screen_id as i16,
+            pane: p.pane as u16,
+            index: p.bitmap as u16,
+            image: p.image,
+        },
+        at: p.at,
+        size,
+        depth: 0,
+    };
+    s.art = vec![
+        art(crate::skulls_menu::FRAME, crate::skulls_menu::FRAME_SIZE),
+        art(PICTURE, PICTURE_SIZE),
+    ];
+    s
 }
 
 impl crate::ui_kit::spec::Describe for PickerRows {
@@ -297,38 +381,27 @@ impl crate::ui_kit::spec::Describe for PickerRows {
     /// ([`PICTURE`]), and each row's detail ([`crate::campaign_info`]) as
     /// its description.
     fn spec(&self) -> crate::ui_kit::spec::ScreenSpec {
-        use crate::ui_kit::input::Input;
-        use crate::ui_kit::spec::{ListPlace, Press, RowSpec, ScreenSpec, ValueStyle};
-        use crate::ui_kit::view::{Art, PaneArt};
-        let mut s = ScreenSpec::new(SCREEN, TITLE);
-        s.ids = vec![TITLE_ID];
-        s.list = ListPlace::from(Some(crate::skulls_menu::LIST_LAYOUT));
-        s.style = ValueStyle::Inline;
-        s.description = Some(crate::skulls_menu::DESCRIPTION_TEXT.into());
-        s.inputs = vec![Input::Up, Input::Down, Input::A, Input::B];
-        let art = |p: crate::list_class::PictureSpec, size: [u16; 2]| PaneArt {
-            art: Art::Screen {
-                screen_id: p.screen_id as i16,
-                pane: p.pane as u16,
-                index: p.bitmap as u16,
-                image: p.image,
-            },
-            at: p.at,
-            size,
-            depth: 0,
-        };
-        s.art = vec![
-            art(crate::skulls_menu::FRAME, crate::skulls_menu::FRAME_SIZE),
-            art(PICTURE, PICTURE_SIZE),
-        ];
+        use crate::ui_kit::spec::{Press, RowSpec};
+        let mut s = list_spec(
+            SCREEN,
+            if confirm_coop() { "Co-op" } else { TITLE },
+            self.title(),
+        );
         for (row, info) in self.infos().iter().enumerate().take(self.count()) {
             let r = row as i16;
             let mut ids: Vec<u32> = self.texts(r).into_iter().map(|(_, id)| id).collect();
             ids.extend(self.description(r));
             s.rows.push(
                 RowSpec::action(&self.picker.rows[row].1)
-                    .press(Press::Open("Campaign Options".into()))
-                    .describe(&info.text())
+                    .press(Press::Open(
+                        if confirm_coop() {
+                            "Campaign Options"
+                        } else {
+                            "Select Level"
+                        }
+                        .into(),
+                    ))
+                    .describe(&stats::caption(info))
                     .ids(&ids),
             );
         }
@@ -427,19 +500,7 @@ impl hooks::Feature for Campaigns {
                 }
                 Ok(())
             });
-        let s = Arc::clone(st);
-        b.raw()
-            .after(&PROGRESS_MAX, "our campaign's progress", move |c| {
-                if !s.selection.building() {
-                    return Ok(());
-                }
-                let Some(key) = s.key_of_campaign(s.selection.campaign()) else {
-                    return Ok(());
-                };
-                let profiles = crate::skulls::profiles_or_default(&*c.ctx.runtime().memory()).0;
-                c.cpu.eax = s.progress.max(&profiles, key) as u32;
-                Ok(())
-            });
+        missions::hooks(b, st);
         let s = Arc::clone(st);
         b.raw()
             .before(&CAMPAIGN_START, "the level's campaign", move |c| {
@@ -498,27 +559,7 @@ impl hooks::Feature for Campaigns {
         let s = Arc::clone(st);
         b.raw()
             .before(&LAST_LEVEL_SET, "our campaign's last level", move |c| {
-                let map = c.cpu.eax;
-                let launch = c.ctx.runtime().memory().u32(c.cpu.esp)? == 0x0018_f0b7;
-                let game = campaigns::campaign_of(&s.built, map);
-                if launch {
-                    s.selection.set(game.map_or(RETAIL_CAMPAIGN, |g| g.campaign_id));
-                }
-                let Some(game) = game else { return Ok(Flow::Continue) };
-                if launch {
-                    let level = game.levels.iter().find(|l| l.map_id == map).unwrap();
-                    // 0x18f0a0 keeps the confirmed launch options in ESI.
-                    let (profiles, difficulty, restore) = {
-                        let mem = c.ctx.runtime().memory();
-                        (crate::skulls::profiles_or_default(&*mem).0,
-                         mem.u16(c.cpu.esi + crate::level_boot::OPT_DIFFICULTY)?,
-                         mem.u8(options::RESTORE_CHECKPOINT)? != 0)
-                    };
-                    for p in profiles {
-                        s.progress.launched(&p, &game.key, level, difficulty, restore);
-                    }
-                }
-                c.ret(0).map(Flow::Return)
+                options::last_level(c, &s)
             });
         options::hooks(b, st);
         let picker = Arc::clone(&self.picker);
@@ -549,10 +590,7 @@ impl hooks::Feature for Campaigns {
                     // is up.
                     let rt = Arc::clone(c.ctx.runtime());
                     let mem = rt.memory();
-                    s.selection.set_seen(campaigns::Seen {
-                        profiles: crate::skulls::profiles_or_default(&*mem).0,
-                        pictures: campaigns::first_pictures(&*mem),
-                    });
+                    home::refresh(&s, &*mem);
                 }
                 if loader != 0 && set_stack(c, 1, 5) && set_stack(c, 3, loader) {
                     logging::info!(target: "campaigns", "opening the game picker");
@@ -562,7 +600,9 @@ impl hooks::Feature for Campaigns {
         // Progress goes to the profile files on the host disk, like a save
         // game, outside the snapshot.
         let s = Arc::clone(st);
-        b.snapshot(hooks::SnapshotPolicy::forbid_while(move || s.selection.snapshot_live()));
+        b.snapshot(hooks::SnapshotPolicy::forbid_while(move || {
+            s.selection.snapshot_live()
+        }));
         Ok(())
     }
 }
@@ -579,8 +619,11 @@ pub fn install(
     };
     rt.memory()
         .map_zeroed(Region::BASE, Region::LEN, Permissions::RW)?;
-    let picker: Arc<dyn Fn() -> u32 + Send + Sync> =
-        Arc::new(|| crate::list_class::loader_of(SCREEN).unwrap_or(0));
+    let picker: Arc<dyn Fn() -> u32 + Send + Sync> = Arc::new(|| {
+        crate::list_class::loader_of(SCREEN)
+            .and_then(|_| crate::list_class::loader_of(home::SCREEN))
+            .unwrap_or(0)
+    });
     let added = registry
         .add(&Campaigns { state, picker })
         .map_err(|e| anyhow::anyhow!("campaigns: {e}"))?;
@@ -611,7 +654,7 @@ pub mod tests {
     }
 
     #[test]
-    fn choosing_a_game_opens_its_options_with_its_level_list() {
+    fn choosing_a_game_opens_its_level_list() {
         let st = Arc::new(state());
         let rows = PickerRows::new(Arc::clone(&st), None);
         assert_eq!(rows.count(), 3);
@@ -625,7 +668,7 @@ pub mod tests {
                 loader,
                 line,
             } => {
-                assert_eq!(loader, OPTIONS_LOADER);
+                assert_eq!(loader, LEVEL_SELECT_LOADER);
                 assert_eq!(
                     calls,
                     [(
@@ -659,6 +702,7 @@ pub mod tests {
         st.selection.set_seen(campaigns::Seen {
             profiles: vec!["Chief".into()],
             pictures: [(1, 0xe6dd_04bb), (2, 0xe7a0_0010)].into(),
+            ..Default::default()
         });
         assert_eq!(rows.picture(0), Some(u32::MAX), "skip generic level art");
         assert_eq!(rows.picture(1), Some(0xe6dd_04bb), "retail level fallback");
@@ -677,9 +721,16 @@ pub mod tests {
         assert_eq!(rows.picture(3), None, "outside the list");
         let infos = rows.infos();
         assert_eq!(infos[0].progress.unwrap().reached, 4, "Chief finished a50");
-        assert!(infos[1].text().starts_with(crate::campaign_info::HALO2_DESCRIPTION));
+        assert!(
+            infos[1]
+                .text()
+                .contains(crate::campaign_info::HALO2_DESCRIPTION)
+        );
         // Without the installed strings there is nowhere to write.
         assert!(rows.live_text().writes.is_empty());
+        for (row, info) in infos.iter().enumerate() {
+            assert_eq!(rows.text(INFO_IDS.id(row as u32)), Some(stats::caption(info)));
+        }
         // A text is cut to its room at a character boundary.
         let long = "é".repeat(INFO_ROOM);
         let b = served(&long);
@@ -690,15 +741,11 @@ pub mod tests {
     #[test]
     fn served_campaign_cards_have_spaces_between_sentences() {
         let st = state();
-        let halo1 = crate::campaign_info::Info::ours(
-            &st.built[0],
-            &[],
-            vec![("Sandbox", "Halo 1")],
-        );
+        let halo1 = crate::campaign_info::Info::ours(&st.built[0], &[]);
         assert_eq!(
             served(&halo1.text()).as_slice(),
-            b"An ancient ring, and the secret it was built to keep. 2001, Bungie. \
-              10 levels. Reached 1 of 10. Sandbox: Halo 1.\0"
+            b"10 missions. No missions completed. 2001, Bungie. \
+              An ancient ring, and the secret it was built to keep.\0"
         );
         let rows = PickerRows::new(Arc::new(st), None);
         for info in rows.infos() {
@@ -724,13 +771,23 @@ pub mod tests {
         let s = rows.spec();
         assert_eq!(s.rows.len(), 3);
         assert_eq!(s.rows[0].label, "Halo: Combat Evolved");
-        assert!(s.rows[0].description.as_deref().unwrap().contains("2001, Bungie. 10 levels."));
+        assert!(
+            s.rows[0]
+                .description
+                .as_deref()
+                .unwrap()
+                .starts_with("An ancient ring")
+        );
+        assert_eq!(rows.focused_panel(0).unwrap()[..2], ["Missions", "10"]);
         assert_eq!(s.art.len(), 2);
         assert_eq!(s.art[1].at, [39, 177]);
         let f = crate::ui_kit::spec::check_fallback(&s);
         assert!(
-            f.iter().all(|f| matches!(f, crate::ui_kit::spec::Finding::Wide { .. }
-                | crate::ui_kit::spec::Finding::Description { .. })),
+            f.iter().all(|f| matches!(
+                f,
+                crate::ui_kit::spec::Finding::Wide { .. }
+                    | crate::ui_kit::spec::Finding::Description { .. }
+            )),
             "{f:#?}"
         );
     }
@@ -744,8 +801,15 @@ pub mod tests {
             picker,
         })
         .unwrap();
+        r.add(&crate::map_slots::MapSlots {
+            vfs: Arc::new(std::sync::Mutex::new(vfs::Vfs::new())),
+        })
+        .unwrap();
+        let settings = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
+        crate::skulls::install(&mut r, Some(settings)).unwrap();
         let text = r.build(&hooks::Base).unwrap().text();
         for line in [
+            "OPTIONS_QUEUE: before [campaigns:release a previous campaign mix, map-slots:retire changed maps' keys, skulls:apply the selection]",
             "0x0019c6d0 CAMPAIGN_LEVEL_LIST: before [campaigns:the shown campaign's list] -> original",
             "0x0019c270 CAMPAIGN_LEVEL_LOOKUP: before [campaigns:the lists, the map's campaign] -> original",
             "0x0019c440 NEXT_LEVEL: before [campaigns:the lists, the map's campaign] -> original",
@@ -753,7 +817,9 @@ pub mod tests {
             "0x0019043f PROGRESS_RAISE: before [campaigns:our campaign's progress] -> original",
             "0x0019040d LAST_LEVEL_SET: before [campaigns:our campaign's last level] -> original",
             "0x00149f49 SCREEN_REQUEST: before [campaigns:the campaign picker first] -> original",
-            "0x00190565 PROGRESS_MAX: original -> after [campaigns:our campaign's progress]",
+            "0x00190565 PROGRESS_MAX: original -> after [campaigns:show all installed missions]",
+            "0x0019c1f0 CAMPAIGN_LEVEL_UI: before [campaigns:mask unreached mission details] -> original",
+            "0x002c509c LEVEL_SELECT_CHOSEN: before [campaigns:confirm an unreached mission] -> original",
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }

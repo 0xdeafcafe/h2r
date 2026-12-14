@@ -120,7 +120,8 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let datum = core(host, object, ObjectCore::DEFINITION).raw();
     let model = host.movement_model();
     let steps = host.movement_steps();
-    let claim = steps.claim(model, Kind::Biped, host.format_of(datum));
+    let format = host.format_of(datum);
+    let claim = steps.claim(model, Kind::Biped, format);
     // "The object's numbers, else the match's": a biped lacking the model's
     // data takes the movement table the match's globals carry for it.
     let table = match (claim, steps.for_model(model)) {
@@ -128,15 +129,30 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         _ => None,
     };
     let data = Data { claim, globals: table.is_some() };
-    // A registered step moves the biped in place of Halo 2's movement input,
-    // movement step and mode moves (below); its facing, look, animation and
-    // post update stay Halo 2's (docs/games/h3/bipeds.md, "How it works").
-    let mut registered = None;
-    match route(model, Kind::Biped, data) {
-        Route::Registered(model) => registered = Some(model),
-        Route::Gap(model) => crate::movement::note_gap(model, Kind::Biped, datum),
-        Route::Halo2 => {}
-    }
+    // A registered step replaces the movement step and mode moves. The
+    // input and vectors also drive the animation request, so both paths
+    // need them (docs/games/h1/physics.md, "Biped step").
+    let registered = match route(model, Kind::Biped, data) {
+        Route::Registered(model) => Some(model),
+        Route::Halo2 => None,
+        // A campaign can retain actors from another game alongside a
+        // replacement player. Only an actual actor with no player may
+        // use its definition's step when the match has no numbers for it.
+        Route::Gap(model) => {
+            let own = if claim == Claim::Lacks
+                && unit(host, object, UnitPart::PLAYER).is_none()
+                && !unit(host, object, UnitPart::ACTOR).is_none()
+            {
+                steps.model_for(Kind::Biped, format)
+            } else {
+                None
+            };
+            if own.is_none() {
+                crate::movement::note_gap(model, Kind::Biped, datum);
+            }
+            own
+        }
+    };
     let parent = core(host, object, ObjectCore::PARENT).raw();
     let carrier = {
         let h = &*host;
@@ -259,40 +275,28 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             Some(model) => super::step_host::run(host, &steps, model, object, datum, table).await,
             None => false,
         };
+        if !stepped && owns_facing {
+            // The step did not run (a named gap): Halo 2's update turns
+            // the biped as it moves it.
+            let did = host.facing_update(object, record).await;
+            result |= did;
+        }
+        host.movement_input(object, out).await;
+        let body = host.body_addr(object);
+        host.move_vectors(
+            out,
+            at(body, ObjectCore::UP.offset),
+            at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
+            at(body, ObjectCore::FORWARD.offset),
+        )
+        .await;
         if stepped {
+            // A registered step still needs the clip request (e2e90) for
+            // the next tick's root motion. Only the full e24f0 moves the
+            // body, and the step has already done that.
             result = true;
-            // Halo 2's animation request is a by-product of its movement
-            // step (`e2e90` inside `e24f0`): a biped the Halo 3 step moved
-            // asks for its move clip the same way, from the same input,
-            // with nothing moved twice.
-            if registered == Some(MovementModel::Halo3) {
-                host.movement_input(object, out).await;
-                let body = host.body_addr(object);
-                host.move_vectors(
-                    out,
-                    at(body, ObjectCore::UP.offset),
-                    at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
-                    at(body, ObjectCore::FORWARD.offset),
-                )
-                .await;
-                host.animation_request(object, record, out).await;
-            }
+            host.animation_request(object, record, out).await;
         } else {
-            if owns_facing {
-                // The step did not run (a named gap): Halo 2's update turns
-                // the biped as it moves it.
-                let did = host.facing_update(object, record).await;
-                result |= did;
-            }
-            host.movement_input(object, out).await;
-            let body = host.body_addr(object);
-            host.move_vectors(
-                out,
-                at(body, ObjectCore::UP.offset),
-                at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
-                at(body, ObjectCore::FORWARD.offset),
-            )
-            .await;
             let did = host.movement_step(object, record, out).await;
             result |= did;
         }
@@ -443,6 +447,23 @@ mod tests {
     }
 
     #[test]
+    fn a_step_that_owns_facing_still_requests_the_next_move_clip() {
+        let (mut f, o) = biped();
+        f.model = MovementModel::Halo1;
+        f.format = TagFormat::Halo1;
+        f.turns = Some((f.model, f.format));
+        f.registered = Some(crate::steps::Step::Ran);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
+        let calls: Vec<_> = f.log.iter().filter_map(|l| l.split_once('(').map(|(name, _)| name))
+            .filter(|name| matches!(*name, "facing_update" | "movement_input" | "move_vectors"
+                | "animation_request" | "movement_step" | "unit_animation"))
+            .collect();
+        assert_eq!(calls, ["movement_input", "move_vectors", "animation_request", "unit_animation"]);
+    }
+
+    #[test]
     fn a_limp_biped_runs_halo_2s_update_so_its_state_3_step_reaches_the_ragdoll() {
         let (mut f, o) = biped();
         f.model = MovementModel::Halo3;
@@ -464,6 +485,45 @@ mod tests {
         set_part(&mut f, o, BipedPart::STATE, 2);
         assert!(block_on(update(&mut f, o)));
         assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
+    }
+
+    #[test]
+    fn only_an_actor_without_match_numbers_takes_its_definitions_step() {
+        use crate::steps::{MovementTable, Step};
+        use guest_layout::Datum;
+
+        let run = |model, format, actor, player, table, second: bool| {
+            let (mut f, o) = biped();
+            f.model = model;
+            f.format = format;
+            f.registered = Some(Step::Ran);
+            // The default registered step leaves facing to the host.
+            // The second step owns facing, so the call log distinguishes them.
+            f.other_step = second.then_some((MovementModel::Halo1, TagFormat::Halo1));
+            f.match_table = table;
+            set_unit(&mut f, o, UnitPart::ACTOR, actor);
+            set_unit(&mut f, o, UnitPart::PLAYER, player);
+            assert!(block_on(update(&mut f, o)));
+            let ran = !f.step_log.lock().unwrap().is_empty();
+            let turned = f.log.iter().any(|s| s.starts_with("facing_update("));
+            (ran, turned)
+        };
+        let actor = Datum(0xe3610000);
+        let player = Datum(0xe4230000);
+        let none = Datum::NONE;
+        let (one, three) = (MovementModel::Halo1, MovementModel::Halo3);
+        let (first, third) = (TagFormat::Halo1, TagFormat::Halo3);
+        assert_eq!(run(one, third, actor, none, None, true), (true, true));
+        assert_eq!(run(three, first, actor, none, None, true), (true, false));
+        let table = Some(MovementTable::default());
+        assert_eq!(run(three, first, actor, none, table, true), (true, true), "match table wins");
+        assert_eq!(run(one, first, actor, none, None, true), (true, false), "matching definition");
+        for (owner, control) in [(none, player), (actor, player), (none, none)] {
+            assert_eq!(run(one, third, owner, control, None, true), (false, true));
+        }
+        assert_eq!(run(one, third, actor, none, None, false), (false, true), "no match step");
+        assert_eq!(run(three, first, actor, none, None, false), (false, true), "no definition step");
+        assert_eq!(run(MovementModel::Halo2, third, actor, none, None, true), (false, true));
     }
 
     #[test]

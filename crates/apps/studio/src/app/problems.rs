@@ -167,6 +167,14 @@ impl Problems {
             .filter(move |p| source.is_none_or(|s| p.source == s))
     }
 
+    /// The navigation badge counts actionable findings across all sources.
+    /// The panel still lists notes, including intentionally overlapping layers.
+    pub fn badge(&self) -> (usize, Severity) {
+        self.rows.iter().fold((0, Severity::Note), |(count, worst), p| {
+            (count + usize::from(p.severity != Severity::Note), worst.max(p.severity))
+        })
+    }
+
     /// The rows counted by severity and source.
     pub fn counts(&self, source: Option<&str>) -> Value {
         let n = |s: Severity| self.of(source).filter(|p| p.severity == s).count();

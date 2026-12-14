@@ -65,9 +65,7 @@ fn refusal(r: Reply) -> (i64, Value) {
     }
 }
 
-/// The kit's invented map with the UNSC look's first-person block replaced
-/// by `elements` (the model of each, no animations); none leaves it empty.
-fn unsc_first_person(models: impl Fn(&content_kit::kit::Tags) -> Vec<TagId>) -> Vec<u8> {
+fn unsc_fixture(edit: impl FnOnce(&mut TagSet, content_kit::kit::Tags)) -> Vec<u8> {
     let mut map = Map::from_reader(Cursor::new(content_kit::fixture::fixture(0))).unwrap();
     let facts =
         content_kit::kit::Facts::read_with_class(&mut map, content_kit::fixture::fixture_class())
@@ -75,20 +73,28 @@ fn unsc_first_person(models: impl Fn(&content_kit::kit::Tags) -> Vec<TagId>) -> 
     let mut set = TagSet::from_map(&mut map).unwrap();
     let looks = content_kit::kit::install_all_with(&mut set, &facts, Some(&content_kit::fixture::atlas())).unwrap();
     let unsc = looks[content_kit::Style::Unsc.index()];
-    let models = models(&unsc);
-    let entry = set.tag_mut(unsc.weapon).expect("the weap");
-    let TagPayload::Built(weap) = &mut entry.payload else {
-        panic!("the kit builds its weap");
-    };
-    weap.fixups.retain(|f| f.offset != 0x2a8);
-    if !models.is_empty() {
-        let mut block = Block::zeroed(0x10 * models.len());
-        for (i, model) in models.iter().enumerate() {
-            block.tag_ref(0x10 * i as u32, *model);
-        }
-        weap.block(0x2a8, models.len() as u32, block);
-    }
+    edit(&mut set, unsc);
     set.build().unwrap().0
+}
+
+/// The kit's invented map with the UNSC look's first-person block replaced
+/// by `elements` (the model of each, no animations); none leaves it empty.
+fn unsc_first_person(models: impl Fn(&content_kit::kit::Tags) -> Vec<TagId>) -> Vec<u8> {
+    unsc_fixture(|set, unsc| {
+        let models = models(&unsc);
+        let entry = set.tag_mut(unsc.weapon).expect("the weap");
+        let TagPayload::Built(weap) = &mut entry.payload else {
+            panic!("the kit builds its weap");
+        };
+        weap.fixups.retain(|f| f.offset != 0x2a8);
+        if !models.is_empty() {
+            let mut block = Block::zeroed(0x10 * models.len());
+            for (i, model) in models.iter().enumerate() {
+                block.tag_ref(0x10 * i as u32, *model);
+            }
+            weap.block(0x2a8, models.len() as u32, block);
+        }
+    })
 }
 
 /// The UNSC look held in its own render model: one that loads.
@@ -119,6 +125,91 @@ fn finding<'a>(r: &'a Value, code: &str) -> Option<&'a Value> {
         .unwrap()
         .iter()
         .find(|f| f["code"] == code)
+}
+
+#[test]
+fn only_unheld_vehicle_components_can_omit_both_models() {
+    // Use the same invented tag name in every case. Ownership and authored
+    // links determine whether an independent presentation is required.
+    for (label, held, first_person, optional) in [
+        ("mount-empty", false, None, true),
+        ("mount-null", false, Some(false), true),
+        ("mount-held", true, Some(false), false),
+        ("mount-partial", false, Some(true), false),
+    ] {
+        let bytes = unsc_fixture(|set, unsc| {
+            let TagPayload::Built(weap) = &mut set.tag_mut(unsc.weapon).unwrap().payload else {
+                panic!("expected a built object");
+            };
+            weap.fixups.retain(|f| !matches!(f.offset, 0x34 | 0x2a8));
+            weap.tag_ref(0x34, TagId::NULL);
+            if let Some(has_model) = first_person {
+                let mut view = Block::zeroed(0x10);
+                view.tag_ref(0, if has_model { unsc.render } else { TagId::NULL });
+                view.tag_ref(8, TagId::NULL);
+                weap.block(0x2a8, 1, view);
+            }
+            for group in [b"vehi", b"bipd"] {
+                if group == b"bipd" && !held {
+                    continue;
+                }
+                let group = map::FourCC(*group);
+                let mut owner = Block::zeroed(0x300);
+                let mut slot = Block::zeroed(8);
+                slot.tag_ref(0, unsc.weapon);
+                owner.block(0x1c0, 1, slot);
+                set.add_group(group, Some(map::FourCC(*b"unit")), Some(map::FourCC(*b"obje")));
+                set.add_tag(group, "fixture_owner", TagPayload::Built(owner)).unwrap();
+            }
+        });
+        let (_d, mut app, mut api) = court(label, &bytes);
+        let r = call(&mut api, &mut app, m::MODEL_CHECK, json!({"tag": "pogo_unsc", "map": "court"}));
+        assert_eq!(finding(&r, "no_model").is_none(), optional, "{label}: {r}");
+        assert_eq!(finding(&r, "first_person_no_animations").is_none(), optional, "{label}: {r}");
+        assert_eq!(finding(&r, "first_person_no_model").is_some(), held, "{label}: {r}");
+        assert!(finding(&r, "no_first_person").is_none(), "{label}: {r}");
+    }
+}
+
+#[test]
+fn imported_profile_requires_a_fixed_mount_and_no_starting_slot() {
+    for (label, class, kind, starting, optional) in [
+        ("profile-only", "fixed", "gun", false, true),
+        ("profile-other", "rifle", "gun", false, false),
+        ("profile-class", "fixed", "other", false, false),
+        ("profile-start", "fixed", "gun", true, false),
+    ] {
+        let bytes = unsc_fixture(|set, unsc| {
+            let TagPayload::Built(weap) = &mut set.tag_mut(unsc.weapon).unwrap().payload else {
+                panic!("expected a built object");
+            };
+            weap.fixups.retain(|f| !matches!(f.offset, 0x34 | 0x288 | 0x28c | 0x2a8));
+            weap.tag_ref(0x34, TagId::NULL);
+            weap.string_id(0x288, class).string_id(0x28c, kind);
+            let mut row = Block::zeroed(0xcc);
+            row.tag_ref(4, unsc.weapon);
+            let mut profile = Block::zeroed(0xec);
+            profile.block(0xcc, 1, row);
+            let group = map::FourCC(*b"char");
+            set.add_group(group, None, None);
+            set.add_tag(group, "profile", TagPayload::Built(profile)).unwrap();
+            if starting {
+                let mut slots = Block::zeroed(15 * 8);
+                slots.tag_ref(14 * 8, unsc.weapon);
+                let mut universal = Block::zeroed(0x70);
+                universal.block(0x68, 15, slots);
+                let mut globals = Block::zeroed(0x10);
+                globals.block(8, 1, universal);
+                let group = map::FourCC(*b"mulg");
+                set.add_group(group, None, None);
+                set.add_tag(group, "starting", TagPayload::Built(globals)).unwrap();
+            }
+        });
+        let (_dir, mut app, mut api) = court(label, &bytes);
+        let r = call(&mut api, &mut app, m::MODEL_CHECK, json!({"tag": "pogo_unsc", "map": "court"}));
+        assert_eq!(finding(&r, "no_model").is_none(), optional, "{label}: {r}");
+        assert_eq!(finding(&r, "no_first_person").is_none(), optional, "{label}: {r}");
+    }
 }
 
 #[test]

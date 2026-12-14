@@ -258,6 +258,11 @@ impl App {
         Ok(said)
     }
 
+    pub(crate) fn has_sky_takes(&self, map: &str) -> bool {
+        sky_patches(&self.patches_read(&self.patch_package(None)).unwrap_or_default())
+            .into_iter().any(|p| p.reaches(map, None))
+    }
+
     /// Applies the 3D sky takes of the write target to the play copy `file`
     /// of `map` (the open document's bare name): the play copy is marked
     /// exact, so the package rewrite the game's served maps go through

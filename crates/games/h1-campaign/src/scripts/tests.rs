@@ -856,8 +856,8 @@ mod level_and_seats {
         assert!(h2_label_matches("passenger", "warthog_p"));
         assert!(h2_label_matches("passenger", "scorpion_p_lf"));
         assert!(!h2_label_matches("passenger", "warthog_b_p"));
-        assert!(h2_label_matches("p-riderlf", "pelican_p_l01"));
-        assert!(!h2_label_matches("p-riderlf", "pelican_p_r01"));
+        assert!(h2_label_matches("p-riderlf", "pelican_p_l05"));
+        assert!(!h2_label_matches("p-riderlf", "pelican_p_r05"));
         assert!(!h2_label_matches("p-riderlf", "warthog_p"));
         assert!(h2_label_matches("cargo", "pelican_lc"));
         // Retail's own rule for anything else: the label starts with it.
@@ -870,37 +870,46 @@ mod level_and_seats {
         assert!(!h2_label_matches("CT-driver", "pchair-driver"));
     }
 
-    /// `cutscene_insertion` loads and unloads each Pelican with the text
-    /// `rider`, which Halo 1 matches anywhere in a seat label: every
-    /// `p-rider..` seat, whether the rebuilt label kept Halo 1's text
-    /// (`p_riderlm`) or took Halo 2's mode (`pelican_p_l01`).
+    /// The two benches have different seat orders. Keep the pilot out of
+    /// the load/unload mask and a row-specific order on its own seat.
     #[test]
     fn rider_names_every_pelican_passenger_seat() {
         let labels = [
-            "pelican_d",
-            "pelican_p_l01",
-            "p_riderlm",
-            "p_riderlb",
-            "p_riderlb01",
-            "pelican_p_r01",
-            "p_riderrm",
-            "p_riderrb",
-            "p_riderrb02",
+            "P-driver",
+            "P-riderLF",
+            "P-riderLM",
+            "P-riderLB",
+            "P-riderRF",
+            "P-riderRM",
+            "P-riderRB",
+            "P-riderRB01",
+            "P-riderRB02",
+            "P-riderLB02",
+            "P-riderLB01",
         ];
         let pelican = TagId(0xe001_0002);
         let units = [Unit {
             id: pelican,
-            labels: labels.map(String::from).to_vec(),
+            labels: labels.map(h1_assets::models::names::mode_name).to_vec(),
         }];
-        let t = Table::build(["rider", "p-riderlf"], &units);
-        // Every label but the pilot's, bits 1 to 8.
-        assert_eq!(t.entries[0], (pelican, 0b1_1111_1110));
+        let t = Table::build(
+            ["rider", "p-riderlf", "riderLM", "riderRB02", "riderLB01"],
+            &units,
+        );
+        assert_eq!(
+            t.entries,
+            [
+                (pelican, 0x7fe),
+                (pelican, 1 << 1),
+                (pelican, 1 << 2),
+                (pelican, 1 << 8),
+                (pelican, 1 << 10),
+            ]
+        );
         assert_eq!(t.values["rider"], 1 << 16);
         assert!(!h2_label_matches("rider", "pelican_d"));
         assert!(!h2_label_matches("rider", "pelican_b_p_l01"));
-        // A seat's own text still names one seat.
-        assert!(h2_label_matches("riderLM", "p_riderlm"));
-        assert!(!h2_label_matches("riderLM", "p_riderlb"));
+        assert!(!h2_label_matches("rider", "pelican_p_copilot"));
     }
 
     #[test]
@@ -916,8 +925,8 @@ mod level_and_seats {
                 id: pelican,
                 labels: vec![
                     "pelican_d".into(),
-                    "pelican_p_l01".into(),
-                    "pelican_p_r01".into(),
+                    "pelican_p_l05".into(),
+                    "pelican_p_r05".into(),
                 ],
             },
         ];
@@ -1621,9 +1630,10 @@ mod ai_control;
 /// a `SEAT_NAME` hook: Halo 2's engine matches the seat's label string ID
 /// exactly, so the converter writes the label the rebuilt vehicle carries,
 /// not the script's Halo 1 spelling. A plain `string_id` argument of any
-/// other builtin stays a plain string hook.
+/// other builtin stays a plain string hook. Exiting requests the seat's
+/// authored exit action through mode zero.
 #[test]
-fn seat_names_are_hooked_with_their_label_role() {
+fn seat_calls_preserve_label_roles_and_request_animated_exit() {
     const UNIT: u16 = 14;
     const VEHICLE: u16 = 15;
     let mut types = h1_types();
@@ -1639,6 +1649,7 @@ fn seat_names_are_hooked_with_their_label_role() {
             ),
             f("unit_set_seat", VOID, ORDINARY, &[UNIT, STRING]),
             f("objects_attach", VOID, ORDINARY, &[OBJECT, STRING]),
+            f("unit_exit_vehicle", VOID, ORDINARY, &[UNIT]),
         ],
         types.clone(),
         ["startup", "dormant", "continuous", "static", "stub"]
@@ -1669,6 +1680,15 @@ fn seat_names_are_hooked_with_their_label_role() {
                 special: false,
             },
         ),
+        (
+            "unit_exit_vehicle",
+            H2Builtin {
+                index: 227,
+                return_type: VOID,
+                parameters: vec![h2_unit, SHORT],
+                special: false,
+            },
+        ),
     ] {
         h2.builtins.insert(name.into(), b);
     }
@@ -1683,7 +1703,9 @@ fn seat_names_are_hooked_with_their_label_role() {
     let obj = b.atom(OBJECT, OBJECT, "obj", u32::MAX);
     let marker = b.atom(STRING, STRING, "head", 0);
     let attach = b.call(3, VOID, "objects_attach", &[obj, marker]);
-    let root = b.call(0, VOID, "begin", &[enter, set_seat, attach]);
+    let rider = b.atom(UNIT, UNIT, "chief", u32::MAX);
+    let exit = b.call(4, VOID, "unit_exit_vehicle", &[rider]);
+    let root = b.call(0, VOID, "begin", &[enter, set_seat, attach, exit]);
     let t = read(&scenario(&b, &[("main", 0, VOID, root)], &[])).unwrap();
     let table = Table::build(&c, &h2);
     let out = compile(&t, &c, &table, &h2, Missing::Stub, &[]).unwrap();
@@ -1698,6 +1720,24 @@ fn seat_names_are_hooked_with_their_label_role() {
     assert_eq!(by_type(crate::scripts::compile::SEAT_POSE), ["alert"]);
     // The marker string of another builtin keeps the plain string role.
     assert_eq!(by_type("string"), ["head"]);
+    // Verify both the compiled short and the hook used when installing the map.
+    let s = hs::Scenario::decode(&out.scenario_bytes(BASE), BASE).unwrap();
+    let exit = s
+        .nodes()
+        .iter()
+        .find(|n| !n.atom() && n.opcode() == 227)
+        .unwrap();
+    let head = s.node(Datum(exit.data())).unwrap();
+    let rider = s.node(head.next()).unwrap();
+    let mode = s.node(rider.next()).unwrap();
+    assert_eq!(rider.value_type(), h2_unit);
+    assert_eq!(
+        (mode.value_type(), mode.data(), mode.next()),
+        (SHORT, 0, Datum::NULL)
+    );
+    assert!(out.hooks.iter().any(|h| {
+        usize::from(h.slot) == rider.next().slot() && h.token == "unit_exit_vehicle:0"
+    }));
 }
 
 /// Halo 2's `unit_add_equipment` takes a fourth boolean Halo 1's
@@ -1919,8 +1959,8 @@ fn a_string_id_atom_installs_as_a_string_fixup() {
     let (_, mut out) = compiled(Missing::Stub);
     let h = out.hooks[0].clone();
     out.resolve_hooks(|x| (x.slot == h.slot).then_some(0x0d00_0f5c));
-    out.name_string(h.slot, "pelican_p_l01");
-    out.name_string(h.slot, "pelican_p_l01");
+    out.name_string(h.slot, "pelican_p_l05");
+    out.name_string(h.slot, "pelican_p_l05");
     let mut scnr = map::build::Block::zeroed(field::MIN_LEN);
     out.install(&mut scnr, |_, _| Some((map::FourCC(*b"snd!"), map::TagId(0xe000_0001))))
         .unwrap();
@@ -1936,6 +1976,6 @@ fn a_string_id_atom_installs_as_a_string_fixup() {
             _ => None,
         })
         .collect();
-    assert_eq!(named, [(at, "pelican_p_l01")]);
+    assert_eq!(named, [(at, "pelican_p_l05")]);
     assert_eq!(out.nodes[h.slot as usize].data(), 0x0d00_0f5c);
 }

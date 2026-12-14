@@ -173,7 +173,8 @@ fn open(map: PathBuf, t: &Temp) -> App {
 fn a_multiplayer_level_opens_on_its_first_camera_point() {
     let temp = Temp::new("opening-camera");
     let mut app = open(cutscene_source(&temp.0, false), &temp);
-    app.sync_bench();
+    // The pose comes with the level, before any frame or agent capture.
+    assert!(app.frame.level_framed && app.frame.level_fit.is_none());
     let camera = *app.session.camera();
     let want = points().remove(0);
     let [forward, _, up] = geometry::rotation(want.orientation);
@@ -181,6 +182,8 @@ fn a_multiplayer_level_opens_on_its_first_camera_point() {
     assert_eq!(camera.forward(), forward);
     assert_eq!(camera.basis()[2], up);
 
+    app.sync_bench();
+    assert_eq!(*app.session.camera(), camera);
     app.frame.picture_aspect = Some(2.0);
     app.sync_bench();
     assert_eq!(*app.session.camera(), camera);

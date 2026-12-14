@@ -172,10 +172,16 @@ fn occupied<M: Gm + ?Sized>(m: &M, ch: u32) -> bool {
 
 /// Whether the shared or the controller's own channels can take input.
 pub fn controller_has_screen<M: Gm + ?Sized>(m: &M, controller: u32) -> bool {
+    controller_channel(m, controller).is_some()
+}
+
+/// The dispatcher tries shared dialogs first, then this controller's
+/// channels. ACTIVE names the screen. The focus list can start at a child.
+pub fn controller_channel<M: Gm + ?Sized>(m: &M, controller: u32) -> Option<u32> {
     [SHARED, controller]
         .into_iter()
         .flat_map(|slot| (0..6).filter_map(move |window| channel(window, slot)))
-        .any(|ch| occupied(m, ch))
+        .find(|&ch| occupied(m, ch))
 }
 
 /// A plausible screen id at `screen`.

@@ -131,6 +131,10 @@ impl Jobs {
         self.entries.iter().find(|e| e.id == id).map(|e| e.path.as_path())
     }
 
+    pub fn running_count(&self) -> usize {
+        self.entries.iter().filter(|e| e.state == "running").count()
+    }
+
     pub fn list(&self) -> Value {
         Value::Array(self.entries.iter().map(Entry::summary).collect())
     }

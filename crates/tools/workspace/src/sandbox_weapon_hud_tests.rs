@@ -64,12 +64,50 @@ fn sandbox(id: &str, prefix: &str, hud: &str, rifle: &str) -> Sandbox {
 
 fn mix(hud: &str, weapons: &str) -> Mix {
     Mix {
+        campaign_overrides: Default::default(),
         hud: hud.into(),
         weapons: weapons.into(),
         vehicles: hud.into(),
         bipeds: hud.into(),
+        characters: hud.into(),
         gameplay: hud.into(),
         campaign: hud.into(),
+    }
+}
+
+#[test]
+fn campaign_starting_weapons_follow_the_sandbox_without_moving_profiles() {
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let smg = k(b"weap", r"rifle\smg");
+    let ar = k(b"weap", r"b\rifle\ar");
+    let def = def_of(scnr.group).unwrap();
+    let mut scenario = default_record(def);
+    scenario.set("scenario_type", Val::Int(0)).unwrap();
+    let mut primary = default_record(def.child("player_starting_profiles").unwrap());
+    let mut secondary = primary.clone();
+    primary.set("primary_weapon", as_ref(&ar)).unwrap();
+    primary.set("rounds_loaded", Val::Int(32)).unwrap();
+    secondary.set("secondary_weapon", as_ref(&ar)).unwrap();
+    secondary.set("rounds_total_2", Val::Int(90)).unwrap();
+    scenario.set("player_starting_profiles", Val::Block(vec![primary, secondary])).unwrap();
+    let tag = encode(def, scnr.clone(), &scenario, Region::Metadata).unwrap();
+    let held = BTreeSet::from([smg.clone(), ar.clone(), k(b"bipd", "unit"), k(b"bipd", r"b\unit")]);
+    let aa = sandbox("aa", "", "halo2", &smg.path);
+    let bb = sandbox("bb", r"b\", "halo1", &ar.path);
+    let mut unarmed = aa.clone();
+    unarmed.roles.insert("weapon.rifle.automatic".into(), crate::sandbox::Row::None);
+    // Dropping a populated slot clears the target and retains its group.
+    // An unused slot still has the all-ones group from the default record.
+    let empty = Val::Ref { group: ar.group.as_u32(), target: Target::Null };
+    for (other, target, expected) in [(aa.clone(), "aa", as_ref(&smg)), (aa, "bb", as_ref(&ar)), (unarmed, "aa", empty)] {
+        let set = resolve(vec![other, bb.clone()], &held).unwrap();
+        let mut source = SandboxSource::new(Mem(vec![tag.clone()]), set, target, scnr.clone(), matg.clone()).unwrap();
+        let built = decode(def, &source.read(&scnr).unwrap().unwrap()).unwrap();
+        let mut want = scenario.clone();
+        want.set("player_starting_profiles[0].primary_weapon", expected.clone()).unwrap();
+        want.set("player_starting_profiles[1].secondary_weapon", expected).unwrap();
+        assert_eq!(built.get("player_starting_profiles"), want.get("player_starting_profiles"));
     }
 }
 
@@ -193,5 +231,49 @@ fn a_mixed_weapons_prompts_are_the_hud_sandboxs_weapons() {
         let want = if other == "h1" { (text("h1_pickup_route"), text("h1_swap_route")) } else { (text(""), text("")) };
         assert_eq!(prompts_of(&own), want, "{other}");
         assert_eq!(filled(&src), 0);
+    }
+}
+
+/// Ranked characters carry a private biped with a shared model. Rebinding
+/// the body must leave the script key, rank progression and tuning intact.
+#[test]
+fn campaign_character_variants_keep_their_identity_and_swap_only_the_unit() {
+    use crate::sandbox::CharRow;
+    use crate::sandbox_globals as sheets;
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let character = k(b"char", r"b\officer");
+    let variant = k(b"bipd", r"b\blue");
+    let base = k(b"bipd", r"b\guard");
+    let body = k(b"bipd", "guard");
+    let rank = k(b"char", r"b\captain");
+    let def = def_of(character.group).unwrap();
+    let mut record = default_record(def);
+    record.set("unit", as_ref(&variant)).unwrap();
+    record.set("major", as_ref(&rank)).unwrap();
+    let actor = encode(def, character.clone(), &record, Region::Metadata).unwrap();
+    let mut tree = tags::repo::Tree::default();
+    let mut node = tags::repo::Node { bytes: vec![0; 0x40], count: 1, size: 0x40, ..Default::default() };
+    sheets::set_ref(&mut node, 0x34, Some(&k(b"hlmt", &base.path)));
+    tree.nodes.push(node);
+    let private = LooseTag { key: variant.clone(), body: Body::Tree(tree) };
+    let mut aa = sandbox("aa", "", "halo2", "rifle");
+    let mut bb = sandbox("bb", r"b\", "halo1", r"b\rifle");
+    aa.characters.insert("guard".into(), CharRow::Pair { biped: body.clone(), char: None, keep_if_missing: false });
+    bb.characters.insert("guard".into(), CharRow::Pair { biped: base.clone(), char: None, keep_if_missing: false });
+    let held = BTreeSet::from([base, body.clone(), k(b"bipd", "unit"), k(b"bipd", r"b\unit"),
+        k(b"weap", "rifle"), k(b"weap", r"b\rifle")]);
+    for (player, cast, expected) in [("aa", "bb", &variant), ("bb", "aa", &body)] {
+        let mut set = resolve(vec![aa.clone(), bb.clone()], &held).unwrap();
+        let m = Mix { characters: cast.into(), ..Mix::uniform(player) }.for_campaign();
+        set.add_mix(&m).unwrap();
+        let mut source = SandboxSource::new(Mem(vec![actor.clone(), private.clone()]), set, &m.id(), scnr.clone(), matg.clone()).unwrap();
+        let result = source.read(&character).unwrap().unwrap();
+        assert_eq!(result.key, character);
+        let mut want = actor.clone();
+        let Body::Tree(ref mut t) = want.body else { panic!("character tree") };
+        sheets::set_ref(&mut t.nodes[0], 0xc, Some(expected));
+        assert_eq!(result.body, want.body);
+        assert_eq!(source.applied().characters, usize::from(cast == "aa"));
     }
 }

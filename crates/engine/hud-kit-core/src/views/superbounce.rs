@@ -8,7 +8,7 @@
 //!   wall time (`crate::motion`; [`ArmTrack`]);
 //! - the recipe's verbs on the game's prompt line, the bound button drawn
 //!   by the game;
-//! - the results ("Primed!", lost) and the medals (a bounce's medal
+//! - charge losses and the medals (a bounce's medal
 //!   glyph and line, as a retail multi-kill's) in the game's notification
 //!   list;
 //! - a navpoint over the next thing to do, the nearest crouch spot while
@@ -551,10 +551,7 @@ pub fn views() -> Vec<(&'static str, View)> {
         nav: strip,
         ..View::idle()
     };
-    let full = View {
-        note: Some((Note::Primed, 1)),
-        ..primed(1.0)
-    };
+    let full = primed(1.0);
     let lost = |why, tick| View {
         charge: Some(Charge {
             phase: Phase::Lost,
@@ -835,7 +832,7 @@ mod tests {
             let m = v.get(MESSAGE).unwrap();
             m.shown.then(|| (m.text.clone(), m.since_tick))
         };
-        assert_eq!(msg("primed-full"), Some((MESSAGE_PRIMED.into(), 1)));
+        assert_eq!(msg("primed-full"), None);
         assert_eq!(msg("near"), None);
         assert_eq!(Note::Primed.text(), "Primed!");
         assert_eq!(msg("lost"), Some((MESSAGE_LOST.into(), 2)));

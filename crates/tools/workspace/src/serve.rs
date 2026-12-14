@@ -37,7 +37,49 @@ fn valid_preview_stem(stem: &str) -> bool {
         && !stem.contains(['/', '\\', ':']) && !stem.chars().any(char::is_control)
 }
 
+/// The exact native store document Studio opened. No paths cross the
+/// process boundary. The game resolves the same stem under its data root.
+#[derive(Debug, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct StorePreview {
+    pub stem: String,
+    pub hash: String,
+    pub imported: bool,
+}
+
+impl StorePreview {
+    const FILE: &'static str = "studio-store.json";
+
+    fn validate(&self) -> std::io::Result<()> {
+        if !valid_preview_stem(&self.stem) || self.hash.len() != 64
+            || !self.hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(std::io::Error::other("invalid Studio store level or file hash"));
+        }
+        Ok(())
+    }
+
+    pub fn write(&self, dir: &Path) -> std::io::Result<()> {
+        self.validate()?;
+        use std::io::Write;
+        let mut file = std::fs::File::create_new(dir.join(Self::FILE))?;
+        file.write_all(&serde_json::to_vec(self)?)
+    }
+
+    pub fn read(dir: &Path) -> std::io::Result<Option<Self>> {
+        let bytes = match std::fs::read(dir.join(Self::FILE)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            other => other?,
+        };
+        let preview: Self = serde_json::from_slice(&bytes)?;
+        preview.validate()?;
+        Ok(Some(preview))
+    }
+}
+
 pub(crate) fn preview_map(dir: &Path) -> Option<String> {
+    if let Ok(Some(preview)) = StorePreview::read(dir) {
+        return Some(preview.stem.to_ascii_lowercase());
+    }
     let path = dir.join(PREVIEW_MAP);
     if std::fs::metadata(&path).ok()?.len() >= 256 {
         return None;
@@ -67,6 +109,22 @@ pub fn rewrite(loaded: Arc<[Loaded]>, strict: BTreeSet<String>, kits: KitInputs)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_store_preview_needs_no_map_and_refuses_paths() {
+        let dir = std::env::temp_dir().join(format!("store-preview-{}", std::process::id()));
+        let mut preview = StorePreview { stem: "Example".into(), hash: "fe".repeat(32), imported: false };
+        std::fs::create_dir(&dir).unwrap();
+        preview.write(&dir).unwrap();
+        assert_eq!(StorePreview::read(&dir).unwrap().unwrap(), preview);
+        assert_eq!(preview_map(&dir).as_deref(), Some("example"));
+        assert!(!dir.join("Example.map").exists());
+        preview.stem = "../wrong".into();
+        std::fs::write(dir.join(StorePreview::FILE), serde_json::to_vec(&preview).unwrap()).unwrap();
+        assert!(StorePreview::read(&dir).is_err());
+        std::fs::remove_file(dir.join(StorePreview::FILE)).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 
     const ALPHA: &[(&str, &[u8])] =
         &[("package.toml", b"[package]\nformat = 1\nid = \"alpha\"\nname = \"Alpha\"\n")];

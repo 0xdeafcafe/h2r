@@ -65,6 +65,37 @@ fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
 }
 
 #[test]
+fn converter_changes_expire_obsolete_errors_even_for_maps_outside_the_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"bitm"), r"halo3\levels\solo\010_jungle\bitmaps\water\cubemap_junglewalk_river_night");
+    let mut store = open();
+    // An earlier, unversioned failure and a level that depended on its key.
+    store.record_error("010_jungle", &key, "no optional data").unwrap();
+    store.refuse_level("010_jungle", std::slice::from_ref(&key)).unwrap();
+    store.set_converter("h3.1").unwrap();
+    drop(store);
+
+    let mut store = open();
+    assert!(begin_import(&mut store, "h3.2", false).unwrap());
+    assert!(store.error_lines().is_empty());
+    assert!(open().error_lines().is_empty());
+    store.record_error("010_jungle", &key, "invalid span").unwrap();
+    store.refuse_level("010_jungle", std::slice::from_ref(&key)).unwrap();
+    store.set_converter("h3.2").unwrap();
+    drop(store);
+
+    let mut store = open();
+    assert_eq!(store.error_converter("010_jungle", &key), Some("h3.2"));
+    assert!(!begin_import(&mut store, "h3.2", false).unwrap());
+    assert!(!begin_import(&mut store, "h3.2", true).unwrap());
+    assert!(store.is_errored_in("010_jungle", &key));
+    assert!(store.refused_levels().contains_key("010_jungle"));
+    assert!(begin_import(&mut store, "h3.3", false).unwrap());
+    assert!(open().error_lines().is_empty());
+}
+
+#[test]
 fn reused_sounds_select_the_right_variant_for_each_source() {
     use h1_assets::sounds::convert::{ConvertedSound, snd};
     use h3_assets::sounds::SoundOut;
@@ -680,14 +711,19 @@ pub(crate) fn retail_listing() -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
-fn explicit_campaign_source_requires_a_unique_sierra_header() {
+fn explicit_campaign_source_requires_a_unique_playable_header() {
     use std::io::Cursor;
     let mut maps = disc::map_kinds(Cursor::new(fixture_disc(&retail_listing()))).unwrap();
     let source = select_source(&maps, "010_Jungle").unwrap();
     assert_eq!(source.stem, "010_jungle");
     assert_eq!(source.level, LevelKind::Campaign);
     assert_eq!(select_source(&maps, "Guardian").unwrap().level, LevelKind::Multiplayer);
-    for rejected in ["100_citadel", "mainmenu", "campaign", "shared", "broken", "missing"] {
+    assert_eq!(select_source(&maps, "100_citadel").unwrap().level, LevelKind::Campaign);
+    for stem in ["005_intro", "130_epilogue", "missing_insertion"] {
+        maps.push(disc::DiscMap { stem: stem.into(), kind: Ok(h3_map::MapType::Campaign) });
+        assert!(select_source(&maps, stem).is_err(), "{stem}");
+    }
+    for rejected in ["mainmenu", "campaign", "shared", "broken", "missing"] {
         assert!(select_source(&maps, rejected).is_err(), "{rejected}");
     }
     maps.retain(|m| m.stem != source.stem);
@@ -704,6 +740,7 @@ fn campaign_source_and_active_zone_packs_cannot_alias() {
     let source = source_pack_stem("010_jungle", true);
     assert_eq!(source, "010_jungle-source");
     assert_eq!(source_pack_stem("guardian", false), "guardian");
+    assert_eq!(source_pack_stem("050_floodvoi", false), "050_floodvoi");
     for n in [0, 1] {
         assert_ne!(level_packs::texture_pack::path_for(data, &source, n),
             level_packs::texture_pack::path_for(data, "010_jungle", n));
@@ -725,6 +762,61 @@ fn campaign_receipt_requires_both_opening_packs_and_their_checksums() {
     assert!(receipt.verify(&packs).is_err());
     packs.insert(1, 42);
     receipt.verify(&packs).unwrap();
+}
+
+// Walk the actual rebuilt references. A model path alone can still name
+// a library export missing the mission's variant rows.
+#[cfg(unix)]
+fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sandbox: &str) {
+    use h1_campaign::ai::h2::{Character, ScenarioAi};
+    use tags::geometry::TagView;
+
+    let ai = ScenarioAi::read_map(map).unwrap();
+    assert_eq!(ai.squads.len(), 63, "{sandbox}");
+    let metadata = tags::object::Metadata::read(map).unwrap();
+    let view = TagView::new(&metadata.bytes, metadata.base);
+    let word = |b: &[u8], off: usize| u32::from_le_bytes(b[off..off + 4].try_into().unwrap());
+    for (i, role, index, variant) in [
+        (3, "brute_captain_major_no_grenade", 11, "captain_major"),
+        (4, "brute_captain_major_no_grenade", 11, "captain_major"),
+        (5, "grunt", 0, "minor"),
+        (6, "grunt", 0, "minor"),
+        (7, "brute_captain_no_grenade", 1, "captain"),
+        (16, "jackal", 0, "minor"),
+        (22, "jackal_sniper", 2, "sniper"),
+        (26, "brute_captain_no_grenade", 1, "captain"),
+        (30, "jackal_sniper", 2, "sniper"),
+        (36, "jackal", 0, "minor"),
+        (41, "brute_captain_no_grenade", 1, "captain"),
+        (50, "jackal_sniper", 2, "sniper"),
+        (55, "jackal", 0, "minor"),
+        (62, "jackal_sniper", 2, "sniper"),
+    ] {
+        let squad = &ai.squads[i];
+        assert!(squad.character >= 0, "{sandbox}: {} lacks a character", squad.name);
+        assert!(squad.starting_locations.iter().all(|s| s.character == squad.character));
+        let id = ai.character_palette[squad.character as usize];
+        let tag = map.tag(id).unwrap();
+        assert_eq!(tag.group, FourCC(*b"char"));
+        // Other sandboxes may substitute their own cast.
+        if sandbox != "halo3" {
+            continue;
+        }
+        assert_eq!(tag.name.as_deref().unwrap().rsplit('\\').next(), Some(role));
+        let root = view.range(tag.index_address, 0xec).unwrap();
+        let character = Character::read(&TagView::new(root, tag.index_address)).unwrap();
+        let variants = view.block(root, 0x2c, 0xc).unwrap();
+        assert_eq!(variants.len(), 1);
+        let name = tags::StringId(word(variants[0], 0));
+        assert_eq!(name.resolve(map.strings()).unwrap(), Some(variant));
+        assert_eq!(word(variants[0], 4) as u16 as usize, index);
+        let biped = map.tag(character.unit).unwrap();
+        assert_eq!(biped.group, FourCC(*b"bipd"));
+        let model = map.tag(word(view.range(biped.index_address, 0x3c).unwrap(), 0x38)).unwrap();
+        assert_eq!(model.group, FourCC(*b"hlmt"));
+        let rows = view.block(view.range(model.index_address, 0x58).unwrap(), 0x50, 0x38).unwrap();
+        assert_eq!(tags::StringId(word(rows[index], 0)), name);
+    }
 }
 
 #[test]
@@ -757,12 +849,19 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     assert_eq!(entry.sandbox, "halo3");
     assert_eq!(entry.info.names["en"], "Sierra 117");
     assert!(entry.info.teams.is_empty());
-    for group in [*b"sbsp", *b"ltmp"] {
-        let key = TagKey::new(FourCC(group), format!(r"{}\zone_1", entry.scenario.path));
-        assert!(store.keys().any(|k| *k == key), "missing composed {key}");
+    // The continuous route skips source zone 8. Texture packs use dense
+    // runtime slots while the structure keys retain the disc zone number.
+    for (slot, zone) in [1, 2, 3, 4, 5, 6, 7, 9, 10].into_iter().enumerate() {
+        for group in [*b"sbsp", *b"ltmp"] {
+            let key = TagKey::new(FourCC(group), format!(r"{}\zone_{zone}", entry.scenario.path));
+            assert!(store.keys().any(|k| *k == key), "missing composed {key}");
+        }
+        let pack = level_packs::texture_pack::path_for(data.path(), "010_jungle", slot as u16);
+        assert!(pack.is_file(), "zone {zone} missing {}", pack.display());
     }
-    for (stem, index) in [("010_jungle", 0), ("010_jungle-source", 0), ("010_jungle-source", 1)] {
-        assert!(level_packs::texture_pack::path_for(data.path(), stem, index).is_file(), "{stem} {index}");
+    for index in [0, 1] {
+        let pack = level_packs::texture_pack::path_for(data.path(), "010_jungle-source", index);
+        assert!(pack.is_file(), "missing {}", pack.display());
     }
     let chief = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), h3_convert::characters::CHIEF.biped));
     assert!(store.keys().any(|k| *k == chief));
@@ -776,13 +875,28 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
         &tree.nodes[*index as usize]
     };
     let scnr = &tree.nodes[0];
+    assert_eq!(block(scnr, 0x210).count, 9);
+    assert_eq!(block(scnr, 0x130).count, 10);
     let points = block(scnr, 0x1d8);
     assert_eq!((points.count, points.size), (1, 0x80));
-    assert_eq!(block(scnr, 0x1b8).count, 1);
-    assert_eq!(block(scnr, 0x238).count, 29);
+    let schedule_failures: Vec<_> = result.level.losses.iter()
+        .filter(|(_, reason)| reason.contains("not scheduled"))
+        .collect();
+    assert!(schedule_failures.is_empty(), "incomplete Sierra encounters: {schedule_failures:?}");
+    assert_eq!(block(scnr, 0x1b8).count, 11);
+    assert_eq!(block(scnr, 0x1c0).count, 8);
+    assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
-    assert_eq!((squads.count, squads.size), (3, 0x74));
-    for (i, count) in [4, 1, 4].into_iter().enumerate() {
+    // Crater through Substation, including the Path B ridge sniper.
+    assert_eq!((squads.count, squads.size), (63, 0x74));
+    for (i, count) in [
+        4, 1, 4, 1, 1, 4, 3,
+        1, 1, 4, 8, 4, 4, 1, 1, 4, 2,
+        1, 2, 4, 4, 2, 1, 1, 3, 3,
+        1, 1, 3, 4, 2, 2, 1, 1, 1, 4, 2, 4,
+        2, 2, 3, 1, 1, 6, 1, 1, 6, 1, 1, 6,
+        3, 3, 1, 1, 1, 2, 1, 1, 6, 1, 1, 6, 1,
+    ].into_iter().enumerate() {
         assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
     }
     let mut set = disc::open_set(|| File::open(&iso).map(BufReader::new), "010_jungle").unwrap();
@@ -795,12 +909,20 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     drop(store);
     let dirs = checkout_dirs(&crate::repo_root()).unwrap();
     let sandboxes = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
-    if sandboxes.get("halo1").is_some() {
-        let level = level_ref(&root, "010_jungle").unwrap();
-        let built = build_file(&root, &sandboxes, &level, "halo1").unwrap();
-        let map = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
-        for path in [scenario.path.as_str(), r"halo1\characters\cyborg\cyborg"] {
-            assert!(map.tags().iter().any(|tag| tag.name.as_deref() == Some(path)), "missing {path}");
+    let level = level_ref(&root, "010_jungle").unwrap();
+    for (sandbox, player) in [
+        ("halo1", r"halo1\characters\cyborg\cyborg"),
+        ("halo2", r"objects\characters\masterchief\masterchief"),
+        ("halo3", chief.path.as_str()),
+    ] {
+        if sandbox == "halo1" && sandboxes.get(sandbox).is_none() {
+            continue;
+        }
+        let built = build_file(&root, &sandboxes, &level, sandbox).unwrap_or_else(|e| panic!("{sandbox}: {e}"));
+        let mut map = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
+        check_jungle_cast(&mut map, sandbox);
+        for path in [scenario.path.as_str(), player] {
+            assert!(map.tags().iter().any(|tag| tag.name.as_deref() == Some(path)), "{sandbox}: missing {path}");
         }
     }
     assert!(import(&req, &mut |_| {}).unwrap().maps[0].skipped);
@@ -871,7 +993,7 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
     }
 }
 
-type NoSet = h3_map::resource::MapSet<std::io::Cursor<Vec<u8>>>;
+type NoSet = (h3_map::resource::MapSet<std::io::Cursor<Vec<u8>>>, bool);
 
 #[test]
 fn lightmaps_only_is_a_switch_that_reads_no_other_argument() {
@@ -905,4 +1027,35 @@ fn lightmaps_only_writes_no_store_and_names_a_map_it_cannot_open() {
     assert_eq!(asked, s(&["guardian", "riverworld"]));
     assert!(sum.maps.iter().all(|m| m.failed.as_deref().is_some_and(|w| w.contains("no disc"))), "{:?}", sum.maps);
     assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0, "nothing was written");
+}
+
+#[test]
+fn campaign_cast_sources_prefer_complete_coverage_and_resolve_split_roles_once() {
+    let partial = vec![("a", vec![0, 2]), ("b", vec![1, 2]), ("c", vec![1])];
+    assert_eq!(cast_sources(partial.clone()), [("a", vec![0, 2]), ("b", vec![1])]);
+    let mut complete = partial;
+    complete.push(("d", vec![0, 1, 2]));
+    assert_eq!(cast_sources(complete), [("d", vec![0, 1, 2])]);
+    assert!(cast_sources(vec![("empty", vec![])]).is_empty());
+}
+
+#[test]
+fn campaign_cast_reuses_only_the_exact_completed_export() {
+    let rows: Vec<_> = ["other", "skipped", "failed", "incomplete", "selected"]
+        .into_iter()
+        .map(|stem| {
+            let mut report = MapReport { stem: stem.into(), ..MapReport::default() };
+            report.level.entered = stem != "incomplete";
+            report.skipped = stem == "skipped";
+            report.failed = (stem == "failed").then(|| "failed conversion".into());
+            report.sounds.stored.insert(TagKey::new(FourCC(*b"snd!"), stem.to_owned()));
+            report
+        })
+        .collect();
+    let selected = cast_sounds(&rows, "selected").unwrap();
+    assert_eq!(selected.len(), 1);
+    assert!(selected.iter().all(|k| k.path == "selected"));
+    for name in ["skipped", "failed", "incomplete", "absent"] {
+        assert!(cast_sounds(&rows, name).is_none());
+    }
 }

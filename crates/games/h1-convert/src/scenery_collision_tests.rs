@@ -189,10 +189,10 @@ fn a_placement_turns_yaw_then_pitch_then_roll() {
         Pose::placement([0.0; 3], [0.0, 0.0, FRAC_PI_2]).point(y),
         [0.0, 0.0, 1.0]
     ));
-    // Yaw last: a pitched forward axis turns with it.
+    // Yaw first turns forward onto the pitch axis.
     let p = Pose::placement([1.0, 2.0, 3.0], [FRAC_PI_2, FRAC_PI_2, 0.0]);
-    assert!(near(p.point(x), [1.0, 2.0, 4.0]));
-    assert!(near(p.point(y), [0.0, 2.0, 3.0]));
+    assert!(near(p.point(x), [1.0, 3.0, 3.0]));
+    assert!(near(p.point(y), [1.0, 2.0, 2.0]));
     // `then` is composition.
     let a = Pose::placement([5.0, 0.0, 0.0], [0.3, 0.2, 0.1]);
     let b = Pose::placement([0.0, 1.0, 0.0], [0.7, -0.4, 1.2]);

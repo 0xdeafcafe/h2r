@@ -1,6 +1,5 @@
-//! The Chat: the user's Rush session shown in the Console as the real
-//! Rush view, `rush open <id> --hosted --bare` in its own PTY with the
-//! Shell's Decline backend and painting (docs/apps/studio/studio-chat.md).
+//! Native messages and history over Rush, with a hosted view for approvals
+//! and sign-in (docs/apps/studio/studio-chat.md).
 //!
 //! Opening it asks Rush on a thread whether Claude or Codex is signed in
 //! (`rush spawn claude auth status --json`, `rush spawn codex login
@@ -12,6 +11,8 @@
 //! PTY, which ends `rush open` only: the session's host runs in its own
 //! process session and keeps going. Nothing here builds `rush session
 //! stop`, and Studio keeps no key.
+
+mod native;
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -56,11 +57,11 @@ fn system_runner() -> Runner {
             stdin.write_all(text.as_bytes())?;
         }
         let out = child.wait_with_output()?;
-        let text = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
+        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+        // Successful JSON is stdout only. Diagnostics go to stderr.
+        if !out.status.success() || text.is_empty() {
+            text.push_str(&String::from_utf8_lossy(&out.stderr));
+        }
         Ok((out.status.success(), text.trim().to_owned()))
     })
 }
@@ -155,7 +156,12 @@ pub(super) enum Outcome {
 }
 
 /// The thread's work: the sign-ins, then the session.
+#[cfg(test)]
 pub(super) fn check(run: &Runner, plan: &Plan) -> Outcome {
+    check_for(run, plan, None)
+}
+
+fn check_for(run: &Runner, plan: &Plan, agent: Option<Harness>) -> Outcome {
     // `--bare` needs a recent Rush: say so, never pass the flag to an old one.
     let version = match run(&plan.invocation(vec!["--version".into()])) {
         Ok((ok, out)) => crate::app::rush_bin::check_output(&plan.rush, ok, &out),
@@ -165,10 +171,11 @@ pub(super) fn check(run: &Runner, plan: &Plan) -> Outcome {
         return Outcome::Failed(e);
     }
     let accounts = accounts(run, plan);
-    if !accounts.any() {
+    if !accounts.any() || matches!(agent, Some(Harness::Claude) if !accounts.claude)
+        || matches!(agent, Some(Harness::Codex) if !accounts.codex) {
         return Outcome::SignIn(accounts);
     }
-    match prepare(run, plan, accounts.agent()) {
+    match prepare(run, plan, agent.or_else(|| accounts.agent())) {
         Ok(()) => Outcome::Ready(plan.view()),
         Err(e) => Outcome::Failed(e),
     }
@@ -206,6 +213,7 @@ fn path_env(rush: &Path) -> Vec<(String, String)> {
 enum Phase {
     /// Nothing runs; opening starts the check.
     Idle,
+    Choose(Plan),
     Checking(Receiver<Outcome>, Plan),
     /// No `rush`: the card with its install link.
     NoRush(String),
@@ -225,6 +233,8 @@ pub(super) struct Chat {
     open: bool,
     fresh: bool,
     phase: Phase,
+    native: native::Conversation,
+    agent: Option<Harness>,
     run: Runner,
     /// A `rush session send` on its thread: the message, and what it said.
     sending: Option<(String, Receiver<Result<(), String>>)>,
@@ -238,7 +248,7 @@ impl Default for Chat {
 
 impl Chat {
     pub(super) fn with_runner(run: Runner) -> Self {
-        Self { open: false, fresh: false, phase: Phase::Idle, run, sending: None }
+        Self { open: false, fresh: false, phase: Phase::Idle, run, sending: None, agent: None, native: Default::default() }
     }
 
     pub fn is_open(&self) -> bool {
@@ -254,6 +264,7 @@ impl Chat {
     pub fn close(&mut self) {
         self.open = false;
         self.fresh = false;
+        self.native.focused = false;
         self.phase = Phase::Idle;
     }
 
@@ -262,12 +273,15 @@ impl Chat {
     pub fn new_chat(&mut self, app: &mut App) {
         app.set_chat_session(Some(chat_session::new_session_id()));
         self.fresh = true;
+        self.agent = None;
+        self.native = Default::default();
         self.phase = Phase::Idle;
         self.open = true;
     }
 
     pub fn focused(&self) -> bool {
         match &self.phase {
+            Phase::Running(_, _) if !self.native.hosted => self.native.focused,
             Phase::Running(t, _) | Phase::SigningIn(t, _) => t.focused(),
             _ => false,
         }
@@ -283,6 +297,7 @@ impl Chat {
         let rush = find_rush()?;
         let id = match app.chat_session() {
             Some(id) => id.to_owned(),
+            None if !app.has_chat_messages() => String::new(),
             None => {
                 let id = chat_session::new_session_id();
                 app.set_chat_session(Some(id.clone()));
@@ -308,8 +323,9 @@ impl Chat {
         let (tx, rx) = mpsc::channel();
         let run = self.run.clone();
         let theirs = plan.clone();
+        let agent = self.agent;
         let spawned = std::thread::Builder::new().name("studio-chat".into()).spawn(move || {
-            let _ = tx.send(check(&run, &theirs));
+            let _ = tx.send(check_for(&run, &theirs, agent));
         });
         self.phase = match spawned {
             Ok(_) => Phase::Checking(rx, plan),
@@ -326,6 +342,8 @@ impl Chat {
             Ok(Outcome::Ready(program)) => {
                 // Started: a later open asks Rush (`rush session info`).
                 self.fresh = false;
+                self.agent = None;
+                self.native.refresh();
                 Phase::Running(Terminal::new(program), plan.clone())
             }
             Ok(Outcome::SignIn(accounts)) => Phase::SignIn(accounts, plan.clone()),
@@ -338,14 +356,23 @@ impl Chat {
     pub fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         if matches!(self.phase, Phase::Idle) {
             match self.plan(app) {
+                Ok(plan) if plan.id.is_empty() => self.phase = Phase::Choose(plan),
                 Ok(plan) => self.begin(plan),
                 Err(e) => self.phase = Phase::NoRush(e),
             }
         }
         self.poll();
         let mut next = None;
+        let mut switch = None;
         match &mut self.phase {
             Phase::Idle => {}
+            Phase::Choose(plan) => {
+                if app.has_chat_messages() {
+                    next = Some(Phase::Idle);
+                } else {
+                    switch = self.native.choose(ui, plan, &self.run);
+                }
+            }
             Phase::Checking(..) => crate::ui::states::loading_step(ui, "Checking your Rush sign-in"),
             Phase::NoRush(why) => {
                 if no_rush_card(ui, fonts, why) {
@@ -368,9 +395,14 @@ impl Chat {
                     next = Some(Phase::Idle);
                 }
             }
-            Phase::Running(terminal, _) => {
-                let _font = ui.push_font(fonts.terminal);
-                terminal.draw(ui, app);
+            Phase::Running(terminal, plan) => {
+                switch = self.native.draw(ui, app, plan, &self.run, self.sending.is_some());
+                if self.native.hosted {
+                    let _font = ui.push_font(fonts.terminal);
+                    terminal.draw(ui, app);
+                } else {
+                    terminal.blur();
+                }
             }
             Phase::Failed(e) => {
                 let failure = crate::app::panel_state::Failure::new("The Chat did not open", e);
@@ -382,6 +414,21 @@ impl Chat {
         if let Some(phase) = next {
             self.phase = phase;
         }
+        match switch {
+            Some(native::Switch::Close) => self.close(),
+            Some(native::Switch::New(agent)) => {
+                self.new_chat(app);
+                self.agent = Some(agent);
+            }
+            Some(native::Switch::Resume(id)) => {
+                app.set_chat_session(Some(id));
+                self.native = Default::default();
+                self.fresh = false;
+                self.agent = None;
+                self.phase = Phase::Idle;
+            }
+            None => {}
+        }
         self.pump(app);
     }
 
@@ -392,7 +439,7 @@ impl Chat {
     pub(super) fn pump(&mut self, app: &mut App) {
         if let Some((message, rx)) = &self.sending {
             match rx.try_recv() {
-                Ok(Ok(())) => self.sending = None,
+                Ok(Ok(())) => { self.sending = None; self.native.refresh(); }
                 Ok(Err(e)) => {
                     app.error(format!("The Chat did not take the message: {e}"));
                     let message = message.clone();
@@ -509,7 +556,7 @@ mod tests {
 
     const ID: &str = "0f1e2d3c-4b5a-4697-8877-665544332211";
 
-    fn plan(fresh: bool, dir: &Path) -> Plan {
+    pub(super) fn plan(fresh: bool, dir: &Path) -> Plan {
         Plan {
             rush: "/opt/homebrew/bin/rush".into(),
             id: ID.into(),
@@ -548,6 +595,18 @@ mod tests {
 
     fn version_args() -> Vec<String> {
         vec!["--version".into()]
+    }
+
+    #[test]
+    fn chat_explicit_provider_is_respected_and_never_substituted() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = plan(true, dir.path());
+        let (run, log) = recording(false, Accounts { claude: true, codex: true });
+        assert!(matches!(check_for(&run, &p, Some(Harness::Codex)), Outcome::Ready(_)));
+        assert!(log.lock().unwrap().last().unwrap().windows(2).any(|pair| pair == ["--agent", "codex"]));
+        let signed = Accounts {claude: true, codex: false};
+        let (run, _) = recording(false, signed);
+        assert_eq!(check_for(&run, &p, Some(Harness::Codex)), Outcome::SignIn(signed));
     }
 
     #[test]

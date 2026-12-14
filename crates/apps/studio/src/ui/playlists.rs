@@ -542,7 +542,7 @@ fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
         let mut last = None;
         for m in maps {
             super::map_list::section(ui, &mut last, group);
-            if ui.selectable_config(&m.name).selected(m.id == r.id).build() {
+            if crate::ui::controls::option_row(ui, &m.name, m.id == r.id) {
                 r.id = m.id;
             }
             if !m.description.is_empty() {
@@ -823,7 +823,7 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
             .unwrap_or_else(|| format!("{value} (out of range)"));
         if let Some(_c) = theme::combo(ui, &format!("##raw-{label}"), &shown, 160.0) {
             for (v, l) in options {
-                if ui.selectable_config(*l).selected(*v == *value).build() {
+                if crate::ui::controls::option_row(ui, *l, *v == *value) {
                     *value = *v;
                     fr.seal = true;
                 }

@@ -294,7 +294,8 @@ fn preview_picture(
     // scene to draw them with (app::ui_screens::menu).
     let scenes = if rects { s.scene_viewports() } else { Vec::new() };
     let Some(shot) = s.shot() else {
-        crate::theme::empty_state(ui, icon::SLIDERS, "No screen picked", "Pick a screen and a state in the list.");
+        let why = s.last.as_deref().and_then(|line| line.strip_prefix("draw failed: "));
+        states::failed(ui, "Screen preview failed", why.unwrap_or("No picture was returned"));
         return None;
     };
     ui.same_line();
@@ -464,9 +465,6 @@ pub fn inspector(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    if !states::panel(ui, app, Panel::ScreenInspector) {
-        return;
-    }
     let heading = |t: &str| {
         let f = ui.push_font(fonts.bold);
         ui.text(t);
@@ -477,12 +475,19 @@ pub fn inspector(
     if app.ui_screens.has_disc() {
         let tag = crate::app::ui_screens::menu::MAIN_MENU_TAG;
         let shown = matches!(app.ui_screens.pick.as_ref(), Some(Pick::Retail { tag: t, .. }) if t == tag);
-        if !shown && ui.button(format!("{} Main menu##ui-main-menu", icon::FLAG)) {
-            actions.push(Action::UiPick(Pick::retail(tag)));
+        if !shown {
+            if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Main menu##ui-main-menu", icon::FLAG)) {
+                actions.push(Action::UiPick(Pick::retail(tag)));
+            }
+            ui.set_item_tooltip("Show the main menu screen of the disc's mainmenu.map");
         }
-        ui.set_item_tooltip("Show the main menu screen of the disc's mainmenu.map");
     }
+    // The preview owns the selection prompt. A folder has no widget or checks.
     let s = &mut app.ui_screens;
+    if s.pick.is_none() {
+        st.hot = None;
+        return;
+    }
     let native = matches!(s.pick.as_ref(), Some(Pick::Native { .. }));
     if native {
         heading("Page");
@@ -494,35 +499,32 @@ pub fn inspector(
                 if i > 0 {
                     ui.same_line();
                 }
-                if ui.button_with_size(format!("{label}##pad-{label}"), [56.0, 0.0]) {
+                if crate::theme::ButtonKind::Secondary.draw_sized(ui, format!("{label}##pad-{label}"), 56.0) {
                     actions.push(Action::UiPress(*input));
                 }
             }
         }
         match &s.last {
+            Some(l) if l.starts_with("draw failed: ") => {}
             Some(l) => ui.text_disabled(l),
             None => ui.text_disabled("Press a button to step the page."),
         }
         ui.spacing();
         ui.separator();
     }
-    if s.pick.is_some() {
-        edit::selected(ui, app, &mut st.edit, fonts, actions);
-        if theme::fold(ui, "Elements##ui-widgets", true) {
-            edit::widget_list(ui, app, &mut st.edit, actions);
-        }
-        ui.spacing();
-        ui.separator();
+    edit::selected(ui, app, &mut st.edit, fonts, actions);
+    if theme::fold(ui, "Elements##ui-widgets", true) {
+        edit::widget_list(ui, app, &mut st.edit, actions);
     }
+    ui.spacing();
+    ui.separator();
     let s = &mut app.ui_screens;
-    heading("Checks");
     st.hot = None;
-    match s.shot() {
-        None => states::empty(ui, "Nothing drawn yet: the checks run on the picture"),
-        Some(shot) if shot.view.is_none() => {
-            ui.text_wrapped("A retail screen: drawn as the disc has it, not checked.")
-        }
-        Some(shot) => {
+    if let Some(shot) = s.shot() {
+        heading("Checks");
+        if shot.view.is_none() {
+            ui.text_wrapped("Checks are unavailable for retail screens.");
+        } else {
             if shot.findings.is_empty() {
                 ui.text_colored(theme::OK, format!("{} every check passes", icon::CHECK));
             }
@@ -538,22 +540,21 @@ pub fn inspector(
                 ));
             }
         }
+        ui.spacing();
+        ui.separator();
+        if let Some(json) = st.hovered.clone().and_then(|id| s.widget_json(&id)) {
+            heading("Hovered widget");
+            ui.text(json);
+            ui.spacing();
+            ui.separator();
+        }
     }
-    ui.spacing();
-    ui.separator();
-    heading("Widget");
-    match st.hovered.clone().and_then(|id| s.widget_json(&id)) {
-        Some(json) => ui.text(json),
-        None => ui.text_disabled("Hover a widget in the picture."),
-    }
-    ui.spacing();
-    ui.separator();
     heading("Export");
     ui.text_wrapped(
         "The picture, its widgets as JSON and the sheet of every screen, into a folder \
          outside any Git checkout.",
     );
-    if ui.button(format!("{} Export...", icon::SAVE))
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Export…", icon::SAVE))
         && dialogs
         && let Some(dir) = rfd::FileDialog::new()
             .set_title("Export the screen into a folder")

@@ -27,6 +27,14 @@ pub const HARD: u32 = 6;
 /// Notes kept.
 pub const NOTES: usize = 16;
 
+/// One sample of a living unit. The script volume test takes the world
+/// bounding centre, while point destinations use the unit origin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Position {
+    pub origin: [f32; 3],
+    pub centre: [f32; 3],
+}
+
 /// One waypoint.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Leg {
@@ -64,6 +72,9 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 #[derive(Clone, Debug)]
 pub struct Route {
     legs: Vec<Leg>,
+    /// A single destination hands back control and must actually be
+    /// reached, even when the next floor is within the usual Z band.
+    pub(super) direct: bool,
     looped: bool,
     within: f32,
     /// Ticks without progress before a replan; twice that, a skip.
@@ -93,6 +104,7 @@ impl Route {
     pub fn new(legs: Vec<Leg>, looped: bool, within: f32, window: u32) -> Route {
         Route {
             done: legs.is_empty(),
+            direct: false,
             legs,
             looped,
             within,
@@ -122,6 +134,15 @@ impl Route {
         self.done
     }
 
+    /// Navigation-only routes and single destinations give back the seat.
+    pub(super) fn handback(&self, engage: bool) -> Option<&'static str> {
+        (self.done && (self.direct || !engage)).then_some(if self.skipped == 0 {
+            "arrived"
+        } else {
+            "stuck"
+        })
+    }
+
     fn note(&mut self, line: String) {
         if self.notes.len() == NOTES {
             self.notes.pop_front();
@@ -130,9 +151,15 @@ impl Route {
     }
 
     /// Whether `p` has reached `leg`.
-    pub fn reaches(&self, leg: &Leg, p: [f32; 3]) -> bool {
-        if leg.volume.is_some_and(|b| b.contains(p)) {
-            return true;
+    pub fn reaches(&self, leg: &Leg, position: Position) -> bool {
+        if let Some(volume) = leg.volume {
+            // Match hs_runtime::VolumeHost::volume_holds. Near a trigger
+            // floor the origin and bounding centre can be on opposite sides.
+            return volume.contains(position.centre);
+        }
+        let p = position.origin;
+        if self.direct {
+            return distance(p, leg.goal) <= self.within;
         }
         let across = ((p[0] - leg.goal[0]).powi(2) + (p[1] - leg.goal[1]).powi(2)).sqrt();
         across <= self.within && (p[2] - leg.goal[2]).abs() <= Z_BAND
@@ -169,7 +196,7 @@ impl Route {
     pub fn step(
         &mut self,
         tick: u32,
-        p: Option<[f32; 3]>,
+        p: Option<Position>,
         firing: bool,
         cinematic: bool,
     ) -> Command {
@@ -206,7 +233,7 @@ impl Route {
                 replan: false,
             };
         }
-        let d = distance(p, self.legs[self.index].goal);
+        let d = distance(p.origin, self.legs[self.index].goal);
         self.distance = Some(d);
         if self.best.is_none_or(|b| d < b - PROGRESS) {
             self.best = Some(d);

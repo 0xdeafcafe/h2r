@@ -16,7 +16,7 @@
 //!
 //! | Shape | Evaluators | Body |
 //! |---|---|---|
-//! | atom | `0x2a6b30`..`0x2a70d0`, `0x2a7160`, `0x2a7850`, `0x2a78e0`, `0x2a7970`, `0x2a7fc0`, `0x2a8040`, `0x2a8130` | the record's kind word `+4`, then its cells (`+0x28`, `+0x2c`, a real at `+8`, `+0xc`, a word at `+6`), then the park |
+//! | atom | `0x2a6b30`..`0x2a70d0`, `0x2a7160`, `0x2a7850`, `0x2a78e0`, `0x2a7970`, `0x2a7d70`, `0x2a7fc0`, `0x2a8040`, `0x2a8130` | the record's kind word `+4`, then its cells (`+0x28`, `+0x2c`, a real at `+8`, `+0xc`, a word at `+6`), then the park |
 //! | guest call | `0x2a6920`, `0x2a71e0`, `0x2a7620`, `0x2a7690`, `0x2a7c60`, `0x2a7cf0`, `0x2a7df0`, `0x2a81b0`, `0x2a8220`, `0x2a8290`, `0x2a8300`, `0x2a8370`, the faces `0x2a74a0`, `0x2a7520`, `0x2a75a0` | the AI's command-script entry as a [`SoundCall`] (the driver runs it between segments), then the park |
 //! | field | `0x2a72a0`, `0x2a7350`, `0x2a76f0`, `0x2a77d0` | bytes, words and reals stored in the record |
 //!
@@ -34,7 +34,7 @@ use super::{Body, Host, HostResult, NONE, Spec, VOID};
 use hs::vm::Cell;
 
 /// The record's fields these builtins store: the kind word, the real, the
-/// word the behaviour and grenade kinds carry, the two handles.
+/// word the death, behaviour and grenade kinds carry, the two handles.
 const KIND: u32 = 0x04;
 const WORD: u32 = 0x06;
 const REAL: u32 = 0x08;
@@ -83,6 +83,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_7970, "cs_jump_to_point", jump_to_point),
     Spec::new(0x002a_7c60, "cs_custom_animation", custom_animation),
     Spec::new(0x002a_7cf0, "cs_play_line", play_line),
+    Spec::new(0x002a_7d70, "cs_die", die),
     Spec::new(0x002a_7df0, "cs_teleport", teleport),
     Spec::new(0x002a_7fc0, "cs_go_to_vehicle", go_to_vehicle),
     Spec::new(0x002a_8040, "cs_set_behavior", set_behavior),
@@ -185,14 +186,23 @@ fn grenade(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     Ok(VOID)
 }
 
-/// `0x2a8040` (`cs_set_behavior`, behaviour): kind 0xe and the word `+6`
-/// (`mov cx,[eax]`).
-fn set_behavior(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
-    if h.command_script_store(KIND, &0x0eu16.to_le_bytes())? {
+/// Both evaluators copy the argument's low word (`mov cx,[eax]`) to `+6`.
+fn word_atom(h: &mut dyn Host, a: &[Cell], kind: u16) -> HostResult<Cell> {
+    if h.command_script_store(KIND, &kind.to_le_bytes())? {
         h.command_script_store(WORD, &(a[0].0 as u16).to_le_bytes())?;
     }
     h.park_thread()?;
     Ok(VOID)
+}
+
+/// `0x2a7d70` (`cs_die`, short). The command interpreter handles the death.
+fn die(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    word_atom(h, a, 0x0d)
+}
+
+/// `0x2a8040` (`cs_set_behavior`, behaviour).
+fn set_behavior(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    word_atom(h, a, 0x0e)
 }
 
 /// `cs_jump` and `cs_jump_to_point`: kind `kind`, the two reals at `+8` (the

@@ -65,7 +65,29 @@ rows, each reading back through `tags::Localization` byte-identical.
 
 Halo 2 chooses the interaction and item, then looks up the prompt string ID at `0x13925f`. `h1_assets::text::multiplayer::PickupText` builds a shared event `hmt ` from Halo 1's `hudg` templates, attaches it at `scnr +0x208` and binds the route IDs to the rebuilt item slots; `h1_runtime::h1_hud_text` expands the selected template. Field offsets and the sandbox picture rules: [reference](notes/2026-12-05-text-reference.md#multiplayer-pickup-text).
 
+The pickup argument can name an [installed font glyph](../../../platform/input/button-icons.md#halo-1-weapon-glyphs) or a silhouette in the map. For U+E500 through U+E5FF, `h1_runtime::h1_hud_text::silhouettes` reads the matching row of the converted `hmt ` tag. The guest and [native overlay](../../../engine/native-render/ui/native-hud-overlay.md#glyphs) share the row's advance and offsets, and the overlay draws its ARGB4444 pixels. The map marker, row index, dimensions, byte count and cache key are checked before a row is used.
+
 ## Script control and the native HUD draw
+
+Halo 1 campaign scripts control tutorial timing, including the cryotube
+calibration. On these levels, `h1_runtime::h1_hud_text` skips Halo 2's automatic
+lessons at `HUD_TRAINING_DRAW` (`0x1e6fe0`) unless the box has an explicit
+scripted message. This applies across HUD and sandbox choices and to resumed
+checkpoints. CE help and objectives keep their own visibility controls.
+
+Across all HUD styles, `h1_hud_text::mission_ink` gives scripted help and objectives a black one-pixel shadow. Help takes the mission's flash colour and opacity. Objectives keep their own colour and fade. Contextual prompts such as a vehicle exit use Halo 2's own prompt colours.
+
+At `HUD_TEXT_SETUP` the fourth stack argument points to the face colour
+(`0x13edbc` → `0x13ec70`) and EDI supplies the shadow (`0x13edd6`).
+The substitution hook restores both caller locals after setup because
+the countdown reuses them in the opposite order.
+
+The exit prompt disappears when the rider starts leaving the seat.
+`h1_hud_text::prompts::exit_subject` checks the unit's active exit action
+(`0x1d`, tested at `0xeaba2`) because the parent and seat remain set
+through the Pelican exit animation.
+
+The scenario countdown uses `sim_script::natives::hud_timer` and the same HUD fields that `h1_runtime::h1_hud_text::timer` draws. The Maw's escape script reads `hud_get_timer_ticks` at the finish volume. A positive value starts the finale. Zero or less runs the timeout sequence.
 
 Every HUD builtin slot (664 to 672 messages and timers, 657 to 663 controls, 903 `display_scenario_help`) has a native evaluator that `h1_campaign::scripts::hud::BUILTINS` checks by address and signature in the retail XBE. `h1_runtime::h1_hud_text` draws the selected message through Halo 2's legacy HUD path, with the countdown, help flashing and widget colours handled in its hooks. Slot table, evaluator addresses and draw path: [reference](notes/2026-12-05-text-reference.md#script-control-and-the-native-hud-draw).
 
@@ -86,7 +108,9 @@ otherwise unchanged. **CE-V:** every `ustr` and `hmt ` of `dangercanyon` and
 A text tag is found in `loc.map` by its path. With no `loc.map` (the owner's
 `h1pc` has none), it is the inline copy of the same group and path in a text
 donor: the import's `--ce` folders' `ui.map`, then the Xbox disc's `ui.map`
-(`h1_map::TextDonor`, `H1Map::resolve`). In `h1pc`, `ui.map` holds 101 of each
+(`h1_map::TextDonor`, `H1Map::resolve`).
+
+In `h1pc`, `ui.map` holds 101 of each
 PC level's 104 text paths, the HUD messages and pickup text among them; the
 three it lacks (both `pause_game_options` and `var_kill_penalty`, under
 `ui\shell\`) are Halo PC's own shell menu text, which the Xbox disc's `ui.map`

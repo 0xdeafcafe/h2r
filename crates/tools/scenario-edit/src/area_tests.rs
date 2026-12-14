@@ -89,7 +89,7 @@ fn an_area_follows_its_flag_through_a_swap_removal() {
     assert_eq!(s.area(1).unwrap().shape, Shape::Radius(3.0));
 }
 
-/// Three flags of one hill type and identifier are a hill's corners and
+/// Three flags of one hill type are a hill's corners and
 /// take no area; a lone flag of the type does.
 #[test]
 fn a_hill_with_corners_takes_no_area() {
@@ -115,8 +115,10 @@ fn a_hill_with_corners_takes_no_area() {
         .unwrap_err();
     let Error::Declined(why) = e else { panic!("{e}") };
     assert_eq!(why, "a hill with corners takes no area");
-    // Another hill number is a lone flag.
     h.apply(&mut s, Command::set(FLAGS, 2, "identifier", Value::Int(1))).unwrap();
+    assert!(s.is_hill_corner(2) && s.is_hill_corner(0));
+    // Another hill number is a lone flag.
+    h.apply(&mut s, Command::set(FLAGS, 2, "type", Value::Int(12))).unwrap();
     assert!(!s.is_hill_corner(2) && !s.is_hill_corner(0));
     h.apply(&mut s, Command::area(2, Some(Area::radius(2.0)))).unwrap();
 }
@@ -134,7 +136,7 @@ fn converting_a_hills_corners_gives_a_zone_that_holds_the_same_points() {
         }
         s.apply(Command::set(FLAGS, i, "position", Value::Vec3(*at))).unwrap();
         s.apply(Command::set(FLAGS, i, "type", Value::Int(11))).unwrap();
-        s.apply(Command::set(FLAGS, i, "identifier", Value::Int(0))).unwrap();
+        s.apply(Command::set(FLAGS, i, "identifier", Value::Int((i / 2) as i64))).unwrap();
     }
     let before = Area::of_hill(&corners).unwrap();
     assert_eq!(s.hill_corners(2), vec![0, 1, 2, 3]);

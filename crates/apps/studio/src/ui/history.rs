@@ -180,11 +180,11 @@ fn start(ui: &Ui, st: &mut HistoryUi, actions: &mut Vec<Action>) {
         .build();
     let folder = st.folder.trim().to_owned();
     let _disabled = ui.begin_disabled_with_cond(folder.is_empty());
-    if ui.button("Start history here") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Start history here") {
         command(actions, m::HISTORY_START, json!({"root": folder}));
     }
     ui.same_line();
-    if ui.button("Open existing") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Open existing") {
         command(actions, m::HISTORY_OPEN, json!({"root": folder}));
     }
 }
@@ -297,12 +297,12 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
         };
         let s = e.staged.map_or("·", word);
         let w = e.unstaged.map_or("·", word);
-        if ui.small_button(format!("{s}##staged")) && e.staged.is_some() {
+        if crate::theme::ButtonKind::Ghost.draw(ui, format!("{s}##staged")) && e.staged.is_some() {
             command(actions, m::HISTORY_DIFF, json!({"path": e.path, "staged": true}));
         }
         ui.set_item_tooltip("Staged: the index against the last commit");
         ui.same_line();
-        if ui.small_button(format!("{w}##working")) && e.unstaged.is_some() {
+        if crate::theme::ButtonKind::Ghost.draw(ui, format!("{w}##working")) && e.unstaged.is_some() {
             command(actions, m::HISTORY_DIFF, json!({"path": e.path, "staged": false}));
         }
         ui.set_item_tooltip("Working: the file against what is staged");

@@ -697,8 +697,7 @@ impl App {
     pub fn base_print(&self, block: BlockKind, index: u32) -> Result<forge_doc::Print, String> {
         let source = self.session.source().ok_or("no map is open")?;
         let scenario = self.session.scenario().ok_or("no map is open")?;
-        let bytes = source.read_base().map_err(|e| format!("reading the open map: {e}"))?;
-        let map = map::Map::from_reader(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        let map = source.base().open().map_err(|e| format!("reading the open map: {e}"))?;
         forge_build::base_print(&map, scenario, block, index).map_err(|e| e.to_string())
     }
 

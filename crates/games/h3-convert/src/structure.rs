@@ -39,9 +39,9 @@ use h1_store::{Built, Refs};
 use h3_map::resource::{MapSet, ResourceData, Zone};
 use h3_map::tag::Struct;
 use h3_map::{FourCc, TagId as H3Id};
-use map::build::{Block, FixupKind, TagPayload, TagSet};
+use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
-use tags::collision::{BSP_BLOCKS_SIZE, BSP_STRIDES, Bsp};
+use tags::collision::Bsp;
 use tags::repo::TagKey;
 
 use crate::geometry::{self, Compression, MeshDef};
@@ -50,19 +50,9 @@ use crate::{Error, Result, collision, invalid};
 
 /// The Halo 2 group of every material reference written.
 pub const SHADER: FourCC = FourCC(*b"shad");
-/// Halo 2 instanced geometry definition size (`sbsp+0x138`).
-pub const DEFINITION: usize = 0xc8;
-/// Offset of a definition's collision BSP.
-pub const DEFINITION_COLLISION: usize = 0x70;
-/// Offset of a definition's BSP physics block: one `0x70` slot
-/// (`tags::collision::BSP_PHYSICS_SIZE`), the engine's instance shape
-/// (`[definition + 0xb4]`, docs/engine/sim-collision/collision-queries-entries.md,
-/// entry J).
-pub const DEFINITION_PHYSICS: usize = 0xb0;
-/// Halo 2 placement size (`sbsp+0x140`).
-pub const PLACEMENT: usize = 0x58;
-/// Cluster field: the instance MOPP code block.
-pub const CLUSTER_INSTANCE_MOPP: usize = 0xa8;
+pub use h1_convert::instances::{
+    CLUSTER_INSTANCE_MOPP, DEFINITION, DEFINITION_COLLISION, DEFINITION_PHYSICS, PLACEMENT,
+};
 /// Halo 3 instanced geometry definition size in the structure resource.
 pub const H3_DEFINITION: u32 = 0xb8;
 /// Halo 3 placement flag bit 3: the placement collides.
@@ -687,7 +677,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     }
     let bsps_at = ResourceData::definition_offset(bsps_at.expect("non-empty"))?;
     let mut losses = Losses::default();
-    let collision = collision::decode_counted(
+    let collision = collision::decode_structure(
         &collision::read_blocks(&res, bsps_at)?,
         &mut map_material,
         &mut losses.structure,
@@ -1262,7 +1252,7 @@ impl Converted {
             _ => return Err(invalid("the structure writer left no sbsp")),
         };
         crate::acoustics::put_structure_palettes(&mut root, self.acoustics.palettes(|k| refs.id(k)));
-        self.write_instances(&mut root, sbsp)?;
+        self.write_instances(&mut root)?;
         if let Some(pf) = &self.pathfinding {
             if pf.checksum != self.checksum || pf.instance_refs.len() != self.placements.len() {
                 return Err(invalid("navigation checksum or placement count does not match BSP"));
@@ -1280,132 +1270,33 @@ impl Converted {
         Ok(Written { set, sbsp, ltmp, refs, root, light })
     }
 
-    /// The level's Havok MOPP code block (`sbsp+0x1e0`): every structure
-    /// surface (key type 1) and every collidable placement (key type 2,
-    /// [`mopp::geom::instance_key`]) over the world box of its definition's
-    /// collision. Havok finds instanced geometry only through this program:
-    /// the structure shape's box query (`0x001eea50`) takes each type 2 key
-    /// to the placement's definition surfaces, so a body (a biped's ground
-    /// contacts) collides with an instance only when the level's program
-    /// keys it (docs/games/h3/geometry.md, "Instance physics").
-    pub fn level_mopp(&self) -> Result<Vec<u8>> {
-        let mut surfaces = mopp::geom::structure_surfaces(&self.collision);
-        for (i, p) in self.placements.iter().enumerate() {
-            let Some(d) = self.definitions.get(p.definition as usize) else {
-                continue;
-            };
-            if !p.collidable() || d.collision.surfaces.is_empty() {
-                continue;
-            }
-            if i > 0xffff {
-                return Err(invalid("over 65535 placements"));
-            }
-            let mut lo = [f32::INFINITY; 3];
-            let mut hi = [f32::NEG_INFINITY; 3];
-            for v in &d.collision.vertices {
-                let w = p.point(v.point);
-                for a in 0..3 {
-                    lo[a] = lo[a].min(w[a]);
-                    hi[a] = hi[a].max(w[a]);
-                }
-            }
-            surfaces.push(mopp::Surface {
-                key: mopp::geom::instance_key(i),
-                vertices: vec![lo, hi],
-            });
+    fn physics_instances(&self) -> h1_convert::instances::Instances<&Bsp> {
+        use h1_convert::instances as physics;
+        physics::Instances {
+            definitions: self.definitions.iter().map(|d| physics::Definition {
+                checksum: d.checksum,
+                centre: d.centre,
+                radius: d.radius,
+                collision: &d.collision,
+            }).collect(),
+            placements: self.placements.iter().map(|p| physics::Placement {
+                scale: p.scale,
+                basis: p.basis,
+                position: p.position,
+                definition: p.definition,
+                collidable: p.collidable(),
+                sphere: p.sphere,
+            }).collect(),
         }
-        Ok(mopp::build(&surfaces).to_block())
     }
 
-    /// Adds the instanced geometry definitions (each with its BSP physics
-    /// slot), placements and each cluster's instance MOPP to the written
-    /// `sbsp` root; `own` is the `sbsp`'s own tag datum.
-    pub fn write_instances(&self, root: &mut Block, own: TagId) -> Result<()> {
-        if self.placements.is_empty() {
-            return Ok(());
-        }
-        let mut defs = Block::zeroed(DEFINITION * self.definitions.len());
-        for (k, d) in self.definitions.iter().enumerate() {
-            let at = DEFINITION * k;
-            // No render geometry: subpart count (+0x24) 0, no raw block
-            // (pointer, owner and cache handle none).
-            defs.put_u32(at + 0x28, u32::MAX)
-                .put_u32(at + 0x40, u32::MAX)
-                .put_u32(at + 0x48, u32::MAX);
-            defs.put_u32(at + 0x54, d.checksum);
-            // The BSP physics slot, one per definition as a `coll`
-            // permutation has one per BSP: the engine's instance shape is
-            // the slot (`[definition + 0xb4]`, its MOPP wrapper at `+0x40`).
-            let (slot, _) = h1_convert::bsp_physics::slot(&d.collision, own);
-            defs.block((at + DEFINITION_PHYSICS) as u32, 1, slot.aligned(16));
-            for (a, v) in d.centre.iter().enumerate() {
-                defs.put_f32(at + 0x58 + 4 * a, *v);
-            }
-            defs.put_f32(at + 0x64, d.radius);
-            let bytes = d.collision.encode_blocks(0);
-            let mut from = BSP_BLOCKS_SIZE;
-            for (i, stride) in BSP_STRIDES.iter().enumerate() {
-                let count = u32::from_le_bytes(bytes[8 * i..8 * i + 4].try_into().expect("4"));
-                let len = count as usize * stride;
-                if count > 0 {
-                    defs.block(
-                        (at + DEFINITION_COLLISION + 8 * i) as u32,
-                        count,
-                        Block::new(bytes[from..from + len].to_vec()),
-                    );
-                }
-                from += len;
-            }
-        }
-        let mut places = Block::zeroed(PLACEMENT * self.placements.len());
-        for (k, p) in self.placements.iter().enumerate() {
-            let at = PLACEMENT * k;
-            places.put_f32(at, p.scale);
-            for (r, row) in p.basis.iter().enumerate() {
-                for (a, v) in row.iter().enumerate() {
-                    places.put_f32(at + 4 + 12 * r + 4 * a, *v);
-                }
-            }
-            for (a, v) in p.position.iter().enumerate() {
-                places.put_f32(at + 0x28 + 4 * a, *v);
-            }
-            places.put_u16(at + 0x34, p.definition as u16);
-            for (a, v) in p.sphere.0.iter().enumerate() {
-                places.put_f32(at + 0x3c + 4 * a, *v);
-            }
-            places.put_f32(at + 0x48, p.sphere.1);
-        }
-        root.block(0x138, self.definitions.len() as u32, defs);
-        root.block(0x140, self.placements.len() as u32, places);
-        let clusters = root
-            .fixups
-            .iter_mut()
-            .find_map(|f| match &mut f.kind {
-                FixupKind::Block { child, .. } if f.offset == 0x9c => Some(child),
-                _ => None,
-            })
-            .ok_or_else(|| invalid("the written sbsp has no cluster block"))?;
-        for (c, list) in self.cluster_placements.iter().enumerate() {
-            if list.is_empty() {
-                continue;
-            }
-            let surfaces: Vec<mopp::Surface> = list
-                .iter()
-                .map(|&i| {
-                    let (c, r) = self.placements[usize::from(i)].sphere;
-                    mopp::Surface {
-                        key: u32::from(i),
-                        vertices: vec![c.map(|v| v - r), c.map(|v| v + r)],
-                    }
-                })
-                .collect();
-            let code = mopp::build(&surfaces).to_block();
-            clusters.block(
-                (h1s::CLUSTER * c + CLUSTER_INSTANCE_MOPP) as u32,
-                code.len() as u32,
-                Block::new(code).aligned(16),
-            );
-        }
-        Ok(())
+    /// The level MOPP keys both terrain surfaces and collidable instances.
+    pub fn level_mopp(&self) -> Result<Vec<u8>> {
+        Ok(self.physics_instances().level_mopp(&self.collision)?)
+    }
+
+    /// Instanced collision, BSP physics slots and per-cluster MOPPs.
+    pub fn write_instances(&self, root: &mut Block) -> Result<()> {
+        Ok(self.physics_instances().write_instances(root, TagId::NULL, &self.cluster_placements)?)
     }
 }

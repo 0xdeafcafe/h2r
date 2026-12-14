@@ -7,10 +7,9 @@
 //! 1. controller 0's last profile, by the name the game keeps for it
 //!    (`0x51084c + 0x40 * controller`, [`LAST_PROFILE`]), when it is a saved
 //!    file;
-//! 2. else the first saved profile in the data dir ([`SAVED_FILES`],
-//!    content type 0, built-ins left out);
-//! 3. else a new saved profile with the caller's default name, made as the profile UI's
-//!    create makes one ([`CREATE_PROFILE`], `0x238553`).
+//! 2. else the first saved profile in the data dir ([`SAVED_FILES`], type 0);
+//! 3. else the game's built-in Default for a campaign. Only Studio creates
+//!    a profile ([`CREATE_PROFILE`], `0x238553`), named [`STUDIO`].
 //!
 //! Signing in is the non-Live branch of the menus' "sign this saved
 //! profile in" (`0x19060a`): reset the slot's profile-UI record
@@ -99,6 +98,8 @@ pub enum Source {
     Last,
     /// The first saved profile in the data dir.
     Saved,
+    /// The game's built-in Default, with no save on disk.
+    BuiltIn,
     /// A new saved profile.
     Created,
 }
@@ -135,9 +136,15 @@ fn slot_name(m: &dyn guest_layout::GuestMemory, port: u32) -> Result<String, Mem
     Ok(String::from_utf16_lossy(&units))
 }
 
-/// The saved profile controller 0 signs in with: its last, else the first
-/// saved one, else none. `scratch` is [`SCRATCH_LEN`] bytes of ours.
-async fn find(cx: &Cx, scratch: u32) -> Result<Option<(u32, Source)>, EntryError> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Launch {
+    Campaign,
+    Studio,
+}
+
+/// `scratch` is [`SCRATCH_LEN`] bytes of ours. Let retail build the handles,
+/// including its generation bits, even for the built-in Default.
+async fn find(cx: &Cx, scratch: u32, launch: Launch) -> Result<Option<(u32, Source)>, EntryError> {
     cx.write(|m| m.set_u32(scratch + HANDLE, NO_FILE)).map_err(fault)?;
     let found = cx
         .call(GuestCall::new(LAST_PROFILE).eax(PORT).ecx(scratch + HANDLE))
@@ -154,7 +161,7 @@ async fn find(cx: &Cx, scratch: u32) -> Result<Option<(u32, Source)>, EntryError
         PROFILES,
         scratch + COUNT,
         scratch + HANDLES,
-        0,
+        u32::from(launch == Launch::Campaign),
     ]))
     .await?;
     let listed = cx
@@ -163,32 +170,42 @@ async fn find(cx: &Cx, scratch: u32) -> Result<Option<(u32, Source)>, EntryError
             (0..n).map(|i| m.u32(scratch + HANDLES + 4 * i)).collect()
         })
         .map_err(fault)?;
-    Ok(listed.into_iter().find(|&h| saved(h)).map(|h| (h, Source::Saved)))
+    if let Some(h) = listed.iter().copied().find(|&h| saved(h)) {
+        return Ok(Some((h, Source::Saved)));
+    }
+    if launch == Launch::Campaign {
+        return Ok(listed
+            .into_iter()
+            .find(|&h| h != NO_FILE && h & BUILT_IN != 0)
+            .map(|file| (file, Source::BuiltIn)));
+    }
+    Ok(None)
 }
 
 /// Signs controller 0 into Studio's bot lobby.
 /// `scratch` is [`SCRATCH_LEN`] bytes of guest memory of ours.
 pub async fn sign_in(cx: &Cx, scratch: u32) -> Result<SignedIn, EntryError> {
-    sign_in_local(cx, scratch, STUDIO).await
+    sign_in_local(cx, scratch, Launch::Studio).await
 }
 
-/// Signs controller 0's local profile in. An already signed-in profile
-/// takes precedence over the saved profiles and the supplied new name.
-pub async fn sign_in_local(
-    cx: &Cx,
-    scratch: u32,
-    default_name: &str,
-) -> Result<SignedIn, EntryError> {
+/// Direct play uses an existing profile only, after the menu has populated
+/// the saved-file index.
+pub async fn sign_in_campaign(cx: &Cx, scratch: u32) -> Result<SignedIn, EntryError> {
+    sign_in_local(cx, scratch, Launch::Campaign).await
+}
+
+async fn sign_in_local(cx: &Cx, scratch: u32, launch: Launch) -> Result<SignedIn, EntryError> {
     if cx.read(|m| guest::signed_in(m, PORT)).map_err(fault)? {
         let name = cx.read(|m| slot_name(m, PORT)).map_err(fault)?;
         return Ok(SignedIn { source: Source::Already, name });
     }
-    let (file, source) = match find(cx, scratch).await? {
-        Some(found) => found,
-        None => {
+    let (file, source) = match (launch, find(cx, scratch, launch).await?) {
+        (_, Some(found)) => found,
+        (Launch::Campaign, None) => return Err(refused("the menu listed no saved or built-in profile")),
+        (Launch::Studio, None) => {
             let name = scratch + NAME;
             cx.write(|m| {
-                let units: Vec<u8> = default_name
+                let units: Vec<u8> = STUDIO
                     .encode_utf16()
                     .chain([0])
                     .flat_map(u16::to_le_bytes)
@@ -202,7 +219,7 @@ pub async fn sign_in_local(
                 .eax;
             if file == NO_FILE {
                 return Err(refused(format!(
-                    "the game could not make the {default_name:?} profile"
+                    "the game could not make the {STUDIO:?} profile"
                 )));
             }
             (file, Source::Created)
@@ -217,7 +234,7 @@ pub async fn sign_in_local(
         != 0;
     if !loaded {
         return Err(refused(format!(
-            "saved profile {file:#x} did not load"
+            "profile {file:#x} did not load"
         )));
     }
     cx.call(GuestCall::new(REMEMBER).eax(PORT).args([record + RECORD_BLOCK + BLOCK_NAME]))

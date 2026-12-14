@@ -34,8 +34,9 @@ same screen modes.
 | `sbr.speed` | text, font 6 | (101, −68) | moving: an arrow for the way of travel against the aim ([Direction arrows](hud-kit.md#direction-arrows)) and the horizontal speed, `(arrow) 7.2 m/s`; falling, the fall speed after it, `(arrow) 2.1  (down) 12.4 m/s`. Hidden under 0.2 m/s |
 | `sbr.fall` | meter, the battery strip's last 64 columns | (101, −41) | on a fall toward a seam: the drop from the apex against the 3.35 to 3.60 window; full inside it, fading to empty one world unit outside (`window`) |
 | `sbr.steer` | text, font 6 | (171, −47) | beside the bar: `On seam` when the predicted landing (the stick held as it is) is caught and drifting the seam's way, `(arrow) Drift` when it is caught and is not, else an arrow for the way from the landing to the seam's landing point against the aim and how far, `(arrow) 0.40 m` ([superbounce.md](../../live/superbounce/superbounce-spots.md#the-landing-point)) (`steer_text`); `Out of reach`, with no arrow and the bar kept, when the landing is off the seam and the stick cannot bring it in. Its `longest` is `Out of reach`. It carries no percentage: the approach guide's box has the one verdict ("The approach guide") |
-| `sbr.info` | text, font 6 | (101, −26) | `info_text` picks the first available line in order of priority. Launch speed comes first, then ranked seams, primed fall, last miss and finally the live chain count |
-| `sbr.kinds` | text, font 6 | (101, −118): y 326, 8 over the arming bar (y 355 to 368) as the speed row is 8 under it | the kinds of seam the seam lines are on, how many seams of them the map has, and the flashlight's glyph twice, the double tap that switches them: `Targets: Likely (4)  (W)(W)` (`kinds_text`). The glyph is White (U+E105), or X (U+E102) on Bumper Jumper, which the button swap redraws as the bound key. Shown whenever the map is scanned and has a spot; for two seconds after a switch it names the new kinds and flashes the help record (`Flash(Help)`, `kinds_value`) ([superbounce.md](../../live/superbounce/superbounce.md#targets)). Its `longest` is `Targets: Common (888)  (W)(W)` |
+| `sbr.focus` | text, font 6 | centre (0, −204) | With the Pogo equipped and approach guide enabled, points to the prime or run-up and shows release, exit and jump cues. In flight it takes over steering from `sbr.steer` or shows the predicted floor edge distance. Hidden during tricks. Studio states `pogo-prime` and `pogo-steer` |
+| `sbr.info` | text, font 6 | (101, −26) | `info_text` picks the first available line in order of priority. Launch speed comes first, then ranked seams, primed fall, last miss, target drop or alignment hint and finally the live chain count |
+| `sbr.kinds` | text, font 6 | (101, −118): y 326, 8 over the arming bar (y 355 to 368) as the speed row is 8 under it | the kinds of seam the seam lines are on, how many seams of them the map has, and the flashlight's glyph twice, the double tap that switches them: `Targets: Likely (4)  (W)(W)` (`kinds_text`). The primed heading reads `Primed / Likely (4)` or just `Primed` without a group. The double-tap hint hides during a primed approach except when switching. The glyph is White (U+E105), or X (U+E102) on Bumper Jumper, which the button swap redraws as the bound key. Shown whenever the map is scanned and has a spot; for two seconds after a switch it names the new kinds and flashes the help record (`Flash(Help)`, `kinds_value`) ([superbounce.md](../../live/superbounce/superbounce.md#targets)). Its `longest` is `Targets: Common (888)  (W)(W)` |
 | `sbr.tag` | navpoint | the tagged seam's aim point | the tagged seam ([superbounce.md](../../live/superbounce/superbounce.md#targets)) |
 | `sbr.target.1`, `sbr.target.2` | navpoint | a seam's aim point | in the flight after a bounce, the two ranked seams; none otherwise (the set's seams are lines on the map, [superbounce.md](../../live/superbounce/superbounce.md#seam-lines)) |
 | `sbr.guide.box`, `sbr.guide.pipper`, `sbr.guide.ticks`, `sbr.guide.drift`, `sbr.guide.takeoff` | world mark | on the seam the player is going for, and the ground before it | the approach guide ("The approach guide") |
@@ -315,16 +316,20 @@ hidden again once a script stops feeding it. It is multiplayer only.
 | Element | Kind | Shows |
 |---|---|---|
 | `so.banner` | banner | the objective line, started again by the kit when the text changes (a phase change); a text the banner cannot take (`banner_fault`) is left out |
-| `so.clock` | text, `hud` font, right-justified, top right | `m:ss` of the countdown, rounded up; the help flash from 30 s down |
-| `so.line` | text, `hud` font, right-justified, top right under the clock | the objective line as resting text |
-| `so.meter` | meter, the retail strip, under the grenade row's next pill | `value` of `of`; not drawn for an `of` of 0 or less |
+| `so.clock` | right-aligned HUD text below the reticle in fullscreen, along the top in split screen | `m:ss` of the countdown, rounded up; the help flash from 30 s down |
+| `so.line` | right-aligned text left of the clock, between the training box and the tallest score stack | the objective line as resting text |
+| `so.meter` | retail strip under the first grenade pill, clear of the Theater timeline | `value` of `of`; not drawn for an `of` of 0 or less |
 | `so.nav.1` to `so.nav.3` | navpoint | the first three marked zones, each with its distance in metres from the viewer's unit; the point is the zone's middle |
 
-The banner and the clock have half and quarter places; the line, gauge and
-navpoints are fullscreen only (fullscreen first). The HUD's `never_with`
-lists the HUDs that use the grenade row's next pill. Its states are `idle`,
+The banner and clock stay visible in split screen. The objective line,
+gauge and navpoints appear in fullscreen only. The kit previews `idle`,
 `phase`, `capturing`, `defending`, `last-30` and `widest`
-(`script_objective::views`), each checked by the layout and `hud.render`.
+(`script_objective::views`) through `hud.kit.render`.
+
+The CTF, King of the Hill and Oddball readouts use 21-pixel rows beside
+the tracker. The bottom row starts 68 pixels above the frame's bottom,
+leaving seven pixels above the timed banner even at full line height
+(`crates/engine/hud-kit-core/src/views/objective.rs`).
 
 ## Interfaces
 

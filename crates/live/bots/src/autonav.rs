@@ -20,6 +20,8 @@
 //! nav and visibility builds to a new data directory. A map asked for
 //! with [`Handle::want`] (the map being loaded) goes to the front
 //! of the queue, scanned again so a map installed since boot is found.
+//! A request for the active campaign from a player drive
+//! ([`Handle::want_active`]) also loads or builds its mesh.
 //! `h2 bots nav` runs the same worker once, in the foreground; the game
 //! runs it on a background thread (`boot::bots_nav_auto`), switched off by
 //! [`ENV`]` = 0`, with [`Worker::background`]: parallel build phases use
@@ -74,8 +76,8 @@ pub enum MapUse {
     /// Nothing: no bot plays there (the main menu, the shared resource
     /// maps). No data is read, asked for or built.
     Never,
-    /// A `.bots` file built by hand (`h2 bots nav <map>`) is read; the
-    /// automatic build leaves it alone (campaign and unknown kinds).
+    /// Ordinary map loads only read a cached mesh. A player drive can
+    /// explicitly request a build of the active campaign.
     LoadOnly,
     /// Multiplayer: built automatically when stale.
     Build,
@@ -127,7 +129,7 @@ pub struct MapHeader {
     pub name: String,
     /// The cache type (`+0x140`).
     pub kind: map::CacheType,
-    /// A multiplayer map (`+0x140` is 1); the bots play nowhere else.
+    /// A multiplayer map (`+0x140` is 1).
     pub multiplayer: bool,
     pub fingerprint: u64,
 }
@@ -909,12 +911,16 @@ impl Worker {
                 return;
             }
         };
+        // Only an active slot has a generation. A player drive explicitly
+        // asks for campaign navigation through want_active, while ordinary
+        // campaign loads, menu hints and import scans leave builds alone.
+        let active_campaign = generation.is_some() && header.kind == map::CacheType::Campaign;
         match map_use(&header.name, Some(header.kind)) {
             MapUse::Never => {
                 sum.skipped += 1;
                 return;
             }
-            MapUse::LoadOnly if !self.all_kinds => {
+            MapUse::LoadOnly if !self.all_kinds && !active_campaign => {
                 sum.skipped += 1;
                 return;
             }

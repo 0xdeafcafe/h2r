@@ -1385,20 +1385,22 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.theater_cursor = None;
                 pointer::set_pos(PointerId::Mouse, None);
             }
-            WindowEvent::MouseWheel { delta, .. } if self.menu_pointer_live() => {
+            WindowEvent::MouseWheel { delta, .. } => {
                 let notches = match delta {
                     MouseScrollDelta::LineDelta(_, y) => y,
                     MouseScrollDelta::PixelDelta(p) => p.y as f32 * 0.05,
                 };
-                pointer::add_scroll(PointerId::Mouse, notches);
-            }
-            WindowEvent::MouseWheel { delta, .. } if self.theater_view.playing => {
-                let amount = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => y,
-                    MouseScrollDelta::PixelDelta(p) => p.y as f32 * 0.05,
-                };
-                if let Some(theater) = &self.config.theater {
-                    theater.0.mouse_zoom(amount);
+                if self.menu_pointer_live() {
+                    pointer::add_scroll(PointerId::Mouse, notches);
+                } else if self.theater_view.playing {
+                    if let Some(theater) = &self.config.theater {
+                        theater.0.mouse_zoom(notches);
+                    }
+                } else if !self.super_held
+                    && !self.config.debug_menu.as_ref().is_some_and(debug_menu::Shared::is_open)
+                    && let Some(forge) = &self.config.forge
+                {
+                    forge.0.mouse_wheel(notches);
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {

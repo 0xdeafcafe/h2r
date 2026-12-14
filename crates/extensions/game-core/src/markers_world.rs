@@ -863,9 +863,13 @@ fn spawn_places(p: &Published, eye: [f32; 3], budget: usize) -> Vec<(Place, f32)
     let (seen, _) = visible(&p.entries, [&p.aimed, &p.held], Some(eye), budget);
     seen.into_iter()
         .filter(|(_, _, e)| is_spawn(e))
-        .map(|(pin, d, e)| {
+        .filter_map(|(pin, d, e)| {
+            // The monitor starts inside the player hologram. Fade just the
+            // biped as we fly through it, keeping the ring and pick target.
+            let near = ((d - 0.85) / 0.5).clamp(0., 1.);
             let held = e.id.zip(p.held).is_some_and(|(id, held)| id.identity() == held.identity());
-            (e.place, marker_alpha(e, held, pin) * fade_factor((!pin).then_some(FADE), d))
+            let alpha = near * marker_alpha(e, held, pin) * fade_factor((!pin).then_some(FADE), d);
+            (alpha > 0.).then_some((e.place, alpha))
         })
         .collect()
 }

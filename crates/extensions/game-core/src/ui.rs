@@ -409,7 +409,9 @@ impl Model {
                 texts.push(h.text.into());
             }
             match r.kind {
-                RowKind::Open(_) | RowKind::Page(_) => texts.push(String::new()),
+                RowKind::Setting(forge::body::KEY) | RowKind::Open(_) | RowKind::Page(_) => {
+                    texts.push(String::new())
+                }
                 RowKind::Setting(k) if k == RESOLUTION.key => {
                     texts.push(resolution::VALUE_SLOT.into())
                 }
@@ -654,7 +656,10 @@ impl Model {
         Some(PaneHelp {
             title: self.id(h.title),
             description: self.id(h.text),
-            image: crate::ui_art::SETTINGS.image(h.art),
+            image: match h.art {
+                "player-profiles" => Some(0), // The Settings bitmap's first retail image.
+                art => crate::ui_art::SETTINGS.image(art),
+            },
         })
     }
 
@@ -663,7 +668,9 @@ impl Model {
     pub fn texts(&self, row: &Row) -> [(u32, u32); 2] {
         let label = (LABEL_SLOT, self.id(self.label(row)));
         let value = match row.kind {
-            RowKind::Open(_) | RowKind::Page(_) => self.id(""),
+            // Settings has one label per row. The profile value is
+            // shown by the picker, never by the global setting.
+            RowKind::Setting(forge::body::KEY) | RowKind::Open(_) | RowKind::Page(_) => self.id(""),
             RowKind::Setting(k) if k == RESOLUTION.key => self.id(resolution::VALUE_SLOT),
             RowKind::Setting(k) => match (self.store.def(k), self.store.state(k)) {
                 (Some(def), Some(st)) => match (row.bool_ids, st.shown.as_bool()) {
@@ -686,7 +693,17 @@ impl Model {
     /// A press on a row. The picker commits the selection through the same
     /// store as a stepped row. Never call with guest memory held.
     pub fn press(&self, row: &Row) -> Chosen {
+        self.press_for_profile(row, crate::skulls::DEFAULT_PROFILE)
+    }
+
+    /// The Settings list supplies the local Forge player's profile. A
+    /// profile setting must never step the install-wide value.
+    pub(crate) fn press_for_profile(&self, row: &Row, profile: &str) -> Chosen {
         let key = match row.kind {
+            RowKind::Setting(forge::body::KEY) => {
+                let pick = crate::ui_kit::forge_body::pick(Arc::clone(&self.store), profile.to_owned());
+                return picker::offer(pick).map_or(Chosen::Nothing, Chosen::Open);
+            }
             RowKind::Open(id) => return Chosen::Open(id),
             RowKind::Page(page) => return Chosen::Page(page),
             RowKind::Setting(key) => key,

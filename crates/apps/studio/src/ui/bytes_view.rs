@@ -313,13 +313,13 @@ pub fn draw(
     let grid_w = cw * (10.0 + 3.0 * ROW as f32 + 1.0 + 2.0 + ROW as f32) + 16.0;
     let [w, h] = ui.content_region_avail();
     let side = ((w - grid_w) / 2.0).clamp(150.0, 380.0);
-    theme::fixed_pane(ui, "##bytes-tree", [side, h], || tree(ui, doc, v, id, fonts));
+    theme::inset_pane(ui, "##bytes-tree", [side, h], || tree(ui, doc, v, id, fonts));
     ui.same_line();
     theme::fixed_pane(ui, "##bytes-grid", [grid_w.min((w - 2.0 * side).max(240.0)), h], || {
         grid(ui, doc, v, id, fonts, cw, refusal, actions);
     });
     ui.same_line();
-    theme::fixed_pane(ui, "##bytes-inspector", [0.0, h], || {
+    theme::inset_pane(ui, "##bytes-inspector", [0.0, h], || {
         inspector(ui, doc, v, id, fonts, refusal, actions);
         extra(actions);
     });

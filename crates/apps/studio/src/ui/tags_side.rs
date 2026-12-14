@@ -1,5 +1,4 @@
-//! The Tags home's side (docs/apps/studio/editor-tags.md, "The side"): what
-//! fills the Bench beside the library tree when no tag is open.
+//! Home’s recent levels and the Tags folder gallery (docs/apps/studio/editor-tags.md, "The side").
 //!
 //! - **Continue**: the last level opened as a large picture with its name,
 //!   when it was opened and **Open**, then a **Recent** row of up to five
@@ -43,106 +42,112 @@ struct Level {
     at: u64,
 }
 
-impl super::Studio {
-    /// Continue and Recent. Whether it drew: with no level opened before
-    /// (or none still on disc) it draws nothing and the caller's empty
-    /// state stands.
-    pub(super) fn tags_continue(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) -> bool {
-        let recent = app.recent_levels();
-        let levels: Vec<Level> = {
-            let catalog = app.level_catalog("");
-            tags_side::resolve(&recent, &catalog)
-                .into_iter()
-                .map(|s| Level {
-                    id: s.entry.id.clone(),
-                    title: s.entry.title.clone(),
-                    line: s.entry.line.clone(),
-                    picture: s.entry.picture.cloned(),
-                    glyph: entry_glyph(s.entry),
-                    current: s.entry.current,
-                    open: s.with,
-                    at: s.recent.at,
-                })
-                .collect()
-        };
-        let Some((last, rest)) = levels.split_first() else { return false };
-        let now = tags_side::now();
-        let mut open = None;
+/// Home's level cards. Return true only when a card was opened.
+pub(super) fn recent_levels(
+    ui: &Ui,
+    app: &mut App,
+    gpu: &mut Gpu<'_>,
+    actions: &mut Vec<Action>,
+    pictures: &mut super::map_list::MapListUi,
+    fonts: &theme::Fonts,
+) -> bool {
+    let recent = app.recent_levels();
+    let levels: Vec<Level> = {
+        let catalog = app.level_catalog("");
+        tags_side::resolve(&recent, &catalog)
+            .into_iter()
+            .map(|s| Level {
+                id: s.entry.id.clone(),
+                title: s.entry.title.clone(),
+                line: s.entry.line.clone(),
+                picture: s.entry.picture.cloned(),
+                glyph: entry_glyph(s.entry),
+                current: s.entry.current,
+                open: s.with,
+                at: s.recent.at,
+            })
+            .collect()
+    };
+    let Some((last, rest)) = levels.split_first() else { return false };
+    let now = tags_side::now();
+    let mut open = None;
 
-        theme::section(ui, "Continue");
-        let width = ui.content_region_avail()[0].min(560.0);
-        let height = (width * 0.45).round();
-        let [x, y] = ui.cursor_screen_pos();
-        ui.dummy([width, height]);
-        let (a, b) = ([x, y], [x + width, y + height]);
-        let dl = ui.get_window_draw_list();
-        let texture = last.picture.as_ref().and_then(|pic| {
-            let texture = self.map_list.picture(gpu, "tags-continue", pic)?;
-            Some((texture, crop_to(pic.width, pic.height, width / height)))
-        });
-        match texture {
-            Some((texture, (uv0, uv1))) => {
-                dl.add_image(texture, a, b, uv0, uv1, [1.0; 4]);
-            }
-            None => {
-                dl.add_rect(a, b, theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
-                let _icon = theme::icon_size(ui, 48.0);
-                let size = ui.calc_text_size(last.glyph.0);
-                let at = [(a[0] + (width - size[0]) * 0.5).round(), (a[1] + (height - size[1]) * 0.5).round()];
-                dl.add_text(at, last.glyph.1, last.glyph.0);
-            }
+    theme::section(ui, "Continue");
+    let width = ui.content_region_avail()[0].min(560.0);
+    let height = (width * 0.45).round();
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([width, height]);
+    let (a, b) = ([x, y], [x + width, y + height]);
+    let dl = ui.get_window_draw_list();
+    let texture = last.picture.as_ref().and_then(|pic| {
+        let texture = pictures.picture(gpu, "tags-continue", pic)?;
+        Some((texture, crop_to(pic.width, pic.height, width / height)))
+    });
+    match texture {
+        Some((texture, (uv0, uv1))) => {
+            dl.add_image(texture, a, b, uv0, uv1, [1.0; 4]);
         }
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::RULE).rounding(theme::CONTROL_R).build();
-        drop(dl);
+        None => {
+            dl.add_rect(a, b, theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
+            let _icon = theme::icon_size(ui, 48.0);
+            let size = ui.calc_text_size(last.glyph.0);
+            let at = [(a[0] + (width - size[0]) * 0.5).round(), (a[1] + (height - size[1]) * 0.5).round()];
+            dl.add_text(at, last.glyph.1, last.glyph.0);
+        }
+    }
+    dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::RULE).rounding(theme::CONTROL_R).build();
+    drop(dl);
 
-        ui.dummy([0.0, 4.0]);
-        theme::title(ui, &self.fonts, &last.title);
-        ui.text_disabled(format!("{} \u{b7} opened {}", last.line, tags_side::opened_ago(now, last.at)));
-        if theme::button(ui, "Open##tags-continue-open", theme::ButtonKind::Primary) {
-            open = Some(last.open.clone());
-        }
-        if last.current {
-            ui.same_line();
-            ui.text_disabled("Open now");
-        }
-
-        let shown: Vec<&Level> = rest.iter().take(RECENT_SHOWN).collect();
-        if !shown.is_empty() {
-            ui.dummy([0.0, 8.0]);
-            theme::section(ui, "Recent");
-            let avail = ui.content_region_avail()[0];
-            let columns = (((avail + theme::MAP_CARD_GAP) / (theme::MAP_CARD_W + theme::MAP_CARD_GAP)).floor() as usize).max(1);
-            let _gap = ui.push_style_var(StyleVar::ItemSpacing([theme::MAP_CARD_GAP, theme::MAP_CARD_GAP]));
-            for (i, level) in shown.iter().enumerate() {
-                if i % columns != 0 {
-                    ui.same_line();
-                }
-                let picture = level.picture.as_ref().and_then(|pic| {
-                    let texture = self.map_list.picture(gpu, &format!("tags-recent-{}", level.id), pic)?;
-                    let (uv0, uv1) = crop(pic.width, pic.height);
-                    Some((texture, uv0, uv1))
-                });
-                let look = theme::MapCardLook {
-                    picture,
-                    glyph: level.glyph,
-                    title: &level.title,
-                    line: &level.line,
-                    current: level.current,
-                };
-                if theme::map_card(ui, &format!("{}###tags-recent-{}", level.title, level.id), &look) {
-                    open = Some(level.open.clone());
-                }
-                ui.set_item_tooltip(tags_side::opened_ago(now, level.at));
-            }
-        }
-
-        if let Some(with) = open {
-            app.frame.chain.restore(None);
-            actions.push(open_action(with));
-        }
-        true
+    ui.dummy([0.0, 4.0]);
+    theme::title(ui, fonts, &last.title);
+    ui.text_disabled(format!("{} \u{b7} opened {}", last.line, tags_side::opened_ago(now, last.at)));
+    if theme::button(ui, "Open##tags-continue-open", theme::ButtonKind::Primary) {
+        open = Some(last.open.clone());
+    }
+    if last.current {
+        ui.same_line();
+        ui.text_disabled("Open now");
     }
 
+    let shown: Vec<&Level> = rest.iter().take(RECENT_SHOWN).collect();
+    if !shown.is_empty() {
+        ui.dummy([0.0, 8.0]);
+        theme::section(ui, "Recent");
+        let avail = ui.content_region_avail()[0];
+        let columns = (((avail + theme::MAP_CARD_GAP) / (theme::MAP_CARD_W + theme::MAP_CARD_GAP)).floor() as usize).max(1);
+        let _gap = ui.push_style_var(StyleVar::ItemSpacing([theme::MAP_CARD_GAP, theme::MAP_CARD_GAP]));
+        for (i, level) in shown.iter().enumerate() {
+            if i % columns != 0 {
+                ui.same_line();
+            }
+            let picture = level.picture.as_ref().and_then(|pic| {
+                let texture = pictures.picture(gpu, &format!("tags-recent-{}", level.id), pic)?;
+                let (uv0, uv1) = crop(pic.width, pic.height);
+                Some((texture, uv0, uv1))
+            });
+            let look = theme::MapCardLook {
+                picture,
+                glyph: level.glyph,
+                title: &level.title,
+                line: &level.line,
+                current: level.current,
+            };
+            if theme::map_card(ui, &format!("{}###tags-recent-{}", level.title, level.id), &look) {
+                open = Some(level.open.clone());
+            }
+            ui.set_item_tooltip(tags_side::opened_ago(now, level.at));
+        }
+    }
+
+    if let Some(with) = open {
+        app.frame.chain.restore(None);
+        actions.push(open_action(with));
+        return true;
+    }
+    false
+}
+
+impl super::Studio {
     /// The gallery of the tags under `folder`.
     pub(super) fn tags_gallery(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, folder: &str, actions: &mut Vec<Action>) {
         let _ = actions;

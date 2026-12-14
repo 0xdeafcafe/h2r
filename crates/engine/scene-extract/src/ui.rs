@@ -298,7 +298,7 @@ pub trait UiText {
         rect: [f32; 4],
         justify: Justify,
     ) -> Option<Vec<OverlayGlyph>> {
-        if text.iter().any(|unit| BUTTON_GLYPHS.contains(unit) || ICON_GLYPHS.contains(unit)) {
+        if text.iter().any(|unit| BUTTON_GLYPHS.contains(unit) || is_icon(*unit)) {
             return None;
         }
         self.shape(font, text, rect, justify)
@@ -381,6 +381,15 @@ pub const BUTTON_GLYPHS: std::ops::RangeInclusive<u16> = 0xe100..=0xe131;
 /// (`0xe033` to `0xe099`). They are laid out as any character is, each
 /// with its own record (docs/platform/input/button-icons.md).
 pub const ICON_GLYPHS: std::ops::RangeInclusive<u16> = 0xe000..=0xe099;
+
+/// Retail icons and the installed HUD font pictures. Keep the unused
+/// private cells out of the text path. A refused unit rejects the whole row.
+pub fn is_icon(unit: u16) -> bool {
+    ICON_GLYPHS.contains(&unit)
+        || (0xe2a0..=0xe2a8).contains(&unit) // medals
+        || (0xe2b0..=0xe2b7).contains(&unit) // eight directions
+        || (0xe2c0..=0xe2fe).contains(&unit) // nine segments, seven fills each
+}
 
 /// No fonts: no text is listed.
 pub struct NoText;

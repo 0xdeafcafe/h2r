@@ -168,8 +168,14 @@ fn open_checked(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> anyhow::Result<O
         ensure!(mounted.map_ranges(&loaded.path)?.is_none(), "Forge needs the complete map.");
         mounted.map_id(&loaded.path)
     };
-    let base = if package.is_some() && package == crate::map_variant::kit_start() {
-        Some(crate::map_variant::installed(&loaded.base_name)
+    // Generated offers have a unique cache alias. Keep that for cache
+    // validation, and use the original disc name for saves and rebuilds.
+    let mut source = loaded.clone();
+    let base = if let Some(pick) = crate::map_variant::picked()
+        && pick.kit && package.is_some() && package == pick.id
+    {
+        source.base_name = pick.map;
+        Some(crate::map_variant::installed(&source.base_name)
             .context("The installed map the kit was built on is unknown.")?)
     } else {
         None
@@ -181,7 +187,7 @@ fn open_checked(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> anyhow::Result<O
     file.seek(SeekFrom::Start(0))?;
     let mut bytes = vec![0; usize::try_from(len)?];
     file.read_exact(&mut bytes)?;
-    decode(&bytes, loaded, base)
+    decode(&bytes, &source, base)
 }
 
 /// `base` is the hash of the installed map a kit package was built on;
@@ -214,7 +220,8 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
         let Some(palette) = &def.palette else {
             continue;
         };
-        for entry in view.block(&root, palette.offset as usize, palette.stride as usize)? {
+        let entries = scenario_block(&mut map, &view, palette.offset, palette.stride)?;
+        for entry in entries.chunks_exact(palette.stride as usize) {
             let group = FourCC::from_u32(u32::from_le_bytes(entry[..4].try_into()?));
             let id = TagId(u32::from_le_bytes(entry[4..8].try_into()?));
             if id == TagId::NULL || !palette.groups.contains(&group.0) {
@@ -269,7 +276,7 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
         tags.push(datum);
         extents.push(extent);
     }
-    let teleporters = teleporters(&view, &root)?;
+    let teleporters = teleporters(&mut map, &view)?;
     let room = kit_room(&mut map, &view)?;
     let names = map
         .tags()
@@ -295,7 +302,7 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
             map: loaded.base_name.clone(),
             sha256: base.unwrap_or_else(|| Sha256::of(bytes)),
         },
-        title: loaded.name.clone(),
+        title: loaded.base_name.clone(),
         author: loaded.author.clone(),
         description: String::new(),
         ops: vec![],
@@ -333,29 +340,35 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
 }
 
 /// The Forge bodies of a map (docs/game/forge-design-slices.md, "The
-/// monitor body"): each body whose unit tag (`forge_doc::bodies::SPECS`)
-/// is among `names`, by datum, and the reasons the map's Forge record
-/// gives for those its kit build left out. A map with no record gives no
-/// reasons: its bodies are refused as a map not built with the kit.
+/// monitor body"). Require every root, including the Prophet's chair.
+/// A recorded refusal wins over an incidental tag in the base map.
 pub fn kit_bodies(names: &BTreeMap<u32, TagKey>, bytes: &[u8]) -> forge::body::Kit {
-    use forge_doc::bodies::Body;
-    let carried = Body::ALL
-        .into_iter()
-        .filter_map(|body| {
-            let unit = body.spec().unit;
-            let group = String::from_utf8_lossy(&unit.group).into_owned();
-            names
-                .iter()
-                .find(|(_, key)| key.group == group && key.path.eq_ignore_ascii_case(unit.path))
-                .map(|(&datum, _)| (body, datum))
+    use forge_doc::bodies::{Body, TagPath};
+    let find = |tag: TagPath| {
+        names.iter().find_map(|(&datum, key)| {
+            (key.group.as_bytes() == tag.group && key.path.eq_ignore_ascii_case(tag.path))
+                .then_some(datum)
         })
-        .collect();
+    };
     let refused = forge_doc::record::ForgeRecord::read_tail(&mut Cursor::new(bytes))
         .ok()
         .flatten()
         .map(|r| r.bodies_refused)
         .unwrap_or_default();
-    forge::body::Kit { carried, refused }
+    let mut kit = forge::body::Kit { refused, ..Default::default() };
+    for body in Body::ALL {
+        if kit.refused.contains_key(&body) {
+            continue;
+        }
+        let spec = body.spec();
+        let Some(unit) = find(spec.unit) else { continue };
+        if let Some(tag) = spec.chair {
+            let Some(chair) = find(tag) else { continue };
+            kit.chairs.insert(body, chair);
+        }
+        kit.carried.insert(body, unit);
+    }
+    kit
 }
 
 /// An item collection's entries (`itmc+0x00`, a block of `0x10`-byte
@@ -477,10 +490,30 @@ fn placeable(block: BlockKind, group: FourCC, def: &[u8]) -> Result<(Extent, Tag
     Ok((Extent { radius, offset }, model))
 }
 
+/// A kit can grow a palette or reserve extra flags by moving the block
+/// into appended map metadata. The scenario owns the count and address,
+/// but its original contiguous payload need not contain the rows.
+fn scenario_block<R: Read + Seek>(
+    map: &mut Map<R>,
+    scenario: &TagView<'_>,
+    offset: u32,
+    stride: u32,
+) -> anyhow::Result<Vec<u8>> {
+    let pair = scenario.at(offset as usize, 8)?;
+    let count = u32::from_le_bytes(pair[..4].try_into()?);
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let address = u32::from_le_bytes(pair[4..].try_into()?);
+    let size = count.checked_mul(stride).context("Scenario block size overflow")?;
+    let start = map.file_offset(address, size)?;
+    Ok(map.read_file_range(start, size.into())?)
+}
+
 /// The scenario's teleporter flags for the Links tool: netgame flags of
 /// type 7 (sender) or 8 (receiver) at a finite position, with their
 /// identifier as the channel (docs/live/bots/bots.md 3.2).
-fn teleporters(view: &TagView<'_>, root: &[u8]) -> anyhow::Result<Vec<Teleporter>> {
+fn teleporters<R: Read + Seek>(map: &mut Map<R>, view: &TagView<'_>) -> anyhow::Result<Vec<Teleporter>> {
     let def = scenario_layout::block(forge::BlockKind::NetgameFlags);
     let at = |name: &str| {
         def.field(name)
@@ -489,11 +522,8 @@ fn teleporters(view: &TagView<'_>, root: &[u8]) -> anyhow::Result<Vec<Teleporter
     };
     let (kind, identifier, position) = (at("type")?, at("identifier")?, at("position")?);
     let mut out = Vec::new();
-    for (index, flag) in view
-        .block(root, def.offset as usize, def.stride as usize)?
-        .into_iter()
-        .enumerate()
-    {
+    let rows = scenario_block(map, view, def.offset, def.stride)?;
+    for (index, flag) in rows.chunks_exact(def.stride as usize).enumerate() {
         let short = |o: usize| [flag[o], flag[o + 1]];
         let sender = match u16::from_le_bytes(short(kind)) {
             7 => true,

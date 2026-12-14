@@ -1,7 +1,10 @@
-//! Link two source lightmaps to the geometry of one campaign zone before
+//! Link source lightmaps to the geometry of one campaign zone before
 //! emitting its structure, shader references and water pack.
 
-use std::collections::BTreeMap;
+mod layout;
+pub use layout::Packing;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use content_hash::Hasher;
@@ -9,8 +12,8 @@ use h3_map::resource::MapSet;
 use level_packs::lightmap_bundle::{self as lm, Basis, Bundle, Owner, StreamData};
 
 use crate::shader::{Chart, chart_key};
-use crate::structure::Source;
 use crate::structure::zone::{Geometry, Member};
+use crate::structure::{Converted, Source};
 use crate::{Result, invalid};
 
 /// Decode each member by its scenario BSP reference (the lighting rows
@@ -21,10 +24,92 @@ pub fn convert<R: Read + Seek>(
     stem: &str,
     prefix: &str,
 ) -> Result<Bundle> {
-    let [a, b] = &zone.members;
-    let left = super::convert(set, a.source.bsp_index, stem)?.bundle;
-    let right = super::convert(set, b.source.bsp_index, stem)?.bundle;
-    merge(zone, [left, right], prefix)
+    convert_zone(set, zone, stem, prefix, None, 0)
+}
+
+/// Link a campaign insertion whose source start determines the live sun.
+/// The output holds one sky sun. Keep per-BSP baked lighting and report
+/// any other sun selections that cannot be represented by the shared sky.
+pub fn convert_for_start<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    zone: &mut Geometry,
+    stem: &str,
+    prefix: &str,
+    start_bsp: usize,
+) -> Result<Bundle> {
+    convert_zone(set, zone, stem, prefix, Some(start_bsp), 0)
+}
+
+impl Packing {
+    /// Link one collision slot with the render table order for its zone.
+    /// The source member selecting the sun is independent of that order.
+    pub fn convert<R: Read + Seek>(
+        &self,
+        set: &mut MapSet<R>,
+        slot: &mut crate::structure::zone::ActiveSlot,
+        stem: &str,
+        prefix: &str,
+        start_bsp: usize,
+    ) -> Result<Bundle> {
+        let front = self.first(slot.zone).unwrap_or(0);
+        convert_zone(
+            set,
+            &mut slot.geometry,
+            stem,
+            prefix,
+            Some(start_bsp),
+            front,
+        )
+    }
+}
+
+fn convert_zone<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    zone: &mut Geometry,
+    stem: &str,
+    prefix: &str,
+    start_bsp: Option<usize>,
+    front: usize,
+) -> Result<Bundle> {
+    let members = zone.members.as_slice();
+    let bundles = members
+        .iter()
+        .map(|m| super::convert(set, m.source.bsp_index, stem).map(|lighting| lighting.bundle));
+    let result = merge(
+        &mut zone.structure,
+        members,
+        bundles,
+        prefix,
+        start_bsp,
+        front,
+    )?;
+    move_materials(zone, front);
+    Ok(result)
+}
+
+// Only draw parts index this table. Keep the source order of clusters,
+// placements, collision materials, chart pages and all scenario owners.
+fn move_materials(zone: &mut Geometry, front: usize) {
+    if front == 0 {
+        return;
+    }
+    let s = &mut zone.structure;
+    let n = zone.members[front].materials.start;
+    let tail = s.materials.len() - n;
+    s.materials.rotate_left(n);
+    for part in s.sections.iter_mut().flat_map(|s| &mut s.parts) {
+        // Composition checks the member-local references and 16-bit limit.
+        let i = part.material as usize;
+        part.material = if i < n { i + tail } else { i - n } as u16;
+    }
+    for (i, member) in zone.members.iter_mut().enumerate() {
+        let span = &mut member.materials;
+        *span = if i < front {
+            span.start + tail..span.end + tail
+        } else {
+            span.start - n..span.end - n
+        };
+    }
 }
 
 /// Page indices, stream indices and stream texel addresses are three
@@ -56,6 +141,12 @@ fn link(member: &Member, bundle: &mut Bundle, base: Base, hash: &mut Hasher) -> 
     let mut end = base;
     hash.update(&m.bsp.to_le_bytes());
     hash.update(&m.state_hash.0);
+    for probe in &mut m.reflection_probes {
+        if probe.cluster as usize >= member.clusters.len() {
+            return Err(invalid(format!("reflection probe names absent cluster {}", probe.cluster)));
+        }
+        probe.cluster += member.clusters.start as u32;
+    }
     for (i, page) in bundle.sh_pages.iter_mut().enumerate() {
         if page.index as usize != i || end.pages > i16::MAX as u32 {
             return Err(invalid(format!(
@@ -137,50 +228,158 @@ fn link(member: &Member, bundle: &mut Bundle, base: Base, hash: &mut Hasher) -> 
     Ok(end)
 }
 
-fn merge(zone: &mut Geometry, [mut a, mut b]: [Bundle; 2], prefix: &str) -> Result<Bundle> {
-    let [left, right] = &zone.members;
-    let s = &mut zone.structure;
-    if left.source.bsp_index >= right.source.bsp_index
-        || left.source.lighting != right.source.lighting
-        || left.source.lightmap_row == right.source.lightmap_row
+fn merge(
+    s: &mut Converted,
+    members: &[Member],
+    mut sources: impl Iterator<Item = Result<Bundle>>,
+    prefix: &str,
+    start_bsp: Option<usize>,
+    front: usize,
+) -> Result<Bundle> {
+    let Some(first) = members.first() else {
+        return Err(invalid("empty zone lighting member list"));
+    };
+    let start = start_bsp
+        .map(|bsp| {
+            members
+                .iter()
+                .position(|m| m.source.bsp_index == bsp)
+                .ok_or_else(|| invalid(format!("zone lighting start BSP {bsp} is inactive")))
+        })
+        .transpose()?;
+    let mut rows = BTreeSet::new();
+    if members
+        .windows(2)
+        .any(|p| p[0].source.bsp_index >= p[1].source.bsp_index)
+        || members.iter().any(|m| {
+            m.source.lighting != first.source.lighting || !rows.insert(m.source.lightmap_row)
+        })
         || s.sections.len() != s.source_clusters + s.spill_parents.len()
     {
         return Err(invalid("inconsistent zone lighting members"));
     }
-    for (first, second, total) in [
-        (&left.clusters, &right.clusters, s.source_clusters),
-        (&left.placements, &right.placements, s.placements.len()),
-        (&left.materials, &right.materials, s.materials.len()),
-    ] {
-        if first.start != 0
-            || first.end != second.start
-            || second.end != total
-            || second.start > total
+    let mut ends = [0; 3];
+    for member in members {
+        for (end, span) in
+            ends.iter_mut()
+                .zip([&member.clusters, &member.placements, &member.materials])
         {
-            return Err(invalid("inconsistent zone lighting owner spans"));
+            if span.start != *end || span.end < span.start {
+                return Err(invalid("inconsistent zone lighting owner spans"));
+            }
+            *end = span.end;
         }
     }
-    let (l, r) = (&a.manifest, &b.manifest);
-    if l.map != r.map
-        || l.map_checksum != r.map_checksum
-        || l.exposure != r.exposure
-        || l.exposure_weights != r.exposure_weights
-        || l.sky_sun != r.sky_sun
-    {
-        return Err(invalid(
-            "zone lightmaps disagree on scenario, exposure or sky sun",
-        ));
+    if ends != [s.source_clusters, s.placements.len(), s.materials.len()] {
+        return Err(invalid("incomplete zone lighting owner spans"));
     }
+
+    // Decode one member at a time. Keep the hash and append order identical
+    // to the original two-member layout, including empty page/stream spans.
     let mut hash = Hasher::default();
     hash.update(b"halo3-zone-lighting-v1");
-    hash.update(&s.checksum.to_le_bytes());
-    let split = link(left, &mut a, Base::default(), &mut hash)?;
-    let end = link(right, &mut b, split, &mut hash)?;
-    a.sh_pages.append(&mut b.sh_pages);
-    a.streams.append(&mut b.streams);
-    let m = &mut a.manifest;
-    m.charts.append(&mut b.manifest.charts);
-    m.structure_checksum = s.checksum;
+    let checksum = if front == 0 {
+        s.checksum
+    } else {
+        if s.pathfinding
+            .as_ref()
+            .is_some_and(|pf| pf.checksum != s.checksum)
+        {
+            return Err(invalid("zone packing navigation checksum mismatch"));
+        }
+        // A lighting-only refresh must never bind a packed atlas to a
+        // structure that still has the original vertex addresses.
+        let mut layout = Hasher::default();
+        layout.update(b"h3-convert/zone-render-order/1");
+        layout.update(&s.checksum.to_le_bytes());
+        layout.update(&(front as u32).to_le_bytes());
+        u32::from_le_bytes(layout.finish().0[..4].try_into().unwrap())
+    };
+    hash.update(&checksum.to_le_bytes());
+    let mut spans = Vec::with_capacity(members.len());
+    let mut suns = Vec::with_capacity(members.len());
+    let mut base = Base::default();
+    let mut merged: Option<Bundle> = None;
+    for member in members {
+        let mut bundle = sources
+            .next()
+            .ok_or_else(|| invalid("missing zone lightmap"))??;
+        let end = link(member, &mut bundle, base, &mut hash)?;
+        spans.push((member, base, end));
+        suns.push(bundle.manifest.sky_sun);
+        base = end;
+        if let Some(out) = &mut merged {
+            let (l, r) = (&out.manifest, &bundle.manifest);
+            if l.map != r.map
+                || l.map_checksum != r.map_checksum
+                || l.exposure != r.exposure
+                || l.exposure_weights != r.exposure_weights
+            {
+                return Err(invalid("zone lightmaps disagree on scenario or exposure"));
+            }
+            out.sh_pages.append(&mut bundle.sh_pages);
+            out.streams.append(&mut bundle.streams);
+            out.manifest.charts.append(&mut bundle.manifest.charts);
+            out.manifest.reflection_probes.append(&mut bundle.manifest.reflection_probes);
+        } else {
+            merged = Some(bundle);
+        }
+    }
+    if sources.next().is_some() {
+        return Err(invalid("extra zone lightmap"));
+    }
+    let mut merged = merged.ok_or_else(|| invalid("missing zone lightmaps"))?;
+    let m = &mut merged.manifest;
+    let mut sun_losses = Vec::new();
+    if suns.iter().any(|sun| *sun != m.sky_sun) {
+        let start = start.ok_or_else(|| invalid("zone lightmaps disagree on sky sun"))?;
+        // An unlit starting interior must not inherit the sun of a cinematic
+        // or a later section. Keep its explicit absence as well.
+        m.sky_sun = suns[start];
+        let owner = members[start].source.bsp_index;
+        hash.update(b"player-bsp-sun");
+        hash.update(&(owner as u32).to_le_bytes());
+        for (member, sun) in members.iter().zip(suns) {
+            if sun != m.sky_sun {
+                sun_losses.push(format!(
+                    "BSP {} sky sun {:?} replaced by start BSP {owner} sky sun {:?}",
+                    member.source.bsp_index,
+                    sun.map(|x| x.sky),
+                    m.sky_sun.map(|x| x.sky)
+                ));
+            }
+        }
+    }
+    if front != 0 {
+        let &(_, begin, _) = spans
+            .get(front)
+            .ok_or_else(|| invalid("zone packing member"))?;
+        merged.streams.rotate_left(begin.streams as usize);
+        for (i, stream) in merged.streams.iter_mut().enumerate() {
+            stream.index = i as u32;
+        }
+        for chart in &mut m.charts {
+            if let Some(index) = &mut chart.stream {
+                *index = if *index < begin.streams {
+                    *index + (base.streams - begin.streams)
+                } else {
+                    *index - begin.streams
+                };
+            }
+        }
+        // Keep owner spans in source order for the cluster lookup. Rotate
+        // only the texel addresses, including empty spans on either side.
+        for (i, (_, start, end)) in spans.iter_mut().enumerate() {
+            if i < front {
+                start.texels += base.texels - begin.texels;
+                end.texels += base.texels - begin.texels;
+            } else {
+                start.texels -= begin.texels;
+                end.texels -= begin.texels;
+            }
+        }
+    }
+    m.structure_checksum = checksum;
     m.bsp = 0;
     m.state_hash = hash.finish();
 
@@ -196,15 +395,13 @@ fn merge(zone: &mut Geometry, [mut a, mut b]: [Bundle; 2], prefix: &str) -> Resu
         }
     }
     let by_cluster = |cluster: usize| {
-        if left.clusters.contains(&cluster) {
-            Ok((left, Base::default(), split))
-        } else if right.clusters.contains(&cluster) {
-            Ok((right, split, end))
-        } else {
-            Err(invalid(format!(
-                "zone lighting cluster {cluster} out of bounds"
-            )))
-        }
+        // The ordered spans cover every original cluster exactly once.
+        // Empty members have no cluster owner and are skipped.
+        let i = spans.partition_point(|(member, _, _)| member.clusters.end <= cluster);
+        spans
+            .get(i)
+            .copied()
+            .ok_or_else(|| invalid(format!("zone lighting cluster {cluster} out of bounds")))
     };
     let page = |p: u32, start: Base, stop: Base| {
         if p < stop.pages - start.pages {
@@ -216,7 +413,7 @@ fn merge(zone: &mut Geometry, [mut a, mut b]: [Bundle; 2], prefix: &str) -> Resu
         }
     };
     let mut slots = Vec::new();
-    for (member, start, stop) in [(left, Base::default(), split), (right, split, end)] {
+    for &(member, start, stop) in &spans {
         for i in member.materials.clone() {
             let mat = &s.materials[i];
             if let Chart::Page(p) = mat.chart {
@@ -307,6 +504,15 @@ fn merge(zone: &mut Geometry, [mut a, mut b]: [Bundle; 2], prefix: &str) -> Resu
             }
         }
     }
+    if front != 0 {
+        s.checksum = checksum;
+        if let Some(pf) = &mut s.pathfinding {
+            pf.checksum = checksum;
+        }
+    }
+    for reason in sun_losses {
+        *s.left_out.entry(reason).or_default() += 1;
+    }
     for (i, chart, key) in slots {
         s.materials[i].chart = chart;
         s.materials[i].key = key;
@@ -320,7 +526,7 @@ fn merge(zone: &mut Geometry, [mut a, mut b]: [Bundle; 2], prefix: &str) -> Resu
     for (i, j, uv) in edits {
         s.sections[i].vertices[j].lightmap = uv;
     }
-    Ok(a)
+    Ok(merged)
 }
 
 #[cfg(test)]
@@ -333,6 +539,17 @@ mod tests {
     use lm::{Manifest, ShLevel, ShPage, Stream};
 
     const PREFIX: &str = "halo3\\";
+
+    fn merge_pair(zone: &mut Geometry, sources: [Bundle; 2], prefix: &str) -> Result<Bundle> {
+        merge(
+            &mut zone.structure,
+            zone.members.as_slice(),
+            sources.into_iter().map(Ok),
+            prefix,
+            None,
+            0,
+        )
+    }
 
     fn fixture() -> (Geometry, [Bundle; 2]) {
         let mut s = invented(above_origin());
@@ -372,7 +589,7 @@ mod tests {
                 triangles: vec![],
             },
         });
-        let members = std::array::from_fn(|i| Member {
+        let members: [Member; 2] = std::array::from_fn(|i| Member {
             source: campaign::ZoneMember {
                 bsp_index: i + 3,
                 bsp: TagId(10 + i as u32),
@@ -435,19 +652,261 @@ mod tests {
         });
         (
             Geometry {
-                members,
+                members: members.into(),
                 structure: s,
                 seam_faces: 1,
+                door_links: Vec::new(),
             },
             bundles,
         )
     }
 
     #[test]
+    fn retained_member_shares_raw_without_changing_atlas_size_or_chart_owners() {
+        let (mut zone, sources) = fixture();
+        let mut original = zone.structure.sections[2].clone();
+        // The second member's local vertex material, after its page material.
+        original.parts[0].material = 1;
+        let (mut ordinary, plain_sources) = fixture();
+        let plain = merge_pair(&mut ordinary, plain_sources, PREFIX).unwrap();
+        let linked = merge(
+            &mut zone.structure,
+            &zone.members,
+            sources.into_iter().map(Ok),
+            PREFIX,
+            None,
+            1,
+        )
+        .unwrap();
+        move_materials(&mut zone, 1);
+        assert_ne!(plain.manifest.state_hash, linked.manifest.state_hash);
+        assert_ne!(ordinary.structure.checksum, zone.structure.checksum);
+        assert_eq!(linked.manifest.structure_checksum, zone.structure.checksum);
+        assert_eq!(plain.sh_pages, linked.sh_pages);
+        assert_eq!(zone.members[0].materials, 2..3);
+        assert_eq!(zone.members[1].materials, 0..2);
+        let s = &zone.structure;
+        assert_eq!(s.sections[0].parts[0].material, 2);
+        assert_eq!(s.materials[0].chart, Chart::Page(1));
+        assert_eq!(s.materials[1].chart, Chart::Vertex);
+        assert_eq!(s.water[0].surface.page, 1);
+        let raw = |section| h1_convert::structure::raw_block(section, |_| 2).0;
+        assert_eq!(raw(&original), raw(&s.sections[2]));
+        let back = Bundle::from_bytes(&linked.to_bytes().unwrap()).unwrap();
+        for (i, stream) in back.streams.iter().enumerate() {
+            assert_eq!(stream.index, i as u32);
+            assert_eq!(stream.data, plain.streams[1 - i].data);
+        }
+        assert_eq!(back.streams.len(), 2);
+        for (old, new) in plain.manifest.charts.iter().zip(&back.manifest.charts) {
+            assert_eq!(
+                (old.index, old.page, old.owner),
+                (new.index, new.page, new.owner)
+            );
+            assert_eq!(new.stream, old.stream.map(|i| 1 - i));
+        }
+    }
+
+    // A non-adjacent third source BSP with a page, a vertex-lit spill
+    // section, and an atlas starting after the second source's partial row.
+    fn triple() -> (Converted, Vec<Member>, Vec<Bundle>) {
+        let (zone, [first, second]) = fixture();
+        let mut members = zone.members;
+        let mut s = zone.structure;
+        members.push(Member {
+            source: campaign::ZoneMember {
+                bsp_index: 7,
+                bsp: TagId(14),
+                lighting: TagId(20),
+                lightmap_row: 2,
+            },
+            checksum: 93,
+            clusters: 2..3,
+            placements: 3..4,
+            materials: 3..5,
+            surfaces: vec![],
+        });
+        s.source_clusters = 3;
+        s.placements.push(above_origin());
+        s.materials.extend_from_within(1..3);
+        s.sections.insert(2, s.sections[1].clone());
+        s.sections[2].parts[0].material = 3;
+        s.spill_parents.push(2);
+        s.sections.push(s.sections[3].clone());
+        s.sections[4].parts[0].material = 4;
+        s.pieces.push(Piece {
+            source: Source::Cluster(2),
+            cluster: 2,
+            ..s.pieces[0].clone()
+        });
+        let mut water = s.water[0].clone();
+        water.surface.cluster = 2;
+        s.water.push(water);
+        let mut third = second.clone();
+        third.manifest.bsp = 7;
+        third.manifest.structure_checksum = 93;
+        third.manifest.state_hash = Sha256([2; 32]);
+        (s, members, vec![first, second, third])
+    }
+
+    #[test]
+    fn retained_suffix_keeps_both_members_adjacent() {
+        let (mut s, members, bundles) = triple();
+        let linked = merge(
+            &mut s,
+            &members,
+            bundles.into_iter().map(Ok),
+            PREFIX,
+            None,
+            1,
+        )
+        .unwrap();
+        let mut zone = Geometry {
+            structure: s,
+            members,
+            seam_faces: 0,
+            door_links: vec![],
+        };
+        move_materials(&mut zone, 1);
+        assert_eq!(zone.members[0].materials, 4..5);
+        assert_eq!(zone.members[1].materials, 0..2);
+        assert_eq!(zone.members[2].materials, 2..4);
+        for (k, section) in zone.structure.sections[3..].iter().enumerate() {
+            assert_eq!(section.parts[0].material, 1 + 2 * k as u16);
+            for (j, vertex) in section.vertices.iter().enumerate() {
+                assert_eq!(vertex.lightmap, lm::atlas_coordinates((k * 4 + j) as u32));
+            }
+        }
+        assert_eq!(linked.manifest.charts[1].stream, Some(2));
+        assert_eq!(linked.manifest.charts[3].stream, Some(0));
+        assert_eq!(linked.manifest.charts[5].stream, Some(1));
+    }
+
+    #[test]
+    fn third_member_rebases_across_every_previous_atlas_and_owner_span() {
+        let (mut s, members, bundles) = triple();
+        let out = merge(
+            &mut s,
+            &members,
+            bundles.into_iter().map(Ok),
+            PREFIX,
+            None,
+            0,
+        )
+        .unwrap();
+        assert_eq!(out.sh_pages[2].index, 2);
+        assert_eq!(out.streams[2].index, 2);
+        let cluster = out.manifest.charts[4];
+        let instance = out.manifest.charts[5];
+        assert_eq!((cluster.index, cluster.page), (2, Some(2)));
+        assert_eq!((instance.index, instance.stream), (3, Some(2)));
+        assert_eq!(s.materials[3].chart, Chart::Page(2));
+        assert_eq!(
+            s.materials[3].key,
+            chart_key(PREFIX, &s.materials[3].path, Chart::Page(2))
+        );
+        assert_eq!(s.pieces[1].lightmap_texture, Some(2));
+        assert_eq!(s.water[1].surface.page, 2);
+        for (j, vertex) in s.sections[4].vertices.iter().enumerate() {
+            assert_eq!(
+                vertex.lightmap,
+                lm::atlas_coordinates(lm::STREAM_ATLAS_WIDTH + 3 + j as u32)
+            );
+        }
+        let decoded = Bundle::from_bytes(&out.to_bytes().unwrap()).unwrap();
+        assert_eq!(decoded.manifest.charts, out.manifest.charts);
+        assert_eq!(decoded.streams, out.streams);
+    }
+
+    #[test]
+    fn only_a_valid_start_can_select_between_conflicting_suns() {
+        let (s, members, mut bundles) = triple();
+        let sun = lm::SkySun {
+            sky: 1,
+            direction: [0.0, 0.0, 1.0],
+            colour: [1.0; 3],
+        };
+        bundles[2].manifest.sky_sun = Some(sun);
+        let run = |s: &mut Converted, start| {
+            merge(
+                s,
+                &members,
+                bundles.iter().cloned().map(Ok),
+                PREFIX,
+                start,
+                0,
+            )
+        };
+        assert!(run(&mut s.clone(), None).is_err());
+        assert!(run(&mut s.clone(), Some(2)).is_err());
+        let mut outside = s.clone();
+        let sky = run(&mut outside, Some(7)).unwrap();
+        assert_eq!(sky.manifest.sky_sun, Some(sun));
+        assert_eq!(outside.left_out.len(), s.left_out.len() + 2);
+        let mut inside = s.clone();
+        let interior = run(&mut inside, Some(3)).unwrap();
+        assert_eq!(interior.manifest.sky_sun, None);
+        assert_eq!(inside.left_out.len(), s.left_out.len() + 1);
+        assert_ne!(sky.manifest.state_hash, interior.manifest.state_hash);
+        assert_eq!(sky.sh_pages, interior.sh_pages);
+        assert_eq!(sky.streams, interior.streams);
+    }
+
+    #[test]
+    fn invalid_third_member_leaves_every_local_address_untouched() {
+        let (mut s, mut members, bundles) = triple();
+        let original = s.clone();
+        let mut attempt = |members: &[Member], bundles: &[Bundle]| {
+            assert!(
+                merge(
+                    &mut s,
+                    members,
+                    bundles.iter().cloned().map(Ok),
+                    PREFIX,
+                    None,
+                    0
+                )
+                .is_err()
+            );
+            assert_eq!(s.materials, original.materials);
+            assert_eq!(s.water, original.water);
+            assert_eq!(s.pieces, original.pieces);
+            assert_eq!(s.sections, original.sections);
+        };
+        attempt(&members, &bundles[..2]);
+        members[2].source.lightmap_row = members[0].source.lightmap_row;
+        attempt(&members, &bundles);
+        members[2].source.lightmap_row = 2;
+        members[2].materials.start = 2;
+        attempt(&members, &bundles);
+        members[2].materials.start = 3;
+        let mut bad = bundles;
+        bad[2].manifest.charts[0].index = 1;
+        attempt(&members, &bad);
+    }
+
+    #[test]
+    fn reflection_probes_keep_their_bitmap_keys_when_rebasing_clusters() {
+        let (mut zone, mut bundles) = fixture();
+        for (i, b) in bundles.iter_mut().enumerate() {
+            b.manifest.reflection_probes.push(lm::ReflectionProbe {
+                cluster: 0,
+                position: [i as f32, 1.0, 2.0],
+                key: 100 + i as u64,
+            });
+        }
+        let merged = merge_pair(&mut zone, bundles, PREFIX).unwrap();
+        let probes = merged.manifest.reflection_probes;
+        assert_eq!(probes.len(), 2);
+        assert_eq!((probes[0].cluster, probes[0].key), (0, 100));
+        assert_eq!((probes[1].cluster, probes[1].key), (1, 101));
+    }
+
+    #[test]
     fn page_keys_water_and_spilled_vertex_atlas_follow_their_source() {
         let (mut zone, bundles) = fixture();
         let ordinary_uvs = zone.structure.sections[..2].to_vec();
-        let b = merge(&mut zone, bundles, PREFIX).unwrap();
+        let b = merge_pair(&mut zone, bundles, PREFIX).unwrap();
         let s = &zone.structure;
         assert_eq!(b.manifest.structure_checksum, s.checksum);
         assert_eq!(b.manifest.bsp, 0);
@@ -480,19 +939,19 @@ mod tests {
     #[test]
     fn changing_either_source_or_a_sparse_chart_changes_the_zone_hash() {
         let (mut zone, sources) = fixture();
-        let hash = merge(&mut zone, sources.clone(), PREFIX)
+        let hash = merge_pair(&mut zone, sources.clone(), PREFIX)
             .unwrap()
             .manifest
             .state_hash;
         for i in 0..2 {
             let mut changed = sources.clone();
             changed[i].manifest.state_hash.0[0] ^= 1;
-            let other = merge(&mut fixture().0, changed, PREFIX).unwrap();
+            let other = merge_pair(&mut fixture().0, changed, PREFIX).unwrap();
             assert_ne!(other.manifest.state_hash, hash);
         }
         let mut changed = sources;
         changed[0].manifest.charts[1].index = 1;
-        let other = merge(&mut fixture().0, changed, PREFIX).unwrap();
+        let other = merge_pair(&mut fixture().0, changed, PREFIX).unwrap();
         assert_ne!(other.manifest.state_hash, hash);
     }
 
@@ -501,25 +960,25 @@ mod tests {
         let (mut zone, sources) = fixture();
         let mut bad = sources.clone();
         bad.swap(0, 1);
-        assert!(merge(&mut zone, bad, PREFIX).is_err());
+        assert!(merge_pair(&mut zone, bad, PREFIX).is_err());
         let mut bad = sources.clone();
         bad[1].manifest.map_checksum += 1;
-        assert!(merge(&mut zone, bad, PREFIX).is_err());
+        assert!(merge_pair(&mut zone, bad, PREFIX).is_err());
         let mut bad = sources.clone();
         bad[1].manifest.sky_sun = Some(lm::SkySun {
             sky: 1,
             direction: [0.0, 0.0, 1.0],
             colour: [1.0; 3],
         });
-        assert!(merge(&mut zone, bad, PREFIX).is_err());
+        assert!(merge_pair(&mut zone, bad, PREFIX).is_err());
         let mut bad = sources.clone();
         bad[1].manifest.charts.push(sources[1].manifest.charts[0]);
-        assert!(merge(&mut zone, bad, PREFIX).is_err());
+        assert!(merge_pair(&mut zone, bad, PREFIX).is_err());
         let mut bad = sources.clone();
         bad[1].manifest.charts[1].stream = Some(1);
-        assert!(merge(&mut zone, bad, PREFIX).is_err());
+        assert!(merge_pair(&mut zone, bad, PREFIX).is_err());
         zone.structure.sections[2].vertices[3].lightmap = lm::atlas_coordinates(4);
-        assert!(merge(&mut zone, sources, PREFIX).is_err());
+        assert!(merge_pair(&mut zone, sources, PREFIX).is_err());
         assert_eq!(zone.structure.materials[1].chart, Chart::Page(0));
         assert_eq!(zone.structure.water[0].surface.page, 0);
         assert_eq!(zone.structure.sections[2].vertices[0].lightmap, [0.0; 2]);
