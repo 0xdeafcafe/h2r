@@ -62,7 +62,7 @@ static HELP: Help = Help {
         ("train <train>", "search the bounce knobs of each map's sites, then merge what was learned"),
         ("drops <file>", "drop every seat onto candidate collision edges; pool the report"),
         ("bounces <file>", "the forked bounce search over the sites; ranked report"),
-        ("diff <a> <b>", "the first state where two reports differ"),
+        ("diff <a> <b>", "the first state where two reports differ; non-zero exit on any difference"),
         ("blind <arm=file>...", "the render-blind gate: one tape's hash series across arms"),
         ("spatial <trace>...", "the measures of spatial traces"),
         ("audit-merge, audit-coverage", "merge host audit reports; check what they cover"),
@@ -180,7 +180,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
                     bail!("{}", result.render().trim_end());
                 }
             } else {
-                print!("{}", sim_bench::diff::diff(&a, &b).render());
+                let (text, agree) = diff_reports(&a, &b);
+                print!("{text}");
+                if !agree {
+                    bail!("the reports differ or cannot be compared");
+                }
             }
             Ok(())
         }
@@ -2311,6 +2315,14 @@ fn compare_dir(dir: &Path) -> Result<sim_bench::compare::Comparison> {
     Ok(sim_bench::compare::compare(&arms, &reports, missing))
 }
 
+/// `h2 sim diff`'s text for two reports, and whether they agree
+/// ([`sim_bench::diff::Verdict::agrees`]): the command prints the text and
+/// exits non-zero when they do not.
+fn diff_reports(a: &sim_bench::metrics::Report, b: &sim_bench::metrics::Report) -> (String, bool) {
+    let verdict = sim_bench::diff::diff(a, b);
+    (verdict.render(), verdict.agrees())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2319,6 +2331,32 @@ mod tests {
     }
 
     use super::*;
+
+    /// `h2 sim diff` fails on two reports whose arena blocks differ at one
+    /// tick, and passes the same report against itself.
+    #[test]
+    fn sim_diff_fails_on_any_difference() {
+        use sim_bench::diff::{ComponentTick, StateComponents};
+        use sim_bench::metrics::{End, Finish, Tally};
+        let report = |arena: &str| {
+            let mut r = Tally::new().report(Finish::bare(End::Stopped));
+            r.state_components_v1 = Some(StateComponents {
+                arena_base: Some(0x1000_0000),
+                arena_probe: None,
+                truncated_after: None,
+                ticks: vec![ComponentTick {
+                    tick: 1,
+                    changed: [("arena.00".to_string(), arena.to_string())].into(),
+                }],
+            });
+            r
+        };
+        let (text, agree) = diff_reports(&report("01"), &report("01"));
+        assert!(agree, "{text}");
+        let (text, agree) = diff_reports(&report("01"), &report("02"));
+        assert!(!agree);
+        assert!(text.contains("first differing tick: 1"), "{text}");
+    }
 
     /// The match's sandbox is the run's own: in force for the process, and
     /// no settings file is written; a bad id changes nothing.

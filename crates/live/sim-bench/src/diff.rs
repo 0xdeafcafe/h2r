@@ -607,6 +607,25 @@ impl Verdict {
         )
     }
 
+    /// Whether `h2 sim diff` exits 0: the reports agree on everything both
+    /// carry. A difference ([`Self::differs`]), rolling digests over
+    /// different tick counts, and reports that cannot be compared all exit
+    /// non-zero, so a script or a gate cannot read a mismatch as a pass.
+    pub fn agrees(&self) -> bool {
+        match self {
+            Verdict::Identical { .. }
+            | Verdict::IdenticalTruncated { .. }
+            | Verdict::AggregateIdentical { .. } => true,
+            Verdict::SparseIdentical { digest, .. } => {
+                matches!(digest, DigestCheck::Equal { .. } | DigestCheck::Missing)
+            }
+            Verdict::Components(_)
+            | Verdict::Aggregate(_)
+            | Verdict::Sparse(_)
+            | Verdict::Unverifiable(_) => false,
+        }
+    }
+
     /// The text `h2 sim diff` prints.
     pub fn render(&self) -> String {
         let mut out = String::new();
@@ -1210,5 +1229,28 @@ mod tests {
         let apart = training(&[(7, "a")], Some((60, "dd")));
         assert!(matches!(diff(&t, &apart), Verdict::Unverifiable(m) if m.contains("no sampled tick in common")));
         assert!(matches!(diff(&t, &training(&[], None)), Verdict::Unverifiable(_)));
+    }
+
+    /// `h2 sim diff` exits 0 only when the reports agree: any difference,
+    /// rolling digests over other tick counts and reports it cannot compare
+    /// all fail it.
+    #[test]
+    fn only_agreeing_reports_pass_the_diff() {
+        let a = series(&[(4, &[("arena.00", "1"), ("rng.seed", "aa")])]);
+        let b = series(&[(4, &[("arena.00", "2"), ("rng.seed", "aa")])]);
+        let same = diff(&report(Some(a.clone())), &report(Some(a.clone())));
+        assert!(same.agrees(), "{}", same.render());
+        let apart = diff(&report(Some(a)), &report(Some(b)));
+        assert!(apart.differs() && !apart.agrees(), "{}", apart.render());
+
+        let rows = [(5, "a"), (30, "b")];
+        let t = training(&rows, Some((60, "dd")));
+        assert!(diff(&t, &t.clone()).agrees());
+        let full = training(&[(5, "a"), (6, "q"), (30, "b")], None);
+        assert!(diff(&t, &full).agrees(), "sampled ticks agree; no rolling digest");
+        assert!(!diff(&t, &training(&rows, Some((60, "ee")))).agrees());
+        assert!(!diff(&t, &training(&rows, Some((45, "dd")))).agrees());
+        assert!(!diff(&t, &training(&[(5, "x"), (30, "b")], Some((60, "dd")))).agrees());
+        assert!(!diff(&t, &training(&[(7, "a")], Some((60, "dd")))).agrees());
     }
 }
