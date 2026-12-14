@@ -2469,4 +2469,379 @@ mod tests {
         assert_eq!(parse_hex("0a 0"), None);
         assert_eq!(parse_hex("zz"), None);
     }
+
+    #[test]
+    fn an_insert_or_removal_moves_the_index_of_the_elements_after_it() {
+        assert_eq!(shifted_index(1, &BlockOp::Insert(0)), Some(2));
+        assert_eq!(shifted_index(1, &BlockOp::Insert(1)), Some(2), "the element there moves up");
+        assert_eq!(shifted_index(1, &BlockOp::Insert(2)), Some(1));
+        assert_eq!(shifted_index(1, &BlockOp::Duplicate(1)), Some(1), "the copy goes after it");
+        assert_eq!(shifted_index(2, &BlockOp::Duplicate(1)), Some(3));
+        assert_eq!(shifted_index(2, &BlockOp::Remove(0)), Some(1));
+        assert_eq!(shifted_index(2, &BlockOp::Remove(2)), None);
+        assert_eq!(shifted_index(2, &BlockOp::Remove(3)), Some(2));
+        assert_eq!(shifted_index(2, &BlockOp::Add), Some(2));
+        assert_eq!(shifted_index(0, &BlockOp::Clear), None);
+    }
+
+    /// A tree-node row keeps its summary beside the label at the section's
+    /// column while label and arrow fit it and the summary keeps 120 pt;
+    /// else the summary goes under the label from the row's start.
+    #[test]
+    fn a_node_rows_summary_sits_at_the_column_or_under_its_label() {
+        let beside = NodeLead::measured(30.0, 130.0, 500.0, 20.0, 50.0, 100.0);
+        assert!(beside.beside);
+        assert_eq!((beside.value_x, beside.stop, beside.room), (130.0, 230.0 - GAP, 80.0 - GAP));
+        // A label wider than the column: under it, the label the row's.
+        let long = NodeLead::measured(30.0, 130.0, 500.0, 20.0, 90.0, 100.0);
+        assert!(!long.beside);
+        assert_eq!((long.value_x, long.stop, long.room), (30.0, 630.0, 480.0));
+        // Narrow: the summary would have less than VALUE_MIN.
+        let narrow = NodeLead::measured(30.0, 130.0, 100.0 + VALUE_MIN - 1.0, 20.0, 50.0, 100.0);
+        assert!(!narrow.beside);
+    }
+
+    #[test]
+    fn an_element_rows_commands_go_behind_more_before_its_title_is_squeezed() {
+        assert_eq!(element_title_room(400.0, 60.0, 250.0, 30.0), Ok(150.0));
+        // A short title keeps its own width; a long one ELEMENT_TITLE_MIN.
+        assert_eq!(element_title_room(310.0, 60.0, 250.0, 30.0), Ok(60.0));
+        assert_eq!(element_title_room(309.0, 60.0, 250.0, 30.0), Err(279.0));
+        assert_eq!(element_title_room(250.0 + ELEMENT_TITLE_MIN, 900.0, 250.0, 30.0), Ok(ELEMENT_TITLE_MIN));
+        assert_eq!(element_title_room(20.0, 900.0, 250.0, 30.0), Err(1.0));
+    }
+
+    /// The weapon of `app/tag_tests.rs` on a map whose metadata ends the
+    /// file, so its parts list grows.
+    fn growing_weapon(dir: &std::path::Path) -> (App, Arc<Layout>) {
+        use crate::app::tag_tests;
+        let (mut app, ..) = tag_tests::app_with_registry(dir, tag_tests::map_at_end(), tag_tests::registry());
+        app.dispatch(Action::SetAllowGrowth(true));
+        let (_, _, f) = crate::app::tag_api::resolve(&app.tags, tag_tests::weap_id(), "parts").unwrap();
+        let Kind::Block(child) = f.kind else { panic!("parts is a list") };
+        (app, child)
+    }
+
+    fn parts_op(app: &mut App, child: &Arc<Layout>, op: BlockOp) {
+        use crate::app::tag_tests;
+        let pair = tag_tests::WEAP + 8;
+        app.dispatch(Action::Tag(TagAction::Block { tag: tag_tests::weap_id(), pair, layout: child.clone(), op }));
+    }
+
+    fn select(st: &mut PanelState, doc: &TagDoc, path: &str) {
+        let tag = crate::app::tag_tests::weap_id();
+        let (at, layout, f) = crate::app::tag_api::resolve(doc, tag, path).unwrap();
+        let prefix = path.rfind('.').map_or_else(String::new, |d| path[..=d].to_owned());
+        st.selected = Some(Selected {
+            tag,
+            at,
+            layout,
+            address: at + f.offset,
+            prefix,
+            path: path.to_owned(),
+            shape: doc.shape_rev(),
+        });
+    }
+
+    /// The selected row stays on its field when a list changes under it:
+    /// an insert before its element moves it to the next index, one after
+    /// it leaves it, and a removal of its element drops it. An undo, which
+    /// the journal does not cover, reads the path again.
+    #[test]
+    fn the_selection_stays_on_its_field_after_an_insert() {
+        let dir = std::env::temp_dir().join(format!("h2-editor-fields-keep-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, child) = growing_weapon(&dir);
+        let tag = crate::app::tag_tests::weap_id();
+        let mut st = PanelState::default();
+        select(&mut st, &app.tags, "parts[1].value");
+        let value = |app: &App, st: &PanelState| {
+            let s = st.selected.as_ref().unwrap();
+            u32::from_le_bytes(app.tags.read(tag, s.address, 4).unwrap().try_into().unwrap())
+        };
+        assert_eq!(value(&app, &st), 9);
+
+        parts_op(&mut app, &child, BlockOp::Insert(0));
+        st.keep_selection(&app.tags);
+        let s = st.selected.as_ref().unwrap();
+        assert_eq!((s.path.as_str(), s.prefix.as_str()), ("parts[2].value", "parts[2]."));
+        assert_eq!(value(&app, &st), 9, "the same field, at its new address");
+        assert_eq!(st.selected_row(&app.tags, tag).map(|r| r.path), Some("parts[2].value".to_owned()));
+
+        parts_op(&mut app, &child, BlockOp::Insert(3));
+        parts_op(&mut app, &child, BlockOp::Duplicate(0));
+        st.keep_selection(&app.tags);
+        assert_eq!(st.selected.as_ref().unwrap().path, "parts[3].value");
+        assert_eq!(value(&app, &st), 9);
+
+        app.dispatch(Action::Undo);
+        st.keep_selection(&app.tags);
+        assert!(st.selected.is_some(), "an undo reads the path again");
+
+        select(&mut st, &app.tags, "parts[1].value");
+        parts_op(&mut app, &child, BlockOp::Remove(1));
+        st.keep_selection(&app.tags);
+        assert!(st.selected.is_none(), "its element was removed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    mod drawn {
+        //! The panel drawn in a real frame (skipped without a wgpu adapter).
+        use dear_imgui_rs::{Condition, WindowFlags};
+
+        use super::super::*;
+        use crate::app::tag_tests;
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use crate::probe::Item;
+
+        const WINDOW: &str = "fields-test";
+
+        /// `tag`'s element at `path` drawn alone in a window `width` wide,
+        /// its rows `indent` in from its left edge, a few frames so the
+        /// layout settles. The actions of the last frame.
+        fn draw(h: &mut Headless, doc: &TagDoc, path: &[(u32, u32)], st: &mut PanelState, width: f32, indent: f32) -> Vec<Action> {
+            let mut actions = Vec::new();
+            for _ in 0..3 {
+                actions.clear();
+                h.draw(|ui| {
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([width, 1000.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| {
+                            if indent > 0.0 {
+                                ui.indent_by(indent);
+                            }
+                            panel(ui, doc, tag_tests::weap_id(), path, st, &mut actions);
+                            if indent > 0.0 {
+                                ui.unindent_by(indent);
+                            }
+                        });
+                })
+                .unwrap();
+            }
+            actions
+        }
+
+        fn rect(h: &Headless, label: &str) -> [f32; 4] {
+            h.scene.find(label).unwrap_or_else(|e| panic!("{label}: {e}")).0
+        }
+
+        /// The items the window drew.
+        fn items(h: &Headless) -> Vec<Item> {
+            h.scene.items.iter().filter(|i| i.window.contains(WINDOW)).cloned().collect()
+        }
+
+        /// Nothing the window drew runs past its right edge.
+        fn inside(h: &Headless, width: f32) {
+            for i in items(h) {
+                assert!(i.rect[2] <= width + 0.5, "{} ends at {} past {width}", i.label, i.rect[2]);
+            }
+        }
+
+        /// The item spacing the panel draws with.
+        fn h_spacing() -> f32 {
+            crate::theme::space().item_spacing[0]
+        }
+
+        fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
+            let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+            Headless::new([1000.0, 1000.0], 1.0).ok().map(|h| (turn, h))
+        }
+
+        fn temp(name: &str) -> std::path::PathBuf {
+            let dir = std::env::temp_dir().join(format!("h2-editor-fields-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            dir
+        }
+
+        /// Wide, every value starts at one column right of its label, on
+        /// its line; narrow, the value goes under its label, from the
+        /// label's start, and nothing runs past the window. A reference row
+        /// is as wide filled as empty, at the same column.
+        #[test]
+        fn field_rows_take_the_section_column_and_stack_when_narrow() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("widths");
+            let (app, ..) = tag_tests::app(&dir);
+            let mut st = PanelState::default();
+
+            draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
+            let (speed, mode) = (rect(&h, "Speed##label"), rect(&h, "Mode##label"));
+            let (speed_v, choose) = (rect(&h, "##v"), rect(&h, "Auto###choose"));
+            assert!(choose[0] >= mode[2] && choose[1] < mode[3], "beside: {mode:?} {choose:?}");
+            assert!((speed_v[0] - choose[0]).abs() < 0.5, "one value column: {speed_v:?} {choose:?}");
+            assert!((speed[0] - mode[0]).abs() < 0.5);
+            inside(&h, 700.0);
+
+            draw(&mut h, &app.tags, &[], &mut st, 170.0, 0.0);
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
+            // A selectable's rectangle may take half the item spacing each side.
+            let half = h_spacing() * 0.5;
+            assert!(
+                choose[0] >= mode[0] - 0.5 && choose[0] <= mode[0] + half + 0.5,
+                "from the label's start: {mode:?} {choose:?}"
+            );
+            inside(&h, 170.0);
+
+            // A part's item names the kit; the second part's names no tag.
+            let parts = tag_tests::WEAP + 8 - app.tags.tag(tag_tests::weap_id()).unwrap().address;
+            let mut widths = Vec::new();
+            for index in [0, 1] {
+                draw(&mut h, &app.tags, &[(parts, index)], &mut st, 600.0, 0.0);
+                let (item, button) = (rect(&h, "Item##label"), rect(&h, "###ref-pick"));
+                let value = rect(&h, "##v0");
+                assert!(button[0] >= item[2] && button[1] < item[3], "beside its label: {item:?} {button:?}");
+                assert!((button[0] - value[0]).abs() < 0.5, "the section's column: {button:?} {value:?}");
+                inside(&h, 600.0);
+                widths.push(button[2] - button[0]);
+            }
+            assert!((widths[0] - widths[1]).abs() < 0.5, "filled and empty alike: {widths:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// Rows indented deep into a narrow window stack, their labels
+        /// whole (never the cut `###label-` id), and stay inside it.
+        #[test]
+        fn deep_indentation_stacks_the_rows_inside_the_window() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("deep");
+            let (app, ..) = tag_tests::app(&dir);
+            let mut st = PanelState::default();
+            draw(&mut h, &app.tags, &[], &mut st, 420.0, 250.0);
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            assert!(mode[0] >= 250.0, "indented: {mode:?}");
+            assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
+            inside(&h, 420.0);
+            let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
+            assert_eq!(rows, ["speed", "flags", "mode", "parts"]);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A field no definition names is a row of its own in the Unnamed
+        /// fields group, in the group's column, with **Show as**.
+        #[test]
+        fn an_unnamed_field_is_a_row_with_show_as() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("unnamed");
+            let (app, ..) = tag_tests::app_partial(&dir);
+            let mut st = PanelState::default();
+            st.settings.unnamed = true;
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            let row = st.drawn.iter().find(|d| d.path == "+0x6").expect("the unnamed row is drawn");
+            assert!(!row.edited);
+            let label = rect(&h, &format!("{}##label", row.label));
+            let show_as = rect(&h, "show-as");
+            assert!(show_as[0] > label[2] && show_as[1] < label[3], "{label:?} {show_as:?}");
+            inside(&h, 600.0);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A search hit in a folded list opens it on the hit's element: the
+        /// field is drawn, and the focus is spent.
+        #[test]
+        fn a_search_into_a_folded_list_opens_it_on_the_hit() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("search");
+            let (app, ..) = tag_tests::app(&dir);
+            let tag = tag_tests::weap_id();
+            let mut st = PanelState::default();
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            assert!(!st.drawn.iter().any(|d| d.path.starts_with("parts[")), "the list is folded");
+
+            let issues = crate::play::issues::IssueIndex::empty();
+            let found = find::find(&app.tags, tag, "", Link::Off, issues, "value", false, false).unwrap();
+            let paths: Vec<&str> = found.hits.iter().filter_map(|hit| hit.row["path"].as_str()).collect();
+            assert!(paths.contains(&"parts[1].value"), "{paths:?}");
+            let focus = crate::app::tag_api::field_focus(&app.tags, tag, "parts[1].value").unwrap();
+            st.focus_field(tag, focus);
+            draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
+            assert!(st.drawn.iter().any(|d| d.path == "parts[1].value"), "{:?}", st.drawn);
+            assert!(!st.has_field_focus(tag), "the focus is spent");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A list of 300 elements: one line a row, so the clipper draws only
+        /// what shows; the rows the panel counts stay the element's own;
+        /// the filter box is there; and the open element's fields are drawn.
+        #[test]
+        fn a_large_list_draws_a_bounded_number_of_rows() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("large");
+            let (mut app, child) = super::growing_weapon(&dir);
+            for _ in 0..298 {
+                super::parts_op(&mut app, &child, BlockOp::Add);
+            }
+            let tag = tag_tests::weap_id();
+            let (n, _) = app.tags.block(tag, tag_tests::WEAP + 8, &child).unwrap();
+            assert_eq!(n, 300);
+            let mut st = PanelState::default();
+            let focus = crate::app::tag_api::field_focus(&app.tags, tag, "parts[150].value").unwrap();
+            st.focus_field(tag, focus);
+            for width in [700.0, 260.0] {
+                draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
+                let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
+                assert_eq!(rows, ["speed", "flags", "mode", "parts", "parts[150].item", "parts[150].value"], "{width}");
+                assert!(items(&h).len() < 300, "{width}: {} items for 300 elements", items(&h).len());
+                assert!(h.scene.find(&format!("##filter{:x}", tag_tests::WEAP + 8)).is_ok(), "{width}");
+                inside(&h, width);
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        fn speed(app: &App) -> f32 {
+            let b = app.tags.read(tag_tests::weap_id(), tag_tests::WEAP, 4).unwrap();
+            f32::from_le_bytes([b[0], b[1], b[2], b[3]])
+        }
+
+        fn key(app: &App, id: TagId) -> String {
+            let t = app.tags.tag(id).unwrap();
+            format!("tag:{}:{}", group_text(t.group), t.name)
+        }
+
+        /// The Tags tool's form, in the whole studio: a drag on Speed is one
+        /// undo step; a double-click types a value that Tab keeps; and the
+        /// edit is there, marked, after a trip to another tab and back.
+        #[test]
+        fn a_number_row_drags_types_and_keeps_its_edit_over_a_tab_trip() {
+            use crate::script::{Button, Step};
+            let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+            let Ok(mut h) = Headless::new([1280.0, 1100.0], 1.0) else { return };
+            let dir = temp("studio");
+            let (mut app, ..) = tag_tests::app(&dir);
+            let (weap, kit) = (tag_tests::weap_id(), scenario_edit::fixture::id(3));
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+            app.go(Dest::Key(key(&app, weap))).unwrap();
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+
+            // The value starts a gutter past the label item's end.
+            let label = rect(&h, "Speed##label");
+            let (x, y) = (label[2] + 24.0, (label[1] + label[3]) * 0.5);
+            h.step(&mut app, &Step::Move(format!("{x},{y}"))).unwrap();
+            h.step(&mut app, &Step::Down).unwrap();
+            h.step(&mut app, &Step::Move(format!("{},{y}", x + 60.0))).unwrap();
+            h.step(&mut app, &Step::Up).unwrap();
+            assert!(speed(&app) > 2.5, "dragged to {}", speed(&app));
+            app.dispatch(Action::Undo);
+            assert_eq!(speed(&app), 2.5, "the drag is one undo step");
+
+            h.step(&mut app, &Step::Click(format!("{x},{y}"), Button::Double)).unwrap();
+            h.step(&mut app, &Step::Type("4".into())).unwrap();
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
+            assert_eq!(speed(&app), 4.0, "Tab keeps the typed value");
+
+            app.go(Dest::Key(key(&app, kit))).unwrap();
+            h.step(&mut app, &Step::Wait(3)).unwrap();
+            assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
+            app.go(Dest::Key(key(&app, weap))).unwrap();
+            h.step(&mut app, &Step::Wait(3)).unwrap();
+            assert_eq!(speed(&app), 4.0);
+            let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == "speed").expect("the form is drawn again");
+            assert!(row.edited, "marked edited after the trip");
+            drop(turn);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
 }
