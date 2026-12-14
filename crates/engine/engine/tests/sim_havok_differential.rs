@@ -1929,8 +1929,8 @@ fn seed_periods(r: &mut Rng, m: &mut FlatMemory) {
     word(m, STEP_IN + 4, m.read_u32(STEP + 4).unwrap());
 }
 
-/// The float state of a seed, with the DAZ bit on some, which the
-/// Pentium III ignores.
+/// The arithmetic probes vary bit 6 to check that it has no DAZ effect.
+/// Only use this synthetic state for entries that never reload MXCSR.
 fn test_fpu(seed: u64) -> Fpu {
     let f = fpu(seed);
     Fpu { mxcsr: f.mxcsr | if seed % 5 == 0 { 0x40 } else { 0 }, ..f }
@@ -5877,6 +5877,13 @@ impl ShellScript {
     }
 }
 
+/// The world's wrappers reload MXCSR (e.g. 0x1c3dd7). Keep the sticky
+/// flags and vary flush-to-zero. On the Xbox Pentium III, bit 6 (DAZ)
+/// is reserved and would fault on LDMXCSR.
+fn sh_mxcsr(r: &mut Rng) -> u32 {
+    shell::MXCSR_MASKS | r.below(0x40) | (r.below(2) << 15)
+}
+
 /// The stubs' first three arguments as logged.
 fn sh_wide(_callee: ShellCallee, args: [u32; 3], _arg: &dyn Fn(u32) -> u32) -> [u32; 3] {
     args
@@ -6117,8 +6124,8 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         }
     }
     for k in 0..4 {
-        let (object, constraint, entity) = (SH_PAIRS + 0x600 + 0x100 * k, SH_PAIRS + 0x300 + 0x40 * k, SH_PAIRS + 0x400 + 0x40 * k);
-        let entity2 = SH_PAIRS + 0xe00 + 0x40 * k;
+        let (object, constraint, entity) = (SH_PAIRS + 0x600 + 0x100 * k, SH_PAIRS + 0x300 + 0x40 * k, SH_PAIRS + 0x400 + 0x80 * k);
+        let entity2 = SH_PAIRS + 0xe00 + 0x80 * k;
         let island = |r: &mut Rng| SH_ISLAND + 0x200 * r.below(3);
         word(mem, SH_PAIRS + 0x40 + 4 * k, SH_PAIRS + 0x600 + 0x100 * r.below(4));
         word(mem, SH_PAIRS + 0x60 + 4 * k, SH_PAIRS + 0x300 + 0x40 * r.below(4));
@@ -6219,11 +6226,11 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_TABLE, SH_DESTRUCTOR);
     sh_lifo(r, mem);
     for k in 0..8 {
-        let entry = SH_ENTRIES + 0x40 * k;
-        word(mem, SH_LIST + 4 * k, SH_ENTRIES + 0x40 * r.below(4));
+        let entry = SH_ENTRIES + 0x80 * k;
+        word(mem, SH_LIST + 4 * k, SH_ENTRIES + 0x80 * r.below(4));
         word(mem, entry, SH_TABLE);
         // The entry's component, sometimes none, with a random flag byte at `+0x29`.
-        word(mem, entry + 0x44, if r.below(3) == 0 { 0 } else { SH_ENTRIES + 0x40 * r.below(4) });
+        word(mem, entry + 0x44, if r.below(3) == 0 { 0 } else { SH_ENTRIES + 0x80 * r.below(4) });
         assert!(mem.load(entry + 0x29, &[r.below(2) as u8]));
         assert!(mem.load(entry + 6, &(1 + r.below(3) as u16).to_le_bytes()));
     }
@@ -6284,7 +6291,8 @@ fn sh_island_bookkeeping(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_WORLD + 0x108, SH_DEACT + 0x1000);
     word(mem, SH_WORLD + 0x10c, [0u32, 1, 2, 3, 3, u32::MAX][r.below(6) as usize]);
     for k in 0..3u32 {
-        let item = SH_DEACT + 0x1100 + 0x40 * k;
+        // The island at +0x44 must not alias the next item's refcount at +6.
+        let item = SH_DEACT + 0x1100 + 0x80 * k;
         let islands = [0, SH_DEACT + 0x100 * r.below(3), SH_BODIES + 0x100 * r.below(3)];
         word(mem, SH_DEACT + 0x1000 + 4 * k, item);
         word(mem, item, SH_TABLE);
@@ -6526,9 +6534,7 @@ fn havok_shell_matches_lifted() {
             word(&mut mem, shell::WORLD, 0);
         }
         let script = ShellScript::new(&mut r);
-        // The game's masked MXCSR with sticky flags left over, and with flush to zero and
-        // denormals are zero on or off.
-        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
         let (model_log, model_mxcsr, mut model_bytes) = sh_model(mem.bytes.clone(), script.clone(), mxcsr);
@@ -6656,7 +6662,7 @@ fn br_pressure(callee: BracketCallee) -> Option<ShellCallee> {
     }
 }
 
-fn br_world(r: &mut Rng, mem: &mut FlatMemory) {
+fn br_world(r: &mut Rng, mem: &mut FlatMemory, teardown: bool) {
     sh_world(r, mem);
     word(mem, 0x004e_0300, BR_POOL);
     word(mem, BR_POOL + 0x44, BR_DATA);
@@ -6670,9 +6676,15 @@ fn br_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, object + 0xb4, body);
         word(mem, BR_RECORDS + 0xa0 * i + 8, (r.below(0x100) << 16) | r.below(4));
     }
-    // Sometimes no component pool: the pass loop ends after one pass.
-    let pool = [BR_COMPONENTS, BR_COMPONENTS, 0][r.below(3) as usize];
+    // The teardown always walks a live pool. The bracket also covers
+    // the one-pass case with no pool and no component handles.
+    let pool = if r.below(3) == 2 && !teardown { 0 } else { BR_COMPONENTS };
     word(mem, 0x0051_e9b8, pool);
+    if pool == 0 {
+        for i in 0..4 {
+            word(mem, BR_OBJECTS + 0x100 * i + 0xb4, u32::MAX);
+        }
+    }
     word(mem, BR_COMPONENTS + 0x44, BR_RECORDS);
     word(mem, BR_COMPONENTS + 0x3c, r.below(3));
 }
@@ -6778,11 +6790,11 @@ fn br_handle(port: &mut guest_layout::FlatMemory, script: &mut BracketScript, lo
 }
 
 /// The model's bracket over a copy of the same memory, answered by the same script.
-fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<ShellCall>, u32, Vec<u8>) {
+fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32, seed: u64) -> (Vec<ShellCall>, u32, Vec<u8>) {
     let mut port = guest_layout::FlatMemory { base: 0, bytes };
     let (mut model, mut eax, mut mx, mut log) = (Bracket::new(SH_BLOCK), 0, mxcsr, Vec::new());
     loop {
-        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's bracket: {f:?}")) {
+        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("seed {seed}: the model's bracket: {f:?}, {model:?}")) {
             BracketNext::Done => return (log, mx, port.bytes),
             next => eax = br_handle(&mut port, &mut script, &mut log, &mut mx, next),
         }
@@ -6804,12 +6816,12 @@ fn havok_bracket_matches_lifted() {
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_2b10_0000 + seed);
         let mut mem = base.clone();
-        br_world(&mut r, &mut mem);
+        br_world(&mut r, &mut mem, false);
         let script = BracketScript::new(&mut r);
-        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
-        let (model_log, model_mxcsr, mut model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let (model_log, model_mxcsr, mut model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr, seed);
         let (lifted_log, lifted_mxcsr) = br_lifted(&mut code, &mut mem, script, mxcsr);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
@@ -6887,7 +6899,7 @@ fn td_log(target: u32, ecx: u32, args: [u32; 2], mxcsr: u32) -> ShellCall {
 /// The world the teardown leaves: the bracket's world, with the level body, the listeners, the
 /// counted objects and the pools the teardown walks.
 fn td_world(r: &mut Rng, mem: &mut FlatMemory) {
-    br_world(r, mem);
+    br_world(r, mem, true);
     assert!(mem.load(0x0047_f05b, &[r.below(2) as u8]));
     assert!(mem.load(0x0051_0c58, &[r.below(2) as u8]));
     word(mem, 0x0046_1df4, 0x002d_7f00);
@@ -6929,7 +6941,6 @@ fn td_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, slot, pool);
         assert!(mem.load(pool + 0x29, &[1]));
     }
-    word(mem, 0x0051_e9b8, BR_COMPONENTS);
     word(mem, BR_COMPONENTS + 0x24, 0xa0);
     word(mem, BR_COMPONENTS + 0x38, r.below(5));
     word(mem, BR_COMPONENTS + 0x48, BR_COMPONENTS + 0x80);
@@ -7047,7 +7058,7 @@ fn havok_teardown_matches_lifted() {
         let mut mem = base.clone();
         td_world(&mut r, &mut mem);
         let script = TeardownScript::new(&mut r);
-        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
         let (model_log, model_mxcsr, mut model_bytes) = td_model(mem.bytes.clone(), script.clone(), mxcsr);
