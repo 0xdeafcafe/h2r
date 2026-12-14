@@ -63,11 +63,18 @@ impl CacheTarget {
     }
 
     /// The largest tag memory (header `+0x1c`) of `cache_type` the target
-    /// is known to load.
+    /// is known to load: for retail, the largest map of the type that
+    /// shipped for it.
     pub fn metadata_limit(self, cache_type: CacheType) -> Result<u32> {
         match self {
             Self::Port => max_metadata_size(cache_type),
-            Self::Xbox => retail_max_metadata_size(cache_type),
+            Self::Xbox => {
+                let disc = retail_max_metadata_size(cache_type)?;
+                Ok(match cache_type {
+                    CacheType::Multiplayer => disc.max(XBOX_SHIPPED_MULTIPLAYER_METADATA),
+                    _ => disc,
+                })
+            }
             Self::Mcc => Err(Error::Unsupported("no bounds are known for an MCC cache".into())),
         }
     }
@@ -96,6 +103,12 @@ impl std::str::FromStr for CacheTarget {
             .ok_or_else(|| Error::Unsupported(format!("cache target {s:?}; one of xbox, port, mcc")))
     }
 }
+
+/// The largest tag memory (header `+0x1c`) of a multiplayer map shipped for
+/// the Xbox among the owner's files: `highplains2` of `h2x/` (V), above the
+/// disc's largest (`writer::retail_max_metadata_size`) and the Map Pack's
+/// `turf`. Retail loads it, so retail's arena holds it.
+pub const XBOX_SHIPPED_MULTIPLAYER_METADATA: u32 = 0x006f_d000;
 
 /// A map file's size limit by cache type on retail: the per-type limits of
 /// the header validator's switch at `0x214ed0` (E,
@@ -313,6 +326,11 @@ mod tests {
             assert!(x.metadata_limit(ty).unwrap() <= p.metadata_limit(ty).unwrap(), "{ty:?}");
         }
         assert_eq!(CacheTarget::Xbox.file_size_limit(CacheType::Multiplayer).unwrap(), 0x0500_0000);
+        assert_eq!(CacheTarget::Xbox.metadata_limit(CacheType::Multiplayer).unwrap(), 0x006f_d000);
+        assert_eq!(
+            CacheTarget::Xbox.metadata_limit(CacheType::Campaign).unwrap(),
+            retail_max_metadata_size(CacheType::Campaign).unwrap()
+        );
         assert!(CacheTarget::Xbox.limits().netgame_equipment < CacheTarget::Port.limits().netgame_equipment);
         assert!(CacheTarget::Mcc.file_size_limit(CacheType::Multiplayer).is_err());
         assert!(!CacheTarget::Xbox.keeps_engine_content() && CacheTarget::Port.keeps_engine_content());

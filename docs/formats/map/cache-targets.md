@@ -80,21 +80,31 @@ moved into the metadata are zeroed out of the unowned ranges
 byte in use (`Report::freed`). The string table keeps every string: a
 pinned tag may hold any index.
 
+The file keeps the source's layout otherwise. A build that added a tag to a
+retail map moved the name tables behind the raw data and zeroed the index
+bytes after the entries (`PinnedImage::clear_index_tail`); the export does
+not move them back. `derelict.map` of `h2x/` with the sky package's
+`sky\clouds.clds` exports with the tag gone and every byte of tag memory
+equal to the disc's; the file differs in the header, the position of the
+name tables (0x40a00 bytes longer) and the zeroed index tail (**V**
+`h2 package build content/sky`, `h2 cache export --target xbox`, `cmp`).
+
 ## Bounds
 
 | Bound | `xbox` | `port` | Enforced by |
 |---|---|---|---|
 | File size, multiplayer and main menu | `0x05000000` | `0x0c800000` | `TagSet::file_size_limit`, at layout |
 | File size, campaign | `0x11800000` | `0x11800000` | the same |
-| Tag memory (header `+0x1c`) | the largest retail map of the type on the disc (`writer::retail_max_metadata_size`) | that plus the arena's growth (`writer::max_metadata_size`) | `TagSet::metadata_limit`, at layout |
+| Tag memory (header `+0x1c`) | the largest map of the type that shipped for the Xbox: the disc's (`writer::retail_max_metadata_size`), and for multiplayer `target::XBOX_SHIPPED_MULTIPLAYER_METADATA` (**V** `highplains2` of `h2x/`) | the disc's largest plus the arena's growth (`writer::max_metadata_size`) | `TagSet::metadata_limit`, at layout |
 | Netgame equipment entries | 100 | 255 | `Report::refused`, before layout |
 
 `TagSet::metadata_limit` replaces the builder's own bound, which lets a map
 stay as large as its source: an export's source is this engine's map, so
-its size is no evidence retail loads it. The Map Pack's `turf`, `gemini`
-and `triplicate` are above the disc's multiplayer bound as shipped
-([map-builder.md](map-builder.md), "Layout"), so an export of one for
-`xbox` is refused though retail loads it.
+its size is no evidence retail loads it. The multiplayer bound is above the
+disc's because maps shipped later are: the Map Pack's `turf`
+([map-builder.md](map-builder.md), "Layout") and `highplains2`, the largest
+on file. The Map Pack's `gemini` and `triplicate` have not been measured
+against it.
 
 ## Commands
 
@@ -148,6 +158,10 @@ map on the owner's machine to verify them.
   emulator. The byte-for-byte test shows a retail map survives the round
   trip; it does not show retail accepts a map whose tags this engine's
   tools built.
-- No real map of this engine has been exported: the tests are synthetic.
+- Real maps exported so far: two retail maps of `h2x/` and a map this
+  engine built, byte for byte, and one retail map with a `clds` tag added
+  ("Compaction of a pinned map"). No real map with a cleared reference,
+  an extension area or a converted Halo 1 or Halo 3 tag has been exported;
+  those are shown on synthetic maps only.
 - Whether retail tolerates a null slot where a removed tag sat in the
   middle of the index, beyond the null slots retail maps already have.
