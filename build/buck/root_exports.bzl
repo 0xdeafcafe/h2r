@@ -1686,6 +1686,7 @@ def root_exports():
             "web/test/mutes.test.ts",
             "web/test/notifications.test.ts",
             "web/test/objects.test.ts",
+            "web/test/other-game-maps.test.ts",
             "web/test/pack-range.test.ts",
             "web/test/pack-v8.test.ts",
             "web/test/pack.test.ts",

@@ -50,6 +50,14 @@ pub const VARIANT_NAME_UNITS: usize = 32;
 /// to its rules script (`engine::game_seam::engine::SCRIPT_INDEX`). It
 /// names no game type: the record's name does.
 pub const SCRIPT_ENGINE: i32 = engine::game_seam::engine::SCRIPT_INDEX as i32;
+/// The map cache slots' resident paths (`d:\maps\halo3_guardian.map`)
+/// and the slot in use (`game_core::map_slots`, docs/runtime/cache-slots.md).
+pub const SLOT_PATHS: u32 = engine::map_status::SLOT_PATHS;
+pub const SLOT_STRIDE: u32 = engine::map_status::SLOT_STRIDE;
+pub const SLOT_PATH_BYTES: usize = engine::map_status::SLOT_PATH_BYTES;
+pub const SLOT_CURRENT: u32 = 0x0055_aca8;
+/// The slots a level plays from: multiplayer (3) and campaign (4, 5).
+pub const LEVEL_SLOTS: [u32; 3] = [3, 4, 5];
 pub const GAME_ENDED: u32 = guest_layout::GameGlobals::GAME_ENDED.offset;
 pub const TIME_TICK: u32 = guest_layout::GameTime::TICK.offset;
 

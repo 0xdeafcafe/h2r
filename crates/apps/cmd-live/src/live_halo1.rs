@@ -38,6 +38,9 @@ pub struct Halo1Map {
     pub name: String,
     /// A picture of it (PNG) to serve as `map/<stem>/preview`.
     pub preview: Option<PathBuf>,
+    /// The manifest's `game` when it is not Halo 1's ([`GAME`]): a store
+    /// level's (`crate::live_store_levels`).
+    pub game: Option<String>,
 }
 
 /// A converted map: where it is, its header and what it is called.
@@ -157,6 +160,7 @@ fn campaign(dir: &Path) -> Vec<FoundMap> {
             let info = Halo1Map {
                 name: l.name.clone(),
                 preview,
+                game: None,
             };
             read_map(&path, MapKind::Campaign, &l.map, info).ok()
         })
@@ -201,6 +205,7 @@ fn multiplayer(maps: &Path) -> Vec<FoundMap> {
                 .as_deref()
                 .and_then(|i| content::manifest::relative(i).ok())
                 .and_then(|i| existing(dir.join(i))),
+            game: None,
         };
         if let Ok(found) = read_map(&dir.join(file), MapKind::Multiplayer, &m.base.map, info) {
             out.push(found);

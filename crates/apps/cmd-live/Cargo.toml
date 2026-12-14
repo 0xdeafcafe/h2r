@@ -19,6 +19,8 @@ cmd-h1 = { path = "../cmd-h1", default-features = false }
 # The default data root (`content::store::default_data_root`).
 content-hash.workspace = true
 level-packs.workspace = true
+# The store's Halo 1 and Halo 3 levels (`live_store_levels`).
+level-store.workspace = true
 content.workspace = true
 hs = { workspace = true, optional = true }
 tags = { workspace = true, optional = true }

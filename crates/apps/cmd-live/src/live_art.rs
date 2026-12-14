@@ -718,6 +718,17 @@ impl Disc {
         n
     }
 
+    /// The qualified names of the store levels added with
+    /// [`Disc::add_halo1`] (`crate::live_store_levels`), whose files
+    /// [`crate::live_store_levels::write`] has to lay down before extracting.
+    pub fn store_level_names(&self) -> Vec<String> {
+        self.halo1
+            .iter()
+            .filter(|m| m.halo1.as_ref().is_some_and(|h| h.game.is_some()))
+            .map(|m| m.name().to_string())
+            .collect()
+    }
+
     /// The converted Halo 1 maps added ([`Disc::add_halo1`]).
     pub fn halo1_maps(&self) -> impl Iterator<Item = &MapFile> {
         self.halo1.iter()
@@ -1500,6 +1511,9 @@ pub fn run(
             }
         }
         disc.add_halo1(crate::live_halo1::installed(&root));
+        // Halo 1 and Halo 3 levels the store builds, each under its qualified
+        // map name (docs/live/live-server/art/live-art.md, "Store levels").
+        disc.add_halo1(crate::live_store_levels::installed(&root));
     }
     // Installed mods, resolved over this disc's (and the map pack's) maps;
     // offset-patched ones are written beside the output while it runs.
@@ -1511,8 +1525,17 @@ pub fn run(
             eprintln!("mods: {n}");
         }
     }
+    let store_scratch = installed_root.as_deref().map(crate::live_store_levels::scratch);
+    if let (Some(root), Some(dir)) = (&installed_root, &store_scratch) {
+        for n in crate::live_store_levels::write(root, dir, &disc.store_level_names()) {
+            eprintln!("store levels: {n}");
+        }
+    }
     let report = extract(&disc, &out);
     let _ = fs::remove_dir_all(&scratch);
+    if let Some(dir) = &store_scratch {
+        let _ = fs::remove_dir_all(dir);
+    }
     let report = report?;
     println!("game art in {}", out.display());
     let pack: Vec<&str> = disc.pack_maps().map(|m| m.name()).collect();
@@ -1800,6 +1823,7 @@ mod tests {
                 info: crate::live_halo1::Halo1Map {
                     name: "Invented".into(),
                     preview: None,
+                    game: None,
                 },
             }],
             failed: Vec::new(),
