@@ -1495,6 +1495,9 @@ pub struct Updated {
     pub reset: bool,
     /// What settling the main files did ([`tags::repo::TagRepo::settle`]).
     pub settled: tags::repo::store::Settled,
+    /// After a reset, the raw files the new tree no longer names, removed
+    /// ([`tags::repo::prune::prune_raws`]); or why none was.
+    pub pruned: Option<Result<tags::repo::prune::PrunedRaws, String>>,
 }
 
 /// Run a [`plan`]: empty the tree if it says so, extract each map (whole,
@@ -1547,10 +1550,24 @@ pub fn update<R: Read + Seek>(
         on_map(work, &report);
     }
     let settled = repo.settle()?;
+    // A reset keeps raw files so the extraction need not write them again;
+    // what the new tree does not name goes now (docs/formats/tags/tag-repo.md,
+    // "Pruning raw resources"). A failed prune leaves everything.
+    let pruned = (plan.reset && repo.count_raw.is_none()).then(|| {
+        let root = repo.root().to_owned();
+        tags::repo::prune::prune_raws(
+            &root,
+            &tags::repo::prune::beside(&root),
+            tags::repo::prune::GRACE,
+            false,
+        )
+        .map_err(|e| e.to_string())
+    });
     Ok(Updated {
         maps: plan.maps.len(),
         reset: plan.reset,
         settled,
+        pruned,
     })
 }
 

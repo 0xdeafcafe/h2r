@@ -419,7 +419,7 @@ fn extract(args: &[String]) -> Result<()> {
     let mut on_plan = |plan: &tag_repo_build::Plan| {
         if plan.reset {
             println!(
-                "{}: no record under extractor {EXTRACT_VERSION} and this tag file format; emptying the tree (raw resources kept)",
+                "{}: no record under extractor {EXTRACT_VERSION} and this tag file format; emptying the tree (raw resources kept; those the new tree does not name go at the end)",
                 out.display()
             );
         }
@@ -511,6 +511,15 @@ fn extract(args: &[String]) -> Result<()> {
         out.join("conflicts.txt").display(),
         out.join(EXTRACT_FILE).display()
     );
+    match &done.pruned {
+        Some(Ok(p)) => println!(
+            "{} raw resources the new tree no longer names removed ({} MB)",
+            p.removed.len(),
+            p.bytes >> 20
+        ),
+        Some(Err(why)) => println!("raw resources kept: the prune did not run: {why}"),
+        None => {}
+    }
     Ok(())
 }
 
