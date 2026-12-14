@@ -2739,8 +2739,8 @@ impl Play {
     }
 
     /// **Walk here**: the game at rest mounts its simulation in place and
-    /// the Spartan stands at `at` (else the ground under the camera's
-    /// focus), facing the camera's heading; the World shows his view. Stop
+    /// the Spartan stands at `at` (else at the camera's own position),
+    /// facing the camera's heading; the World shows his view. Stop
     /// unmounts it and the editor camera flies out of his head where he
     /// stands (`play::fly_out`).
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
@@ -2750,7 +2750,7 @@ impl Play {
             }
             return;
         }
-        let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
+        let pos = at.unwrap_or_else(|| app.session.camera().eye());
         if app.pairing.held && self.rests() && self.edits.own_start
             && self.edits.journal_requested && !self.edits.journal_ready
             && self.map_refusal(app).is_none() && self.waiting == Waiting::Idle

@@ -822,7 +822,7 @@ fn the_switch_rule_covers_every_state() {
 }
 
 /// Play with no Spartan yet is Walk here: the game at rest mounts in place
-/// and he stands at the camera's ground point.
+/// and he stands at the camera's position.
 #[test]
 fn play_with_no_spartan_walks_here() {
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("mode-walk");
