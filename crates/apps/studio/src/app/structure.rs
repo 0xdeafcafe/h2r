@@ -312,9 +312,9 @@ impl App {
     /// ([`Self::structure_read_seconds`]).
     fn read_mesh(&mut self, file: &Path, options: Options) -> Result<starter_map::Mesh, StructureError> {
         let started = std::time::Instant::now();
-        let scene = structure_import::read(file).map_err(|e| Invalid(format!("file: {e}")))?;
+        let mesh = starter_map::Mesh::read(file, options).map_err(|e| Invalid(format!("file: {e}")))?;
         self.structure_read = started.elapsed().as_secs_f32();
-        Ok(starter_map::Mesh { scene, options, origin: file.display().to_string() })
+        Ok(mesh)
     }
 
     /// Seconds the last import took to read its file.

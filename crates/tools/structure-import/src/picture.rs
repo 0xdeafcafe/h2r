@@ -20,7 +20,9 @@ pub fn decode(bytes: &[u8], name: &str) -> Result<Picture> {
     })
 }
 
-/// Encodes `p` as an RGBA8 PNG.
+/// Encodes `p` as an RGBA8 PNG at the `png` crate's fastest deflate with
+/// every row filtered `Up`: the files are intermediates (a kept source, an
+/// export), so speed counts over size.
 pub fn encode_png(p: &Picture) -> Result<Vec<u8>> {
     let fail = |e: png::EncodingError| Error::Write(format!("picture {}: {e}", p.name));
     let mut out = Vec::new();
@@ -28,6 +30,8 @@ pub fn encode_png(p: &Picture) -> Result<Vec<u8>> {
         let mut encoder = png::Encoder::new(&mut out, p.width, p.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fastest);
+        encoder.set_filter(png::Filter::Up);
         let mut writer = encoder.write_header().map_err(fail)?;
         writer.write_image_data(&p.rgba).map_err(fail)?;
     }

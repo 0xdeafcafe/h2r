@@ -64,6 +64,15 @@ pub const EXTENSIONS: [&str; 3] = ["glb", "gltf", "obj"];
 /// beside it that it names (a `.gltf`'s buffers and images, an `.obj`'s
 /// `.mtl` and its pictures) are read from its folder.
 pub fn read(path: &Path) -> Result<Scene> {
+    read_kept(path).map(|(scene, _)| scene)
+}
+
+/// [`read`], with the file's bytes when they are the scene's whole source:
+/// a `.glb` or `.gltf` that names no file beside it ([`gltf::read_whole`]),
+/// which a package keeps as it is rather than writing the scene again
+/// ([`glb::write`]). An `.obj`, or a glTF that reads files beside it, gives
+/// `None`.
+pub fn read_kept(path: &Path) -> Result<(Scene, Option<Vec<u8>>)> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -72,8 +81,11 @@ pub fn read(path: &Path) -> Result<Scene> {
     let bytes = std::fs::read(path).map_err(|e| Error::Read(format!("{}: {e}", path.display())))?;
     let dir = path.parent();
     match ext.as_str() {
-        "glb" | "gltf" => gltf::read(&bytes, dir),
-        "obj" => obj::read(&bytes, dir),
+        "glb" | "gltf" => {
+            let (scene, alone) = gltf::read_whole(&bytes, dir)?;
+            Ok((scene, alone.then_some(bytes)))
+        }
+        "obj" => Ok((obj::read(&bytes, dir)?, None)),
         _ => Err(Error::Unsupported(format!(
             "{}: a .{ext} file; a structure is read from {}",
             path.display(),

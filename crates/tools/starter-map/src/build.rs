@@ -134,6 +134,81 @@ pub struct Mesh {
     pub options: structure_import::Options,
     /// The path the user imported, for display.
     pub origin: String,
+    /// The source the package keeps (`sources/<map>/structure.glb`, or
+    /// `structure.gltf` for glTF JSON): the
+    /// bytes of the `.glb` or `.gltf` the scene was read from when they
+    /// stand alone ([`structure_import::read_kept`]), else the scene once
+    /// written as a GLB ([`Mesh::settled`]). `None` writes the scene when
+    /// it is needed.
+    pub kept: Option<Arc<[u8]>>,
+}
+
+impl Mesh {
+    /// A mesh with no source kept: a scene made in code.
+    pub fn new(scene: structure_import::Scene, options: structure_import::Options, origin: impl Into<String>) -> Mesh {
+        Mesh { scene, options, origin: origin.into(), kept: None }
+    }
+
+    /// The mesh file at `file` with `options`, keeping a `.glb` or
+    /// `.gltf` that stands alone as its source.
+    pub fn read(file: &Path, options: structure_import::Options) -> structure_import::Result<Mesh> {
+        let (scene, kept) = structure_import::read_kept(file)?;
+        Ok(Mesh {
+            scene,
+            options,
+            origin: file.display().to_string(),
+            kept: kept.map(Arc::from),
+        })
+    }
+
+    /// The source the package keeps: [`Mesh::kept`], or the scene written
+    /// as a GLB when there is none.
+    pub fn source(&self) -> Result<Arc<[u8]>> {
+        match &self.kept {
+            Some(bytes) => Ok(bytes.clone()),
+            None => structure_import::glb::write(&self.scene)
+                .map(Arc::from)
+                .map_err(|e| Error::Structure(e.to_string())),
+        }
+    }
+
+    /// This mesh with its source made once ([`Mesh::source`]), so the
+    /// build key and the package share it.
+    pub fn settled(&self) -> Result<Mesh> {
+        Ok(Mesh { kept: Some(self.source()?), ..self.clone() })
+    }
+
+    /// The file name the source takes in `sources/<map>/`: [`MESH`] for a
+    /// GLB, [`MESH_GLTF`] for glTF JSON.
+    ///
+    /// [`MESH`]: structure_import::doc::MESH
+    /// [`MESH_GLTF`]: structure_import::doc::MESH_GLTF
+    pub fn file_name(source: &[u8]) -> &'static str {
+        if source.starts_with(b"glTF") { structure_import::doc::MESH } else { structure_import::doc::MESH_GLTF }
+    }
+}
+
+/// Writes `mesh`'s source and its record into `sources`, and removes the
+/// source of the other name an earlier build may have left.
+fn keep_mesh(sources: &Path, mesh: &Mesh, source: &[u8], io: &dyn Fn(std::io::Error) -> Error) -> Result<()> {
+    let name = Mesh::file_name(source);
+    content::store::write_atomic(&sources.join(name), source).map_err(io)?;
+    for other in [structure_import::doc::MESH, structure_import::doc::MESH_GLTF] {
+        if other != name {
+            remove_if_there(&sources.join(other)).map_err(io)?;
+        }
+    }
+    let mut doc = structure_import::doc::Document::new(&mesh.origin, &mesh.options);
+    doc.file = name.to_owned();
+    let yaml = doc.to_yaml().map_err(|e| Error::Structure(e.to_string()))?;
+    content::store::write_atomic(&sources.join(structure_import::doc::FILE), yaml.as_bytes()).map_err(io)
+}
+
+fn remove_if_there(at: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(at) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// What [`write`] wrote.
@@ -164,6 +239,11 @@ pub fn build(
 }
 
 /// [`build`] with the structure an imported mesh when `mesh` is given.
+///
+/// The base's tags come through the process's memo for these files
+/// (`content_kit::stage::memo`): a later build over the same base and
+/// shared caches takes them from there instead of reading and hashing
+/// them again.
 pub fn build_with(
     template: &Template,
     req: &Request,
@@ -175,12 +255,19 @@ pub fn build_with(
     let base_bytes = disc(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let schema = Schema::builtin();
-    let mut shared = shared_files(schema, disc)?;
+    let caches = shared_bytes(disc);
+    let id = content_kit::stage::memo::BaseId::of(
+        std::iter::once((common.base, &base_bytes[..]))
+            .chain(caches.iter().map(|(stem, _, bytes)| (*stem, &bytes[..]))),
+    );
+    let mut shared = shared_from(schema, caches)?;
     let map = Map::from_reader(Cursor::new(base_bytes))
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, common.base)?;
-    let mut built = build_over_with(template, req, &mut src, &base, mesh)?;
+    let memo = content_kit::stage::memo::memo_for(id);
+    let mut kept = content_kit::stage::memo::Memoised::new(&mut src, memo);
+    let mut built = build_over_with(template, req, &mut kept, &base, mesh)?;
     // The base map's read and parse are in the total, in no stage.
     let prelude = started.elapsed().as_secs_f32() - timing::sum(&built.report.timings, &["total"]);
     timing::add(&mut built.report.timings, "total", prelude.max(0.0), 0);
@@ -212,11 +299,26 @@ fn shared_files(
     schema: &'static Schema,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<SharedFiles<Cursor<Vec<u8>>>> {
+    shared_from(schema, shared_bytes(disc))
+}
+
+/// The bytes of each shared cache `disc` holds ([`SHARED`]), by stem.
+fn shared_bytes(
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+) -> Vec<(&'static str, ResourceFile, Vec<u8>)> {
+    SHARED
+        .into_iter()
+        .filter_map(|(stem, file)| disc(stem).ok().map(|bytes| (stem, file, bytes)))
+        .collect()
+}
+
+/// The shared caches of [`shared_bytes`], opened.
+fn shared_from(
+    schema: &'static Schema,
+    caches: Vec<(&'static str, ResourceFile, Vec<u8>)>,
+) -> Result<SharedFiles<Cursor<Vec<u8>>>> {
     let mut shared = SharedFiles::default();
-    for (stem, file) in SHARED {
-        let Ok(bytes) = disc(stem) else {
-            continue;
-        };
+    for (stem, file, bytes) in caches {
         let map = Map::from_reader(Cursor::new(bytes))
             .map_err(|e| Error::Base(format!("the shared cache {stem}: {e}")))?;
         shared
@@ -272,6 +374,9 @@ pub fn build_over_with(
     if map_name(&req.name)? != req.name {
         return Err(Error::Name(format!("{:?} is not a map name", req.name)));
     }
+    // The source the package keeps, made once: the build key and `write` share it.
+    let settled = mesh.map(Mesh::settled).transpose()?;
+    let mesh = settled.as_ref();
 
     // 1. The floor, or the structure of brushes in its place.
     let mut mesh_notes = Vec::new();
@@ -371,7 +476,7 @@ pub fn build_over_with(
     let mut key = build_key(template, req, base);
     if let Some(mesh) = mesh {
         let mut text = key.into_bytes();
-        text.extend_from_slice(&structure_import::glb::write(&mesh.scene).map_err(|e| Error::Structure(e.to_string()))?);
+        text.extend_from_slice(&mesh.source()?);
         text.extend_from_slice(format!("{:?}", mesh.options).as_bytes());
         key = tags::repo::hex(&tags::repo::sha256(&text));
     }
@@ -461,7 +566,7 @@ pub fn build_over_with(
         session,
         report,
         structure: structure.map(|(d, _)| d),
-        mesh: mesh.cloned(),
+        mesh: settled,
     })
 }
 
@@ -702,24 +807,12 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         content::store::write_atomic(&at, yaml.as_bytes()).map_err(io)?;
     }
     let sources = saved.dir.join("sources").join(&req.name);
-    let yaml_at = sources.join(structure_import::doc::FILE);
-    let glb_at = sources.join(structure_import::doc::MESH);
     if let Some(mesh) = &built.mesh {
-        let glb = structure_import::glb::write(&mesh.scene)
-            .map_err(|e| Error::Structure(e.to_string()))?;
-        content::store::write_atomic(&glb_at, &glb).map_err(io)?;
-        let yaml = structure_import::doc::Document::new(&mesh.origin, &mesh.options)
-            .to_yaml()
-            .map_err(|e| Error::Structure(e.to_string()))?;
-        content::store::write_atomic(&yaml_at, yaml.as_bytes()).map_err(io)?;
+        keep_mesh(&sources, mesh, &mesh.source()?, &io)?;
     } else {
         // A mesh left by an earlier build of the package is not this map's.
-        for at in [&yaml_at, &glb_at] {
-            match std::fs::remove_file(at) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(io(e)),
-            }
+        for file in [structure_import::doc::FILE, structure_import::doc::MESH, structure_import::doc::MESH_GLTF] {
+            remove_if_there(&sources.join(file)).map_err(io)?;
         }
     }
     Ok(Written {
@@ -746,7 +839,8 @@ pub const RESTRUCTURED: &str = "structure replaced; the scenario kept";
 /// `sources/<name>/blockout.yaml` when the package keeps one. The new map
 /// is the package's first layer and its edit layer is empty (the edits are
 /// in the map); the package's name, list entry, packs and image stay.
-/// `sources/<name>/structure.glb` and `structure.yaml` are written, and
+/// The mesh's source (`sources/<name>/structure.glb`, or
+/// `structure.gltf`) and `structure.yaml` are written, and
 /// `report.json` gets the import report as `imported`, `structure` null,
 /// the new build's `stage` report, and the note [`RESTRUCTURED`]. A
 /// package with no `report.json`, or not a derived map, is
@@ -810,9 +904,9 @@ pub fn restructure(
     text.extend_from_slice(&crate::VERSION.to_le_bytes());
     text.extend_from_slice(&content_kit::stage::version().to_le_bytes());
     text.extend_from_slice(&bytes);
-    text.extend_from_slice(
-        &structure_import::glb::write(&mesh.scene).map_err(|e| Error::Structure(e.to_string()))?,
-    );
+    // The source the package keeps, made once: the key and the package share it.
+    let kept = mesh.source()?;
+    text.extend_from_slice(&kept);
     text.extend_from_slice(format!("{:?}", mesh.options).as_bytes());
     let key = tags::repo::hex(&tags::repo::sha256(&text));
     drop(text);
@@ -874,13 +968,7 @@ pub fn restructure(
 
     let io = |e: std::io::Error| Error::Package(format!("{}: {e}", saved.dir.display()));
     let sources = saved.dir.join("sources").join(name);
-    let glb = structure_import::glb::write(&mesh.scene).map_err(|e| Error::Structure(e.to_string()))?;
-    content::store::write_atomic(&sources.join(structure_import::doc::MESH), &glb).map_err(io)?;
-    let yaml = structure_import::doc::Document::new(&mesh.origin, &mesh.options)
-        .to_yaml()
-        .map_err(|e| Error::Structure(e.to_string()))?;
-    content::store::write_atomic(&sources.join(structure_import::doc::FILE), yaml.as_bytes())
-        .map_err(io)?;
+    keep_mesh(&sources, mesh, &kept, &io)?;
 
     let json = |e: serde_json::Error| Error::Package(format!("the report: {e}"));
     report["imported"] = serde_json::to_value(&imported.report).map_err(json)?;
@@ -984,11 +1072,12 @@ pub fn load_mesh(package_dir: &Path, name: &str) -> Result<Option<Mesh>> {
     let options = doc.options().map_err(|e| fail(&yaml_at, &e))?;
     let mesh_at = dir.join(&doc.file);
     let bytes = std::fs::read(&mesh_at).map_err(|e| fail(&mesh_at, &e))?;
-    let scene = structure_import::gltf::read(&bytes, Some(&dir)).map_err(|e| fail(&mesh_at, &e))?;
+    let (scene, alone) = structure_import::gltf::read_whole(&bytes, Some(&dir)).map_err(|e| fail(&mesh_at, &e))?;
     Ok(Some(Mesh {
         scene,
         options,
         origin: doc.origin,
+        kept: alone.then(|| Arc::from(bytes)),
     }))
 }
 

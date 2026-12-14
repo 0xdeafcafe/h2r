@@ -212,3 +212,43 @@ fn a_picture_that_does_not_decode_is_a_note() {
     assert!(scene.materials[0].picture.is_none());
     assert!(scene.notes.iter().any(|n| n.contains("image 0")));
 }
+
+#[test]
+fn a_file_with_everything_inside_stands_alone() {
+    let (doc, bin) = quad(None);
+    let (scene, alone) = read_whole(&glb(&doc, &bin), None).unwrap();
+    assert!(alone);
+    assert_eq!(scene, read(&glb(&doc, &bin), None).unwrap());
+
+    let uri = format!("data:application/octet-stream;base64,{}", base64_encode(&bin));
+    let mut doc = doc;
+    doc["buffers"][0]["uri"] = json!(uri);
+    assert!(read_whole(doc.to_string().as_bytes(), None).unwrap().1);
+}
+
+#[test]
+fn a_file_that_names_a_file_beside_it_does_not_stand_alone() {
+    let dir = std::env::temp_dir().join(format!("structure-import-beside-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (doc, bin) = quad(Some("quad.bin"));
+    std::fs::write(dir.join("quad.bin"), &bin).unwrap();
+    std::fs::write(dir.join("quad.gltf"), doc.to_string()).unwrap();
+    let (scene, kept) = crate::read_kept(&dir.join("quad.gltf")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(scene.triangles(), 4);
+    assert_eq!(kept, None);
+}
+
+#[test]
+fn a_glb_read_from_a_file_keeps_the_file_bytes() {
+    let dir = std::env::temp_dir().join(format!("structure-import-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (doc, bin) = quad(None);
+    let file = glb(&doc, &bin);
+    std::fs::write(dir.join("quad.glb"), &file).unwrap();
+    let (scene, kept) = crate::read_kept(&dir.join("quad.glb")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    let kept = kept.expect("a GLB that stands alone is kept");
+    assert_eq!(kept, file);
+    assert_eq!(read(&kept, None).unwrap(), scene);
+}
