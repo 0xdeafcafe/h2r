@@ -8,18 +8,36 @@ Each new sim report records `state_hashes_v1` in guest tick order. A row
 has the guest `tick` and a 16-digit hexadecimal `gameplay` digest. The
 digest covers the shared engine RNG, BSP, cinematic and stats flags, team
 scores, and each player slot's datum, score line, pose, aim, velocity,
-vitality, vehicle, seat, inventory and animation channel. The encoding
+vitality, vehicle, seat, inventory and animation channel.
+
+The encoding
 uses fixed-width little-endian words, option presence tags, and the float
 bits from telemetry. Player names and wall time have no bearing on it.
+
 Repeat observations replace the same tick. Reloading a snapshot restarts
 the list with the tally. A failed snapshot leaves a gap. Older reports
 have no series.
+
+With `impl.sim.verify-worker`, the game thread reads telemetry, the RNG
+and census, the ordered Havok heap bytes for full components and any enabled
+arena and voice records. A single worker computes the hashes, formats and
+records changed components, and adds the census sample while play continues.
+The tick clock, scores, last player sample and event hooks stay live on the
+game thread.
+
+The worker owns one reusable sample and the verification records
+(`crates/extensions/game-core/src/sim_glue/verification.rs`). The sim
+takes them back before the next sample, a restart or film restore, a live
+report or census query, and match end. No worker reads live guest or
+extension state. A failed worker start logs a warning and runs inline.
 
 For a stricter comparison, `H2_FEATURES=impl.sim.arena-hash` adds an
 `arena` field to each row using the existing lockstep hash of the
 `0x3fe000`-byte checkpoint arena. It follows the pointer on every tick
 and reuses a read buffer. An unreadable arena leaves the field absent
-and adds a report note. Compare the tick sequence, check every expected
+and adds a report note.
+
+Compare the tick sequence, check every expected
 digest is present, and find the first differing tick. The default digest
 can detect player or RNG divergence before the first kill, while the
 arena check also covers hidden state inside that allocation.
@@ -32,7 +50,9 @@ verification off so copying and hashing the arena does not enter the budget.
 that a digest does. Each report also carries `state_components_v1`: the
 same ticks as `state_hashes_v1`, broken into named components with their
 values as text. The first row lists every component; each later row lists
-only those that changed (a component that goes away reads `-`). It is on in
+only those that changed (a component that goes away reads `-`).
+
+It is on in
 every `h2 sim run` unless the match file sets `components = false` or
 `detail = "training"`, and is
 bounded at 250,000 recorded values; a longer match keeps its first ticks and
@@ -60,7 +80,9 @@ the guest address of block 0.
 In a full report with arena verification, DirectSound adds `sound.voices`
 to the component series. Each line names the logical output frame since
 match start, the event, and its guest handles or packet fields. A quiet tick
-has an empty value. An A/B run compares the ordered lines using the same
+has an empty value.
+
+An A/B run compares the ordered lines using the same
 `h2 sim diff` command. A different start, pitch, completion or callback
 grid point shows up even when the aggregate gameplay and arena hashes
 agree. `h2 sim diff a.json b.json --sound` requires consecutive full-detail
@@ -74,19 +96,25 @@ records no components (`components = true` with it is refused), keeps one
 `state_hashes_v1` row a game second (`TRAINING_STRIDE`, 30 ticks, and the
 first tick), and adds `state_digest_v1`: `{ stride, ticks, digest }`, a
 digest rolled over every tick's gameplay (and arena) digests in order, a
-tick seen twice counting once. `h2 sim diff` compares two training reports at
+tick seen twice counting once.
+
+`h2 sim diff` compares two training reports at
 the ticks both sampled, then their rolling digests. If a sampled row differs
 it names that tick and the last tick the reports agreed at: the state parted
 somewhere in between. If every sampled row agrees but the rolling digests do
 not, it says the state parted between sampled ticks. Both say to rerun with
-`detail = "full"` to name the component. A training report against a full one
+`detail = "full"` to name the component.
+
+A training report against a full one
 compares the ticks they share and says the rolling digests were not
 compared; two training reports of different lengths say so too.
 
 `diff` replays both series and prints the first tick where any component
 differs, then those components sorted by name with both values; for an arena
 block it adds the block index and guest address range. A tick that only one
-run observed shows as component `tick`. If either report lacks the series
+run observed shows as component `tick`.
+
+If either report lacks the series
 (an older report), it falls back to the first tick whose aggregate
 `gameplay` or `arena` digest differs, and says so. Reports with neither are
 reported as not comparable. A series cut short at its size bound with no
@@ -104,6 +132,7 @@ are in the [simulation budget](sim-budget.md).
 On 2026-11-20, a five-minute all-local Lockout match took about 10 ms/tick.
 Across 12 retail maps the baseline was 10.4–19.5 ms/tick, including
 Zanzibar at 19.5, Colossus at 17.9, Headlong at 17.4 and Foundation at 17.1.
+
 A 15-second macOS sample of unpaced, light-profile Waterworks 2v2 (two
 local bots and two phantoms) put 3,241 of 5,201 game-thread samples in
 bot glue and 2,917 in ground-vehicle pathfinding. Wall checks accounted
@@ -136,6 +165,7 @@ thread, so a host-side bot change alone cannot halve that workload.
 Refreshes of usable routes are phase-aligned to the in-game player
 slot. A lost target or new damage can bring a driver's refresh forward.
 On foot, a change in a carrier's threat can bring a route refresh forward.
+
 Urgent refreshes split across even and odd slots, and each planner can
 refresh at most once per tick. A route needed for immediate movement
 bypasses the slot phase. Timing follows the simulation tick and slot
@@ -153,15 +183,25 @@ The brains can think off the game thread ([bots.md §5.5](../bots/bots.md)):
 `H2_BOT_PIPELINE=1` also overlaps the thinks with the guest's tick. Sims
 think serially unless told otherwise: on the quiet laptop four phantoms
 think 9% slower batched than serial in one Lockout match, with equal
-hashes ([notes](notes/sim-10x.md)). Per variable, an `H2_BOT_THREADS` or
+hashes ([notes](notes/sim-10x.md)).
+
+Per variable, an `H2_BOT_THREADS` or
 `H2_BOT_PIPELINE` already in the environment wins, then the match file's
 `bot_threads` and `bot_pipeline`, then that default
 (`crates/apps/cli/src/sim_cmd.rs`, `think_env`). The run's first log line
-names the values it ended with. To measure, run the same match file (Waterworks and
+names the values it ended with.
+
+To measure, run the same match file (Waterworks and
 Lockout, phantoms, seed 7) serial, batched and pipelined. Compare
 `state_hashes_v1`: batched must match serial at every tick, and pipelined
 must match itself across thread counts. Then compare ms/tick and the
 game-thread share of bot glue.
+
+With `impl.sim.bot-overlap`, the other seats think while the host builds
+the first seat's action. The gather uses the current observation
+and the [batch's publication order](../bots/phantoms/bots-phantom-runtime.md#55-brains-off-the-game-thread).
+The ordinary pipeline changes the delivery tick, so leave it off for a
+serial parity check.
 
 #### Matched performance and combat comparison
 
@@ -241,6 +281,7 @@ types, and three seeds with four legendary distributed bots. Missing
 assets, unsupported Map Packs and incomplete matches are reported in
 `docs/runtime/sim-examples/results/light-host-corpus/audit-missing.json`.
 Add deployed mod maps and targeted matches for equipment the bots miss.
+
 The report records the weapon fired, the weapon/vehicle/equipment tag
 inventory, player vehicle occupancy, and observed powerup pickup. A
 vehicle seat observation does not establish that a bot drove the vehicle
@@ -252,7 +293,9 @@ Find the per-run `audit.json` under `runs/<id>/` and the merged
 `audit-equipment-gaps.json` with indexed datums lacking an observed use. Reports from the same image,
 profile and registry union their guest owners, entry/resume selectors,
 tag lookup requests and byte ranges. Combine additional matches with
-`h2 sim audit-merge OUTPUT INPUT [INPUT ...]`. Tag spans are relative to each datum and
+`h2 sim audit-merge OUTPUT INPUT [INPUT ...]`.
+
+Tag spans are relative to each datum and
 are traced at 64-byte line granularity after load or BSP fixation.
 The watch observes checked guest reads, including observer reads, and
 can miss early loading reads, raw physical access and out-of-line data.
@@ -262,9 +305,12 @@ CPU totals are inclusive across the object, physics, AI, effects,
 particles, sound, camera, first-person, HUD/UI and network functions
 with mapped hooks. Bot and telemetry times come from their Rust entry
 points. The telemetry worker has a separate bucket for consumed samples.
+
 Divide each total by report ticks for an inclusive per-tick
 attribution. Nested buckets overlap, and totals include lobby and load
-work where the hook runs. Auditing bypasses generated native direct
+work where the hook runs.
+
+Auditing bypasses generated native direct
 calls to count visible entries. Second executors forked from the main
 runtime (`runtime::executor`), such as the phantom bots' retail input
 builder, share its coverage and bypass direct calls the same way, so
@@ -290,6 +336,7 @@ Cold bodies keep their registry and selectors and stop the guest with a
 logged address on first entry. Re-run that case with the full light
 image, add it to the corpus and rebuild. An audit with missing runs or
 hooks cannot build the small module. The full image remains the default.
+
 Compare a candidate against the full light image with the existing
 `H2_LOCKSTEP`/`h2 lockstep` check before relying on any prune. Same-profile
 repeatability needs to pass first. Cross-profile equality is still open

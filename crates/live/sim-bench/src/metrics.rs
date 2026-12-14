@@ -1037,6 +1037,57 @@ pub struct TickCursor {
     resets: u32,
 }
 
+/// Ordered report data that no gameplay or event hook consumes. The tick
+/// clock, scores and last sample remain in the live tally.
+#[derive(Clone, Debug, Default)]
+pub struct Verification {
+    hashes: Vec<(u32, u64, Option<u64>)>,
+    components: crate::diff::Recorder,
+    rolling: Rolling,
+    census: CensusTally,
+}
+
+impl Verification {
+    pub fn hash(&mut self, detail: Detail, tick: u32, gameplay: u64, arena: Option<u64>) {
+        let entry = (tick, gameplay, arena);
+        if detail == Detail::Training {
+            self.rolling.observe(entry);
+            // Sparse rows: the first, then every `TRAINING_STRIDE`th tick.
+            let sampled = self.hashes.is_empty() || tick % TRAINING_STRIDE == 0;
+            if let Some(last) = self.hashes.last_mut()
+                && last.0 == tick
+            {
+                *last = entry;
+            } else if sampled {
+                self.hashes.push(entry);
+            }
+            return;
+        }
+        if let Some(last) = self.hashes.last_mut()
+            && last.0 == tick
+        {
+            *last = entry;
+        } else {
+            self.hashes.push(entry);
+        }
+    }
+
+    pub fn components(
+        &mut self,
+        tick: u32,
+        arena_base: Option<u32>,
+        components: impl IntoIterator<Item = (String, String)>,
+        arena_blocks: &[u64],
+    ) {
+        self.components
+            .record_split(tick, arena_base, components, arena_blocks);
+    }
+
+    pub fn census(&mut self, tick: u32, sample: &CensusSample) {
+        self.census.add(tick, sample);
+    }
+}
+
 /// Aggregates a match.
 #[derive(Clone, Debug, Default)]
 pub struct Tally {
@@ -1046,11 +1097,9 @@ pub struct Tally {
     acc: BTreeMap<u8, Acc>,
     kills: Vec<KillEvent>,
     last: Option<TickSample>,
-    hashes: Vec<(u32, u64, Option<u64>)>,
-    components: crate::diff::Recorder,
+    verification: Verification,
     /// How much state the run records ([`Detail`]).
     detail: Detail,
-    rolling: Rolling,
     resets: u32,
     /// `(attacker, victim)` → the first and the latest tick of the fight's
     /// hits, for the time to kill.
@@ -1058,7 +1107,6 @@ pub struct Tally {
     /// The superbounce practice's tally ([`Tally::track_bounces`]).
     bounce: crate::bounce::BounceTally,
     bounce_on: bool,
-    census: CensusTally,
 }
 
 impl Tally {
@@ -1222,27 +1270,13 @@ impl Tally {
     pub fn tick_hashed(&mut self, sample: TickSample, gameplay: u64, arena: Option<u64>) {
         let tick = sample.tick;
         self.tick_owned(sample);
-        let entry = (tick, gameplay, arena);
-        if self.detail == Detail::Training {
-            self.rolling.observe(entry);
-            // Sparse rows: the first, then every `TRAINING_STRIDE`th tick.
-            let sampled = self.hashes.is_empty() || tick % TRAINING_STRIDE == 0;
-            if let Some(last) = self.hashes.last_mut()
-                && last.0 == tick
-            {
-                *last = entry;
-            } else if sampled {
-                self.hashes.push(entry);
-            }
-            return;
-        }
-        if let Some(last) = self.hashes.last_mut()
-            && last.0 == tick
-        {
-            *last = entry;
-        } else {
-            self.hashes.push(entry);
-        }
+        self.verification.hash(self.detail, tick, gameplay, arena);
+    }
+
+    /// The owner may lend these fields to a worker between observations.
+    /// Restore them before recording another sample, resetting or reporting.
+    pub fn verification_mut(&mut self) -> &mut Verification {
+        &mut self.verification
     }
 
     /// How much state this run records. Set it before the first tick; it
@@ -1264,7 +1298,7 @@ impl Tally {
         components: impl IntoIterator<Item = (String, String)>,
     ) {
         if self.detail == Detail::Full {
-            self.components.record(tick, arena_base, components);
+            self.verification.components.record(tick, arena_base, components);
         }
     }
 
@@ -1278,8 +1312,7 @@ impl Tally {
         arena_blocks: &[u64],
     ) {
         if self.detail == Detail::Full {
-            self.components
-                .record_split(tick, arena_base, components, arena_blocks);
+            self.verification.components(tick, arena_base, components, arena_blocks);
         }
     }
 
@@ -1287,12 +1320,12 @@ impl Tally {
     /// to [`Tally::tick_hashed`]); a second read of one tick is not
     /// counted. Same timeline, same resets.
     pub fn tick_census(&mut self, tick: u32, sample: &CensusSample) {
-        self.census.add(tick, sample);
+        self.verification.census(tick, sample);
     }
 
     /// The census so far, as the report carries it.
     pub fn census(&self) -> Option<GuestCensus> {
-        self.census.report()
+        self.verification.census.report()
     }
 
     /// A shot by `player`.
@@ -1522,6 +1555,7 @@ impl Tally {
             },
             ticks: self.ticks,
             state_hashes_v1: self
+                .verification
                 .hashes
                 .iter()
                 .map(|&(tick, gameplay, arena)| TickHash {
@@ -1530,8 +1564,8 @@ impl Tally {
                     arena: arena.map(|h| format!("{h:016x}")),
                 })
                 .collect(),
-            state_components_v1: self.components.finish(),
-            state_digest_v1: self.rolling.report(),
+            state_components_v1: self.verification.components.finish(),
+            state_digest_v1: self.verification.rolling.report(),
             game_seconds: speed.game_seconds(),
             wall: Wall {
                 setup_s: speed.setup_s,
@@ -2182,7 +2216,7 @@ mod tests {
             9,
             None,
         );
-        assert_eq!(tally.hashes, [(3, 9, None)]);
+        assert_eq!(tally.verification.hashes, [(3, 9, None)]);
     }
 
     #[test]
