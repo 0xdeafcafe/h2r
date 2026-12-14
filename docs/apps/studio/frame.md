@@ -24,7 +24,7 @@ The words, one each across the window and the guide:
 | Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
-| Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
+| Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the head's write chip, view row and search, a preview, Links and the fields |
 | Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
 
 ## The window

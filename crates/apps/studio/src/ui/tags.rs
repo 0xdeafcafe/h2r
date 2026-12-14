@@ -1,5 +1,5 @@
-//! The Tags tool's field and resource windows: the Bench's tag sheet (its
-//! path row, edit line, Links and the form) and its Bytes lens. Actions go through the same navigation and
+//! The Tags tool's field and resource windows: the Bench's tag sheet (a
+//! read-only band when due, the form, the preview and Links) and its Bytes lens. Actions go through the same navigation and
 //! editing commands as the scene inspector.
 use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
