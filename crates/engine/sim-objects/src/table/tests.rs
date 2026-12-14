@@ -845,3 +845,23 @@ fn is_current_ignores_a_page_between_the_tables_parts() {
     assert!(!t.is_current(&p.ram, &listed(vec![synth::BITMAP >> 12])).unwrap());
     assert!(!t.is_current(&p.ram, &listed(vec![(synth::BODIES + 3 * synth::BODY_SIZE) >> 12])).unwrap());
 }
+
+#[test]
+fn each_tree_pass_resolves_the_objects_array_once_and_the_next_pass_resolves_it_again() {
+    struct Reads<'a>(&'a FlatRam, std::cell::Cell<usize>);
+    impl Mem for Reads<'_> {
+        fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
+            if addr == guest_layout::global::OBJECTS.base {
+                self.1.set(self.1.get() + 1);
+            }
+            self.0.read_bytes(addr, buf)
+        }
+    }
+    let p = counted();
+    let mut table = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let memory = Reads(&p.ram, std::cell::Cell::new(0));
+    assert!(table.resync_tree(&memory, 0xef66_0004).unwrap());
+    assert_eq!(memory.1.get(), 1);
+    table.reload_after_call(&memory, 0xef66_0004).unwrap();
+    assert_eq!(memory.1.get(), 2);
+}

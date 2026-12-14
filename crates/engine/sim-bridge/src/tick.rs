@@ -465,6 +465,7 @@ impl Feature for TickDriver {
             b.switches().implementation("sim.tick-walks", true),
             std::sync::atomic::Ordering::Relaxed,
         );
+        crate::object_writes::REUSE_TREES.store(b.switches().implementation("sim.tick-trees", false), std::sync::atomic::Ordering::Relaxed);
         GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
         crate::physics_writes::ENABLED.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());

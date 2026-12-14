@@ -265,10 +265,8 @@ pub struct UnitCalls {
 /// A handle with no object.
 const NONE: u32 = u32::MAX;
 
-/// The table the last unit entry worked on, for the next one
-/// ([`UnitCalls::new`]). An entry takes it and puts its own back at its
-/// end, so an entry that runs inside another's callout imports its own.
-static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
+/// Tables held between entries, including a separate one for nested calls.
+static HELD: crate::object_writes::Trees = crate::object_writes::Trees::new();
 
 impl UnitCalls {
     /// The host for one entry. The table is the one the last entry left
@@ -278,18 +276,7 @@ impl UnitCalls {
     /// Otherwise the arena is imported in whole. An import per entry costs
     /// the whole object heap for every unit, every tick.
     pub fn new(cx: Cx, unit: Datum) -> Self {
-        let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(mut table) = held {
-            if cx.read(|m| table.resync_tree(m, unit.raw())).unwrap_or(false) {
-                // A read again is not a change to write back.
-                table.clear_dirty();
-                return Self::with(cx, table, unit);
-            }
-        }
-        let table = cx
-            .read(|m| ObjectTable::import(m))
-            .unwrap_or_else(|e| panic!("units: the objects array does not import: {e:?}"))
-            .unwrap_or_else(|| panic!("units: the update ran with no objects array"));
+        let table = cx.read(|m| HELD.take(m, unit.raw()));
         Self::with(cx, table, unit)
     }
 
@@ -310,7 +297,7 @@ impl UnitCalls {
         if let Some(stores) = self.stores.take() {
             sim_objects::steps::put_stores(stores);
         }
-        *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
+        HELD.put(self.table);
     }
 
     /// The changed slots go back to the arena.
@@ -332,6 +319,7 @@ impl UnitCalls {
     /// root it rides in down through every child (the seats' occupants, the
     /// held weapons, the siblings the team walk visits).
     fn reload(&mut self) {
+        let _time = engine::seam_static!("sim_units tree reload", "read", "").time();
         self.cx
             .read(|m| self.table.reload_after_call(m, self.unit.raw()))
             .unwrap_or_else(|e| panic!("units: object reload after a callout failed: {e:?}"));

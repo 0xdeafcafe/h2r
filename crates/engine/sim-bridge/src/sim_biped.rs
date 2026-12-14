@@ -262,10 +262,8 @@ fn damage_send(packet: u32, object: u32, setup_ecx: u32) -> GuestCall {
     GuestCall::new(DAMAGE_SEND).eax(packet).ecx(setup_ecx).esi(object).args([packet, object, NONE, NONE, NONE, 0])
 }
 
-/// The table the last biped entry worked on, for the next one
-/// ([`BipedCalls::new`]). An entry takes it and puts its own back at its
-/// end, so an entry that runs inside another's callout imports its own.
-static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
+/// Tables held between entries, including a separate one for nested calls.
+static HELD: crate::object_writes::Trees = crate::object_writes::Trees::new();
 
 /// Each vector occupies a 16-byte slot. Zero the padding and any output
 /// record in the same write, before the guest can observe the frame.
@@ -291,18 +289,7 @@ impl BipedCalls {
     /// allocation state agrees and `object`'s tree reads again
     /// ([`ObjectTable::resync_tree`]); otherwise the arena is imported.
     pub fn new(cx: Cx, object: u32) -> Self {
-        let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(mut table) = held {
-            if cx.read(|m| table.resync_tree(m, object)).unwrap_or(false) {
-                // A read again is not a change to write back.
-                table.clear_dirty();
-                return Self { cx, held: 0, table, object, stores: None, solid: false };
-            }
-        }
-        let table = cx
-            .read(|m| ObjectTable::import(m))
-            .unwrap_or_else(|e| panic!("biped: the objects array does not import: {e:?}"))
-            .unwrap_or_else(|| panic!("biped: the update ran with no objects array"));
+        let table = cx.read(|m| HELD.take(m, object));
         Self { cx, held: 0, table, object, stores: None, solid: false }
     }
 
@@ -310,7 +297,7 @@ impl BipedCalls {
     /// table is kept for the next entry.
     pub fn finish(mut self) {
         self.flush();
-        *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
+        HELD.put(self.table);
     }
 
     /// Publish both kinds of state before calling another entry. A movement
@@ -334,6 +321,7 @@ impl BipedCalls {
     /// when the arena's allocation state moved, else the object's tree (the
     /// root it rides in and every child below) is read again.
     fn reload(&mut self) {
+        let _time = engine::seam_static!("sim_biped tree reload", "read", "").time();
         self.cx
             .read(|m| self.table.reload_after_call(m, self.object))
             .unwrap_or_else(|e| panic!("biped: object reload after a callout failed: {e:?}"));

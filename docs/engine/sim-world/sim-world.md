@@ -301,7 +301,9 @@ that also carries their callouts; see [sim-world-design.md](sim-world-design.md)
 slice K1.
 
 The live host is `sim_bridge::sim_units::UnitCalls`: the entries
-for `c6b30`, `c60c0` and `111650` work on one table kept between them. An
+for `c6b30`, `c60c0` and `111650` share a table between calls. The bridge
+can retain a second table for nested entries, independently for units
+and bipeds, and reconcile allocation changes in place with a full read. An
 entry reads the unit's object tree again (`ObjectTable::resync_tree`: the
 root it rides in and every child, the slots the systems read) and imports
 the whole array only when the allocation state moved or a tree slot is not

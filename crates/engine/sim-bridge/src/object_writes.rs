@@ -48,6 +48,57 @@ const PAGE_SHIFT: u32 = 12;
 /// Tables held at most: the outer entry's and a nested entry's.
 const HELD: usize = 2;
 
+/// Unit and biped entries only read the current object's tree. A nested
+/// entry must have its own table while the outer entry is suspended.
+/// Retain its storage too, instead of discarding it on the outer return.
+pub(crate) struct Trees(Mutex<Vec<ObjectTable>>);
+
+pub(crate) static REUSE_TREES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+impl Trees {
+    pub(crate) const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    pub(crate) fn take(&self, m: &dyn GuestMemory, raw: u32) -> ObjectTable {
+        let held = self.0.lock().unwrap_or_else(|e| e.into_inner()).pop();
+        if let Some(mut table) = held {
+            {
+                let _time = engine::seam_static!("object tree admission", "read", "").time();
+                if table.resync_tree(m, raw).unwrap_or(false) {
+                    table.clear_dirty();
+                    return table;
+                }
+            }
+            // An allocation can invalidate the tree without invalidating
+            // the buffers. Reconcile every slot without any watch credit.
+            if REUSE_TREES.load(Ordering::Relaxed) {
+                let _time = engine::seam_static!("object tree reconcile", "read", "").time();
+                if table.resync_with(m, &AnyWritten).unwrap_or(false) {
+                    return table;
+                }
+            }
+        }
+        let _time = engine::seam_static!("object tree full import", "read", "").time();
+        ObjectTable::import(m)
+            .unwrap_or_else(|e| panic!("object tree {raw:#x}: the objects array does not import: {e:?}"))
+            .unwrap_or_else(|| panic!("object tree {raw:#x}: the update ran with no objects array"))
+    }
+
+    pub(crate) fn put(&self, table: ObjectTable) {
+        self.retain(table, if REUSE_TREES.load(Ordering::Relaxed) { HELD } else { 1 });
+    }
+
+    fn retain(&self, table: ObjectTable, limit: usize) {
+        let mut held = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if held.len() >= limit {
+            let discard = held.len() + 1 - limit;
+            held.drain(..discard);
+        }
+        held.push(table);
+    }
+}
+
 /// The tables between entries and the reader over the guest's writes.
 pub struct EntryObjects {
     held: Vec<ObjectTable>,

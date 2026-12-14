@@ -443,3 +443,28 @@ fn a_store_between_the_tables_parts_leaves_it_current() {
     assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().field(Object::HEALTH), 0.25);
 }
 
+
+#[test]
+fn suspended_entries_keep_independent_tables_and_revalidate_the_next_tree() {
+    let (mut g, p) = guest();
+    g.write(synth::POOL + 0x3c, &3i32.to_le_bytes()).unwrap();
+    let cache = Trees::new();
+    let raw = 0xef62_0000;
+    let outer = cache.take(&g, raw);
+    let nested = cache.take(&g, raw);
+    let outside = |t: &ObjectTable| t.at_slot_of(4).unwrap().1.body.as_ptr();
+    let buffers = [outside(&outer), outside(&nested)];
+    assert_ne!(buffers[0], buffers[1]);
+    cache.retain(nested, 2);
+    cache.retain(outer, 2);
+    store_health(&mut g, &p, 0, 0.25);
+    let a = cache.take(&g, raw);
+    let b = cache.take(&g, raw);
+    assert_eq!([outside(&a), outside(&b)], buffers);
+    for table in [a, b] {
+        assert_eq!(table.at_slot_of(raw).unwrap().1, import(&g).at_slot_of(raw).unwrap().1);
+        assert!(!table.is_dirty());
+        cache.retain(table, 1);
+    }
+    assert_eq!(cache.0.lock().unwrap().len(), 1);
+}
