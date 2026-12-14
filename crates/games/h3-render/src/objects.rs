@@ -1138,9 +1138,15 @@ impl Stage for SkyStage {
         Some(native_render::passes::Pass::Sky)
     }
 
-    /// The Halo 3 sky's own draw: what a 3D sky's bodies follow.
-    fn draws_sky(&self) -> bool {
+    fn mirrors(&self) -> bool {
         true
+    }
+
+    /// The sky is fixed in world space and its pipeline is double-sided.
+    /// Use the reflected clip rows and eye with the ordinary sky depth
+    /// test so the world already in the mirror occludes it.
+    fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        self.record(t, view)
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
@@ -1450,6 +1456,24 @@ mod tests {
         }
         assert_eq!(atmosphere_at(&s, true, Halo2, 1), slot(10.0), "a sky part draws it whatever the fog");
         assert_eq!(atmosphere_at(&s, false, Halo2, 1), h3_tags::shader::ATMOSPHERE_OFF, "Halo 2's fog fogs an object part");
+    }
+
+    #[test]
+    fn the_reflected_sky_uses_the_mirrored_eye_and_preserves_world_depth() {
+        use native_render::frame_graph::mirror;
+        let stage = SkyStage { objects: Arc::new(Mutex::new(None)), draws: Vec::new() };
+        assert!(stage.draws_sky() && stage.mirrors());
+        let mut view = ViewInputs { constants: [[0.0; 4]; native_render::program::VIEW_CONSTANTS], guest_size: (640, 480), size: (640, 480), z_scale: 1024.0, eye_view: false, w_clip: None };
+        view.constants[1] = [0.0, 0.0, 1.0, -5.0];
+        view.constants[3] = [1.0, 0.0, 0.0, 0.0];
+        view.constants[7] = [0.0, 0.0, 5.0, 1.0];
+        let reflected = mirror::inputs(&view, &mirror::reflected(&view.constants, 2.0), 2.0, None);
+        let sky = sky_view(&reflected);
+        assert_eq!(world::eye_of(&sky), [0.0, 0.0, -1.0, 1.0]);
+        assert_eq!(sky.constants[1], [0.0, 0.0, -1.0, -1.0]);
+        let frame = object_frame(&sky, Some([1.0; 3]));
+        assert_eq!(frame[30], 2.0, "sky clamps beyond the far plane");
+        assert_eq!(&frame[32..36], &native_render::family::frame_bytes(&reflected)[32..36], "the world's W depth still occludes the sky");
     }
 
     /// A sky part's depth is clamped to the far plane, its range kept; an

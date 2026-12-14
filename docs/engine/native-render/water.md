@@ -214,6 +214,8 @@ The glint threshold uses the surface irradiance with an unoccluded ray at the li
 
 The stage leaves local lamps, the refracted scene, the bank background, live probes, mirrors and screen hits in their existing lighting. The atmosphere adapter applies inscatter once, including in a held view without cascades. The underside and the fullscreen underwater pass share the same fog colour from `atmosphere::fog_colour`.
 
+Lake mirrors and live probes draw the painted sky after their opaque surfaces. When the sun moves, `frame_graph::sky_stage::replay_places` applies the sky tint and sun disc once after the last sky draw, even on maps with no 3D bodies. The pass uses the reflection's rays and tests its depth, so the shore and other surfaces keep their own lighting. At the authored sun the original sky needs only its painted parts.
+
 ### Reflections
 
 | Reflections | The water reflects | Fresnel |

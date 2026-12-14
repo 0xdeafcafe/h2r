@@ -862,11 +862,10 @@ impl super::Walk<'_, '_> {
     ) {
         use crate::passes::Pass;
         let size = into.size;
-        // The live probe replays the 3D sky's own stages after the sky's
-        // runs they follow (the clouds' cubes keep the painted parts of the
-        // bodies, which they are lit by).
+        // The live probe replays the sky tint and any 3D bodies.
+        // The clouds' cubes keep the paint they are lit by.
         let places = if into.world { super::sky_stage::replay_places(ops, view) } else { Vec::new() };
-        let _reflecting = (!places.is_empty()).then(crate::sky_draw::reflect_scope);
+        let _reflecting = places.iter().any(|p| p.mask != 0).then(crate::sky_draw::reflect_scope);
         for &face in faces {
             self.clear_lake(into.colour, into.depth, clear);
             let words = face_words_of(&face_camera_of(centre, face, camera, size), size);
