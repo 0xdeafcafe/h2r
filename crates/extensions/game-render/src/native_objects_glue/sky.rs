@@ -115,11 +115,12 @@ const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 /// map load still owns it; `false` comes back the moment the load is stale,
 /// and the caller stops. `None` offers at once (a host with one sky and no
 /// map load).
-fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section, mode: TagId, section: u16, drawn: &[(u8, u32, u8)], generation: Option<u64>) -> bool {
+fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section, mode: TagId, section: u16, drawn: &[(u8, u32, u8)], family: &mut [h3_render::objects::PartInput], generation: Option<u64>) -> bool {
     let vertices = &loaded.vertices;
     for (index, part) in loaded.geometry.parts.iter().enumerate().filter(|(_, p)| sky_part(p)) {
         let origin = native_render::sky_paint::Origin { model: mode.0, section, part: u8::try_from(index).unwrap_or(u8::MAX) };
-        let is_drawn = drawn.iter().any(|(drawn, _, _)| usize::from(*drawn) == index);
+        let mesh = family.iter_mut().find(|p| p.section == section && usize::from(p.part) == index);
+        let is_drawn = mesh.is_some() || drawn.iter().any(|(drawn, _, _)| usize::from(*drawn) == index);
         // What became of each part looked at, kept for `render.environment
         // {parts: true}` (`sky_paint::note_part`).
         let note = |shader: &str, kind: &'static str, offered: &'static str, why: &str| {
@@ -131,9 +132,14 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
         let material = geo.materials.get(usize::from(part.material));
         let shader = material.map(|m| m.shader.id);
         let name = shader.and_then(|id| opened.map.tags().iter().find(|t| t.id == id).and_then(|t| t.name.clone()));
-        // Only a part the sky draws (a layer-15 pass, not a stored Halo 3
-        // family's) has an original to replace: a body read from any other
-        // would stand over a sky that never drew its part.
+        // Stored sky meshes are drawn directly by the family. A solar
+        // layer follows the clock there and never becomes an analytic ring.
+        if let Some(mesh) = mesh {
+            let name = name.as_deref().unwrap_or_default();
+            mesh.solar_layer = h3_render::sky_sun::solar_layer(name);
+            note(name, if mesh.solar_layer { "sun" } else { "none" }, "mesh", "");
+            continue;
+        }
         if !is_drawn {
             let kind = name.as_deref().map_or("none", |n| trail_kind(n, native_render::sky_paint::names_far_part(n)));
             note(name.as_deref().unwrap_or(""), kind, "skipped", "not drawn (no layer-15 pass draws this part)");
@@ -437,7 +443,7 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, read: Option<ReadModel>, de
             }
         }
         let index = u16::try_from(section).map_err(|_| "sky section index")?;
-        if !offer_paints(opened, &geo, loaded, mode, index, &parts, generation) {
+        if !offer_paints(opened, &geo, loaded, mode, index, &parts, &mut cpu.h3, generation) {
             return Err("the map load that asked for this sky is no longer the current one".into());
         }
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();

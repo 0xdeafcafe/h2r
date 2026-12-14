@@ -190,6 +190,8 @@ fn frame_about(n: [f32; 3]) -> ([f32; 3], [f32; 3]) {
 
 /// One Halo 3 part of a model, as its load gives it.
 pub struct PartInput {
+    /// A solar layer of an imported sky model.
+    pub solar_layer: bool,
     pub section: u16,
     pub part: u8,
     pub look: H3Look,
@@ -427,6 +429,7 @@ pub fn probe_of(centre: [f32; 3], radius: f32) -> Probe {
 /// A part's vertices and its triangle-list indices on the GPU.
 #[derive(Clone)]
 struct Part {
+    solar_layer: bool,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
@@ -560,6 +563,7 @@ impl H3Objects {
                 buffer
             };
             let part = Part {
+                solar_layer: p.solar_layer,
                 vertices: make("h3 object vertices", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&p.vertices)),
                 indices: make("h3 object indices", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&p.indices)),
                 index_count: p.indices.len() as u32,
@@ -799,11 +803,16 @@ impl H3Objects {
         let slot = crate::camera_atmosphere::slot();
         let setting = crate::camera_atmosphere::setting(slot);
         let fog = level.map_or(world::LevelFog::Halo2, |l| l.fog);
+        let solar_motion = if sky { crate::sky_sun::motion() } else { None };
         for d in draws {
             let Some(resident) = self.parts.get_mut(&d.key) else {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);
                 continue;
             };
+            let motion = solar_motion.filter(|_| resident.part.solar_layer);
+            if motion.is_some_and(|sun| !sun.visible) {
+                continue;
+            }
             // A model may have loaded against the previous BSP. Resolve
             // the new frame sequence before picking the compass heading.
             if resident.texture_generation != generation {
@@ -831,7 +840,9 @@ impl H3Objects {
             // The first three .w values hold dominant RGB. The fourth
             // travels with each draw and never contributes to SH.
             probe[3][3] = pair.map_or(0.0, |p| p.weight);
-            let packed = super::draw_slots::pack(&d.palette, &probe, &atmosphere, align, &mut self.blob);
+            let rotated = motion.map(|sun| sun.pose(&d.palette));
+            let palette = rotated.as_deref().unwrap_or(&d.palette);
+            let packed = super::draw_slots::pack(palette, &probe, &atmosphere, align, &mut self.blob);
             if packed.truncated {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?}: a palette of {} rows is cut to {}", d.key, d.palette.len(), super::draw_slots::CLASS_ROWS[packed.class]);
             }
