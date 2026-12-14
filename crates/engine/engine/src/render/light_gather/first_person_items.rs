@@ -746,7 +746,19 @@ fn record_loop(
             // A native family's part leaves the walk here, before any read
             // of a shader (`Lod::read`, the flags `+0x16`) and before an
             // override is taken: its shader is not a `shad`.
-            if part.native() {
+            //
+            // A main-walk record that carries a shader override (a
+            // variant overlay: the shield impact and the overshield, the
+            // hlmt row's `shad`, bit 15) is the exception: its override is
+            // a Halo 2 shader the Halo 2 layers draw over the part's
+            // geometry (`override_sections` compiles every drawn part), so
+            // the part takes the override's items like any other. Handing
+            // it to the family would draw the part's own look again under
+            // the overlay, and the impact would never show on a converted
+            // Halo 3 biped. The material's own shader is not a `shad`, so
+            // the own-shader check below leaves it out.
+            let overlaid = part.native() && matches!(walk, Walk::Main) && shader_override != NONE;
+            if part.native() && !overlaid {
                 if matches!(part.kind(m)?, 0 | 5) {
                     out.skipped.push(Skipped { record: index, part: Some(j), why: "the part's kind is 0 or 5".to_owned() });
                 } else {
@@ -798,7 +810,7 @@ fn record_loop(
             // first level (`0x000411c6`..`0x0004129d`).
             // Only a shader given as an argument gets the check; a shader
             // of none (-1) jumps past it (`0x000411c6`).
-            if given {
+            if given && !part.native() {
                 let own = Lod::read(m, scratch.shader)?;
                 let own_layers = m.u32(own.levels.wrapping_add(level * 10 + 2))?;
                 if own_layers & 0x8080 != 0 && own_layers & 0xa == 0 && lod.layers(m, 0)? & (1 << 21) != 0 {
@@ -1158,12 +1170,16 @@ mod tests {
         let mut sections = part();
         sections[0].parts[0].native = true;
         let of = |_: u32| Some(sections.as_slice());
-        for (group, cookie) in [(MAIN_GROUP, 0), (2, 1), (2, 3)] {
+        // A main-walk record with an override is not handed over (below),
+        // so the main group runs once without one.
+        for (group, cookie, overridden) in [(MAIN_GROUP, 0, false), (2, 1, true), (2, 3, true)] {
             let mut m = world_record(group, cookie, 0xff, 0x8008);
             let table = m.u32(TAGS).unwrap();
             // The material's shader (0x11) and an override (0x14), unreadable.
             m.put_u32(table + 0x11 * 16 + 8, UNMAPPED).put_u32(table + 0x14 * 16 + 8, UNMAPPED);
-            m.put_u8(ATTACHMENT_BYTES, 0).put_u32(OVERRIDES, 0x14);
+            if overridden {
+                m.put_u8(ATTACHMENT_BYTES, 0).put_u32(OVERRIDES, 0x14);
+            }
             m.put_u32(record_at(0) + 8, 0).put_u8(record_at(0) + 0x1b, 7).put_f32(BIAS_SCALE, 0.5);
             let items = mounted_records_by(&m, 0, &of, None).unwrap_or_else(|e| panic!("group {group}: {e:?}"));
             assert!(items.made.is_empty(), "group {group}: {:?}", items.made);
@@ -1178,6 +1194,34 @@ mod tests {
         m.put_u32(table + 0x11 * 16 + 8, UNMAPPED);
         let plain = part();
         assert!(mounted_records_by(&m, 0, &|_: u32| Some(plain.as_slice()), None).is_err());
+    }
+
+    /// A variant overlay's record (the shield impact: a main-walk record
+    /// with bit 15 and the hlmt row's `shad` as its override) over a part
+    /// whose material is a native family's (a converted Halo 3 biped's) is
+    /// not handed over to the family: it takes an item with the override's
+    /// shader, as a Halo 2 part does, and reads no shader of the material
+    /// (here unreadable). The same record with no override is handed over.
+    #[test]
+    fn a_native_familys_part_under_a_variant_overlay_draws_the_overlays_shader() {
+        const UNMAPPED: u32 = 0x0f00_0000;
+        let mut sections = part();
+        sections[0].parts[0].native = true;
+        let of = |_: u32| Some(sections.as_slice());
+        let mut m = world_record(MAIN_GROUP, 0, 0xff, 0x8008);
+        let table = m.u32(TAGS).unwrap();
+        // The override (0x14) is a shader like the plain part's (0x11);
+        // the material's own shader (0x11) is not readable as a `shad`.
+        let shader_data = m.u32(table + 0x11 * 16 + 8).unwrap();
+        m.put_u32(table + 0x14 * 16 + 8, shader_data).put_u32(table + 0x11 * 16 + 8, UNMAPPED);
+        m.put_u32(record_at(0) + 8, 0).put_u8(record_at(0) + 0x1b, 7).put_f32(BIAS_SCALE, 0.5);
+        let plain = mounted_records_by(&m, 0, &of, None).unwrap();
+        assert_eq!(plain.native.len(), 1, "no override: the family's part");
+        m.put_u8(ATTACHMENT_BYTES, 0).put_u32(OVERRIDES, 0x14);
+        let items = mounted_records_by(&m, 0, &of, None).unwrap();
+        assert!(items.native.is_empty(), "the overlay's part is not the family's: {:?}", items.native);
+        assert_eq!(items.made.len(), 1, "{:?}", items.skipped);
+        assert_eq!((items.made[0].record, items.made[0].part, items.made[0].shader), (0, 0, 0x14));
     }
 
     /// `0x00042760`: one entry per group of cookie 3, however their
