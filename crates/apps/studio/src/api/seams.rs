@@ -146,6 +146,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::light_tools::LightToolsApi));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
+    // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
+    api.register(Box::new(super::sky::SkyApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::place::PlaceApi));
     // The Water tool: surfaces placed on any open level (app::water).

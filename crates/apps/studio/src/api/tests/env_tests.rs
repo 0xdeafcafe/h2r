@@ -591,7 +591,7 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
 
 /// The invented level's sky for the preset tests: an arch, a planet, a moon
 /// and a cloud card, wearing `coag_*` shaders.
-fn coag_scene() -> scenario_edit::scene::Scene {
+pub(super) fn coag_scene() -> scenario_edit::scene::Scene {
     use scenario_edit::scene::{Image, Mesh, Scene, SceneSky, SkyPart};
     let unit = |v: [f32; 3]| {
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -626,7 +626,7 @@ fn coag_scene() -> scenario_edit::scene::Scene {
 
 /// A package with two presets: `delta`, this map's own, and `moon_only`,
 /// another sky's (Earth), with art by shader name.
-fn preset_package(t: &Temp, app: &mut App) {
+pub(super) fn preset_package(t: &Temp, app: &mut App) {
     let sky = sky_package(t, app);
     let mut manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
     for (name, maps) in [("delta", "example"), ("moon_only", "zanzibar")] {

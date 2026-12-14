@@ -103,6 +103,7 @@ mod world;
 mod light_tools;
 mod physics_lab;
 mod environment;
+mod sky;
 mod place;
 mod water;
 mod inspect;

@@ -128,9 +128,10 @@ pub fn read(app: &App) -> Result<Library, String> {
         let found = package::load_dir(&local);
         presets.problems.extend(found.problems);
         for item in found.items {
-            match origin.get(&item.name) {
-                Some(o) if o.package.is_some() => {
-                    presets.problems.push(format!("{}: {:?} is already a preset of {}: a name is one preset", item.source.display(), item.name, o.package.as_deref().unwrap_or("")));
+            let held = origin.get(&item.name).map(|o| o.package.clone());
+            match held {
+                Some(Some(other)) => {
+                    presets.problems.push(format!("{}: {:?} is already a preset of {other}: a name is one preset", item.source.display(), item.name));
                 }
                 Some(_) => {
                     if let Some(at) = presets.items.iter().position(|l| l.name == item.name) {
