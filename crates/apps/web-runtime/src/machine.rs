@@ -200,6 +200,10 @@ impl WebMachine {
         crate::map_pack::install_logged(&extras, &store);
         // The install's files are made again each boot: not a change to keep.
         let _ = store.take_changed();
+        // Halo 1: the disc converted, its levels in the map list and served
+        // from the data partition, before the VFS is made.
+        #[cfg(feature = "halo1")]
+        let levels = crate::halo1::at_boot(&extras, Arc::clone(&halo2_reader), &store);
         let mut loaded = runtime::load_xbe_with(&xbe_bytes, &runtime::loader::LoadOptions::halo2())
             .map_err(|e| format!("default.xbe: load: {e:?}"))?;
         lifted::register(&loaded.runtime, lifted, handlers)?;
@@ -226,7 +230,13 @@ impl WebMachine {
         #[cfg(feature = "services")]
         let disc = crate::services::content_disc(disc);
         kernel
-            .set_vfs(store.vfs(disc)?)
+            .set_vfs({
+                #[cfg(feature = "halo1")]
+                let vfs = store.vfs_with(disc, levels)?;
+                #[cfg(not(feature = "halo1"))]
+                let vfs = store.vfs(disc)?;
+                vfs
+            })
             .map_err(|e| format!("kernel: storage: {e:?}"))?;
         let machine = Machine::new(
             loaded.runtime.clone(),

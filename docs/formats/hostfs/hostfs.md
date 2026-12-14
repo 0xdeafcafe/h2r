@@ -1,7 +1,7 @@
 # hostfs: the data root's file system
 
-Status: Partly built. `hostfs` and its in-memory file system are written and unit-tested; the readers named below use it. Nothing has run in a browser, and the converters still call `std::fs` (see "Not converted yet").
-Code: `crates/formats/hostfs/src/lib.rs` (the facade), `src/fs.rs` (`Fs`, `FileOps`), `src/mem.rs` (`MemFs`), `src/api.rs` (the `std::fs`-shaped functions).
+Status: Partly built. `hostfs`, its in-memory file system and the pack file system are written and unit-tested; the readers named below use it. Nothing has run in a browser, and the converters still call `std::fs` (see "Not converted yet").
+Code: `crates/formats/hostfs/src/lib.rs` (the facade), `src/fs.rs` (`Fs`, `FileOps`), `src/mem.rs` (`MemFs`), `src/pack.rs` (`PackFs`), `src/api.rs` (the `std::fs`-shaped functions).
 Tests: `crates/formats/hostfs/src/tests.rs`.
 Switch: none.
 
@@ -18,7 +18,7 @@ flowchart LR
   facade -->|not wasm32| std[std::fs: the same functions]
   facade -->|wasm32| api[api.rs over a Fs]
   api --> mem[MemFs: memory]
-  api -.-> opfs[the page's file system: later]
+  api --> pack[PackFs: a pack file and an index in the page's private files]
 ```
 
 - Not `wasm32`: `hostfs::*` is `pub use std::fs::*`. A call site that
@@ -54,11 +54,30 @@ install). A new reader of the data root calls `hostfs`, not `std::fs`.
 `h1-campaign`, `level-store`, `weapon-glyph`; the web-runtime's
 `halo1`, [web-content.md](../../apps/web-runtime/web-content.md)).
 
+## The pack
+
+The origin private file system gives a worker synchronous reads and
+writes of a file it has opened, but opening or creating a file is
+asynchronous, which wasm cannot wait for. `PackFs` (`src/pack.rs`) is the
+`Fs` that needs only two files opened beforehand: a pack and an index
+(`Backing`; web-runtime's `data_root` over `h2rt` sync access handles).
+
+- The tree (names, extents) is in memory. A file's bytes are read whole from
+  the pack when it is opened and written whole, as a new extent at the pack's
+  tail, when its last handle drops; the closed file is not held.
+- A rewritten, replaced or removed file leaves its old extent as garbage
+  (`Synced::garbage`); nothing compacts the pack.
+- `PackFs::sync` writes changed files, then the index (names, extents, tail,
+  garbage, a checksum), and every `AUTO_SYNC` (64 MiB) written does too. An
+  index that does not read back (torn write, extent beyond the pack) is an
+  empty tree with the reason (`Opened::Damaged`), said to the visitor.
+- A file is limited by memory: its whole contents are resident while open.
+  The tag store's files are kilobytes to a few megabytes.
+
 ## Limits
 
 `MemFs` holds every byte in the module's linear memory, which a Halo 3
-tag store would fill; the file system the page installs for that is the
-next piece.
+tag store would fill; the pack file system keeps it in the page's private files instead.
 
 ## Related
 

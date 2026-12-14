@@ -11,10 +11,12 @@
 mod api;
 mod fs;
 mod mem;
+mod pack;
 
 pub use api::{install, scoped};
 pub use fs::{FileOps, Fs, OpenFlags, Stat};
 pub use mem::MemFs;
+pub use pack::{AUTO_SYNC, Backing, Opened, PackFs, Synced};
 
 /// The `std::fs`-shaped functions over a [`Fs`], on every target: host
 /// tests run the browser's code through this.

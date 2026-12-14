@@ -13,7 +13,8 @@ use tag_repo_build::catalogue::{self, Variants};
 use tag_repo_build::extract::MapWork;
 use tags::repo::store::{EXTRACT_FILE, PutReport};
 use tags::repo::{MapSet, TagRepo};
-use tag_repo_build::{EXTRACT_VERSION, Layouts, MapSource, SharedFiles, compare, plan_sets, update};
+use tag_repo_build::drive::{MapInfo, Run, extract as extract_maps, shared_file};
+use tag_repo_build::{EXTRACT_VERSION, MapSource, SharedFiles, compare};
 use tags::schema::Schema;
 
 use crate::safe_out::{self, OutDir};
@@ -322,15 +323,6 @@ fn all_sources(discs: &[PathBuf], packs: &[PathBuf], h2x: &[PathBuf]) -> Result<
     Ok(out)
 }
 
-fn shared_file(stem: &str) -> Option<ResourceFile> {
-    match stem {
-        "mainmenu" => Some(ResourceFile::MainMenu),
-        "shared" => Some(ResourceFile::Shared),
-        "single_player_shared" => Some(ResourceFile::SinglePlayerShared),
-        _ => None,
-    }
-}
-
 fn shared(schema: &Schema, all: &[Source]) -> Result<SharedFiles<BufReader<File>>> {
     let mut s = SharedFiles::default();
     for src in all {
@@ -399,65 +391,20 @@ fn extract(args: &[String]) -> Result<()> {
         safe_out::guard_target(&out, Some(i))?;
     }
     let all = all_sources(&inputs, &packs, &h2x)?;
-    let schema = Schema::builtin();
-    let mut maps: Vec<&Source> = all
-        .iter()
-        .filter(|s| wanted.as_ref().is_none_or(|w| w.contains(&s.stem)))
-        .collect();
-    // Shared caches first, so their tags are the main contents.
-    maps.sort_by_key(|s| (shared_file(&s.stem).is_none(), s.stem.clone()));
-    if maps.is_empty() {
-        bail!("no maps to extract");
-    }
-    let mut repo = TagRepo::create(&out)?;
     let hashing = std::time::Instant::now();
-    let mut disc = Vec::with_capacity(maps.len());
-    let mut sets = std::collections::BTreeMap::new();
-    for s in &maps {
-        disc.push((s.stem.clone(), s.file_hash()?));
-        sets.insert(s.stem.clone(), s.set);
-    }
-    let layouts = Layouts::new(schema);
-    let plan = plan_sets(&repo, &layouts, &disc, &sets, !only_moved)?;
-    if plan.is_empty() {
-        println!(
-            "{}: up to date ({} maps, extractor {EXTRACT_VERSION}, file hashes read in {:.1?}); nothing to extract",
-            out.display(),
-            disc.len(),
-            hashing.elapsed()
-        );
-        return Ok(());
-    }
-    if plan.reset {
-        println!(
-            "{}: no record under extractor {EXTRACT_VERSION} and this tag file format; emptying the tree (raw resources kept)",
-            out.display()
-        );
-    }
-    for w in &plan.maps {
-        match &w.groups {
-            None => println!(
-                "plan {:<24} whole map ({:?}{})",
-                w.map,
-                w.why,
-                if w.set == MapSet::Disc {
-                    String::new()
-                } else {
-                    format!(", {}", w.set.name())
-                }
-            ),
-            Some(g) => println!(
-                "plan {:<24} {} groups whose layout moved: {}",
-                w.map,
-                g.len(),
-                g.iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            ),
-        }
-    }
-    let mut sh = shared(schema, &all)?;
+    // The hash identifies a map to the plan; a map not asked for is not planned.
+    let infos = all
+        .iter()
+        .map(|s| {
+            let wanted_here = wanted.as_ref().is_none_or(|w| w.contains(&s.stem));
+            Ok(MapInfo {
+                stem: s.stem.clone(),
+                set: s.set,
+                hash: if wanted_here { s.file_hash()? } else { String::new() },
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut repo = TagRepo::create(&out)?;
     let mut totals = (0usize, 0usize, 0usize, 0usize, 0usize, 0u64);
     let started = std::time::Instant::now();
     let mut t = std::time::Instant::now();
@@ -468,6 +415,37 @@ fn extract(args: &[String]) -> Result<()> {
             .ok_or_else(|| tags::repo::Error::Invalid(format!("{stem}.map is not an input")))?;
         src.open()
             .map_err(|e| tags::repo::Error::Invalid(format!("{e:#}")))
+    };
+    let mut on_plan = |plan: &tag_repo_build::Plan| {
+        if plan.reset {
+            println!(
+                "{}: no record under extractor {EXTRACT_VERSION} and this tag file format; emptying the tree (raw resources kept)",
+                out.display()
+            );
+        }
+        for w in &plan.maps {
+            match &w.groups {
+                None => println!(
+                    "plan {:<24} whole map ({:?}{})",
+                    w.map,
+                    w.why,
+                    if w.set == MapSet::Disc {
+                        String::new()
+                    } else {
+                        format!(", {}", w.set.name())
+                    }
+                ),
+                Some(g) => println!(
+                    "plan {:<24} {} groups whose layout moved: {}",
+                    w.map,
+                    g.len(),
+                    g.iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            }
+        }
     };
     let mut on_map = |w: &MapWork, r: &PutReport| {
         if let Some(k) = &r.skeleton {
@@ -505,16 +483,16 @@ fn extract(args: &[String]) -> Result<()> {
         totals.5 += r.raw_new.1;
         t = std::time::Instant::now();
     };
-    let done = update(
-        &mut repo,
-        &plan,
-        &layouts,
-        schema,
-        &mut sh,
-        &mut open,
-        verify,
-        &mut on_map,
-    )?;
+    let run = Run { wanted: wanted.as_deref(), verify, only_moved };
+    let Some(done) = extract_maps(&mut repo, &infos, run, &mut open, &mut on_plan, &mut on_map)? else {
+        println!(
+            "{}: up to date ({} maps, extractor {EXTRACT_VERSION}, file hashes read in {:.1?}); nothing to extract",
+            out.display(),
+            infos.len(),
+            hashing.elapsed()
+        );
+        return Ok(());
+    };
     println!(
         "{} maps: {} tags new, {} identical to a stored one, {} variants, {} lossy, {} refused; raw {} MB; {} main files settled; {:.1?}",
         done.maps,

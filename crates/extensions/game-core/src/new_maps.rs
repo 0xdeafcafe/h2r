@@ -117,7 +117,13 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
     static INSTALL: Mutex<()> = Mutex::new(());
     let _install = INSTALL.lock().unwrap_or_else(|e| e.into_inner());
     let mut d = IsoDisc::new(disc);
-    match install(data_root, &mut d) {
+    install_on(data_root, &mut d)
+}
+
+/// [`install_at_boot`] over any [`Disc`]: a host with no disc path (the
+/// browser's, docs/apps/web-runtime/web-content.md, "Halo 1") gives its own.
+pub fn install_on(data_root: &Path, disc: &mut dyn Disc) -> usize {
+    match install(data_root, disc) {
         Ok(r) => {
             for n in &r.notices {
                 logging::info!(target: "new_maps", "{n}");
@@ -843,6 +849,44 @@ impl IsoDisc {
     }
 }
 
+/// `mainmenu.map`'s multiplayer level list, one `0xc64`-byte element each:
+/// [`Disc::slots`] for any reader of the map.
+pub fn mainmenu_slots<R: std::io::Read + std::io::Seek>(m: &mut map::Map<R>) -> Result<Vec<Vec<u8>>> {
+    let globals = m
+        .globals()
+        .map(|t| t.id)
+        .context("mainmenu.map has no globals tag")?;
+    let matg = m.read_tag_bytes(globals)?;
+    let mut read = |addr: u32, size: u32| -> Result<Vec<u8>> {
+        let off = m.file_offset(addr, size)?;
+        Ok(m.read_file_range(off, size.into())?)
+    };
+    let le = |b: &[u8], at: usize| -> Result<u32> {
+        Ok(u32::from_le_bytes(
+            b.get(at..at + 4)
+                .context("short block")?
+                .try_into()
+                .unwrap(),
+        ))
+    };
+    let (n, addr) = (le(&matg, MATG_LEVELS)?, le(&matg, MATG_LEVELS + 4)?);
+    if n == 0 {
+        bail!("no UI level data");
+    }
+    let head = read(addr, (LEVEL_DATA_MP + 8) as u32)?;
+    let (count, at) = (le(&head, LEVEL_DATA_MP)?, le(&head, LEVEL_DATA_MP + 4)?);
+    if count == 0 || count > MAX_LEVELS {
+        bail!("a multiplayer level list of {count}");
+    }
+    let all = read(at, count * map_list::SLOT_LEN as u32)?;
+    Ok(all
+        .as_chunks::<{ map_list::SLOT_LEN }>()
+        .0
+        .iter()
+        .map(|c| c.to_vec())
+        .collect())
+}
+
 impl Disc for IsoDisc {
     fn has_map(&mut self, name: &str) -> Result<bool> {
         Ok(self.map_file(name)?.is_some())
@@ -853,40 +897,7 @@ impl Disc for IsoDisc {
     }
 
     fn slots(&mut self) -> Result<Vec<Vec<u8>>> {
-        let mut m = self.mainmenu()?;
-        let globals = m
-            .globals()
-            .map(|t| t.id)
-            .context("mainmenu.map has no globals tag")?;
-        let matg = m.read_tag_bytes(globals)?;
-        let mut read = |addr: u32, size: u32| -> Result<Vec<u8>> {
-            let off = m.file_offset(addr, size)?;
-            Ok(m.read_file_range(off, size.into())?)
-        };
-        let le = |b: &[u8], at: usize| -> Result<u32> {
-            Ok(u32::from_le_bytes(
-                b.get(at..at + 4)
-                    .context("short block")?
-                    .try_into()
-                    .unwrap(),
-            ))
-        };
-        let (n, addr) = (le(&matg, MATG_LEVELS)?, le(&matg, MATG_LEVELS + 4)?);
-        if n == 0 {
-            bail!("no UI level data");
-        }
-        let head = read(addr, (LEVEL_DATA_MP + 8) as u32)?;
-        let (count, at) = (le(&head, LEVEL_DATA_MP)?, le(&head, LEVEL_DATA_MP + 4)?);
-        if count == 0 || count > MAX_LEVELS {
-            bail!("a multiplayer level list of {count}");
-        }
-        let all = read(at, count * map_list::SLOT_LEN as u32)?;
-        Ok(all
-            .as_chunks::<{ map_list::SLOT_LEN }>()
-            .0
-            .iter()
-            .map(|c| c.to_vec())
-            .collect())
+        mainmenu_slots(&mut self.mainmenu()?)
     }
 
     fn preview(&mut self, slot: &[u8]) -> Result<Vec<u8>> {

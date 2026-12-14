@@ -1,7 +1,7 @@
 # Files, content and saves in the browser
 
 Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
-Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/halo2_tags.rs`, `src/data_root.rs`, `crates/formats/hostfs/src/pack.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
 Switch: none.
 
 The browser game has no data root and no host file system. It reads the
@@ -100,14 +100,17 @@ into the tag store of the data root (`content::store::default_data_root`,
 `/data` here; its `tags` folder) with the converter `h2 import halo1`
 runs: `h1_import::import::import_discs`, the one implementation, which
 `cmd-h1`'s `h1_store_import::import` also calls. The page's worker
-calls `h2rt_halo1_import` once after `h2rt_init` when the Halo 1 disc is
-held (`gameWorker.ts`); nothing from the disc is served or baked.
+reads what the boot did with the disc through `h2rt_halo1_import` after
+`h2rt_init` (`gameWorker.ts`). The conversion runs inside the machine's
+boot, before its VFS is made (`halo1::at_boot`, called by `WebMachine::init`),
+as the native boot reads the store before the VFS mounts. Nothing from the
+disc is served or baked.
 
 | Input | Read as |
 |---|---|
 | Halo 1's disc | `h1_import::disc::DiscRef::Reader` over the disc's `SharedDisc`: an XDVDFS reader with its own cursor per use; each map is read whole from it (30 to 100 MB) as its source is converted, one at a time |
 | Halo 2's disc | the machine's shared disc reader (`WebMachine::halo2_disc`): the campaign's script tables come from its `default.xbe` |
-| Halo 2's tags | the store under the data root, extracted already (`halo2_extracted`: its `extract.toml`) |
+| Halo 2's tags | the store under the data root: extracted from Halo 2's disc first ("Halo 2's tags") |
 
 Files go through `hostfs` (the converter crates' and `level-store`'s
 reads and writes), the clock through `timeline::host_clock`, and
@@ -115,13 +118,64 @@ reads and writes), the clock through `timeline::host_clock`, and
 input is a named error, shown to the visitor on the hint line: the
 runtime's `h2rt_halo1_import` returns 1 with it in the result buffer and
 the worker posts a `notice` (`liftedRun.ts`, `LiftedGame.tsx` `onNote`).
-Halo 2's tags missing from the store is the error today
-(`halo1::missing_halo2`): the browser has no extraction of them yet.
+A Halo 2 disc that does not extract is a named error
+(`halo2_tags::extract_shared`), and Halo 2's tags still missing from the
+store afterwards is `halo1::missing_halo2`. The success line, which says what
+the visit kept and converted, is also posted as a notice.
 
-The data root is `hostfs`'s file system, an in-memory one until the page
-installs another over the origin private file system
-([hostfs.md](../../formats/hostfs/hostfs.md), "Limits"); the converted store
-is large, so it needs that one.
+### Halo 2's tags
+
+`halo2_tags::extract_shared` (`src/halo2_tags.rs`) runs before the Halo 1
+import. It is `h2 tags extract`'s extraction: `tag_repo_build::drive::extract`
+(the driver the CLI runs too, over `extract::plan_sets` and `extract::update`),
+reading the maps of the page's Halo 2 disc in place
+(`drive::disc_entries`, `Map::from_region` over a `DiscRef` stream). It takes
+the three shared caches only (`mainmenu`, `shared`, `single_player_shared`,
+`drive::SHARED_CACHES`): the tags a Halo 1 level's templates are. A store
+extracted from this disc is recorded in `<tags>/web-extract.stamp` (the disc's
+size, the three maps' places, the extractor and tag file versions); a visit
+that finds the same stamp reads no map and says so.
+
+### Listing and loading the levels
+
+With levels in the store (`levels::has_levels`: `game::sandbox::store_levels`),
+`halo1::at_boot` does what the native boot does with them, in the same order and
+with the same functions, before the VFS is made:
+
+| Step | Native | Browser |
+|---|---|---|
+| Map list install | `new_maps::install_at_boot(data_root, disc)` over the disc's path | `new_maps::install_on` over `levels::ReaderDisc`: the map names and `mainmenu.map`'s level list (`new_maps::mainmenu_slots`) read from Halo 2's disc reader; the pictures of the disc's own entries are not read (`Disc::preview` says so) |
+| The install's files | the host folder that is Partition1 | `<data>/disk/Partition1/TDATA/<title>/$c`, put on the machine's Partition1 (`levels::mirror_content`) |
+| The levels | `store_status::level_serve` into `vfs::Config::levels` | `levels::serve` (the same call with no package set) into `Storage::vfs_with`, which mounts `vfs::level_map::LevelMapBackend` on Partition1 |
+| Data root of the feature plan | `opts.data_root` | `/data` when levels are served (`levels::serving`), none otherwise |
+
+A level the install or the store refuses is a named line on the console, and a
+failure of either stops the listing with a notice, not the boot.
+
+### The data root
+
+The data root (`/data`) is `hostfs`'s file system. When the worker can open
+two origin private files, `h2-data.pack` and `h2-data.index`, as sync access
+handles (`openDataFiles` in `gameWorker.ts`), it calls `h2rt_data_open` and
+the runtime installs a `hostfs::PackFs` over them (`src/data_root.rs`,
+[hostfs.md](../../formats/hostfs/hostfs.md), "The pack").
+
+The worker opens the files and calls `h2rt_data_open` before `h2rt_init`, with
+or without a Halo 1 disc, so a visit without the disc still lists the levels
+an earlier one kept. The import's work is kept between visits: `halo1::at_boot` syncs the pack and index
+when the import ends, even when it stopped on an error. A visit says on the hint line
+what it found (`describe_opened`: files and MB kept, MB unused, or a damaged
+index it started again from) and what it skipped: Halo 2's tags kept (the
+stamp), each Halo 1 level kept (`already converted by an earlier visit`).
+Without the files (no origin private file system, or another tab of the page
+holds them) the data root is in memory for the visit, and the notice says
+nothing is kept.
+
+What lands in it is the output of the code: per extracted map the Halo 2
+extraction reports its tags and `raw_new` bytes (the `Halo 2 tags: <map>:`
+lines on the console), and `h2rt_data_sync` reports files, bytes and the
+pack's length (`describe_synced`). The pack grows by every file written and
+is not compacted.
 
 ## Content
 
@@ -206,13 +260,15 @@ with an empty hard disk and every setting at its default.
 
 ## Not verified
 
-- Halo 1's conversion in a browser: that the converter's crates build for
-  `wasm32-unknown-unknown`, that Halo 2's tags can be extracted into the
-  data root's file system there, that this file system holds the store
-  (the origin private file system's `Fs` is not written), and that the
-  game's map list finds the converted levels under it (`game-core`'s
-  `new_maps` and `vfs::level_map` read the data root through `hostfs`).
-  The import has run natively only.
+- Halo 1 in a browser, none of it run there: that Halo 2's shared tags extract
+  into the data root's file system and that this file system holds the store;
+  that the map list shows the converted levels and that choosing one loads it
+  (`game-core`'s `new_maps` and `vfs::level_map` read the data root through
+  `hostfs`); that the feature plan runs with a data root (`/data`) in a
+  browser. Not done: the map select's categories (`map_select::prepare_at_boot`
+  wants the disc's path), the list pictures of the disc's own entries, and the
+  sandbox setting's agreement with the served levels beyond the plan's own
+  install. The import has run natively only.
 
 - The content set in a browser: that `workspace` and the rewrite run for
   `wasm32-unknown-unknown`, that our screens and the `glyphs` kit's marks

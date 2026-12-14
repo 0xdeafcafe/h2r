@@ -35,8 +35,10 @@ interface Runtime {
   h2rt_disc_xbe(disc: number): number;
   /** Another disc's file is held under `extraHandle(kind)`: before `h2rt_init`; nonzero for a kind it doesn't know. */
   h2rt_extra_disc?(kind: number): number;
-  /** After `h2rt_init`: convert the Halo 1 disc held into the tag store. 0 converted, 2 no such disc, 1 refused (the named error in the result buffer). */
+  /** After `h2rt_init`, which converted the Halo 1 disc held and listed its levels: what it said. 0 converted (the line in the result buffer), 2 nothing to say, 1 refused (the named error in the result buffer). */
   h2rt_halo1_import?(): number;
+  /** The kept data root's two files are open (`dataFiles`): install the file system over them; the line for the visitor is in the result buffer. */
+  h2rt_data_open?(): number;
   h2rt_init(
     disc: number,
     version: number,
@@ -190,7 +192,45 @@ const { rtcFromPage, ...netImports } = liveNet(() => rt);
 /** The disc's reads so far: calls, bytes and ms (the `pace:` line's `disc:`). */
 const discReads = { calls: 0, bytes: 0, ms: 0 };
 
+/** The kept data root (crates/apps/web-runtime/src/data_root.rs): a pack file and its index as sync
+ * access handles on origin private files, which the runtime reads and writes as `which` 0 and 1. */
+let dataFiles: [FileSystemSyncAccessHandle, FileSystemSyncAccessHandle] | null = null;
+
+/** Open the data root's two files; null when open, else why this visit keeps nothing. */
+async function openDataFiles(): Promise<string | null> {
+  const storage = (self.navigator as Navigator | undefined)?.storage;
+  if (!storage || typeof storage.getDirectory !== "function") return "this browser has no origin private file system";
+  try {
+    const dir = await storage.getDirectory();
+    const pack = await (await dir.getFileHandle("h2-data.pack", { create: true })).createSyncAccessHandle();
+    try {
+      const index = await (await dir.getFileHandle("h2-data.index", { create: true })).createSyncAccessHandle();
+      dataFiles = [pack, index];
+    } catch (e) {
+      pack.close();
+      throw e;
+    }
+    return null;
+  } catch (e) {
+    const name = (e as { name?: string })?.name;
+    return name === "NoModificationAllowedError" ? "another tab of this page holds it" : failure(e);
+  }
+}
+
 const h2rt = {
+  pack_read(which: number, offset: number, ptr: number, len: number): number {
+    return dataFiles![which]!.read(bytesAt(rt!.memory, ptr, len), { at: offset });
+  },
+  pack_write(which: number, offset: number, ptr: number, len: number): number {
+    return dataFiles![which]!.write(bytesAt(rt!.memory, ptr, len), { at: offset });
+  },
+  pack_size: (which: number): number => dataFiles?.[which]?.getSize() ?? 0,
+  pack_truncate(which: number, size: number) {
+    dataFiles![which]!.truncate(size);
+  },
+  pack_flush(which: number) {
+    dataFiles![which]!.flush();
+  },
   // Each call is a Blob slice and a synchronous read of it, which costs
   // more by the call than by the byte; the runtime's block cache
   // (crates/apps/web-runtime/src/disc.rs, `BlockCache`) asks in blocks
@@ -423,21 +463,29 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
     else if (m.h2rt_extra_disc(extraCode(kind)) !== 0) log(`The runtime refused the ${EXTRA_INFO[kind].label} disc`);
     else log(`Holding the ${EXTRA_INFO[kind].label} disc: ${extras[kind]!.name}`);
   }
+  // The kept data root, before the boot: it converts the Halo 1 disc and lists the levels a
+  // visit kept, both from this root (src/halo1.rs, `at_boot`). Halo 2's tags and the converted levels are large.
+  if (m.h2rt_data_open) {
+    const why = await openDataFiles();
+    if (why === null) {
+      m.h2rt_data_open();
+      log(decoder.decode(result(m)));
+    } else if (extras?.halo1) {
+      post({ kind: "notice", text: `Halo 1: this visit keeps nothing between visits (${why}); everything is converted again next time` });
+    }
+  } else if (extras?.halo1) {
+    post({ kind: "notice", text: "Halo 1: this visit keeps nothing between visits (the runtime has no kept data root); everything is converted again next time" });
+  }
   t = performance.now();
   const ok = m.h2rt_init(DISC, version, reg.ptr, reg.len, str.ptr, str.len, base, handlers, opt.ptr, opt.len, sav.ptr, sav.len);
   for (const b of [reg, str, opt, sav]) if (b.len) m.h2rt_free(b.ptr, b.len);
   if (ok !== 0) throw new Error(`The runtime refused the boot: ${decoder.decode(result(m))}`);
   log(`Booted the machine in ${seconds(t)}; stepping as wall time comes due`);
-  if (extras?.halo1) {
-    if (!m.h2rt_halo1_import) post({ kind: "notice", text: "The runtime cannot convert the Halo 1 disc" });
-    else {
-      t = performance.now();
-      const code = m.h2rt_halo1_import();
-      const text = decoder.decode(result(m));
-      if (code === 0) log(`${text} in ${seconds(t)}`);
-      else if (code === 1) post({ kind: "notice", text });
-    }
-  }
+  // The boot converted the Halo 1 disc and listed its levels (inside h2rt_init); this reads what it said.
+  if (m.h2rt_halo1_import) {
+    const code = m.h2rt_halo1_import();
+    if (code !== 2) post({ kind: "notice", text: decoder.decode(result(m)) });
+  } else if (extras?.halo1) post({ kind: "notice", text: "The runtime cannot convert the Halo 1 disc" });
   const agent = withAgent ? bindAgent(link!, agentRuntime(m), log) : null;
   if (agent) log("agent: the dev server relays h2 agent to this game (docs/extensions/agent/agent-api.md, \"The browser game\")");
 
