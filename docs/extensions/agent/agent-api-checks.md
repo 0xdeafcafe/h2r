@@ -226,6 +226,13 @@ shows which step was missing:
 A ray that never reaches a live face leaves `offered` unchanged; keys that
 are offered and never answered show as `offered - children - stale`.
 
+`live` counts rays only. A body's box query, and the contacts between shapes
+that a vehicle's wheel collector `0x001822f0` takes, are counted by
+`live_faces::stats`, the `body` block of `world.instances` and
+`world.patches`: `keys` and `patch_keys` appended to the queries, `children`
+answered with a polygon, `stale` and `declined`. A wheel's contact with a
+live face moves `body.keys` and `body.children`, not `live`.
+
 ```sh
 h2 agent collision.stats | jq .live
 ```

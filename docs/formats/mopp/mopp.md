@@ -131,8 +131,11 @@ appended to the box query's keys and the level ray's, never emitted by a
 MOPP program. Bit 28 clear is a live hull face (`generation << 16 | slot`,
 generation 12 bits, slot 16); bit 28 set is a terrain patch triangle (`slot
 << 20 | generation << 13 | cell << 1 | triangle`, 8, 7, 12 and 1 bits).
-Nothing in retail's filter or readers decodes the low 29 bits of a type 6
-key; [havok-structure.md](../../engine/sim-havok/havok-structure.md#live-hull-faces)
+Retail's filter has no entry for type 6, but two of its readers take any
+type other than 1 for an instance's surface
+([the readers](../../retail/engine-map/physics.md#readers-of-a-level-key)):
+a live face's polygon gives them no key to decode.
+[havok-structure.md](../../engine/sim-havok/havok-structure.md#live-hull-faces)
 has the keys' life and limits.
 
 ### Diagonals and frame floors (V)
