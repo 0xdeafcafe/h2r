@@ -36,7 +36,7 @@ fn scenario_bytes<R: Read + Seek>(map: &mut map::Map<R>) -> Result<Vec<u8>, Stri
 
 /// The elements of the block whose (count, address) pair is at `field` in
 /// `record`, wherever in the map's metadata they lie.
-fn rows<R: Read + Seek>(
+pub(super) fn rows<R: Read + Seek>(
     map: &mut map::Map<R>,
     record: &[u8],
     field: usize,

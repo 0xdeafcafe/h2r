@@ -76,15 +76,13 @@ fn collection<R: Read + Seek>(
 }
 
 pub(super) fn read<R: Read + Seek>(
-    view: &TagView<'_>,
+    scenario: &[u8],
     map: &mut Map<R>,
 ) -> Result<Vec<PowerPad>, String> {
     let mut collections = std::collections::HashMap::new();
     let mut pads = Vec::new();
-    for (site, e) in view
-        .block(view.bytes(), 0x120, 0x90)
-        .map_err(|e| e.to_string())?
-        .into_iter()
+    for (site, e) in super::traversals::rows(map, scenario, 0x120, 0x90)?
+        .iter()
         .take(100)
         .enumerate()
     {
