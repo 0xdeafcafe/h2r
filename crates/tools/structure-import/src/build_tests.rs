@@ -100,7 +100,11 @@ fn a_closed_room_builds() {
         assert!((got - want).abs() < 1e-4, "{:?}", r.bounds);
     }
     assert!(r.problems.is_empty(), "{:?}", r.problems);
-    assert!(r.notes.is_empty(), "{:?}", r.notes);
+    // The room carries no texture coordinates, and the build says so.
+    assert_eq!(
+        r.notes,
+        vec!["mesh 0 (room): no texture coordinates; projected from the world".to_owned()]
+    );
     assert_eq!(b.brushed.materials, vec![Material::Base(key("wall"))]);
     assert!(b.brushed.normals.is_empty());
     assert!(b.brushed.mesh.faces.iter().all(|f| f.points.len() == 4));

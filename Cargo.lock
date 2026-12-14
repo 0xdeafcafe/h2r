@@ -10566,6 +10566,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "structure-import",
  "tag-defs-data",
  "tag-repo-build",
  "tags",
