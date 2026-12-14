@@ -887,8 +887,9 @@ default, `firefight_kit::Config::dropship`):
 
 - **The tag.** The Phantom, `objects\vehicles\phantom\phantom`, copied in by the
   stage-two transplant from the first donor that carries it
-  (`transplant::add`, a `vehi` root; the command adds Outskirts,
-  `03a_oldmombasa`, as a donor when the disc has it and no class named it).
+  (`transplant::add`, a `vehi` root; the command and the built-in kits
+  add Outskirts, `03a_oldmombasa`, as a donor when the tag tree has it and no
+  class named it).
   A map built from Halo 1's campaign already holds Halo 1's Covenant
   dropship (the Spirit, `vehicles\c_dropship\c_dropship`, a set piece the
   sandbox leaves the level's own) and uses it with no donor. `auto` takes the
@@ -1570,14 +1571,25 @@ team red, no layout). No one runs `h2 firefight kit` for them. At the start of `
 `firefight_kit::builtin::pending` which of the eleven packages
 (`<data>/maps/firefight-<map>`) is missing or stale and, if any is, runs
 `firefight_kit::builtin::ensure` on a worker thread while the game boots,
-over the disc's maps and the tag tree (`<data>/tags`) the Elite's rows are
+over the disc's maps and the tag tree (`<data>/tags`) the Elite's rows and the ship donors are
 read from (once, when a kit is built).
 A package is current when its manifest is on disk and the stamp beside it
 (`<data>/maps/.firefight-kit-<map>.stamp`) names the kit version, the
-layout's hash and the `variant` shape (a kit built as a map named
-`Firefight – <map>` before the variant shape is stale and replaced); a package with no stamp, such as one `h2 firefight kit`
+layout's hash, the `variant` shape (a kit built as a map named
+`Firefight – <map>` before the variant shape is stale and replaced) and
+`ships` (a kit built before it copied the dropship and pod donors is stale); a package with no stamp, such as one `h2 firefight kit`
 built, is replaced. Nothing is built, and the disc is not read, when both
-are current. The kits carry the Elite only (no classes), and a map that
+are current. The kits carry the Elite only (no classes) and, like `h2 firefight kit`,
+the dropship and the pods: the donors `firefight_kit::builtin::SHIP_DONORS`
+(Outskirts for the Phantom and the pod, Delta Halo's approach for the Pelican)
+that the tag tree has extracted, and the hover the campaign holds each ship at
+(`builtin::HOVER_MAPS`, surveyed from the disc once a run). Which donors a
+kit used is the same on every machine with the same disc and tree. A tag tree
+with no donor manifest builds the kit without ship or pod, and the report
+says why (`Report::notes`: `Coagulation: no Phantom (dropship: no donor map's
+tags carry ...)`; `Outcome::Built` carries the `ShipReport`s and `PodReport`);
+`firefight.kit` shows what the loaded kit carries
+([agent-api-modes.md](../../extensions/agent/agent-api-modes.md), "Kit"). A map that
 does not fit its tag headroom takes the fit steps of "The kit" before it is
 refused. Each map's result is a report: current, built, or refused with a
 reason short enough for a panel line (`Zanzibar: 6 KB over, sectors`); one

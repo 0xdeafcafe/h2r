@@ -133,8 +133,11 @@ fn work(disc: &Path, tree: &Path, maps: &Path) {
             for r in &reports {
                 match &r.outcome {
                     Outcome::Current => {}
-                    Outcome::Built { id, fitted } => {
+                    Outcome::Built { id, fitted, .. } => {
                         eprintln!("firefight: built the {} kit ({id}, {} fit steps)", r.map, fitted.len());
+                        for note in r.notes() {
+                            eprintln!("firefight: {note}");
+                        }
                     }
                     Outcome::Refused(why) => eprintln!("firefight: the {} kit: {why}", r.map),
                 }
