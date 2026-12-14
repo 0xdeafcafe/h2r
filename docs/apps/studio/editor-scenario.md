@@ -418,7 +418,7 @@ Why a volume. The collision BSP's space outside the brushes is open leaves of th
 The fixed level body has its own bounds. Havok reads the extrema of the
 collision vertices at `0x1eed40`. For a template with a volume,
 `content_kit::stage::kit::extend_level_shape` adds the two opposite
-corners of the joined box as vertices. No edge uses them. A body over a
+corners of the joined box as vertices unused by any edge. A body over a
 live patch can then pair with the level anywhere in the volume, with no
 extra floor or walls in the collision mesh.
 
