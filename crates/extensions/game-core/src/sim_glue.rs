@@ -1457,8 +1457,8 @@ fn kit_map_named<'a>(
     })
 }
 
-/// Reuse the raw hash's existing capture once per match. No guest reads,
-/// no raw bytes in the report and no changes to the equality comparison.
+/// Pure over one sample's owned capture, also usable by ordered verification.
+/// No guest reads, raw bytes in the report or changes to equality.
 fn arena_probe(tick: u32, bytes: &[u8]) -> Option<sim_bench::diff::ArenaProbe> {
     let block = bytes.get(..sim_bench::diff::ARENA_BLOCK as usize)?;
     let digest = |b: &[u8]| format!("{:016x}", lockstep::hash_arena(b, None));
@@ -1468,6 +1468,17 @@ fn arena_probe(tick: u32, bytes: &[u8]) -> Option<sim_bench::diff::ArenaProbe> {
         digest(&column)
     }).collect();
     Some(sim_bench::diff::ArenaProbe { tick, rows, columns })
+}
+
+/// Follow the tally's replacement rule, including a failed recapture.
+fn observe_arena_probe(
+    probe: &mut Option<sim_bench::diff::ArenaProbe>,
+    tick: u32,
+    sample: Option<&[u8]>,
+) {
+    if probe.as_ref().is_none_or(|p| p.tick == tick) {
+        *probe = sample.and_then(|bytes| arena_probe(tick, bytes));
+    }
 }
 
 /// The tick driver's time per phase between two ledger reads: the report's
@@ -1782,13 +1793,16 @@ impl hooks::Feature for SimMetrics {
             // With arena verification on, also hash it in fixed blocks so a
             // divergence names the first differing block.
             let mut arena_blocks = Vec::new();
-            let arena = arena_buffer.as_ref().and_then(|buffer| {
-                let mut bytes = buffer.lock().unwrap_or_else(|e| e.into_inner());
+            // Keep this sample's bytes with its hash until both have been recorded.
+            let mut arena_sample = arena_buffer.as_ref().map(|buffer| {
+                std::mem::take(&mut *buffer.lock().unwrap_or_else(|e| e.into_inner()))
+            });
+            let arena = arena_sample.as_mut().and_then(|bytes| {
                 lockstep::hash_sim_blocks(
                     &g,
                     lockstep::SimRegion::HALO2,
                     sim_bench::diff::ARENA_BLOCK as usize,
-                    &mut bytes,
+                    bytes,
                     &mut arena_blocks,
                 )
             });
@@ -1850,12 +1864,7 @@ impl hooks::Feature for SimMetrics {
                         if s.tally.resets() != resets {
                             s.arena_probe = None;
                         }
-                        if arena.is_some() && s.arena_probe.is_none()
-                            && let Some(buffer) = &arena_buffer
-                        {
-                            let bytes = buffer.lock().unwrap_or_else(|e| e.into_inner());
-                            s.arena_probe = arena_probe(tick, &bytes);
-                        }
+                        observe_arena_probe(&mut s.arena_probe, tick, arena.and(arena_sample.as_deref()));
                         let mut components = state_hash::components(&snap, rng);
                         if let Some(events) = voice_events {
                             components.push(("sound.voices".into(), events));
@@ -1922,6 +1931,9 @@ impl hooks::Feature for SimMetrics {
                         s.notes.push(format!("a tick's snapshot failed: {e:?}"));
                     }
                 }
+            }
+            if let (Some(buffer), Some(bytes)) = (&arena_buffer, arena_sample) {
+                *buffer.lock().unwrap_or_else(|e| e.into_inner()) = bytes;
             }
             s.last_tick = Some(Instant::now());
             if ended {
@@ -2305,6 +2317,22 @@ mod tests {
         assert_eq!(changed(&before.rows, &after.rows), [0x28]);
         assert_eq!(changed(&before.columns, &after.columns), [0xe0]);
         assert!(arena_probe(1, &bytes[..0xffff]).is_none());
+    }
+
+    #[test]
+    fn probe_tracks_the_last_observation_of_the_first_readable_tick() {
+        let mut probe = None;
+        let mut sample = vec![0; 0x10000];
+        observe_arena_probe(&mut probe, 7, Some(&sample));
+        sample[17] = 1;
+        assert_ne!(probe, arena_probe(7, &sample));
+        observe_arena_probe(&mut probe, 7, Some(&sample));
+        assert_eq!(probe, arena_probe(7, &sample));
+        observe_arena_probe(&mut probe, 7, None);
+        assert!(probe.is_none());
+        observe_arena_probe(&mut probe, 8, Some(&sample));
+        observe_arena_probe(&mut probe, 9, Some(&[0; 32]));
+        assert_eq!(probe, arena_probe(8, &sample));
     }
 
     #[test]

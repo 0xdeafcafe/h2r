@@ -44,6 +44,7 @@ impl Playing {
         }
         let mut state = sim.lock();
         state.tally.resume_playback(self.clock)?;
+        state.arena_probe = None;
         state.phase = Phase::Playing;
         state.set_up = true;
         state.bindings = self.bindings;
@@ -164,6 +165,11 @@ mod tests {
         });
         assert_eq!(s.tally.ticks(), 3);
         assert_eq!(s.tally.resets(), 0);
+        s.arena_probe = Some(sim_bench::diff::ArenaProbe {
+            tick: 42,
+            rows: vec![],
+            columns: vec![],
+        });
         drop(s);
 
         // Loading a keyframe from a film without a saved owner must clear
@@ -175,5 +181,6 @@ mod tests {
             .restore(&fresh.0)
             .unwrap();
         assert_eq!(fresh.0.lobby.lock().unwrap().owned_squad, None);
+        assert!(fresh.0.lock().arena_probe.is_none());
     }
 }

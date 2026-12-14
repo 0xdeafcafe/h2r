@@ -140,6 +140,9 @@ byte grid. At the same tick in two reports, differing rows and columns
 give candidate byte offsets `row * 256 + column`. A single differing row
 or column pins down the offsets. The probe leaves the raw hash intact.
 
+A repeated observation replaces that tick’s probe, clearing it if capture
+fails. A film restore or tick reset starts a fresh probe.
+
 The `tick_phases` block (`sim_bench::metrics::TickPhases`) is the tick
 driver's mean ms per tick over the match: `tick_ms_per_tick`,
 `loop_ms_per_tick` (tick entry to the next entry, sound included) and
