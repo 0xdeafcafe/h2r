@@ -12,8 +12,9 @@
 //! path `content/blockout/materials.yaml` picks (`blockout_build::Starter`),
 //! its base map read from the running level's map, else the disc map the set
 //! was picked from, and bound per material by the bodies' stage, on the
-//! build's world-aligned texture coordinates. A face draws white until its
-//! base map has read (a thread per material), and where the material is
+//! build's world-aligned texture coordinates. Incursion loads the Forerunner
+//! kit with the world. Other faces draw white until their base maps have
+//! read (a thread per material), and where the material is
 //! `dev` or names no shader.
 
 use std::collections::HashMap;
@@ -177,27 +178,79 @@ pub fn picture_index(template: &str, names: &[String]) -> Option<(usize, bool)> 
 /// that holds it ([`picture_index`] over `native_render::load::shader_bitmaps`,
 /// `decode_first`), and whether it is a detail.
 pub fn read_picture(path: &str, maps: &[String]) -> Option<(Image, bool)> {
-    for name in maps {
-        let Ok((mut map, mut files)) = crate::native_map::open(name) else { continue };
-        let Some(shader) = map.tag(map::TagQuery::NameInGroup(path, map::FourCC(*b"shad"))).ok().map(|t| t.id) else {
-            continue;
-        };
-        let Ok((template, bitmaps)) = native_render::load::shader_bitmaps(&mut map, shader) else { continue };
-        let names: Vec<String> =
-            bitmaps.iter().map(|&b| map.tag(b).ok().and_then(|t| t.name.clone()).unwrap_or_default()).collect();
-        let Some((index, detail)) = picture_index(&template, &names) else { continue };
-        if let Some(image) = native_render::load::decode_first(&mut map, &mut files, bitmaps[index]) {
-            // A detail takes the base map's mean colour times two, as the
-            // level's pass draws detail times base times two.
-            let base = names.iter().position(|n| !n.is_empty() && native_render::load::is_base_map_name(n));
-            let tint = base
-                .filter(|_| detail)
-                .and_then(|b| native_render::load::decode_first(&mut map, &mut files, bitmaps[b]))
-                .and_then(|b| mean_colour(&b.rgba));
-            return Some((tint.map_or(image.clone(), |t| tinted(&image, t)), detail));
-        }
+    maps.iter().find_map(|name| {
+        let (mut map, mut files) = crate::native_map::open(name).ok()?;
+        picture_from(&mut map, &mut files, path)
+    })
+}
+
+fn picture_from(
+    map: &mut crate::native_map::NativeMap, files: &mut assets::ResourceFiles, path: &str,
+) -> Option<(Image, bool)> {
+    let shader = map.tag(map::TagQuery::NameInGroup(path, map::FourCC(*b"shad"))).ok()?.id;
+    let (template, bitmaps) = native_render::load::shader_bitmaps(map, shader).ok()?;
+    let names: Vec<String> =
+        bitmaps.iter().map(|&b| map.tag(b).ok().and_then(|t| t.name.clone()).unwrap_or_default()).collect();
+    let (index, detail) = picture_index(&template, &names)?;
+    let mut image = native_render::load::decode_first(map, files, bitmaps[index])?;
+    // The level's pass draws detail times base times two.
+    if detail
+        && let Some(base) = names.iter().position(|n| !n.is_empty() && native_render::load::is_base_map_name(n))
+        && let Some(base) = native_render::load::decode_first(map, files, bitmaps[base])
+        && let Some(tint) = mean_colour(&base.rgba)
+    {
+        image = tinted(&image, tint);
     }
-    None
+    Some((image, detail))
+}
+
+/// The live kit can arrive in one region commit. Resolve its opaque set
+/// before that first draw, using the same map priority as a later edit.
+fn incursion_pictures(
+    starter: &Starter, running: &str, mut read: impl FnMut(&str, &str) -> Option<Image>,
+) -> Images {
+    let mut pictures = Images::new();
+    for role in starter.sets.get("forerunner").into_iter().flatten() {
+        if role == "forerunner_glass" {
+            continue;
+        }
+        let name = format!("starter/{role}");
+        let Some((path, maps)) = shader_sources(starter, &name, Some(running)) else { continue };
+        let image = maps.iter().find_map(|source| read(source, &path));
+        if image.is_none() {
+            logging::warn!(target: "instance_draw", "{name}: no base map for {path} in {}", maps.join(", "));
+        }
+        pictures.insert((running.to_owned(), name), Slot::Ready(image));
+    }
+    pictures
+}
+
+/// Runs on the BSP worker. Reuse its active map and open each donor once.
+/// Publish together so the instance and terrain caches see the same revision.
+pub(crate) fn preload_incursion(
+    key: &crate::native_world_glue::BspKey, map: &mut crate::native_map::NativeMap, files: &mut assets::ResourceFiles,
+) {
+    let running = key.map();
+    if !agent::hot::region::is_incursion(Some(running)) {
+        return;
+    }
+    let Some(starter) = starter() else { return };
+    let mut donors = HashMap::new();
+    let pictures = incursion_pictures(starter, running, |source, path| {
+        let (map, files) = if source == running {
+            (&mut *map, &mut *files)
+        } else {
+            let donor = donors.entry(source.to_owned()).or_insert_with(|| crate::native_map::open(source).ok());
+            let (map, files) = donor.as_mut()?;
+            (map, files)
+        };
+        picture_from(map, files, path).map(|(image, _)| image)
+    });
+    let mut held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
+    if key.current() {
+        held.get_or_insert_with(HashMap::new).extend(pictures);
+        IMAGE_VERSION.fetch_add(1, Ordering::AcqRel);
+    }
 }
 
 /// The mean colour of RGBA8 pixels, 0 to 1; `None` for none.
@@ -463,6 +516,38 @@ mod tests {
         assert!(none[0].1.set.models[0].bases.is_empty());
         assert_ne!(group_rev(3, 0), group_rev(3, 1), "a load uploads the models again");
         assert_ne!(group_rev(3, 1), group_rev(4, 1));
+    }
+
+    #[test]
+    fn incursion_binds_the_kit_on_its_first_draw_and_prefers_local_shaders() {
+        let starter = Starter::builtin().unwrap();
+        let level = "incursion";
+        let wall = starter.picks["forerunner_wall"].as_deref().unwrap();
+        let mut donor_reads = 0;
+        let pictures = incursion_pictures(&starter, level, |source, path| {
+            if source == level {
+                return (path == wall).then(|| Image::solid([10, 0, 0, 255]));
+            }
+            assert_eq!(source, "08a_deltacliffs");
+            assert_ne!(path, wall);
+            donor_reads += 1;
+            Some(Image::solid([20, 0, 0, 255]))
+        });
+        assert_eq!(donor_reads, 6);
+        let all = ["wall", "panel", "trim", "metal", "floor", "tech", "light"]
+            .map(|role| one_box(&format!("starter/forerunner_{role}"), "quick"));
+        let first = groups(1, &all, None, None, &|name| {
+            match pictures.get(&(level.to_owned(), name.to_owned()))? {
+                Slot::Ready(image) => image.clone(),
+                Slot::Loading => panic!("{name} still loading"),
+            }
+        });
+        let bases = &first[0].1.set.models[0].bases;
+        assert_eq!(bases.len(), all.len());
+        for (index, image) in bases {
+            let material = &first[0].1.materials[usize::from(*index)];
+            assert_eq!(image.rgba[0], if material == "starter/forerunner_wall" { 10 } else { 20 });
+        }
     }
 
     #[test]

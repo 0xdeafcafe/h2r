@@ -1761,6 +1761,7 @@ fn load_ready(
     } = load::load_world(&mut map, &mut raw, index)?;
     let mut files = raw.0;
     if !key.current() { return Ok(()); }
+    crate::instance_draw::preload_incursion(key, &mut map, &mut files);
 
     // Lightmap pages through their palettes, with their mip chains.
     let mut lightmaps = HashMap::new();
