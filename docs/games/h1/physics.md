@@ -624,6 +624,31 @@ tuning are Halo 1's own mass points and type routine, kept as-is in `h1mv`.
 A converted `vehi` holds the definition's default drive (but Halo 1's speeds and wheel circumference, for the pose), no friction or hover
 points, no powered seats and one physics element (the turret's role).
 
+Under a sandbox whose gameplay is not Halo 1's, the level build writes
+Halo 2 drive data into the image's copy of a converted wheeled vehicle
+(`vehicle.drive`, [cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)),
+avoiding each fault in turn: the drive and gears are one span from one
+donor (the control field included); one friction point per own mass
+point, at its place, as a marker on node 0 rotated from the point's
+forward and up, written left and right alternating front to back; each
+point's tuning from the donor's matching point; the converter's own
+bodies, wheels included, with Halo 1's `phys` mass. The mass points are
+read from `h1mv` (`h1_sim::drive_facets::vehicle_points`), which stays as
+converted.
+
+Under a sandbox whose gameplay is Halo 1's, the level build makes an
+`h1mv` record for a Halo 2 or Halo 3 wheeled vehicle (the other half of
+`vehicle.drive`): its own friction points, placed at their markers, become
+the `phys` mass points (one with the powered bit rides a powered mass
+point) with its physics model's mass, and the role donor's record (Halo
+1's Warthog, else `donors.vehicle.type1`) gives the `vehicle`, `unit`,
+materials and player words whole and each point's tuning
+(`h1_contract::physics::entry::from_halo2_points`,
+`h1_sim::drive_facets::make_entry`). The vehicle carries the mark and the
+datum as a converted one does. `h1_sim::register` and
+`boot::install_tag_definitions` register both halves, so every build
+assembles the level alike.
+
 | Gone | Where |
 |---|---|
 | The counterpart's drive, gears beyond two, friction and hover points, control, the phantom box and spheres, wheel shapes and point nodes (`DRIVE_SPANS`, `copy_drive`, `copy_point_tuning`, `drive_from_halo_1`, `write_vehicle_phantom`, `member_wheel_shapes`, `marker_nodes`) | `crates/games/h1-objects/src/rebuild.rs` |
