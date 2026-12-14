@@ -1450,7 +1450,8 @@ impl<'a> Converter<'a> {
 
     fn build_light(&mut self, tag: &Tag, name: &str, l: &h1::Light) -> Result<TagId> {
         let mut root = crate::rebuild::light(l)?;
-        let rep = Self::report(tag, "none: rebuilt from tags::defs");
+        let mut rep = Self::report(tag, "none: rebuilt from tags::defs");
+        rep.no_home.extend(l.left_out());
         if let Some(id) = l.lens_flare {
             let lens = self.lens_flare(self.h1_tag(id)?)?;
             root = flares_conv::light_with_flare(&root, lens)?;
