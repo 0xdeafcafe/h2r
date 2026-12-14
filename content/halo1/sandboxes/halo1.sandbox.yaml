@@ -40,9 +40,11 @@ player:
 # cyborg's converted Halo 1 unit HUD in every HUD interface.
 donors:
   unit: player.multiplayer
-  # A Halo 2 or Halo 3 wheeled vehicle with no wheeled counterpart here
-  # (its role empty, its alias of another type) takes the Warthog's Halo 1
-  # tuning for its `h1mv` record (`vehicle.drive`, docs/dev/cross-game-data.md).
+  # A Halo 2 or Halo 3 vehicle with no counterpart of its type here (its
+  # role empty, its alias of another type) takes the Halo 1 tuning of the
+  # row for its type word (0 tread, 1 wheeled) for its `h1mv` record; a type
+  # with no row is a build error naming the vehicle and the row (`vehicle.drive`, docs/dev/cross-game-data.md).
+  vehicle.type0: vehicle.scorpion
   vehicle.type1: vehicle.warthog
 # Halo 1's globals as the import stores them: water sounds, grenade rows,
 # the multiplayer announcer and falling damage

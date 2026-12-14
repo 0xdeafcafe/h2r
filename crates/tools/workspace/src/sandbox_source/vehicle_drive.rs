@@ -17,7 +17,7 @@
 //!
 //! The reader's source (Halo 1's `h1mv` entry) is never changed. A vehicle
 //! of a type with a writer and no donor is a build error naming it; a type
-//! with no writer yet (tread, hover, flying, turret) is left alone, as is
+//! with no writer yet (hover, flying, turret) is left alone, as is
 //! a vehicle the reader finds no own drive for.
 
 use std::collections::HashMap;
@@ -30,6 +30,7 @@ use super::{FourCC, SandboxSource, def_of, sheets};
 use crate::facets::{self, Rung, Step};
 use crate::sandbox::Row;
 
+mod tread;
 mod wheeled;
 
 /// The facet.
@@ -273,6 +274,7 @@ impl<S: TagSource> SandboxSource<S> {
                 let write: fn(&Record, &OwnDrive, &[f32; 3], &[f32; 4]) -> std::result::Result<Points, String> =
                     match own.kind {
                         DriveKind::Wheeled => wheeled::points,
+                        DriveKind::Tread => tread::points,
                         _ => continue,
                     };
                 let step = self.drive_donor(step, own.kind)?;
@@ -280,8 +282,8 @@ impl<S: TagSource> SandboxSource<S> {
                 self.drives.vehicles.insert(tag.key.clone(), plan);
             } else if let Some(maker) = self.drive_set.maker(&target) {
                 let rec = self.rec_of(&tag)?;
-                // One maker per type; the others are later slices.
-                let Some(kind @ DriveKind::Wheeled) = vehicle_kind(&rec) else { continue };
+                // The types a maker is built for; the others are later slices.
+                let Some(kind @ (DriveKind::Wheeled | DriveKind::Tread)) = vehicle_kind(&rec) else { continue };
                 let own = self.ground_points(&tag, &rec, kind)?;
                 let step = self.drive_donor(step, kind)?;
                 let plan = self.plan_make(&tag, maker, own, step)?;
