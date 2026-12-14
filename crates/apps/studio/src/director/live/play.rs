@@ -2,7 +2,7 @@
 //! held across geometry work, game waits, or publication.
 use super::{
     Config, Shared,
-    creative::{self, Director},
+    creative::{Counts, Director},
     gate::{Action, Decision, Plan, Zone},
     place::{self, MAX_INDEX, Place},
     watch::{Watch, remember},
@@ -132,7 +132,8 @@ struct Run {
     index: u32,
     place: Place,
     current: Option<Plan>,
-    pending: Option<Prepared>,
+    journey_counts: Counts,
+    pending: Option<(Prepared, Counts)>,
     spare: Option<Prepared>,
     encounter: Value,
     watch: Watch,
@@ -143,12 +144,14 @@ struct Run {
 
 impl Run {
     fn new(epoch: u64, traversal: bool) -> Result<Self, String> {
+        let place = place::canyon()?;
         Ok(Self {
             epoch,
             traversal,
             revision: 0,
             index: 0,
-            place: place::canyon()?,
+            journey_counts: Counts::default().including(&place)?,
+            place,
             current: None,
             pending: None,
             spare: Prepared::spare(1)?,
@@ -275,7 +278,7 @@ impl Run {
         let tick = sample.tick;
         let can_plan = self.index < MAX_INDEX && !self.watch.answered();
         let can_redirect = self.redirect_zone.is_some() && self.watch.opportunity().is_some();
-        let pending = self.pending.as_ref().map(|p| {
+        let pending = self.pending.as_ref().map(|(p, _)| {
             let mut value = json!(p.plan);
             value["decision"] = json!(p.decision);
             value["source"] = json!(p.source);
@@ -363,17 +366,20 @@ impl Run {
                 if self.watch.answered() {
                     return Err("visit already answered".into());
                 }
-                let place = creative::checked(&self.place, self.index + 1, plan)?;
+                let (place, total) =
+                    self.journey_counts
+                        .checked(&self.place, self.index + 1, plan)?;
                 // Keep the last good plan on every failure.
+                let prepared = Prepared {
+                    place,
+                    plan: plan.clone(),
+                    source: decision.source,
+                    decision: Some(decision.id),
+                };
                 let supersedes = self
                     .pending
-                    .replace(Prepared {
-                        place,
-                        plan: plan.clone(),
-                        source: decision.source,
-                        decision: Some(decision.id),
-                    })
-                    .and_then(|p| p.decision);
+                    .replace((prepared, total))
+                    .and_then(|(p, _)| p.decision);
                 self.revision += 1;
                 Ok(json!({"action":"plan","supersedes":supersedes,"destination":self.index+1}))
             }
@@ -510,12 +516,13 @@ impl Run {
         };
         let backup = self.spare.take().ok_or("no checked continuation")?;
         place::seam(&self.place, &backup.place)?;
+        let backup_total = self.journey_counts.including(&backup.place)?;
         if !shared.lock().unwrap().active() {
             return Ok(());
         }
-        let (next, counts) = if let Some(proposal) = self.pending.take() {
+        let (next, counts, total) = if let Some((proposal, proposed_total)) = self.pending.take() {
             match publish_next(link, &proposal) {
-                Ok(counts) => (proposal, counts),
+                Ok(counts) => (proposal, counts, proposed_total),
                 Err(error) => {
                     // A lost acknowledgement is not proof of rejection.
                     // Never replace terrain that might already be visible.
@@ -536,12 +543,12 @@ impl Run {
                         .record(json!({"kind":"publish_error","tick":tick,
                         "decision":proposal.decision,"error":error}));
                     let counts = publish_next(link, &backup)?;
-                    (backup, counts)
+                    (backup, counts, backup_total)
                 }
             }
         } else {
             let counts = publish_next(link, &backup)?;
-            (backup, counts)
+            (backup, counts, backup_total)
         };
         if !driver::after_publish(link, self.epoch, &counts, || {
             shared.lock().unwrap().active()
@@ -576,6 +583,7 @@ impl Run {
         } = next;
         self.revision += 1;
         self.index = index;
+        self.journey_counts = total;
         self.watch.interrupt();
         if let Some(director) = &mut self.director {
             // Only the acknowledged publication enters model history. This
@@ -587,13 +595,14 @@ impl Run {
             state.record(
                 json!({"kind":"reveal","tick":tick,"index":index,"source":source,
                 "decision":decision,"revision":self.revision,"plan":plan,"why":why,
-                "released":self.place.gate,"counts":counts}),
+                "released":self.place.gate,"counts":counts,"journey_counts":total}),
             );
             state.info["previous_geometry"] = self.place.report.take();
             state.info["geometry"] = place.report.clone();
             state.info["committed_by"] = json!(source);
             state.info["committed_decision"] = json!(decision);
             state.info["counts"] = counts;
+            state.info["journey_counts"] = json!(total);
         }
         self.place = place;
         self.current = Some(plan.clone());
@@ -718,6 +727,7 @@ pub(super) fn drive(
             let mut state = shared.lock().unwrap();
             state.info["geometry"] = run.place.report.clone();
             state.info["counts"] = counts.clone();
+            state.info["journey_counts"] = json!(run.journey_counts);
             state.record(json!({"kind":"canyon","tick":first.tick,"epoch":epoch}));
             if !state.active() {
                 return Ok(());

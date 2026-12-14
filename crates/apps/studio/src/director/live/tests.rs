@@ -705,10 +705,15 @@ fn compose_rejects_bad_dimensions_and_values_before_solving() {
 
 #[test]
 fn composed_designs_replay_with_the_same_reports_and_only_accepted_history() {
-    let result =
-        compose(&json!({"seed":42,"signals":[[1,1,0,0,0,0],[0.5,0.3,0.7,0,1,0]]})).unwrap();
+    let result = compose(&json!({"seed":42,"signals":[
+        [1,1,0,0,0,0],[0.5,0.3,0.7,0,1,0],[0.5,0.3,0.7,1,0,0],[0,1,0,0,0,0]
+    ]}))
+    .unwrap();
     let journey = result["journey"].as_array().unwrap();
-    assert_eq!(journey.len(), 2);
+    assert_eq!(journey.len(), 4);
+    let canyon = place::canyon().unwrap();
+    let mut patches = canyon.patches.len() as u64;
+    let mut instances = canyon.instances.len() as u64;
     for (i, leg) in journey.iter().enumerate() {
         assert_eq!(leg["index"], i + 1);
         assert_eq!(leg["policy"]["history_len"], i);
@@ -718,7 +723,15 @@ fn composed_designs_replay_with_the_same_reports_and_only_accepted_history() {
         assert_eq!(design["shape"].as_array().unwrap().len(), 8);
         let replay = geometry(i as u32 + 1, Some(design), None).unwrap();
         assert_eq!(replay["report"], leg["report"]);
+        patches += replay["report"]["patches"].as_u64().unwrap();
+        instances += replay["report"]["instances"].as_u64().unwrap();
     }
+    assert_eq!(patches, 240);
+    assert!(instances <= 1024);
+    assert_eq!(
+        result["counts"],
+        json!({"patches":patches,"instances":instances})
+    );
 }
 
 #[test]
@@ -736,6 +749,10 @@ fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
         result.unwrap();
         assert_eq!(game.redirects, 0);
         assert_eq!(game.starts.len(), 2);
+        assert_eq!(
+            game.shared.lock().unwrap().info["journey_counts"]["patches"],
+            144
+        );
         assert!(
             game.starts
                 .iter()

@@ -14,11 +14,38 @@ use serde_json::{Value, json};
 const ATTEMPTS: u32 = 4;
 type Signals = [f32; 6];
 
-pub(super) fn checked(previous: &Place, index: u32, plan: &Plan) -> Result<Place, String> {
-    plan.validate()?;
-    let next = place::build(index, &plan.design)?;
-    place::seam(previous, &next)?;
-    Ok(next)
+// Conservative totals, including the opening and all gates even when
+// publication removes one. Trying another design never spends capacity.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub(super) struct Counts {
+    patches: usize,
+    instances: usize,
+}
+
+impl Counts {
+    pub fn including(self, place: &Place) -> Result<Self, String> {
+        let patches = self.patches + place.patches.len();
+        let instances = self.instances + place.instances.len();
+        if patches > 256 || instances > 1024 {
+            return Err(format!(
+                "route capacity exceeded: {patches}/256 patches, {instances}/1024 instances"
+            ));
+        }
+        Ok(Self { patches, instances })
+    }
+
+    pub fn checked(
+        self,
+        previous: &Place,
+        index: u32,
+        plan: &Plan,
+    ) -> Result<(Place, Self), String> {
+        plan.validate()?;
+        let next = place::build(index, &plan.design)?;
+        place::seam(previous, &next)?;
+        let counts = self.including(&next)?;
+        Ok((next, counts))
+    }
 }
 
 pub(super) fn compose(p: &Value) -> Result<Value, String> {
@@ -48,6 +75,7 @@ pub(super) fn compose(p: &Value) -> Result<Value, String> {
         inputs.push(signals);
     }
     let mut previous = place::canyon()?;
+    let mut counts = Counts::default().including(&previous)?;
     let mut history = Vec::new();
     let mut journey = Vec::new();
     for signals in inputs {
@@ -56,8 +84,9 @@ pub(super) fn compose(p: &Value) -> Result<Value, String> {
         let mut accepted = None;
         for attempt in 0..ATTEMPTS {
             let (plan, receipt) = policy::propose(seed, index, signals, &history, attempt);
-            match checked(&previous, index, &plan) {
-                Ok(next) => {
+            match counts.checked(&previous, index, &plan) {
+                Ok((next, total)) => {
+                    counts = total;
                     accepted = Some((plan, receipt, attempt, next));
                     break;
                 }
@@ -77,12 +106,12 @@ pub(super) fn compose(p: &Value) -> Result<Value, String> {
         history.push(plan.design);
         previous = next;
     }
-    Ok(json!({"source":"neural","seed":seed,"traversal":true,"journey":journey}))
+    Ok(json!({"source":"neural","seed":seed,"traversal":true,"journey":journey,"counts":counts}))
 }
 
 // Interpolate the actual fork. Which route is high depends on the solved
 // layout. A compass direction, a point on a ramp or a merged road says nothing.
-fn high_road(place: &Place, [x, y, z]: [f32; 3]) -> Option<bool> {
+fn road_offset(place: &Place, [x, y, z]: [f32; 3]) -> Option<(bool, f32)> {
     let lane = |line: &[[f32; 3]]| {
         let segment = line.windows(2).find(|p| p[0][0] <= x && x <= p[1][0])?;
         let [a, b, c] = segment[0];
@@ -100,7 +129,7 @@ fn high_road(place: &Place, [x, y, z]: [f32; 3]) -> Option<bool> {
     } else {
         (b, zb, za)
     };
-    ((near - y).abs() <= 5. && (floor - z).abs() <= 2.).then_some(floor > other)
+    ((near - y).abs() <= 5. && (floor - z).abs() <= 2.).then_some((floor > other, y - near))
 }
 
 #[derive(Default)]
@@ -142,7 +171,7 @@ impl Evidence {
         // a real departure. Never accumulate dwell from distance or wall time.
         if let Some((zone, returning)) = watch.interest() {
             self.yard |= zone == "yard";
-            self.deck |= zone == "deck";
+            self.deck |= matches!(zone, "deck" | "rim");
             self.returned |= returning;
         }
         let Some((tick, old, seated)) = self.anchor.replace((sample.tick, pos, sample.in_vehicle))
@@ -166,11 +195,19 @@ impl Evidence {
         } else {
             self.foot += distance;
         }
-        if let Some(high) = high_road(place, pos) {
+        // Both samples must follow the same road. Measure lateral drift
+        // relative to its bends, so a crossing doesn't vote for a lane
+        // but winding along it in either direction does.
+        let progress = (pos[0] - old[0]).abs();
+        if let Some((high, offset)) = road_offset(place, pos)
+            && let Some((was_high, previous)) = road_offset(place, old)
+            && high == was_high
+            && progress > (offset - previous).abs()
+        {
             if high {
-                self.high += distance;
+                self.high += progress;
             } else {
-                self.low += distance;
+                self.low += progress;
             }
         }
     }
@@ -248,6 +285,98 @@ impl Director {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_route_limits_are_inclusive_and_rejected_places_cost_nothing() {
+        let canyon = place::canyon().unwrap();
+        let before = Counts {
+            patches: 256 - canyon.patches.len(),
+            instances: 1024 - canyon.instances.len(),
+        };
+        let patch_over = Counts {
+            patches: before.patches + 1,
+            ..before
+        };
+        let instance_over = Counts {
+            instances: before.instances + 1,
+            ..before
+        };
+        assert!(
+            patch_over
+                .including(&canyon)
+                .unwrap_err()
+                .contains("257/256 patches")
+        );
+        assert!(
+            instance_over
+                .including(&canyon)
+                .unwrap_err()
+                .contains("1025/1024 instances")
+        );
+        assert_eq!(
+            json!(before.including(&canyon).unwrap()),
+            json!({"patches":256,"instances":1024})
+        );
+    }
+
+    #[test]
+    fn fork_credit_requires_progress_on_the_same_lane_in_either_direction() {
+        let canyon = place::canyon().unwrap();
+        let travel = |from, to| {
+            let mut evidence = Evidence::default();
+            for (tick, pos) in [(0, from), (6, to)] {
+                let sample = Sample {
+                    tick,
+                    pos: Some(pos),
+                    dead: false,
+                    in_vehicle: false,
+                };
+                evidence.sample(&canyon, &Watch::default(), &sample, false);
+            }
+            evidence
+        };
+        // Even sideways steps entirely on the rim, or cutting diagonally
+        // across it, count only as foot exploration.
+        for (from, to) in [
+            ([88., 20., 9.], [88., 28., 9.]),
+            ([88., 20., 9.], [92., 28., 9.]),
+            ([84., 18., 9.], [88., 24., 9.]),
+            ([88., -24., 1.], [88., -32., 1.]),
+        ] {
+            let evidence = travel(from, to);
+            assert!(evidence.foot > 0.);
+            assert_eq!(evidence.high + evidence.low, 0.);
+            assert_eq!(evidence.signals()[0], 0.5);
+        }
+        for (lane, share) in [(&canyon.waypoints, 1.), (&canyon.alternative, 0.)] {
+            let (a, b) = (lane[15], lane[16]);
+            for evidence in [travel(a, b), travel(b, a)] {
+                assert_eq!(evidence.high + evidence.low, 4.);
+                assert_eq!(evidence.signals()[0], share);
+            }
+        }
+    }
+
+    #[test]
+    fn a_settled_lookout_visit_informs_high_place_interest_without_road_motion() {
+        let canyon = place::canyon().unwrap();
+        let mut director = Director::default();
+        let mut watch = Watch::default();
+        for tick in (0..=120).step_by(6) {
+            let sample = Sample {
+                tick,
+                pos: Some(canyon.deck),
+                dead: false,
+                in_vehicle: false,
+            };
+            watch.sample(&sample, "rim", false);
+            director.sample(&canyon, &watch, &sample, false);
+            assert_eq!(
+                director.signals(),
+                [0.5, 0.5, 0., 0., if tick == 120 { 1. } else { 0. }, 0.]
+            );
+        }
+    }
 
     #[test]
     fn slow_steps_accumulate_without_counting_jitter_gaps_or_stalls() {
