@@ -4,6 +4,7 @@
 //! (`0x003009e0`).
 //! See docs/engine/sim-collision/collision-queries-entries.md.
 pub mod boxq;
+pub mod live_child;
 pub mod ray;
 pub mod walk_box;
 pub mod walk_ray;

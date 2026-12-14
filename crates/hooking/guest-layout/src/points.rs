@@ -821,6 +821,11 @@ points! { ALL;
     HAVOK_ISLAND_INTEGRATE @ 0x0031_6a20: [fn(island: ecx, input: stack 0) ret 4], Hot; "docs/engine/sim-havok/sim-rewrite-havok.md";
     /// The structure polygon builder every child-shape getter of the
     /// structure's containers calls (docs/engine/sim-havok/havok-structure.md).
+    /// The level collection's child-shape getter (vtable `0x004560f8` slot
+    /// `+0x34`): the child for a key in the caller's buffer
+    /// (docs/engine/sim-havok/havok-structure.md). A type 6 key is a live
+    /// hull face's.
+    HAVOK_LEVEL_CHILD @ 0x001e_f950: [fn(this: ecx, key: stack 0, buffer: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-structure.md";
     HAVOK_STRUCTURE_POLYGON @ 0x001e_dd00: [fn(shape: ecx, transform: edi, bsp: stack 0, flag: stack 1, owner: stack 2, surface: stack 3, tail: stack 4) -> eax ret 20], Hot; "docs/engine/sim-havok/havok-structure.md";
     /// The convex agent's process call, which the convex agent
     /// `0x00412c48` and the biped wrapper's agent call
