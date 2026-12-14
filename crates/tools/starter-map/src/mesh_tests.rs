@@ -127,11 +127,7 @@ fn the_mesh_a_package_keeps_loads_back() {
 
 /// A mesh to restructure with, read from no file.
 fn mesh() -> Mesh {
-    Mesh {
-        scene: room(20.0),
-        options: Options { scale: None, up: Some(Up::Y), max_picture: 512 },
-        origin: "room.glb".into(),
-    }
+    Mesh::new(room(20.0), Options { scale: None, up: Some(Up::Y), max_picture: 512 }, "room.glb")
 }
 
 fn no_disc(stem: &str) -> Result<Vec<u8>, String> {
@@ -161,4 +157,50 @@ fn restructuring_needs_a_package_with_its_report() {
         Err(crate::Error::Package(why)) => assert!(why.contains("report.json"), "{why}"),
         other => panic!("{:?}", other.err()),
     }
+}
+
+/// `room` as a GLB file no writer of ours makes: an extra chunk of an
+/// unknown kind follows, which a reader skips.
+fn room_file() -> Vec<u8> {
+    let mut file = structure_import::glb::write(&room(20.0)).unwrap();
+    file.extend(4u32.to_le_bytes());
+    file.extend(0x5459_5845u32.to_le_bytes());
+    file.extend(*b"kept");
+    file
+}
+
+#[test]
+fn a_glb_import_keeps_the_file_bytes_and_reads_back_equal() {
+    let dir = std::env::temp_dir().join(format!("starter-map-mesh-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = room_file();
+    std::fs::write(dir.join("room.glb"), &file).unwrap();
+    let options = Options { scale: None, up: Some(Up::Y), max_picture: 512 };
+    let mesh = Mesh::read(&dir.join("room.glb"), options.clone()).unwrap();
+    assert_eq!(mesh.kept.as_deref(), Some(file.as_slice()));
+    assert_eq!(&*mesh.source().unwrap(), file.as_slice());
+    assert_eq!(&*mesh.settled().unwrap().kept.unwrap(), file.as_slice());
+
+    // The package keeps the same bytes, and they load back to the same scene.
+    let sources = dir.join("sources").join("yard");
+    std::fs::create_dir_all(&sources).unwrap();
+    build::keep_mesh(&sources, &mesh, &mesh.source().unwrap(), &|e: std::io::Error| crate::Error::Package(e.to_string())).unwrap();
+    let on_disc = std::fs::read(sources.join(structure_import::doc::MESH)).unwrap();
+    let loaded = build::load_mesh(&dir, "yard").unwrap().expect("a mesh");
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(on_disc, file);
+    assert_eq!(loaded.scene, mesh.scene);
+    assert_eq!(loaded.kept.as_deref(), Some(file.as_slice()));
+    assert_eq!(loaded.options, options);
+}
+
+#[test]
+fn a_scene_made_in_code_is_written_once_when_settled() {
+    let made = mesh();
+    assert_eq!(made.kept, None);
+    let settled = made.settled().unwrap();
+    let glb = structure_import::glb::write(&made.scene).unwrap();
+    assert_eq!(settled.kept.as_deref(), Some(glb.as_slice()));
+    let back = structure_import::gltf::read(&glb, None).unwrap();
+    assert_eq!(back.triangles(), made.scene.triangles());
 }

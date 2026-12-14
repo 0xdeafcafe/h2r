@@ -244,7 +244,7 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     scene.check()?;
     say!("scene: {} triangles, {} materials", scene.triangles(), scene.materials.len());
     assert!(scene.triangles() >= 150, "a few hundred triangles");
-    let mesh = Mesh { scene, options: Options::default(), origin: "import-room.glb".into() };
+    let mesh = Mesh::new(scene, Options::default(), "import-room.glb");
     keep("room.glb", &glb::write(&mesh.scene)?);
 
     // 2. The build.
@@ -319,7 +319,7 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
         before.flags.len(),
         before.items.len()
     );
-    let edited = Mesh { scene: again, options: Options::default(), origin: "import-room-back.glb".into() };
+    let edited = Mesh::new(again, Options::default(), "import-room-back.glb");
     let rewritten = restructure(data.path(), &written.name, &edited, &disc)?;
     assert_eq!(rewritten.dir, written.dir);
     let report: serde_json::Value =
@@ -429,7 +429,7 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
 
     // 2. Back in: a new map over the same base, so each material finds the
     // shader it was named for.
-    let mesh = Mesh { scene, options: Options::default(), origin: "level.glb".into() };
+    let mesh = Mesh::new(scene, Options::default(), "level.glb");
     let built = build_with(
         &template,
         &Request::new("Level Back", Kind::Multiplayer)?,
@@ -762,7 +762,7 @@ fn rooms_and_a_portal_reach_the_structure() -> Res<()> {
 
     let scene = two_rooms_scene();
     scene.check()?;
-    let mesh = Mesh { scene, options: world_units(), origin: "import-rooms.glb".into() };
+    let mesh = Mesh::new(scene, world_units(), "import-rooms.glb");
     let built = build_with(
         &Template::named("empty")?,
         &Request::new("Import Rooms", Kind::Multiplayer)?,
@@ -836,7 +836,7 @@ fn rooms_and_a_portal_reach_the_structure() -> Res<()> {
     // The exported scene goes in again, through a GLB, and makes the same
     // two rooms and portal.
     let again = gltf::read(&glb::write(&out.scene)?, None)?;
-    let mesh = Mesh { scene: again, options: Options::default(), origin: "rooms-back.glb".into() };
+    let mesh = Mesh::new(again, Options::default(), "rooms-back.glb");
     let rebuilt = build_with(
         &Template::named("empty")?,
         &Request::new("Rooms Back", Kind::Multiplayer)?,
@@ -888,7 +888,7 @@ fn a_big_mesh_is_cut_into_rooms() -> Res<()> {
         notes: vec![],
     };
     scene.check()?;
-    let mesh = Mesh { scene, options: world_units(), origin: "import-grid.glb".into() };
+    let mesh = Mesh::new(scene, world_units(), "import-grid.glb");
     let built = build_with(
         &Template::named("empty")?,
         &Request::new("Import Grid", Kind::Multiplayer)?,

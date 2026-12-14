@@ -1,5 +1,5 @@
 //! The package's record of an imported structure: `structure.yaml` beside
-//! the `structure.glb` it names, in `sources/<map>/`.
+//! the `structure.glb` (or `structure.gltf`) it names, in `sources/<map>/`.
 
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +9,9 @@ use crate::{Error, Options, Result, Up};
 pub const FILE: &str = "structure.yaml";
 /// The mesh the record names, as the package keeps it.
 pub const MESH: &str = "structure.glb";
+/// The mesh the record names when the package keeps a `.gltf` that stands
+/// alone as it was imported (JSON, not a GLB).
+pub const MESH_GLTF: &str = "structure.gltf";
 
 fn default_mesh() -> String {
     MESH.to_owned()

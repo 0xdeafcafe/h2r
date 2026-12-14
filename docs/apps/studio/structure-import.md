@@ -178,7 +178,7 @@ The hidden shaders are left out of the shader match, so a material named for a s
 | Materials | One per distinct shader, named by its tag path, pictured by its base map (the first of its bitmaps whose name reads as a diffuse map). A shader without a decodable base map has no picture and adds a note |
 | Transparent parts | Kept |
 | Units and axes | Metres, Y up: the game's Z-up positions and normals turn `(x, y, z)` to `(x, z, -y)` and scale by 3.048; the winding is kept |
-| GLB layout | One node and glTF mesh per mesh; one primitive per material used, in first-use order; every scene material is written in order; identical pictures are written once, as PNG |
+| GLB layout | One node and glTF mesh per mesh; one primitive per material used, in first-use order; every scene material is written in order; identical pictures are written once, as PNG at the `png` crate's fastest deflate with every row filtered `Up` (`picture::encode_png`): the file is an intermediate, so speed counts over size |
 | Refused | A BSP index past the scenario's BSPs (`INVALID_PARAMS`); a BSP with no geometry |
 
 ## In the window
@@ -215,11 +215,11 @@ A level's rooms come back from its portals where they close their openings again
 
 | File | Holds |
 |---|---|
-| `sources/<map>/structure.glb` | The scene as imported, written by `glb::write` (`doc::MESH`). Read back with `gltf::read` |
+| `sources/<map>/structure.glb` or `structure.gltf` | The imported `.glb` as the file was, or a `.gltf` that names no file beside it as `structure.gltf` (`doc::MESH_GLTF`): `structure_import::read_kept`, `starter_map::Mesh::read`. An `.obj`, a glTF that reads files beside it, or a scene made in code is written once by `glb::write` (`doc::MESH`, `Mesh::settled`), and the build key hashes the same bytes. Read back with `gltf::read` |
 | `sources/<map>/structure.yaml` | `structure_import::doc::Document`: `file` (default `structure.glb`), `origin` (the imported path, for display), `scale?`, `up?` (`y`\|`z`), `max_picture` |
 | `report.json` `imported` | The build `Report` (`version`, counts, `materials`, `dropped`, `notes`, `problems`) |
 
-`blockout.build` on a package with a `structure.yaml` rebuilds it with the same mesh (`starter_map::load_mesh`). A package built without a mesh has the two files removed on write.
+`blockout.build` on a package with a `structure.yaml` rebuilds it with the same mesh (`starter_map::load_mesh`). A package built without a mesh has its mesh and record removed on write.
 
 ## Not built
 

@@ -38,7 +38,19 @@ fn uint(value: &Value, key: &str) -> Option<usize> {
 /// Reads the `.glb` or `.gltf` file `bytes`; `dir` is the folder the files
 /// it names (buffers, pictures) are read from.
 pub fn read(bytes: &[u8], dir: Option<&Path>) -> Result<Scene> {
+    read_whole(bytes, dir).map(|(scene, _)| scene)
+}
+
+/// [`read`], and whether the file stands alone: it names no file beside
+/// it, every buffer and picture being in its binary chunk or a `data:`
+/// uri, so its bytes by themselves read back to the same scene.
+pub fn read_whole(bytes: &[u8], dir: Option<&Path>) -> Result<(Scene, bool)> {
     let (json, bin) = split(bytes)?;
+    let alone = ["buffers", "images"].iter().all(|key| {
+        array(&json, key)
+            .iter()
+            .all(|v| v.get("uri").and_then(Value::as_str).is_none_or(|uri| uri.starts_with("data:")))
+    });
     let mut notes = Vec::new();
     check_extensions(&json, &mut notes)?;
     let doc = Doc {
@@ -59,7 +71,7 @@ pub fn read(bytes: &[u8], dir: Option<&Path>) -> Result<Scene> {
         notes,
     };
     scene.check().map_err(Error::Read)?;
-    Ok(scene)
+    Ok((scene, alone))
 }
 
 /// The JSON document and a GLB's binary chunk.

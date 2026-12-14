@@ -288,8 +288,7 @@ impl App {
 }
 
 fn read_mesh(file: &Path, options: Options) -> Result<starter_map::Mesh, StructureError> {
-    let scene = structure_import::read(file).map_err(|e| Invalid(format!("file: {e}")))?;
-    Ok(starter_map::Mesh { scene, options, origin: file.display().to_string() })
+    starter_map::Mesh::read(file, options).map_err(|e| Invalid(format!("file: {e}")))
 }
 
 #[cfg(test)]
