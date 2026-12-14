@@ -25,8 +25,12 @@ pub fn first_person(lighting: crate::lighting::Lighting) -> Option<Atmosphere> {
     if lighting != crate::lighting::Lighting::Dynamic {
         return None;
     }
-    let mut tint = crate::sky_visibility::day_scale();
-    if let Some(n) = crate::cluster_light::night_now() {
+    sky_scale(crate::sky_visibility::day_scale(), crate::cluster_light::night_now())
+}
+
+#[cfg(feature = "gpu")]
+fn sky_scale(mut tint: [f32; 3], night: Option<crate::cluster_light::NightShare>) -> Option<Atmosphere> {
+    if let Some(n) = night {
         let open = crate::sky_visibility::OPEN_SKY;
         tint = std::array::from_fn(|k| tint[k] * (1.0 - n.night) + n.night * n.sky_hemi[0][k] / open[k]);
     }
@@ -36,6 +40,39 @@ pub fn first_person(lighting: crate::lighting::Lighting) -> Option<Atmosphere> {
     let mut a = OFF;
     a[0][..3].copy_from_slice(&tint);
     a[1][3] = -2.0;
+    Some(a)
+}
+
+// CPU only. Resolve before uploading the shader's -2 scale block.
+#[cfg(feature = "gpu")]
+const SCENE_SCALE: f32 = -3.0;
+
+/// A level with its own camera atmosphere keeps it. On other levels an
+/// authored object sample needs the same sky adjustment as a viewmodel.
+/// Mark it on the CPU until the upload knows whether the pass is lit.
+#[cfg(feature = "gpu")]
+pub fn scene_scale(lighting: crate::lighting::Lighting) -> Option<Atmosphere> {
+    let mut a = first_person(lighting)?;
+    a[1][3] = SCENE_SCALE;
+    Some(a)
+}
+
+/// Only a lit body or a reflection receives a scene scale. An unlit part
+/// (including an emissive pass) keeps its own colour. The GPU already
+/// handles a scale without camera fog via the viewmodel's -2 cap.
+#[cfg(feature = "gpu")]
+pub(crate) fn for_material(mut a: Atmosphere, pass: &crate::object_program::ObjectPass) -> Option<Atmosphere> {
+    if a[1][3] == SCENE_SCALE {
+        let program = &pass.program;
+        let reflects = || program.stages.iter().zip(program.dims).any(|(stage, dim)| {
+            matches!(stage, crate::look::Stage::Bitmap { .. }) && dim == Some(shaders::psh::TextureDim::Cube)
+        });
+        let lit = program.pixel_options.sun_receive && crate::object_program::reads_body_light(&pass.implementation);
+        if !lit && !reflects() {
+            return None;
+        }
+        a[1][3] = -2.0;
+    }
     Some(a)
 }
 

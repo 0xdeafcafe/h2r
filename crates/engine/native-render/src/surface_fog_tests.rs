@@ -3,6 +3,41 @@
 use super::*;
 
 #[test]
+fn scene_lighting_scales_body_and_reflection_but_keeps_unlit_passes_and_camera_fog() {
+    use crate::lighting::Lighting;
+    use crate::look::Stage;
+    use shaders::psh::TextureDim;
+
+    assert!(scene_scale(Lighting::Retail).is_none());
+    assert!(sky_scale([1.0; 3], None).is_none(), "authored daylight");
+    let night = crate::cluster_light::NightShare {
+        night: 1.0,
+        moon: [0.0; 3],
+        sky_hemi: [crate::sky_visibility::OPEN_SKY.map(|c| c * 0.125), [0.0; 3]],
+        fog_tint: [0.0; 3],
+    };
+    let expected = sky_scale([1.0; 3], Some(night)).unwrap();
+    assert_eq!(&expected[0][..3], &[0.125; 3]);
+    let mut scene = expected;
+    scene[1][3] = SCENE_SCALE;
+    assert!(!for_projection(&scene, true));
+    let mut pass = crate::object_program::tests::frame_pass(3);
+    assert_eq!(for_material(scene, &pass), Some(expected));
+    // A change colour or object function alone is not a light input.
+    pass.implementation.vector_bindings.retain(|b| b.source == 40);
+    pass.implementation.scalar_bindings.clear();
+    assert!(for_material(scene, &pass).is_none());
+    let air = [[0.25; 4]; 7];
+    assert_eq!(for_material(air, &pass), Some(air));
+    pass.program.pixel_options.sun_receive = false;
+    pass.program.dims[0] = Some(TextureDim::Cube);
+    pass.program.stages[0] = Stage::Empty;
+    assert!(for_material(scene, &pass).is_none(), "engine normalisation cube");
+    pass.program.stages[0] = Stage::Bitmap { bitmap: map::TagId(7), image: 0 };
+    assert_eq!(for_material(scene, &pass), Some(expected), "environment reflection");
+}
+
+#[test]
 fn opaque_atmosphere_matches_the_same_world_points_at_near_and_far_depths() {
     let source = [
         WGSL,

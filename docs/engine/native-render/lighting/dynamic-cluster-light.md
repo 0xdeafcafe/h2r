@@ -1,15 +1,34 @@
 # Dynamic cluster light
 
-Lighting Dynamic's shader reads no lightmap. At load, the renderer can
-estimate a room's daylight from the map's decoded pages. The world shader's
-lightmap stage is `shaders::psh::DYNAMIC_LIGHT_WGSL`, and its constants are
+Dynamic uses the map's lightmap for local detail and the cluster's live
+lighting for changing conditions. The cluster stage is
+`shaders::psh::DYNAMIC_LIGHT_WGSL`. Its constants come from
 `native_render::cluster_light`.
 
+The branch shader samples the decoded page at Retail's coordinates and
+keeps its alpha. At the authored sun, `dynamic.detail` sets the page's
+share (default 0.94), including the material's bump combiner. Moving
+casters subtract only the additional shade beyond the static shadow map.
+
+The page follows the sky's change in light, with saturated spill in
+sheltered rooms less affected. As the true sun turns through 45 degrees
+or night falls, surfaces open to the sky shift to the live calculation.
+The measured sky view or portal openness determines how much changes.
+
+`GpuCluster::set_daylight` stores the sky ratio, sun departure and detail
+gain in the shared header. `xps_dl_daylight` applies them without exposing
+the page a second time. A batch missing its decoded page uses the live
+calculation alone, even if another batch in its cluster has a page.
+
 ```
-cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
+cluster record = hemisphere(n) + bounce * sun_scale * (0.5 - 0.5 n.z)
                + up to 4 cluster lights (diffuse, (1 - r/range)^2)
                + sun * max(0, dot(sun, n)) * xps_sun_lit(p, n)
 ```
+
+The ground bounce is stored at the authored sun's power. The live light's
+colour and strength scale it along with the direct sun and probe bounce.
+The room's lamps keep their own colour and strength at night.
 
 | Part | Where |
 |---|---|
@@ -19,7 +38,7 @@ cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
 | Bump | `xps_dl_bump` lights the bump stage's normal, when the shader has one |
 | Fixed part (openness, chosen lights) | `ClusterSet::new`, once at load; openness from the geometry ("Openness") |
 | Sky-following part (hemisphere, bounce, sun colour) | `ClusterSet::follow(&SkyFollow)`, any frame; unchanged inputs leave `generation` alone |
-| Per-draw block | `DrawBlock { cluster, gamma, on }`; `on` is 1 for Dynamic's batches |
+| Per-draw block | `DrawBlock { cluster, gamma, missing_page, on }` identifies stand-in textures and selects Dynamic with `on` |
 | Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}`; the probe volume's texture and sampler ride in the same layout ("Probe volume") |
 
 For scenario fixtures, `level_world::clusters::fixture_colour` approximates
@@ -123,7 +142,7 @@ The stage shades with the vertex's smooth world normal, not the face's.
 | `v2`, the world normal | `VertexOptions::world_normal` → varying `n` (location 9) | shading normal (`xps_dl_smooth`), turned to the side the eye sees |
 | face normal, `cross(dpdx, dpdy)` | the pixel | fallback where `n` is zero; the shadow lookup's offset |
 
-The sun shadow takes `xps_sun_lit_soft` where there is a smooth normal, so
+The sun shadow uses `xps_sun_lift` where there is a smooth normal, so
 the terminator follows the smooth shading. A low-poly cliff then shades as
 one surface, not as hard triangles.
 

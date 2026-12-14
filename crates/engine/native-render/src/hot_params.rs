@@ -145,6 +145,7 @@ pub fn declare_lightmap_params(hub: &Hub) {
     );
     // Dynamic's look dials (dynamic-cluster-light.md, "Dials") and the
     // exposure lock for measures against Retail.
+    hub.declare_param_with("dynamic.detail", crate::cluster_light::dials::DETAIL, "Dynamic: maximum share of the map's lightmap and bump shading at authored daylight", crate::cluster_light::dials::set_detail);
     hub.declare_param_with("dynamic.ambient", crate::cluster_light::dials::AMBIENT, "Dynamic: a scale on the sky's hemisphere and bounce in every cluster (1: as built)", crate::cluster_light::dials::set_ambient);
     hub.declare_param_with("dynamic.sun", crate::cluster_light::dials::SUN, "Dynamic: a scale on the clusters' sun (1: as built)", crate::cluster_light::dials::set_sun);
     hub.declare_param_with("dynamic.sun_saturation", crate::cluster_light::dials::SUN_SATURATION, "Dynamic: how much of the sky light's hue the sun keeps (1 all, 0 white)", crate::cluster_light::dials::set_sun_saturation);

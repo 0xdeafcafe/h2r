@@ -61,6 +61,7 @@ static HELP_TEST: Help = Help {
         ("--server-port <N>", "the in-process Live server's port (default 8075)"),
         ("--extras", "install the map pack and Halo 1 into each game's data"),
         ("--fresh", "forget the server and the accounts, not the game data"),
+        ("--own-data", "each game imports into its own data folder (about 100 GB each with --extras) instead of sharing the main data folder's imports"),
         ("--dry-run", "print what would run and start nothing"),
         ("-- <PLAY ARGS>", "everything after is passed to `h2 play`"),
     ],
@@ -136,6 +137,9 @@ pub struct Opts {
     pub pad_on_guest: bool,
     pub extras: bool,
     pub fresh: bool,
+    /// The data folder whose imported games every game shares
+    /// ([`link_shared`]); `None` with `--own-data`.
+    pub shared: Option<PathBuf>,
     pub dry_run: bool,
     pub play_args: Vec<String>,
 }
@@ -182,6 +186,7 @@ pub fn parse(
     let mut pad_on_guest = false;
     let mut extras = false;
     let mut fresh = false;
+    let mut own_data = false;
     let mut dry_run = false;
     let mut play_args = Vec::new();
     while let Some(a) = it.next() {
@@ -232,6 +237,7 @@ pub fn parse(
             },
             "--extras" => extras = true,
             "--fresh" => fresh = true,
+            "--own-data" => own_data = true,
             "--dry-run" => dry_run = true,
             "--" => {
                 play_args.extend(it.by_ref());
@@ -256,9 +262,11 @@ pub fn parse(
     if port == 0 || last > 65535 {
         bail!("--port {port}: the games need {port} to {last}");
     }
+    let app = host_dirs::data_dir(host, |name| env(name).map(Into::into));
+    let shared = if own_data { None } else { app.as_ref().map(|a| a.join("data")) };
     let root = match root {
         Some(r) => r,
-        None => host_dirs::data_dir(host, |name| env(name).map(Into::into))
+        None => app
             .context("application data directory is unavailable; pass --root")?
             .join("coop-test"),
     };
@@ -279,6 +287,7 @@ pub fn parse(
         pad_on_guest,
         extras,
         fresh,
+        shared,
         dry_run,
         play_args,
     }))
@@ -357,6 +366,11 @@ pub fn plan(opts: &Opts, server: &str, ip: Ipv4Addr, sockets: &Path) -> Vec<Game
             ];
             if opts.drive {
                 env.push(("H2_UI_WATCH".into(), "1".into()));
+            }
+            if opts.game != Title::Halo3 {
+                // Halo 3's import is the largest by far; a run of another
+                // game has no use for it.
+                env.push(("H2_HALO3".into(), "0".into()));
             }
             if host && tags.len() > 2 {
                 // Past two players the host's co-op limit must let them in
@@ -539,6 +553,11 @@ fn test(opts: Opts) -> Result<()> {
         .map(Path::to_path_buf)
         .unwrap_or_else(std::env::temp_dir);
     let games = plan(&opts, &server, ip, &sockets);
+    if let Some(shared) = &opts.shared && !opts.dry_run {
+        for g in &games {
+            link_shared(shared, &g.data)?;
+        }
+    }
     let target = resolve_target(&opts, &games[0].data)?;
     let exe_s = exe.display().to_string();
     if opts.dry_run {
@@ -1330,3 +1349,67 @@ mod help_tests {
         cli_help::assert_help_documented!([super::HELP_TEST, super::HELP_VERDICT], PLAY_ARGS);
     }
 }
+
+/// What each game keeps for itself in its own data folder: its disk and
+/// cache partitions (two games on one `disk/Partition5` corrupt it), its
+/// profile and saves, films, logs and settings. Everything else (the
+/// imported games, maps, packages, nav meshes and their stamps) is a link
+/// into `shared`, so the games share one import and the main game's.
+pub const OWN: &[&str] = &[
+    "disk",
+    "metadata",
+    "cloud-saves",
+    "films",
+    "logs",
+    "screenshots",
+    "settings.toml",
+    "jobs",
+    "studio",
+    "h2-editor.ini",
+];
+
+/// Links `data`'s shared entries to `shared`'s (see [`OWN`]). The shared
+/// folder's top-level folders and stamp files are linked by name, the ones
+/// an import makes too, so an import in any game lands in `shared` once.
+/// An entry already in `data` that is not a link is left alone and named.
+pub fn link_shared(shared: &Path, data: &Path) -> Result<()> {
+    fs::create_dir_all(shared).with_context(|| format!("making {}", shared.display()))?;
+    fs::create_dir_all(data).with_context(|| format!("making {}", data.display()))?;
+    let mut names: Vec<String> = SHARED_DIRS.iter().map(|s| s.to_string()).collect();
+    for e in fs::read_dir(shared)?.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    for n in names.iter().filter(|n| !OWN.contains(&n.as_str()) && !n.starts_with('.')) {
+        let at = data.join(n);
+        let to = shared.join(n);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => continue,
+            Ok(_) => {
+                eprintln!(
+                    "coop test: {} is its own copy, not shared; remove it to share {}",
+                    at.display(),
+                    to.display()
+                );
+                continue;
+            }
+            Err(_) => {}
+        }
+        if SHARED_DIRS.contains(&n.as_str()) && !to.exists() {
+            fs::create_dir_all(&to)?;
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&to, &at)
+            .with_context(|| format!("linking {} to {}", at.display(), to.display()))?;
+    }
+    Ok(())
+}
+
+/// The folders an import writes, linked even before the main data folder
+/// has them, so the first import lands there.
+const SHARED_DIRS: &[&str] = &[
+    "tags", "maps", "campaigns", "h1", "h3", "bots", "packages", "lightmaps", "materials",
+    "updates", "game-variants", "disc", "finish", "workspace", "ark", "voices", "sunlight",
+];

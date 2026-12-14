@@ -3836,8 +3836,12 @@ impl ObjectsPass {
         // level's cascades.
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic && !self.far());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
-        let atmosphere = if !self.sky && self.slot == ViewSlot::OpaqueBase { native_render::surface_fog::current() } else { None };
         let live = self.live_objects(t.lighting);
+        let atmosphere = if !self.sky && self.slot == ViewSlot::OpaqueBase {
+            native_render::surface_fog::current().or_else(|| self.object_scale(t.lighting, live.is_some()))
+        } else {
+            None
+        };
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, atmosphere,
             live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), false)?;
@@ -3846,6 +3850,15 @@ impl ObjectsPass {
 }
 
 impl ObjectsPass {
+    /// Views and their mirror/probe replays share the body's sky change.
+    /// A fitted live probe has already applied it to the object's light.
+    fn object_scale(&self, lighting: gfx::external::Lighting, fitted: bool) -> Option<native_render::surface_fog::Atmosphere> {
+        if self.sky || self.slot != ViewSlot::OpaqueBase || fitted {
+            return None;
+        }
+        native_render::surface_fog::scene_scale(lighting)
+    }
+
     /// The world has published this view's sun. Sample the same sphere as
     /// the displayed body, including interpolation, without changing the
     /// sealed scene or the guest's record shared with auxiliary draws.
@@ -3929,7 +3942,7 @@ impl ObjectsPass {
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
         let live = self.live_objects(t.lighting);
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, None,
+            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, self.object_scale(t.lighting, live.is_some()),
             live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), true)
     }
 }

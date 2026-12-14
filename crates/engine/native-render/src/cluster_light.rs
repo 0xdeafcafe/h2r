@@ -178,7 +178,7 @@ impl Default for SkyFollow {
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 pub struct GpuCluster {
-    /// `upper` rgb, `ground` rgb, `bounce` rgb with the light count in `w`,
+    /// `upper` rgb with sky openness in `w`, `ground` rgb, `bounce` rgb with the light count in `w`,
     /// `sun` rgb, then per light a position and range and a colour, then the
     /// cluster's probe grid: origin and spacing, and its size in probes with
     /// its first atlas slice (zero for none, `level_world::gi_volume::Layout::records`).
@@ -186,6 +186,19 @@ pub struct GpuCluster {
 }
 
 impl GpuCluster {
+    /// The shared header's spare rows carry the change from the map's
+    /// daylight. Use the true sun here even when the moon casts shadows.
+    pub fn set_daylight(&mut self, tint: [f32; 3], night: f32, suns: Option<([f32; 3], [f32; 3])>) {
+        let departure = suns.map_or(0.0, |(tag, live)| {
+            // Fade out baked directional shading over roughly 45 degrees.
+            let dot = tag.iter().zip(live).map(|(a, b)| a * b).sum::<f32>();
+            let t = ((1.0 - dot) / 0.3).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        });
+        self.rows[2] = [tint[0], tint[1], tint[2], night];
+        self.rows[3] = [departure.max(night), dials::detail(), 0.0, 0.0];
+    }
+
     /// The hemisphere's upper colour.
     pub fn upper(&self) -> [f32; 3] {
         [self.rows[0][0], self.rows[0][1], self.rows[0][2]]
@@ -400,6 +413,17 @@ pub mod dials {
     // Openness already attenuated the room. A probe with zero sky
     // visibility must not attenuate that indirect light a second time.
     pub const GI_FILL: f32 = 1.0;
+    /// Maximum share of the map's original light on paged surfaces.
+    pub const DETAIL: f32 = 0.94;
+    static DETAIL_V: AtomicU32 = AtomicU32::new(DETAIL.to_bits());
+
+    /// `dynamic.detail`, 0 for cluster lighting alone.
+    pub fn set_detail(v: f32) {
+        put(&DETAIL_V, v, 1.0)
+    }
+    pub fn detail() -> f32 {
+        get(&DETAIL_V)
+    }
 
     static GI_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
     static GI_BOUNCE_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
@@ -541,7 +565,7 @@ impl ClusterSet {
             let (up, down) = ambient(1.0, sky);
             let b = bounce(1.0, sky);
             let mut rows = [[0.0f32; 4]; 14];
-            rows[0] = [up[0], up[1], up[2], 0.0];
+            rows[0] = [up[0], up[1], up[2], 1.0];
             rows[1] = [down[0], down[1], down[2], 0.0];
             rows[2] = [b[0], b[1], b[2], 0.0];
             rows[3] = [sun[0], sun[1], sun[2], 0.0];
@@ -575,7 +599,7 @@ impl ClusterSet {
                 }
             }
             let mut rows = [[0.0f32; 4]; 14];
-            rows[0] = [up[0], up[1], up[2], 0.0];
+            rows[0] = [up[0], up[1], up[2], f.openness];
             rows[1] = [down[0], down[1], down[2], 0.0];
             rows[2] = [b[0], b[1], b[2], lights.len() as f32];
             rows[3] = [sun[0], sun[1], sun[2], 0.0];
@@ -784,6 +808,8 @@ impl ClusterSet {
 /// to the power 1 / 2.2.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DrawBlock {
+    /// The sky group bound a stand-in because this batch has no decoded page.
+    pub missing_page: bool,
     /// The cluster's index in the buffer.
     pub cluster: u32,
     /// 1 where the page's units are gamma 2.2.
@@ -799,12 +825,12 @@ impl DrawBlock {
 
     /// The block of a batch Dynamic's stage draws, in cluster `cluster`.
     pub fn dynamic(cluster: u32, gamma: bool) -> Self {
-        Self { cluster, gamma, on: true }
+        Self { cluster, gamma, on: true, missing_page: false }
     }
 
     /// The uniform bytes in WGSL member order.
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
-        let v = [self.cluster as f32, if self.gamma { 1.0 } else { 0.0 }, 0.0, if self.on { 1.0 } else { 0.0 }];
+        let v = [self.cluster as f32, f32::from(self.gamma), f32::from(self.missing_page), f32::from(self.on)];
         let mut out = [0u8; Self::SIZE];
         for (o, f) in out.chunks_exact_mut(4).zip(v) {
             o.copy_from_slice(&f.to_le_bytes());
@@ -1379,6 +1405,19 @@ mod tests {
     }
 
     #[test]
+    fn the_authored_sun_keeps_detail_and_a_turned_sun_relights_open_faces() {
+        let mut header = gi_header(None);
+        let tag = [1.0, 0.0, 0.0];
+        header.set_daylight([1.0; 3], 0.0, Some((tag, tag)));
+        assert_eq!(header.rows[2], [1.0, 1.0, 1.0, 0.0]);
+        assert_eq!(header.rows[3][0], 0.0);
+        header.set_daylight([1.0; 3], 0.0, Some((tag, [0.0, 1.0, 0.0])));
+        assert_eq!(header.rows[3][0], 1.0);
+        header.set_daylight([0.03; 3], 1.0, None);
+        assert_eq!(header.rows[3][0], 1.0, "night without a directional sun");
+    }
+
+    #[test]
     fn a_clusters_record_holds_its_probe_grid_rows_and_interiors_are_the_shut_ones() {
         let mut set = ClusterSet::new(&[
             ClusterFixed { openness: 0.1, lights: vec![], bounds: Some([0.0, 8.0, 0.0, 6.0, 0.0, 3.0]) },
@@ -1390,6 +1429,8 @@ mod tests {
         set.set_boxes(&[(0, rows)]);
         assert!(set.follow(&day()));
         assert_eq!(set.records()[0].rows[12..], rows[..]);
+        assert_eq!(set.records()[0].rows[0][3], 0.1);
+        assert_eq!(set.outdoor().rows[0][3], 1.0);
         assert_eq!(set.records()[1].rows[13], [0.0; 4], "no grid: zero");
         assert_eq!(set.outdoor().rows[13], [0.0; 4]);
         assert!(!set.follow(&day()));
@@ -1412,6 +1453,9 @@ mod tests {
         let b = DrawBlock::dynamic(7, true).to_bytes();
         assert_eq!(f32::from_le_bytes(b[0..4].try_into().unwrap()), 7.0);
         assert_eq!(f32::from_le_bytes(b[4..8].try_into().unwrap()), 1.0);
+        assert_eq!(&b[8..12], &0.0f32.to_le_bytes());
+        let missing = DrawBlock { missing_page: true, ..DrawBlock::dynamic(7, true) };
+        assert_eq!(&missing.to_bytes()[8..12], &1.0f32.to_le_bytes());
         assert_eq!(f32::from_le_bytes(b[12..16].try_into().unwrap()), 1.0, "on");
         assert_eq!(DrawBlock::default().to_bytes()[12..16], 0.0f32.to_le_bytes(), "off by default");
     }

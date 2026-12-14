@@ -696,3 +696,26 @@ fn the_run_header_names_the_game_and_level_and_the_verdict_says_so() {
     let old = coop_verdict::verdict(&roles.header(), true).unwrap();
     assert!(!old.render().contains("run:"));
 }
+
+/// Each game keeps its own disk and saves; the imports are links into the
+/// shared folder, made before the first import; a game's own copy stays.
+#[cfg(unix)]
+#[test]
+fn games_share_the_main_data_folders_imports() {
+    let root = std::env::temp_dir().join(format!("coop-share-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (shared, data) = (root.join("main"), root.join("alpha/data"));
+    fs::create_dir_all(shared.join("disk")).unwrap();
+    fs::write(shared.join("mappack.stamp"), "x").unwrap();
+    fs::create_dir_all(data.join("h1")).unwrap();
+    link_shared(&shared, &data).unwrap();
+    let link = |n: &str| fs::symlink_metadata(data.join(n)).map(|m| m.file_type().is_symlink());
+    assert!(link("tags").unwrap(), "tags links before any import");
+    assert!(shared.join("tags").is_dir());
+    assert!(link("mappack.stamp").unwrap());
+    assert!(link("disk").is_err(), "disk is the game's own");
+    assert!(!link("h1").unwrap(), "an own copy is left alone");
+    // Again: nothing changes, nothing fails.
+    link_shared(&shared, &data).unwrap();
+    let _ = fs::remove_dir_all(&root);
+}
