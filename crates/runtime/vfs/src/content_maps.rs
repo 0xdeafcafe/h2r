@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use hostfs::File;
+use std::fs::File;
 use content::{
     BaseRef, Data, Library, MapId, Package,
     patch::{FileSource, Overlay, Source},

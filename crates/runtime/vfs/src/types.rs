@@ -160,7 +160,7 @@ impl SplicedFile {
     /// The served bytes, opening the base.
     pub fn open(&self) -> std::io::Result<SplicedSource> {
         let base = match &self.base {
-            SpliceBase::Host(file) => OpenBase::Host(hostfs::File::open(&file.path)?, file.clone()),
+            SpliceBase::Host(file) => OpenBase::Host(std::fs::File::open(&file.path)?, file.clone()),
             SpliceBase::Stream(file) => OpenBase::Stream(file.clone()),
         };
         Ok(SplicedSource { base, overlay: std::sync::Arc::clone(&self.overlay) })
@@ -185,7 +185,7 @@ pub struct SplicedSource {
 /// shared reader's region (read as the overlay asks, a whole unchanged
 /// range per call).
 enum OpenBase {
-    Host(hostfs::File, HostFile),
+    Host(std::fs::File, HostFile),
     Stream(crate::StreamFile),
 }
 

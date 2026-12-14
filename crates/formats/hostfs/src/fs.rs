@@ -27,7 +27,7 @@ pub struct OpenFlags {
 /// An open file: a cursor over bytes. A clone ([`FileOps::duplicate`])
 /// shares the bytes and has its own cursor.
 #[allow(clippy::len_without_is_empty)]
-pub trait FileOps: Send {
+pub trait FileOps: Send + Sync {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize>;
     fn write(&mut self, buf: &[u8]) -> io::Result<usize>;
     fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64>;

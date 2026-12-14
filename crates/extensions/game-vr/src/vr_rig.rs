@@ -272,7 +272,7 @@ mod tests {
     fn a_clamped_pitch_reports_asked_not_equal_to_aim() {
         let last = Last {
             ticks: 4,
-            at: std::time::Instant::now(),
+            at: timeline::host_clock::Instant::now(),
             gates: Gates { headset: true, hand: true, on_foot: true, ..Gates::default() },
             live: true,
             frame: Some(frame()),
@@ -300,7 +300,7 @@ mod tests {
     fn a_shut_gate_leaves_the_decision_empty() {
         let last = Last {
             ticks: 1,
-            at: std::time::Instant::now(),
+            at: timeline::host_clock::Instant::now(),
             gates: Gates::default(),
             live: false,
             frame: None,
