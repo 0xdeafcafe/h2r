@@ -1877,7 +1877,7 @@ need only SH1 to open as documents.
   decoder reads its output (**Test**, `crates/games/h1-assets/src/models/tests.rs`;
   [models.md](../../games/h1/objects/models.md)).
 - Converted Halo 1 maps and Firefight's per-map builds are already map packages the
-  game loads by id (**Code**, `crates/apps/cmd-h1/src/h1_store_import.rs`,
+  game loads by id (**Code**, `crates/games/h1-import/src/import.rs`,
   `crates/tools/firefight-kit/src/lib.rs`).
 - That one rewrite over a pinned map gives the game what the four
   separate rewrites give it is **S**: PK4, PK5 and PK12 compare the

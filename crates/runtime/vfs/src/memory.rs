@@ -12,6 +12,7 @@ use crate::{
     FATX_CLUSTER_SIZE, FATX_MAX_DIRECTORY_ENTRIES, FATX_MAX_FILE_SIZE, FATX_MAX_NAME, Metadata,
     Result, Timestamp, VolumeInfo, backend::Backend, path::validate_fatx_path,
 };
+use crate::{FileSource, StreamFile};
 use std::collections::BTreeMap;
 
 /// One volume. Paths are backend paths: root-relative, backslashes, any
@@ -20,6 +21,7 @@ pub struct MemoryBackend {
     label: String,
     serial: u32,
     capacity: u64,
+    sparse: bool,
     /// By lower-case path, so a parent sorts before its children.
     nodes: BTreeMap<String, Node>,
     changed: bool,
@@ -29,7 +31,98 @@ struct Node {
     path: String,
     basic: BasicInfo,
     /// `None`: a directory.
-    data: Option<Vec<u8>>,
+    data: Option<FileData>,
+    /// A file whose bytes are a region of a shared reader (the visitor's
+    /// disc), read in place: it holds no bytes, takes no space, is not
+    /// carried by [`MemoryBackend::entries`] and is read-only.
+    stream: Option<StreamFile>,
+}
+
+enum FileData {
+    Saved(Vec<u8>),
+    Cache(SparseFile),
+}
+
+impl FileData {
+    fn len(&self) -> usize {
+        match self {
+            Self::Saved(bytes) => bytes.len(),
+            Self::Cache(cache) => cache.len,
+        }
+    }
+
+    fn resize(&mut self, len: usize) {
+        match self {
+            Self::Saved(bytes) => bytes.resize(len, 0),
+            Self::Cache(cache) => cache.resize(len),
+        }
+    }
+}
+
+// A title can reserve the entire utility volume up front and then write
+// individual cache slots. Charge its logical length to FATX, but keep only
+// the clusters it actually fills in the browser's linear memory.
+const PAGE: usize = FATX_CLUSTER_SIZE as usize;
+
+#[derive(Default)]
+struct SparseFile {
+    len: usize,
+    pages: BTreeMap<usize, Box<[u8]>>,
+}
+
+impl SparseFile {
+    fn resize(&mut self, len: usize) {
+        if len < self.len {
+            drop(self.pages.split_off(&len.div_ceil(PAGE)));
+            // A subsequent extension must never reveal the old tail.
+            if !len.is_multiple_of(PAGE)
+                && let Some(page) = self.pages.get_mut(&(len / PAGE))
+            {
+                page[len % PAGE..].fill(0);
+            }
+        }
+        self.len = len;
+    }
+
+    // Both ranges are clipped to the logical length by the caller.
+    fn read(&self, mut at: usize, mut out: &mut [u8]) {
+        while !out.is_empty() {
+            let offset = at % PAGE;
+            let n = (PAGE - offset).min(out.len());
+            let (part, rest) = out.split_at_mut(n);
+            match self.pages.get(&(at / PAGE)) {
+                Some(page) => part.copy_from_slice(&page[offset..offset + n]),
+                None => part.fill(0),
+            }
+            at += n;
+            out = rest;
+        }
+    }
+
+    fn write(&mut self, mut at: usize, mut input: &[u8]) {
+        while !input.is_empty() {
+            let index = at / PAGE;
+            let offset = at % PAGE;
+            let n = (PAGE - offset).min(input.len());
+            let (part, rest) = input.split_at(n);
+            // Cache initialization may explicitly zero the entire file.
+            if part.iter().all(|&b| b == 0) {
+                if n == PAGE {
+                    self.pages.remove(&index);
+                } else if let Some(page) = self.pages.get_mut(&index) {
+                    page[offset..offset + n].fill(0);
+                }
+            } else {
+                let page = self
+                    .pages
+                    .entry(index)
+                    .or_insert_with(|| vec![0; PAGE].into_boxed_slice());
+                page[offset..offset + n].copy_from_slice(part);
+            }
+            at += n;
+            input = rest;
+        }
+    }
 }
 
 fn clusters(bytes: u64) -> u64 {
@@ -42,7 +135,10 @@ fn parent(path: &str) -> &str {
 
 impl Node {
     fn metadata(&self) -> Metadata {
-        let len = self.data.as_ref().map_or(0, |d| d.len() as u64);
+        let len = match &self.stream {
+            Some(s) => s.len(),
+            None => self.data.as_ref().map_or(0, |d| d.len() as u64),
+        };
         Metadata {
             basic: self.basic,
             end_of_file: len,
@@ -58,9 +154,24 @@ impl MemoryBackend {
             label: label.into(),
             serial,
             capacity,
+            sparse: false,
             nodes: BTreeMap::new(),
             changed: false,
         }
+    }
+
+    /// A temporary cache volume. Holes read as zero and count towards
+    /// capacity. Its contents are excluded from [`Self::entries`].
+    pub fn new_sparse(label: impl Into<String>, serial: u32, capacity: u64) -> Self {
+        Self {
+            sparse: true,
+            ..Self::new(label, serial, capacity)
+        }
+    }
+
+    /// Raise this volume's quota to at least `bytes`, keeping every file.
+    pub fn grow_capacity(&mut self, bytes: u64) {
+        self.capacity = self.capacity.max(bytes);
     }
 
     /// Whether anything was created, written, removed or formatted since
@@ -69,9 +180,20 @@ impl MemoryBackend {
         std::mem::take(&mut self.changed)
     }
 
-    /// Every directory (`None`) and file, parents before their children.
+    /// Persistent directories (`None`) and files, parents before their children.
     pub fn entries(&self) -> Vec<(&str, Option<&[u8]>)> {
-        self.nodes.values().map(|n| (n.path.as_str(), n.data.as_deref())).collect()
+        if self.sparse {
+            return Vec::new();
+        }
+        self.nodes
+            .values()
+            .filter(|n| n.stream.is_none())
+            .filter_map(|n| match &n.data {
+                None => Some((n.path.as_str(), None)),
+                Some(FileData::Saved(bytes)) => Some((n.path.as_str(), Some(bytes.as_slice()))),
+                Some(FileData::Cache(_)) => None,
+            })
+            .collect()
     }
 
     /// Put back one of [`entries`](Self::entries): a directory for `None`,
@@ -80,6 +202,23 @@ impl MemoryBackend {
         self.create(path, data.is_none(), 0)?;
         if let Some(data) = data {
             self.write_at(path, 0, data)?;
+        }
+        Ok(())
+    }
+
+    /// Put `file` at `path` as a read-only file (an existing file there
+    /// is replaced). Its parent directory must exist.
+    pub fn mount_stream(&mut self, path: &str, file: StreamFile) -> Result<()> {
+        validate_fatx_path(path)?;
+        if self.nodes.get(&path.to_ascii_lowercase()).is_some_and(|n| n.data.is_none()) {
+            return Err(Error::FileIsADirectory);
+        }
+        if self.nodes.contains_key(&path.to_ascii_lowercase()) {
+            self.remove(path)?;
+        }
+        self.create(path, false, 0)?;
+        if let Some(node) = self.nodes.get_mut(&path.to_ascii_lowercase()) {
+            node.stream = Some(file);
         }
         Ok(())
     }
@@ -171,7 +310,11 @@ impl MemoryBackend {
     }
 
     fn len_of(&mut self, path: &str) -> Result<u64> {
-        Ok(self.file_mut(path)?.data.as_ref().map_or(0, |d| d.len() as u64))
+        let node = self.file_mut(path)?;
+        if node.stream.is_some() {
+            return Err(Error::AccessDenied);
+        }
+        Ok(node.data.as_ref().map_or(0, |d| d.len() as u64))
     }
 
     /// A write or truncation: new write and change times, and the archive bit.
@@ -210,14 +353,22 @@ impl Backend for MemoryBackend {
         if path.is_empty() {
             return Err(Error::FileIsADirectory);
         }
-        let Some(data) = &self.node(path)?.data else {
+        let node = self.node(path)?;
+        if let Some(stream) = &node.stream {
+            return stream.read_at(offset, buffer).map_err(|_| Error::FileCorrupt);
+        }
+        let Some(data) = &node.data else {
             return Err(Error::FileIsADirectory);
         };
-        let Some(rest) = usize::try_from(offset).ok().and_then(|start| data.get(start..)) else {
+        if offset >= data.len() as u64 {
             return Ok(0);
-        };
-        let n = rest.len().min(buffer.len());
-        buffer[..n].copy_from_slice(&rest[..n]);
+        }
+        let start = offset as usize;
+        let n = (data.len() - start).min(buffer.len());
+        match data {
+            FileData::Saved(bytes) => buffer[..n].copy_from_slice(&bytes[start..start + n]),
+            FileData::Cache(cache) => cache.read(start, &mut buffer[..n]),
+        }
         Ok(n)
     }
     fn volume_info(&mut self) -> Result<VolumeInfo> {
@@ -264,7 +415,14 @@ impl Backend for MemoryBackend {
             Node {
                 path: path.to_owned(),
                 basic: BasicInfo::new(attributes),
-                data: (!directory).then(Vec::new),
+                data: (!directory).then(|| {
+                    if self.sparse {
+                        FileData::Cache(SparseFile::default())
+                    } else {
+                        FileData::Saved(Vec::new())
+                    }
+                }),
+                stream: None,
             },
         );
         self.changed = true;
@@ -284,9 +442,12 @@ impl Backend for MemoryBackend {
         let node = self.file_mut(path)?;
         let data = node.data.as_mut().expect("file_mut answers files");
         if data.len() < end {
-            data.resize(end, 0);
+            data.resize(end);
         }
-        data[start..end].copy_from_slice(buffer);
+        match data {
+            FileData::Saved(bytes) => bytes[start..end].copy_from_slice(buffer),
+            FileData::Cache(cache) => cache.write(start, buffer),
+        }
         Self::touch(node);
         self.changed = true;
         Ok(buffer.len())
@@ -298,7 +459,7 @@ impl Backend for MemoryBackend {
         node.data
             .as_mut()
             .expect("file_mut answers files")
-            .resize(size as usize, 0);
+            .resize(size as usize);
         Self::touch(node);
         self.changed = true;
         Ok(())
@@ -332,6 +493,9 @@ impl Backend for MemoryBackend {
         self.changed = true;
         Ok(())
     }
+    fn file_source(&mut self, path: &str) -> Option<FileSource> {
+        self.node(path).ok()?.stream.clone().map(FileSource::Stream)
+    }
     fn format(&mut self) -> Result<()> {
         self.nodes.clear();
         self.changed = true;
@@ -345,6 +509,84 @@ mod tests {
 
     fn volume() -> MemoryBackend {
         MemoryBackend::new("Partition1", 1, 4 * FATX_CLUSTER_SIZE)
+    }
+
+    fn resident_pages(v: &MemoryBackend) -> usize {
+        match &v.node("cache").unwrap().data {
+            Some(FileData::Cache(file)) => file.pages.len(),
+            _ => panic!("expected a sparse cache file"),
+        }
+    }
+
+    #[test]
+    fn sparse_reservations_charge_the_volume_without_allocating_the_file() {
+        let mut v = MemoryBackend::new_sparse("Partition5", 5, 750 << 20);
+        v.create("cache", false, 0).unwrap();
+        v.set_len("cache", 750 << 20).unwrap();
+        assert_eq!(resident_pages(&v), 0);
+        assert_eq!(v.volume_info().unwrap().available_allocation_units, 0);
+        assert_eq!(v.write_at("cache", 750 << 20, b"x"), Err(Error::DiskFull));
+        assert_eq!(v.stat("cache").unwrap().end_of_file, 750 << 20);
+        v.grow_capacity(1 << 32);
+        v.grow_capacity(750 << 20);
+        v.set_len("cache", FATX_MAX_FILE_SIZE).unwrap();
+        let meta = v.stat("cache").unwrap();
+        assert_eq!(meta.end_of_file, FATX_MAX_FILE_SIZE);
+        assert_eq!(meta.allocation_size, 1 << 32);
+        assert_eq!(v.volume_info().unwrap().available_allocation_units, 0);
+        assert_eq!(resident_pages(&v), 0);
+        v.write_at("CACHE", FATX_MAX_FILE_SIZE - 1, b"z").unwrap();
+        assert_eq!(resident_pages(&v), 1);
+        let mut out = [1; 4];
+        assert_eq!(v.read_at("cache", FATX_MAX_FILE_SIZE - 2, &mut out), Ok(2));
+        assert_eq!(out, [0, b'z', 1, 1]);
+        assert_eq!(v.read_at("cache", u64::MAX, &mut out), Ok(0));
+        assert_eq!(v.write_at("cache", FATX_MAX_FILE_SIZE, b"x"), Err(Error::FileTooLarge));
+        assert!(v.entries().is_empty());
+    }
+
+    #[test]
+    fn sparse_truncation_clears_the_partial_cluster_and_reclaims_later_ones() {
+        let mut v = MemoryBackend::new_sparse("Partition3", 3, 4 * FATX_CLUSTER_SIZE);
+        v.create("cache", false, 0).unwrap();
+        v.write_at("cache", FATX_CLUSTER_SIZE - 2, b"abcd").unwrap();
+        v.write_at("cache", 3 * FATX_CLUSTER_SIZE, b"e").unwrap();
+        assert_eq!(resident_pages(&v), 3);
+        let mut out = [9; 6];
+        let start = FATX_CLUSTER_SIZE - 3;
+        assert_eq!(v.read_at("cache", start, &mut out), Ok(6));
+        assert_eq!(&out, b"\0abcd\0");
+        v.set_len("cache", FATX_CLUSTER_SIZE - 1).unwrap();
+        assert_eq!(resident_pages(&v), 1);
+        v.set_len("cache", 4 * FATX_CLUSTER_SIZE).unwrap();
+        let mut tail = vec![9; 3 * PAGE + 3];
+        let n = v.read_at("cache", start, &mut tail).unwrap();
+        assert_eq!(n, tail.len());
+        assert_eq!(&tail[..2], b"\0a");
+        assert!(tail[2..].iter().all(|&b| b == 0));
+        v.set_len("cache", 0).unwrap();
+        assert_eq!(resident_pages(&v), 0);
+        assert_eq!(v.volume_info().unwrap().available_allocation_units, 4);
+    }
+
+    #[test]
+    fn sparse_zero_writes_extend_files_and_preserve_neighboring_bytes() {
+        let mut v = MemoryBackend::new_sparse("Partition4", 4, 4 * FATX_CLUSTER_SIZE);
+        v.create("cache", false, 0).unwrap();
+        let zeros = vec![0; 2 * PAGE];
+        v.write_at("cache", 1, &zeros).unwrap();
+        assert_eq!(v.stat("cache").unwrap().end_of_file, 1 + 2 * FATX_CLUSTER_SIZE);
+        assert_eq!(resident_pages(&v), 0);
+        v.write_at("cache", 0, b"abc").unwrap();
+        v.write_at("cache", 1, &[0]).unwrap();
+        let mut out = [9; 3];
+        v.read_at("cache", 0, &mut out).unwrap();
+        assert_eq!(&out, b"a\0c");
+        v.write_at("cache", 0, &zeros).unwrap();
+        assert_eq!(resident_pages(&v), 0);
+        v.format().unwrap();
+        assert_eq!(v.stat("cache"), Err(Error::ObjectNameNotFound));
+        assert_eq!(v.volume_info().unwrap().available_allocation_units, 4);
     }
 
     #[test]
@@ -365,6 +607,38 @@ mod tests {
         assert_eq!(v.read_directory("").unwrap().len(), 1);
         assert_eq!(v.read_directory("TDATA\\Save.bin"), Err(Error::InvalidParameter));
         assert_eq!(v.read_at("TDATA", 0, &mut out), Err(Error::FileIsADirectory));
+    }
+
+    #[test]
+    fn a_stream_file_reads_in_place_and_is_not_kept() {
+        use std::sync::Arc;
+        struct Bytes(Vec<u8>);
+        impl crate::ReadAt for Bytes {
+            fn size(&self) -> u64 {
+                self.0.len() as u64
+            }
+            fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+                let rest = self.0.get(offset as usize..).unwrap_or(&[]);
+                let n = rest.len().min(buf.len());
+                buf[..n].copy_from_slice(&rest[..n]);
+                Ok(n)
+            }
+        }
+        let mut v = volume();
+        v.create("c", true, 0).unwrap();
+        let reader: Arc<dyn crate::ReadAt + Send + Sync> = Arc::new(Bytes((0..100).collect()));
+        v.mount_stream("c\\a.map", StreamFile { reader: reader.clone(), offset: 10, len: 20 }).unwrap();
+        assert_eq!(v.stat("c\\A.MAP").unwrap().end_of_file, 20);
+        let mut out = [0u8; 8];
+        assert_eq!(v.read_at("c\\a.map", 18, &mut out).unwrap(), 2);
+        assert_eq!(out[..2], [28, 29]);
+        assert_eq!(v.write_at("c\\a.map", 0, b"x"), Err(Error::AccessDenied));
+        assert!(matches!(v.file_source("c\\a.map"), Some(FileSource::Stream(_))));
+        assert!(v.file_source("c").is_none());
+        assert_eq!(v.entries().len(), 1, "only the directory is kept");
+        // Mounting again replaces it.
+        v.mount_stream("c\\a.map", StreamFile { reader, offset: 0, len: 5 }).unwrap();
+        assert_eq!(v.stat("c\\a.map").unwrap().end_of_file, 5);
     }
 
     #[test]

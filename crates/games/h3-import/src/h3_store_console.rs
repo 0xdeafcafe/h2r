@@ -14,7 +14,6 @@
 //! [`Timings`] adds up the time of each phase for the lines at the end.
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::time::Duration;
 
 use crate::h3_store_import::MapReport;
 
@@ -162,47 +161,18 @@ impl Console {
     /// Writes the log (a failure is said by the caller).
     pub fn write_log(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            hostfs::create_dir_all(dir)?;
         }
         let mut text = String::from("# Halo 3 import: the full detail of the last run, map by map\n");
         for l in &self.log {
             text.push_str(l);
             text.push('\n');
         }
-        std::fs::write(path, text)
+        hostfs::write(path, text)
     }
 }
 
-/// The time each phase of an import took, in the order first added.
-#[derive(Default)]
-pub struct Timings {
-    rows: Vec<(String, Duration)>,
-}
-
-impl Timings {
-    /// Adds `d` to phase `name`.
-    pub fn add(&mut self, name: &str, d: Duration) {
-        match self.rows.iter_mut().find(|r| r.0 == name) {
-            Some(r) => r.1 += d,
-            None => self.rows.push((name.to_owned(), d)),
-        }
-    }
-
-    /// The lines printed at the end: one per phase, then the total.
-    pub fn lines(&self, total: Duration) -> Vec<String> {
-        let mut out = vec!["timing:".to_owned()];
-        for (name, d) in &self.rows {
-            out.push(format!("  {name}: {}", seconds(*d)));
-        }
-        out.push(format!("  total: {}", seconds(total)));
-        out
-    }
-}
-
-/// `d` as `12.3 s`.
-pub fn seconds(d: Duration) -> String {
-    format!("{:.1} s", d.as_secs_f64())
-}
+pub use h1_import::console::{Timings, seconds};
 
 #[cfg(test)]
 #[path = "h3_store_console_tests.rs"]

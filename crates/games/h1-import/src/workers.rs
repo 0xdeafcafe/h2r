@@ -1,6 +1,10 @@
 //! Bound the number of decoded maps or assets in memory. The import thread
 //! reads input and updates the store in source order, so hashes, variant
 //! choices and diagnostics are independent of worker completion order.
+//!
+//! In the browser (`wasm32`) there are no threads: [`ordered`] and
+//! [`ordered_init`] run each item in order on the caller's thread and
+//! [`alongside`] runs its batch before its writer.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
@@ -13,10 +17,17 @@ const STACK: usize = 64 << 20;
 /// on the caller's thread and join before making its receipts visible.
 /// The batch may run an ordered queue with only one item, so it needs
 /// the same stack as any map worker.
-pub(crate) fn alongside<T: Send, U>(
+///
+/// `wasm32` has no threads: the batch runs first, then the writer, so the
+/// results are the same and only the overlap is lost.
+pub fn alongside<T: Send, U>(
     batch: impl FnOnce() -> T + Send,
     writer: impl FnOnce() -> U,
 ) -> std::io::Result<(T, U)> {
+    if cfg!(target_arch = "wasm32") {
+        let done = batch();
+        return Ok((done, writer()));
+    }
     thread::scope(|scope| {
         let worker = thread::Builder::new().stack_size(STACK).spawn_scoped(scope, batch)?;
         let written = writer();
@@ -25,7 +36,7 @@ pub(crate) fn alongside<T: Send, U>(
     })
 }
 
-pub(crate) fn ordered<T: Send, U: Send, E>(
+pub fn ordered<T: Send, U: Send, E>(
     items: impl IntoIterator<Item = T>,
     limit: usize,
     work: impl Fn(T) -> U + Sync,
@@ -36,7 +47,7 @@ pub(crate) fn ordered<T: Send, U: Send, E>(
 
 /// Each worker owns one reader and its decompressed pages for the run.
 /// Only the bounded input and output queues cross thread boundaries.
-pub(crate) fn ordered_init<T: Send, U: Send, S, E>(
+pub fn ordered_init<T: Send, U: Send, S, E>(
     items: impl IntoIterator<Item = T>,
     limit: usize,
     init: impl Fn() -> S + Sync,
@@ -44,8 +55,13 @@ pub(crate) fn ordered_init<T: Send, U: Send, S, E>(
     mut emit: impl FnMut(U) -> Result<(), E>,
 ) -> Result<(), E> {
     let items = items.into_iter();
-    let width = thread::available_parallelism()
-        .map_or(1, usize::from)
+    // `wasm32` runs every item in order on the caller's thread.
+    let cores = if cfg!(target_arch = "wasm32") {
+        1
+    } else {
+        thread::available_parallelism().map_or(1, usize::from)
+    };
+    let width = cores
         .min(limit)
         .min(items.size_hint().1.unwrap_or(limit));
     if width < 2 {

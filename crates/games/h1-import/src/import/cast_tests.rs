@@ -1,6 +1,30 @@
 use super::*;
+use h1_convert::model_rig::markers;
 use h1_store::{LevelKind, SourceKind};
 use tags::repo::TagRepo;
+
+#[test]
+fn gameplay_cast_partial_install_reports_missing_roles_and_writes_no_orphans() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("tags");
+    let mut repo = TagRepo::create(&root)?;
+    let mut store = Store::open(&root)?;
+    let source = Source {
+        kind: SourceKind::Disc,
+        stem: "bloodgulch".into(),
+        level: LevelKind::Multiplayer,
+        file: None,
+    };
+    let mut reports = Vec::new();
+    let counts = install(&mut repo, &mut store, &source, &mut |s| reports.push(s))?;
+    assert_eq!(counts, Counts::default());
+    assert_eq!(reports.len(), 2);
+    for (report, role) in reports.iter().zip(["brute", "bugger"]) {
+        assert!(report.contains(role) && report.contains("missing gameplay tag"), "{report}");
+    }
+    assert!(store.keys().next().is_none());
+    Ok(())
+}
 
 #[test]
 fn a_bare_guard_hides_only_an_empty_off_pick_and_preserves_its_flags() {
@@ -146,7 +170,7 @@ fn model_redirect_checks_the_original_link_and_preserves_other_fields() {
 
 #[test]
 #[ignore = "reads gameplay tags from H2_DATA, optionally writes to a clone at H1_CAST_OUTPUT"]
-fn gameplay_cast_reuses_rigs_and_variants_without_stock_geometry_or_levels() -> Result<()> {
+fn gameplay_cast_reuses_rigs_and_variants_at_ce_detail_without_levels() -> Result<()> {
     use std::path::PathBuf;
     let output = std::env::var_os("H1_CAST_OUTPUT")
         .filter(|s| !s.is_empty())
@@ -171,12 +195,14 @@ fn gameplay_cast_reuses_rigs_and_variants_without_stock_geometry_or_levels() -> 
         level: LevelKind::Campaign,
         file: None,
     };
-    let first = install(&mut repo, &mut store, &source)?;
-    assert_eq!(first.new + first.reused, 6);
+    let first = install(&mut repo, &mut store, &source, &mut |s| panic!("{s}"))?;
+    // Two body chains, sixteen shaders and thirteen distinct atlases.
+    let generated = 6 + 16 + 13;
+    assert_eq!(first.new + first.reused, generated);
     store.commit()?;
     let mut store = Store::open(&root)?;
-    assert_eq!(install(&mut repo, &mut store, &source)?.reused, 6);
-    assert!(store.keys().count() <= old.len() + 6);
+    assert_eq!(install(&mut repo, &mut store, &source, &mut |s| panic!("{s}"))?.reused, generated);
+    assert!(store.keys().count() <= old.len() + generated);
     assert!(
         store
             .keys()
@@ -202,34 +228,40 @@ fn gameplay_cast_reuses_rigs_and_variants_without_stock_geometry_or_levels() -> 
             assert!(!a.raws.iter().any(|r| r.hash == raw.hash));
             assert_eq!(store.repo().raw(raw)?.len(), raw.len as usize);
         }
-        let expected: BTreeSet<_> = cast::shader_paths(role)
-            .map(|s| TagKey::new(FourCC(*b"shad"), s))
-            .into();
-        assert_eq!(
-            mode.references()
-                .into_iter()
-                .filter(|k| k.group == FourCC(*b"shad"))
-                .collect::<BTreeSet<_>>(),
-            expected
+        let shaders = mode
+            .references()
+            .into_iter()
+            .filter(|k| k.group == SHAD)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(shaders.len(), if role == "brute" { 11 } else { 5 });
+        for key in shaders {
+            assert!(key::is_halo1(&key));
+            let shader = store.repo().read(&key)?.unwrap();
+            assert!(
+                shader
+                    .references()
+                    .iter()
+                    .any(|k| k.group == BITM && key::is_halo1(k))
+            );
+        }
+        let count =
+            |tree: &Tree| -> Result<u32> { Ok(tree.nodes[block(tree, 0, 0x24, 0x5c)?].count) };
+        assert!(
+            count(b)? < count(a)?,
+            "unused high-detail sections on {role}"
         );
 
         let old = read(&mut repo, &src(HLMT))?;
         let model = store.repo().read(&dst(HLMT))?.unwrap();
         let t = model.tree().unwrap();
         assert_eq!(t.nodes[block(t, 0, 0x50, 0x38)?].count, variants);
-        // The two shared honor_off arrays are the only changed records.
-        // Keep their flags and probability, and every damage/state index.
-        let mut expected = old.tree().unwrap().nodes[1..].to_vec();
-        let mut hidden = 0;
-        for n in &mut expected {
-            if n.size == 0x20 && n.count == 1 && name(n, 0).ok() == Some("honor_off") {
-                n.fields.retain(|(offset, _)| *offset != 0);
-                n.bytes[..5].copy_from_slice(&[0, 0, 0, 0, 0xff]);
-                hidden += 1;
-            }
+        let mut expected = old;
+        if role == "brute" {
+            // Real armour surfaces are retained, even on an off pick. Only
+            // a slot with no geometry at any distance may become hidden.
+            hide_bare_guards(tree_mut(&mut expected)?, b)?;
         }
-        assert_eq!(hidden, if role == "brute" { 2 } else { 0 });
-        assert_eq!(expected, &t.nodes[1..]);
+        assert_eq!(expected.tree().unwrap().nodes[1..], t.nodes[1..]);
         assert_eq!(field(&t.nodes[0], 4)?, &Value::Ref(dst(MODE)));
         for group in [*b"coll", *b"jmad", *b"phmo"] {
             assert!(model.references().contains(&src(FourCC(group))));

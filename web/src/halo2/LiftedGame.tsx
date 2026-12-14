@@ -14,7 +14,8 @@ import { ownedPads } from "../lib/pads";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
-import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
+import { addedDiscs } from "./extraDiscs";
+import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, type roomLaunch, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
 import { accountsFromFile, gameLiveOptions } from "./gameLive";
 import { identity } from "../state/identity";
 import { padPorts } from "./padPorts";
@@ -32,6 +33,7 @@ export type InstallReport = Extract<GameReply, { kind: "download" | "build" }>;
 
 export function LiftedGame(props: {
   opened: Opened;
+  launch: ReturnType<typeof roomLaunch>;
   /** Each stage as the game reaches it. */
   onStage?: (stage: GameStage) => void;
   /** The download's bytes and the build's states as they come. */
@@ -173,6 +175,10 @@ export function LiftedGame(props: {
           console.warn(`[halo2] ${r.text}`);
           props.onNote?.(r.text);
         }
+      } else if (r.kind === "notice") {
+        add(r.text);
+        console.warn(`[halo2] ${r.text}`);
+        props.onNote?.(r.text);
       } else if (r.kind === "sized") {
         // Only the size last asked for: a window resize since is waited for in turn.
         const want = pixels();
@@ -213,12 +219,13 @@ export function LiftedGame(props: {
       const q: GameRequest = {
         op: "start",
         disc: image,
+        extras: addedDiscs(),
         runtime: glue,
         runtimeWasm: runtime.sha256 ? abs(runtime.url) : undefined,
         lifter: abs(lifter.url),
         lifterSha256: lifter.sha256 ?? undefined,
         options: live,
-        liftCache: liftCacheWanted(location.search),
+        ...props.launch,
         canvas: offscreen,
         render: "",
         ...pixels(),

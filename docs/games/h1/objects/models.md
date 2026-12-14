@@ -58,6 +58,29 @@ Moved to [Halo 1 models: animation graphs and Halo 2 output](models-animation.md
 
 Moved to [Halo 1 models: animation graphs and Halo 2 output](models-animation.md#halo-2-output).
 
+## CE equipment models
+
+With Halo 1 Weapons, `h1_convert::kit` fits a CE mesh to each installed
+port's world and first-person render models. The two views retain the source
+skeleton, bind transforms and effect markers. The Brute Shot's world rig
+has a different pitch from the first-person rig.
+
+Both views taper the pistol jaws, Spiker cover and Brute Shot drum
+before UV projection. The grip widths and side profiles stay fixed.
+
+The Spiker's grip curves behind the model origin where the Spartan and
+Elite fingers close in the idle pose. In first person, the front housing
+fills the source rig's `helmet/major` region and the body fills
+`standard/standard`. Both regions need a drawable section at each detail
+level. The Hammer's lower handle stays on the shaft node.
+
+The nine CE finishes share one set of repeating 64 × 64 textures per
+image. The amber lights use self-illumination.
+
+`SandboxSource` keeps the fitted meshes and texture bytes in the current
+build. The stored source tags remain available to their own sandboxes.
+An alias keeps its own model, including the ordinary CE plasma pistol.
+
 ## Campaign biped idles and talking (Built)
 
 The ten Xbox campaign maps reference 25 distinct animation graphs from their

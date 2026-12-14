@@ -855,6 +855,7 @@ fn sandbox_weapon_ports_keep_source_identity_and_leave_other_aliases_alone() {
     let r = shipped3();
     let shot = k("weap", r"objects\weapons\support_low\brute_shot\brute_shot");
     let h3_shot = k("weap", r"halo3\objects\weapons\support_low\brute_shot\brute_shot");
+    let hammer = k("weap", r"halo3\objects\weapons\melee\gravity_hammer\gravity_hammer");
     let spiker = k("weap", r"halo3\objects\weapons\rifle\spike_rifle\spike_rifle");
     let rifle = k("weap", r"objects\weapons\rifle\brute_plasma_rifle\brute_plasma_rifle");
     let pistol = k("weap", r"halo1\weapons\brute plasma pistol\brute plasma pistol");
@@ -866,7 +867,13 @@ fn sandbox_weapon_ports_keep_source_identity_and_leave_other_aliases_alone() {
     assert_eq!(ce(&shot), Swap::Itself);
     assert_eq!(ce(&h3_shot), replace(shot.clone()));
     assert_eq!(ce(&spiker), Swap::Itself);
+    assert_eq!(ce(&hammer), Swap::Itself);
+    assert_eq!(r.list_entry("halo1", &hammer).unwrap(), Swap::Itself);
+    let blade = k("weap", r"objects\weapons\melee\energy_blade\energy_blade");
+    assert_eq!(r.object("halo2", &hammer, false).unwrap(), replace(blade));
     assert_eq!(ce(&rifle), replace(pistol.clone()));
+    assert!(matches!(r.get("halo1").unwrap().roles.get("weapon.brute.plasma"),
+        Some(crate::sandbox::Row::Tag(p)) if p.hud_role.as_deref() == Some("weapon.plasma.pistol")));
     assert_eq!(r.object("halo2", &pistol, false).unwrap(), replace(rifle.clone()));
     assert_eq!(ce(&mauler), replace(k("weap", r"halo1\weapons\shotgun\shotgun")));
     assert_eq!(r.games_of(&Mix::uniform("halo1")), vec![G::Halo1, G::Halo3]);
@@ -887,6 +894,7 @@ fn sandbox_weapon_ports_use_ce_fallbacks_even_when_the_other_sandbox_is_present(
     set.push(Sandbox::parse("halo3.sandbox.yaml", H3).unwrap());
     let mut store: BTreeSet<_> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
     let absent = [
+        ("weapon.gravity.hammer", "weapon.energy.sword", k("weap", r"halo3\objects\weapons\melee\gravity_hammer\gravity_hammer")),
         ("weapon.spiker", "weapon.needler", k("weap", r"halo3\objects\weapons\rifle\spike_rifle\spike_rifle")),
         ("weapon.brute.shot", "weapon.rocket.launcher", k("weap", r"objects\weapons\support_low\brute_shot\brute_shot")),
         ("weapon.brute.plasma", "weapon.plasma.pistol", k("weap", r"halo1\weapons\brute plasma pistol\brute plasma pistol")),
@@ -956,9 +964,11 @@ fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
     let steps = ladder_of(&mut r, &mix("halo2", "halo1", "halo2", "halo2"));
     let m = fills_of(&steps, "weapon.hud");
     assert_eq!(m.get(&ar), Some(&smg));
+    let hammer = k("weap", r"halo3\objects\weapons\melee\gravity_hammer\gravity_hammer");
     let spiker = k("weap", r"halo3\objects\weapons\rifle\spike_rifle\spike_rifle");
     assert_eq!(m.get(&spiker), Some(&k("weap", r"objects\weapons\rifle\plasma_rifle\plasma_rifle")));
-    assert!(m.keys().all(|w| w.path.starts_with(r"halo1\") || *w == spiker));
+    assert_eq!(m.get(&hammer), Some(&k("weap", r"objects\weapons\melee\energy_blade\energy_blade")));
+    assert!(m.keys().all(|w| w.path.starts_with(r"halo1\") || *w == spiker || *w == hammer));
     assert!(m.values().all(|h| !h.path.starts_with(r"halo1\")));
     // And the other way: the battle rifle is the precision tag of Halo 2's
     // automatic rifle (rung 2), the carbine Halo 1's alias for its pistol
@@ -991,7 +1001,8 @@ fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
     assert!(fills_of(&steps, "weapon.hud").is_empty());
     let steps = ladder_of(&mut r, &Mix::uniform("halo1"));
     let fills = fills_of(&steps, "weapon.hud");
-    assert_eq!(fills.len(), 2);
+    assert_eq!(fills.len(), 3);
+    assert_eq!(fills.get(&hammer), Some(&k("weap", r"halo1\weapons\plasma rifle\plasma rifle")));
     assert_eq!(fills.get(&spiker), Some(&k("weap", r"halo1\weapons\needler\needler")));
     let shot = k("weap", r"objects\weapons\support_low\brute_shot\brute_shot");
     assert_eq!(fills.get(&shot), Some(&k("weap", r"halo1\weapons\rocket launcher\rocket launcher")));
@@ -1031,7 +1042,12 @@ fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
                         if !name.starts_with("weapon.") {
                             continue;
                         }
-                        let panel = if h.weapon_sources.contains_key(name) { &h.aliases[name] } else { name };
+                        let panel = if h.weapon_sources.contains_key(name) {
+                            let alias = &h.aliases[name];
+                            h.weapon_list.get(alias).unwrap_or(alias)
+                        } else {
+                            name
+                        };
                         let (crate::sandbox::Row::Tag(p), Some(crate::sandbox::Row::Tag(d))) = (row, h.role_row(panel)) else {
                             continue;
                         };

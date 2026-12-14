@@ -251,6 +251,8 @@ pub struct SandboxSource<S> {
     /// the pixels behind their raw resources by hash.
     strip_bitmaps: BTreeMap<TagKey, LooseTag>,
     strip_pixels: HashMap<[u8; 32], Vec<u8>>,
+    /// CE equipment materials and model resources shared by this build.
+    kit: h1_convert::kit::Palette,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
@@ -308,6 +310,7 @@ impl<S: TagSource> SandboxSource<S> {
             pins: None,
             strip_bitmaps: BTreeMap::new(),
             strip_pixels: HashMap::new(),
+            kit: Default::default(),
             held: None,
             hud_globals: None,
             player_huds: None,
@@ -1950,11 +1953,20 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         keys.extend(self.zoom_huds.keys().cloned());
         keys.extend(self.pins.iter().flat_map(|p| p.made().keys().cloned()));
         keys.extend(self.strip_bitmaps.keys().cloned());
+        keys.extend(self.kit.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)).or_else(|| self.zoom_huds.get(key)).or_else(|| self.pins.as_ref().and_then(|p| p.made().get(key))).or_else(|| self.strip_bitmaps.get(key)) {
+        if let Some(t) = self
+            .done
+            .get(key)
+            .or_else(|| self.port_graphs.get(key))
+            .or_else(|| self.zoom_huds.get(key))
+            .or_else(|| self.pins.as_ref().and_then(|p| p.made().get(key)))
+            .or_else(|| self.strip_bitmaps.get(key))
+            .or_else(|| self.kit.get(key))
+        {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1970,6 +1982,20 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         // the index of its named material in the globals this build writes.
         if let Some(names) = &self.material_names {
             sheets::resolve_material_names(&mut tag, names).map_err(|why| self.fail(key, why))?;
+        }
+        if let Some(model) = h1_convert::kit::Model::for_key(key) {
+            let target = self.resolved.get(&self.target).expect("checked in new");
+            let weapons = facets::axis_sandbox(&self.resolved, target, "weapons");
+            if weapons.store_game() == Some(level_store::key::Game::Halo1)
+                && matches!(weapons.roles.get(model.role()), Some(crate::sandbox::Row::Tag(p)) if model.matches_weapon(&p.key))
+            {
+                let rebuilt = self
+                    .kit
+                    .render_model(&mut self.inner, model, &tag)
+                    .map_err(|why| self.fail(key, why))?;
+                self.done.insert(key.clone(), rebuilt.clone());
+                return Ok(Some(rebuilt));
+            }
         }
         if key.group == FourCC(*b"jmad") {
             weapon_modes::bind(&self.resolved, &self.target, &mut tag)
@@ -2014,6 +2040,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         if let Some(bytes) = self.strip_pixels.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {
             return Ok(bytes.clone());
         }
+        if let Some(bytes) = self.kit.raw(raw) {
+            return Ok(bytes.to_vec());
+        }
         self.inner.raw(raw)
     }
 
@@ -2021,10 +2050,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         self.inner.groups()
     }
 
-    /// A swapped tag (scenario, globals, lists) is no bitmap: its region is
-    /// the inner source's.
+    /// Generated textures carry their own resources.
     fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<tags::repo::LowDetail>> {
-        if self.strip_bitmaps.contains_key(key) {
+        if self.strip_bitmaps.contains_key(key) || self.kit.get(key).is_some() {
             return Ok(None);
         }
         self.inner.low_detail_region(key)

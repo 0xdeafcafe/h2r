@@ -41,7 +41,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:anyhow",
         "//crates/apps/cli-common:cli-common",
-        "//crates/formats/content:content",
+        "//crates/formats/mappack-layout:mappack-layout",
         "//crates/formats/xiso:xiso",
         "//crates/runtime/kernel:kernel",
         "//crates/runtime/vfs:vfs",
@@ -61,7 +61,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:anyhow",
         "//crates/apps/cli-common:cli-common",
-        "//crates/formats/content:content",
+        "//crates/formats/mappack-layout:mappack-layout",
         "//crates/formats/xiso:xiso",
         "//crates/runtime/kernel:kernel",
         "//crates/runtime/vfs:vfs",
@@ -81,7 +81,7 @@ workspace_binary(
     deps = [
         "//build/third-party/rust:anyhow",
         "//crates/apps/cli-common:cli-common",
-        "//crates/formats/content:content",
+        "//crates/formats/mappack-layout:mappack-layout",
         "//crates/formats/xiso:xiso",
         "//crates/runtime/kernel:kernel",
         "//crates/runtime/vfs:vfs",
@@ -102,7 +102,7 @@ workspace_test(
     deps = [
         "//build/third-party/rust:anyhow",
         "//crates/apps/cli-common:cli-common",
-        "//crates/formats/content:content",
+        "//crates/formats/mappack-layout:mappack-layout",
         "//crates/formats/xiso:xiso",
         "//crates/runtime/kernel:kernel",
         "//crates/runtime/vfs:vfs",

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { AGENT_PATH, agentUrl, bindAgent, connectAgent, decodeRecords, type AgentRuntime, type AgentSocket } from "../../src/halo2/agentLink";
+import { roomLaunch } from "../../src/halo2/liftedRun";
+import { AGENT_PATH, agentUrl, bindAgent, bootOptions, connectAgent, decodeRecords, type AgentRuntime, type AgentSocket } from "../../src/halo2/agentLink";
 
 test("only a page on this machine asks for the agent", () => {
   expect(agentUrl({ protocol: "http:", hostname: "localhost", host: "localhost:5174" })).toBe(`ws://localhost:5174${AGENT_PATH}`);
@@ -7,6 +8,25 @@ test("only a page on this machine asks for the agent", () => {
   expect(agentUrl({ protocol: "https:", hostname: "[::1]", host: "[::1]:5174" })).toBe(`wss://[::1]:5174${AGENT_PATH}`);
   for (const hostname of ["live.forbes.red", "192.168.1.20", "localhost.example", "example.com"]) {
     expect(agentUrl({ protocol: "https:", hostname, host: hostname })).toBeNull();
+  }
+});
+
+test("opening the disc keeps the requested level after the room URL changes", () => {
+  const page = new URL("http://localhost:5174/couch?level=halo1%2Fbloodgulch&nocache&pace=off&agent=1");
+  const launch = roomLaunch(page.search);
+  page.href = new URL("/couch/halo2", page).href;
+  expect(page.search).toBe("");
+  expect(launch).toEqual({ level: "halo1/bloodgulch", liftCache: false });
+  expect(bootOptions("", true, launch.level)).toBe("agent=1 level=halo1/bloodgulch");
+  expect(bootOptions("", false, launch.level)).toBe("");
+});
+
+test("a qualified level only reaches a local agent boot", () => {
+  expect(bootOptions("pace=off", false, "halo1/a10")).toBe("pace=off");
+  expect(bootOptions("", true)).toBe("agent=1");
+  expect(bootOptions("pace=off", true, "halo1/bloodgulch")).toBe("pace=off agent=1 level=halo1/bloodgulch");
+  for (const bad of ["a10", "halo1/../a10", "halo1/a10 agent=0", "halo1/a10,pace=off"]) {
+    expect(() => bootOptions("", true, bad)).toThrow("qualified level");
   }
 });
 

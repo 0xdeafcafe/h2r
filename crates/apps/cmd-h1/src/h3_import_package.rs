@@ -77,27 +77,7 @@ fn size_mtime(iso: &Path) -> std::io::Result<(u64, u64)> {
     Ok((m.len(), mtime))
 }
 
-pub(crate) fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
-    p.downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "(no message)".into())
-}
-
-/// Only the requested map owns this stamp. Shared diagnostics are already
-/// reported once by the import, and do not belong to each individual map.
-pub(super) fn unit_result(sum: &Summary, name: &str) -> Result<(), String> {
-    let map = sum.maps.iter().find(|m| m.stem == name)
-        .ok_or_else(|| format!("no conversion report for {name}"))?;
-    if let Some(why) = &map.failed {
-        return Err(why.clone());
-    }
-    let count = map.rejection_count();
-    if count != 0 {
-        return Err(format!("{count} unresolved conversion error(s), see tags/halo3/errors.txt"));
-    }
-    Ok(())
-}
+use h3_import::h3_store_import::{panic_text, unit_result};
 
 impl Converter for Halo3 {
     fn name(&self) -> &str {
@@ -194,7 +174,7 @@ impl Halo3 {
         let content = crate::repo_root().join("content");
         import(
             &Request {
-                iso: h3,
+                iso: &h3_import::DiscRef::Path(h3.to_owned()),
                 data: &self.data,
                 maps,
                 content: &content,

@@ -66,7 +66,7 @@ pub struct LevelContent {
 /// The content of level `stem` from the checkout's `content` folder.
 pub fn content_of(content: &Path, stem: &str) -> Result<LevelContent, String> {
     let path = content.join("halo3").join("levels").join(format!("{stem}.toml"));
-    let text = std::fs::read_to_string(&path)
+    let text = hostfs::read_to_string(&path)
         .map_err(|e| format!("{}: {e} (the level's authored content)", path.display()))?;
     parse_content(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -199,7 +199,7 @@ impl Rows {
     pub fn read(content: &Path) -> Result<Self, String> {
         let one = |rel: &str| -> Result<Sandbox, String> {
             let p = content.join(rel);
-            let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let text = hostfs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
             Sandbox::parse(rel, &text).map_err(|e| e.to_string())
         };
         Ok(Self {
@@ -1964,7 +1964,7 @@ fn object_step<R: Read + Seek>(
     let mut layouts = h3_convert::objects::ModelLayouts::default();
     // The same ordered queue as the Halo 1 export. Only the writer can
     // select a shared model's first layout or commit a store variant.
-    let Ok(()) = crate::import_workers::ordered_init(
+    let Ok(()) = h1_import::workers::ordered_init(
         jobs.collect::<Vec<_>>(),
         MAX_WORKERS,
         inputs.open,

@@ -139,8 +139,8 @@ fn err(level: &str, e: impl std::fmt::Display) -> String {
 /// at its extent, far into the file).
 pub fn open_image(images: &Path, raw_root: &Path, id: &LevelId) -> Option<(Image, StoreFile)> {
     let (sp, xp) = image_paths(images, id);
-    let ext = Extents::parse(&std::fs::read_to_string(&xp).ok()?).ok()?;
-    let skel = Skeleton::decode(&std::fs::read(&sp).ok()?).ok()?;
+    let ext = Extents::parse(&hostfs::read_to_string(&xp).ok()?).ok()?;
+    let skel = Skeleton::decode(&hostfs::read(&sp).ok()?).ok()?;
     let file: Sha256 = ext.file.parse().ok()?;
     let len = ext.len;
     let f = StoreFile::from_parts(&id.to_string(), skel, ext, raw_root.to_path_buf()).ok()?;
@@ -343,7 +343,7 @@ struct Settlement {
 /// The settlement of `key` under `images`: `None` when there is none, it is
 /// not for `key`, or it names a package with no item for the level.
 fn settlement(images: &Path, key: &Sha256, applied: &[Loaded]) -> Option<Vec<Refusal>> {
-    let text = std::fs::read_to_string(images.join(format!("{key}.set"))).ok()?;
+    let text = hostfs::read_to_string(images.join(format!("{key}.set"))).ok()?;
     let kept: Settlement = serde_json::from_str(&text).ok()?;
     let for_this = kept.key == key.to_string()
         && kept
@@ -368,7 +368,7 @@ pub(crate) fn find_stem(store: &Path, key: &str) -> Option<String> {
     if StoreFile::exists(store, key) {
         return Some(key.to_owned());
     }
-    std::fs::read_dir(store.join("maps"))
+    hostfs::read_dir(store.join("maps"))
         .ok()?
         .flatten()
         .find_map(|e| {
@@ -384,7 +384,7 @@ pub(crate) fn put_raw(raw_root: &Path, bytes: &[u8]) -> Result<String, String> {
     let hash = Sha256::of(bytes).to_string();
     let path = raw_root.join(&hash[..2]).join(&hash);
     // A file of another length is not these bytes: written again.
-    if std::fs::metadata(&path).map_or(true, |m| !m.is_file() || m.len() != bytes.len() as u64) {
+    if hostfs::metadata(&path).map_or(true, |m| !m.is_file() || m.len() != bytes.len() as u64) {
         content::store::write_atomic(&path, bytes)
             .map_err(|e| format!("storing raw {hash}: {e}"))?;
     }
@@ -393,7 +393,12 @@ pub(crate) fn put_raw(raw_root: &Path, bytes: &[u8]) -> Result<String, String> {
 
 /// Mark an image used now, for [`trim`].
 pub(crate) fn touch(path: &Path) {
-    if let Ok(f) = std::fs::File::options().append(true).open(path) {
+    // The browser pack stores no timestamps. Avoid opening an extent table
+    // just to touch it, since that would read the whole file again.
+    #[cfg(target_arch = "wasm32")]
+    let _ = path;
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Ok(f) = hostfs::File::options().append(true).open(path) {
         let _ = f.set_modified(timeline::host_clock::system_now());
     }
 }
@@ -534,7 +539,7 @@ pub struct ImageStatus {
 /// Every image under `images` with an extent table that reads, by id.
 pub fn images(images: &Path) -> Vec<ImageStatus> {
     let mut out = Vec::new();
-    for e in std::fs::read_dir(images).into_iter().flatten().flatten() {
+    for e in hostfs::read_dir(images).into_iter().flatten().flatten() {
         let Some(name) = e.file_name().to_str().map(str::to_owned) else {
             continue;
         };
@@ -545,13 +550,13 @@ pub fn images(images: &Path) -> Vec<ImageStatus> {
             continue;
         };
         let (sp, xp) = image_paths(images, &id);
-        let Some(x) = std::fs::read_to_string(&xp)
+        let Some(x) = hostfs::read_to_string(&xp)
             .ok()
             .and_then(|t| Extents::parse(&t).ok())
         else {
             continue;
         };
-        let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
+        let size = |p: &Path| hostfs::metadata(p).map_or(0, |m| m.len());
         out.push(ImageStatus {
             id,
             len: x.len,
@@ -573,7 +578,7 @@ pub fn trim(images: &Path, cap: u64, keep: &BTreeSet<LevelId>) -> Vec<LevelId> {
     let mut total = 0u64;
     for s in self::images(images) {
         let (_, xp) = image_paths(images, &s.id);
-        let when = std::fs::metadata(&xp)
+        let when = hostfs::metadata(&xp)
             .and_then(|m| m.modified())
             .unwrap_or(std::time::UNIX_EPOCH);
         total += s.disk;
@@ -590,8 +595,8 @@ pub fn trim(images: &Path, cap: u64, keep: &BTreeSet<LevelId>) -> Vec<LevelId> {
         }
         let (sp, xp) = image_paths(images, &id);
         // The table first: without it the image is not used.
-        if std::fs::remove_file(&xp).is_ok() {
-            let _ = std::fs::remove_file(&sp);
+        if hostfs::remove_file(&xp).is_ok() {
+            let _ = hostfs::remove_file(&sp);
             total = total.saturating_sub(disk);
             gone.push(id);
         }

@@ -4,6 +4,7 @@
 //! name), then the Halo PC maps by name, then the community's Custom Edition
 //! maps by name. A level on both is the disc's.
 
+use hostfs::PathExt as _;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -176,7 +177,7 @@ pub fn resource_dir(
     uses: &[(ResourceKind, usize)],
 ) -> Result<(PathBuf, bool)> {
     let needs = needed_up_front(uses);
-    let has = |d: &Path| needs.iter().all(|(k, _)| d.join(k.file_name()).is_file());
+    let has = |d: &Path| needs.iter().all(|(k, _)| d.join(k.file_name()).fs_is_file());
     if has(own) {
         return Ok((own.to_owned(), false));
     }
@@ -203,7 +204,7 @@ pub fn resource_dir(
 /// error, not skipped.
 pub fn ce_sources(dir: &Path) -> Result<Vec<Source>> {
     let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
+    for entry in hostfs::read_dir(dir)? {
         let path = entry?.path();
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
@@ -217,7 +218,7 @@ pub fn ce_sources(dir: &Path) -> Result<Vec<Source>> {
         }
         let stem = ce_stem(file_stem);
         let mut head = vec![0u8; HEADER_LEN];
-        std::fs::File::open(&path)?.read_exact(&mut head)?;
+        hostfs::File::open(&path)?.read_exact(&mut head)?;
         let header = parse_header(&head)?;
         if header.version != CE_VERSION {
             return Err(Error::NotCustomEdition {

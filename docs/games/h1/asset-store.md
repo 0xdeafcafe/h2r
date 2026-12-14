@@ -1,7 +1,7 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
 Status: Built. The Xbox disc import is written and not run on real data; the Custom Edition import is run; the Halo PC (`pc`) kind, borrowed resource maps and text donors are written and not run on real data.
-Code: `crates/games/h1-store` (source paths, import order, dedup, inputs hash, conversion memo, writes), `crates/formats/level-store` (level entries, tag variants, pictures and revisions), `crates/games/h1-objects/src/fingerprint.rs` (source fingerprints), `crates/tools/workspace/src/{sandbox,level_sandbox,sandbox_source}.rs`, `crates/games/h1-assets/src/**/store.rs`, `crates/games/h1-convert/src/{store,level}.rs`, `crates/games/h1-objects/src/to_store.rs`, `crates/apps/cmd-h1/src/h1_store_import.rs`, `crates/runtime/vfs/src/level_map.rs`, `crates/extensions/game-core/src/sandbox.rs`, `crates/apps/boot/src/store_status.rs` (`level_serve`). Stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`) and `crates/formats/tag-repo-build` (`build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/games/h1-map` (`H1Map`, Xbox and Custom Edition).
+Code: `crates/games/h1-store` (source paths, import order, dedup, inputs hash, conversion memo, writes), `crates/formats/level-store` (level entries, tag variants, pictures and revisions), `crates/games/h1-objects/src/fingerprint.rs` (source fingerprints), `crates/tools/workspace/src/{sandbox,level_sandbox,sandbox_source}.rs`, `crates/games/h1-assets/src/**/store.rs`, `crates/games/h1-convert/src/{store,level}.rs`, `crates/games/h1-objects/src/to_store.rs`, `crates/games/h1-import/src/import.rs`, `crates/runtime/vfs/src/level_map.rs`, `crates/extensions/game-core/src/sandbox.rs`, `crates/apps/boot/src/store_status.rs` (`level_serve`). Stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`) and `crates/formats/tag-repo-build` (`build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/games/h1-map` (`H1Map`, Xbox and Custom Edition).
 See [Settings](#settings) for the multiplayer and campaign sandbox choices.
 
 ```text
@@ -96,7 +96,7 @@ The Elite first-person arms fit each level's cyborg rig. The first fit from a ne
 
 The Brute and Drone use original geometry on Halo 2 rigs. `Store::put_generated_halo2_biped` keeps the native movement format on their `halo1\` biped keys. Their roster rows set `keep_if_missing: true` so levels keep their own units until the bodies are installed.
 
-The Brute's bare arms and legs have no guard geometry. For those empty `honor_off` options, `h1_store_import::cast::hide_bare_guards` writes the same hidden pick as the minor's flag (null string ID and index `-1`). The region and permutation arrays keep their order for damage states.
+The Brute's bare arms and legs have no guard geometry. For those empty `honor_off` options, `h1_import::import::cast::hide_bare_guards` writes the same hidden pick as the minor's flag (null string ID and index `-1`). The region and permutation arrays keep their order for damage states.
 
 A PC or CE map reads `bitmaps.map` and `sounds.map` from its own folder when it has those its tags use, else from another `--ce` folder's (Halo PC's), borrowed, its tags found there by path ([map-format.md](assets/map-format.md#custom-edition)). Its text tags come from the folder's `loc.map`, else from the inline copies in each folder's `ui.map`, then the Xbox disc's `ui.map`, by path. Per map the import prints one line counting where its references resolved, and names each that resolved nowhere once; reading one is a named error.
 
@@ -192,7 +192,7 @@ Each game defines a YAML content item of kind `sandbox` (`crates/tools/workspace
 
 A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, [`weapon_list`](multiplayer/multiplayer-sandbox.md#starting-weapons-built), `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
-A `weapon_ports` row prefers an installed weapon over a required local alias. A `path` names a generated weapon under the package prefix. A `from` field selects the same role in another sandbox after the resolver indexes its native keys.
+A `weapon_ports` row prefers an installed weapon over a required local alias. A `path` names a generated weapon under the package prefix. A `from` field selects the same role in another sandbox after the resolver indexes its native keys. The four ports share [CE equipment models](objects/models.md#ce-equipment-models).
 
 The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item. The game checks for an idle pose before a unit can take a weapon. With Halo 1 Weapons, `sandbox_source/weapon_modes.rs` fills missing combat and crouch bindings from the same skeleton, preserving existing class actions and the stored graphs.
 
@@ -201,6 +201,7 @@ The Weapons axis brings the source's store variants into the build. Missing port
 | `weapon.brute.plasma` | Brute Plasma Pistol (crimson CE finish) | Plasma Pistol | CE and Halo 2 Brutes use their rifle stance for `pistol:pp`. |
 | `weapon.spiker` | Halo 3 Spiker | Needler | The same Brute graph supplies the rifle stance for `pistol:spr` when installed. |
 | `weapon.brute.shot` | Halo 2 Brute Shot | Rocket Launcher | For `support:bs`, the CE Spartan and Halo 2 players use their missile stance, the CE Elite uses its pistol stance and the Brute uses its rifle stance. |
+| `weapon.gravity.hammer` | Halo 3 Gravity Hammer | Energy Sword | For `hammer:gh`, Brutes and players use their melee or sword stance when present, then the rifle or pistol stance. |
 
 Multiplayer needs `player.multiplayer` and the configured `player.arms`. Campaign needs `player.campaign` and uses `player.campaign_arms` when the sandbox defines separate hands, or `player.arms` otherwise. The full preset and the bipeds axis require the selected mode’s player. Both modes require the configured `player_globals` sheet.
 
@@ -490,13 +491,13 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | needs | Halo 2 extracted to the store first (`extract.toml`); otherwise the import says so and stops. `--no-halo2-check` imports anyway and lists no level |
 | `--disc` | the Halo 2 disc used for campaign conversion and menu pictures. The default is `$H2_DISC`, then `halo2.iso` beside the Halo 1 disc, then `disc/halo2.iso`. Multiplayer conversion reads its Halo 2 dependencies from the extracted store |
 | rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped, unless its level is unlisted and refused for no error of its own; `--force` converts all, drops errors of older converters ("Sources and dedup") and empties the memo ("Conversion memo") |
-| output | `crates/apps/cmd-h1/src/h1_store_console.rs`, in the shape of the Halo 3 import's console ([h3/import.md](../h3/import.md), "Console and log"). One short line per source while it runs: `<stem>: <n> s, new <n>, reused <n>, <n> error(s); level imported` (or `level NOT listed (<n> error(s))`, or `imported already`). After the sources: the notes (each line a source said, a line said by several printed once as `... (<n> maps)`, such as an unresolved `loc.map` text tag; the level's errors; at most 40 lines), then the timing block (seconds per step, store commit, total). `<data>/tags/halo1/import.log` has every line of the run under `== <stem> ==`, and for each source the long line (keys new, reused, variant, skipped for the disc's) and a stages line: each step's (assets, objects, level) wall time, keys, and memo hits, misses and tags with no fingerprint. A run replaces the log |
+| output | `crates/games/h1-import/src/console.rs`, in the shape of the Halo 3 import's console ([h3/import.md](../h3/import.md), "Console and log"). One short line per source while it runs: `<stem>: <n> s, new <n>, reused <n>, <n> error(s); level imported` (or `level NOT listed (<n> error(s))`, or `imported already`). After the sources: the notes (each line a source said, a line said by several printed once as `... (<n> maps)`, such as an unresolved `loc.map` text tag; the level's errors; at most 40 lines), then the timing block (seconds per step, store commit, total). `<data>/tags/halo1/import.log` has every line of the run under `== <stem> ==`, and for each source the long line (keys new, reused, variant, skipped for the disc's) and a stages line: each step's (assets, objects, level) wall time, keys, and memo hits, misses and tags with no fingerprint. A run replaces the log |
 | `--verify-memo` | each memo hit is converted too and compared; a difference is printed as `memo mismatch:` with the map, tag and first differing key, and the exit is non-zero ("Conversion memo") |
 | weapon glyphs | every source opened has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs") |
 | cards | each listed level's menu picture is rendered after the import ([level-cards.md](level-cards.md)); no GPU adapter fails naming it. `--no-cards` skips it |
 | exit | non-zero when any level is not listed |
 
-`h1_store_import::prefetch` uses `import_workers::ordered` to read, hash
+`h1_import::import::prefetch` uses `h1_import::workers::ordered` to read, hash
 and open up to two sources at a time while the caller converts a map.
 Each Xbox reader opens the image independently and inflates its own entry.
 The caller handles opening errors, checks the memo and writes the store in
@@ -575,9 +576,9 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | object keys, templates, unhandled group, dedup | `crates/games/h1-objects/src/to_store_tests.rs`; `#[ignore]` `tests/to_store_disc.rs` | invented; owner's disc, `H1_CE_DIR` |
 | fingerprints: the same tags elsewhere match; a referenced tag's bytes, a bitmap's pixels, the globals, the route, the converters, the base and a same-path tag (objects only) move one; an unreadable reached tag gives none | `crates/games/h1-objects/src/fingerprint_tests.rs` | invented maps |
 | memo: trace order and stored-bytes hash, a hit's outcomes equal a conversion's, a stale entry is no hit, disc wins through it, file kept, other converters' lines and cut-off lines dropped, clear | `crates/games/h1-store/tests/memo.rs` | invented tags |
-| `memoised`: a hit converts nothing, verify names a difference, no fingerprint and a failure are not recorded; every disc hit verified | `crates/apps/cmd-h1/src/h1_store_import_tests.rs`; `#[ignore]` `h1_import_tests.rs` (`verify_memo: true`) | invented; owner's disc |
+| `memoised`: a hit converts nothing, verify names a difference, no fingerprint and a failure are not recorded; every disc hit verified | `crates/games/h1-import/src/import_tests.rs`; `#[ignore]` `h1_import_tests.rs` (`verify_memo: true`) | invented; owner's disc |
 | a level's closure holds no key outside `halo1\` and listed templates | `crates/games/h1-convert/src/level_tests.rs` | invented set |
-| the import: unlisted level with error, rerun skips, `--force`, Halo 2 missing, `status`, `errors`, own-errors closure check, older errors dropped, retried refused level, Halo PC before community | `crates/apps/cmd-h1/src/h1_store_import_tests.rs`; `#[ignore]` `h1_import_tests.rs` | invented; owner's disc and maps |
+| the import: unlisted level with error, rerun skips, `--force`, Halo 2 missing, `status`, `errors`, own-errors closure check, older errors dropped, retried refused level, Halo PC before community | `crates/games/h1-import/src/import_tests.rs`; `#[ignore]` `h1_import_tests.rs` | invented; owner's disc and maps |
 | behaviour parity (`bloodgulch-h1`, `a30`) | `h2 parity`, `scripts/h1-parity.sh` ([parity.md](../h1-runtime/parity.md)) | owner's disc |
 
 ## What's left
@@ -586,7 +587,7 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 |---|---|---|
 | Xbox disc import on real data | written, not run end to end | `h1_import_tests.rs` (`#[ignore]`) |
 | Tags of one key differing between Xbox maps (variant count) | S: check `h2 h1 store status` after the first disc import | `h1-store` dedup |
-| A disc tag serving a CE level that names the same key | S: load the six CE maps, run the parity cases | `h1_store_import.rs` |
+| A disc tag serving a CE level that names the same key | S: load the six CE maps, run the parity cases | `crates/games/h1-import/src/import.rs` |
 | Stored `snd!`, `unic`, `sky ` carrying what the per-build gestalt, locale table and model scale need | payload round trips tested; Blood Gulch's built sounds read back offline ([census](assets/notes/2026-12-06-bloodgulch-store-sounds.md)); text not read back | `level_sandbox.rs`, `tag_writers::{sounds::payload, locales, sky}` |
 | Build time on a miss behind the loading screen | not timed on the largest campaign level | `level_sandbox::warm` |
 | Package set laid over a built campaign level | in the key, handled separately from multiplayer | `level_sandbox.rs` |

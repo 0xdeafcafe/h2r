@@ -13,7 +13,7 @@
 //! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
 //! | `weapon_ports` | prefer a generated weapon or another sandbox's installed role over a local alias |
-//! | `weapon_list` | player alternatives for AI roles, only in the multiplayer globals' weapon list |
+//! | `weapon_list` | player alternatives for AI roles in multiplayer starts and ported weapon panels |
 //! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms (its HUD is the role ladder's, [`crate::facets`]), and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
@@ -419,8 +419,8 @@ pub struct Sandbox {
     pub aliases: BTreeMap<String, String>,
     /// Native weapon rows to borrow, by role and source sandbox.
     pub weapon_sources: BTreeMap<String, String>,
-    /// Role substitutions for variant starts in multiplayer globals. The
-    /// same roles keep their original tags in the scenario and collections.
+    /// Role substitutions for variant starts and HUDs of ports with AI-only
+    /// aliases. Scenarios and collections keep the original role mappings.
     pub weapon_list: BTreeMap<String, String>,
     pub starting: Vec<String>,
     pub keep: Vec<String>,
@@ -1445,7 +1445,12 @@ impl Resolved {
         // lacks the AI tag. Only the player choice needs to be installed.
         let sandbox = self.target(target)?;
         if let Some((_, role)) = self.items.get(key)
-            && let Some(player) = sandbox.weapon_list.get(sandbox.aliases.get(role).unwrap_or(role))
+            // A port's local alias may be AI-only even when the port is playable.
+            && let Some(player) = sandbox.weapon_list.get(if sandbox.roles.contains_key(role) {
+                role
+            } else {
+                sandbox.aliases.get(role).unwrap_or(role)
+            })
         {
             return Ok(match sandbox.roles.get(player) {
                 Some(Row::Tag(p)) => Swap::Replace { key: p.key.clone(), variant: p.variant.clone() },
@@ -1554,9 +1559,10 @@ fn read(job: &Job<'_>) -> Result<Sandbox, Failure> {
 /// `content/halo1/sandboxes` and `content/halo3/sandboxes`), from the first
 /// ancestor of `from` that has them.
 pub fn checkout_dirs(from: &std::path::Path) -> Option<Vec<std::path::PathBuf>> {
+    use hostfs::PathExt;
     let root = from
         .ancestors()
-        .find(|d| d.join("content/core/sandboxes").is_dir())?;
+        .find(|d| d.join("content/core/sandboxes").fs_is_dir())?;
     Some(vec![
         root.join("content/core/sandboxes"),
         root.join("content/halo1/sandboxes"),
@@ -1568,7 +1574,7 @@ pub fn checkout_dirs(from: &std::path::Path) -> Option<Vec<std::path::PathBuf>> 
 pub fn read_dirs(dirs: &[std::path::PathBuf]) -> Result<Vec<Sandbox>, String> {
     let mut files = Vec::new();
     for d in dirs {
-        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        for e in hostfs::read_dir(d).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with(SUFFIX) {
                 files.push((name, e.path()));
@@ -1579,7 +1585,7 @@ pub fn read_dirs(dirs: &[std::path::PathBuf]) -> Result<Vec<Sandbox>, String> {
     files
         .iter()
         .map(|(name, path)| {
-            let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let text = hostfs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
             Sandbox::parse(name, &text).map_err(|e| e.to_string())
         })
         .collect()
@@ -1592,7 +1598,7 @@ pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved
     let mut keys = BTreeSet::new();
     for (_, key) in set.iter().flat_map(Sandbox::named) {
         let path = repo.path_of(&key, None);
-        if path.try_exists().map_err(|e| format!("{}: {e}", path.display()))? {
+        if hostfs::exists(&path).map_err(|e| format!("{}: {e}", path.display()))? {
             keys.insert(key);
         }
     }

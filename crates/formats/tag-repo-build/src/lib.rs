@@ -9,6 +9,7 @@
 //!   tag's [`laid`] tree;
 //! - [`extract`] reads a retail map into loose tags, and keeps a store up
 //!   to date with a disc;
+//! - [`drive`] runs an extraction over any reader: the CLI's and the browser's;
 //! - [`compile`] prepares a store from a disc's maps (`h2 store prepare`);
 //! - [`catalogue`] lists a store's assets by hash, by their [`normal`] form.
 //!
@@ -18,6 +19,7 @@
 pub mod build;
 pub mod catalogue;
 pub mod compile;
+pub mod drive;
 pub mod extract;
 pub mod laid;
 pub mod locales;

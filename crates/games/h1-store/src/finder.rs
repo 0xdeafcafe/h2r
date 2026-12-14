@@ -90,7 +90,7 @@ impl Finder for Halo1 {
     /// [`crate::preview_path`]): `<data>/tags/halo1/levels/<stem>/preview.png`.
     fn picture(&self, _source: &Found, stem: &str, data: &std::path::Path) -> Option<Vec<u8>> {
         let dir = data.join("tags").join(crate::key::Game::Halo1.dir());
-        std::fs::read(crate::preview_path(&dir, stem)?).ok()
+        hostfs::read(crate::preview_path(&dir, stem)?).ok()
     }
 }
 
