@@ -1367,14 +1367,14 @@ fn the_preview_shapes_face_outward() {
                 (a[1] + b[1] + c[1]) / 3.0,
                 (a[2] + b[2] + c[2]) / 3.0,
             ];
-            let outward = sec.normals[usize::from(t[0])];
+            let outward = sec.normals[t[0] as usize];
             let dir = if sec.positions.len() == 4 { outward } else { mid };
             let dot = n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2];
             // A pole's triangles have no area: they face nowhere.
             if dot < -1e-7 {
                 out += 1;
             }
-            assert!(t.iter().all(|&i| usize::from(i) < sec.positions.len()));
+            assert!(t.iter().all(|&i| (i as usize) < sec.positions.len()));
         }
         out
     };
