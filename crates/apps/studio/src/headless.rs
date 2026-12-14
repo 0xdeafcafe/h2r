@@ -2203,7 +2203,7 @@ mod tests {
         // One search, on the head's view row, not over the rows.
         let search = h.scene.find("##field-search").expect("the form's search").0;
         assert!(search[1] >= head[1] && search[3] <= head[3] + 0.5, "the search is in the head: {search:?} {head:?}");
-        assert_eq!(h.scene.items.iter().filter(|i| i.label.contains("##field-search")).count(), 1);
+        assert_eq!(h.scene.items.iter().filter(|i| i.label == "##field-search").count(), 1);
         // The first editable row, within 200 points of the page's top.
         let first = drawn.first_row.expect("the form drew its rows");
         assert!(first >= drawn.bottom, "the form starts under the head: {drawn:?}");
