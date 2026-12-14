@@ -572,3 +572,267 @@ fn a_vehicle_with_no_reader_or_maker_registered_is_an_error() {
         assert!(text.contains(want), "{want}: {text}");
     }
 }
+
+/// The table's reader (model `halo1`): a Halo 1-format vehicle's type by
+/// the end of its path, the jeep's points (lifting for a hover or flying
+/// one).
+struct Table;
+
+const TABLE_KINDS: [(&str, DriveKind); 5] = [
+    ("tank", DriveKind::Tread),
+    ("jeep", DriveKind::Wheeled),
+    ("scout", DriveKind::Hover),
+    ("fighter", DriveKind::Flying),
+    ("turret", DriveKind::Turret),
+];
+
+impl DriveReader for Table {
+    fn model(&self) -> &'static str {
+        "halo1"
+    }
+    fn read(&self, vehicle: &LooseTag, _: &mut ReadTag<'_>) -> Result<Option<OwnDrive>, String> {
+        if vehicle.tree().map(|t| t.format) != Some(TagFormat::Halo1) {
+            return Ok(None);
+        }
+        let kind = TABLE_KINDS
+            .iter()
+            .find(|(word, _)| vehicle.key.path.ends_with(word))
+            .map(|(_, kind)| *kind)
+            .ok_or_else(|| format!("{}: not a table vehicle", vehicle.key))?;
+        let lifts = matches!(kind, DriveKind::Hover | DriveKind::Flying);
+        let points = jeep_points().into_iter().map(|p| DrivePoint { lifts, ..p }).collect();
+        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points, root_node: String::new() }))
+    }
+}
+
+fn table_drives() -> Drives {
+    let reader: &'static dyn DriveReader = &Table;
+    let maker: &'static dyn DriveMaker = &Maker;
+    Drives { readers: vec![reader], makers: vec![maker] }
+}
+
+/// A Halo 2-form vehicle of type `kind` in `format`: four friction points
+/// (the front pair powered) when `friction`, three anti-gravity points when
+/// `lift`, each at a marker on node 0 of its render model, and its model
+/// (physics mass 900, one body).
+fn h2_vehicle(path: &str, format: TagFormat, kind: u32, friction: bool, lift: bool) -> Vec<LooseTag> {
+    let key = k(b"vehi", path);
+    let hlmt = k(b"hlmt", path);
+    let def = def_of(FourCC(*b"vehi")).unwrap();
+    let (friction_def, lift_def) = (def.child("friction_points").unwrap(), def.child("anti_gravity_points").unwrap());
+    let wheels: Vec<(String, [f32; 3])> = if friction {
+        [[1.0, 0.5, 0.0], [1.0, -0.5, 0.0], [-1.0, 0.5, 0.0], [-1.0, -0.5, 0.0]].iter().enumerate().map(|(i, p)| (format!("f{i}"), *p)).collect()
+    } else {
+        Vec::new()
+    };
+    let pads: Vec<(String, [f32; 3])> = if lift {
+        [[1.0, 0.0, 0.0], [-1.0, 0.5, 0.0], [-1.0, -0.5, 0.0]].iter().enumerate().map(|(i, p)| (format!("l{i}"), *p)).collect()
+    } else {
+        Vec::new()
+    };
+    let vehi = tag(b"vehi", &key, format, |r| {
+        r.set("unit.obje.model", reference(&hlmt)).unwrap();
+        r.set("vehicle_type", Val::Enum(kind)).unwrap();
+        let points = wheels
+            .iter()
+            .map(|(name, p)| {
+                let mut f = default_record(friction_def);
+                f.set("marker_name", Val::String(Str::Text(name.clone()))).unwrap();
+                f.set("flags", Val::Flags(if p[0] > 0.0 { 0x6 } else { 0x8 })).unwrap();
+                f.set("radius", Val::Float(0.4)).unwrap();
+                f
+            })
+            .collect();
+        r.set("friction_points", Val::Block(points)).unwrap();
+        let lifts = pads
+            .iter()
+            .map(|(name, _)| {
+                let mut a = default_record(lift_def);
+                a.set("marker_name", Val::String(Str::Text(name.clone()))).unwrap();
+                a.set("antigrav_strength", Val::Float(1.5)).unwrap();
+                a.set("radius", Val::Float(0.5)).unwrap();
+                a
+            })
+            .collect();
+        r.set("anti_gravity_points", Val::Block(lifts)).unwrap();
+    });
+    let mode_def = def_of(FourCC(*b"mode")).unwrap();
+    let (node_def, group_def) = (mode_def.child("nodes").unwrap(), mode_def.child("marker_groups").unwrap());
+    let marker_def = group_def.child("markers").unwrap();
+    let mode = tag(b"mode", &k(b"mode", path), format, |r| {
+        let mut node = default_record(node_def);
+        node.set("name", Val::String(Str::Text("frame".into()))).unwrap();
+        node.set("parent_index", Val::Int(-1)).unwrap();
+        r.set("nodes", Val::Block(vec![node])).unwrap();
+        let groups = wheels
+            .iter()
+            .chain(&pads)
+            .map(|(name, at)| {
+                let mut m = default_record(marker_def);
+                m.set("node", Val::Int(0)).unwrap();
+                m.set("translation", Val::floats(at)).unwrap();
+                let mut g = default_record(group_def);
+                g.set("name", Val::String(Str::Text(name.clone()))).unwrap();
+                g.set("markers", Val::Block(vec![m])).unwrap();
+                g
+            })
+            .collect();
+        r.set("marker_groups", Val::Block(groups)).unwrap();
+    });
+    let mut tags = model(path, 900.0);
+    tags.retain(|t| t.key.group != FourCC(*b"mode"));
+    tags.push(mode);
+    tags.push(vehi);
+    tags
+}
+
+/// One game of the table: its sandbox id, prefix, movement word, vehicles
+/// (role, path, type word, friction points, anti-gravity points), its
+/// aliases and its homes.
+struct TableGame {
+    id: &'static str,
+    prefix: &'static str,
+    movement: &'static str,
+    vehicles: Vec<(&'static str, String, u32, bool, bool)>,
+    aliases: &'static str,
+    homes: &'static str,
+}
+
+const TABLE_DONORS: &str = "donors:\n  vehicle.type0: vehicle.scorpion\n  vehicle.type1: vehicle.warthog\n  vehicle.type4: vehicle.ghost\n  vehicle.type5: vehicle.banshee\n";
+
+/// Halo 1 (converted, `b\`), Halo 2 (no prefix) and Halo 3 (`h\`), each
+/// with its multiplayer vehicle types: Halo 2's boat and Halo 3's Hornet
+/// (a plane) have no counterpart anywhere.
+fn games() -> Vec<TableGame> {
+    let h1 = |word: &str| format!(r"b\{word}");
+    let both = "homes:\n  vehicle.drive: [halo2, halo3]\n";
+    let shared = |p: &dyn Fn(&str) -> String| {
+        vec![
+            ("vehicle.scorpion", p("scorpion"), 0, true, false),
+            ("vehicle.warthog", p("warthog"), 1, true, false),
+            ("vehicle.ghost", p("ghost"), 4, false, true),
+            ("vehicle.banshee", p("banshee"), 5, false, false),
+            ("vehicle.turret.shade", p("turret"), 6, false, false),
+        ]
+    };
+    let mut h2 = shared(&|w| format!(r"v\{w}"));
+    h2.push(("vehicle.boat", r"v\boat".into(), 2, true, false));
+    let mut h3 = shared(&|w| format!(r"h\{w}"));
+    h3.push(("vehicle.hornet", r"h\hornet".into(), 3, false, true));
+    vec![
+        TableGame {
+            id: "h1",
+            prefix: r"b\",
+            movement: "halo1",
+            vehicles: vec![
+                ("vehicle.scorpion", h1("tank"), 0, false, false),
+                ("vehicle.warthog", h1("jeep"), 1, false, false),
+                ("vehicle.ghost", h1("scout"), 4, false, false),
+                ("vehicle.banshee", h1("fighter"), 5, false, false),
+                ("vehicle.turret.shade", h1("turret"), 6, false, false),
+            ],
+            aliases: "aliases:\n  vehicle.hornet: vehicle.banshee\n",
+            homes: "",
+        },
+        TableGame { id: "h2", prefix: "", movement: "halo2", vehicles: h2, aliases: "", homes: both },
+        TableGame { id: "h3", prefix: r"h\", movement: "halo3", vehicles: h3, aliases: "", homes: both },
+    ]
+}
+
+impl TableGame {
+    /// Its sandbox: whole as the gameplay's, or with only the vehicle role
+    /// `only` (no donors or aliases, which name its other roles).
+    fn sandbox(&self, only: Option<&str>) -> Sandbox {
+        let mut rows = match only {
+            None => format!("{TABLE_DONORS}{}{}roles:\n", self.aliases, self.homes),
+            Some(_) => format!("{}roles:\n", self.homes),
+        };
+        for (role, path, ..) in self.vehicles.iter().filter(|v| only.is_none_or(|r| r == v.0)) {
+            rows.push_str(&format!("  {role}: {{ group: vehi, path: '{path}' }}\n"));
+        }
+        sandbox(self.id, self.prefix, self.movement, &rows)
+    }
+
+    fn tags(&self) -> Vec<LooseTag> {
+        let mut out = vec![LooseTag { key: k(b"bipd", &format!("{}unit", self.prefix)), body: Body::Tree(Default::default()) }];
+        for (_, path, kind, friction, lift) in &self.vehicles {
+            if self.movement == "halo1" {
+                out.push(tag(b"vehi", &k(b"vehi", path), TagFormat::Halo1, |r| {
+                    r.set("unit.obje.model", reference(&k(b"hlmt", path))).unwrap()
+                }));
+                out.extend(model(path, 1.0));
+            } else {
+                let format = if self.movement == "halo3" { TagFormat::Halo3 } else { TagFormat::Halo2 };
+                out.extend(h2_vehicle(path, format, *kind, *friction, *lift));
+            }
+        }
+        out
+    }
+}
+
+/// Every multiplayer vehicle type of Halo 1, 2 and 3 under each other
+/// game's gameplay ends refit, made, at home, left by a named claim (a
+/// turret) or as a build error naming it and the missing donor row: none
+/// is skipped silently.
+#[test]
+fn every_vehicle_type_of_every_game_ends_filled_claimed_or_named() {
+    let games = games();
+    let tags: Vec<LooseTag> = games.iter().flat_map(TableGame::tags).collect();
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let (scnr, matg) = (k(b"scnr", r"levels\test\test"), k(b"matg", r"globals\globals"));
+    let mut seen = 0;
+    for own in &games {
+        for gameplay in games.iter().filter(|g| g.id != own.id) {
+            for (role, path, kind, ..) in &own.vehicles {
+                let vehicle = k(b"vehi", path);
+                let want = match (own.movement, gameplay.movement, *kind) {
+                    (o, g, _) if o != "halo1" && g != "halo1" => "home",
+                    (_, _, 6) => "a turret",
+                    ("halo1", _, _) => "refit",
+                    (_, "halo1", 2) => "donors.vehicle.type2",
+                    (_, "halo1", 3) => "donors.vehicle.type3",
+                    (_, "halo1", _) => "made",
+                    _ => unreachable!(),
+                };
+                let set = vec![gameplay.sandbox(None), own.sandbox(Some(*role))];
+                let mut r = resolve(set, &held).unwrap();
+                let m = Mix {
+                    hud: own.id.into(),
+                    weapons: own.id.into(),
+                    vehicles: own.id.into(),
+                    bipeds: own.id.into(),
+                    characters: own.id.into(),
+                    gameplay: gameplay.id.into(),
+                    campaign: own.id.into(),
+                    ..mix()
+                };
+                r.add_mix(&m).unwrap();
+                let case = format!("{path} ({role}, type {kind}) under {}", gameplay.id);
+                let got = match SandboxSource::new_with_drives(Mem(tags.clone()), r, &m.id(), scnr.clone(), matg.clone(), table_drives()) {
+                    Err(e) => {
+                        let text = e.to_string();
+                        assert!(text.contains(path.as_str()), "{case}: the error names another vehicle: {text}");
+                        text
+                    }
+                    Ok(src) => {
+                        let step = src
+                            .steps()
+                            .iter()
+                            .find(|s| s.facet == "vehicle.drive" && s.object == vehicle)
+                            .unwrap_or_else(|| panic!("{case}: no vehicle.drive step"))
+                            .clone();
+                        match src.drive_outcome(&vehicle) {
+                            Some(outcome) => outcome,
+                            None if step.rung == Rung::Own => "home".into(),
+                            None => panic!("{case}: skipped silently ({:?})", step.rung),
+                        }
+                    }
+                };
+                assert!(got.contains(want), "{case}: want {want}, got {got}");
+                seen += 1;
+            }
+        }
+    }
+    // Halo 1's five vehicles under two gameplays, Halo 2's and Halo 3's six.
+    assert_eq!(seen, 5 * 2 + 6 * 2 + 6 * 2);
+}

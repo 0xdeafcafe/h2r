@@ -1,6 +1,6 @@
 # Cross-game data: facets, filled once, resolved by role
 
-Status: Slices 0 and 1 built (the catalogue, the home table, `h2 sandbox explain`, the ladder for `unit.hud`, `weapon.hud`, `vehicle.prompts` and `vehicle.drive` for every type but the turret, both ways); slices 2 to 7 are design. "Today's patches" lists the code the later slices replace.
+Status: Slices 0 and 1 built (the catalogue, the home table, `h2 sandbox explain`, the ladder for `unit.hud`, `weapon.hud`, `vehicle.prompts` and `vehicle.drive` for every vehicle type, both ways); slices 2 to 7 are design. "Today's patches" lists the code the later slices replace.
 Code: `crates/tools/workspace/src/{facets.rs,facets.yaml}` (catalogue, ladder, report), `sandbox_source.rs` (the writers, `SandboxSource::fill`), `sandbox_source/vehicle_drive.rs` and `vehicle_drive/{wheeled,tread,lift}.rs` (`vehicle.drive`), `crates/formats/tags/src/facets.rs` (the drive readers and makers a game registers), `crates/games/h1-sim/src/drive_facets.rs` (Halo 1's), `crates/games/h1-contract/src/physics/entry.rs` (`from_halo2_points`), `level_sandbox.rs` (`ImageEntry::homes`), `crates/apps/h2-tools/src/sandbox_cmd.rs` (`h2 sandbox explain`). Later slices replace parts of `crates/tools/workspace/src/{sandbox,sandbox_source,sandbox_globals,sandbox_health}.rs`, `crates/engine/sim-objects/src/{movement,steps}.rs` and `crates/extensions/game-core/src/{hud,hud_swap}.rs`.
 Tests: `crates/tools/workspace/src/{facets_tests,sandbox_unit_hud_tests,sandbox_weapon_hud_tests,sandbox_vehicle_drive_tests,sandbox_tests,level_sandbox_tests}.rs`, `crates/games/h1-sim/src/drive_facets_tests.rs`, `crates/games/h1-contract/src/physics/tests.rs`.
 Switch: none.
@@ -252,10 +252,16 @@ type) is a build error naming the vehicle and the row.
 | 4 hover | anti-gravity points, one per own lifting point (a mass point on an antigravity powered point), the donor's tuning cycling, markers `lift_point_<n>`; friction points from its powered ground points, none turning (`lift.rs`) | one mass point per friction and anti-gravity point; an anti-gravity one takes the donor's lift points' tuning and rides its antigravity powered point | `vehicle.type4: vehicle.ghost` in all three |
 | 5 flying | as hover; a donor with no anti-gravity or friction points (Halo 2's Banshee) gives both blocks empty, its drive holding itself up | as hover; a vehicle with no contact points of its own (Halo 2's Banshee) gives one lifting point per physics body, at its bounding sphere through its node | `vehicle.type5: vehicle.banshee` in all three |
 | 3 plane (the Pelican, the Hornet), 2 boat | as flying | as flying | none: no sandbox has a multiplayer plane or boat, so one under another game's gameplay is a build error naming it and `donors.vehicle.type3` or `type2` |
-| 6 turret | left alone (a later slice) | left alone (a later slice) | |
+| 6 turret | none: a turret has no drive (Halo 1's runs no type control and no powered point, Halo 2's holds no points or engine), a named claim (`vehicle_drive::TURRET`), never a gap or an error | the same claim | none needed |
 
-A vehicle the reader finds no own drive for (no `h1mv` entry) is left
-alone.
+Every vehicle with a `vehicle.drive` step ends refit, made, left by a
+named claim (a turret; a vehicle the reader finds no own drive for, no
+`h1mv` entry) or as a build error naming it (no donor of its type and
+the missing row; an unknown type word; no reader or maker); none is
+skipped silently. `SandboxSource::drive_outcome` answers which, and
+`every_vehicle_type_of_every_game_ends_filled_claimed_or_named` walks
+every multiplayer vehicle type of the three games under each other
+game's gameplay.
 
 Refit:
 

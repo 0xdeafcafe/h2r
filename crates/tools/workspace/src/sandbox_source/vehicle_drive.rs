@@ -15,10 +15,13 @@
 //! | else a maker for `T` (make: a vehicle with Halo 2's drive under another model's step) | the maker's record, from the vehicle's own ground points (its friction points at their markers, placed through its render model's nodes, radius, powered bit) and its physics model's mass, the tuning the donor's; the vehicle marked as naming it ([`Make`]) |
 //! | neither | a build error naming both missing |
 //!
-//! The reader's source (Halo 1's `h1mv` entry) is never changed. A vehicle
-//! of a type with a writer and no donor is a build error naming it; a type
-//! with no writer yet (turret) is left alone, as is
-//! a vehicle the reader finds no own drive for.
+//! The reader's source (Halo 1's `h1mv` entry) is never changed. Every
+//! vehicle the fill has a step for ends one of four ways
+//! ([`SandboxSource::drive_outcome`]): refit, made, left by a named claim
+//! (a turret has no drive, [`TURRET`]; the reader finds no own drive,
+//! [`NO_OWN_DRIVE`]), or a build error naming it (no donor of its type:
+//! the missing `donors.vehicle.type<N>` row; an unknown type word; no
+//! reader or maker).
 
 use std::collections::HashMap;
 
@@ -158,7 +161,20 @@ pub(super) struct Plans {
     pub vehicles: HashMap<TagKey, Plan>,
     pub parts: HashMap<TagKey, (TagKey, Part)>,
     pub made: HashMap<TagKey, LooseTag>,
+    /// Vehicles the fill leaves as they are, and why ([`TURRET`],
+    /// [`NO_OWN_DRIVE`]): a claim, never a quiet skip.
+    pub settled: HashMap<TagKey, &'static str>,
 }
+
+/// A turret (type 6) has no drive: Halo 1's turret runs no type control
+/// and no powered mass point, Halo 2's holds no wheels, treads, hover
+/// points or engine. There is nothing to refit or make, under any
+/// gameplay, so it is neither a gap nor an error.
+pub(super) const TURRET: &str = "a turret: no drive to refit or make";
+
+/// A vehicle its own model's reader finds no drive for (no movement
+/// entry: Halo 1 runs no physics for it).
+pub(super) const NO_OWN_DRIVE: &str = "no own drive (no movement record)";
 
 /// A text string field's value.
 fn text(v: Option<&Val>) -> Option<String> {
@@ -256,6 +272,19 @@ impl<S: TagSource> SandboxSource<S> {
     /// object for (the type's donor then). A vehicle whose own model has
     /// no reader and whose gameplay model has no maker fails the build,
     /// naming the reader missing.
+    /// What the `vehicle.drive` fill does to `vehicle`, planned when the
+    /// source opened: `refit from <donor>`, `made from <donor>`, or why it
+    /// is left as it is (a turret, no own drive); `None` for a vehicle the
+    /// fill has no step for (its drive at home under the gameplay).
+    pub fn drive_outcome(&self, vehicle: &TagKey) -> Option<String> {
+        if let Some(plan) = self.drives.vehicles.get(vehicle) {
+            let how = if plan.make.is_some() { "made" } else { "refit" };
+            let donor = plan.step.donor.as_ref().map(ToString::to_string).unwrap_or_default();
+            return Some(format!("{how} from {donor}"));
+        }
+        self.drives.settled.get(vehicle).map(|why| (*why).to_owned())
+    }
+
     pub(super) fn plan_drives(&mut self) -> Result<()> {
         let steps: Vec<Step> = self
             .steps
@@ -270,22 +299,32 @@ impl<S: TagSource> SandboxSource<S> {
             }
             let (own_model, target) = self.drive_models(&step.object, &step.sandbox);
             if let Some(reader) = self.drive_set.reader(&own_model) {
-                let Some(own) = self.own_drive(reader, &tag)? else { continue };
-                // One writer per type; the others are later slices.
+                let Some(own) = self.own_drive(reader, &tag)? else {
+                    self.drives.settled.insert(tag.key.clone(), NO_OWN_DRIVE);
+                    continue;
+                };
                 let write: fn(&Record, &OwnDrive, &[f32; 3], &[f32; 4]) -> std::result::Result<Points, String> =
                     match own.kind {
                         DriveKind::Wheeled => wheeled::points,
                         DriveKind::Tread => tread::points,
                         DriveKind::Boat | DriveKind::Plane | DriveKind::Hover | DriveKind::Flying => lift::points,
-                        _ => continue,
+                        DriveKind::Turret => {
+                            self.drives.settled.insert(tag.key.clone(), TURRET);
+                            continue;
+                        }
                     };
                 let step = self.drive_donor(step, own.kind)?;
                 let plan = self.plan_drive(&tag, &own, step, write)?;
                 self.drives.vehicles.insert(tag.key.clone(), plan);
             } else if let Some(maker) = self.drive_set.maker(&target) {
                 let rec = self.rec_of(&tag)?;
-                // The types a maker is built for; the others are later slices.
-                let Some(kind @ (DriveKind::Tread | DriveKind::Wheeled | DriveKind::Boat | DriveKind::Plane | DriveKind::Hover | DriveKind::Flying)) = vehicle_kind(&rec) else { continue };
+                let kind = vehicle_kind(&rec).ok_or_else(|| {
+                    self.fail(&tag.key, format!("{FACET}: its vehicle_type {:?} is no type of drive", rec.get("vehicle_type")))
+                })?;
+                if kind == DriveKind::Turret {
+                    self.drives.settled.insert(tag.key.clone(), TURRET);
+                    continue;
+                }
                 // The donor first: a type no sandbox has a donor for (a boat)
                 // fails naming its row before its points are read.
                 let step = self.drive_donor(step, kind)?;

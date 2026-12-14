@@ -626,7 +626,8 @@ points, no powered seats and one physics element (the turret's role).
 
 Under a sandbox whose gameplay is not Halo 1's, the level build writes
 Halo 2 drive data into the image's copy of a converted vehicle of
-every type but the turret (a tread one with no turning points, a hover,
+every type but the turret (a turret has no drive: a named claim, never an
+error) (a tread one with no turning points, a hover,
 flying or plane one anti-gravity points from its own lift points)
 (`vehicle.drive`, [cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)),
 avoiding each fault in turn: the drive and gears are one span from one
@@ -639,7 +640,9 @@ read from `h1mv` (`h1_sim::drive_facets::vehicle_points`), which stays as
 converted.
 
 Under a sandbox whose gameplay is Halo 1's, the level build makes an
-`h1mv` record for a Halo 2 or Halo 3 vehicle of every type but the turret (the other half of
+`h1mv` record for a Halo 2 or Halo 3 vehicle of every type but the turret
+(the same claim); a boat or plane, the Hornet among them, has no Halo 1
+donor and is a build error naming `donors.vehicle.type2` or `type3` (the other half of
 `vehicle.drive`): its own friction and anti-gravity points, placed at their markers, become
 the `phys` mass points (one with the powered bit rides a powered mass
 point, an anti-gravity one an antigravity powered point; a flier with
