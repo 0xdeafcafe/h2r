@@ -4774,6 +4774,7 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "map",
+ "map-pc",
  "rules",
  "scenario-edit",
  "serde_json",
@@ -6624,6 +6625,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "map-pc"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "map",
+]
+
+[[package]]
 name = "mappack-layout"
 version = "0.1.0"
 dependencies = [
@@ -7964,6 +7973,15 @@ dependencies = [
  "map",
  "tags",
  "xiso",
+]
+
+[[package]]
+name = "pc-tags"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "map-pc",
+ "tags",
 ]
 
 [[package]]
@@ -11068,6 +11086,7 @@ dependencies = [
  "flate2",
  "hostfs",
  "map",
+ "map-pc",
  "sha2 0.10.9",
  "tag-defs-data",
  "thiserror 2.0.21",

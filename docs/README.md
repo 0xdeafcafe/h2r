@@ -268,11 +268,14 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [map-format.md](formats/map/map-format.md) (**start here**): the cache file (v8) format and the `map` reader; read before the tag docs Also [map-format-records.md](formats/map/map-format-records.md).
 - [map-builder.md](formats/map/map-builder.md): writing whole maps from a tag set (`map::build`): layout, fixups, retail round trips
 - [cache-targets.md](formats/map/cache-targets.md): exporting a map as a cache file for retail Xbox, this engine or MCC (`h2 cache export`): what this engine adds to a map, what the export takes out, each target's bounds
+- [pc-container.md](formats/map/pc-container.md): the Halo 2 Vista and MCC cache containers (`map-pc`): both headers, the index and its addresses, the shared map's slots, MCC's compression, the checksum
+- [pc-layouts.md](formats/tags/pc-layouts.md): Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts (`pc-tags`): the PC schemas, element conversion either way, the evidence per edit
 - [tag-schema.md](formats/tags/tag-schema.md): tag layouts inferred from every retail map; relocating any retail tag (`tags::schema`), shuffle proof, coverage
 - [tag-definitions.md](formats/tags/tag-definitions.md): typed tag definitions (`tags::defs`): every field named or an explicit unknown span; decode, encode, defaults, diff; disc round trip and coverage per group; scenery rebuilt with no template bytes
 - [source-formats.md](formats/tags/source-formats.md): a converted tag's source format marker (`TagFormat`: `bipd·h1`, `bipd·h3`): the tag file's flags, the store, the image's format table, the simulation's lookup
 - [tag-repo.md](formats/tags/tag-repo.md): the loose tag repository: one position-independent file per tag (`tags::repo`), `h2 tags extract` / `h2 tags build`, variants, rebuild proof
 - [low-detail-region.md](formats/tags/low-detail-region.md): the low-detail region a build from loose tags lays: each bitmap copy's pictures cut from its own map's region, a picture no region holds a named error
+- [pc-bitmaps.md](formats/tags/pc-bitmaps.md): bitmap pixels between the Xbox form and Halo 2 PC (`tags::pc_bitmap`): unswizzle, format widening, the Vista and MCC LOD containers
 - [animation.md](formats/tags/animation.md): animation graphs (`jmad`) and frame decompression (`h2 anim`)
 - [bitmaps.md](platform/assets/bitmaps.md): bitmap tags to textures and PNG (`crates/platform/assets`, `h2 bitmap`)
 - [collision.md](formats/tags/collision.md): collision and physics model tags (`h2 collision`)

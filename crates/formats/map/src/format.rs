@@ -92,7 +92,7 @@ impl From<u32> for CacheType {
 }
 
 /// Location of an indexed NUL-terminated string table.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StringTableLocation {
     /// Number of u32 offsets.
     pub count: u32,

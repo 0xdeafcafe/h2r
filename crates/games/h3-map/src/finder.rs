@@ -1,7 +1,14 @@
 //! Halo 3's finder for the Open level picker (`level_sources::Finder`,
 //! docs/dev/multi-game.md, "Level sources"). It claims an Xbox 360 disc
 //! whose maps are cache version 11 (`head`, big-endian version word) and
-//! names its maps by their header's map type (`+0x13c`).
+//! names its maps by their header's map type (`+0x13c`). Loose cache
+//! version 11 maps in a folder (an `h3x/` beside the disc: extra and DLC
+//! maps) are a source of their own, [`DLC_SLUG`]; the import reads the
+//! shared maps they name from the disc (docs/games/h3/import.md, "Loose
+//! maps").
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 use level_sources::{Claim, Disc, Finder, Found, GameInfo, Layout, MapFile, Mode, Registry};
 
@@ -10,6 +17,9 @@ use crate::header::VERSION;
 
 /// The game's key.
 pub const GAME: &str = "halo3";
+
+/// The slug of a folder of loose Halo 3 maps (`h3x/`).
+pub const DLC_SLUG: &str = "halo3-dlc";
 
 /// Halo 3's finder.
 pub struct Halo3;
@@ -20,8 +30,40 @@ pub fn register(r: &mut Registry) {
 }
 
 fn is_h3(m: &MapFile) -> bool {
-    m.head.get(0..4) == Some(b"head")
-        && m.head.get(4..8).is_some_and(|v| u32::from_be_bytes([v[0], v[1], v[2], v[3]]) == VERSION)
+    is_h3_head(&m.head)
+}
+
+/// Whether `head` starts a Halo 3 map: `head`, cache version 11 big-endian.
+fn is_h3_head(head: &[u8]) -> bool {
+    head.get(0..4) == Some(b"head")
+        && head.get(4..8).is_some_and(|v| u32::from_be_bytes([v[0], v[1], v[2], v[3]]) == VERSION)
+}
+
+/// The loose Halo 3 maps in `folder` and its immediate subfolders (the
+/// folders the picker reads, `h3x/` among them), the ones [`Halo3`] claims
+/// as [`DLC_SLUG`], sorted by path. Only each `.map`'s first eight bytes
+/// are read; disc images are not opened.
+pub fn loose_maps(folder: &Path) -> Vec<PathBuf> {
+    let sorted = |dir: &Path| -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map_or_else(|_| Vec::new(), |rd| rd.flatten().map(|e| e.path()).collect());
+        v.sort();
+        v
+    };
+    let top = sorted(folder);
+    let subs: Vec<PathBuf> = top.iter().filter(|p| p.is_dir()).cloned().collect();
+    let mut out = Vec::new();
+    for path in top.into_iter().chain(subs.iter().flat_map(|d| sorted(d))) {
+        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")) || !path.is_file() {
+            continue;
+        }
+        let mut head = Vec::with_capacity(8);
+        let read = std::fs::File::open(&path).and_then(|f| f.take(8).read_to_end(&mut head));
+        if read.is_ok() && is_h3_head(&head) {
+            out.push(path);
+        }
+    }
+    out.sort();
+    out
 }
 
 fn mode_of(m: &MapFile) -> Mode {
@@ -53,7 +95,7 @@ impl Finder for Halo3 {
 
     fn map(&self, map: &MapFile) -> Claim {
         if is_h3(map) {
-            Claim::Rejected("Halo 3 map: import it from the Halo 3 disc".into())
+            Claim::Source(DLC_SLUG, "Xbox 360 DLC")
         } else {
             Claim::Unclaimed
         }
@@ -136,5 +178,59 @@ mod tests {
         assert_eq!((found[0].slug, found[0].edition), ("halo3", "Xbox 360"));
         let modes: Vec<_> = found[0].levels.iter().map(|l| l.mode).collect();
         assert_eq!(modes, [Mode::Campaign, Mode::Multiplayer, Mode::Shared]);
+    }
+
+    #[test]
+    fn loose_cache_version_11_maps_are_a_halo_3_dlc_source() {
+        let loose = |stem: &str, head: Vec<u8>| MapFile {
+            path: PathBuf::from(format!("h3x/{stem}.map")),
+            stem: stem.into(),
+            bytes: head.len() as u64,
+            head,
+            ..MapFile::default()
+        };
+        let mut h2 = vec![0u8; 0x800];
+        h2[0..4].copy_from_slice(b"daeh");
+        h2[4..8].copy_from_slice(&8u32.to_le_bytes());
+        let facts = Facts {
+            folder: PathBuf::from("."),
+            discs: Vec::new(),
+            dirs: vec![level_sources::MapDir {
+                path: PathBuf::from("h3x"),
+                maps: vec![loose("armory", head(1)), loose("halo2map", h2), loose("sandbox", head(1))],
+            }],
+        };
+        let mut r = Registry::new();
+        register(&mut r);
+        let d = r.discover(&facts);
+        assert_eq!(d.sources.len(), 1);
+        let found = &d.sources[0].found;
+        assert_eq!((found.game, found.slug, found.edition), (GAME, DLC_SLUG, "Xbox 360 DLC"));
+        assert_eq!(found.path, PathBuf::from("h3x"));
+        let levels: Vec<_> = found.levels.iter().map(|l| (l.stem.as_str(), l.mode)).collect();
+        assert_eq!(levels, [("armory", Mode::Multiplayer), ("sandbox", Mode::Multiplayer)]);
+        let files: Vec<_> = d.sources[0].files.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(files, [PathBuf::from("h3x/armory.map"), PathBuf::from("h3x/sandbox.map")]);
+        // Only Halo 3 is registered here, so the Halo 2 map is unknown.
+        assert_eq!(d.unknown.len(), 1);
+    }
+
+    #[test]
+    fn loose_maps_lists_the_folders_and_subfolders_halo_3_maps_only() {
+        let t = std::env::temp_dir().join(format!("h3-finder-loose-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let h3x = t.join("h3x");
+        let deep = h3x.join("deeper");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(h3x.join("Armory.MAP"), head(1)).unwrap();
+        std::fs::write(t.join("top.map"), head(1)).unwrap();
+        std::fs::write(h3x.join("notes.txt"), head(1)).unwrap();
+        std::fs::write(h3x.join("h2.map"), b"daeh\x08\0\0\0").unwrap();
+        std::fs::write(h3x.join("short.map"), b"head").unwrap();
+        // Two levels down is past the picker's reach.
+        std::fs::write(deep.join("hidden.map"), head(1)).unwrap();
+        assert_eq!(loose_maps(&t), [h3x.join("Armory.MAP"), t.join("top.map")]);
+        assert!(loose_maps(&t.join("missing")).is_empty());
+        let _ = std::fs::remove_dir_all(&t);
     }
 }
