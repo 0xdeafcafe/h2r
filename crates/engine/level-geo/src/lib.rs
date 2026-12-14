@@ -14,15 +14,18 @@
 
 pub mod ids;
 pub mod limits;
+#[cfg(feature = "sections")]
 pub mod render;
 
 pub use ids::{
     ClusterId, EdgeId, LeafId, Narrow, PlacementId, PlaneId, SectionId, SurfaceId, VertexId,
 };
 pub use limits::GeoLimits;
+#[cfg(feature = "sections")]
 pub use render::WideSection;
 
 /// A structure's geometry and the limits it is held to.
+#[cfg(feature = "sections")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelGeo {
     pub limits: GeoLimits,
@@ -30,6 +33,7 @@ pub struct LevelGeo {
     pub sections: Vec<WideSection>,
 }
 
+#[cfg(feature = "sections")]
 impl LevelGeo {
     /// An empty level held to `limits`.
     pub fn new(limits: GeoLimits) -> Self {
@@ -60,7 +64,7 @@ impl LevelGeo {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sections"))]
 mod tests {
     use super::*;
 

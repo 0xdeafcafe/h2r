@@ -11,7 +11,7 @@ timeline = { path = "../../runtime/timeline" }
 bytemuck = { version = "1", features = ["derive"] }
 host-dirs.workspace = true
 # Typed geometry ids and the guest-boundary packings (`bsp::boundary`).
-level-geo = { path = "../level-geo" }
+level-geo = { path = "../level-geo", default-features = false }
 memmap2 = "0.9"
 sha2.workspace = true
 sim-core.workspace = true
