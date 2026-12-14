@@ -5,7 +5,9 @@
 //!
 //! [`Command`] has the shape of the director's own command
 //! (`firefight::Command`, externally tagged, snake_case), so a call names a
-//! command the way the host log writes it.
+//! command the way the host log writes it. The one difference is
+//! [`Command::PlaceSquadAt`], whose point is in world units here and in
+//! fixed point in the log.
 
 use std::collections::BTreeMap;
 
@@ -237,6 +239,20 @@ impl Arrival {
     }
 }
 
+/// A number of world units or radians in a command: an `f32` on the wire,
+/// compared by its bits so a [`Command`] stays `Eq`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Real(pub f32);
+
+impl PartialEq for Real {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.to_bits() == other.0.to_bits()
+    }
+}
+
+impl Eq for Real {}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
@@ -246,6 +262,29 @@ pub enum Command {
         count: u16,
         zone: u8,
         weapon_tier: u8,
+    },
+    /// `place_squad` with its starts around a point in place of the zone's
+    /// firing positions, each on the ground under it, live ground included.
+    /// The zone still names the squad's firing positions and orders.
+    /// `firefight.command` reads a `place_squad` that carries `at` as this
+    /// command, so a caller writes either name. The host log holds it as a
+    /// `place_squad` whose `at` is in fixed point (`firefight::Spot`).
+    PlaceSquadAt {
+        slot: u8,
+        class: String,
+        count: u16,
+        zone: u8,
+        weapon_tier: u8,
+        /// The point, in world units.
+        at: [Real; 3],
+        /// The radius the starts stay within, in world units: 0 to 32, 3
+        /// when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius: Option<Real>,
+        /// The yaw every start faces, in radians from +x towards +y.
+        /// Absent, each start keeps the facing the kit authored.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facing: Option<Real>,
     },
     /// `place_squad` by drop ship (up to the ship's free seats, the rest on
     /// foot), or on foot where the kit has no ship or path for the zone.
@@ -487,6 +526,48 @@ mod tests {
         ] {
             assert!(from_value::<Command>(value.clone()).is_err(), "{value}");
         }
+    }
+
+    #[test]
+    fn a_squad_at_a_point_names_it_in_world_units() {
+        let value = json!({"place_squad_at": {
+            "slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0,
+            "at": [12.5, -3.0, 7.25], "radius": 2.0, "facing": 1.5,
+        }});
+        let command: Command = from_value(value.clone()).unwrap();
+        assert_eq!(
+            command,
+            Command::PlaceSquadAt {
+                slot: 2,
+                class: "grunt".into(),
+                count: 4,
+                zone: 1,
+                weapon_tier: 0,
+                at: [Real(12.5), Real(-3.0), Real(7.25)],
+                radius: Some(Real(2.0)),
+                facing: Some(Real(1.5)),
+            }
+        );
+        assert_eq!(to_value(command).unwrap(), value);
+        // The radius and the facing are optional; whole numbers are numbers.
+        let bare = json!({"place_squad_at": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [12, -3, 7]}});
+        let Command::PlaceSquadAt { at, radius: None, facing: None, .. } = from_value(bare).unwrap() else {
+            panic!("a place_squad_at");
+        };
+        assert_eq!(at, [Real(12.0), Real(-3.0), Real(7.0)]);
+        // A point is three numbers, and a plain `place_squad` takes none:
+        // `firefight.command` renames one that carries `at` first.
+        for value in [
+            json!({"place_squad_at": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0}}),
+            json!({"place_squad_at": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2]}}),
+            json!({"place_squad_at": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2, null]}}),
+            json!({"place_squad": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2, 3]}}),
+        ] {
+            assert!(from_value::<Command>(value.clone()).is_err(), "{value}");
+        }
+        // Compared by bits: a command with a point is equal to itself.
+        assert_eq!(Real(f32::NAN), Real(f32::NAN));
+        assert_ne!(Real(0.0), Real(-0.0));
     }
 
     #[test]
