@@ -886,6 +886,25 @@ pub fn restructure(
     })
 }
 
+/// The map of package `name` under `<data>/maps/` with its saved edits
+/// applied: what [`restructure`] rebuilds. A derived map's layers need no
+/// disc map.
+pub fn package_map(data_root: &Path, name: &str) -> Result<Vec<u8>> {
+    let maps = content::store::maps_dir(data_root);
+    let lib = content::Library::open(&maps);
+    let package = lib
+        .packages()
+        .iter()
+        .find(|p| p.dir_name() == name)
+        .cloned()
+        .ok_or_else(|| Error::Package(format!("no valid package {name} in {}", maps.display())))?;
+    let pkg = |e: &dyn std::fmt::Display| Error::Package(format!("{name}: {e}"));
+    let mut none: &[u8] = &[];
+    let resolved = lib.resolve_package(&package, &mut none).map_err(|e| pkg(&e))?;
+    let mut none: &[u8] = &[];
+    resolved.read_all(&mut none).map_err(|e| pkg(&e))
+}
+
 /// The shader of `base` a material of an imported mesh names: the `shad` tag
 /// whose path equals `name` ignoring case, `/` read as `\`; else the one
 /// whose last path segment equals it, when exactly one does; else `None`.

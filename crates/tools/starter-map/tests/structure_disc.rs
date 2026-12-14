@@ -12,7 +12,9 @@ tag_defs_data::install_for_tests!();
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 
-use starter_map::{Kind, Mesh, Request, Template, build_with, load_mesh, write};
+use starter_map::{
+    Census, Kind, Mesh, Request, Template, build_with, load_mesh, package_map, restructure, write,
+};
 use structure_import::Mesh as SceneMesh;
 use structure_import::{Material, Options, Picture, Scene, Triangle, Up, glb, gltf, level};
 
@@ -271,6 +273,55 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     eprintln!("glb: {} bytes, {} triangles", glb.len(), again.triangles());
     assert_eq!(again.triangles(), back.triangles());
 
-    // restructure: added when starter_map::restructure lands
+    // 5. The exported scene goes back in as the package's structure, as a
+    // level edited in Blender does, and the scenario's placements stay.
+    let before = Census::read(built.session.scenario().ok_or("the built map has no scenario")?)?;
+    eprintln!(
+        "before: {} spawns, {} flags, {} items",
+        before.spawns.len(),
+        before.flags.len(),
+        before.items.len()
+    );
+    let edited = Mesh { scene: again, options: Options::default(), origin: "import-room-back.glb".into() };
+    let rewritten = restructure(data.path(), &written.name, &edited, &disc)?;
+    assert_eq!(rewritten.dir, written.dir);
+    let report: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(rewritten.dir.join("report.json"))?)?;
+    eprintln!("restructured: {}", serde_json::to_string_pretty(&report["imported"])?);
+    // The last import's shaders go with the old structure: none is matched.
+    let kinds: Vec<&str> = report["imported"]["materials"]
+        .as_array()
+        .ok_or("the report has no imported materials")?
+        .iter()
+        .filter_map(|m| m["kind"].as_str())
+        .collect();
+    assert!(!kinds.contains(&"shader"), "{kinds:?}");
+    assert!(kinds.iter().filter(|k| **k == "picture").count() >= 2, "{kinds:?}");
+
+    let bytes = package_map(data.path(), &written.name)?;
+    let source = scenario_edit::MapSource {
+        path: format!("{}.map", written.name).into(),
+        region: None,
+        store: None,
+        bytes: Some(std::sync::Arc::from(bytes)),
+        shared: None,
+    };
+    let mut s = scenario_edit::Session::new();
+    s.build_scenes = false;
+    s.open_derived(source.clone(), &written.name, None, "")?;
+    let after = Census::read(s.scenario().ok_or("the rebuilt map has no scenario")?)?;
+    assert_eq!(after, before, "the placements stay");
+
+    let mut map = source.open()?;
+    let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
+    let mut files = scenario_edit::scene::resource_files(&source);
+    let twice = level::export(&mut map, &mut raw, &mut files, 0)?;
+    eprintln!(
+        "exported again: {} triangles, {} materials, notes {:?}",
+        twice.scene.triangles(),
+        twice.scene.materials.len(),
+        twice.notes
+    );
+    assert_eq!(twice.scene.triangles(), back.triangles());
     Ok(())
 }
