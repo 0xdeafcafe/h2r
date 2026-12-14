@@ -272,8 +272,8 @@ An existing mode wins. Only requested aliases require a source mode,
 and the build fails if one is missing. The script, seat and marker keep
 their names and positions, preserving the seat admission check at `0xc8200`.
 
-In multiplayer, `SandboxSource::multiplayer_seats` reads both player units from the resolved globals.
-For each imported player it gathers seat labels after sandbox swaps from scenario vehicles, netgame collections and the multiplayer globals' vehicle list.
+In multiplayer, `SandboxSource::multiplayer_seats` reads both player units from the resolved globals, retail Halo 2's as well as imported ones.
+For each player it gathers each vehicle's seats (label and flags) after sandbox swaps from scenario vehicles, netgame collections and the multiplayer globals' vehicle list.
 It follows model attachments to seats on separate turrets. In campaign the scenario supplies the vehicles and scripts can request aliases.
 
 The seat search at `0xc7160` requires an entry action in the mode named by the seat. Retail maps can omit rider animations for vehicles they never spawn.
@@ -281,7 +281,12 @@ The seat search at `0xc7160` requires an entry action in the mode named by the s
 The copy with the most matching modes supplies them first, with ties in variant order.
 
 The builder appends only selected modes and reachable clips, including linked clips, blend screens, sound and effect references and raw resources.
-Original animations keep their indices. A seat absent from every compatible copy still has no rider animation.
+Original animations keep their indices.
+
+A seat absent from every compatible copy (another game's label: Halo 3's `mongoose_d` on a Halo 1 or Halo 2 rider) shares one of the graph's own modes of the same seat kind (driver bit 2, gunner bit 3, else passenger), added under the seat's label by `seat_modes::add` (`SandboxSource::share_seats`, `rider::share`).
+The mode is the first the graph has among, in order: the seats of that kind on the vehicle the rider's own sandbox gives the seat's vehicle's role (its row or its alias's: Halo 2's Mongoose is its Ghost); on every vehicle whose role has the same type word (`vehicle.warthog.troop`: `warthog`); on every vehicle.
+Each rung looks at the rider's sandbox's rows first, then the other sandboxes', then the level's vehicles.
+A label with no mode of its kind anywhere is a gap: listed in `Applied::seat_gaps` (printed by `h2 tags build --sandbox`), logged, and that player cannot take the seat.
 
 Each image key uses only the active mode's choices. `Mix::for_multiplayer` puts the multiplayer AI choice in `characters`. `Mix::for_campaign` records the campaign rules in `gameplay`. Resume uses the saved mix even after the player changes the settings for a new run.
 

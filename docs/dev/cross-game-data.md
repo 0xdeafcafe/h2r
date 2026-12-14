@@ -246,6 +246,27 @@ Elite body, camera and vitality from Bipeds and the first-person hands from
 Weapons. Its HUD follows the HUD axis
 (`sandbox_shipped_elites_draw_the_hud_axiss_player_hud`).
 
+### Seats and riders
+
+Halo 2 offers a unit a seat only when the unit's own graph (`jmad` modes,
+`+0x34`) has a mode named the seat's label (`vehi` seats, `+0x1c8`). Each
+game names its seats (`warthog_d`, Halo 3's `mongoose_d`), so in a mixed
+multiplayer sandbox every player graph (Halo 1's cyborg, Halo 2's and
+Halo 3's Spartan and Elite) is made to answer every seat of every vehicle
+the level can spawn, once, at level build (`SandboxSource::multiplayer_seats`):
+
+| Step | What answers a missing label | Where |
+|---|---|---|
+| 1 | the mode, copied from an installed copy of the same graph with the same skeleton | `rider::complete` |
+| 2 | a mode the graph has, of the seat's kind (driver, gunner, passenger), on the rider's own sandbox's vehicle of the role (row or alias) | `rider::share` |
+| 3 | the same, on any vehicle whose role has the same type word | `rider::share` |
+| 4 | the same, on any vehicle | `rider::share` |
+| gap | nothing: listed in `Applied::seat_gaps` and logged | `SandboxSource::share_seats` |
+
+Steps 2 to 4 add the label as a second name of the found mode
+(`seat_modes::add`); no clip is copied and no existing mode changes. Details:
+[asset-store.md](../games/h1/asset-store.md#mixed-sandboxes).
+
 ## Runtime: where per-game behaviour stays
 
 A game's behaviour stays in its `<game>-sim` and `<game>-runtime` crates,
