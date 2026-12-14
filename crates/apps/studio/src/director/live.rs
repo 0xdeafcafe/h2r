@@ -21,8 +21,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn check() -> Result<Value, String> {
+pub fn check(all: bool) -> Result<Value, String> {
     let opening = place::canyon()?;
+    if all {
+        return place::sweep(&opening);
+    }
     let plan = Plan::default();
     let spare = place::build(1, &plan.design)?;
     Ok(

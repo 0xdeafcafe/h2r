@@ -146,6 +146,24 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         if !ids.insert(&i.id) {
             return Err(format!("duplicate instance {}", i.id));
         }
+        if i.hulls.is_empty() || i.hulls.len() > crate::director::site::MAX_HULLS {
+            return Err(format!("invalid hull count on {}", i.id));
+        }
+        // A concave profile renders as a different shape from the
+        // intersection of its planes. Catch it before it reaches the game.
+        for h in &i.hulls {
+            for &[a, b, c, d] in &h.planes {
+                if !(0.999..=1.001).contains(&a.hypot(b).hypot(c))
+                    || !d.is_finite()
+                    || h.faces
+                        .iter()
+                        .flat_map(|f| &f.ring)
+                        .any(|&[x, y, z]| a * x + b * y + c * z > d + 0.002)
+                {
+                    return Err(format!("invalid convex collision on {}", i.id));
+                }
+            }
+        }
         if place.gate.contains(&i.id) {
             world.gate.extend(&i.hulls);
         } else {
@@ -155,6 +173,30 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     let main = world.path(&place.waypoints, true)?;
     let alternate = world.path(alternative, true)?;
     if !place.gate.is_empty() {
+        // Check both entrances to each gallery and the walk behind its
+        // sill. A player behind that lip can stand to see across it.
+        for s in [-1., 1.] {
+            let x = place.exit[0] - 80.;
+            let z = super::BED;
+            world.path(
+                &[
+                    [x + 1.9, s * 6., z],
+                    [x + 1.9, s * 10., z],
+                    [x + 8.1, s * 10., z],
+                    [x + 8.1, s * 6., z],
+                ],
+                false,
+            )?;
+            let covered = |eye: f32| {
+                world
+                    .solids
+                    .iter()
+                    .any(|h| intersects(h, [x + 3.5, s * 6.6, z + eye], 0., 0.))
+            };
+            if covered(0.6) || !covered(0.36) {
+                return Err(format!("invalid gallery sightline at {x}"));
+            }
+        }
         let &[x, y, z] = place
             .waypoints
             .iter()
@@ -189,5 +231,137 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     Ok(
         json!({"seams":seams,"max_grade_deg":main.max(alternate),"arrival_sites":place.arrivals.len(),
         "walking_markers":place.to_deck.len(),"exit_sealed":!world.gate.is_empty()}),
+    )
+}
+
+/// Equality of the complete edge, including both shoulders, lets any
+/// accepted variant in a slot precede any variant in the next.
+fn edge(p: &Place, east: bool) -> Vec<u32> {
+    let at = if east {
+        (p.exit[0] / 32.) as i32 - 1
+    } else {
+        (p.entry[0] / 32.) as i32
+    };
+    let mut out = Vec::new();
+    let mut patches = p
+        .patches
+        .iter()
+        .filter(|cell| cell.at[0] == at)
+        .collect::<Vec<_>>();
+    patches.sort_by_key(|cell| cell.at[1]);
+    for patch in patches {
+        out.extend((0..65).map(|j| patch.z(if east { 64 } else { 0 }, j).to_bits()));
+    }
+    out
+}
+
+#[derive(Default)]
+struct Slot {
+    count: usize,
+    patches: usize,
+    instances: usize,
+    hulls: usize,
+    west: Vec<u32>,
+    east: Vec<u32>,
+}
+
+impl Slot {
+    fn record(&mut self, place: &Place, terminal: bool) -> Result<(), String> {
+        if place.gate.is_empty() != terminal {
+            return Err("incorrect gate for slot".into());
+        }
+        for (east, profile) in [(false, &mut self.west), (true, &mut self.east)] {
+            if terminal && east {
+                continue;
+            }
+            let sample = edge(place, east);
+            if sample.len() != 6 * 65 {
+                return Err("missing port samples".into());
+            }
+            if !profile.is_empty() && *profile != sample {
+                return Err("a revision moved its port".into());
+            }
+            *profile = sample;
+        }
+        self.count += 1;
+        self.patches = self.patches.max(place.patches.len());
+        self.instances = self.instances.max(place.instances.len());
+        self.hulls = self
+            .hulls
+            .max(place.instances.iter().map(|i| i.hulls.len()).sum());
+        Ok(())
+    }
+}
+
+fn sweep_slot(index: u32) -> Result<Slot, String> {
+    use super::{Approach, Design, Exit, Kind, Layout, MAX_INDEX, Scale, Side};
+    let mut slot = Slot::default();
+    for kind in [Kind::Freight, Kind::Shore, Kind::Landing] {
+        for side in [Side::North, Side::South] {
+            for approach in [Approach::Split, Approach::Switchback] {
+                for scale in [Scale::Compact, Scale::Wide] {
+                    let mut layout = Layout::destination(
+                        index,
+                        Design {
+                            kind,
+                            side,
+                            approach,
+                            scale,
+                            exit: Exit::Tunnel,
+                        },
+                    );
+                    // Exit style controls the overhead kit alone. Both
+                    // assemblies still go through the full route checks.
+                    let terrain = layout
+                        .ground()
+                        .map_err(|e| format!("slot {index} {:?}: {e}", layout.design))?;
+                    for exit in [Exit::Tunnel, Exit::Pass] {
+                        layout.design.exit = exit;
+                        layout
+                            .with_ground(terrain.clone())
+                            .and_then(|p| slot.record(&p, index == MAX_INDEX))
+                            .map_err(|e| format!("slot {index} {:?}: {e}", layout.design))?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(slot)
+}
+
+/// The slow, explicitly requested offline check. One worker per destination
+/// bounds both concurrency and memory. Each retains only two edge profiles.
+pub(in crate::director::live) fn sweep(opening: &Place) -> Result<Value, String> {
+    use super::MAX_INDEX;
+    let slots = std::thread::scope(|scope| {
+        let jobs = (1..=MAX_INDEX)
+            .map(|i| scope.spawn(move || sweep_slot(i)))
+            .collect::<Vec<_>>();
+        jobs.into_iter()
+            .map(|job| job.join().map_err(|_| "geometry worker failed")?)
+            .collect::<Result<Vec<_>, String>>()
+    })?;
+    let mut previous = edge(opening, true);
+    let mut patches = opening.patches.len();
+    let mut instances = opening.instances.len();
+    let mut hulls: usize = opening.instances.iter().map(|i| i.hulls.len()).sum();
+    for (i, s) in slots.iter().enumerate() {
+        if previous != s.west {
+            return Err(format!("open seam before destination {}", i + 1));
+        }
+        previous = s.east.clone();
+        patches += s.patches;
+        instances += s.instances;
+        hulls += s.hulls;
+    }
+    if patches > 256 || instances > 1024 {
+        return Err(format!(
+            "route capacity exceeded: {patches} patches, {instances} instances"
+        ));
+    }
+    Ok(
+        json!({"sweep":{"slots":slots.len(),"designs":slots[0].count,
+        "checked":slots.iter().map(|s|s.count).sum::<usize>(),
+        "max_patches":patches,"max_instances":instances,"max_hulls":hulls,"joins":slots.len()}}),
     )
 }

@@ -254,6 +254,8 @@ fn incursion_requires_explicit_source_and_a_pair_before_spawning() {
         json!({"action":"start","source":"scripted","observe_only":1}),
         json!({"action":"start","source":"policy"}),
         json!({"action":"stop","source":"rush"}),
+        json!({"action":"status","all":true}),
+        json!({"action":"check","all":1}),
     ] {
         assert_eq!(call(params).unwrap_err().code, code::INVALID_PARAMS);
     }

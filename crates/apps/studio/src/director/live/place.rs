@@ -100,13 +100,7 @@ pub(super) fn build(index: u32, design: &Design) -> Result<Place, String> {
     if !(1..=MAX_INDEX).contains(&index) {
         return Err(format!("destination index must be in 1..={MAX_INDEX}"));
     }
-    Layout {
-        index,
-        x: CANYON + WIDTH * (index - 1) as f32,
-        len: WIDTH,
-        design: *design,
-    }
-    .solve()
+    Layout::destination(index, *design).solve()
 }
 
 struct Layout {
@@ -117,6 +111,15 @@ struct Layout {
 }
 
 impl Layout {
+    fn destination(index: u32, design: Design) -> Self {
+        Self {
+            index,
+            x: CANYON + WIDTH * (index - 1) as f32,
+            len: WIDTH,
+            design,
+        }
+    }
+
     fn side(&self) -> f32 {
         if self.design.side == Side::North {
             1.
@@ -134,9 +137,12 @@ impl Layout {
     }
 
     fn solve(&self) -> Result<Place, String> {
+        self.with_ground(self.ground()?)
+    }
+
+    fn with_ground(&self, patches: Vec<Patch>) -> Result<Place, String> {
         let canyon = self.index == 0;
         let terminal = self.index == MAX_INDEX;
-        let patches = self.ground()?;
         let (instances, gate) = self.structures(&patches)?;
         let x = self.x;
         let y = self.side() * self.depth();
@@ -211,6 +217,8 @@ impl Layout {
         Ok(result)
     }
 }
+
+pub(super) use check::sweep;
 
 #[cfg(test)]
 mod tests;

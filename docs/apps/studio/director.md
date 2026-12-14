@@ -38,8 +38,8 @@ for the match. The player gets no model dialogue.
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
 The pilot supports one human and up to four destinations after the canyon.
-The Director chooses from a kit of places and approaches. The shore has a
-rocky beach and solid pier without rendered water.
+The Director places human bases beside split Forerunner spires and sheltered
+galleries. The shore has a rocky beach and solid pier without rendered water.
 
 | Stage | What happens |
 |---|---|
@@ -56,14 +56,14 @@ to deploy can leave a working control. That control still needs to be held.
 
 ### Incursion API
 
-`director.incursion {action?, source?, observe_only?}` controls the run.
+`director.incursion {action?, source?, observe_only?, all?}` controls the run.
 Only the owner may start or stop. The parameters `source` and
 `observe_only` apply only to `start`. The Falls Road blockout and adaptive
 run cannot own the game at the same time.
 
 | Action | Result |
 |---|---|
-| `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations}`. |
+| `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations}`. With `all: true`, check all 48 designs in each of four slots, including joins and capacity. Returns a compact `sweep` report. |
 | `start` | Requires `source` set to `rush` or `scripted`. Set `observe_only: true` for an observation trial. Returns the initial report. The first Rush start may return `REFUSED` while Studio checks the account. `director.status` shows account readiness. |
 | `status` (default) | Returns `state` and, when present, `run`, `source`, `session`, `trace`, the latest observation and `error`, `brain_error` or `trace_error`. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
 | `stop` | Requests shutdown and reports the current state. |

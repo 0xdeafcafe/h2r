@@ -68,9 +68,9 @@ pub struct DirectorApi;
 const METHODS: &[MethodDef] = &[
     def(
         m::DIRECTOR_INCURSION,
-        "Adaptive Incursion. Status is the default. Check builds the canyon and a checked continuation offline. Only the owner may start or stop. Start requires a paired Incursion game and an explicit source. Rush starts one Codex session. Scripted is a bounded test fixture without a model. Observe only records decisions without publishing.",
-        r#"{"action?":"status|check|start|stop","source?":"rush|scripted","observe_only?":"boolean"}"#,
-        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer"}"#,
+        "Adaptive Incursion. Status is the default. Check builds the canyon and default continuation offline. Check with all=true tests every supported design in every slot and returns a compact summary. Only the owner may start or stop. Start requires a paired Incursion game and an explicit source. Rush starts one Codex session. Scripted is a bounded test fixture without a model. Observe only records decisions without publishing.",
+        r#"{"action?":"status|check|start|stop","all?":"boolean","source?":"rush|scripted","observe_only?":"boolean"}"#,
+        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report"}"#,
         r#"{"action":"status"}"#,
     ),
     def(
@@ -259,6 +259,9 @@ impl Provider for DirectorApi {
 
 fn incursion(app: &mut App, p: &Value) -> Reply {
     use crate::director::live;
+    if p["action"] != "check" && p.get("all").is_some() {
+        return Err(invalid("all applies only to check"));
+    }
     if p["action"] != "start" && (p.get("source").is_some() || p.get("observe_only").is_some()) {
         return Err(invalid("source and observe_only apply only to start"));
     }
@@ -266,7 +269,7 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         None => return Ok(app.incursion.status()),
         Some(a) if a == "status" => return Ok(app.incursion.status()),
         Some(a) if a == "stop" => return Ok(app.incursion.stop()),
-        Some(a) if a == "check" => return live::check().map_err(|e| err(code::FAILED, e)),
+        Some(a) if a == "check" => return live::check(opt_flag(p, "all")?).map_err(|e| err(code::FAILED, e)),
         Some(a) if a == "start" => {}
         _ => return Err(invalid("action must be status, check, start or stop")),
     }

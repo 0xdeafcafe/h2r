@@ -414,9 +414,12 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 
 ### Director
 
-`director.incursion {action?, source?, observe_only?}` runs
+`director.incursion {action?, source?, observe_only?, all?}` runs
 [adaptive Incursion](../director.md#incursion-api). Call `check` offline
-or omit the action for `status`. The owner can `start` with `source`
+or omit the action for `status`. Only `check` accepts `all: true`. It checks
+every design in every slot and returns `sweep` with `slots`, `designs`,
+`checked`, `joins` and the worst-case `max_patches`, `max_instances` and
+`max_hulls` for a complete run. The owner can `start` with `source`
 set to `rush` or `scripted`, and `stop`. Set `observe_only` to record
 proposals without publishing.
 

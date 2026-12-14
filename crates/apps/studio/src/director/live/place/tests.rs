@@ -47,12 +47,12 @@ fn revising_a_destination_keeps_the_port_but_changes_both_approaches_and_the_lan
         initial
             .instances
             .iter()
-            .filter(|i| i.id.contains(".cut."))
+            .filter(|i| i.id.contains(".vault."))
             .count()
             > replacement
                 .instances
                 .iter()
-                .filter(|i| i.id.contains(".cut."))
+                .filter(|i| i.id.contains(".vault."))
                 .count()
     );
 
@@ -121,5 +121,47 @@ fn invalid_ground_and_obstructed_gates_are_rejected_before_publication() {
         check::verify(&place, &alternative)
             .unwrap_err()
             .contains("blocked route")
+    );
+}
+
+#[test]
+fn mirrored_gate_leaves_match_their_collision_and_release_together() {
+    let mut p = build(
+        1,
+        &Design {
+            side: Side::South,
+            ..Design::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(p.gate.len(), 2);
+    for leaf in &p.gate {
+        let instance = p.instances.iter().find(|i| &i.id == leaf).unwrap();
+        assert!(instance.hulls.len() > 1);
+        for h in &instance.hulls {
+            assert_eq!(h.faces.len(), h.planes.len());
+            for (face, &[a, b, c, d]) in h.faces.iter().zip(&h.planes) {
+                assert!(
+                    face.ring
+                        .iter()
+                        .all(|&[x, y, z]| (a * x + b * y + c * z - d).abs() < 0.002)
+                );
+                let [p, q, r, ..] = face.ring[..] else {
+                    panic!("degenerate panel")
+                };
+                let [u, v, w] = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+                let [x, y, z] = [r[0] - p[0], r[1] - p[1], r[2] - p[2]];
+                assert!((v * z - w * y) * a + (w * x - u * z) * b + (u * y - v * x) * c > 0.);
+            }
+        }
+    }
+    let leaf = p.gate[0].clone();
+    let h = &mut p.instances.iter_mut().find(|i| i.id == leaf).unwrap().hulls[0];
+    h.planes[0][3] -= 1.;
+    let alt: Vec<Point> = serde_json::from_value(p.report["alternative"].clone()).unwrap();
+    assert!(
+        check::verify(&p, &alt)
+            .unwrap_err()
+            .contains("convex collision")
     );
 }
