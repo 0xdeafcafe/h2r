@@ -33,6 +33,7 @@ license = "WTFPL"
 [workspace.dependencies]
 mem-watch = { path = "crates/runtime/mem-watch" }
 hs = { path = "crates/formats/hs" }
+jma = { path = "crates/formats/jma" }
 tags = { path = "crates/formats/tags" }
 tag-repo-build = { path = "crates/formats/tag-repo-build" }
 tag-writers = { path = "crates/formats/tag-writers" }
