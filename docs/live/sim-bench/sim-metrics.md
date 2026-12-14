@@ -67,6 +67,12 @@ fixups over the match, per tick (`runtime::window_process_stats`); the
 report has no `flat` without a window. Both count from the tick the
 match begins.
 
+At binding, `sim_glue` prepares the loaded map's sight triangles
+(`bots::los::Walls::prepare_sight`, [switch](../../runtime/switches.md)).
+Each triangle takes 36 bytes for its origin and two edges. Sight checks
+keep the same grid walk, intersection arithmetic and open endpoints.
+The cache belongs to the map and leaves the on-disk format unchanged.
+
 The phantoms' action build is not in `bots_ms_per_tick`
 ([sim-headless-skips.md](sim-headless-skips.md)). At the remote
 gather each phantom's pad goes through retail's local action builder in

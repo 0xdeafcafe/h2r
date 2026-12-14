@@ -37,6 +37,8 @@ fn dot(a: V3, b: V3) -> f32 {
 pub struct Walls {
     pub tris: Vec<[V3; 3]>,
     grid: Grid,
+    /// Sim matches reuse the two edge differences of each immutable triangle.
+    sight: OnceLock<Arc<[RayTriangle]>>,
     /// The map's visibility grid, built from these triangles
     /// (`crate::vis`): [`Walls::clear`] skips the walk for a pair of
     /// cells that never see each other. Set once, in place, so a grid
@@ -145,6 +147,7 @@ impl Walls {
         Walls {
             tris,
             grid: Grid::new(grid),
+            sight: OnceLock::new(),
             vis: OnceLock::new(),
             glass: Vec::new(),
         }
@@ -191,6 +194,12 @@ impl Walls {
         }
     }
 
+    /// Build once at match binding, outside the timed loop. Like the XY
+    /// buckets this belongs to this map only and never enters its cache file.
+    pub fn prepare_sight(&self) {
+        self.sight.get_or_init(|| self.tris.iter().map(RayTriangle::new).collect());
+    }
+
     /// Whether nothing solid is between `a` and `b`. With a visibility
     /// grid attached, a segment between two cells that never see each
     /// other is blocked without the walk: the same answer, proved when the
@@ -202,6 +211,9 @@ impl Walls {
             return false;
         }
         let d = sub(b, a);
+        if let Some(edges) = self.sight.get() {
+            return self.walk(a, b, d, |t| !edges[t as usize].crossing(a, d).is_some_and(open));
+        }
         self.walk(a, b, d, |t| !hits(&self.tris[t as usize], a, d))
     }
 
@@ -358,6 +370,7 @@ fn crossing(t: &[V3; 3], o: V3, d: V3) -> Option<f32> {
     RayTriangle::new(t).crossing(o, d)
 }
 
+#[derive(Debug)]
 struct RayTriangle {
     v: V3,
     e1: V3,
@@ -467,7 +480,7 @@ impl RayOrigin {
     }
 }
 
-/// Cached triangle edges used only during visibility generation. Shares the
+/// Cached triangle edges for visibility generation. Shares the
 /// same bucket traversal with sight rays and preserves candidate order.
 pub(crate) struct BuildRays<'a> {
     walls: &'a Walls,
@@ -582,6 +595,27 @@ mod tests {
             for (a, b) in [(a, b), (b, a)] {
                 let expected = walls.tris.iter().all(|t| !hits(t, a, sub(b, a)));
                 assert_eq!(walls.clear(a, b), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn prepared_sight_matches_the_scalar_walk_in_both_directions() {
+        let mut seed = 42u32;
+        let mut coord = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as f32 / 1048576.0 - 8.0
+        };
+        let mut point = || [coord(), coord(), coord()];
+        let raw = Walls::new((0..96).map(|_| [point(), point(), point()]).collect());
+        let prepared = raw.clone();
+        prepared.prepare_sight();
+        prepared.prepare_sight();
+        for _ in 0..2048 {
+            let a = point();
+            let b = point();
+            for (a, b) in [(a, b), (b, a), (a, a), (a, raw.tris[0][0])] {
+                assert_eq!(prepared.clear(a, b), raw.clear(a, b), "{a:?} to {b:?}");
             }
         }
     }

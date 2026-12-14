@@ -1718,6 +1718,7 @@ impl hooks::Feature for SimMetrics {
             .switches()
             .implementation("sim.arena-hash", false)
             .then(|| Mutex::new(Vec::new()));
+        let bot_edges = b.switches().implementation("sim.bot-edges", true);
         let projected = b.switches().implementation("sim.metrics-projection", true);
         let page_census = b.switches().implementation("sim.page-census", true);
         me.lock().pages.enabled = page_census;
@@ -1830,6 +1831,9 @@ impl hooks::Feature for SimMetrics {
                                 me.end(&mut s, End::GameOver);
                             }
                             return;
+                        }
+                        if bot_edges && let Some(map) = bots::cache::current() {
+                            map.walls.prepare_sight();
                         }
                         s.phase = Phase::Playing;
                         let now = Instant::now();
