@@ -35,9 +35,17 @@ static REGISTERED: AtomicBool = AtomicBool::new(false);
 
 /// Replaces the set. An empty one clears it.
 pub fn publish(hulls: Vec<Hull>) {
+    crate::live_faces::publish(&hulls);
     let any = !hulls.is_empty();
     *HULLS.write().unwrap_or_else(|e| e.into_inner()) = any.then(|| Arc::new(hulls));
     ANY.store(any, Ordering::Release);
+}
+
+/// The face polygons of `hull`, one per plane, counter-clockwise seen from
+/// outside and at most [`crate::live_faces::MAX_RING`] corners each (a larger
+/// face is a fan of them). A plane with no area is left out.
+pub fn faces(hull: &Hull) -> Vec<crate::live_faces::Face> {
+    crate::live_faces::faces_of(hull)
 }
 
 /// The hulls now, or none.
