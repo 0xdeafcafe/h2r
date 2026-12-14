@@ -51,7 +51,7 @@ impl ChatSend for RushSend {
     fn send(&self, session: &str, text: &str) -> Result<(), String> {
         use std::io::Write;
         use std::process::{Command, Stdio};
-        let rush = crate::ui::console::chat::find_rush()?;
+        let rush = crate::app::rush_run::find_rush()?;
         let mut cmd = Command::new(rush);
         for k in super::chat_session::inherited_agent_env() {
             cmd.env_remove(k);
