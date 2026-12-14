@@ -9,6 +9,12 @@ fn key(path: &str) -> TagKey {
     TagKey::new(content::map::FourCC(*b"shad"), path)
 }
 
+/// `b` without its timings, which differ from run to run.
+fn untimed(mut b: Built) -> Built {
+    b.report.timings.clear();
+    b
+}
+
 fn any_shader(name: &str) -> Option<TagKey> {
     Some(key(name))
 }
@@ -306,7 +312,7 @@ fn the_same_scene_builds_the_same_twice() {
     let a = build(&scene, &Options::default(), &any_shader).unwrap();
     let b = build(&scene, &Options::default(), &any_shader).unwrap();
     assert_eq!(a.brushed, b.brushed);
-    assert_eq!(a.report, b.report);
+    assert_eq!(untimed(a).report, untimed(b).report);
 }
 
 #[test]
@@ -565,7 +571,7 @@ fn a_doorway_portal_makes_two_rooms() {
     assert_eq!(r.faces_unplaced, 0);
     faces_in_their_rooms(&b);
     assert!(r.problems.is_empty(), "{:?}", r.problems);
-    assert_eq!(b, build_rooms(&quads), "the same scene builds the same");
+    assert_eq!(untimed(b), untimed(build_rooms(&quads)), "the same scene builds the same");
 }
 
 #[test]
@@ -936,7 +942,7 @@ fn a_box_through_the_floor_leaves_two_rooms() {
     assert!(z.face.iter().all(|&c| c < 2), "{:?}", z.face);
     assert!(z.leaves.iter().all(|&c| c < 2));
     assert_ne!(room_at(&b, room_centre(0)), room_at(&b, room_centre(1)));
-    assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
+    assert_eq!(untimed(b), untimed(build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds")));
 }
 
 #[test]
@@ -1007,7 +1013,7 @@ fn a_crate_through_the_floor_cuts_no_face() {
     let pieces: Vec<usize> = (0..b.brushed.material.len()).filter(|&i| b.brushed.material[i] == carpet).collect();
     assert_eq!(pieces.len(), 2);
     assert_ne!(z.face[pieces[0]], z.face[pieces[1]]);
-    assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
+    assert_eq!(untimed(b), untimed(build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds")));
 }
 
 #[test]
