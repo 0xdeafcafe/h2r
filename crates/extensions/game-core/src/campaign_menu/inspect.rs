@@ -258,7 +258,7 @@ mod tests {
         assert_eq!(sandbox["page"], "sandbox");
         assert_eq!(sandbox["rows"].as_array().unwrap().len(), 8);
         assert_eq!(sandbox["rows"][0], "review");
-        assert_eq!(sandbox["rows"][5], "game.sandbox.characters");
+        assert_eq!(sandbox["rows"][7], "game.sandbox.characters");
         assert_eq!(
             sandbox["list"]["press_record"],
             screen + ui::LIST + ui::CONTROLS_PRESS

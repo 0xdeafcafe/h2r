@@ -268,8 +268,10 @@ Laid out as the level select is (`skulls_menu::LIST_LAYOUT`, `FRAME`,
   insertion names and preload zones alone cannot restore mission scripts,
   encounters or objectives at a later start.
 - **Skulls** follows Difficulty. Its first row opens **Sandbox**, where
-  the player can select a preset or choose HUD, Gameplay, Player, AI
-  Characters, Weapons and Vehicles independently. The first Sandbox row
+  **All** sets **Gameplay**, **HUD**, **Weapons**, **Vehicles**, **Player**
+  and **AI Characters** together. Each row shows its effective choice.
+  Changing one row leaves the others alone. **All** shows **Custom** when
+  the choices differ. Multiplayer saves its own mix. The first Sandbox row
   opens **Review Mission** with the game, level, rally point, difficulty,
   enabled skulls and resolved settings. **Play** starts the mission.
   B steps back one page at a time. See [Skulls](../../extensions/game/skulls.md).

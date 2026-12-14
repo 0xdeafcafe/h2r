@@ -510,18 +510,18 @@ mod tests {
                 "Legendary",
                 "Skulls on",
                 "2",
-                "HUD",
-                "Halo 3",
                 "Gameplay",
                 "Halo 1",
-                "Player",
-                "Native",
-                "AI Characters",
+                "HUD",
                 "Halo 3",
                 "Weapons",
                 "Halo 1",
                 "Vehicles",
                 "Halo 2",
+                "Player",
+                "Native",
+                "AI Characters",
+                "Halo 3",
             ]
         );
         let panel = stats::panel(SCREEN);
