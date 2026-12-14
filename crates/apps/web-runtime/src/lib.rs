@@ -43,6 +43,8 @@ mod exports;
 pub mod content;
 #[cfg(feature = "machine")]
 pub mod extra;
+#[cfg(feature = "halo1")]
+pub mod halo1;
 #[cfg(feature = "machine")]
 pub mod lifted;
 #[cfg(feature = "machine")]

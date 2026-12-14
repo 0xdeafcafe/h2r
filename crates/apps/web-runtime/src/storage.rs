@@ -39,7 +39,21 @@ pub fn partition_device(n: u8) -> String {
 pub fn open_disc<S: DiscSource + Send + 'static>(
     source: S,
 ) -> std::result::Result<vfs::DiscBackend<vfs::StreamReader>, String> {
-    vfs::DiscBackend::shared(std::sync::Arc::new(SharedDisc::new(source))).map_err(|e| format!("disc: {e:?}"))
+    open_disc_shared(source).map(|(_, backend)| backend)
+}
+
+/// [`open_disc`], and the shared reader it reads through, for a reader of
+/// the same disc beside the guest's (`crate::halo1`: the Halo 1 import reads
+/// Halo 2's `default.xbe` through it).
+pub fn open_disc_shared<S: DiscSource + Send + 'static>(
+    source: S,
+) -> std::result::Result<
+    (Arc<dyn vfs::ReadAt + Send + Sync>, vfs::DiscBackend<vfs::StreamReader>),
+    String,
+> {
+    let reader: Arc<dyn vfs::ReadAt + Send + Sync> = Arc::new(SharedDisc::new(source));
+    let backend = vfs::DiscBackend::shared(Arc::clone(&reader)).map_err(|e| format!("disc: {e:?}"))?;
+    Ok((reader, backend))
 }
 
 /// A [`DiscSource`] read through a block cache ([`BlockCache`]) behind a

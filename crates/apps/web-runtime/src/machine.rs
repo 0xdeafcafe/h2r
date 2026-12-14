@@ -151,6 +151,9 @@ pub struct WebMachine {
     storage: Option<Storage>,
     /// The visitor's other discs (`crate::extra`), as the page gave them before init.
     extras: crate::extra::ExtraDiscs,
+    /// Halo 2's disc as one shared reader (`storage::open_disc_shared`), for
+    /// the import of another game's disc that reads it (`crate::halo1`).
+    halo2_disc: Option<Arc<dyn vfs::ReadAt + Send + Sync>>,
     launches: Option<Launches>,
     finished: Option<(StepOutcome, String)>,
     spent: Phases,
@@ -180,7 +183,7 @@ impl WebMachine {
         saves: Option<&[u8]>,
     ) -> Result<Self, String> {
         push_host_clocks(&*clock);
-        let mut disc = storage::open_disc(disc)?;
+        let (halo2_reader, mut disc) = storage::open_disc_shared(disc)?;
         let xbe_bytes = storage::read_file(&mut disc, "default.xbe")?;
         let title_id = xbe::Xbe::parse(&xbe_bytes)
             .map_err(|e| format!("default.xbe: {e:?}"))?
@@ -236,6 +239,7 @@ impl WebMachine {
         let mut web = Self::from_machine(machine, options, clock);
         web.storage = Some(store);
         web.extras = extras;
+        web.halo2_disc = Some(halo2_reader);
         crate::services::attach(&web, &xbe_bytes, options.live.as_ref())?;
         #[cfg(feature = "services")]
         web.set_launches(Box::new(crate::services::take_launch));
@@ -261,6 +265,7 @@ impl WebMachine {
             presenter: None,
             storage: None,
             extras: crate::extra::ExtraDiscs::none(),
+            halo2_disc: None,
             launches: None,
             finished: None,
             spent: Phases::default(),
@@ -322,6 +327,12 @@ impl WebMachine {
     /// The visitor's other discs the page gave (`crate::extra`).
     pub fn extras(&self) -> &crate::extra::ExtraDiscs {
         &self.extras
+    }
+
+    /// Halo 2's disc as one shared reader, when the machine booted from one
+    /// ([`WebMachine::init`]).
+    pub fn halo2_disc(&self) -> Option<Arc<dyn vfs::ReadAt + Send + Sync>> {
+        self.halo2_disc.clone()
     }
 
     /// The signal the guest's swap raises; clone it into the D3D glue.

@@ -1,7 +1,7 @@
 # Halo 1 levels in the tag store
 
 Status: Built ([asset-store.md](asset-store.md) is the store). The Xbox disc import is written and not run on real data; the Custom Edition import is run.
-Code: `crates/games/h1-convert/src/level.rs`, `crates/games/h1-convert/src/convert/multiplayer.rs`, `crates/games/h1-campaign/src/lib.rs` (`convert_set`), `crates/apps/cmd-h1/src/h1_store_import.rs`.
+Code: `crates/games/h1-convert/src/level.rs`, `crates/games/h1-convert/src/convert/multiplayer.rs`, `crates/games/h1-campaign/src/lib.rs` (`convert_set`), `crates/games/h1-import/src/import.rs`.
 Switch: none.
 
 A level is a scenario, its BSPs and lightmaps, and the few tags only it has.
@@ -93,4 +93,4 @@ is a named error.
 | Item | State | Where |
 |---|---|---|
 | Xbox disc import on real data | written, not run | `h1_import_tests.rs` (`#[ignore]`) |
-| Custom Edition campaign maps | named error | `h1_store_import.rs` |
+| Custom Edition campaign maps | named error | `crates/games/h1-import/src/import.rs` |

@@ -8,7 +8,7 @@ Switch: none. Evidence: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-so
 
 The importer schedules each sound once per source. A loop’s tracks and details precede the first loop that uses them. Remaining sounds follow in tag order.
 
-The importer reads compressed samples on the calling thread and uses `import_workers::ordered` for up to four concurrent conversions. Each worker decodes, mixes, resamples, encodes and packs one sound. The caller writes tags and records variants and errors in source order, so each loop can reference only the sounds already written successfully.
+The importer reads compressed samples on the calling thread and uses `h1_import::workers::ordered` for up to four concurrent conversions. Each worker decodes, mixes, resamples, encodes and packs one sound. The caller writes tags and records variants and errors in source order, so each loop can reference only the sounds already written successfully.
 
 The run keeps up to 8,192 successful conversions as hashes and report totals, without retaining any audio. A SHA-256 digest covers the converter version, tag path, flags, class, codec, playback and scale, ranges, permutations, chunk metadata and resolved sample bytes. The digest excludes the resource datum because each map assigns its own.
 

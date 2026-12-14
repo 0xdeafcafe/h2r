@@ -684,38 +684,6 @@ pub fn read_h2_map(disc: &Path, name: &str) -> Result<Vec<u8>> {
     Ok(iso.read(&e)?)
 }
 
-/// The scripts layer's tables: Halo 1's XBE (from the Halo 1 disc), Halo
-/// 2's, and the exported Halo 2 scenarios. `None` for a bare map.
-pub fn campaign_scripting(
-    h1: &Path,
-    h2: &Path,
-    repo: &tags::repo::TagRepo,
-) -> Result<Option<h1_campaign::Scripting>> {
-    let f = File::open(h1)?;
-    let Ok(mut iso) = Xiso::open(BufReader::new(f)) else {
-        return Ok(None);
-    };
-    let e = iso
-        .find("/default.xbe")
-        .context("no default.xbe on the Halo 1 disc")?;
-    let h1_xbe = iso.read(&e)?;
-    let mut iso = Xiso::open(BufReader::new(File::open(h2)?))?;
-    let e = iso
-        .find("default.xbe")
-        .context("no default.xbe on the Halo 2 disc")?;
-    let h2_xbe = iso.read(&e)?;
-    Ok(Some(h1_campaign::Scripting::from_repo(&h1_xbe, &h2_xbe, repo)?))
-}
-
-/// The campaign conversion's layers: everything, scripts when the Halo 1
-/// disc's XBE gave them, and all the sounds they reference.
-pub fn campaign_options(scripts: Option<&h1_campaign::Scripting>) -> h1_campaign::Options<'_> {
-    h1_campaign::Options {
-        scripts,
-        ..Default::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #[test]

@@ -1,11 +1,8 @@
 use super::*;
-use std::fs::File;
-use std::io::BufReader;
 
 use h1_map::disc::Disc;
 use h1_store::SourceKind;
 use map::build::Block;
-use xiso::Xiso;
 
 fn tag(k: &TagKey, refs: &[&TagKey]) -> LooseTag {
     let mut ids = h1_store::Refs::new();
@@ -93,9 +90,10 @@ fn elite_selects_its_disc_copies_and_preserves_shared_multiplayer_copies() {
 fn multiplayer_only_elite_has_a_complete_loose_body_and_fitted_arms() {
     use super::super::{DiscIndex, open_source};
     let path = std::path::PathBuf::from(std::env::var_os("H1_ISO").expect("set H1_ISO"));
-    let mut iso = Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
+    let src = crate::disc::DiscRef::Path(path);
+    let mut iso = src.open().unwrap();
     let disc = Disc::open(&mut iso).unwrap();
-    let mut disc = DiscSource { path, iso, disc };
+    let mut disc = DiscSource { src, iso, disc };
     let source = Source {
         kind: SourceKind::Disc,
         stem: "bloodgulch".into(),

@@ -141,9 +141,10 @@ fn disc_prefetch_hashes_the_compressed_bytes_and_preserves_plan_order() {
         ("gamma.map", maps[2].clone()),
     ]);
     std::fs::write(&path, image).unwrap();
-    let mut iso = Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
+    let src = DiscRef::Path(path);
+    let mut iso = src.open().unwrap();
     let disc = Disc::open(&mut iso).unwrap();
-    let mut original = DiscSource { path, iso, disc };
+    let mut original = DiscSource { src, iso, disc };
     let index = DiscIndex::from(&original);
     let sources = ["gamma", "alpha", "bravo"].map(|stem| source(stem, SourceKind::Disc));
     let mut seen = Vec::new();
@@ -187,22 +188,6 @@ fn a_bad_prefetched_source_is_reported_in_place_and_does_not_block_cache_hits() 
         let names: Vec<_> = store.sources().into_iter().map(|s| s.name).collect();
         assert_eq!(names, ["alpha.map", "zulu.map"]);
     }
-}
-
-#[test]
-fn the_default_ce_folders_are_h1pc_then_h1pcce_beside_the_halo_2_disc() {
-    let d = tempfile::tempdir().unwrap();
-    let iso = d.path().join("halo2.iso");
-    assert!(h1_cmd::default_ce_dirs(&iso).is_empty());
-    std::fs::create_dir(d.path().join("halo1-ce")).unwrap();
-    assert!(h1_cmd::default_ce_dirs(&iso).is_empty(), "halo1-ce is no longer read");
-    std::fs::create_dir(d.path().join("h1pcce")).unwrap();
-    assert_eq!(h1_cmd::default_ce_dirs(&iso), [d.path().join("h1pcce")]);
-    std::fs::create_dir(d.path().join("h1pc")).unwrap();
-    assert_eq!(
-        h1_cmd::default_ce_dirs(&iso),
-        [d.path().join("h1pc"), d.path().join("h1pcce")]
-    );
 }
 
 /// A community folder holds a map and no resource maps: it borrows the
@@ -745,9 +730,10 @@ fn a_new_converter_forgets_the_sources_this_run_leaves_alone() {
 fn bloodgulch_builds_its_level_from_exported_tags() {
     let path = PathBuf::from(std::env::var_os("H1_ISO").expect("set H1_ISO"));
     let root = PathBuf::from(std::env::var_os("H2_TAGS").expect("set H2_TAGS"));
-    let mut iso = Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
+    let src = DiscRef::Path(path);
+    let mut iso = src.open().unwrap();
     let disc = Disc::open(&mut iso).unwrap();
-    let disc = DiscIndex { path, disc };
+    let disc = DiscIndex { src, disc };
     let opened = open_source(
         Some(&disc),
         &source("bloodgulch", SourceKind::Disc),

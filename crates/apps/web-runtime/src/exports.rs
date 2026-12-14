@@ -128,6 +128,37 @@ pub extern "C" fn h2rt_extra_disc(kind: u32) -> u32 {
     }
 }
 
+/// Convert the Halo 1 disc the page gave (`h2rt_extra_disc` kind 1) into the
+/// data root's tag store (`crate::halo1`), after `h2rt_init` and before the
+/// first step. Returns 0 when converted (the console line in the result
+/// buffer), 2 when the page gave no Halo 1 disc, or 1 with the named error
+/// in the result buffer: the page shows it to the visitor.
+#[cfg(feature = "halo1")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_halo1_import() -> u32 {
+    let data = content::store::default_data_root();
+    let done = MACHINE.with(|cell| {
+        let guard = cell.borrow();
+        let Some(m) = guard.as_ref() else {
+            return Err("Halo 1: the machine has not booted".to_owned());
+        };
+        let Some(reader) = m.halo2_disc() else {
+            return Err("Halo 1: the machine has no Halo 2 disc to read the campaign's tables from".to_owned());
+        };
+        crate::halo1::convert(m.extras(), &crate::halo1::halo2_disc(reader), &data, &mut |l| log(&l))
+    });
+    match done {
+        Ok(Some(c)) => {
+            let line = c.line();
+            log(&line);
+            set_result(line.into_bytes());
+            0
+        }
+        Ok(None) => 2,
+        Err(e) => fail(e),
+    }
+}
+
 /// Boot from the page's file `disc` with the lifted module: its
 /// `h2w_abi_version()`, its two sections, and where its `count` handlers
 /// are in this module's function table (`base`). Returns 0, or 1 with the

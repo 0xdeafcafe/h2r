@@ -89,6 +89,8 @@ export type GameReply =
   /** The lift: each stage as it starts (the lifter's `h2lift_stage`), done, or taken from this browser's cache (liftCache.ts). */
   | { kind: "build"; state: BuildStage | "done" | "cached" }
   | { kind: "canvas"; drawing: boolean; text: string }
+  /** Something the visitor should read that is not a failure: a disc added that did not convert, and why (the Halo 1 import, `h2rt_halo1_import`). */
+  | { kind: "notice"; text: string }
   /** The first step that presented: the game has a picture. Runnable steps post nothing else. */
   | { kind: "picture-ready"; step: number }
   | { kind: "end"; code: number; report: string }

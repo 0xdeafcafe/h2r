@@ -1,7 +1,7 @@
 # Files, content and saves in the browser
 
 Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
-Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
 Switch: none.
 
 The browser game has no data root and no host file system. It reads the
@@ -93,6 +93,36 @@ the maps because each `patch.lvl` is under `$c`, as on a console; the title
 update is not installed. A disc that fails the plan leaves Halo 2 running
 without the maps, with the reason on the console.
 
+## Halo 1
+
+`halo1::convert` (`src/halo1.rs`) converts the visitor's Halo 1 disc
+into the tag store of the data root (`content::store::default_data_root`,
+`/data` here; its `tags` folder) with the converter `h2 import halo1`
+runs: `h1_import::import::import_discs`, the one implementation, which
+`cmd-h1`'s `h1_store_import::import` also calls. The page's worker
+calls `h2rt_halo1_import` once after `h2rt_init` when the Halo 1 disc is
+held (`gameWorker.ts`); nothing from the disc is served or baked.
+
+| Input | Read as |
+|---|---|
+| Halo 1's disc | `h1_import::disc::DiscRef::Reader` over the disc's `SharedDisc`: an XDVDFS reader with its own cursor per use; each map is read whole from it (30 to 100 MB) as its source is converted, one at a time |
+| Halo 2's disc | the machine's shared disc reader (`WebMachine::halo2_disc`): the campaign's script tables come from its `default.xbe` |
+| Halo 2's tags | the store under the data root, extracted already (`halo2_extracted`: its `extract.toml`) |
+
+Files go through `hostfs` (the converter crates' and `level-store`'s
+reads and writes), the clock through `timeline::host_clock`, and
+`h1_import::workers` runs its fan-out in order on `wasm32`. A missing
+input is a named error, shown to the visitor on the hint line: the
+runtime's `h2rt_halo1_import` returns 1 with it in the result buffer and
+the worker posts a `notice` (`liftedRun.ts`, `LiftedGame.tsx` `onNote`).
+Halo 2's tags missing from the store is the error today
+(`halo1::missing_halo2`): the browser has no extraction of them yet.
+
+The data root is `hostfs`'s file system, an in-memory one until the page
+installs another over the origin private file system
+([hostfs.md](../../formats/hostfs/hostfs.md), "Limits"); the converted store
+is large, so it needs that one.
+
 ## Content
 
 The game's content packages reach the browser as they reach the native
@@ -140,7 +170,7 @@ rather than left out silently:
 | Native | Why not here |
 |---|---|
 | `map` and `map-patch` items built to `<data>/maps/` before the VFS mounts (`boot::packages::prepare_maps`; the content stage, `content/stage`) | the build writes map packages under the data root, which `new_maps::install_at_boot` then installs to `T:\$c` |
-| `convert` items (the Halo 1 maps, the Map Pack) | their input is a second disc and their output is under the data root |
+| `convert` items (the Halo 1 maps, the Map Pack) | their input is a second disc and their output is under the data root: the Map Pack installs as above, and Halo 1 converts into the data root's store ("Halo 1") |
 | Forge's session kit: a Forge-mode start builds the map with the `forge_kit` recipe (`game::map_variant::pick_kit`, boot's `forge_maps::DiscMaps`, feature `test-maps`) | `forge_build` reads the disc by path and writes the built package to `<data>/maps/forge-*`; boot installs the builder outside the plan. Forge is switched off in the browser (`plan::browser_switches`), so no Forge start is offered |
 | Firefight's ground (`firefight_kit::ground`, boot's `ground_builder`, feature `test-maps`) | the same: a build over the disc's maps into the data root. Firefight is switched off in the browser with Forge |
 | Saved map variants and Forge documents (`forge::files`, `<data>/map-variants/`) | `forge::files` writes with `std::fs` (temporary files, hard links, `canonicalize`), which has no file system on wasm32; a Files seam over OPFS is the next step |
@@ -175,6 +205,14 @@ window) loses only that copy, and the next change writes again. No store
 with an empty hard disk and every setting at its default.
 
 ## Not verified
+
+- Halo 1's conversion in a browser: that the converter's crates build for
+  `wasm32-unknown-unknown`, that Halo 2's tags can be extracted into the
+  data root's file system there, that this file system holds the store
+  (the origin private file system's `Fs` is not written), and that the
+  game's map list finds the converted levels under it (`game-core`'s
+  `new_maps` and `vfs::level_map` read the data root through `hostfs`).
+  The import has run natively only.
 
 - The content set in a browser: that `workspace` and the rewrite run for
   `wasm32-unknown-unknown`, that our screens and the `glyphs` kit's marks

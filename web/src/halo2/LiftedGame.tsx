@@ -174,6 +174,10 @@ export function LiftedGame(props: {
           console.warn(`[halo2] ${r.text}`);
           props.onNote?.(r.text);
         }
+      } else if (r.kind === "notice") {
+        add(r.text);
+        console.warn(`[halo2] ${r.text}`);
+        props.onNote?.(r.text);
       } else if (r.kind === "sized") {
         // Only the size last asked for: a window resize since is waited for in turn.
         const want = pixels();
