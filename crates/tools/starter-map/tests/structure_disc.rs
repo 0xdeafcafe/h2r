@@ -1,13 +1,44 @@
-//! A mesh file becomes a map package and comes back out, on the owner's
-//! disc. Opt-in: `H2_DISC` names the ISO. Everything is written to a
-//! temporary directory, deleted afterwards.
+//! A mesh file becomes a map package, comes back out, and goes in again
+//! over the same package, on the owner's disc. Opt-in: `H2_DISC` names the
+//! ISO. The package is written to a temporary directory, deleted
+//! afterwards. `H2_STRUCTURE_OUT` names a folder that keeps the run's log
+//! and the GLB files (the room, the level exported, the level exported
+//! after the second import); keep it outside the repository.
 //!
 //! ```sh
-//! H2_DISC=disc/halo2.iso cargo xtask test -p starter-map --test structure_disc -- --ignored --nocapture
+//! H2_DISC=disc/halo2.iso cargo xtask test -p starter-map --disc -E 'test(a_mesh_becomes_a_map_and_comes_back)'
 //! ```
 
 // The tag definitions for these tests (`tags::defs::install`).
 tag_defs_data::install_for_tests!();
+
+/// A line of the run's story: on stderr, and in `log.txt` of
+/// `H2_STRUCTURE_OUT`.
+macro_rules! say {
+    ($($t:tt)*) => {
+        say(format!($($t)*))
+    };
+}
+
+fn say(line: String) {
+    use std::io::Write;
+    eprintln!("{line}");
+    if let Some(dir) = std::env::var_os("H2_STRUCTURE_OUT")
+        && let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(std::path::Path::new(&dir).join("log.txt"))
+    {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+/// Keeps `bytes` as `name` in `H2_STRUCTURE_OUT`, when that is set.
+fn keep(name: &str, bytes: &[u8]) {
+    if let Some(dir) = std::env::var_os("H2_STRUCTURE_OUT") {
+        let _ = std::fs::write(std::path::Path::new(&dir).join(name), bytes);
+    }
+}
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -210,9 +241,10 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     // 1. The scene.
     let scene = room();
     scene.check()?;
-    eprintln!("scene: {} triangles, {} materials", scene.triangles(), scene.materials.len());
+    say!("scene: {} triangles, {} materials", scene.triangles(), scene.materials.len());
     assert!(scene.triangles() >= 150, "a few hundred triangles");
     let mesh = Mesh { scene, options: Options::default(), origin: "import-room.glb".into() };
+    keep("room.glb", &glb::write(&mesh.scene)?);
 
     // 2. The build.
     let built = build_with(
@@ -222,7 +254,7 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
         Some(&mesh),
     )?;
     let imported = built.report.imported.clone().ok_or("the report has no imported structure")?;
-    eprintln!("imported: {}", serde_json::to_string_pretty(&imported)?);
+    say!("imported: {}", serde_json::to_string_pretty(&imported)?);
     assert_eq!(imported.problems.len(), 1, "problems: {:?}", imported.problems);
     assert!(imported.problems[0].contains("crate_metal"), "{}", imported.problems[0]);
     assert!(imported.collision_surfaces > 0);
@@ -234,11 +266,11 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     let data = tempfile::tempdir()?;
     let written = write(&built, data.path(), false)?;
     let sources = written.dir.join("sources").join(&written.name);
-    eprintln!("package: {}", written.dir.display());
+    say!("package: {}", written.dir.display());
     assert!(sources.join("structure.glb").is_file());
     assert!(sources.join("structure.yaml").is_file());
     let kept = load_mesh(&written.dir, &written.name)?.ok_or("the package keeps no mesh")?;
-    eprintln!("kept mesh: {} triangles", kept.scene.triangles());
+    say!("kept mesh: {} triangles", kept.scene.triangles());
     assert_eq!(kept.scene.triangles(), mesh.scene.triangles());
 
     // 4. The map's structure back out, as Studio's `structure.export` reads
@@ -249,7 +281,7 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     let mut files = scenario_edit::scene::resource_files(&source);
     let out = level::export(&mut map, &mut raw, &mut files, 0)?;
     let back = &out.scene;
-    eprintln!(
+    say!(
         "exported: {} triangles (drawn {}), {} materials, bsp {}, notes {:?}",
         back.triangles(),
         imported.drawn_triangles,
@@ -264,19 +296,20 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
         .iter()
         .filter_map(|m| m.picture.as_ref().map(|p| (p.width, p.height)))
         .collect();
-    eprintln!("pictures: {sizes:?}");
+    say!("pictures: {sizes:?}");
     assert!(sizes.len() >= 2, "{} pictures", sizes.len());
     assert!(sizes.iter().all(|(w, h)| w.is_power_of_two() && h.is_power_of_two()));
 
     let glb = glb::write(back)?;
+    keep("exported.glb", &glb);
     let again = gltf::read(&glb, None)?;
-    eprintln!("glb: {} bytes, {} triangles", glb.len(), again.triangles());
+    say!("glb: {} bytes, {} triangles", glb.len(), again.triangles());
     assert_eq!(again.triangles(), back.triangles());
 
     // 5. The exported scene goes back in as the package's structure, as a
     // level edited in Blender does, and the scenario's placements stay.
     let before = Census::read(built.session.scenario().ok_or("the built map has no scenario")?)?;
-    eprintln!(
+    say!(
         "before: {} spawns, {} flags, {} items",
         before.spawns.len(),
         before.flags.len(),
@@ -287,7 +320,7 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     assert_eq!(rewritten.dir, written.dir);
     let report: serde_json::Value =
         serde_json::from_slice(&std::fs::read(rewritten.dir.join("report.json"))?)?;
-    eprintln!("restructured: {}", serde_json::to_string_pretty(&report["imported"])?);
+    say!("restructured: {}", serde_json::to_string_pretty(&report["imported"])?);
     // The last import's shaders go with the old structure: none is matched.
     let kinds: Vec<&str> = report["imported"]["materials"]
         .as_array()
@@ -316,7 +349,8 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
     let mut files = scenario_edit::scene::resource_files(&source);
     let twice = level::export(&mut map, &mut raw, &mut files, 0)?;
-    eprintln!(
+    keep("exported-again.glb", &glb::write(&twice.scene)?);
+    say!(
         "exported again: {} triangles, {} materials, notes {:?}",
         twice.scene.triangles(),
         twice.scene.materials.len(),
