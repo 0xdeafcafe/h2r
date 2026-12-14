@@ -6,7 +6,8 @@
 //! reports it by (the cache header's short name: `h1_<map>` for a
 //! multiplayer map, the level's own, `a10`, for a campaign level).
 //!
-//! - **Campaign**: `<data>/campaigns/halo1/<level>.map`, named by that
+//! - **Campaign**: `<data>/campaigns/halo1/<level>.map` (the store import
+//!   removes it once the store holds the level), named by that
 //!   folder's `campaign.toml`, pictured by its `cards/<level>.png`.
 //! - **Multiplayer**: every `<data>/maps/<dir>/manifest.toml` package with a
 //!   variant whose origin is Halo 1; the Halo 1 sandbox's map when it has

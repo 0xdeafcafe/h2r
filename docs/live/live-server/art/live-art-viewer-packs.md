@@ -182,7 +182,9 @@ with the Halo 2 disc's shared maps.
   `--installed DATA` names (default: the one `h2 play` uses);
   `h2 play --live-local` reads the default data root. Campaign levels are
   `<data>/campaigns/halo1/<level>.map`, named by that folder's
-  `campaign.toml` and pictured by its `cards/<level>.png`. Multiplayer maps
+  `campaign.toml` and pictured by its `cards/<level>.png`; the store import
+  removes those maps for the levels the store holds, which are drawn as
+  [Store levels](#store-levels). Multiplayer maps
   are the `<data>/maps/<dir>/manifest.toml` packages with a variant whose
   `origin.game` is `halo1`: the Halo 1 sandbox's map (`h1/`) when there is
   one, else the first (the level is the same in both), named and pictured
