@@ -119,7 +119,7 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000b83b0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native, sim-tick
     (0x000b8460, 0, EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // sim-native, sim-tick
     (0x000b8540, 0, EBX | ESI | EDI, EBX | ESI | EDI), // agent-calls, firefight, hs-runtime, netgame-equipment, rules, sim-native, sim-tick, skulls-custom
-    (0x000b8600, EDI, ECX | EDX | EBX | ESI | EDI, ECX | EDX | EBX | ESI | EDI), // hs-runtime, native-simulation-physics, sim-native
+    (0x000b8600, 0, ECX | EDX | EBX | ESI, ECX | EDX | EBX | ESI), // hs-runtime, native-simulation-physics, sim-native
     (0x000b87b0, 0, EBX | ESI | EDI, EBX | ESI | EDI), // native-simulation-physics, sim-native
     (0x000b8840, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // hs-runtime
     (0x000b8890, 0, EBX | ESI | EDI, EBX | ESI | EDI), // hs-runtime, sim-native
