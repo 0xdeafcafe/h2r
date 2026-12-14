@@ -1,11 +1,10 @@
-//! When the World cuts from Studio's own frame to the game's
+//! When the World can show the game's first level frame
 //! (docs/apps/studio/game-view.md, "No loading screens").
 //!
 //! A game reports its level's map as soon as the level's cache is read,
 //! seconds before the level is drawn, and its picture ring carries
 //! whatever the game presents meanwhile: black, a fade, a cache-copy
-//! percentage, a lobby. The World shows none of it. It keeps Studio's own
-//! frame of the level, with a small progress pill, until the game is in
+//! percentage, a lobby. The World shows a progress indicator until the game is in
 //! the level ([`in_level`]) and a frame presented after that moment is in
 //! the ring; then it cuts to the game.
 //!

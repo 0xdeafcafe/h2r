@@ -674,6 +674,7 @@ pub mod method {
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
     pub const GAME_PLACEMENT: &str = "game.placement";
+    pub const GAME_WAIT_FRAME: &str = "game.wait_frame";
     // Typed tag edits sent to the paired game with its refresh, waited on
     // (docs/apps/studio/agent-api/agent-api-live.md; api/tune.rs). `tune`,
     // since the game owns `edit.*` and `live.*`.

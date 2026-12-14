@@ -13,6 +13,24 @@ impl Link for Calls {
 }
 
 #[test]
+fn a_matching_launch_skips_only_the_initial_resize() {
+    let t = Instant::now();
+    let mut fit = Fit::default();
+    let mut game = Calls::default();
+    fit.want(Some([1280, 720]), t);
+    fit.initial_frame(1, [1280, 720]);
+    assert_eq!(fit.step(&mut game, 1, t + SETTLE), Ok(false));
+    fit.want(Some([1440, 900]), t + SETTLE);
+    assert_eq!(fit.step(&mut game, 1, t + 2 * SETTLE), Ok(true));
+    // The pane went back before the 1440-wide frame arrived.
+    fit.want(Some([1280, 720]), t + 2 * SETTLE);
+    fit.initial_frame(1, [1280, 720]);
+    assert_eq!(fit.step(&mut game, 1, t + 3 * SETTLE), Ok(true));
+    fit.initial_frame(2, [2560, 1440]);
+    assert_eq!(fit.step(&mut game, 2, t + 4 * SETTLE), Ok(true));
+}
+
+#[test]
 fn the_game_is_asked_once_the_size_has_held() {
     let t0 = Instant::now();
     let mut fit = Fit::default();

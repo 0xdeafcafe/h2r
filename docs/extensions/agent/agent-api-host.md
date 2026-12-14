@@ -38,7 +38,7 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
   frames; one that does not shows the stall's time only. With frame stats
   off, `no_frame_stats` says the counts are missing.
 - **Object preparation.** `sets_ms.objects` measures elapsed time until
-  residency. `setup_object_lane_wait_ns` covers waiting for the model
+  residency. `setup_object_lane_wait_ns` covers waiting for the objects'
   lane and resource retirement. `setup_object_read_ns` covers the reader's
   work before sending each message. `setup_object_read_wait_ns` measures
   the uploader waiting for those messages and `setup_object_upload_ns`

@@ -134,15 +134,25 @@ impl Play {
             return;
         }
         self.figure_wait = Some(then);
-        self.call(OBJECTS, json!({"kinds": ["bipd", "weap"]}), Purpose::Figure(then));
+        self.figure_serial = self.figure_serial.wrapping_add(1);
+        self.call(OBJECTS, json!({"kinds": ["bipd", "weap"]}), Purpose::Figure(self.figure_serial));
+    }
+
+    /// A mount goes out: a Stop (or Pause) still reading the Spartan is
+    /// overtaken. A Play pressed before the read's answer is drained sends
+    /// its mount first; [`Self::figure_answer`] then finds no wait and does
+    /// not send its unmount under the player who just pressed Play.
+    pub(super) fn overtake_figure_read(&mut self) {
+        self.figure_wait = None;
     }
 
     /// The answer of [`Self::keep_figure`]: the figure kept, whatever
     /// the answer, then the unmount.
-    pub(super) fn figure_answer(&mut self, app: &mut App, then: Then, result: Result<Value, agent_proto::RpcError>) {
-        if self.figure_wait.take().is_none() {
+    pub(super) fn figure_answer(&mut self, app: &mut App, serial: u64, result: Result<Value, agent_proto::RpcError>) {
+        if self.figure_serial != serial {
             return;
         }
+        let Some(then) = self.figure_wait.take() else { return };
         let tick = app.pairing.shown.as_ref().map_or(0, |s| s.tick);
         match result.map_err(|e| e.message).and_then(|v| serde_json::from_value::<ObjectsReply>(v).map_err(|e| e.to_string())) {
             Ok(reply) => {

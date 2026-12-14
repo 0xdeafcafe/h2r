@@ -1,7 +1,7 @@
 # Loading levels off the UI thread
 
-Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) read on a worker; a source's directory and executable, a browsed map's tags, bitmaps, models and saves still read on the UI thread.
-Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `Session::install`). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`.
+Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) and their tag documents read on a worker; a source's directory and executable, a browsed map's tags, bitmaps, models and saves still read on the UI thread.
+Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `Session::install`). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`.
 Switch: none (`Loads::background`, set by the window).
 
 Opening a level reads its scenario, structure, collision, pathfinding,
@@ -30,12 +30,14 @@ App::start_open(Open, Prep)                                app/loading.rs
         |  spawn "studio-open"                 inline: read here, land now
         v
 work(): package_source | read_map | Halo 1 view            worker thread
+        |    + TagsPlan::read beside read_map ("studio-open-tags")
         |  stage -> AtomicUsize, cancel <- AtomicBool
         v  mpsc
 App::poll_loads (Studio::frame, Runner::about_to_wait)     UI thread
         |
         v
 App::land -> Session::install / install_package / install_derived / open_reference
+           -> App::adopt_tags (the Tags tool's document)
 ```
 
 1. The action finds where the bytes are (`App::map_location`: the
@@ -55,7 +57,8 @@ App::land -> Session::install / install_package / install_derived / open_referen
    `editor_core::packages::read_map` reads its file; then
    `session::read_map` reads the level, stage by stage
    (`ReadStage`). Each stage stores its index for the progress line and
-   checks the cancel flag.
+   checks the cancel flag. Beside it, a second thread reads the level's
+   tag document ("The tag document" below).
 4. `App::poll_loads` takes the result between frames and lands it
    (`App::land`): the read becomes the open level, the log says
    `opened <map>: ...`, and the tabs follow (`sync_tool_tabs`). A failed
@@ -77,6 +80,37 @@ the aspect it used. `App::accept_opening_camera` keeps that fit for the
 first frame. A change in viewport aspect or newly loaded structure can
 refit an automatic view until the user moves the camera. An authored pose
 stays fixed on resize.
+
+### The tag document
+
+The Tags tool, the bench's scenario link (`App::scenario_key`) and every
+tag action work on `App::tags`, which `App::sync_tags` reads from the open
+level's source: all of its metadata, its BSP regions, then the shared
+caches for tags whose data is there (`App::mark_elsewhere`). The first
+frame after a landing asks for it, so read there it would stall the
+window as long as the level read took to show.
+
+A background open reads it on the worker instead, on its own thread
+beside `read_map`, from its own cursor over the same source
+(`TagsPlan::read`). The start finds where the shared caches are
+(`SharedCacheFiles::of`, no file opened); the worker opens them as
+`MapSource::open_map` does. The landing installs the level, then makes
+the read the document (`App::adopt_tags`, `TagDoc::adopt`), with its
+`for_rev` the session's new revision, so `App::sync_tags` finds it
+current and reads nothing.
+
+| Case | What lands |
+|---|---|
+| the read is for the open level: same source, same map name, same library | the document, as `App::sync_tags` would read it now |
+| another source, map or library (the landing installed something else, the library changed) | nothing: `App::sync_tags` reads as ever |
+| the tag read failed, panicked or did not start | nothing: `App::sync_tags` reads, and reports the failure (`tags: ...`) as ever |
+| the open was stopped or superseded | nothing: the tag thread stops before each read, the level read joins it |
+| `App::sync_tags` already ran for this revision | nothing |
+
+The level read waits for the tag thread before it hands back, so a
+stopped open leaves no thread behind. Inline opens (tests, `--serve`,
+replayed agent calls) read no tags ahead: `App::sync_tags` reads them
+when something first asks.
 
 ### Reading the tag store
 
@@ -165,6 +199,8 @@ inline.
   Package panel's list) reads inline.
 - The cached scenes are copied into the worker as shared `Arc`s; a scene
   built by a superseded read is dropped with it.
+- The tag document's read is not a progress stage: the level's stages
+  name the progress, and the landing waits for whichever read ends last.
 - The font and icon atlases and the GPU pipelines are built before the
   first frame (`studio::context`, `Win::new`).
 

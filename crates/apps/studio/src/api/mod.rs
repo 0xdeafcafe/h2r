@@ -113,6 +113,7 @@ mod nav;
 mod new_map;
 pub(crate) use new_map::holds_line as new_map_holds_line;
 mod game;
+mod game_wait;
 mod ground;
 mod jobs;
 mod siege;
@@ -1318,6 +1319,9 @@ pub struct Api {
     /// The socket's `review.wait` calls with no verdict yet, answered
     /// between frames ([`Self::settle_waits`]).
     waits: Vec<review::Parked>,
+    /// The socket's `game.wait_frame` calls with no frame yet, answered
+    /// between frames ([`Self::settle_waits`]).
+    frame_waits: Vec<game_wait::Parked>,
     /// `shell.capture` calls the window has yet to draw: the connection and
     /// the file it will write ([`shell_capture::window_answer`]).
     captures: Vec<(server::Incoming, String)>,
@@ -1352,6 +1356,7 @@ impl Api {
             gpu: None,
             window: false,
             waits: Vec::new(),
+            frame_waits: Vec::new(),
             captures: Vec::new(),
             held: Default::default(),
             lent: None,
@@ -1762,11 +1767,13 @@ impl Api {
     }
 
     /// Answers one request from the socket. A `review.wait` with no
-    /// verdict yet is not answered here: it is parked, so the window stays
-    /// live for the owner to give the verdict ([`Self::settle_waits`]).
+    /// verdict yet, or a `game.wait_frame` with no frame yet, is not
+    /// answered here: it is parked, so the window stays live
+    /// ([`Self::settle_waits`]).
     fn take(&mut self, app: &mut App, inc: server::Incoming) {
         // An agent connection's call: the scope, before anything else
-        // (review.wait is not on its list, so is never parked for it).
+        // (review.wait and game.wait_frame are not on its list, so are
+        // never parked for it).
         let generation = app.loads.generation();
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
@@ -1800,7 +1807,8 @@ impl Api {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
         let watch = if chat { app.agent_watch() } else { None };
-        if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
+        let parks = matches!(inc.request.method.as_str(), m::REVIEW_WAIT | m::GAME_WAIT_FRAME);
+        if !parks || inc.request.id.is_none() {
             let mut r = if matches!(inc.actor, scope::Actor::Director) {
                 director::as_director(|| self.handle(app, inc.request.clone()))
             } else {
@@ -1816,6 +1824,18 @@ impl Api {
                 return;
             };
             return inc.answer(r);
+        }
+        // A frame wait: the frame there now answers it, else it is parked.
+        if inc.request.method == m::GAME_WAIT_FRAME {
+            let (inc, reply) = match game_wait::Parked::take(app, inc) {
+                Ok(parked) => return self.frame_waits.push(parked),
+                Err(answered) => answered,
+            };
+            let id = inc.request.id.clone().expect("a request with an id, checked above");
+            return inc.answer(Some(match reply {
+                Ok(v) => Response::ok(id, v),
+                Err(e) => Response::err(id, e),
+            }));
         }
         // The shape check, and the answer as the list is now.
         let (inc, reply) = match self.call(app, m::REVIEW_WAIT, inc.request.params.clone()) {
@@ -1846,11 +1866,13 @@ impl Api {
         None
     }
 
-    /// Answers the parked `review.wait` calls whose verdict is in or whose
-    /// time is up, then steps the sweeps. The window runs this between frames and
+    /// Answers the parked `review.wait` calls whose verdict is in, and the
+    /// `game.wait_frame` calls whose frame is in, or whose time is up,
+    /// then steps the sweeps. The window runs this between frames and
     /// `h2-editor --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
         self.waits.retain(|parked| !parked.settle(app));
+        self.frame_waits.retain(|parked| !parked.settle(app));
         if let Some((_, path)) = self.captures.first()
             && let Some(reply) = shell_capture::window_answer(app, path)
         {
@@ -1868,6 +1890,11 @@ impl Api {
     /// How many `review.wait` calls are parked.
     pub fn waiting(&self) -> usize {
         self.waits.len()
+    }
+
+    /// How many `game.wait_frame` calls are parked.
+    pub fn frame_waiting(&self) -> usize {
+        self.frame_waits.len()
     }
 }
 

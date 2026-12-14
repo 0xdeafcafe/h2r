@@ -362,6 +362,8 @@ pub struct Play {
     rest_step: step::RestStep,
     /// The Spartan is being read before an unmount (`play::figure`).
     figure_wait: Option<figure::Then>,
+    /// Distinguish consecutive Stop reads if Play overtakes the first.
+    figure_serial: u64,
     /// The launched game, its log, and the spawn it waits for.
     child: Option<launch::OwnedChild>,
     child_endpoint: Option<Endpoint>,
@@ -435,7 +437,7 @@ pub struct Play {
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
     /// --editor --bots N`, docs/apps/studio/game-view.md, "Bots"). None: no bots.
     pub bots: Option<boot::editor_bots::Request>,
-    /// The World view's size in points, as the UI last drew it: an editor
+    /// The World picture's size in pixels, as the UI last drew it: an editor
     /// launch opens its hidden window at this size (`--editor-size`).
     pub world_size: Option<[u32; 2]>,
     /// The socket typed in the panel.
@@ -504,6 +506,7 @@ impl Play {
             sim_paused: false,
             rest_step: step::RestStep::default(),
             figure_wait: None,
+            figure_serial: 0,
             child: None,
             child_endpoint: None,
             launched_h2: None,
@@ -1309,6 +1312,7 @@ impl Play {
             // Play replaces the Spartan left standing.
             app.pairing.figure = None;
             self.sim_paused = false;
+            self.overtake_figure_read();
         }
         self.call(SIM_MOUNT, json!({"mounted": on}), Purpose::Control("mount"));
         if !on {
@@ -1818,6 +1822,21 @@ impl Play {
     fn take_requests(&mut self, app: &mut App, now: Instant) {
         let mut reqs = std::mem::take(&mut self.queue);
         reqs.append(&mut app.pairing.requests);
+        if self.edits.opening_walk.is_some() {
+            if !app.pairing.held || !self.rests() || self.edits.world != Some(app.session.world_rev())
+                || reqs.iter().any(|r| matches!(r, Request::Stop | Request::EndGame | Request::Mode { .. }
+                    | Request::Play | Request::WalkHere(_) | Request::Launch(_) | Request::SetupChanged(_)
+                    | Request::Unpair | Request::Simulate | Request::PlayHere | Request::Pause
+                    | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_)
+                    | Request::StartOwnVariant(_) | Request::GameAudio(_) | Request::Edit(_)))
+            {
+                self.edits.opening_walk = None;
+            } else if self.edits.journal_ready && let Some(pos) = self.edits.opening_walk.take() {
+                // Repeat the whole preflight, including journal, peer and
+                // checksum checks. A nonempty journal still refuses Play.
+                reqs.push(Request::WalkHere(Some(pos)));
+            }
+        }
         // A setup edit and Play can arrive in one frame. Retire the old
         // game before a Play, Walk or Launch request can resume it.
         if reqs.iter().any(|r| matches!(r, Request::SetupChanged(_))) {
@@ -2132,6 +2151,9 @@ impl Play {
             "vr_editor": self.editor.view(),
         });
         app.pairing.published = Some(published);
+        if app.pairing.cut != self.world_cut {
+            app.pairing.cut.clone_from(&self.world_cut);
+        }
         app.pairing.link = Some(link.into());
     }
 
@@ -2326,7 +2348,7 @@ impl Play {
                 }
                 app.info(format!("game: {what}"));
             }
-            (Purpose::Figure(then), result) => self.figure_answer(app, then, result),
+            (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
@@ -2694,6 +2716,13 @@ impl Play {
             return;
         }
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
+        if app.pairing.held && self.rests() && self.edits.own_start
+            && self.edits.journal_requested && !self.edits.journal_ready
+            && self.map_refusal(app).is_none() && self.waiting == Waiting::Idle
+        {
+            self.edits.opening_walk = Some(pos);
+            return;
+        }
         // The first local unit can be created by a simulation tick. A
         // preview held at tick zero cannot supply that unit until Play.
         // Use the same guarded spawn handoff as a fresh launch, preserving
@@ -2777,6 +2806,7 @@ impl Play {
         // A game at rest runs once its simulation is mounted again.
         if self.has_method(SIM_MOUNT) && self.own_game() {
             self.end_step("the game resumed before the step ended", true);
+            self.overtake_figure_read();
             self.call(SIM_MOUNT, json!({"mounted": true}), Purpose::Control("mount"));
         }
         if self.controls().resume.is_some() {

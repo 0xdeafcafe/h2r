@@ -895,7 +895,10 @@ fn player(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
     // The picture.
     let pic_at = [at[0], at[1] + 52.0];
     let pic_size = [stage_w, size[1] - 52.0 - TRANSPORT_H];
-    app.films.player.view_size = Some([pic_size[0].round().max(64.0) as u32, pic_size[1].round().max(64.0) as u32]);
+    let scale = ui.io().display_framebuffer_scale();
+    app.films.player.view_size = Some(std::array::from_fn(|i| {
+        (pic_size[i] * scale[i]).round().clamp(64.0, 8192.0) as u32
+    }));
     ui.set_cursor_screen_pos(pic_at);
     stage(ui, app, gpu, st, pictures, game_view, fonts, &film, pic_at, pic_size);
     // The transport under it.

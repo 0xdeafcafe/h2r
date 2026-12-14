@@ -447,7 +447,7 @@ impl PlayUi {
     }
 
     /// Both World and the cinematic stage show the same editor game.
-    pub(super) fn prepare_world(&mut self, app: &mut App, world_size: [f32; 2]) {
+    pub(super) fn prepare_world(&mut self, app: &mut App) {
         let asked = app.frame.world.asked;
         if asked != self.world_seen {
             self.world_seen = asked;
@@ -457,12 +457,16 @@ impl PlayUi {
                 app.pairing.input.request_release();
             }
         }
-        let [w, h] = world_size;
-        self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
     }
 
-    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {
-        self.prepare_world(app, world_size);
+    /// The strip may wrap. Measure below it, even before we have a frame.
+    pub(super) fn size_world(&mut self, ui: &Ui, app: &App) {
+        let (_, px) = super::game_view::pane(ui, app);
+        self.play.world_size = Some(px.map(|side| side.clamp(64, 8192)));
+    }
+
+    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App) {
+        self.prepare_world(app);
         if app.session.map_name().is_none() {
             return;
         }
@@ -599,11 +603,7 @@ impl PlayUi {
         // game's details in the Jobs drawer (`PlayUi::game_details`).
         // Walk here and Launch are on the strip; a click on the Spartan's
         // picture takes control and Escape gives it back.
-        let view = self.play.displayed_link(app);
-        let still = view.paused
-            || self.play.status.as_ref().is_some_and(|s| s.at.paused)
-            || app.pairing.play_state == crate::play::warm::PlayState::Warm;
-        self.game_view.draw(ui, app, gpu, viewport, still, cancel, actions);
+        self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
         if app.pairing.input.captured() && let Some(keys) = app.pairing.possession.input_hint() {
             *hint = Some(keys);
@@ -913,6 +913,8 @@ impl PlayUi {
                 render_wait_line(app, self.play.restarting(), level)
             } else if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) {
                 link.text.clone()
+            } else if let Some(load) = self.play.game_load() {
+                super::game_view::load_progress(load)
             } else {
                 play::STARTING.to_owned()
             };
