@@ -11077,6 +11077,7 @@ dependencies = [
  "flate2",
  "hostfs",
  "map",
+ "map-pc",
  "sha2 0.10.9",
  "tag-defs-data",
  "thiserror 2.0.21",
