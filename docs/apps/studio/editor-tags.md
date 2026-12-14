@@ -393,9 +393,12 @@ names it); the dialog lists the named values and **Enter a number...**
 sets any value the field's width holds.
 
 A switches row shows `1 of 2 on:
-Loud` and opens to the named bits as checkboxes in two columns, then the
-rest folded as **Unnamed bits**, each `Bit N` (shown directly when no
-bit is named).
+Loud` and opens to the named bits as checkboxes in two columns from
+the value column (one column where two would leave either under 120 pt),
+then the rest folded as **Unnamed bits**, each `Bit N` (shown directly
+when no bit is named). A list's, switches' or data's summary sits at the
+section's value column as a field's value does, and under its label when
+the label is wider than the column.
 
 A tag reference or datum shows its full group and path. When space is
 tight, the button shows a short name and kind, with the full path wrapped
@@ -451,7 +454,7 @@ top to bottom on one scroll.
 | Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
 | Label column | the data-view kit's field row ([design-standards.md](design-standards.md#data-views)): each section measures its own label column, its widest label and unit held to 45 % of the width, and its values start at that column's edge. The unit sits faint at the column's end. Where the value would be under 120 pt, or a label is longer than the column, the value goes under the label, which wraps rather than being cut. A nested element measures its own column at its depth | `controls::FieldPlace`, `Cx::column_of`, `Cx::label` |
 | Row menu | a label's right-click: **Copy N fields**, **Paste N fields** and **Reset to file value** (off, with why, when the field has its file value or cannot be put back), one undo step | `Cx::row_menu`, `tag_api::reset` |
-| Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly | `fields/hierarchy.rs` |
+| Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, and a removal of the element itself clears it | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since` |
 | Section header | the section's title, the number of its rows and **Copy section**; a rule marks where the element's own fields resume | `hierarchy::section_words` |
 | List line | a banded header: the name folds the list on a click; then its count and the element stepper; **More** (the ellipsis) while the line is hovered or the list is open. An open list's element is indented under it beside a rail; a folded one is the header alone | `fields/block_bar.rs` |
 | Scope line | over an open list's element: `Editing Parts 0  kit`, with each element it is inside (`Parts 1 › Bones 0`, indices as in `parts[1]`) and, with a chunk picked, how many. The tooltip gives the `tag.set` path | `Cx::scope_line`, `hierarchy::scope_words` |
@@ -499,9 +502,12 @@ element shows its fields directly. A longer one shows a row per element,
 field, else by its first named name or tag reference, else the index
 alone (`fields::row::element_title`); one element is open at a time,
 below its row, the rows are clipped, and past 12 elements a filter box
-narrows them by their words (`fields::row::matching`). Each element has
-Duplicate, Remove and **Show bytes**; Add, Duplicate and
-Remove are disabled with the reason as tooltip.
+narrows them by their words (`fields::row::matching`). Each element row
+is one line, so the clipper keeps one row height: Duplicate, Remove and
+**Show bytes** sit at its end while its title keeps 120 pt (or its own
+width), else behind **More** (`fields::element_title_room`). The list
+line's commands wrap at the row's edge. Add, Duplicate and Remove are
+disabled with the reason as tooltip.
 
 **Open alone** (the form's, on the open map) navigates to the element (`NavAction::Go` with `element`,
 kept in `NavLocation::element`, so Back returns to it): the panel shows
