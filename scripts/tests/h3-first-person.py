@@ -195,7 +195,10 @@ class LastResortGate(unittest.TestCase):
         self.before = [machine(0, "house_gate", 0), machine(1, "zan_barricade", 0)]
         self.after = [machine(1, "zan_barricade", 1), machine(0, "house_gate", 1)]
         self.wheel = dict(kind="machine", id="machine.e1ab00c4", tag_name=checks["GATE_TAGS"] + r"\big_wheel\big_wheel",
-                          position=0.3)
+                          placement=0, position=0.75,
+                          device=dict(animated=True, power=1, pose_dirty=False, node_forward=[0, 0, 1]))
+        self.rotated = dict(self.wheel, position=0.25, device=dict(self.wheel["device"], node_forward=[0, 0, -1]))
+        self.ticks = 375
 
     def call(self, method, **params):
         self.calls.append((method, params))
@@ -203,7 +206,9 @@ class LastResortGate(unittest.TestCase):
         if method == "world.query":
             if params["kind"] == ["control"]:
                 return dict(objects=[self.switch], total=1)
-            return dict(objects=[self.wheel, *(self.after if pressed else self.before)], total=3)
+            wheel = self.rotated if pressed else self.wheel
+            return dict(objects=[wheel, *(self.after if pressed else self.before)], total=3,
+                        at=dict(activation=1, map_ticks=100 + (self.ticks if pressed else 0)))
         if method == "render.capture":
             return dict(path="switch.png")
         if method == "sim.interaction":
@@ -251,6 +256,24 @@ class LastResortGate(unittest.TestCase):
         self.calls.clear()
         self.settled = self.offer
         with self.assertRaisesRegex(ValueError, "one-use"):
+            self.exercise()
+
+    def test_wheel_needs_a_live_gear_and_a_matching_node_even_across_wrap(self):
+        self.exercise()
+        for change in [dict(position=self.wheel["position"], device=self.wheel["device"]),
+                       dict(id="machine.e1ac00c4"), dict(placement=1), dict(position=None),
+                       dict(device=None), dict(device=self.wheel["device"])]:
+            with self.subTest(change=change), patch.dict(self.rotated, change), self.assertRaisesRegex(ValueError, "big_wheel"):
+                self.calls.clear()
+                self.exercise()
+        for change in [dict(power=0), dict(animated=False), dict(pose_dirty=True),
+                       dict(node_forward=[1, float("nan"), 0]), dict(node_forward=None)]:
+            with self.subTest(change=change), patch.dict(self.rotated["device"], change), self.assertRaisesRegex(ValueError, "big_wheel"):
+                self.calls.clear()
+                self.exercise()
+        self.ticks = 240
+        self.calls.clear()
+        with self.assertRaisesRegex(ValueError, "big_wheel travel"):
             self.exercise()
 
     def test_release_pad_and_keep_evidence_when_input_fails(self):

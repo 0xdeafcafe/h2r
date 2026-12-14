@@ -32,6 +32,16 @@ Use `python3 -I scripts/h3-mp-check.py --gate SOCKET` to check Last Resort in ea
 
 The one-use `gate` group drives `house_gate` and `zan_barricade`. Both live machines must travel from zero to one and the switch must stop offering the action. The check reads the animated device positions through `world.query`. It does not test vehicle clearance through the opening.
 
+The same two readings check Last Resort’s independent turbine.
+Machine 0 (`big_wheel`) takes 25 seconds per turn at full power.
+The check compares travel with elapsed map ticks across a wrap and checks
+the root node against the five keys in its `device:position` overlay.
+
+Use Play to see this motion and its collision in Studio. In
+[Edit](../../apps/studio/game-view.md#the-game-at-rest) the game holds
+the device, its collision and any occupants at the same simulation tick.
+The time-of-day bar controls the environment.
+
 With `--captures DIR`, the probe saves the switch view and `<sandbox>-last-resort-gate.json` with the interaction, input and machine readings. A failed check keeps the readings collected so far.
 
 Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height.

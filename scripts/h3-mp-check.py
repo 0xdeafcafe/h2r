@@ -317,6 +317,44 @@ def gate_devices(page, endpoint, previous=None):
     return ids
 
 
+def check_last_resort_wheel(before, after):
+    """Slot 0 is an independent powered gear. Check its drive and the evaluated pose."""
+    def reading(page):
+        wheel = GATE_TAGS + r"\big_wheel\big_wheel"
+        matches = [m for m in page["objects"] if m.get("tag_name") == wheel and m["kind"] == "machine"]
+        if len(matches) != 1 or matches[0].get("placement") != 0:
+            raise ValueError("expected one big_wheel in machine slot 0")
+        machine = matches[0]
+        device = machine.get("device") or {}
+        if not (device.get("animated") and device.get("power") == 1 and device.get("pose_dirty") is False):
+            raise ValueError("big_wheel has no powered, evaluated position animation")
+        phase = machine.get("position")
+        if type(phase) not in (int, float) or not 0 <= phase <= 1:
+            raise ValueError(f"invalid big_wheel travel {phase}")
+        # The device:position overlay has five quarter-turn keys about Y.
+        # Interpolate the two adjacent quaternions, then normalize before
+        # rotating X. A rotating channel alone cannot prove the node moved.
+        quadrant, t = divmod(phase * 4, 1)
+        half = t * math.sqrt(0.5)
+        angle = quadrant * math.pi / 2 + 2 * math.atan2(half, 1 - t + half)
+        forward = device.get("node_forward")
+        expected = [math.cos(angle), 0, -math.sin(angle)]
+        if not isinstance(forward, list) or len(forward) != 3 or not math.dist(forward, expected) <= 0.001:
+            raise ValueError(f"big_wheel node {forward} disagrees with travel {phase}")
+        return machine["id"], phase, page["at"]["map_ticks"]
+
+    first, start, tick = reading(before)
+    last, end, later = reading(after)
+    if last != first or before["at"].get("activation") != after["at"].get("activation"):
+        raise ValueError("big_wheel was replaced during gate operation")
+    # mach position rate 0.04 turns/s at 30 Hz. Use the observed interval,
+    # which includes capture and input latency and can cross position 1.
+    turns = (later - tick) / 750
+    if later <= tick or start == end or abs(math.remainder(end - start - turns, 1.0)) > 0.001:
+        raise ValueError(f"big_wheel travel {start} to {end} over {later - tick} ticks")
+    return turns
+
+
 def last_resort_gate(call, case, captures):
     """Set up the approach, then use the local player's ordinary action button."""
     sandbox = case.split(":")[0]
@@ -366,10 +404,11 @@ def last_resort_gate(call, case, captures):
             call("input.release", player=0)
         after = evidence["after"] = call("world.query", kind=["machine"], tag=GATE_TAGS)
         gate_devices(after, 1, machines)
+        turns = evidence["wheel_turns"] = check_last_resort_wheel(before, after)
         settled = evidence["settled"] = call("sim.interaction", user=0)
         if settled.get("unit") != selected["unit"] or (settled.get("record") or {}).get("object") == record["object"]:
             raise ValueError("player changed or the one-use control is still offered")
-        print(f"{case}\tgate\thouse_gate=1 zan_barricade=1", flush=True)
+        print(f"{case}\tgate\thouse_gate=1 zan_barricade=1 wheel_turns={turns:.4f}", flush=True)
     finally:
         if captures:
             (captures / f"{sandbox}-last-resort-gate.json").write_text(json.dumps(evidence, indent=2) + "\n")
