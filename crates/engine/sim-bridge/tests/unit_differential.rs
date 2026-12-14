@@ -1167,7 +1167,7 @@ mod biped {
     /// look update and action callbacks run lifted on one side and typed on
     /// the other (their own guest callees are stubs, and no action is set,
     /// so no action callback runs); the seat updates, the movement and
-    /// animation steps, the post state, the entity event, the unit
+    /// animation steps, fall impact, the post state, the entity event, the unit
     /// animation state, the wake and the normalise are stubs on both.
     mod update {
         use super::*;
@@ -1175,6 +1175,7 @@ mod biped {
 
         const TIME: u32 = 0x0063_0000;
         const GLOBALS: u32 = 0x0063_0100;
+        const RANDOM_WORD: u32 = 0x0063_0600;
         const BLOCK: u32 = 0x200;
         const MATRICES: u32 = 0x600;
         const ACTION_RECORD: u32 = 0x500;
@@ -1198,10 +1199,14 @@ mod biped {
                 c(0xba350, 1, &[ESI], &[], &[]),
                 c(0x113410, 1, &[], &[], &[]),
                 // The action request, the fall update and the animation state.
+                // e6910 wakes the unit before the request handler at e6917.
+                c(points::OBJECT_WAKE.base, 0, &[EAX], &[], &[]),
                 // Every action descriptor names this handler (`dress`).
                 c(0x001c_9500, 2, &[], &[(1, 0)], &[(Src::Arg(1), 8)]),
                 c(0xba1d0, 1, &[EAX], &[], &[]),
-                // The fall impact `e4d90` runs typed and lifted (no callee).
+                // sim_biped::impact_tests covers the position, leaf and
+                // sweep queries and effect spawning inside the impact.
+                c(0xe4d90, 3, &[EDX], &[], &[]),
                 // The look update.
                 // `b8d30` overwrites `eax` and `esi` before reading them,
                 // and at its second call the lifted `eax` is the first
@@ -1280,6 +1285,11 @@ mod biped {
             put(mem, points::GAME_GLOBALS.base, GLOBALS);
             put8(mem, GLOBALS + 0xc, &[r.pick(&[4, 1, 2]) as u8]);
             put(mem, 0x0046_87a8, VECTOR);
+            // e414d advances the generator in place. e419e takes the
+            // cross product with the reference vector on the low-speed path.
+            put(mem, 0x004e_7408, RANDOM_WORD);
+            put(mem, RANDOM_WORD, r.0 as u32);
+            put(mem, 0x0046_87b0, VECTOR);
             // The parent: a vehicle, a biped or another type, its own
             // carrier or (flagged bit 26) none.
             put8(mem, OBJ_DATA + 12 + 3, &[r.pick(&[0, 1, 1, 1, 2]) as u8]);
