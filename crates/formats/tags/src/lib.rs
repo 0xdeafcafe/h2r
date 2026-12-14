@@ -62,6 +62,9 @@ pub mod anim_keys;
 pub mod anim_sample;
 /// The `jmad` animation encoder (codecs 1, 3 and 8); see `docs/formats/tags/animation.md`.
 pub mod anim_write;
+/// A `jmad` between its Xbox cache form and the Halo 2 PC form; see
+/// `docs/formats/tags/animation.md`, "PC form".
+pub mod pc_anim;
 /// Object family (`obje` subtypes, `hlmt`, `itmc`, `vehc`); see `docs/formats/tags/objects.md`.
 pub mod object;
 pub mod order_areas;
@@ -191,3 +194,5 @@ mod anim_keys_tests;
 mod anim_tests;
 #[cfg(test)]
 mod anim_write_tests;
+#[cfg(test)]
+mod pc_anim_tests;
