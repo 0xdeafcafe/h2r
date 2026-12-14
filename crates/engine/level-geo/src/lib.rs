@@ -11,7 +11,8 @@
 //! - [`limits`]: [`GeoLimits`], the counts a level may reach, and
 //!   [`GeoLimits::RETAIL`]; [`GeoCaps`], the `wgeo` blocks a build reads.
 //! - [`render`]: render sections with `u32` indices and ranges.
-//! - [`wgeo`]: the `wgeo` tag's root and its `render` block.
+//! - [`wgeo`]: the `wgeo` tag's root and its `render` block (the
+//!   `collision` block's codec is `sim_collision::bsp::wide`).
 
 pub mod ids;
 pub mod limits;

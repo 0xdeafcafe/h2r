@@ -1,6 +1,10 @@
 //! Immutable, content-addressed BSP columns. Guest addresses and the watch
 //! generation belong to the caller. Only guest indices and decoded values
 //! cross a process boundary.
+//!
+//! [`Layout`] and [`Primary`] are also the `wgeo` collision block's
+//! (`super::wide`): the same columns in the same order and alignment,
+//! named by the same [`MAGIC`].
 use super::{Bsp, Consts, HEADER_WORDS, Leaf, Node, Node2d, Ref, RingEdge, Surface, block, ring};
 use crate::store::{Column, atomic_write};
 use memmap2::MmapOptions;
@@ -15,16 +19,29 @@ use std::{
 
 // Small objects cost more to map and index on disk than to decode privately.
 pub(super) const MIN_BYTES: u64 = 64 << 10;
-const MAGIC: &[u8; 8] = b"H2BSP002";
+/// The decoded layout's name: a change to any column's record bumps it.
+pub(super) const MAGIC: &[u8; 8] = b"H2BSP002";
 const HEADER: usize = 96;
-const ALIGN: usize = 32;
+/// Every column starts on a multiple of this many bytes.
+pub(super) const ALIGN: usize = 32;
 
-struct Layout {
-    primary: [Range<usize>; 7],
-    edges: Range<usize>,
-    groups: Range<usize>,
-    primary_len: usize,
-    optional_len: usize,
+/// `count` records of `bytes` each from `next` rounded up to [`ALIGN`];
+/// `next` moves past them. `None` when the end overflows.
+pub(super) fn span(next: &mut usize, count: u32, bytes: usize) -> Option<Range<usize>> {
+    let start = next.checked_next_multiple_of(ALIGN)?;
+    *next = start.checked_add((count as usize).checked_mul(bytes)?)?;
+    Some(start..*next)
+}
+
+/// Where each column lies: the primary columns from the layout's start,
+/// then the optional ring edges and packed groups from `primary_len`
+/// (their ranges are from there).
+pub(super) struct Layout {
+    pub(super) primary: [Range<usize>; 7],
+    pub(super) edges: Range<usize>,
+    pub(super) groups: Range<usize>,
+    pub(super) primary_len: usize,
+    pub(super) optional_len: usize,
 }
 
 impl Layout {
@@ -37,21 +54,36 @@ impl Layout {
     }
 
     fn new(header: &[u32; HEADER_WORDS], edges: u32, groups: u32) -> Option<Self> {
-        fn span(next: &mut usize, count: u32, bytes: usize) -> Option<Range<usize>> {
-            let start = next.checked_next_multiple_of(ALIGN)?;
-            *next = start.checked_add((count as usize).checked_mul(bytes)?)?;
-            Some(start..*next)
-        }
         let count = |i: usize| header[2 * i];
-        let mut primary = HEADER;
+        Self::at(
+            HEADER,
+            [
+                count(block::NODES),
+                count(block::PLANES),
+                count(block::LEAVES),
+                count(block::REFS),
+                count(block::NODES_2D),
+                count(block::SURFACES),
+            ],
+            edges,
+            groups,
+        )
+    }
+
+    /// The columns from byte `start`, for `counts` nodes, planes, leaves,
+    /// references, 2D nodes and surfaces, `edges` ring edges and `groups`
+    /// packed groups.
+    pub(super) fn at(start: usize, counts: [u32; 6], edges: u32, groups: u32) -> Option<Self> {
+        let [nodes, planes, leaves, refs, nodes_2d, surfaces] = counts;
+        let mut primary = start;
         let ranges = [
-            span(&mut primary, count(block::NODES), size_of::<Node>())?,
-            span(&mut primary, count(block::PLANES), 16)?,
-            span(&mut primary, count(block::PLANES), 1)?,
-            span(&mut primary, count(block::LEAVES), size_of::<Leaf>())?,
-            span(&mut primary, count(block::REFS), size_of::<Ref>())?,
-            span(&mut primary, count(block::NODES_2D), size_of::<Node2d>())?,
-            span(&mut primary, count(block::SURFACES), size_of::<Surface>())?,
+            span(&mut primary, nodes, size_of::<Node>())?,
+            span(&mut primary, planes, 16)?,
+            span(&mut primary, planes, 1)?,
+            span(&mut primary, leaves, size_of::<Leaf>())?,
+            span(&mut primary, refs, size_of::<Ref>())?,
+            span(&mut primary, nodes_2d, size_of::<Node2d>())?,
+            span(&mut primary, surfaces, size_of::<Surface>())?,
         ];
         let mut optional = 0;
         Some(Self {
@@ -61,6 +93,45 @@ impl Layout {
             primary_len: primary.checked_next_multiple_of(ALIGN)?,
             optional_len: optional,
         })
+    }
+}
+
+/// The seven primary columns, borrowed, in [`Layout::primary`]'s order.
+pub(super) struct Primary<'a> {
+    pub(super) nodes: &'a [Node],
+    pub(super) planes: &'a [[u32; 4]],
+    pub(super) axis: &'a [u8],
+    pub(super) leaves: &'a [Leaf],
+    pub(super) refs: &'a [Ref],
+    pub(super) nodes_2d: &'a [Node2d],
+    pub(super) surfaces: &'a [Surface],
+}
+
+impl<'a> Primary<'a> {
+    /// A decoded BSP's columns.
+    pub(super) fn of(bsp: &'a Bsp) -> Self {
+        Self {
+            nodes: &bsp.nodes,
+            planes: &bsp.planes,
+            axis: &bsp.axis,
+            leaves: &bsp.leaves,
+            refs: &bsp.refs,
+            nodes_2d: &bsp.nodes_2d,
+            surfaces: &bsp.surfaces,
+        }
+    }
+
+    /// Each column's bytes, in order.
+    pub(super) fn bytes(&self) -> [&'a [u8]; 7] {
+        [
+            bytemuck::cast_slice(self.nodes),
+            bytemuck::cast_slice(self.planes),
+            self.axis,
+            bytemuck::cast_slice(self.leaves),
+            bytemuck::cast_slice(self.refs),
+            bytemuck::cast_slice(self.nodes_2d),
+            bytemuck::cast_slice(self.surfaces),
+        ]
     }
 }
 
@@ -191,16 +262,7 @@ impl Key {
         bytes[8..40].copy_from_slice(&self.digest);
         bytes[40..44].copy_from_slice(&edges.to_le_bytes());
         bytes[44..48].copy_from_slice(&groups.to_le_bytes());
-        let data: [&[u8]; 7] = [
-            bytemuck::cast_slice(&bsp.nodes),
-            bytemuck::cast_slice(&bsp.planes),
-            &bsp.axis,
-            bytemuck::cast_slice(&bsp.leaves),
-            bytemuck::cast_slice(&bsp.refs),
-            bytemuck::cast_slice(&bsp.nodes_2d),
-            bytemuck::cast_slice(&bsp.surfaces),
-        ];
-        for (range, src) in layout.primary.into_iter().zip(data) {
+        for (range, src) in layout.primary.into_iter().zip(Primary::of(bsp).bytes()) {
             bytes[range].copy_from_slice(src);
         }
         let optional = &mut bytes[layout.primary_len..];

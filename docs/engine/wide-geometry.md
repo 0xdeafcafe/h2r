@@ -1,7 +1,7 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Design. Nothing here is built.
-Code: none (the store goes in `crates/engine/level-geo`, its tag group in `crates/formats/tags`). Tests: none.
+Status: Partly built. W1 and W2 are built; of W3, the `wgeo` collision block's codec is built and nothing reads the block yet, so admission refuses a map that places one; W4 to W7 are not built.
+Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `wgeo::Root`, `wgeo::encode_render`), `crates/engine/sim-collision/src/bsp/wide.rs` (`encode_collision`, `decode_collision`, `Bsp::wide`), `native_render::load::wide_geometry`. Tests: `crates/engine/native-render/tests/wide_twin.rs`, `crates/engine/engine/tests/sim_collision_differential/disc/wide_block.rs`.
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
 A wide level keeps its drawn and collision geometry in blocks only Rust
@@ -79,7 +79,8 @@ field a little-endian `u32`):
 | `0x4..0x2c` | the `GeoLimits` fields, in their order |
 | `0x2c` | section count |
 | `0x30`, `0x34` | `render` block: raw pointer, size |
-| `0x38..0x58` | four reserved raw pointer and size pairs, none (`-1`, 0) |
+| `0x38`, `0x3c` | `collision` block: raw pointer, size |
+| `0x40..0x58` | three reserved raw pointer and size pairs, none (`-1`, 0) |
 | `0x58` | structure: the scenario's structure slot (`scnr+0x210` element) whose BSP this is |
 
 The `render` block (`level_geo::wgeo::encode_render`, `decode_render`)
@@ -93,11 +94,44 @@ order, then its instanced geometry definitions in index order, the order
 `native_render::load::load_world` walks them, an owner with no geometry
 having a section with no vertices and no parts.
 
+The `collision` block (`sim_collision::bsp::wide::encode_collision`,
+`decode_collision`, in `sim-collision`, which depends on level-geo) holds the
+structure BSP, then each instanced geometry definition's BSP in index
+order, in `sim_collision::Bsp`'s decoded layout
+([sim-rewrite-collision.md](sim-collision/sim-rewrite-collision.md) §4.2).
+Each BSP's columns lie as the mapped BSP cache lays them out (`bsp::store`'s
+`Layout`), and the block starts with that cache's magic, `H2BSP002`, so a
+change to the decoded layout refuses old blocks. Records are in the host's
+layout, little-endian on every target the build has:
+
+```text
+0x00  magic H2BSP002, then u32 BSP count, u32 0
+0x10  per BSP, 40 bytes: u32 offset (a multiple of 32), u32 counts of
+      nodes, planes, leaves, references, 2D nodes, surfaces, ring edges,
+      edges, vertices
+then  per BSP at its offset, each column on a multiple of 32:
+      nodes 32, planes 16, axis 1, leaves 4, references 12, 2D nodes 20,
+      surfaces 28, ring edges 24 (the Bsp records); edges 24 (start, end,
+      forward, reverse, left, right, u32, -1 none), vertices 16 (x, y, z,
+      the guest's u32 edge word)
+```
+
+Every surface's ring is held whole (`Surface::ring` and `ring_len` index the
+ring edges) and no packed group is: the groups depend on the host's float
+path, and a wide BSP has no guest edges to fall back on. `Bsp::wide` writes
+a guest-decoded BSP in this form. `decode_collision` checks every offset and
+count against the block's length, the surfaces, planes, edges and vertices
+against the root's `GeoLimits`, the node and leaf counts against the
+layout's 23-bit children, and every value `Bsp::decode` derives (a node's
+inline plane and bad bits, a plane's axis, a reference's row, a surface's
+ring range) and every edge's indices; it refuses by name
+(`geo: <record>: <field> <value>`) and never truncates.
+
 | Block | Holds | Ids |
 |---|---|---|
 | `limits` | the `GeoLimits` the map needs | |
 | `render` | sections: vertex streams, `u32` indices, parts with `u32` ranges | `SectionId`, part `u32` |
-| `collision` | the structure BSP and each instance definition's: nodes, planes, leaves, references, 2D nodes, surfaces, edges, vertices | all `u32` |
+| `collision` | the structure BSP and each instance definition's: nodes, planes, axis, leaves, references, 2D nodes, surfaces, ring edges, edges, vertices (`sim_collision::bsp::wide`); read by no query yet | `u32` ids; a leaf's first reference 23 bits |
 | `tree` | the box and ray tree over the collidable surfaces, in `sim_collision::mopp::Tree`'s decoded layout; no bytecode | key `u32` |
 | `polygons` | each collidable surface's convex polygon, built once (`StructureGeo`) | `SurfaceId` |
 
@@ -141,7 +175,8 @@ Three lifted readers do not take such a hit as it is
 
 A wide map loads only when every reader its blocks need is Rust.
 `GeoCaps` lists what the build has (`render`, `collision`, `physics`,
-`decals`; `GeoCaps::BUILT` has `render` alone); a `wgeo` block with no
+`decals`; `GeoCaps::BUILT` has `render` alone: the `collision` block has
+its codec and no query reads it); a `wgeo` block with no
 matching cap refuses the map by name at load (`wgeo::Root::admit`, from
 `native_render::load::wide_geometry`). A reserved reference that is not
 none has no block defined and is always refused. No slice can ship a map
@@ -228,6 +263,7 @@ shared edge.
 | Test | Method | Passes when |
 |---|---|---|
 | Render twin | each disc map re-emitted with a `wgeo` render block; both loaded | section streams and draw lists are equal; frames from fixed cameras are pixel-equal |
+| Collision block round trip | `every_disc_bsp_survives_the_wide_block`: each disc structure and instance definition BSP through `Bsp::wide`, `encode_collision` and `decode_collision` under `GeoLimits::RETAIL` | every array equals the guest decode's |
 | Collision twin | each disc BSP re-emitted as a `wgeo` collision block; the differential harness's queries run on both sources | every result is bit-equal after `narrow` |
 | Subdivision twin | a disc BSP with each surface cut into four coplanar pieces, past 32,767 surfaces | every hit point, plane and material equals the source BSP's; ids map back through the cut |
 | Polygon sweep | `every_disc_surface_polygon_matches_the_lifted_builder` through `StructureGeo` | shapes equal the lifted builder's |

@@ -81,7 +81,8 @@ impl Default for GeoLimits {
 pub struct GeoCaps {
     /// Render sections from the `render` block.
     pub render: bool,
-    /// The structure BSP's collision from a `collision` block.
+    /// The structure's collision BSPs, and its instanced geometry
+    /// definitions', from a `collision` block.
     pub collision: bool,
     /// Physics keys into the wide collidables.
     pub physics: bool,
@@ -90,7 +91,9 @@ pub struct GeoCaps {
 }
 
 impl GeoCaps {
-    /// What this build reads: the render block alone.
+    /// What this build reads: the render block alone. The `collision`
+    /// block has its codec (`sim_collision::bsp::wide`) and no query reads
+    /// it yet, so a map that places one is refused.
     pub const BUILT: Self = Self {
         render: true,
         collision: false,
