@@ -1629,6 +1629,7 @@ dependencies = [
  "h1-assets",
  "h1-campaign",
  "h1-convert",
+ "h1-import",
  "h1-map",
  "h1-objects",
  "h1-store",
@@ -4412,6 +4413,7 @@ dependencies = [
  "h1-map",
  "h1-objects",
  "h1-tags",
+ "hostfs",
  "hs",
  "map",
  "mopp",
@@ -4445,6 +4447,7 @@ dependencies = [
  "h1-contract",
  "h1-map",
  "h1-store",
+ "hostfs",
  "iced-x86",
  "map",
  "mopp",
@@ -4467,10 +4470,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "h1-import"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "content-hash",
+ "h1-assets",
+ "h1-campaign",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
+ "h1-store",
+ "hostfs",
+ "map",
+ "sha2 0.10.9",
+ "tag-defs-data",
+ "tags",
+ "tempfile",
+ "thiserror 2.0.21",
+ "timeline",
+ "vfs",
+ "xiso",
+]
+
+[[package]]
 name = "h1-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "hostfs",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "timeline",
@@ -4582,6 +4611,7 @@ name = "h1-store"
 version = "0.1.0"
 dependencies = [
  "h1-map",
+ "hostfs",
  "level-sources",
  "level-store",
  "map",
@@ -5984,6 +6014,7 @@ dependencies = [
 name = "level-store"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "map",
  "serde",
  "sha2 0.10.9",
@@ -12307,6 +12338,7 @@ name = "weapon-glyph"
 version = "0.1.0"
 dependencies = [
  "font",
+ "hostfs",
 ]
 
 [[package]]
@@ -12318,10 +12350,12 @@ dependencies = [
  "audio",
  "background",
  "bink-hle",
+ "content",
  "dsound",
  "game",
  "gfx",
  "guest-layout",
+ "h1-import",
  "h1-runtime",
  "hooks",
  "input",

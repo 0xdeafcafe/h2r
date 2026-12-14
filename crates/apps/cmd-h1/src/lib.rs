@@ -21,7 +21,7 @@ pub mod h1_cmd;
 #[cfg(feature = "desktop")]
 pub mod h1_import;
 #[cfg(feature = "desktop")]
-pub use h1_import::console as h1_store_console;
+pub use ::h1_import::console as h1_store_console;
 #[cfg(feature = "desktop")]
 pub mod h1_store_import;
 #[cfg(feature = "desktop")]
@@ -39,4 +39,4 @@ pub mod h3_store_level;
 #[cfg(feature = "desktop")]
 pub mod h3_store_losses;
 #[cfg(feature = "desktop")]
-pub(crate) use h1_import::workers as import_workers;
+pub(crate) use ::h1_import::workers as import_workers;
