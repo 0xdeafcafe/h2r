@@ -455,6 +455,14 @@ export function Home(props: { where: Accessor<Where> }) {
     }
   }
 
+  const extraInputs: Partial<Record<ExtraKind, HTMLInputElement>> = {};
+  /** The files a plain input gave for one of the other discs. */
+  function takeExtra(kind: ExtraKind, files: File[]) {
+    const got = extraImage(files);
+    if (files.length && !got.ok) fail("read", got.why);
+    else if (got.ok) addDisc(kind, got.file as File);
+  }
+
   /** Add (or take out) one of the other discs, beside Halo 2's. */
   async function toggleExtra(kind: ExtraKind) {
     if (addedDiscs()[kind]) {
@@ -465,17 +473,10 @@ export function Home(props: { where: Accessor<Where> }) {
     try {
       if (canRemember()) addDisc(kind, await pickExtra(kind));
       else {
-        const files = await new Promise<File[]>((ok) => {
-          const el = document.createElement("input");
-          el.type = "file";
-          el.accept = ".iso,.xiso";
-          el.onchange = () => ok([...(el.files ?? [])]);
-          el.oncancel = () => ok([]);
-          el.click();
-        });
-        const got = extraImage(files);
-        if (files.length && !got.ok) fail("read", got.why);
-        else if (got.ok) addDisc(kind, got.file as File);
+        // The page's own hidden input for this disc (below): a boot check
+        // hands it a file directly (web/scripts/halo2/game-boot.mjs, --extra).
+        extraInputs[kind]?.click();
+        return;
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError") fail("read", (e as Error).message);
@@ -1296,6 +1297,18 @@ export function Home(props: { where: Accessor<Where> }) {
         <Show when={roomErr()}><span role="status">3D room unavailable</span></Show>
         <p class="land-notice"><a href={REPO}>h2r on GitHub</a></p>
       </footer>
+      <For each={EXTRA_KINDS}>
+        {(k) => (
+          <input
+            ref={(el) => { extraInputs[k] = el; }}
+            type="file"
+            accept=".iso,.xiso"
+            data-extra={k}
+            hidden
+            onChange={(e) => { takeExtra(k, [...(e.currentTarget.files ?? [])]); e.currentTarget.value = ""; }}
+          />
+        )}
+      </For>
       <input ref={isoInput} type="file" accept=".iso,.xiso" hidden onChange={(e) => void take([...(e.currentTarget.files ?? [])], "Reading the disc image")} />
       <input
         ref={(el) => { dirInput = el; el.setAttribute("webkitdirectory", ""); }}

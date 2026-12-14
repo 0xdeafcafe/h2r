@@ -8,6 +8,7 @@
 //   bun add --no-save puppeteer-core
 //   bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out DIR [--seconds 90] [--headed]
 //     [--keys Space@100,Enter@130]   press a key that many seconds after the start
+//     [--extra halo1=PATH,halo3=PATH,mappack=PATH]   the visitor's other discs, added first
 //
 // Writes DIR/console.log (every console line and page error), DIR/shot-<s>.png
 // (the page every --every seconds) and DIR/result.json. Exits 0 when the game
@@ -89,7 +90,14 @@ try {
     return a ? `adapter ${a.info?.vendor ?? ""} ${a.info?.architecture ?? ""}`.trim() : "no adapter";
   });
   log("log", `WebGPU: ${gpu}`);
-  const input = await page.waitForSelector('input[type=file][accept=".iso,.xiso"]', { timeout: 60_000 });
+  const input = await page.waitForSelector('input[type=file][accept=".iso,.xiso"]:not([data-extra])', { timeout: 60_000 });
+  for (const pair of arg("extra", "").split(",").filter(Boolean)) {
+    const [kind, path] = pair.split("=");
+    const extra = await page.waitForSelector(`input[type=file][data-extra="${kind}"]`, { timeout: 60_000 });
+    await extra.uploadFile(resolve(path));
+    log("log", `${kind} disc handed to the page: ${resolve(path)}`);
+    await pause(1500);
+  }
   await input.uploadFile(iso);
   log("log", `disc image handed to the page: ${iso}`);
   const failed = () => lines.some((l) => l.kind === "pageerror" || (l.kind === "error" && l.text.startsWith("[halo2]")));
