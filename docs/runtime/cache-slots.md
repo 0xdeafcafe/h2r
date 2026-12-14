@@ -139,6 +139,11 @@ validator answers slot 3's word, so it accepts the same size, and
 `level_sandbox::file_size_limit` checks such a level's build against it.
 Every other boot keeps 200 MiB (`campaign_cache::multiplayer_slot`).
 
+Forge and editor reloads read slot 3’s allocated capacity through
+`campaign_cache::multiplayer_capacity`, capped at the validator’s absolute
+bound. Forge checks the logical source length before allocating its snapshot,
+then verifies the map type, name and checksum against the active level.
+
 The slot table at `0x448f98` holds `{first slot, last slot, capacity}`
 rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 `0x214c90`, `0x214cc0`:
