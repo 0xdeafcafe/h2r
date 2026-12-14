@@ -7996,6 +7996,7 @@ dependencies = [
  "map-pc",
  "tag-defs-data",
  "tag-repo-build",
+ "tag-writers",
  "tags",
 ]
 
