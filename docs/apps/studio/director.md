@@ -283,12 +283,12 @@ One height function `h(x, y) = base + amplitude * fbm(seed, x / scale, y / scale
 | `pad` | `at`, `radius`, `z` | flat at `z` inside `radius`, eased back to the terrain over the next quarter radius |
 | `ramp` | `from: [x, y, z]`, `to: [x, y, z]`, `width` | flat across `width`, linear in z along `from` to `to`, eased over a quarter width at the sides and ends |
 | `hole` | `at`, `radius` | no ground in the grid cells whose centre is within `radius`; the heights stay |
-| `road` | `points: [[x, y]]` (2 to 16), `width` (3 to 16), `shoulder` (3), `grade_deg` (12, at most 30), `z: [first, last]` | a drivable bed along a Catmull-Rom through the points. The bed height starts as the ground under the centreline at this point in the list, is smoothed over a few wu, then limited to `grade_deg` forward and back; `z` pins the two ends. Across `width` the bed is flat (no camber); over `shoulder` wu each side it eases back to the ground (cut above, fill below). A bend tighter than half the width plus the shoulder is refused. Later features still apply on top, so a road usually comes last |
+| `road` | `points: [[x, y]]` (2 to 16), `width` (2 to 16), `shoulder` (2), `grade_deg` (12, at most 30), `z: [first, last]` | a drivable bed along a Catmull-Rom through the points. The bed height starts as the ground under the centreline at this point in the list, is smoothed over a few wu, then limited to `grade_deg` forward and back; `z` pins the two ends. Across `width` the bed is flat (no camber); over `shoulder` wu each side it eases back to the ground (cut above, fill below). A bend tighter than half the width plus the shoulder is refused. Later features still apply on top, so a road usually comes last |
 | `ridge` | `from`, `to`, `width`, `height` | a spine `height` wu high along the line (capped ends), full within a quarter width of it, gone at half the width |
 | `basin` | `at`, `radius`, `depth`, `floor` | a bowl whose flat floor is `depth` under the terrain at `at`, held within `floor` of `at`, eased back to the terrain at `radius` |
 | `terrace` | `at`, `radius`, `z`, `steps` (1 to 6), `rise` | `steps` concentric flat treads of equal width, the outer at `z`, each inward `rise` higher, joined by eased risers; the outer tread eases to the terrain at `radius` |
 
-Unknown fields are refused. A spec is also refused for no cells, over 64 cells, a cell twice, a number that is not finite, a `radius`, `width` or `scale` of 0 or less, a ramp whose ends share x and y, and relief past 127.998 wu inside one patch (the `u16` range of a patch). Also refused: a road with fewer than 2 or more than 16 points, a `width` outside 3 to 16, a `grade_deg` above 30, a basin `floor` not under its `radius`, `steps` outside 1 to 6, a `warp` outside 0 to 1, and `peak` without `peak_z` or the reverse.
+Unknown fields are refused. A spec is also refused for no cells, over 64 cells, a cell twice, a number that is not finite, a `radius`, `width` or `scale` of 0 or less, a ramp whose ends share x and y, and relief past 127.998 wu inside one patch (the `u16` range of a patch). Also refused: a road with fewer than 2 or more than 16 points, a `width` outside 2 to 16, a `grade_deg` above 30, a basin `floor` not under its `radius`, `steps` outside 1 to 6, a `warp` outside 0 to 1, and `peak` without `peak_z` or the reverse.
 
 The report is `{min, max, steepest_deg, steep_cells, cells, seams_ok, max_slope_deg, drivable, roads, joined, tucked, overhang, walls}`: the lowest and highest sample in wu, the steepest grid cell in degrees, the grid cells over `steep_deg`, the patches built, whether every shared edge matches sample for sample, the steepest step between neighbouring samples in degrees, whether every road met its grade, and per road `{length, max_grade_deg, min_width_clear}` (the bed's length in wu, its steepest stretch, and its width left clear of holes). `drivable` is false when the pinned ends are too far apart in z for `grade_deg`; the build still succeeds, the ends stay pinned and `max_grade_deg` says how steep the bed is. A road meets the outer blend like any other height. `joined`, `tucked` and `overhang` count the samples of the outer edge that meet the ground, are left under higher ground (or where it has no sample) and sit over a drop; they are 0 without a ground. `walls` is true when a connected group of grid cells steeper than 75 degrees rises over 2 wu; a dry build shows it before `apply`, which is refused with `Fail::Invalid` naming the worst cell (and sends nothing) unless the spec has `allow_walls: true`. A cell set whose edge lies in a cliff builds with the patch under the cliff top instead of rising to it.
 
@@ -311,7 +311,7 @@ h2 studio director.terrain '{"prefix":"valley","spec":{
   "features":[
     {"kind":"hill","at":[8,40],"radius":24,"height":6},
     {"kind":"basin","at":[32,16],"radius":14,"depth":3,"floor":6},
-    {"kind":"road","points":[[4,16],[24,20],[40,12],[60,16]],"width":6,"grade_deg":10,"z":[0,0]}],
+    {"kind":"road","points":[[4,16],[24,20],[40,12],[60,16]],"width":4,"grade_deg":10,"z":[0,0]}],
   "materials":{"flat":"starter/human_floor","steep":"starter/covenant_rock","road":"starter/human_trim"}}}'
 ```
 
@@ -330,21 +330,32 @@ An instance id is `<prefix>:<part index>` (default prefix `site`); a part of ove
 | `yaw_deg` | 0 | turns the whole site about its origin |
 | `parts` | required | 1 to 32 parts, below; a part's `at` is local to the site (x right, y forward, before `yaw_deg`), in wu |
 | `materials` | all `"dev"` | `{wall, floor, trim, rock}`, each `starter/<name>`, `dev` or `shad:<tag path>` |
-| `sink` | 0.3 | wu a part's base goes under the lowest ground of its footprint, 0 to 3 |
+| `sink` | 0.15 | wu a part's base goes under the lowest ground of its footprint, 0 to 3 |
 
 A part's ground is the lowest ground the footprint (a part's outer rectangle, a rock's own) meets, read at about 1 wu; a part over no ground is refused, naming it. Heights are above that ground (`g`), a part's base `g - sink`. Unknown fields are refused, and every number must be finite.
 
+The game's unit is about 3 m (1 wu is 10 ft), so a part is sized against the people and vehicles that use it:
+
+| Thing | Size in wu |
+|---|---|
+| Soldier | 0.7 tall (crouching 0.5, a jump about 0.8), 0.4 wide |
+| Cover | chest-high, 0.35 to 0.45 |
+| Doors | person 0.6 wide by 0.95 high; vehicle 2 wide by 1.3 high |
+| Warthog | 2 long, 1 wide, 0.8 tall |
+| Road | 3.5 to 4.5 wide (the builder allows 2 to 16) |
+
 | Part (`kind`) | Fields (limits) | Makes |
 |---|---|---|
-| `wall` | `from`, `to` (at least 0.2 wu apart), `height` 0.5 to 12, `thick` 0.2 to 2 (0.4) | one box from `g - sink` to `g + height` |
-| `cover` | `at`, `yaw_deg` (0), `length` 1 to 8, `height` 0.6 to 1.6, `thick` 0.2 to 2 (0.4) | one box, a chest-high barrier |
-| `slab` | `at`, `size: [w, d]` 1 to 40, `z` 0 to 30, `thick` 0.1 to 2 (0.3) | one box whose top is `z` above the ground at its centre; a floor or roof |
-| `room` | `at`, `yaw_deg` (0), `size: [w, d]` 4 to 40, `height` 2.5 to 8, `wall` 0.2 to 2 and at most a quarter of the smaller side (0.4), `doors` (up to 8), `roof` (true), `floor` (true) | a floor slab (top `g + 0.1`), four walls cut into boxes around the doors, a trim lintel over each door, a roof slab 0.3 thick on top; 2 to about 30 hulls |
+| `wall` | `from`, `to` (at least 0.2 wu apart), `height` 0.2 to 12, `thick` 0.1 to 2 (0.15) | one box from `g - sink` to `g + height` |
+| `cover` | `at`, `yaw_deg` (0), `length` 0.5 to 8, `height` 0.25 to 1.6 (0.4), `thick` 0.1 to 2 (0.15) | one box, a chest-high barrier |
+| `slab` | `at`, `size: [w, d]` 0.5 to 40, `z` 0 to 30, `thick` 0.05 to 2 (0.1) | one box whose top is `z` above the ground at its centre; a floor or roof |
+| `room` | `at`, `yaw_deg` (0), `size: [w, d]` 2 to 40, `height` 1 to 8 (1.3), `wall` 0.1 to 2 and at most a quarter of the smaller side (0.15), `doors` (up to 8), `roof` (true), `floor` (true) | a floor slab (top `g + 0.03`), four walls cut into boxes around the doors, a trim lintel over each door, a roof slab 0.1 thick on top; 2 to about 30 hulls |
+| `ramp` | `from: [x, y, z]`, `to: [x, y, z]` (z -5 to 30, above the ground at `from`; 0.5 to 80 wu apart in x and y), `width` 0.6 to 10 | one hull: a box under the plane through both ends, walkable; its low end must clear its base by 0.05 wu |
 | `ramp` | `from: [x, y, z]`, `to: [x, y, z]` (z -5 to 30, above the ground at `from`; 1 to 80 wu apart in x and y), `width` 1.5 to 10 | one hull: a box under the plane through both ends, walkable; its low end must clear its base by 0.1 wu |
-| `tower` | `at`, `size: [w, d]` 3 to 20, `height` 3 to 14, `legs` (true) | a 0.3 wu platform slab with its top `height` over `g`, on four 0.5 wu legs (or one solid block with `legs: false`), a 1 wu parapet of four boxes 0.2 wu thick, open at the south-east corner |
-| `rocks` | `at`, `radius` 2 to 40, `count` 1 to 24, `size: [min, max]` 0.5 to 6 | `count` boulders at seeded places in the disc, each one hull of 8 to 14 faces (a box cut at its top by seeded planes), sunk 20 to 40 percent of its height under the lowest ground of its own footprint, material `rock` |
+| `tower` | `at`, `size: [w, d]` 1.2 to 20, `height` 1 to 14, `legs` (true) | a 0.1 wu platform slab with its top `height` over `g`, on four 0.2 wu legs (or one solid block with `legs: false`), a 0.35 wu parapet of four boxes 0.08 wu thick, open at the south-east corner (a gap 0.7 wu wide) |
+| `rocks` | `at`, `radius` 1 to 40, `count` 1 to 24, `size: [min, max]` 0.2 to 6 | `count` boulders at seeded places in the disc, each one hull of 8 to 14 faces (a box cut at its top by seeded planes), sunk 20 to 40 percent of its height under the lowest ground of its own footprint, material `rock` |
 
-A door is `{side: "n" | "e" | "s" | "w", offset, width, height}`: `n` is the room's +y side, `e` its +x side; `offset` is along the side from its middle as a part of its length, -0.5 to 0.5 (0); `width` 1.5 to 8; `height` 1.8 wu to the room's height less 0.3 (2.4, or the most it can be). A door sits 0.3 wu or more inside its wall, between the corners (the `e` and `w` walls run between the `n` and `s` ones), and 0.3 wu or more from the next on its side. The opening is clear from the floor's top to the lintel; with `floor: false` it reaches the ground.
+A door is `{side: "n" | "e" | "s" | "w", offset, width, height}`: `n` is the room's +y side, `e` its +x side; `offset` is along the side from its middle as a part of its length, -0.5 to 0.5 (0); `width` 0.5 to 8 (0.7); `height` 0.8 wu to the room's height less 0.1 (0.95, or the most it can be). A door sits 0.1 wu or more inside its wall, between the corners (the `e` and `w` walls run between the `n` and `s` ones), and 0.1 wu or more from the next on its side. The opening is clear from the floor's top to the lintel; with `floor: false` it reaches the ground.
 
 An outpost: a room with two doors, two covers, a tower and rocks.
 
@@ -353,15 +364,16 @@ h2 studio director.site '{"prefix":"outpost","apply":true,"spec":{
   "seed":7,"at":[40,-12],"yaw_deg":20,
   "materials":{"wall":"starter/human_floor","trim":"dev","rock":"starter/covenant_rock"},
   "parts":[
-    {"kind":"room","at":[0,0],"size":[12,8],"height":3.2,
-     "doors":[{"side":"s","offset":-0.25,"width":2.4},{"side":"e","width":2.4}]},
-    {"kind":"cover","at":[-9,-8],"yaw_deg":20,"length":3,"height":1.1},
-    {"kind":"cover","at":[9,-9],"yaw_deg":-30,"length":3,"height":1.1},
-    {"kind":"tower","at":[-16,6],"size":[5,5],"height":6},
-    {"kind":"rocks","at":[16,-10],"radius":6,"count":5,"size":[1,3]}]}}'
+    {"kind":"room","at":[0,0],"size":[4,3],"height":1.3,
+     "doors":[{"side":"s","offset":-0.25,"width":0.9},{"side":"e","width":0.9}]},
+    {"kind":"cover","at":[-3,-2.5],"yaw_deg":20,"length":1.5,"height":0.4},
+    {"kind":"cover","at":[3,-3],"yaw_deg":-30,"length":1.5,"height":0.4},
+    {"kind":"tower","at":[-5,2],"size":[1.6,1.6],"height":2.8},
+    {"kind":"rocks","at":[5.5,-3.5],"radius":2,"count":5,"size":[0.4,1.2]}]}}'
 ```
 
 ## Not verified
+
 
 - A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
 - `director.site` with `apply` against a real game: it is tested on a scripted game link; the live ground and `world.instances` replies are assumed from the docs.
