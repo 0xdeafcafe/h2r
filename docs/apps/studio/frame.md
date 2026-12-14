@@ -506,7 +506,8 @@ a BSP row or a surface to enter geometry editing.
 map. **New screen tag…** in UI Screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
 open the same type and path picker (`ui/new_tag.rs`). Studio writes a tag source
-with schema defaults into the selected package and opens its source tab.
+with schema defaults into the selected package and opens its source tab (a
+camera track starts from the default unit track: [camera-tracks.md](camera-tracks.md)).
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 

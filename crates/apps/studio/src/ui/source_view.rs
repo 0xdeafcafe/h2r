@@ -18,6 +18,17 @@ pub(super) fn draw(
 ) {
     use assets::SourceView;
     let Some(source) = app.source_asset(doc) else { return };
+    // A camera track opens in its editor (docs/apps/studio/camera-tracks.md).
+    if let SourceView::Tag(yaml) = &source.view
+        && source.key.as_ref().is_some_and(|k| k.group == assets::camera_track::TRAK)
+    {
+        let (id, yaml) = (source.id.clone(), yaml.clone());
+        super::camera_track::draw(ui, app, &id);
+        if theme::fold(ui, "Source##ct-source", false) {
+            ui.text_wrapped(&yaml);
+        }
+        return;
+    }
     match &source.view {
         SourceView::Tag(yaml) => ui.text_wrapped(yaml),
         SourceView::Sound { .. } => super::sound::source(ui, app, doc),
