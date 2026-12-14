@@ -2,7 +2,7 @@
 //! them (docs/apps/web-runtime/web-content.md, "Halo 1"): the map list
 //! install over the page's Halo 2 disc (`game::new_maps::install_on`, which
 //! `h2 play` runs at boot as `install_at_boot`) and the store's level
-//! backend on the data partition (`vfs::level_map`, what boot's
+//! backend on the DVD and data partition (`vfs::level_map`, what boot's
 //! `store_status::level_serve` builds), both before the VFS is made, as at
 //! boot. Nothing here runs without levels in the store.
 
@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use game::new_maps::{Disc, install_on, mainmenu_slots};
 use h1_import::disc::DiscRef;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tag_repo_build::drive::{DiscEntry, disc_entries};
 
 /// Whether the store under `data` lists a level the game could serve:
@@ -27,15 +28,23 @@ pub fn has_levels(data: &Path) -> bool {
 /// ([`Disc::preview`] names that); the install tolerates it as it does a
 /// picture that fails natively.
 pub struct ReaderDisc {
-    disc: DiscRef,
     maps: Vec<DiscEntry>,
+    slots: Vec<Vec<u8>>,
+    campaigns: Vec<u32>,
+    campaign_maps: Vec<u32>,
 }
 
 impl ReaderDisc {
     pub fn open(disc: DiscRef) -> Result<Self> {
         let mut iso = disc.open().context("opening Halo 2's disc")?;
         let maps = disc_entries(&mut iso).context("listing Halo 2's maps")?;
-        Ok(Self { disc, maps })
+        let e = maps.iter().find(|e| e.stem.eq_ignore_ascii_case("mainmenu"))
+            .context("the disc has no mainmenu.map")?;
+        let stream = disc.stream().context("reading Halo 2's disc")?;
+        let mut menu = map::Map::from_region(stream, e.base, e.len).context("parsing mainmenu.map")?;
+        let slots = mainmenu_slots(&mut menu)?;
+        let (campaigns, campaign_maps) = game::campaigns::mainmenu_ids(&mut menu)?;
+        Ok(Self { maps, slots, campaigns, campaign_maps })
     }
 
     fn entry(&self, name: &str) -> Option<&DiscEntry> {
@@ -53,10 +62,7 @@ impl Disc for ReaderDisc {
     }
 
     fn slots(&mut self) -> Result<Vec<Vec<u8>>> {
-        let e = self.entry("mainmenu").context("the disc has no mainmenu.map")?;
-        let stream = self.disc.stream().context("reading Halo 2's disc")?;
-        let mut m = map::Map::from_region(stream, e.base, e.len).context("parsing mainmenu.map")?;
-        mainmenu_slots(&mut m)
+        Ok(self.slots.clone())
     }
 
     fn preview(&mut self, _slot: &[u8]) -> Result<Vec<u8>> {
@@ -64,30 +70,129 @@ impl Disc for ReaderDisc {
     }
 }
 
-static SERVING: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
-
-/// Note that the game serves the store's levels from `data` ([`root`]).
-pub fn serving(data: &Path) {
-    *SERVING.lock().unwrap_or_else(|e| e.into_inner()) = Some(data.to_owned());
+/// The menu and the file routes derive from the same installed levels.
+/// Keep them with the machine being started, including on a second boot
+/// with a different disc.
+pub struct Installed {
+    pub files: (vfs::level_map::LevelServe, vfs::level_map::LevelPaths),
+    pub menu: Menu,
 }
 
-/// The data root the game reads its store from: the page's when levels are
-/// served from it ([`serving`]), `None` otherwise (the feature plan then gets
-/// no data root, as it did before there were levels).
-pub fn root() -> Option<PathBuf> {
-    SERVING.lock().unwrap_or_else(|e| e.into_inner()).clone()
+pub struct Menu {
+    pub data: PathBuf,
+    pub campaigns: Arc<game::campaigns::State>,
 }
 
-/// The map list install and the level backend's inputs, `None` when the
-/// store has no level to serve. The install's own notices and refusals go
-/// to the log; a level the install refuses is the install's named line.
-pub fn prepare(data: &Path, halo2: DiscRef) -> Result<Option<vfs::level_map::LevelServe>> {
+impl Menu {
+    /// Use the same header validation and cache slot sizes as native boot.
+    pub fn configure_cache(&self, features: &mut hooks::Registry, rt: &runtime::Runtime) -> Result<u32, String> {
+        use game::level_boot::Kind;
+        let levels = game::sandbox::store_levels(&self.data);
+        let campaign: Vec<_> = levels.iter().filter(|l| l.kind == Kind::Campaign).map(|l| l.stem.clone()).collect();
+        let multiplayer = levels.iter().any(|l| l.kind == Kind::Multiplayer);
+        let mut cfg = vfs::Config::new(&self.data, mappack_layout::HALO2_TITLE);
+        game::campaign_cache::configure(features, rt, &mut cfg, &campaign, multiplayer, None)
+            .map_err(|e| format!("map cache: {e:#}"))?;
+        Ok(cfg.extra_cache_bytes)
+    }
+
+    pub fn cards(&self) -> Option<workspace::kits::Cards> {
+        let levels: Vec<_> = self.campaigns.built.iter()
+            .flat_map(|b| b.levels.iter().map(|l| (b.key.clone(), l.map.clone())))
+            .collect();
+        let cards = game::campaign_cards::read_cards(&self.data, &levels);
+        workspace::kits::Cards::new(cards, self.campaigns.cards.clone(), game::campaign_cards::register_large)
+    }
+
+    /// Use the same campaign and map ids as the picker. Multiplayer
+    /// starts use the qualified DVD path, independent of offer ordering.
+    pub fn request(&self, name: &str) -> Result<game::level_boot::Request, String> {
+        use game::level_boot::{Difficulty, Kind, campaign_request, store_request};
+        let level = game::sandbox::store_levels(&self.data)
+            .into_iter()
+            .find(|l| l.qualified().eq_ignore_ascii_case(name))
+            .ok_or_else(|| format!("level {name:?} is not installed"))?;
+        let difficulty = Difficulty::default();
+        let request = match level.kind {
+            Kind::Campaign => campaign_request(&self.campaigns.built, level.map(), difficulty),
+            Kind::Multiplayer => store_request(&self.data, level.map(), difficulty),
+        };
+        request.filter(|r| r.scenario == level.open_scenario())
+            .ok_or_else(|| format!("level {name:?} has no matching start record"))
+    }
+}
+
+/// Only qualified store maps are intercepted on the DVD. Bare names
+/// including Halo 2's shared caches go straight to the visitor's disc.
+fn dvd_paths(data: &Path) -> vfs::level_map::LevelPaths {
+    let paths = vfs::level_map::LevelPaths::default();
+    for level in game::sandbox::store_levels(data) {
+        paths.register(&format!("maps\\{}.map", level.map()), level.map());
+    }
+    paths
+}
+
+/// Build the installed campaigns against the same mainmenu.map the player
+/// sees. Allocate imported ids outside all the retail maps and campaigns.
+fn campaigns(data: &Path, disc: &ReaderDisc) -> Result<game::campaigns::State> {
+    let (manifests, lines) = game::campaigns::installed(data, &|name| disc.entry(name).is_some());
+    for line in lines {
+        log(&line);
+    }
+    let built = game::campaigns::build_installed(data, &manifests, &disc.campaigns, &disc.campaign_maps)
+        .map_err(|e| anyhow::anyhow!("campaign list: {e}"))?;
+    let mut campaigns = game::campaigns::state_for(data, built);
+    campaigns.progress.on_saved(sync_data);
+    Ok(campaigns)
+}
+
+/// Commit small changes before the worker can terminate, even when
+/// their size falls below the pack's automatic sync threshold.
+fn sync_data() {
+    if let Err(error) = crate::data_root::sync() {
+        log(&error);
+    }
+}
+
+/// Prepare both menu catalogues and the level backend before the VFS mounts.
+pub fn prepare(
+    data: &Path,
+    halo2: DiscRef,
+    set: &crate::content::Packages,
+    store: &crate::storage::Storage,
+) -> Result<Option<Installed>> {
     if !has_levels(data) {
         return Ok(None);
     }
     let mut disc = ReaderDisc::open(halo2)?;
-    install_on(data, &mut disc);
-    Ok(serve(data))
+    let campaigns = Arc::new(campaigns(data, &disc)?);
+    let serve = serve(data, set)?;
+    let overflow = install_on(data, &mut disc)?;
+    let slots = disc.slots;
+    let files = mirror_content(data, store).map_err(anyhow::Error::msg)?;
+    log(&format!("Halo 1: {files} map list files put on the data partition"));
+    let mut sources = game::map_select::Sources::new(data, move || Ok(slots.clone()));
+    // Map Pack maps stream from the second disc. Their metadata lives in
+    // Partition1, outside the imported levels' hostfs directory.
+    sources.mounted = store.volume(1, |volume| {
+        volume.entries().into_iter().filter_map(|(path, bytes)| {
+            let mut parts = path.rsplit('\\');
+            if !parts.next()?.eq_ignore_ascii_case(mappack_layout::PATCH_V2) {
+                return None;
+            }
+            let offer = parts.next()?;
+            if !parts.next()?.eq_ignore_ascii_case(vfs::CONTENT_DIR) {
+                return None;
+            }
+            let map = game::map_select::map_of_offer(offer, bytes?)?;
+            game::map_select::is_map_pack(&map.path).then_some(map)
+        }).collect()
+    });
+    let _ = game::map_select::prepare_sources(sources, overflow);
+    Ok(Some(Installed {
+        files: (serve, dvd_paths(data)),
+        menu: Menu { data: data.to_owned(), campaigns },
+    }))
 }
 
 /// The content packages the map list install wrote under the data root
@@ -131,20 +236,14 @@ pub fn mirror_content(data: &Path, store: &crate::storage::Storage) -> Result<us
     })
 }
 
-/// The store's levels as the VFS's level backend serves them: boot's
-/// `store_status::level_serve` with no packages (the page has no package
-/// set but the baked one, which names no sandbox). Native sandbox in force
-/// ([`vfs::level_map::ActiveSandbox`]'s default) until the settings say.
-pub fn serve(data: &Path) -> Option<vfs::level_map::LevelServe> {
-    let store: PathBuf = content::store::tags_root(data);
+/// Resolve the same sandbox items that the main menu's content set
+/// supplies. The browser only includes package definitions and original
+/// code. The available roles come from the visitor's extracted tags.
+pub fn serve(data: &Path, set: &crate::content::Packages) -> Result<vfs::level_map::LevelServe> {
+    let store = content::store::tags_root(data);
     let images = workspace::level::images_dir(data);
-    let (levels, lines) = match workspace::level_sandbox::SandboxLevels::for_set(store.clone(), images, Vec::<workspace::Loaded>::new()) {
-        Ok(v) => v,
-        Err(e) => {
-            log(&format!("store levels not served: {e}"));
-            return None;
-        }
-    };
+    let (levels, lines) = workspace::level_sandbox::SandboxLevels::for_set(store.clone(), images, Arc::clone(&set.loaded))
+        .map_err(|e| anyhow::anyhow!("store levels not served: {e}"))?;
     for l in lines {
         log(&l);
     }
@@ -162,11 +261,12 @@ pub fn serve(data: &Path) -> Option<vfs::level_map::LevelServe> {
             }),
         });
         if let Some(e) = entry {
+            sync_data();
             game::sandbox::record(&e.level, built.clone());
         }
         game::sandbox::record(name, built);
     }));
-    Some(vfs::level_map::LevelServe {
+    Ok(vfs::level_map::LevelServe {
         root: store,
         builds: levels.shared(),
         active: game::sandbox::active(),
@@ -219,6 +319,47 @@ mod tests {
         let store = crate::storage::Storage::new(mappack_layout::HALO2_TITLE).unwrap();
         assert_eq!(mirror_content(&data, &store), Ok(0));
         assert!(!has_levels(&data));
+    }
+
+    #[test]
+    fn campaign_and_multiplayer_start_from_the_same_qualified_dvd_routes_as_the_picker() {
+        let data = temp("starts");
+        let root = content::store::tags_root(&data).join("halo1").join("levels");
+        std::fs::create_dir_all(&root).unwrap();
+        for (stem, kind) in [("a10", "campaign"), ("beavercreek", "multiplayer")] {
+            let text = format!(
+                "stem = '{stem}'\nkind = '{kind}'\nsource = 'disc'\nsandbox = 'halo1'\nscenario = 'scnr:halo1\\levels\\{stem}\\{stem}'\n"
+            );
+            std::fs::write(root.join(format!("{stem}.toml")), text).unwrap();
+        }
+        let disc = ReaderDisc {
+            maps: Vec::new(),
+            slots: Vec::new(),
+            campaigns: vec![1],
+            campaign_maps: vec![101],
+        };
+        let state = campaigns(&data, &disc).unwrap();
+        let menu = Menu { data: data.clone(), campaigns: Arc::new(state) };
+        let ce = &menu.campaigns.built[0];
+        let req = menu.request("halo1/a10").unwrap();
+        assert_eq!(req.name, "halo1_a10");
+        assert_eq!((req.campaign, req.map), (ce.campaign_id, ce.levels[0].map_id));
+        assert_ne!(req.campaign, 1);
+        assert_ne!(req.map, 101);
+        assert_eq!(req.scenario, ce.levels[0].scenario);
+        let mp = menu.request("halo1/beavercreek").unwrap();
+        assert_eq!(mp.kind, game::level_boot::Kind::Multiplayer);
+        assert_eq!(mp.name, "halo1_beavercreek");
+        assert!(menu.request("halo2/beavercreek").is_err());
+        assert!(menu.request("halo1/a30").is_err());
+        let paths = dvd_paths(&data);
+        for name in ["halo1_a10", "halo1_beavercreek"] {
+            assert_eq!(paths.level(&format!("MAPS\\{name}.MAP")).as_deref(), Some(name));
+        }
+        for name in ["beavercreek", "a10", "mainmenu", "shared", "single_player_shared"] {
+            assert_eq!(paths.level(&format!("maps\\{name}.map")), None);
+        }
+        std::fs::remove_dir_all(&data).unwrap();
     }
 
     #[test]

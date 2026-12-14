@@ -232,16 +232,13 @@ present, with `Presented { frame, logical_ticks }`.
 `render_glue::install_game` installed ("The frame";
 [wasm32-port.md](wasm32-port.md), the draw).
 
-Storage (`src/storage.rs`, `vfs::MemoryBackend`): five partitions in
-memory, sized and laid out as `vfs::Vfs::with_storage` lays out the host's,
-each a `MemoryBackend` that follows `HostBackend`'s rules for names,
-capacity, clusters and attributes. The store blob is `H2RS`, a version,
-then each directory and file with its partition; timestamps are not kept.
-It holds Partition1 (E:) and Partition2 (C:) only (`storage::KEPT`):
-Partitions 3 to 5 are the console's scratch caches, which a title rebuilds
-when it finds them empty, and Halo 2 copies hundreds of megabytes of maps
-into its utility partition, so a change there is not a save and the caches
-live for the visit only.
+Storage (`src/storage.rs`, `vfs::MemoryBackend`) follows the host's FATX rules.
+The versioned `H2RS` blob keeps Partition1 (E:) and Partition2 (C:) files,
+directories and partition numbers, omitting timestamps.
+
+Partitions 3 to 5 use `MemoryBackend::new_sparse` for one visit. FATX counts the
+file's full length in 16 KiB clusters. Only clusters written with nonzero data
+consume memory. Holes read as zero. `grow_capacity` raises the quota in place.
 
 ## In the page
 
@@ -290,9 +287,8 @@ A load that ends with neither its world nor a reason panicked (its own
 | `web_runtime.js`, `web_runtime_bg.wasm` | the runtime with feature `draw` and `--export-table --growable-table` (the page binds imports from and adds handlers to its table), then `wasm-bindgen --target web --keep-lld-exports` (the CLI at the lock's `wasm-bindgen` version, 0.2.130; without the flag it drops `__indirect_function_table`) |
 | `lift_web.wasm` | the lifter with `--max-memory=4294967296` |
 
-The glue keeps the module's own exports: the worker takes the raw
-`h2rt_*` functions, `memory` and `__indirect_function_table` from what its
-init returns (`liftedRun.ts`, `functionTable`).
+The worker takes `h2rt_*`, `memory` and `__indirect_function_table` from the
+glue's init result (`liftedRun.ts`, `functionTable`).
 
 The runtime links zstd's C (through `zstd-sys`, for film and snapshot),
 which takes a clang with the WebAssembly backend and an `llvm-ar` that
@@ -306,6 +302,11 @@ On live.forbes.red the two `.wasm` files are blobs and the glue a static
 asset ([web-play.md](../h2-web/web-play.md#heavy-files)). The Pages
 workflow runs the script with `continue-on-error`; without the modules the
 room's failure message says they are not in the build.
+
+### Checking a boot
+
+From `web/` with `puppeteer-core` installed, run `bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out DIR`.
+Chrome writes `console.log`, screenshots and `result.json` under `DIR`.
 
 ## Services
 

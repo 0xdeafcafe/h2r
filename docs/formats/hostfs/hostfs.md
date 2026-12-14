@@ -1,8 +1,8 @@
 # hostfs: the data root's file system
 
-Status: Partly built. `hostfs`, its in-memory file system and the pack file system are written and unit-tested; the readers named below use it. Nothing has run in a browser, and the converters still call `std::fs` (see "Not converted yet").
+Status: The browser import and level build use `hostfs`. Some package and converter paths still use the native file system.
 Code: `crates/formats/hostfs/src/lib.rs` (the facade), `src/fs.rs` (`Fs`, `FileOps`), `src/mem.rs` (`MemFs`), `src/pack.rs` (`PackFs`), `src/api.rs` (the `std::fs`-shaped functions).
-Tests: `crates/formats/hostfs/src/tests.rs`.
+Tests: `crates/formats/hostfs/src/tests.rs`, `crates/tools/workspace/src/level_sandbox_tests.rs` (`level_sandbox_reopens_a_qualified_level_through_the_vfs`).
 Switch: none.
 
 The game keeps what it imports and builds under one data root: the tag
@@ -40,19 +40,33 @@ flowchart LR
 
 ## Who uses it
 
-`tags::repo` (the store: `store.rs`, `skeleton.rs`, `converted.rs`, which
-`vfs::level_map` reads through `StoreFile`), `vfs::content_maps` and
-`vfs::types` (a map's base file), and `game-core::new_maps` (the map list
-install). A new reader of the data root calls `hostfs`, not `std::fs`.
+The Halo 1 import reads the supplied disc through a stream and stores the
+converted levels under the data root. Its readers and writers include
+`h1-import`, `h1-store`, the race variants in `h1-convert`, `h1-map`,
+`h1-campaign`, `level-store` and `weapon-glyph`. See
+[web-content.md](../../apps/web-runtime/web-content.md) for the browser route.
+
+The level build uses the same file system throughout.
+
+1. `tags::repo` and `tag-repo-build` store the loose tags, manifests,
+   catalogue and locale keys. `game-core::new_maps` installs the map list.
+2. `workspace::sandbox` checks the tags named by each sandbox.
+   `workspace::level_sandbox` includes the extraction record in the image
+   identity and reads the locale keys while assembling the level.
+3. `content::store::write_atomic` creates a temporary sibling, closes it
+   and renames it. The image metadata, skeleton, extents and new raw files
+   use this writer.
+4. `workspace::level` checks the cached image. `vfs::store_map::open_image`
+   opens the skeleton and extents, and `StoreFile` reads the raw files.
+   Only native cache hits update the extent table's modification time.
+   The browser pack has no file timestamps.
 
 ## Not converted yet
 
-`h3-convert`, `cmd-h1`, the Map Pack install, `content::Library` and
-`content::store`. The browser import slices convert them with the same
-`use hostfs as fs` change. The Halo 1 import's crates are converted
-(`h1-import`, `h1-store`, `h1-convert`'s race variants, `h1-map`,
-`h1-campaign`, `level-store`, `weapon-glyph`; the web-runtime's
-`halo1`, [web-content.md](../../apps/web-runtime/web-content.md)).
+The native package resolver (`content::Library`), package directory
+management and the native disc compiler in `tag-repo-build::compile` use
+the host file system. The page assembles imported levels directly from
+the store.
 
 ## The pack
 

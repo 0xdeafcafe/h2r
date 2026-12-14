@@ -41,6 +41,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:sha2-0_10",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
@@ -59,6 +60,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:sha2-0_10",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
@@ -78,6 +80,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:sha2-0_10",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",

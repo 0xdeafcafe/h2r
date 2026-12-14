@@ -1868,6 +1868,7 @@ version = "0.1.0"
 dependencies = [
  "content-hash",
  "host-dirs",
+ "hostfs",
  "map",
  "png 0.18.1",
  "serde",
@@ -10946,6 +10947,7 @@ dependencies = [
 name = "tag-repo-build"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "map",
  "sha2 0.10.9",
  "tag-defs-data",
@@ -13353,6 +13355,7 @@ dependencies = [
  "gfx",
  "h1-convert",
  "h1-tags",
+ "hostfs",
  "hud-kit-core",
  "indexmap",
  "level-packs",

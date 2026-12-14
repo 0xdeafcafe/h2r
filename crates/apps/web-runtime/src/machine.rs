@@ -200,10 +200,17 @@ impl WebMachine {
         crate::map_pack::install_logged(&extras, &store);
         // The install's files are made again each boot: not a change to keep.
         let _ = store.take_changed();
-        // Halo 1: the disc converted, its levels in the map list and served
-        // from the data partition, before the VFS is made.
+        // Install one catalogue for the menu, content offers and DVD paths.
         #[cfg(feature = "halo1")]
-        let levels = crate::halo1::at_boot(&extras, Arc::clone(&halo2_reader), &store);
+        let data = content::store::default_data_root();
+        #[cfg(feature = "services")]
+        let packages = crate::services::content_set();
+        #[cfg(feature = "services")]
+        let (levels, menu) = crate::halo1::at_boot(&data, &extras, Arc::clone(&halo2_reader), &store, &packages)
+            .map(|installed| (installed.files, installed.menu))
+            .unzip();
+        #[cfg(all(feature = "halo1", not(feature = "services")))]
+        let _ = crate::halo1::at_boot(&data, &extras, Arc::clone(&halo2_reader), &store);
         let mut loaded = runtime::load_xbe_with(&xbe_bytes, &runtime::loader::LoadOptions::halo2())
             .map_err(|e| format!("default.xbe: load: {e:?}"))?;
         lifted::register(&loaded.runtime, lifted, handlers)?;
@@ -228,12 +235,12 @@ impl WebMachine {
         // The content set's rewrite: its per-map items, and its kits on the
         // page's inputs (`services::content_disc`).
         #[cfg(feature = "services")]
-        let disc = crate::services::content_disc(disc);
+        let disc = crate::services::content_disc(disc, packages, menu.as_ref());
         kernel
             .set_vfs({
-                #[cfg(feature = "halo1")]
+                #[cfg(feature = "services")]
                 let vfs = store.vfs_with(disc, levels)?;
-                #[cfg(not(feature = "halo1"))]
+                #[cfg(not(feature = "services"))]
                 let vfs = store.vfs(disc)?;
                 vfs
             })
@@ -250,6 +257,9 @@ impl WebMachine {
         web.storage = Some(store);
         web.extras = extras;
         web.halo2_disc = Some(halo2_reader);
+        #[cfg(feature = "services")]
+        crate::services::attach(&web, &xbe_bytes, options, menu)?;
+        #[cfg(not(feature = "services"))]
         crate::services::attach(&web, &xbe_bytes, options.live.as_ref())?;
         #[cfg(feature = "services")]
         web.set_launches(Box::new(crate::services::take_launch));
@@ -379,6 +389,17 @@ impl WebMachine {
         let memory = self.machine.runtime.memory();
         let ram = memory.physical_ram();
         (ram.as_ptr() as usize, ram.len())
+    }
+
+    /// The native map cache can use any utility partition. Give each
+    /// partition the space reserved by the configured slot table.
+    #[cfg(feature = "services")]
+    pub(crate) fn grow_caches(&self, extra: u32) {
+        if let Some(storage) = &self.storage {
+            for n in 3..=5 {
+                storage.volume(n, |v| v.grow_capacity(storage::partition_capacity(n) + u64::from(extra)));
+            }
+        }
     }
 
     /// The partitions as a [`crate::store`] blob when the guest changed
