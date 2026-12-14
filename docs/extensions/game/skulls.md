@@ -1,6 +1,6 @@
 # Campaign skulls per profile
 
-Status: Built. Pickup tracking, per-profile storage and the campaign-start apply (`boot::skulls`, the settings store's per-profile values) are seen working. Mission Setup and Start Mission between the difficulty and the level (`boot::skulls_screen`, `boot::skulls_menu`, "Menu" below) have offline tests; "Not verified" lists what only a run shows.
+Status: Built. Pickup tracking, per-profile storage and the campaign-start apply (`boot::skulls`, the settings store's per-profile values) are seen working. Skulls, Sandbox and Review Mission between Difficulty and Play (`boot::skulls_screen`, `boot::skulls_menu`, "Menu" below) have offline tests; "Not verified" lists what only a run shows.
 Code: `crates/extensions/game-core/src/skulls.rs`, `skulls_screen.rs`, `skulls_screen/start.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/engine/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/engine/native-render/tests/showcase_gpu.rs`.
 Switch: feature ids `skulls`, `skulls-page`, `skulls-screen`, `skulls-start-screen`, `skulls-mp`, `skulls-mp-row`, `skulls-mp-screen`, `skulls-custom`, `skulls-model` (`H2_FEATURES=<id>=off`), and `H2_SKULLS_REVEAL`; listed in [switches.md](../../runtime/switches.md).
 
@@ -166,20 +166,23 @@ lines say each hook ran the first time.
 
 ## Menu
 
-A solo difficulty choice opens **Mission Setup** even on a fresh profile.
-A on **Review Mission** pushes **Start Mission** over setup. B goes back
-one screen at a time. The lobby's difficulty change has no launch step
+A solo difficulty choice opens **Skulls** even on a fresh profile.
+The first row opens **Sandbox**, whose first row opens **Review Mission**.
+B returns to the preceding page without starting the mission.
+The lobby's difficulty change has no launch step
 and only opens the skull list for a profile with collected skulls.
 
 The confirmation (`skulls_screen/start.rs`, `content/ui/screens/skulls.start.yaml`)
-has one focused action, **Start Level**. The level select records supply
-the game, mission and picture. The left column shows the difficulty.
+has one focused action, **Play**. The level select records supply
+the game, mission and picture. The rally point appears below the artwork.
+
+The left column shows the difficulty.
 For a campaign with Sandbox choices it also shows the game used for
 each of the six parts, or one Sandbox row when they all use the same game.
 
 The full-width text below both columns
 lists the enabled skulls in menu order, counting each one once across the
-signed-in profiles. Returning to setup and reopening the review reads the
+signed-in profiles. Returning to earlier pages and reopening the review reads the
 current choices. The opening guard also covers the press that opens review.
 
 ### The page
@@ -190,14 +193,14 @@ screen ("Choosing them" below) are one design, on the level select's
 layout, from the design system's parts (`skulls_menu::SkullsScreen`,
 `ui_kit::components`, docs/extensions/game/ui-builder.md "The design system"):
 
-- The campaign title is "MISSION SETUP". Multiplayer uses "SKULLS".
-- **Review Mission** has initial focus. Store campaigns offer **Sandbox**
-  below it. Next come the skulls, gold first ("Gold and silver" below),
-  then our six ("Our skulls"). The multiplayer screen has only its skulls.
-- **Sandbox** pushes a two-column list (`h1_options::CampaignPage`,
-  `content/ui/screens/skulls.sandbox.yaml`). The first row sets the base
-  game. The next six rows cover HUD, Gameplay, Player, AI Characters,
-  Weapons and Vehicles.
+- **Skulls** starts on **Sandbox**. The remaining rows are the skulls,
+  gold first ("Gold and silver" below), then our six ("Our skulls").
+  The multiplayer screen has only its skulls. If the Sandbox class is
+  disabled, the first row leads straight to Review Mission.
+- **Sandbox** uses a two-column list (`h1_options::CampaignPage`,
+  `content/ui/screens/skulls.sandbox.yaml`). After **Review Mission**,
+  the list offers a base preset and six independent choices for HUD,
+  Gameplay, Player, AI Characters, Weapons and Vehicles.
   - Follow Sandbox uses the base game. Native uses the level's own game.
     Choosing an installed game fixes that row to its selection.
   - A opens a picker and B goes back one screen at a time.
@@ -211,17 +214,17 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
   shown where On and Off go. Our list class has no per-row colour, so
   the row is drawn as its neighbours are; the empty value, its help and
   its legend say it is locked.
-- **A** on Start Level starts the level on the chosen difficulty with
+- **A** on Play starts the level on the chosen difficulty with
   the selected options and skulls (`ListClass::action_buttons(&[])`).
-  B from setup goes back to the difficulty list. Left and right leave the
+  B from Skulls goes back to the difficulty list. Left and right leave the
   settings unchanged.
 - A on a collected skull opens On and Off with the current value focused
   (`SkullsScreen::pick`). The value picker (`ui_kit::picker`, retail's
   `low_level_settings`) saves on A and cancels on B.
 - **Legend**, in the footer, following the focus
   (`skulls_menu::RowLegend`, `SkullsScreen::focused_footer`), the same
-  on both pages. Review Mission and Sandbox show `A SELECT  B BACK`, Start Level
-  shows `A START  B BACK`, and the legend reads `A CHANGE  B BACK` on
+  on both pages. Review Mission and Sandbox show `A SELECT  B BACK`, Play
+  shows `A PLAY  B BACK`, and the legend reads `A CHANGE  B BACK` on
   an option or a collected skull, `B BACK` on a locked skull.
 - **Help**, under the picture: what the focused row does, then on a line
   of its own where it comes from. A collected skull: "Your HUD and
@@ -256,12 +259,12 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
 **Going on** (`skulls_screen::action`, `Continue::for_press`):
 
 - From the level select or New Campaign (the difficulty list's mode 0),
-  Start Level runs the kept difficulty press at once, from the page's own
+  Play runs the kept difficulty press at once, from the page's own
   row press, with the page still up. The press pushes the loading screen
   onto window 5 slot 4 over the page, as it would have over the difficulty
   screen: the level loads straight away. With no close there is nothing to
   race.
-- The difficulty list is not there while the page is up. At Start Level
+- The difficulty list is not there while the page is up. At Play
   the kept list's address holds vtable `0x458788`, not the difficulty
   list's `0x45d688`, because the stack frees the screen under a new one and
   builds it again when it comes back. The press cannot rely on the list. A mode 0 press reads its list only for the mode byte
@@ -294,7 +297,7 @@ How the flow is made (static reading):
   `0x149f1e(1 << player, loader)`, never running the original.
   Otherwise the original runs. The kept press is only replaced by the
   next difficulty press and only dropped once it has run.
-- Start Level (`skulls_screen::action`): A on that row is the row's
+- Play (`skulls_screen::action`): A on that row is the row's
   press, which for it is the class's action (`Chosen::Act`). Our class's
   screen vtable has its own slot 10 (`list_class::event`). Both screens
   consume Start before the Controls list can treat it as A. Left, right

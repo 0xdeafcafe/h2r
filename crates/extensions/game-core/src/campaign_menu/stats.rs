@@ -14,17 +14,21 @@ const CAMPAIGN_LINES: usize = 6;
 const RESUME_LINES: usize = 8;
 
 pub fn panel(screen: &'static str) -> Panel {
-    use crate::ui_kit::{
-        data,
-        spec::{PaneText, ScreenSpec},
-    };
-    let mut spec = ScreenSpec::new(screen, "Campaign");
     let rows = if screen == super::home::SCREEN {
         RESUME_LINES
     } else {
         CAMPAIGN_LINES
     };
-    spec.texts = (0..2 * rows)
+    panel_for(screen, 2 * rows)
+}
+
+pub(super) fn panel_for(screen: &'static str, cells: usize) -> Panel {
+    use crate::ui_kit::{
+        data,
+        spec::{PaneText, ScreenSpec},
+    };
+    let mut spec = ScreenSpec::new(screen, "Campaign");
+    spec.texts = (0..cells)
         .map(|i| PaneText {
             id: format!("panel.{i}"),
             text: String::new(),

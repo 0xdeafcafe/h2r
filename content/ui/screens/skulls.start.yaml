@@ -8,14 +8,14 @@ states:
 widgets:
   title:
     component: title
-    text: "START MISSION"
+    text: "REVIEW MISSION"
   description:
     component: description
     at: [-215, -84]
     size: [475, 100]
   legend:
     component: legend
-    prompts: [[A, "START"], [B, "BACK"]]
+    prompts: [[A, "PLAY"], [B, "BACK"]]
   art.0:
     component: art
     at: [-259, 177]
@@ -106,7 +106,12 @@ widgets:
     text: "{text_choice_5}"
     at: [-93, -60]
     size: [122, 20]
+  text.rally:
+    component: text.emphasis
+    text: "{rally}"
+    at: [39, -40]
+    size: [220, 20]
 rows:
   row.0:
     kind: action
-    text: "Start Level"
+    text: "Play"

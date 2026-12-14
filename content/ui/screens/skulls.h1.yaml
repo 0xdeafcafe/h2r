@@ -8,12 +8,12 @@ states:
     focus: 0
   focus-11:
     focus: 11
-  focus-22:
-    focus: 22
+  focus-21:
+    focus: 21
 widgets:
   title:
     component: title
-    text: "MISSION SETUP"
+    text: "SKULLS"
   description:
     component: description
     at: [39, -30]

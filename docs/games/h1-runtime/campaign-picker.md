@@ -24,9 +24,8 @@ the owner's disc (the ignored tests below), **S** inference. Addresses are 1.0's
 ```text
 Campaign
   Resume <game> -> Confirm -> Checkpoint or saved mission start
-  New Campaign  -> Game -> Level -> Difficulty -> Mission Setup
-    Mission Setup -> Sandbox -> Back to Mission Setup
-    Mission Setup -> Review Mission -> Start Level
+  New Campaign  -> Game -> Level -> Rally Point -> Difficulty
+                   -> Skulls -> Sandbox -> Review Mission -> Play
   Co-op         -> Game -> Confirm -> Player selection
 ```
 
@@ -143,7 +142,7 @@ The level select's pictures are mainmenu's
 linear `ARGB8888` (rows padded to 896 bytes, LOD `0x2d480`). The last five
 belong to free slots.
 
-Level Select and Review Mission use the mission card
+Level Select, Rally Point and Review Mission use the mission card
 first, then its explicitly named picture. A partial import without either
 uses the campaign's picker cover when available. Locked rows hide all three.
 
@@ -198,7 +197,7 @@ shows the mission, checkpoint or restart, difficulty and active skulls.
 The saved sandbox appears as one game name for a uniform run or all six
 choices for a mixed run.
 
-New Campaign shows progress and leaves sandbox choices to Mission Setup.
+New Campaign shows progress and leaves sandbox choices to the Sandbox page.
 New Campaign and Co-op open a vertical list of installed campaigns. Campaigns
 whose `order` is below 20 precede Halo 2. The rest follow it.
 
@@ -257,15 +256,23 @@ Laid out as the level select is (`skulls_menu::LIST_LAYOUT`, `FRAME`,
   Halo 2 reads mission names and counts from the native level list. Its
   skull count includes disabled pickups and counts each skull once across
   the local profiles. A game with no pickup records omits this statistic.
-- **Mission Setup** opens a separate Sandbox page. Select a preset or
-  choose HUD, Gameplay, Player, AI Characters, Weapons and Vehicles
-  independently. B returns to the skulls. Review Mission shows the mission,
-  difficulty, enabled skulls and resolved choices before Start Level. See [Skulls](../../extensions/game/skulls.md).
+- **Rally Point** follows the level choice and any locked-level warning.
+  The solo level-select request at `0x2c5191` opens `campaign-rally`.
+  **Mission Start** continues to the original difficulty loader. Resume
+  and co-op keep their own loaders. Only the opening is playable. Halo 3
+  insertion names and preload zones alone cannot restore mission scripts,
+  encounters or objectives at a later start.
+- **Skulls** follows Difficulty. Its first row opens **Sandbox**, where
+  the player can select a preset or choose HUD, Gameplay, Player, AI
+  Characters, Weapons and Vehicles independently. The first Sandbox row
+  opens **Review Mission** with the game, level, rally point, difficulty,
+  enabled skulls and resolved settings. **Play** starts the mission.
+  B steps back one page at a time. See [Skulls](../../extensions/game/skulls.md).
 
 The list class writes the campaign title, row labels, caption and button
 legend into the widgets from the same strings it registers for lookup.
 This keeps the text visible when the level-select tag has no matching
-locale list. Mission Setup, Sandbox and Review Mission share
+locale list. Skulls, Sandbox and Review Mission share
 `skulls_menu::PAGE_STRINGS`.
 
 Campaign captions (family `campaign picker info`) are installed as
