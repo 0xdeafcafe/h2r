@@ -94,13 +94,13 @@ fn h3_ground_layer(i: u32, weight: f32, relief: f32, uv: vec2f, extra: vec2f,
     let nu = dpdx(n);
     let nv = dpdy(n);
     if (weight == 0.0) {
-        return H3Layer(vec3f(0.0), vec3f(0.0));
+        return H3Layer(vec3f(0.0), 0.0, vec3f(0.0));
     }
     let colour = textureSampleGrad(base, wrap, b, bu, bv);
     let grain = textureSampleGrad(detail, wrap, d, du, dv);
     if (relief == 0.0) {
         let albedo = h3_degamma(colour.rgb, batch.base_curve[i]) * h3_degamma(grain.rgb, batch.detail_curve[i]);
-        return H3Layer(albedo, vec3f(0.0, 0.0, 1.0));
+        return H3Layer(albedo, colour.a * grain.a, vec3f(0.0, 0.0, 1.0));
     }
     var normal = vec4f(0.0);
     if (batch.bump[i] > 0.5) {
@@ -167,7 +167,8 @@ fn fs_ground(v: V) -> Out {
     let mapped = a.normal * w.x + b.normal * w.y + c.normal * w.z + d.normal * w.w;
     let normal = select(mix(vec3f(0.0, 0.0, 1.0), mapped, relief), mapped, relief == 1.0);
     let albedo = base * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb;
-    let surface = h3_light_surface(v, albedo, 1.0, normal, dot(w, batch.diffuse), w,
+    let mask = dot(w, vec4f(a.alpha, b.alpha, c.alpha, d.alpha));
+    let surface = h3_light_surface(v, albedo, mask, normal, dot(w, batch.diffuse), w,
         vec3f(0.0), true, false, false);
     return h3_opaque_out(v, surface);
 }
