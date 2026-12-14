@@ -257,6 +257,11 @@ pub struct Selected {
     pub address: u32,
     /// The element's `tag.set` path with its trailing dot (`parts[1].`).
     pub prefix: String,
+    /// The field's `tag.set` path (`parts[1].value`): what the selection
+    /// holds to through a change of the lists ([`PanelState::keep_selection`]).
+    pub path: String,
+    /// The tag document's shape revision the address was read at.
+    pub shape: u64,
 }
 
 /// An element whose bytes the Bytes lens shows.
@@ -392,12 +397,77 @@ impl PanelState {
         self.focus_target.is_some_and(|(id, _)| id == tag)
     }
 
+    /// Keep the selected row on its field through a change of the lists:
+    /// an insert, a duplicate or a removal before it moves its element's
+    /// index ([`shifted_path`], from [`TagDoc::block_ops_since`]), and its
+    /// addresses are read again. A removal of its element, or a field no
+    /// longer there, drops it. Called before each draw.
+    pub fn keep_selection(&mut self, doc: &TagDoc) {
+        let Some(s) = self.selected.as_mut() else { return };
+        let rev = doc.shape_rev();
+        if s.shape == rev {
+            return;
+        }
+        let mut path = Some(s.path.clone());
+        for (tag, pair, op) in doc.block_ops_since(s.shape).unwrap_or_default() {
+            if tag == s.tag {
+                path = path.and_then(|p| shifted_path(doc, tag, &p, pair, op));
+            }
+        }
+        let found = path.and_then(|p| crate::app::tag_api::resolve(doc, s.tag, &p).ok().map(|f| (p, f)));
+        let Some((path, (at, layout, f))) = found else {
+            self.selected = None;
+            return;
+        };
+        let moved = self.bytes.as_ref().is_some_and(|b| b.tag == s.tag && b.at == s.at);
+        s.prefix = path.rfind('.').map_or_else(String::new, |dot| path[..=dot].to_owned());
+        (s.at, s.address, s.layout, s.path, s.shape) = (at, at + f.offset, layout.clone(), path, rev);
+        if moved {
+            self.bytes = Some(Element { tag: s.tag, at, layout });
+        }
+    }
+
     /// The selected row of `tag`, built as the panel draws it.
     pub fn selected_row(&self, doc: &TagDoc, tag: TagId) -> Option<Row<'_>> {
         let s = self.selected.as_ref().filter(|s| s.tag == tag)?;
         row::rows(doc, tag, s.at, &s.layout, &self.context(&s.prefix))
             .into_iter()
             .find(|r| r.address == s.address)
+    }
+}
+
+/// `path` (`parts[1].bones[0].name`) with the index it holds in the list
+/// whose `(count, address)` pair is at `pair` moved as `op` moved that
+/// element; `None` when `op` removed it. Read after `op`: the steps before
+/// the list's are as they were, so its pair is found from them.
+pub(crate) fn shifted_path(doc: &TagDoc, tag: TagId, path: &str, pair: u32, op: &BlockOp) -> Option<String> {
+    let mut out: Vec<String> = Vec::new();
+    for step in path.split('.') {
+        let indexed = step
+            .strip_suffix(']')
+            .and_then(|s| s.split_once('['))
+            .and_then(|(name, i)| Some((name, i.parse::<u32>().ok()?)));
+        let Some((name, k)) = indexed else {
+            out.push(step.to_owned());
+            continue;
+        };
+        let list = if out.is_empty() { name.to_owned() } else { format!("{}.{name}", out.join(".")) };
+        let here = crate::app::tag_api::resolve(doc, tag, &list).ok().map(|(at, _, f)| at + f.offset);
+        let k = if here == Some(pair) { shifted_index(k, op)? } else { k };
+        out.push(format!("{name}[{k}]"));
+    }
+    Some(out.join("."))
+}
+
+/// Where element `k` of a list is after `op`; `None` when `op` removed it.
+fn shifted_index(k: u32, op: &BlockOp) -> Option<u32> {
+    match *op {
+        BlockOp::Add => Some(k),
+        BlockOp::Insert(i) => Some(if k >= i { k + 1 } else { k }),
+        BlockOp::Duplicate(i) => Some(if k > i { k + 1 } else { k }),
+        BlockOp::Remove(i) if k == i => None,
+        BlockOp::Remove(i) => Some(if k > i { k - 1 } else { k }),
+        BlockOp::Clear => None,
     }
 }
 
@@ -617,6 +687,7 @@ fn panel_inner(
 ) {
     st.drawn.clear();
     st.expandable = None;
+    st.keep_selection(doc);
     let Some((at, layout)) = doc.resolve(tag, path) else {
         ui.text_disabled("Nothing to show: the element is not in the map's metadata.");
         return;
@@ -1351,6 +1422,8 @@ impl Cx<'_, '_> {
             layout: layout.clone(),
             address: r.address,
             prefix: self.prefix.clone(),
+            path: r.path.clone(),
+            shape: self.doc.shape_rev(),
         });
         self.st.bytes = Some(Element {
             tag: self.tag,
