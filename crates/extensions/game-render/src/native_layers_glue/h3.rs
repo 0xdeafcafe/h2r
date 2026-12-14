@@ -162,19 +162,24 @@ impl Stage for H3WaterStage {
     }
 }
 
-/// One entry of the sorted list that a family stage draws: a Halo 1
-/// object part, or a Halo 3 part of the structure.
+/// One entry of the sorted list that a stage of its own draws at its
+/// place: a Halo 1 object part, a Halo 3 part of the structure, or the
+/// effects' place (`native_render::frame_graph::EffectsPlace`, where the
+/// view's particles and ribbons draw).
 #[derive(Debug, PartialEq)]
 pub(crate) enum Family<H1, H3> {
     Halo1(H1),
     Halo3(H3),
+    Effects,
 }
 
-/// A stretch of family entries split where the family changes, in order.
+/// A stretch of family entries split where the family changes, in order;
+/// the effects' place a run of its own.
 #[derive(Debug, PartialEq)]
 pub(crate) enum FamilyRun<H1, H3> {
     Halo1(Vec<H1>),
     Halo3(Vec<H3>),
+    Effects,
 }
 
 /// `entries` as runs of one family each, in their order.
@@ -186,6 +191,7 @@ pub(crate) fn family_runs<H1, H3>(entries: Vec<Family<H1, H3>>) -> Vec<FamilyRun
             (Family::Halo3(h), Some(FamilyRun::Halo3(run))) => run.push(h),
             (Family::Halo1(h), _) => out.push(FamilyRun::Halo1(vec![h])),
             (Family::Halo3(h), _) => out.push(FamilyRun::Halo3(vec![h])),
+            (Family::Effects, _) => out.push(FamilyRun::Effects),
         }
     }
     out

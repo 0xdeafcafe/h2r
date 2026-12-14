@@ -56,7 +56,32 @@ another object answers `GONE` and never another object's data.
   turret is a vehicle with `mounted_on` set; its `pos` and `forward` are
   relative to that vehicle), `occupied`, `placement` (the scenario
   placement that made it), `position` (a machine's device position, 0 to
-  1) and `physics`.
+  1), `physics` (units) and `drive` (vehicles).
+- **`drive`** (vehicles): the drive words Halo 2's vehicle pose
+  (`f0760`) and function exports (`f6d10`) read, as Halo 2's update or a
+  registered step's `Pose` event left them
+  (`agent::reader::vehicle_drive`). It is there for every listed vehicle
+  whose body reads; poll `world.object` once per stamped tick to see a
+  ramp (wheel spin, engine) rather than a still.
+
+  | Field | Body or definition | Meaning |
+  |---|---|---|
+  | `speed` | `+354` | the speed |
+  | `slide` | `+358` | the slide (export over def `+22c`, `+230`) |
+  | `turn` | `+35c` | the turn |
+  | `engine` | `+378` | the engine's angular velocity (`f1950`) |
+  | `engine_ratio` | `+378` over def `+264` | the engine export, 0 to 1; absent without the definition |
+  | `gear` | `+38b` | the gear; absent for `fe`, `ff` (none, which silences the engine) |
+  | `hover` | `+370` | the hover word (`f4800`) |
+  | `thrust` | `+374` | the flier's thrust word |
+  | `tyres` | `+360` front, `+364` back | `[{travel, spin}]`: travel within the wheel, `spin` = travel over def `+20c` |
+  | `treads` | `+368`, `+36c` | left and right tread travel |
+  | `circumference` | def `+20c` | the wheel circumference the exports divide by |
+  | `suspension` | `+398..+3a0` | eight levels, `255` full |
+  | `moved_by`, `moved_tick` | | the engine that last ran its update and the tick: `halo2` for Halo 2's update, else the registered step's model word (`halo1`); `moved_tick` equal to the stamp's tick means it moved on the tick just run |
+
+  `moved_by` comes from `sim_objects::vehicle::mover`, which the vehicle
+  update notes per object datum (`crates/engine/sim-objects/src/vehicle.rs`).
 - **Facing.** `forward` is where an object faces. For a unit it is the
   aiming vector (unit `+0x168`, the vector the held weapon's targeting ray
   follows, `0x000cf3d0`), which turns with the camera; a biped's body turns
