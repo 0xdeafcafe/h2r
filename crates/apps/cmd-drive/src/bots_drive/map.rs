@@ -65,7 +65,7 @@ pub struct Rows {
 
 impl Rows {
     /// The row whose text is `label`, ignoring case and trailing dots.
-    fn find(&self, label: &str) -> Option<u32> {
+    pub(crate) fn find(&self, label: &str) -> Option<u32> {
         let norm = |s: &str| s.trim().trim_end_matches('.').trim().to_ascii_lowercase();
         let want = norm(label);
         self.rows
@@ -75,7 +75,7 @@ impl Rows {
     }
 
     /// The presses from the focused row to row `to`, then A.
-    fn go_to(&self, to: u32, label: &str) -> Vec<Press> {
+    pub(crate) fn go_to(&self, to: u32, label: &str) -> Vec<Press> {
         let from = self
             .focus
             .or_else(|| self.rows.first().map(|(i, _)| *i))
@@ -92,7 +92,7 @@ impl Rows {
         q
     }
 
-    fn said(&self) -> String {
+    pub(crate) fn said(&self) -> String {
         let t: Vec<_> = self
             .rows
             .iter()
