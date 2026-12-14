@@ -1829,7 +1829,6 @@ fn check_paged_span(moving: bool) {
         a.ret()
     });
     let extra = if moving { 2 } else { 0 };
-    let total = (6 + extra) as u64;
     let pc = |index: usize| f.blocks[&A].insns[index].pc;
     let owners = emit::plan_with(vec![f.clone()], emit::opt::Passes::ALL);
     let o = &owners[0];
@@ -1840,6 +1839,8 @@ fn check_paged_span(moving: bool) {
     assert_eq!(text.matches("H2_SPAN_LD(").count(), 2, "{text}");
     assert_eq!(text.matches("H2_SPAN_ST(").count(), 2, "{text}");
     for codegen in [emit::Codegen::BLOCK_CLOCK, emit::Codegen::accesses(false), emit::Codegen::accesses(true)] {
+        // LEA and MOV each cost a block-clock step and no RAM accesses.
+        let total = if codegen.block_clock { (6 + extra) as u64 } else { 6 };
         let (lib, dispatch) = compile_module_defines(
             "paged-span", vec![f.clone()], false, true, emit::opt::Passes::ALL,
             codegen, PAGED,
@@ -1902,7 +1903,7 @@ fn check_paged_span(moving: bool) {
                 assert_eq!(cpu.edx, 0x7654_3210);
                 if let Some(i) = fault {
                     let fault_index = i + extra;
-                    let charge = if codegen.block_clock { total } else { fault_index as u64 + 1 };
+                    let charge = if codegen.block_clock { total } else { i as u64 + 1 };
                     assert_eq!((status.kind, cpu.eip, spent), (abi::FAULT, pc(fault_index), charge));
                     assert!(matches!(ctx.event(status.event_id),
                         Some(Event::MemoryFault { pc: site, fault }) if *site == pc(fault_index) && fault.access == Access::Write));

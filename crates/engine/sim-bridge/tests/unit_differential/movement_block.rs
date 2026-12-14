@@ -132,9 +132,9 @@ fn callees() -> Vec<Callee> {
         Callee { target, args, regs, masks, reads: &[] }
     }
     vec![
-        // Pointers into the caller's frame differ; the object and the part
-        // are what these read.
-        c(0x1cd6c0, 1, &[EAX, EBX], &[(0, 0)]),
+        // Compare the object, part and movement block directly. The
+        // answer below checks the two frame-relative output pointers.
+        c(0x1cd6c0, 1, &[EAX, EBX, EDI], &[(0, 0)]),
         c(0xb9dd0, 0, &[EAX], &[]),
         c(0xe59e0, 0, &[EAX], &[]),
         c(0x1d0870, 0, &[], &[]),

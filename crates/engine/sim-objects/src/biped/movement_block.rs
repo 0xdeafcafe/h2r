@@ -82,8 +82,9 @@ fn put3<H: GuestMem + ?Sized>(h: &mut H, at: u32, v: [f32; 3]) {
 
 /// `1cd6c0 (eax: object, ebx: part, esi: vector, stack: rate)`; `ret 4`. It
 /// writes both on every path.
-async fn root_motion<H: Callout>(h: &mut H, x: &mut Xmm, what: &'static str, object: u32, part: u32, vector: u32, rate: u32) {
-    let call = GuestCall::new(addr::ROOT_MOTION).eax(object).ebx(part).esi(vector).args([rate]);
+async fn root_motion<H: Callout>(h: &mut H, x: &mut Xmm, what: &'static str, object: u32, part: u32, out: u32, [vector, rate]: [u32; 2]) {
+    // Both callers carry the block in EDI through the animation call.
+    let call = GuestCall::new(addr::ROOT_MOTION).eax(object).ebx(part).esi(vector).edi(out).args([rate]);
     let regs = h.call(what, x.pass(call, &[3, 4, 5, 6, 7])).await;
     x.adopt(&regs, &[3, 4, 5, 6, 7]);
 }
@@ -150,7 +151,7 @@ pub async fn prepare<H: Callout>(h: &mut H, entry: u32, x: &mut Xmm, r: PrepareR
     // The animation's velocity and yaw rate.
     let motion = entry.wrapping_sub(0x18);
     let rate_at = entry.wrapping_add(0x10);
-    root_motion(h, x, "movement prepare root motion 1cd6c0", object, part, motion, rate_at).await;
+    root_motion(h, x, "movement prepare root motion 1cd6c0", object, part, out, [motion, rate_at]).await;
     let rate = h.read_u32(rate_at);
     let scale = h.f32_at(out.wrapping_add(0x20));
     let v = vec3(h, motion);
@@ -476,7 +477,7 @@ pub async fn state2<H: Callout>(h: &mut H, entry: u32, x: &mut Xmm, out: u32, sc
     if root_driven {
         let motion = entry.wrapping_sub(0x24);
         let part = h.read_u32(o(0x1c));
-        root_motion(h, x, "movement state 2 root motion 1cd6c0", object, part, motion, entry.wrapping_add(8)).await;
+        root_motion(h, x, "movement state 2 root motion 1cd6c0", object, part, out, [motion, entry.wrapping_add(8)]).await;
         x.r[0] = h.f32_at(o(0x20));
         let [mx, my, mz] = vec3(h, motion);
         (x.r[5], x.r[6], x.r[4]) = (my, mz, mx);
