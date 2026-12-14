@@ -377,7 +377,7 @@ mod tests {
         let mut aim = widget(0, 0x180);
         aim.set("anchor", Val::Enum(4)).unwrap();
         aim.set("name", Val::text("pistol_crosshair")).unwrap();
-        aim.set("show_when_c", Val::Flags(3)).unwrap();
+        aim.set("show_when_c", Val::Int(3)).unwrap();
         let mut icon = aim.clone();
         icon.set("name", Val::text("meter")).unwrap();
         let mut pistol = hud(vec![aim, icon], Vec::new());
