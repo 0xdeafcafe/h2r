@@ -213,6 +213,10 @@ pub struct RulesEditor {
     pub pane: Pane,
     /// Scroll to the cursor's line when the text is next drawn (a jump).
     pub reveal: bool,
+    /// What New, Open or a starter pick would put in place of a script
+    /// with unsaved edits, waiting on Save, Discard or Cancel
+    /// ([`App::rules_replace`]).
+    pub pending: Option<Replacement>,
     /// Where the cursor was before each jump.
     jumps: Vec<usize>,
 }
@@ -259,6 +263,7 @@ impl Default for RulesEditor {
             pane: Pane::Problems,
             reveal: false,
             jumps: Vec::new(),
+            pending: None,
         }
     }
 }
@@ -315,6 +320,21 @@ fn known() -> &'static [Known] {
 /// `rules.open {starter}` take.
 pub fn starter_of(prefix: [u8; 8]) -> Option<String> {
     known().iter().find(|k| k.ir.id().0[..8] == prefix).map(|k| k.label.clone())
+}
+
+/// The [`script_prefix`] of the starter labelled `label`, `None` when it
+/// does not build (every built-in does; an example may not). Game
+/// content's checks and usage read it (`app::game_setup::game_content`).
+pub fn starter_prefix(label: &str) -> Option<[u8; 8]> {
+    known().iter().find(|k| k.label == label).map(|k| script_prefix(&k.ir))
+}
+
+/// The first 8 bytes of a script's hash, the part a variant's script
+/// reference names.
+pub fn script_prefix(ir: &rules::Ir) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    out.copy_from_slice(&ir.id().0[..8]);
+    out
 }
 
 /// The first 8 bytes of a script's hash as lowercase hex.
@@ -394,9 +414,96 @@ pub fn game_variant_of(ir: &rules::Ir, source: Option<&str>) -> Result<(String, 
     Ok((variants::portable::file_name(&bundle.name), text + "\n"))
 }
 
+/// What New, Open or a starter pick puts in the editor's place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Replacement {
+    Blank,
+    /// A starter by its label or name ([`find_starter`]).
+    Starter(String),
+    /// A `.rules` file.
+    Path(PathBuf),
+}
+
+impl Replacement {
+    /// What it opens, in words.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Blank => "a blank script".to_owned(),
+            Self::Starter(name) => name.clone(),
+            Self::Path(path) => path.display().to_string(),
+        }
+    }
+}
+
+/// The answer to a replacement waiting on a script with unsaved edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Resolve {
+    /// Save the script to the edit target, then open the replacement. A
+    /// failed save keeps both the script and the question.
+    Save,
+    /// Drop the edits and open the replacement.
+    Discard,
+    /// Keep the script; forget the replacement.
+    Cancel,
+}
+
+impl crate::app::App {
+    /// New, Open and a starter pick: the editor's one dirty check. With
+    /// unsaved edits (or a disk conflict) the replacement waits on
+    /// [`Self::rules_resolve`] and this answers `false`; otherwise it opens
+    /// now. A file that does not read leaves the script as it was.
+    pub fn rules_replace(&mut self, next: Replacement) -> Result<bool, String> {
+        if self.rules.busy() {
+            self.rules.pending = Some(next);
+            return Ok(false);
+        }
+        self.rules.replace_with(&next)?;
+        Ok(true)
+    }
+
+    /// Answers the waiting replacement ([`Resolve`]).
+    pub fn rules_resolve(&mut self, choice: Resolve) -> Result<(), String> {
+        let Some(next) = self.rules.pending.take() else { return Ok(()) };
+        match choice {
+            Resolve::Cancel => Ok(()),
+            Resolve::Discard => self.rules.replace_with(&next),
+            Resolve::Save => {
+                let saved = match self.edit_target() {
+                    Some(target) => self.save_rules_item(&target).map(|_| ()).map_err(|e| e.to_string()),
+                    None => Err(crate::app::edit_target::NO_TARGET.to_owned()),
+                };
+                if let Err(why) = saved {
+                    self.rules.pending = Some(next);
+                    return Err(format!("Not saved, so nothing was replaced: {why}"));
+                }
+                self.rules.replace_with(&next)
+            }
+        }
+    }
+}
+
 impl RulesEditor {
     pub fn dirty(&self) -> bool {
         self.text != self.saved
+    }
+
+    /// Unsaved edits, or a disk change waiting on a choice: a replacement
+    /// must ask first ([`crate::app::App::rules_replace`]).
+    pub fn busy(&self) -> bool {
+        self.dirty() || self.conflict.is_some()
+    }
+
+    /// Puts `next` in the editor's place now, whatever is unsaved. A file
+    /// that does not read changes nothing.
+    pub fn replace_with(&mut self, next: &Replacement) -> Result<(), String> {
+        match next {
+            Replacement::Blank => {
+                self.new_blank();
+                Ok(())
+            }
+            Replacement::Starter(name) => self.open_starter(name),
+            Replacement::Path(path) => self.open_path(path),
+        }
     }
 
     fn replace(&mut self, text: String, path: Option<PathBuf>, title: String) {
