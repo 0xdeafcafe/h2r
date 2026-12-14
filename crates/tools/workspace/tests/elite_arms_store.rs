@@ -139,6 +139,28 @@ fn ported_first_person_graphs_bind_both_ce_hands_without_changing_the_originals(
         let Some(Row::Tag(pick)) = ce.roles.get(role) else { panic!("missing port {role}") };
         let original = view.inner_mut().read(&pick.key).unwrap().unwrap();
         let built = view.read(&pick.key).unwrap().unwrap();
+        // A model swap can look correct while losing an effect on a particular
+        // animation or hand. Compare each event slot, including repeated links.
+        let events = |tag: &tags::repo::LooseTag| {
+            let mut slots = Vec::new();
+            for (node, row) in tag.tree().unwrap().nodes.iter().enumerate() {
+                for (offset, value) in &row.fields {
+                    if let Value::Ref(key) = value
+                        && matches!(&key.group.0, b"effe" | b"jpt!" | b"snd!" | b"lsnd" | b"proj" | b"ligh" | b"lens")
+                    {
+                        slots.push((node, *offset, key.clone()));
+                    }
+                }
+            }
+            slots
+        };
+        let source_slots = events(&original);
+        assert!(!source_slots.is_empty(), "{role} source has no effect or projectile links");
+        assert_eq!(events(&built), source_slots, "{role} changed event slots");
+        for (_, _, link) in &source_slots {
+            assert!(view.read(link).unwrap().is_some(), "{role} lacks {link}");
+        }
+        println!("{role}: {} effect, audio and projectile slots retained", source_slots.len());
         if role == "weapon.gravity.hammer" {
             let src = original.tree().unwrap();
             let target = built.tree().unwrap();
