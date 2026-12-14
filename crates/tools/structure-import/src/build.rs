@@ -1479,7 +1479,7 @@ fn place_sky(sky: &[[[f32; 3]; 3]], o: &Open, placed: &Placed) -> Vec<u16> {
 /// One compile's rooms: the clusters a portal names that are not pockets,
 /// and the cluster of largest drawn load, numbered densely in cluster
 /// order. Every other cluster, pockets included, folds into one of them
-/// ([`fold`]).
+/// ([`fold`]). A portal with an end in a pocket is dropped.
 struct Rooms {
     count: usize,
     face: Vec<u16>,
@@ -1563,6 +1563,10 @@ fn rooms(o: &Open, faces: &[Face], face_cluster: &[u16]) -> Rooms {
     let to = |c: u16| map.get(usize::from(c)).copied().unwrap_or(0);
     let mut portals: Vec<collision_build::ZonePortal> = Vec::new();
     for p in &z.portals {
+        // A pocket is solid to the rooms: a portal into one joins none.
+        if p.clusters.iter().any(|&c| o.is_pocket(c)) {
+            continue;
+        }
         let clusters = p.clusters.map(to);
         if clusters[0] == clusters[1] || portals.iter().any(|q| q.source == p.source && q.clusters == clusters) {
             continue;
@@ -1724,6 +1728,7 @@ fn zone(
                 .collect();
             let idle: Vec<usize> = z.idle.iter().copied().filter(|&s| s < inputs.len()).collect();
             let count = portals.len();
+            let pockets = open.pocket.iter().filter(|p| **p).count();
             return Ok(Zoning {
                 collision: collider.finish(z.compiled.bsp, materials),
                 zones: Zones {
@@ -1740,7 +1745,7 @@ fn zone(
                 cut: placed.cut,
                 unplaced: placed.unplaced,
                 folded: found.folded,
-                pockets: open.pocket.iter().filter(|p| **p).count(),
+                pockets,
             });
         }
         let worst = over.iter().map(|&r| load[r]).max().unwrap_or(0);
