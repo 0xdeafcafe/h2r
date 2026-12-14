@@ -65,9 +65,8 @@ pub(super) fn call(
         None => None,
         Some(_) if window => return Err(err(code::REFUSED, "menu requires a serve capture")),
         Some("content") => Some("##bar-content-list"),
-        Some("rules") => Some("##bar-rules-list"),
         Some("engine") => Some("##bar-engine-list"),
-        Some(_) => return Err(err(code::INVALID_PARAMS, "menu must be content, rules or engine")),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "menu must be content or engine")),
     };
     if menu.is_some() && p.get("chat").is_some() {
         return Err(err(code::INVALID_PARAMS, "choose menu or chat for one capture"));

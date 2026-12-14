@@ -62,10 +62,10 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 ### World never closes
 
 The World is the level's picture and the game's loading and recovery
-screen. It sits in the main region, which never hides: the Workspace and
-Window menus list no World row, and no layout, reset, restore or
+screen. It sits in the main region, which never hides: View → Panels
+lists no World row, and no layout, reset, restore or
 `layout.set` hides it (`Panel::closable`, `app::dock::Region::Main`,
-`ui/bar.rs`, `ui/native_menu.rs`). It does not float and does not move to
+`ui/native_menu.rs`). It does not float and does not move to
 another region ([frame.md](frame.md#docking)). Tests:
 `studio::app::dock::tests::the_main_region_never_hides`,
 `studio::api::tests::layout_tests::the_side_panel_moves_hides_and_comes_back`.
