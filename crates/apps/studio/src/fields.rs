@@ -476,15 +476,11 @@ pub(crate) const LABEL: f32 = 220.0;
 /// The narrowest the label column is, in points.
 const LABEL_MIN: f32 = 96.0;
 
-/// Where the value column starts: just over a third of the panel, from
-/// [`LABEL_MIN`] up to [`LABEL`], so a narrow panel keeps room for the
-/// value. Every value runs from here to one right edge.
+/// The least x a form list's count starts at (`fields/block_bar.rs`): just
+/// over a third of the panel, from [`LABEL_MIN`] up to [`LABEL`]. Field rows
+/// measure their own label column ([`Cx::column_of`]).
 pub(crate) fn label_col(ui: &Ui) -> f32 {
     (ui.window_size()[0] * 0.36).clamp(LABEL_MIN, LABEL)
-}
-/// The screen x where tree labels stop: the value column, less a gap.
-fn label_stop(ui: &Ui) -> f32 {
-    ui.window_pos()[0] - ui.scroll_x() + label_col(ui) - GAP
 }
 /// Width of the edited dot's column, in points.
 const DOT: f32 = 12.0;
@@ -710,6 +706,7 @@ fn panel_inner(
         trailing: 0.0,
         column: 0.0,
         unit_shown: false,
+        node_value: 0.0,
         scope: Vec::new(),
         form,
         only,
@@ -770,6 +767,9 @@ struct Cx<'a, 'm> {
     /// The current row's unit is drawn in its label column ([`Cx::label`]),
     /// not after its value.
     unit_shown: bool,
+    /// The window x the last tree-node row's summary started at
+    /// ([`NodeLead::value_x`]): where an open switches row puts its bits.
+    node_value: f32,
     /// The open elements the rows drawn now are inside, outermost first
     /// ([`hierarchy::step`]).
     scope: Vec<String>,
@@ -889,8 +889,10 @@ pub fn guess(v: u32) -> View {
 }
 
 impl<'a> Cx<'a, '_> {
-    /// A row whose widget is a tree node (a list, data): the dot, the
-    /// node labelled in words, then its summary, unit and chip.
+    /// A row whose widget is a tree node (a list, switches, data): the
+    /// dot, the node labelled in words, then its summary (or the switches
+    /// that are on), unit and chip, placed as a field row places its value
+    /// ([`Cx::node_lead`]).
     fn node(
         &mut self,
         at: u32,
@@ -901,28 +903,83 @@ impl<'a> Cx<'a, '_> {
         let ui = self.ui;
         hierarchy::row_backdrop(ui, self.is_selected(r));
         self.dot(r);
-        // The label stops at the value column, where the summary starts.
-        let room = (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0);
-        let label = crate::ui::controls::fit_text(ui, &r.label, room);
-        let node = {
-            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
-            crate::theme::tree_node(ui, &id, &r.label, dear_imgui_rs::TreeNodeFlags::empty())
-        };
-        if label != r.label {
-            ui.set_item_tooltip(&r.label);
-        }
+        let lead = self.node_lead(&r.label);
+        let node = tree_row(ui, &lead, &id, &r.label, None);
         self.hover(at, layout, r);
+        self.node_value = lead.value_x;
         if let Kind::Flags { bytes, bits } = &r.field.kind {
-            ui.same_line_with_pos(label_col(ui));
+            lead.to_summary(ui);
             self.flag_chips(r, *bytes, bits);
         } else if let Some(summary) = &r.summary {
-            ui.same_line_with_pos(label_col(ui));
+            lead.to_summary(ui);
             ui.text_disabled(summary);
             self.hover(at, layout, r);
         }
         self.tail(r);
         node
     }
+}
+
+/// Where a tree-node row's parts go (a list, switches, data, the Unnamed
+/// fields group), as [`controls::FieldPlace`] places a field row's: the
+/// summary at the section's value column beside the label, or under the
+/// label from the row's start when the label and its fold arrow are wider
+/// than the column or the summary would have less than [`VALUE_MIN`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct NodeLead {
+    beside: bool,
+    /// The label's room after its fold arrow.
+    room: f32,
+    /// The screen x the label is clipped at.
+    stop: f32,
+    /// The window x the summary starts at.
+    value_x: f32,
+}
+
+/// The narrowest a value or summary is beside its label: the kit's
+/// field row's ([`controls::FieldPlace`]).
+const VALUE_MIN: f32 = 120.0;
+/// The share of the width a section of lists and switches alone gives its
+/// labels, as the kit holds a label column ([`controls::section_column`]).
+const NODE_SHARE: f32 = 0.45;
+
+impl NodeLead {
+    /// A node row from window x `lead` (screen x `screen`) with `avail`
+    /// points, its label `label_w` and its fold arrow `arrow` wide, in a
+    /// label column `column` wide.
+    fn measured(lead: f32, screen: f32, avail: f32, arrow: f32, label_w: f32, column: f32) -> Self {
+        let beside = arrow + label_w + GAP <= column && avail - column >= VALUE_MIN;
+        if beside {
+            Self { beside, room: column - arrow - GAP, stop: screen + column - GAP, value_x: lead + column }
+        } else {
+            Self { beside, room: (avail - arrow).max(1.0), stop: screen + avail, value_x: lead }
+        }
+    }
+
+    /// After the node: the cursor where its summary starts.
+    fn to_summary(&self, ui: &Ui) {
+        if self.beside {
+            ui.same_line_with_pos(self.value_x);
+        } else {
+            ui.set_cursor_pos_x(self.value_x);
+        }
+    }
+}
+
+/// A tree node labelled `label` as `lead` places it, in `ink` (the
+/// labels' dim when `None`): cut to its room only where the row is
+/// narrower than the label, and then whole on hover.
+fn tree_row<'a>(ui: &'a Ui, lead: &NodeLead, id: &str, label: &str, ink: Option<[f32; 4]>) -> Option<TreeNodeToken<'a>> {
+    let shown = crate::ui::controls::fit_text(ui, label, lead.room);
+    let node = {
+        let _clip = crate::theme::tree_label_clip(ui, lead.stop);
+        let _ink = ink.map(crate::theme::tree_label_ink);
+        crate::theme::tree_node(ui, id, label, dear_imgui_rs::TreeNodeFlags::empty())
+    };
+    if shown != label {
+        ui.set_item_tooltip(label);
+    }
+    node
 }
 
 impl Cx<'_, '_> {
@@ -1046,12 +1103,34 @@ impl Cx<'_, '_> {
     /// its value under it.
     fn column_of(&self, rows: &[&Row]) -> f32 {
         let ui = self.ui;
+        let avail = (ui.content_region_avail()[0] - DOT).max(1.0);
         let fields: Vec<(&str, &str)> = rows
             .iter()
             .filter(|r| !is_node(r.field))
             .map(|r| (r.label.as_str(), row::suffix(r.field).unwrap_or("")))
             .collect();
-        controls::section_column_in(ui, &fields, (ui.content_region_avail()[0] - DOT).max(1.0))
+        if !fields.is_empty() {
+            return controls::section_column_in(ui, &fields, avail);
+        }
+        // Lists and switches alone: their labels after the fold arrow,
+        // held to the kit's share of the width.
+        let arrow = ui.frame_height();
+        let widest = rows.iter().map(|r| arrow + ui.calc_text_size(&r.label)[0] + GAP).fold(0.0, f32::max);
+        widest.ceil().min((avail * NODE_SHARE).round().max(1.0))
+    }
+
+    /// Where a tree-node row labelled `label` puts its parts, from the
+    /// cursor past its edited dot, in the section's label column.
+    fn node_lead(&self, label: &str) -> NodeLead {
+        let ui = self.ui;
+        NodeLead::measured(
+            ui.cursor_pos()[0],
+            ui.cursor_screen_pos()[0],
+            ui.content_region_avail()[0],
+            ui.frame_height(),
+            ui.calc_text_size(label)[0],
+            self.column,
+        )
     }
 
     /// The line that shows or hides an element's empty lists
@@ -1128,22 +1207,19 @@ impl Cx<'_, '_> {
         if open {
             ui.set_next_item_open(true);
         }
-        // The label stops at the value column, where the summary starts.
+        // Its summary at the group's value column, as its rows' values (it
+        // has no edited dot, so its column takes the dot's too).
         let full = row::group_label(group.len());
-        let label = crate::ui::controls::fit_text(
-            ui,
-            &full,
-            (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0),
+        let lead = NodeLead::measured(
+            ui.cursor_pos()[0],
+            ui.cursor_screen_pos()[0],
+            ui.content_region_avail()[0],
+            ui.frame_height(),
+            ui.calc_text_size(&full)[0],
+            self.column + DOT,
         );
-        let node = {
-            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
-            let _ink = crate::theme::tree_label_ink(crate::theme::FAINT);
-            crate::theme::tree_node(ui, &format!("unnamed{at:x}"), &full, dear_imgui_rs::TreeNodeFlags::empty())
-        };
-        if label != full {
-            ui.set_item_tooltip(&full);
-        }
-        ui.same_line_with_pos(label_col(ui));
+        let node = tree_row(ui, &lead, &format!("unnamed{at:x}"), &full, Some(theme::FAINT));
+        lead.to_summary(ui);
         ui.text_disabled(row::summary(group.iter().map(|r| r.field)));
         let Some(_node) = node else { return };
         for r in group {
@@ -1635,6 +1711,8 @@ impl Cx<'_, '_> {
         let Some(_node) = self.node(at, layout, r, format!("flg{:x}", r.address)) else {
             return;
         };
+        // The bits start at the value column the switches' chips did.
+        let value_x = self.node_value;
         let n = usize::from(bytes);
         let v = le(b, 0, n);
         let all = picker::bits(names, 8 * n as u32);
@@ -1642,22 +1720,34 @@ impl Cx<'_, '_> {
             all.iter().partition(|bit| bit.name.is_some());
         let _off = ui.begin_disabled_with_cond(r.read_only.is_some());
         if named.is_empty() {
-            return self.bit_columns(at, layout, r, n, v, &rest);
+            return self.bit_columns(at, layout, r, n, v, &rest, value_x);
         }
-        self.bit_columns(at, layout, r, n, v, &named);
-        let open = {
-            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
-            crate::theme::tree_node(ui, &format!("ubits{:x}", r.address), "Unnamed bits", dear_imgui_rs::TreeNodeFlags::empty())
-        };
+        self.bit_columns(at, layout, r, n, v, &named, value_x);
+        // Its count at the bits' column, as the switches' chips.
+        let label = "Unnamed bits";
+        let start = ui.cursor_pos()[0];
+        let lead = NodeLead::measured(
+            start,
+            ui.cursor_screen_pos()[0],
+            ui.content_region_avail()[0],
+            ui.frame_height(),
+            ui.calc_text_size(label)[0],
+            (value_x - start).max(0.0),
+        );
+        let open = tree_row(ui, &lead, &format!("ubits{:x}", r.address), label, None);
         let set = rest.iter().filter(|bit| v >> bit.bit & 1 == 1).count();
-        ui.same_line_with_pos(label_col(ui));
+        lead.to_summary(ui);
         ui.text_disabled(if set == 0 { "none on".to_owned() } else { format!("{set} on") });
         if open.is_some() {
-            self.bit_columns(at, layout, r, n, v, &rest);
+            self.bit_columns(at, layout, r, n, v, &rest, value_x);
         }
     }
 
-    /// Bits as checkboxes, two to a line; a click flips one, one undo step.
+    /// Bits as checkboxes from the switches' value column (window x
+    /// `value_x`), two to a line where each keeps [`VALUE_MIN`], else one;
+    /// from the indent where the value column has no room. A click flips
+    /// one, one undo step.
+    #[allow(clippy::too_many_arguments)]
     fn bit_columns(
         &mut self,
         at: u32,
@@ -1666,13 +1756,20 @@ impl Cx<'_, '_> {
         n: usize,
         v: u64,
         list: &[&picker::Bit],
+        value_x: f32,
     ) {
         let ui = self.ui;
-        let x = ui.cursor_pos()[0];
-        let half = (ui.content_region_avail()[0] * 0.5).max(120.0);
+        let start = ui.cursor_pos()[0];
+        let avail = ui.content_region_avail()[0];
+        let x = if value_x > start && avail - (value_x - start) >= VALUE_MIN { value_x } else { start };
+        let width = avail - (x - start);
+        let two = width >= 2.0 * VALUE_MIN;
+        let half = (width * 0.5).floor();
         for (i, bit) in list.iter().enumerate() {
-            if i % 2 == 1 {
+            if two && i % 2 == 1 {
                 ui.same_line_with_pos(x + half);
+            } else {
+                ui.set_cursor_pos_x(x);
             }
             let mut on = v >> bit.bit & 1 == 1;
             if crate::theme::checkbox(ui, &format!("{}##b{}", bit.label, bit.bit), &mut on) {
