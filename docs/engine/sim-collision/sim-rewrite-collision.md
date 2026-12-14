@@ -171,17 +171,22 @@ same bytes the guest would read. Nothing reads the map file separately.
 
 | Array | Element | Size | Notes |
 |---|---|---:|---|
-| `nodes` | plane bits, two sign-extended children, plane index, validation flags | 32 | Each node is aligned to 32 bytes and contains its split plane. Bit 23 marks a leaf. All ones means solid. |
+| `nodes` | plane bits, two sign-extended children, sign-extended `u32` plane index, validation flags | 32 | Each node is aligned to 32 bytes and contains its split plane. Bit 23 marks a leaf. All ones means solid. |
 | `planes`, `axis` | four binary32 words and a separate dominant-axis byte | 16 + 1 | The result can return the original guest address of the plane. |
 | `leaves` | flags, reference count, first reference | 4 | The matcher derives leaf state from the flags. |
-| `refs` | plane/flip word, 2D root, projection row | 6 | The row is computed from the dominant axis and flip at decode. |
-| `nodes_2d` | three binary32 words, two child words | 16 | Child indices retain their guest encoding. |
-| `surfaces` | plane, first edge, flags, breakable index, material, ring start and length, first packed group | 20 | A scalar matcher can follow the original first edge. |
+| `refs` | `u32` plane index, `u32` 2D root, projection row, pick flags, flip | 12 | The row is computed from the dominant axis and flip at decode. |
+| `nodes_2d` | three binary32 words, two `u32` children | 20 | A child is a 2D node, a surface (bit 31) or none (all ones). |
+| `surfaces` | `u32` plane index, `u32` first edge, flags, breakable index, material, flip, ring start and length, first packed group | 28 | A scalar matcher can follow the original first edge. |
 | Optional ring edges | two binary32 xyz vertices | 24 | Pairs in traversal order. |
 | Optional packed groups | four origins and four edge deltas, stored by axis | 96 | One or two per short ring. References share the groups across projection rows. |
 
 Leaf indices, surface indices, plane indices and material indices are guest
-visible and are never renumbered.
+visible and are never renumbered. Ids are 32-bit in the decoded arrays: the decoder
+widens the guest's 15- and 16-bit fields as it reads them, and
+`sim_collision::bsp::boundary` packs a guest word a query writes (a
+result's plane word), bailing with `narrow` when the id does not fit
+([wide-geometry.md](../wide-geometry.md#ids-at-the-guest-boundary)). The
+mapped cache file's magic, `H2BSP002`, names this layout.
 
 The scalar matcher uses the cached vertex pairs for longer rings and reads
 the guest edge and vertex blocks when the ring cache is out of budget.
