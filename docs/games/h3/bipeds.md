@@ -365,6 +365,7 @@ not exact; owner, 2026-12-07):
 | Halo 2's own rules | Halo 2's split of a hit between shield and body, its headshot handling of the `jpt!`'s flags, and its overshield and body rules apply as Halo 2 has them |
 | Precision | Halo 2's x87 arithmetic, not Halo 3's fused single precision |
 | Player traits | the game variant's damage, health and shield options scale Halo 2's damage as for any player (`sim_objects::player_traits` carries speed and gravity only, for the movement step) |
+| The shield impact and overshield look | Halo 2's: the `hlmt` row's shaders (`apply_shield_looks`) draw as variant overlay records while the shield's running sum (`+0xf4`) is above 0, over a model whose parts are Halo 3 materials: `first_person_items::record_loop` takes a family part in a main-walk record with a shader override as a Halo 2 item with the override's shader (`override_sections` compiles every drawn part). Halo 3's own `shit` impact (`has_shield_impact_effect`) has no Halo 2 pass: not converted |
 
 The numbers behind the table above are in [the damage maths
 note](notes/2026-12-06-h3-damage-maths.md), the research record of
@@ -489,8 +490,7 @@ The Spartan's and the Elite's `material_effects` (`foot`) convert as a Halo 2 `f
 
 ## Rules and limits
 
-- Under `movement: halo3`, a biped with Halo 3's data never runs Halo 2's
-  movement maths; its shields and damage are Halo 2's on its own numbers. One without it runs
+- Under `movement: halo3`, a biped with Halo 3's data never runs Halo 2's movement maths; its shields and damage are Halo 2's on its own numbers. One without it runs
   Halo 2's update after a named gap, logged once per definition and listed
   by `check.run` (**Design**).
 - The step runs at the 30 Hz tick; Halo 3's tag values are per second and

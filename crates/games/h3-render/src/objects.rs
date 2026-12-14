@@ -1484,8 +1484,11 @@ mod tests {
         let colours = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6], [0.7, 0.8, 0.9], [1.0, 0.5, 0.25]];
         let cc = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() };
         let u = object_uniform(&cc, [[Curve::Gamma2; 2]; h3_tags::shader::LAYERS], [false; h3_tags::shader::LAYERS], &colours);
-        assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[0.1, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0]);
-        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
+        // Halo 2's gamma-2 colours, squared to this family's linear.
+        let square = |c: [f32; 3]| c.map(|x| x * x);
+        let [a, b, d] = [square(colours[0]), square(colours[1]), square(colours[3])];
+        assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[a[0], a[1], a[2], 1.0, b[0], b[1], b[2], 1.0]);
+        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[d[0], d[1], d[2], 1.0]);
         assert!(world::reads_change_colours(&cc));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::FourChangeColor, ..Default::default() }));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::DecalChangeColor, ..Default::default() }));
