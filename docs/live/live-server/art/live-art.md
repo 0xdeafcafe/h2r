@@ -312,7 +312,7 @@ layers keep their pictures; 25 exports the animated plasma pass on lift geometry
   (Zanzibar 2.1 MB, 0.99 gzipped). A level over `LEVEL_TRIANGLE_BUDGET`
   (600,000 triangles of BSPs and backdrops together, `live_geometry.rs`) has
   every primitive simplified by the same ratio (meshoptimizer, bounded by
-  count): only Halo 3's campaign levels, at 2 to 9 million triangles, are
+  count, across seams; a clustering pass where that stays far over): only Halo 3's campaign levels, at 2 to 9 million triangles, are
   over it. Before
   `EXTRACTOR_VERSION` 6 indices were u32.
 

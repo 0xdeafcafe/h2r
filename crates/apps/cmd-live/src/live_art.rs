@@ -692,10 +692,18 @@ impl Disc {
             }
             let taken = |m: &MapFile| m.name().eq_ignore_ascii_case(&f.stem);
             // One Halo 1 level under its three names (`a10`, `h1_a10`, the
-            // store's `halo1_a10`): the first added is kept.
+            // store's `halo1_a10`): the first added is kept, and given the
+            // other's preview when it has none (the store has no campaign
+            // pictures; the converter does).
             let same_level =
                 |m: &MapFile| halo1_base(m.name()).eq_ignore_ascii_case(halo1_base(&f.stem));
-            if self.maps.iter().any(taken) || self.halo1.iter().any(same_level) {
+            if self.maps.iter().any(taken) {
+                continue;
+            }
+            if let Some(kept) = self.halo1.iter_mut().find(|m| same_level(m)) {
+                if let Some(info) = kept.halo1.as_mut().filter(|i| i.preview.is_none()) {
+                    info.preview = f.info.preview.clone();
+                }
                 continue;
             }
             self.parts.push((

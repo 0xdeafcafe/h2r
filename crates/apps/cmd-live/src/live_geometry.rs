@@ -497,16 +497,25 @@ impl Primitive {
         if target >= self.indices.len() || !self.skin.is_empty() {
             return;
         }
-        let indices = meshopt::simplify_decoder(
+        // Across seams and dropping small parts; where the topology still
+        // holds it far over, the sloppy pass (clustering) reaches the count.
+        let mut indices = meshopt::simplify_decoder(
             &self.indices,
             &self.positions,
             target,
             1.0,
-            meshopt::SimplifyOptions::empty(),
+            meshopt::SimplifyOptions::Permissive | meshopt::SimplifyOptions::Prune,
             None,
         );
+        if indices.len() > target * 3 / 2 {
+            indices =
+                meshopt::simplify_sloppy_decoder(&self.indices, &self.positions, target, 1.0, None);
+        }
         let mut remap = vec![u32::MAX; self.positions.len()];
-        let mut kept = Primitive { look: self.look, ..Primitive::default() };
+        let mut kept = Primitive {
+            look: self.look,
+            ..Primitive::default()
+        };
         for &i in &indices {
             let v = i as usize;
             if remap[v] == u32::MAX {
