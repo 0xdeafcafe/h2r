@@ -288,7 +288,8 @@ pub fn root_scale(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     push(c, g, AFTER_FADE)?;
     fade(c, g)?;
     let factor = g.u32(SCALE_FACTOR)?;
-    let x = sse(simd::mulss(&mut c.mxcsr, x128(c, 0), factor));
+    let x0 = x128(c, 0);
+    let x = sse(simd::mulss(&mut c.mxcsr, x0, factor));
     set128(c, 0, x);
     ret(g, c, 0)
 }
@@ -309,11 +310,13 @@ fn fade(c: &mut CpuAbi, g: &mut impl Memory) -> std::result::Result<(), GuestFau
         c.edx = c.edx.wrapping_sub(c.eax);
         let seconds = g.u32(at(c.ecx, 4))?;
         let rate = g.u32(FADE_RATE)?;
-        let mut x = sse(simd::cvtsi2ss(&mut c.mxcsr, x128(c, 0), c.edx));
+        let (x0, edx) = (x128(c, 0), c.edx);
+        let mut x = sse(simd::cvtsi2ss(&mut c.mxcsr, x0, edx));
         x = sse(simd::mulss(&mut c.mxcsr, x, seconds));
         x = sse(simd::mulss(&mut c.mxcsr, x, rate));
         set128(c, 0, x);
-        let left = sse(simd::subss(&mut c.mxcsr, x128(c, 2), x as u32));
+        let x2 = x128(c, 2);
+        let left = sse(simd::subss(&mut c.mxcsr, x2, x as u32));
         set128(c, 1, left);
         // `comiss xmm3, xmm1; jbe`: below zero gives zero.
         let f = compare(c, 0, left as u32);
