@@ -17,7 +17,7 @@ use crate::play::exit;
 use crate::play::recovery::{self as rec, Crashed, Phase, Recovery, Starting, Step};
 use crate::play::run::Record;
 use crate::theme::{self, icon};
-use crate::ui::controls::{self, MenuItem, MenuRow, actions::action_group};
+use crate::ui::controls::{self, MenuItem, MenuRow, action_group};
 
 /// How many of the log's last lines the screen shows.
 const TAIL_SHOWN: usize = 10;
