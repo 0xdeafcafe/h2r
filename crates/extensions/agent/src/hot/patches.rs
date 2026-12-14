@@ -107,7 +107,7 @@ pub struct Seam {
 }
 
 /// The set of one map.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Set {
     /// The map epoch the patches were made for.
     epoch: u64,
@@ -395,7 +395,7 @@ impl Consumers {
 static SET: OnceLock<Mutex<Set>> = OnceLock::new();
 static CONSUMERS: OnceLock<Consumers> = OnceLock::new();
 
-fn lock() -> MutexGuard<'static, Set> {
+pub(super) fn lock() -> MutexGuard<'static, Set> {
     SET.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -436,14 +436,14 @@ pub fn collision_grids(set: &Set) -> Vec<Arc<Grid>> {
 /// Hands the solid grids to the collision world: every change of the set
 /// ends here, so the query reads what the answers say. The set keeps one
 /// patch a lattice cell and at most [`MAX_PATCHES`], which `publish` needs.
-fn publish_collision(set: &Set) {
+pub(super) fn publish_collision(set: &Set) {
     terrain::publish(collision_grids(set));
 }
 
 type Aabb = ([f32; 3], [f32; 3]);
 
 /// The boxes of the solid patches, clipped in xy to `within` when given.
-fn boxes<'a>(patches: impl IntoIterator<Item = &'a Patch>, within: Option<([f64; 2], [f64; 2])>) -> Vec<Aabb> {
+pub(super) fn boxes<'a>(patches: impl IntoIterator<Item = &'a Patch>, within: Option<([f64; 2], [f64; 2])>) -> Vec<Aabb> {
     let mut out = Vec::new();
     for p in patches.into_iter().filter(|p| p.solid) {
         let (mut lo, mut hi) = p.grid.bounds();
@@ -504,7 +504,7 @@ pub fn parse(v: &Value, at: &str) -> Result<Patch, String> {
     let cell = v["at"].as_array().filter(|a| a.len() == 2).ok_or_else(|| format!("{at}.at: [i, j] lattice cell"))?;
     let mut lattice = [0i32; 2];
     for (k, c) in cell.iter().enumerate() {
-        let n = c.as_i64().filter(|n| n.abs() <= MAX_CELL).ok_or_else(|| format!("{at}.at[{k}]: an integer within {MAX_CELL}"))?;
+        let n = c.as_i64().filter(|n| (-MAX_CELL..=MAX_CELL).contains(n)).ok_or_else(|| format!("{at}.at[{k}]: an integer within {MAX_CELL}"))?;
         lattice[k] = n as i32;
     }
     let z0 = match given(v, "z0") {

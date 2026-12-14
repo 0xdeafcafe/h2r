@@ -586,6 +586,37 @@ h2 agent world.ground '{"at":[70,-120],"step":1,"size":[9,9]}'
 h2 agent world.patch.remove '{"ids":["hill"]}'
 ```
 
+### Incursion regions
+
+`world.region.set` (act) changes [terrain](#live-terrain-patches) and
+[instances](#live-instances) at one tick boundary. It requires the current
+`edit.map` epoch and a writable local `incursion` game. A multiplayer host
+must be the only peer. External Live sessions and requests during loading
+are refused.
+
+| Params | Meaning |
+|---|---|
+| `{epoch, patches?, instances?, remove_patches?, remove_instances?}` | Inline region |
+| `{epoch, stage}` | Staged region on the same connection |
+
+Each omitted array is empty. The two removal arrays take IDs. Missing IDs
+do nothing. Removals run before replacements, which take the same entries
+as `world.patch.set` and `world.instance.set`. Each patch array and the
+resulting set may hold up to 256 entries, each instance array and its set
+up to 1,024. Duplicate replacement IDs, two patches in one cell, a cell
+held by an unrelated patch or any invalid entry leave both sets unchanged.
+
+For a region over the 1 MiB request limit, send the four arrays together
+as a UTF-8 JSON object without `epoch`. Split the bytes into 512 KiB
+chunks, base64 each chunk and append them with [`edit.stage.put`](#raw-edits).
+Pass the returned stage ID alongside `epoch`. A successful call consumes
+the stage, publishes collision for both sets and queues a wake around the
+old and new solids that changed.
+
+The result gives counts in `patches`, `instances`, `removed_patches`,
+`removed_instances`, `live_patches` and `live_instances`. The implementation
+is in `crates/extensions/agent/src/hot/region.rs`.
+
 ### Collision edits
 
 The lifted game reads a collision BSP in place through its eight

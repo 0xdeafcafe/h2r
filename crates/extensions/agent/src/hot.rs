@@ -108,6 +108,15 @@ struct Stages {
 }
 
 impl Stages {
+    fn bytes(&self, conn: ConnId, id: u64) -> Result<&[u8], RpcError> {
+        let (owner, bytes) = self.bufs.get(&id)
+            .ok_or_else(|| invalid(format!("stage {id}: no such stage")))?;
+        if *owner != conn {
+            return Err(invalid(format!("stage {id} belongs to another connection")));
+        }
+        Ok(bytes)
+    }
+
     fn total(&self) -> usize {
         self.bufs.values().map(|(_, b)| b.len()).sum()
     }
@@ -152,13 +161,7 @@ fn raw_bytes(v: &Value, conn: ConnId, stages: &Stages, used: &mut Vec<u64>) -> R
                     .ok_or_else(|| invalid(format!("bytes: {k} must be a whole number")))
             };
             let id = num("stage")?;
-            let (owner, buf) = stages
-                .bufs
-                .get(&id)
-                .ok_or_else(|| invalid(format!("stage {id}: no such stage")))?;
-            if *owner != conn {
-                return Err(invalid(format!("stage {id} belongs to another connection")));
-            }
+            let buf = stages.bytes(conn, id)?;
             let at = o.get("at").and_then(Value::as_u64).unwrap_or(0) as usize;
             let len = match o.get("len") {
                 None | Some(Value::Null) => buf.len().saturating_sub(at),
@@ -394,6 +397,7 @@ pub fn add_edit_methods(
     collision::add_methods(agent, &editor, &guest, &session, &stages);
     instances::add_methods(agent, &guest, &session);
     patches::add_methods(agent, &guest, &session);
+    region::add_methods(agent, &guest, &session, &stages);
     let (ed, g, probe, st) = (lock(&editor), guest.clone(), session.clone(), Arc::clone(&stages));
     agent.add_game_method(method::EDIT_BATCH, Access::Act, move |p, ctx| {
         let mut ed = ed.lock().unwrap_or_else(|e| e.into_inner());
@@ -733,6 +737,7 @@ pub fn watch_overrides(hub: &'static Hub, dir: PathBuf) -> hot_render::ReloadRep
 pub mod collision;
 pub mod instances;
 pub mod patches;
+mod region;
 
 #[cfg(test)]
 mod tests;

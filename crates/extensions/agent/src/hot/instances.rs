@@ -75,7 +75,7 @@ pub struct Instance {
 }
 
 /// The set of one map.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Set {
     /// The map epoch the instances were made for.
     epoch: u64,
@@ -197,7 +197,7 @@ impl Consumers {
 static SET: OnceLock<Mutex<Set>> = OnceLock::new();
 static CONSUMERS: OnceLock<Consumers> = OnceLock::new();
 
-fn lock() -> MutexGuard<'static, Set> {
+pub(super) fn lock() -> MutexGuard<'static, Set> {
     SET.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -246,7 +246,7 @@ pub fn collision_hulls(set: &Set) -> Vec<sim_collision::hulls::Hull> {
 
 /// Hands the set's hulls to the collision world: every change of the set
 /// ends here, so the query reads what the answers say.
-fn publish_collision(set: &Set) {
+pub(super) fn publish_collision(set: &Set) {
     sim_collision::hulls::publish(collision_hulls(set));
 }
 
@@ -258,7 +258,7 @@ pub type Waker = Arc<Mutex<Option<crate::sim::calls::Shared>>>;
 static WAKES: Mutex<Vec<crate::sim::calls::PendingCall>> = Mutex::new(Vec::new());
 
 /// The boxes of the hulls that collide, from their faces' corners.
-fn hull_boxes<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<([f32; 3], [f32; 3])> {
+pub(super) fn hull_boxes<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<([f32; 3], [f32; 3])> {
     let mut out = Vec::new();
     for hull in instances.into_iter().flat_map(|i| i.hulls.iter()).filter(|h| !h.planes.is_empty()) {
         let mut corners = hull.faces.iter().flat_map(|f| f.ring.iter());
