@@ -102,7 +102,7 @@ no menu bar of its own: the menus are the system's
   them), packages, items, voices, maps, placements and commands.
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Workspace → Home** opens the start page. The strip below the global bar
+- **Go → Get Started** (Cmd+1) opens the start page. The strip below the global bar
   switches between the open level, tags and other documents. The level menu on
   the bar, named for the open level, opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.
@@ -115,7 +115,7 @@ no menu bar of its own: the menus are the system's
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag sheet** shows the tag's name with its type chip, its path row, the edit line (where edits go, with the scope chip) and its fields, editable at once, with the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag of the open level has the Scenario tags column at its left ([frame.md](frame.md#map-tags-column)).
+- **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the view row with the one search, and its fields, editable at once, with the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag of the open level has the Scenario tags column at its left ([frame.md](frame.md#map-tags-column)).
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
 - **Scene** (`ui/outliner.rs`): the placement blocks as

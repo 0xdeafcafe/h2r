@@ -28,7 +28,7 @@ host="$cross_target/$triple/release/libquest_host.so"
   scripts/agent-build cargo build --locked --target-dir "$repo/target" --release -p device-pack
   echo "== game module and $maps disc files"
   target/release/device-pack "$iso" "$pack" --platform quest --maps "$maps"
-  "$repo/ship/platform/pack-content.sh" "$repo" "$repo/target" "$pack/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
+  "$repo/ship/platform/pack-content.sh" "$repo" "$repo/target" "$pack/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3" "$customdata" "$custom"
   echo "== Quest runtime"
   export CC_aarch64_linux_android="$bin/aarch64-linux-android32-clang"
   export CXX_aarch64_linux_android="$bin/aarch64-linux-android32-clang++"

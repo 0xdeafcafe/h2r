@@ -19,14 +19,6 @@ fn security() -> Command {
     c
 }
 
-pub(super) fn key_present() -> bool {
-    cfg!(target_os = "macos")
-        && security()
-            .stdout(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-}
-
 fn key() -> Result<Secret, GenError> {
     let missing =
         || GenError::Unauthenticated("OpenAI key unavailable in Keychain (service openai)".into());

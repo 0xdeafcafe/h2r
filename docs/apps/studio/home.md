@@ -26,7 +26,7 @@ without knowing about tags, packages or scenarios.
  [ Lockout ] [ Midship ] [ Zanzibar ] ...
 
  More
- Devices · Game content · Rules · Tag repo · Disc and maps
+ Devices · Packages · Game content · Tag repo · Disc and maps
 ```
 
 | Part | Does |
@@ -36,9 +36,9 @@ without knowing about tags, packages or scenarios.
 | Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing |
 | **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path or **Choose** and opens the source |
 | **New scenario** | The New scenario dialog |
-| **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`) |
+| **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why |
 | Recent levels | The levels last opened, as the picker's cards (`app::tags_side::resolve`) |
-| More | **Devices**, **Game content** (packages), **Rules**, **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below) |
+| More | **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below) |
 
 ### Continue
 
@@ -59,7 +59,7 @@ page with `get_started.read` and run Continue with `get_started.continue`
 ([agent API](agent-api/agent-api.md#get_startedread-and-get_startedcontinue)).
 The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-start).
 
-**Workspace → Home** brings Get Started back while the map and its edits
+**Go → Get Started** (Cmd+1) brings Get Started back while the map and its edits
 stay open. Imported levels reopen from their tag store, using the disc
 only for shared data. A loose map of the same name keeps its own source.
 
@@ -120,10 +120,33 @@ or `halo3=` with the disc image the store's `sources.txt` names, found in
 the disc folder, and the recipe's pack step (`ship/platform/pack-content.sh`)
 imports them again for the device. The device takes only a fresh import
 (`crates/apps/h2host/src/maps/imports.rs`), never a copy of this Mac's
-store. Levels whose disc image is not in the disc folder, folders of maps
-and custom maps (`<data>/maps`, `<data>/packages`) are listed with why they
-stay on the Mac. A Separate ISO build carries no levels; use Data after
-installing. The same data is
+store.
+
+Custom maps, the packages Studio made (File > New scenario, block-out
+builds) or imported under `<data>/maps`, are picked by clicking their
+rows (`device_discovery::custom_map`). A row says what goes and its size:
+
+| Goes to the device | Stays on the Mac |
+|---|---|
+| `manifest.toml` and every file it names (the map or its layers, variants, Forge files, the preview image) | Studio's receipt, `report.json` and `sources/` |
+| the newest `.h2lm` bundle of each BSP in `<data>/lightmaps/<map>-bsp<N>` | older bundles |
+
+The picks go to the recipe as `custom=` (package names) and `customdata=`
+(this data root), checked against the last look first
+(`device_discovery::custom_picks`):
+
+| Pick | Result |
+|---|---|
+| Listed, every named file there and matching its manifest's hash | Sent. |
+| Listed with why: stale (a file changed since its manifest was written), a named file missing, no `manifest.toml`, a manifest that does not read | Refused with that why. Build or save the map again in Studio, then Refresh. |
+| Not in the last look | Refused as missing. Its row stays, selected, until clicked to drop it. |
+
+The pack step and the device check the same again, so a map changed after
+the look still stops the build. Levels whose disc image is not in the disc
+folder, folders of maps, loose `.map` files and content packages
+(`<data>/packages`) are listed with why they stay on the Mac. A Separate
+ISO build carries no levels or custom maps; use Data after installing.
+The same data is
 [`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
 
 Browse for disc images or type their paths. Blank fields use the root

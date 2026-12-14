@@ -75,8 +75,9 @@ const fn offer(act: Act, label: &'static str, id: &'static str) -> Offer {
 /// start under way has none (Stop is beside it).
 pub(super) fn primary(r: &Recovery, phase: Phase) -> Option<Offer> {
     match (r, phase) {
-        // A retry that started nothing after `rec::SLOW` may be asked again.
-        (Recovery::Retrying { slow: true, .. }, _) => Some(offer(Act::Retry, "Try again", "render-retry")),
+        // A retry that started nothing after `rec::SLOW` (`Phase::Stalled`)
+        // may be asked again.
+        (Recovery::Retrying { slow: true, .. }, _) | (_, Phase::Stalled) => Some(offer(Act::Retry, "Try again", "render-retry")),
         (_, Phase::Reconnecting | Phase::Lost) => Some(offer(Act::Reconnect, "Reconnect now", "world-reconnect")),
         (_, Phase::LoadFailed) => Some(offer(Act::Reload, "Reload level", "world-reload")),
         (_, Phase::Exited) => Some(offer(Act::Retry, "Restart game", "render-retry")),
@@ -98,7 +99,8 @@ pub(super) fn alternatives(phase: Phase, own_game: bool) -> Vec<Offer> {
 /// Why `act` is not offered in `phase`.
 pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
     match (act, phase) {
-        (Act::Retry, Phase::Exited | Phase::RetryDue | Phase::Stopped | Phase::Idle) => None,
+        // A stalled retry runs nothing: asking again is no second game.
+        (Act::Retry, Phase::Exited | Phase::RetryDue | Phase::Stopped | Phase::Idle | Phase::Stalled) => None,
         (Act::Retry, Phase::Reconnecting | Phase::Lost) => Some("The game is still running: reconnect to it"),
         (Act::Retry, Phase::LoadFailed) => Some("The game is still running: reload the level"),
         (Act::Retry, Phase::Starting | Phase::WaitingForMap) => Some("The game is starting"),
@@ -107,7 +109,7 @@ pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
         (Act::Reconnect, _) => Some("There is no link to reconnect"),
         (Act::Reload, Phase::LoadFailed | Phase::Reconnecting | Phase::Lost) => None,
         (Act::Reload, _) => Some("No game of Studio's is up to reload"),
-        (Act::Stop, Phase::Starting | Phase::WaitingForMap | Phase::LoadFailed | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
+        (Act::Stop, Phase::Starting | Phase::Stalled | Phase::WaitingForMap | Phase::LoadFailed | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
         (Act::Stop, _) => Some("Nothing is running"),
     }
 }
@@ -269,10 +271,15 @@ fn head(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) {
         Recovery::None => {}
         Recovery::Starting(st) => starting(ui, st, compact),
         Recovery::Retrying { why: last, elapsed, slow } => {
-            title(ui, theme::TEXT, "Starting the live view again\u{2026}");
+            // Stalled: no game process runs, so this is no start under way.
+            if *slow {
+                title(ui, theme::WARN, "The live view didn't start");
+            } else {
+                title(ui, theme::TEXT, "Starting the live view again\u{2026}");
+            }
             why(ui, &format!("Last attempt: {last}"), compact, width);
             if *slow {
-                ui.text_colored(theme::WARN, format!("Nothing has started after {}.", rec::seconds(*elapsed)));
+                ui.text_colored(theme::WARN, format!("No game has started after {}.", rec::seconds(*elapsed)));
             } else {
                 ui.text_disabled(format!("{} so far", rec::seconds(*elapsed)));
             }
@@ -594,6 +601,63 @@ mod tests {
         assert_eq!(phase_off(Phase::Starting, Act::Stop), None);
         let stalled = Recovery::Retrying { why: "menu".into(), elapsed: rec::SLOW, slow: true };
         assert_eq!(primary(&stalled, Phase::Starting).map(|o| (o.act, o.label)), Some((Act::Retry, "Try again")));
+    }
+
+    /// One frame of `s` in a test window over `rect`: what it answered.
+    fn frame(h: &mut crate::headless::Headless, s: &Screen<'_>, rect: [f32; 4]) -> Option<Act> {
+        use dear_imgui_rs::Condition;
+        let mut act = None;
+        h.draw(|ui| {
+            ui.window("World###world-recovery-test")
+                .size([rect[2] + 40.0, rect[3] + 60.0], Condition::Always)
+                .position([0.0, 0.0], Condition::Always)
+                .build(|| act = super::draw(ui, rect, s));
+        })
+        .unwrap();
+        act
+    }
+
+    /// Draws `s` and clicks `id` (move, press, release): what the screen
+    /// answered.
+    fn click(h: &mut crate::headless::Headless, s: &Screen<'_>, rect: [f32; 4], id: &str) -> Option<Act> {
+        frame(h, s, rect);
+        frame(h, s, rect);
+        let (_, at) = h.scene.find(id).unwrap_or_else(|e| panic!("no {id}: {e:?}"));
+        let mut got = None;
+        for down in [false, false, true, false, false] {
+            h.mouse(at, down);
+            got = got.or(frame(h, s, rect));
+        }
+        got
+    }
+
+    /// A retry that spawned no game after `SLOW` is stalled, not a start
+    /// under way: the drawn Try again is enabled and answers Retry, and
+    /// Stop is on to cancel it. A launch check's refusal still holds it.
+    #[test]
+    fn a_stalled_retry_with_no_game_draws_try_again_enabled() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        let stalled = Recovery::Retrying { why: "ascension did not open".into(), elapsed: rec::SLOW, slow: true };
+        let phase = stalled.phase();
+        assert_eq!(phase, Phase::Stalled);
+        assert_eq!(phase_off(phase, Act::Retry), None);
+        assert_eq!(phase_off(phase, Act::Stop), None);
+        assert_eq!(retry_off(phase, None, None, false), None, "nothing runs, nothing to stop first");
+        assert_eq!(retry_off(phase, Some("busy"), None, false), Some("busy"), "the launch check still counts");
+        // A retry still inside `SLOW` is a start under way: no Try again.
+        let waiting = Recovery::Retrying { why: "x".into(), elapsed: Default::default(), slow: false };
+        assert_eq!(waiting.phase(), Phase::Starting);
+        assert_eq!(primary(&waiting, waiting.phase()), None);
+
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1000.0, 800.0], 1.0) else { return };
+        let run = Record::default();
+        let rect = [20.0, 30.0, 640.0, 480.0];
+        let on = Screen { recovery: &stalled, phase, run: &run, map: Some("ascension"), retry_off: retry_off(phase, None, None, false), reload_off: None, own_game: false };
+        assert_eq!(click(&mut h, &on, rect, "Try again###render-retry"), Some(Act::Retry), "Try again is drawn enabled");
+        assert!(h.scene.find("Stop###world-stop").is_ok(), "Stop is drawn");
+        let refused = Screen { retry_off: Some("busy"), ..on };
+        assert_eq!(click(&mut h, &refused, rect, "Try again###render-retry"), None, "a refused launch draws it disabled");
     }
 
     #[test]
