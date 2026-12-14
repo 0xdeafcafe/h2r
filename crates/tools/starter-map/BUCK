@@ -54,6 +54,7 @@ workspace_library(
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/forge-build:forge-build",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/structure-import:structure-import",
     ],
 )
 
@@ -83,5 +84,6 @@ workspace_test(
         "//crates/tools/content-kit:content-kit",
         "//crates/tools/forge-build:forge-build",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/structure-import:structure-import",
     ],
 )
