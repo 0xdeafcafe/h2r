@@ -72,17 +72,31 @@ fn with_sky(camera: Option<Atmosphere>, tint: [f32; 3]) -> Option<Atmosphere> {
     Some(a)
 }
 
+/// Only a material bitmap can hold a baked reflection. Scene copies
+/// already contain the view's lighting and a normalization cube is math.
+#[cfg(feature = "gpu")]
+fn reflects(pass: &crate::object_program::ObjectPass) -> bool {
+    let program = &pass.program;
+    !pass.view.contains(&true) && !pass.scene_copy.contains(&true)
+        && program.stages.iter().zip(program.dims).any(|(stage, dim)| {
+            matches!(stage, crate::look::Stage::Bitmap { .. }) && dim == Some(shaders::psh::TextureDim::Cube)
+        })
+}
+
+/// Sorted reflective glass uses the same surface transfer without fog.
+/// Other sorted materials do not need the extra varyings.
+#[cfg(feature = "gpu")]
+pub(crate) fn uses_transfer(layer: u8, pass: &crate::object_program::ObjectPass) -> bool {
+    object_layer(layer) || (layer == crate::layers_load::TRANSPARENT_LAYER && reflects(pass))
+}
+
 /// Only a lit body or a reflection receives a scene scale. A live probe
 /// already includes it. Keep the camera fog even when dropping the scale.
 #[cfg(feature = "gpu")]
 pub(crate) fn for_material(mut a: Atmosphere, pass: &crate::object_program::ObjectPass, fitted: bool) -> Option<Atmosphere> {
     if a[6][1..] != [0.0; 3] {
-        let program = &pass.program;
-        let reflects = || program.stages.iter().zip(program.dims).any(|(stage, dim)| {
-            matches!(stage, crate::look::Stage::Bitmap { .. }) && dim == Some(shaders::psh::TextureDim::Cube)
-        });
-        let lit = program.pixel_options.sun_receive && crate::object_program::reads_body_light(&pass.implementation);
-        if fitted || (!lit && !reflects()) {
+        let lit = pass.program.pixel_options.sun_receive && crate::object_program::reads_body_light(&pass.implementation);
+        if fitted || (!lit && !reflects(pass)) {
             a[6][1..].fill(0.0);
             return (a[1][3] >= 0.0).then_some(a);
         }
@@ -135,6 +149,13 @@ pub(crate) fn for_blend(mut a: Atmosphere, blend: Option<wgpu::BlendState>) -> O
     use wgpu::{BlendFactor, BlendOperation};
     let Some(c) = blend.map(|b| b.color) else { return Some(a) };
     if c == wgpu::BlendComponent::REPLACE {
+        return Some(a);
+    }
+    // Sorted glass supplies its own coverage. A sky-only adjustment
+    // changes the source radiance while the destination stays lit once.
+    if a[1][3] < 0.0 && a[6][1..] != [0.0; 3] && c.operation == BlendOperation::Add
+        && c.dst_factor == BlendFactor::OneMinusSrcAlpha && matches!(c.src_factor, BlendFactor::One | BlendFactor::SrcAlpha)
+    {
         return Some(a);
     }
     if c.operation != BlendOperation::Add || c.dst_factor != BlendFactor::One

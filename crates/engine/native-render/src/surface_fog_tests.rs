@@ -39,8 +39,15 @@ fn scene_lighting_scales_body_and_reflection_but_keeps_unlit_passes_and_camera_f
     pass.program.dims[0] = Some(TextureDim::Cube);
     pass.program.stages[0] = Stage::Empty;
     assert!(for_material(scene, &pass, false).is_none(), "engine normalisation cube");
+    assert!(!uses_transfer(15, &pass));
     pass.program.stages[0] = Stage::Bitmap { bitmap: map::TagId(7), image: 0 };
     assert_eq!(for_material(fogged, &pass, false), Some(fogged), "environment reflection");
+    assert!(uses_transfer(15, &pass), "reflective glass");
+    assert!(!uses_transfer(1, &pass), "intermediate target");
+    assert_eq!(for_blend(scene, Some(wgpu::BlendState::ALPHA_BLENDING)), Some(scene));
+    assert!(for_blend(fogged, Some(wgpu::BlendState::ALPHA_BLENDING)).is_none());
+    pass.scene_copy[1] = true;
+    assert!(!uses_transfer(15, &pass), "refraction samples the lit scene");
 }
 
 #[test]

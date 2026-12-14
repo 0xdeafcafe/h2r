@@ -781,6 +781,10 @@ impl LayerViewPass {
             } else {
                 camera
             }
+        } else if self.objects_pass == Pass::TransparentObjects && self.layer == native_render::layers_load::TRANSPARENT_LAYER {
+            // The sorted handler draws reflective panes over the lit scene.
+            // Only bitmap cubes opt in. Leave the handler's own fog alone.
+            native_render::surface_fog::scene_scale(t.lighting, None)
         } else {
             None
         };

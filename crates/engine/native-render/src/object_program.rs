@@ -343,7 +343,7 @@ pub fn object_layer_pass_in(
     let march = layer == crate::frame_graph::reflections::LAYER;
     let mut compiled = object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, prt, shape)?;
     // Layer membership is per use, outside the shared translation memo.
-    compiled.surface_fog = crate::surface_fog::object_layer(layer);
+    compiled.surface_fog = crate::surface_fog::uses_transfer(layer, &compiled);
     Ok(compiled)
 }
 
