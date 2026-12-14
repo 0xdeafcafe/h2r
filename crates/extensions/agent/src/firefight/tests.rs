@@ -167,6 +167,8 @@ impl Source for Fake {
             hold_orders: vec![Some(1), None],
             ships: vec![KitShip { kind: ShipKind::Phantom, ready: true, zones_with_path: 2 }],
             pods: KitPods { squad: 4, player: 8, falls: 5 },
+            open: false,
+            volume: None,
         })
     }
 }
@@ -416,7 +418,7 @@ fn a_place_squad_with_a_point_is_the_squad_at_a_point() {
         slot: 0,
         class: "elite".into(),
         count: 2,
-        zone: 0,
+        zone: Some(0),
         weapon_tier: 0,
         at: [Real(10.5), Real(-4.0), Real(2.0)],
         radius: Some(Real(1.5)),
@@ -451,4 +453,34 @@ fn a_place_squad_with_a_point_is_the_squad_at_a_point() {
     bad["at"] = json!([1.0, "two", 3.0]);
     let e = h.err(&mut g, method::COMMAND, json!({"command": {"place_squad": bad}}));
     assert_eq!(e["code"], code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_drop_squad_with_a_point_is_the_drop_at_a_point_and_needs_no_zone() {
+    use agent_proto::firefight::{Arrival, Real};
+    let body = json!({
+        "slot": 1, "class": "elite", "count": 3, "weapon_tier": 0,
+        "arrival": "phantom", "ship": "phantom", "at": [400.0, 50.0, 3.0],
+    });
+    let want = Command::DropSquadAtPoint {
+        slot: 1,
+        class: "elite".into(),
+        count: 3,
+        zone: None,
+        weapon_tier: 0,
+        arrival: Arrival::Phantom,
+        ship: Some(ShipKind::Phantom),
+        at: [Real(400.0), Real(50.0), Real(3.0)],
+        radius: None,
+        facing: None,
+    };
+    for name in ["drop_squad", "drop_squad_at_point"] {
+        let mut command = serde_json::Map::new();
+        command.insert(name.to_string(), body.clone());
+        let p = command_params(json!({"command": command})).unwrap();
+        assert_eq!(p.command, Some(want.clone()), "{name}");
+    }
+    // A plain drop names its zone and its ship.
+    let plain = json!({"command": {"drop_squad": {"slot": 1, "class": "elite", "count": 3, "weapon_tier": 0}}});
+    assert_eq!(command_params(plain).unwrap_err().code, agent_proto::code::INVALID_PARAMS);
 }

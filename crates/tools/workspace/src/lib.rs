@@ -232,7 +232,7 @@ pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,
     read_loose,
 };
-pub use ground::{GroundFile, GroundLabel, LabelName, Side};
+pub use ground::{GroundFile, GroundLabel, GroundMode, LabelName, Side};
 pub use hash::tag_hash;
 pub use hud::huds;
 pub use map_variants::{MapVariant, map_variants, read as read_map_variant, stem_of_source as map_variant_stem};

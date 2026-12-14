@@ -60,6 +60,10 @@ pub const GUEST_CALLS: &[u32] = &[
 /// (`fly_time`).
 pub const FLY_TICKS: u32 = 240;
 
+/// The ticks a ship that flew to a point unloads for before it leaves: 2 s,
+/// `firefight.rules`'s `unload_time`.
+pub const UNLOAD_TICKS: u32 = 60;
+
 /// A kit's ship in the world: its datum and how many seats it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ship {
@@ -254,17 +258,24 @@ pub fn new_units(m: &dyn GuestMemory, squad: u16, ship: u32, before: &[u32]) -> 
 }
 
 /// Sets the slot squad's character, zone and starts in the scenario, every
-/// start at `at` with the zone's first start's reference frame.
+/// start at `at` with the zone's first start's reference frame. A squad
+/// placed at a point with no zone ([`::firefight::NO_ZONE`]) takes no zone
+/// and world space.
 fn stage(cx: &Cx, kit: &KitLayout, p: &Placement, squad: u16, at: [f32; 3]) -> anyhow::Result<()> {
-    let zone = kit
-        .zones
-        .get(usize::from(p.zone))
-        .ok_or_else(|| anyhow::anyhow!("the kit has no zone {}", p.zone))?;
-    let frame = zone
-        .starts
-        .first()
-        .map(|s| s.1)
-        .ok_or_else(|| anyhow::anyhow!("kit zone {} has no firing positions", p.zone))?;
+    let (zone, frame) = if p.zone == ::firefight::NO_ZONE && p.at.is_some() {
+        (u16::MAX, u16::MAX)
+    } else {
+        let zone = kit
+            .zones
+            .get(usize::from(p.zone))
+            .ok_or_else(|| anyhow::anyhow!("the kit has no zone {}", p.zone))?;
+        let frame = zone
+            .starts
+            .first()
+            .map(|s| s.1)
+            .ok_or_else(|| anyhow::anyhow!("kit zone {} has no firing positions", p.zone))?;
+        (zone.index, frame)
+    };
     anyhow::ensure!(
         p.character < kit.characters,
         "character {} is outside the map's {} palette rows",
@@ -282,7 +293,7 @@ fn stage(cx: &Cx, kit: &KitLayout, p: &Placement, squad: u16, at: [f32; 3]) -> a
                 write: false,
             })?;
         m.set_u16(rec + scenario::SQUAD_CHARACTER, p.character)?;
-        m.set_u16(rec + scenario::SQUAD_ZONE, zone.index)?;
+        m.set_u16(rec + scenario::SQUAD_ZONE, zone)?;
         for start in guest::block(m, rec, scenario::SQUAD_STARTS)? {
             for (k, v) in at.into_iter().enumerate() {
                 m.set_f32(start + scenario::START_POSITION + 4 * k as u32, v)?;
@@ -390,11 +401,12 @@ pub async fn unload(cx: &Cx, ship: u32) -> anyhow::Result<()> {
 }
 
 /// Places the whole placement: up to the free seats into the ship, the rest
-/// on foot at the zone as [`guest::place_squad`] does. A ship that cannot
-/// take the squad (no free seat, not in the world, a load the engine
-/// refuses) leaves the whole squad on foot; the reason is printed. Returns
-/// how many are aboard.
-pub async fn drop_squad(cx: &Cx, kit: &KitLayout, b: Boarding) -> anyhow::Result<u8> {
+/// on foot at the zone as [`guest::place_squad`] does, or around the
+/// placement's point as [`guest::place_squad_around`] does (`scratch` is
+/// its ground casts'). A ship that cannot take the squad (no free seat,
+/// not in the world, a load the engine refuses) leaves the whole squad on
+/// foot; the reason is printed. Returns how many are aboard.
+pub async fn drop_squad(cx: &Cx, kit: &KitLayout, b: Boarding, scratch: u32) -> anyhow::Result<u8> {
     let seated = match place_squad_in(cx, kit, b).await {
         Ok(n) => n,
         Err(why) => {
@@ -404,18 +416,113 @@ pub async fn drop_squad(cx: &Cx, kit: &KitLayout, b: Boarding) -> anyhow::Result
     };
     let rest = b.placement.count.saturating_sub(u16::from(seated));
     if rest > 0 {
-        guest::place_squad(
-            cx,
-            kit,
-            Placement {
-                count: rest,
-                ..b.placement
-            },
-        )
-        .await?;
+        let on_foot = Placement {
+            count: rest,
+            ..b.placement
+        };
+        match on_foot.at {
+            Some(spot) => guest::place_squad_around(cx, kit, on_foot, spot, scratch).await?,
+            None => guest::place_squad(cx, kit, on_foot).await?,
+        }
     }
     Ok(seated)
 }
+
+/// The ground under a point an arrival is sent to
+/// (`firefight::Command::DropSquadAt`): one cast from
+/// [`::firefight::spot::GROUND_ABOVE`] above it to
+/// [`::firefight::spot::GROUND_BELOW`] below, live ground included
+/// ([`guest::ground`]). No ground there is [`NoGround`], which names the
+/// point.
+pub async fn ground_under(cx: &Cx, scratch: u32, spot: ::firefight::Spot) -> anyhow::Result<f32> {
+    use ::firefight::spot::{GROUND_ABOVE, GROUND_BELOW};
+    let point = spot.point();
+    let [x, y, z] = point;
+    match guest::ground(cx, scratch, [x, y], z + GROUND_ABOVE, z - GROUND_BELOW).await? {
+        Some(ground) => Ok(ground),
+        None => Err(NoGround { point }.into()),
+    }
+}
+
+/// An arrival's point has no ground within reach under it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NoGround {
+    pub point: [f32; 3],
+}
+
+impl std::fmt::Display for NoGround {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [x, y, z] = self.point;
+        write!(
+            f,
+            "no ground within {} world units below [{x}, {y}, {z}]: nothing arrives there",
+            ::firefight::spot::GROUND_BELOW
+        )
+    }
+}
+
+impl std::error::Error for NoGround {}
+
+/// A squad's arrival by ship at a point (`Game::drop_squad_at`): with
+/// ground under the placement's point ([`ground_under`]), the ship is put
+/// at the head of `fly_in` facing along it, its hover hold goes on, and
+/// the squad is placed in it, the rest on foot around the point
+/// ([`drop_squad`]). The answer is the flight in, for the match to fly. A
+/// point with no ground is [`NoGround`] before the ship is touched.
+pub async fn drop_squad_at(
+    cx: &Cx,
+    kit: &KitLayout,
+    b: Boarding,
+    fly_in: &[[f32; 3]],
+    scratch: u32,
+) -> anyhow::Result<Launch> {
+    let spot = b
+        .placement
+        .at
+        .ok_or_else(|| anyhow::anyhow!("a ship flies to a point for a squad placed at one"))?;
+    let (Some(&from), Some(&to)) = (fly_in.first(), fly_in.last()) else {
+        anyhow::bail!("the flight in has no point");
+    };
+    ground_under(cx, scratch, spot).await?;
+    let along = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+    let length = dot(along, along).sqrt();
+    anyhow::ensure!(length > 1e-4, "the flight in goes nowhere");
+    put_ship(
+        cx,
+        ShipPut {
+            object: b.ship,
+            at: from,
+            forward: along.map(|v| v / length),
+        },
+    )
+    .await?;
+    hover(cx, b.ship, true).await?;
+    drop_squad(cx, kit, b, scratch).await?;
+    Ok(Launch {
+        ship: b.ship,
+        path: fly_in.to_vec(),
+        ticks: FLY_TICKS,
+    })
+}
+
+/// A squad pod's fall to a point (`Game::fall_at`): the flight from
+/// [`POINT_FALL`] above the ground under the point straight down to it, in
+/// the pods' [`super::pods::FALL_TICKS`]. The top keeps under the play
+/// volume's top when that is read. A point with no ground is [`NoGround`].
+pub async fn fall_at(cx: &Cx, scratch: u32, pod: u32, spot: ::firefight::Spot) -> anyhow::Result<Launch> {
+    let ground = ground_under(cx, scratch, spot).await?;
+    let [x, y, _] = spot.point();
+    let ceiling = cx.read(|m| guest::world_box(m)).map_or(f32::MAX, |[_, greatest]| greatest[2]);
+    let top = (ground + POINT_FALL).min(ceiling).max(ground);
+    Ok(Launch {
+        ship: pod,
+        path: vec![[x, y, top], [x, y, ground]],
+        ticks: super::pods::FALL_TICKS,
+    })
+}
+
+/// How far above the ground a pod's fall to a point begins, in world units.
+pub const POINT_FALL: f32 = 40.0;
 
 #[cfg(test)]
 mod tests;

@@ -42,7 +42,7 @@ use content_hash::Sha256;
 use serde::{Deserialize, Serialize};
 
 use crate::build::{Failure, Loaded, Target};
-use crate::ground::GroundFile;
+use crate::ground::{GroundFile, GroundMode};
 use crate::builders::Job;
 use crate::onto::{build_map, scope_of_bytes};
 
@@ -333,6 +333,8 @@ pub struct GroundJob<'a> {
     /// The map as the item makes it, before the ground.
     pub map: &'a [u8],
     pub ground: &'a GroundFile,
+    /// The ground file's `mode`: the kit, or the open kit.
+    pub mode: GroundMode,
 }
 
 /// What a [`Fresh`] builder is asked for.
@@ -668,12 +670,13 @@ fn build_map_item(
         let target = Target { name: &name, scope };
         bytes = build_map(&bytes, &taken, &target)?.0;
     }
-    if let Some((file, _)) = &ground {
+    if let Some((file, ground_bytes)) = &ground {
         bytes = fresh.ground(&GroundJob {
             name: &name,
             base: &spec.base.to_ascii_lowercase(),
             map: &bytes,
             ground: file,
+            mode: GroundFile::mode_of(ground_bytes)?,
         })?;
     }
     let (manifest, file) = derived_manifest(&spec, &bytes);

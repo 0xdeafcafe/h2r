@@ -1,6 +1,6 @@
 # Actors on live ground
 
-Status: Partly built. The sector rule is built and tested on synthetic records; no game run has shown an actor pathing over live ground, and a destination buried under it is not handled.
+Status: Partly built. The sector rule is built and tested on synthetic records; no game run has shown an actor pathing over live ground, a destination buried under it is not handled, and live ground over no level sector gives no path ("Squads with no zone").
 Code: `crates/engine/sim-collision-bridge/src/queries/query.rs` (`beneath`, `Record::carry_keys`). Tests: `query::extra_tests`.
 Switch: none.
 
@@ -190,6 +190,51 @@ Other limits:
   without it gives its actors the level's sectors and the level's
   heights.
 
+### Squads with no zone
+
+A squad placed at a point may have no zone (`firefight::NO_ZONE`,
+scenario squad `+0x38` = `0xffff`), and on the open kit every squad is
+one ([firefight.md](../../formats/firefight/firefight.md), "The open
+kit"). It has no firing positions and no order's areas. What its actors
+do, by what each need reads:
+
+| Need | Reads | With no zone | With no sector under the actor |
+|---|---|---|---|
+| a place at all | the squad's starts, written at placement from ground sampled around the point (`guest::place_squad_around`) | placed | placed |
+| the squad's areas while it has no order | the squad's zone, `0x204f93` | none; the read takes -1 | the same |
+| seeing and choosing a target | the perception and target routines | works: no zone or sector test was found in them | the same |
+| knowing where the players are | `AI_SEE_OBJECT` for each living player (`guest::hunt`) | works | works |
+| a path to anywhere | the actor's own sector: `0x2713f0` through `0x2715a0` | a path, when the actor has a sector | **none**: the path start is refused, `0x1f8a70` runs `0x1f8750` and leaves the move state (`+0x504`) at 3. A ground actor has no straight-to-goal move; the path kind without sectors (1, `0x29e730`) is taken only by an actor with byte `+0x229` set |
+| a place to fire from | the zone's firing positions | none to choose; whether it fires from where it stands is not read | the same |
+
+So a squad with no zone stands where it is placed, knows the players
+and, where the level has sectors under its live ground (the rule
+above), can path. Where the level has none it does not walk. The
+Incursion map has level collision under its start pad alone, so a squad
+placed on a patch anywhere else stays on its starts.
+
+Firing positions sampled around the point do not change that: a firing
+position is a destination, and the path to it starts from the actor's
+sector. Sectors under the live ground come first. Neither design below
+is built.
+
+| | A floor of sectors | Sectors of the patches |
+|---|---|---|
+| What | the open kit authors one flat collision surface with a lattice of sectors across the play volume's floor; the rule above then gives every live hit within 128 world units of it a sector | the patch's cells become sectors in the pathfinding data the structure names (`[[0x4e0348] + 0xc8]`), and a live hit carries a key `0x1fa3a0` reads as one |
+| Where | `firefight-kit` (`nav`, the structure's collision and pathfinding blocks), nothing at run time | `sim-collision-bridge` (`Record::write_extra`), a writer of guest pathfinding blocks on each patch change, a lookup arm in `0x1fa3a0` |
+| Path points | on the floor, up to 128 below the ground the actor stands on | on the live ground |
+| Open before it is built | the arrival test `0x1f8780` is 3D within about 0.7, so each waypoint and destination is lifted to the live ground over it, at the smoothing (`path/smooth.rs:739`) and at the goal cast (`0x26d100`), or the actor never arrives; a floor is level collision, so an object dropped through a gap in the patches lands on it and is not deleted below the volume | the sector, link and vertex blocks have no spare rows in a built map, so the kit reserves them (tag headroom) or the writer moves the blocks; the search (`0x271630`) caches per sector what a moved patch makes stale |
+| Size | the kit change is small; the lift is two sites and needs a run to place | large |
+
+A zone for such a squad then follows from either: the open kit authors
+one zone a slot (`ff_field_NN`, one area, 8 blank firing positions, the
+count of a slot's starts), and `place_squad_around` writes the sampled
+starts into its slot's firing positions and the zone into the squad,
+the reverse of what `place_squad` does with a kit zone's positions.
+When the engine reads a firing position's sector (once at load, or at
+each use through `0x26d100`) is not read, and decides whether a
+position written after load is found.
+
 ## Evidence
 
 | Fact | Label |
@@ -199,6 +244,7 @@ Other limits:
 | the arrival test | **E** `0x1f8780` |
 | the rule on a record | **Test** `the_place_lookups_flags_carry_the_pathfinding_bit`, `the_cast_beneath_goes_straight_down_from_just_above_the_hit`, `a_live_hit_takes_the_surface_and_the_placement_of_the_level_beneath`, `write_extra_fills_the_words_a_hull_hit_has_always_written` |
 | the 2D rows of the table above, but for `0x1f8780` | **Code**, read once from the ports; not re-derived from the disassembly |
+| the rows of "Squads with no zone": the path start's refusal with no sector, the move state 3, path kind 1's gate, the zone read taking -1, no sector test in perception | **E**, one read of `0x2713f0`, `0x2715a0`, `0x1f8a70`, `0x1f8750`, `0x29e730` and `0x204f93`; not re-derived, not run |
 
 ## Not verified
 
@@ -214,6 +260,12 @@ Other limits:
   A* over sectors) and the smoothing's internals: not read for height
   tests. A waypoint under live ground may never count as reached.
 - What an actor does at a destination it cannot arrive at (`0x1f8780`).
+- What a squad with no zone does in a game: that zone `0xffff` on a
+  placed squad faults nothing, that its actors see and fire, and that
+  they stand still with no sector ("Squads with no zone"). The run is
+  O2 of [firefight.md](../../formats/firefight/firefight.md), "What a
+  run settles", then `h2 agent world.ai '{"movement":true}'` for each
+  actor's `sector` and speed.
 
 ## Related
 

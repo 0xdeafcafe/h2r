@@ -1,4 +1,11 @@
-//! Generate the engine sectors and choose drop zones and base zones on the
+//! Generate the engine sectors and choose dro            // An open build's sky is not closed by its collision.
+            let plan: fn(&crate::sky::Roof, &[V3]) -> Vec<Option<crate::sky::Fall>> =
+                if open { crate::sky::plan_open } else { crate::sky::plan };
+            crate::sky::Falls {
+                zones: plan(&roof, &means),
+                starts: plan(&roof, &starts),
+                park: park.and_then(|p| plan(&roof, &[p]).into_iter().next().flatten()),
+            } zones and base zones on the
 //! same polygons.
 use std::io::{Read, Seek};
 
@@ -53,6 +60,10 @@ pub(crate) struct Navigation {
     /// The drop pods' falls over each drop zone and each starting
     /// location (`sky::plan`), planned on the same BSP as the ship's runs.
     pub falls: crate::sky::Falls,
+    /// An open build's park (`crate::Mode::Open`): the mean of the
+    /// multiplayer starting locations, where its squads start and its
+    /// ships and pods wait. None for the kit and the probe.
+    pub park: Option<V3>,
 }
 
 /// The drop zones a kit aims for: six wherever the map has room.
@@ -89,11 +100,27 @@ pub(crate) struct Lean {
 /// with room for fewer (down to [`MIN_ZONES`]) has.
 pub(crate) const FEWEST_DROPS: usize = TARGET_ZONES;
 
+/// The kit's or the probe's navigation ([`prepare_with`], not open).
 pub(crate) fn prepare<R: Read + Seek>(
     map: &mut Map<R>,
     config: &Config,
     labels: &Labels,
     lean: Lean,
+) -> Result<Navigation> {
+    prepare_with(map, config, labels, lean, false)
+}
+
+/// The sectors, zones, bases and falls of a build. An `open` build
+/// (`crate::Mode::Open`) chooses no zones and arms no bases: every in-map
+/// sector of every BSP is kept, the falls and the park are planned on BSP
+/// 0, the starting locations keep their teams, and the park is the mean of
+/// the starting locations.
+pub(crate) fn prepare_with<R: Read + Seek>(
+    map: &mut Map<R>,
+    config: &Config,
+    labels: &Labels,
+    lean: Lean,
+    open: bool,
 ) -> Result<Navigation> {
     let scenario = map.scenario().context("map has no scenario")?;
     let scnr = map.read_tag_bytes(scenario.id)?;
@@ -104,6 +131,23 @@ pub(crate) fn prepare<R: Read + Seek>(
         starts.iter().flatten().all(|x| x.is_finite()),
         "non-finite multiplayer start"
     );
+    let park: Option<V3> = if open {
+        ensure!(config.layout.is_none(), "an open kit takes no layout");
+        ensure!(
+            labels.drops.is_empty() && labels.bases.is_empty(),
+            "an open kit places no drop zones and arms no bases: remove the ff_drop and ff_base labels"
+        );
+        ensure!(
+            !starts.is_empty(),
+            "an open kit parks over the mean of the multiplayer starting locations, and the map has none"
+        );
+        let n = starts.len() as f64;
+        Some(std::array::from_fn(|k| {
+            (starts.iter().map(|s| f64::from(s[k])).sum::<f64>() / n) as f32
+        }))
+    } else {
+        None
+    };
     let flags: Vec<bases::FlagRow> = metadata_block(
         map,
         &scnr,
@@ -117,7 +161,14 @@ pub(crate) fn prepare<R: Read + Seek>(
     let resolved = config
         .layout
         .map(|l| l.resolve(&Census::read(map, &scnr, rows.clone(), flags.clone())));
-    let mut found = if labels.bases.is_empty() {
+    let mut found = if let Some(point) = park {
+        // An open kit arms no bases: both points are the park.
+        Bases {
+            points: [point; 2],
+            source: bases::Source::Park,
+            home,
+        }
+    } else if labels.bases.is_empty() {
         bases::find(&rows, &flags, home).context(
             "the map has no two bases: no CTF flag stand or starting location for each of teams 0 and 1, and no two distinct starting locations",
         )?
@@ -143,7 +194,7 @@ pub(crate) fn prepare<R: Read + Seek>(
         found.points[0] = point;
     }
     let teams = bases::start_teams(&found.points, &rows);
-    let rewritten = start_rows
+    let rewritten: Vec<Vec<u8>> = start_rows
         .into_iter()
         .zip(teams)
         .map(|(mut row, team)| {
@@ -193,7 +244,12 @@ pub(crate) fn prepare<R: Read + Seek>(
             let cluster = i16::from_le_bytes(row[..2].try_into().unwrap());
             (0..512).contains(&cluster).then_some(cluster)
         };
-        if let Some(arena) = choose_zones_with(
+        if open {
+            // No zones: the falls and the park are planned on BSP 0.
+            if index == 0 {
+                open_walls = Some(bots::cache::walls_without_sky(&collision));
+            }
+        } else if let Some(arena) = choose_zones_with(
             resolved.as_ref(),
             &pf,
             &data,
@@ -229,15 +285,31 @@ pub(crate) fn prepare<R: Read + Seek>(
         generated.push((id, pf, data));
     }
     ensure!(!generated.is_empty(), "scenario has no structure BSP");
-    let mut arena = best.with_context(|| {
-        format!(
-            "need at least five distinct drop zones (six where the map has room) off the player starts and both bases ({:?} and {:?}, from {:?}), with a walkable path to each base: {}",
-            found.points[0],
-            found.points[1],
-            found.source,
-            if why.is_empty() { "no walkable component holds a player start".into() } else { why.join("; ") }
-        )
-    })?;
+    // An open build's arena is BSP 0 with no zones: its sectors are seeded
+    // by none, so every in-map sector is kept (`usable_sectors`).
+    let mut arena = if open {
+        Arena {
+            bsp: 0,
+            starts: 0,
+            sectors: 0,
+            full: false,
+            zones: Vec::new(),
+            bases: Vec::new(),
+            problems: Vec::new(),
+            refused: Vec::new(),
+            snapped: Vec::new(),
+        }
+    } else {
+        best.with_context(|| {
+            format!(
+                "need at least five distinct drop zones (six where the map has room) off the player starts and both bases ({:?} and {:?}, from {:?}), with a walkable path to each base: {}",
+                found.points[0],
+                found.points[1],
+                found.source,
+                if why.is_empty() { "no walkable component holds a player start".into() } else { why.join("; ") }
+            )
+        })?
+    };
     // A lean build keeps the first drops chosen: they alternate between
     // the bases' sides and spread farthest first. Placed drops stay.
     if lean.fewer_drops && labels.drops.is_empty() && config.layout.is_none() {
@@ -270,6 +342,7 @@ pub(crate) fn prepare<R: Read + Seek>(
             crate::sky::Falls {
                 zones: crate::sky::plan(&roof, &means),
                 starts: crate::sky::plan(&roof, &starts),
+                park: park.and_then(|p| crate::sky::plan(&roof, &[p]).into_iter().next().flatten()),
             }
         }
         None => crate::sky::Falls::default(),
@@ -313,7 +386,7 @@ pub(crate) fn prepare<R: Read + Seek>(
             kept
         };
         trim.merged += kept.sectors.len();
-        if on_arena {
+        if on_arena && !open {
             arena.renumber(&sector_of)?;
             problems.extend(siege_problems(labels, &data.nav, &sector_of));
         }
@@ -326,13 +399,15 @@ pub(crate) fn prepare<R: Read + Seek>(
         zones: arena.zones,
         base_zones: arena.bases,
         bases: found,
-        starts: rewritten,
+        // An open build keeps every starting location's team.
+        starts: if open { Vec::new() } else { rewritten },
         problems,
         refused,
         snapped,
         ship_walls: open_walls,
         ship_bsp,
         falls,
+        park,
     })
 }
 

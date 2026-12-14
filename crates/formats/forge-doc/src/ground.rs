@@ -201,6 +201,32 @@ pub struct GroundRecipe {
     pub classes: Vec<GroundClass>,
 }
 
+/// What a ground recipe's `mode` builds: the kit, the probe, or the open
+/// kit (`firefight_kit::Mode::Open`: no zones and no bases, for a map whose
+/// squads are placed at points at run time). [`GroundRecipe::probe`]
+/// carries the probe; the open kit is read from the recipe itself
+/// ([`GroundRecipe::mode_of`], [`ForgeDoc::ground_mode`]) and written with
+/// [`GroundRecipe::to_recipe_open`]; [`ForgeDoc::with_ground`] keeps a
+/// document's open kit open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroundMode {
+    #[default]
+    Kit,
+    Probe,
+    Open,
+}
+
+impl GroundMode {
+    fn parse(text: &str) -> Option<Self> {
+        Some(match text {
+            "kit" => Self::Kit,
+            "probe" => Self::Probe,
+            "open" => Self::Open,
+            _ => return None,
+        })
+    }
+}
+
 const KIT_VERSION: &str = "kit_version";
 const HOME: &str = "home";
 const MODE: &str = "mode";
@@ -216,6 +242,17 @@ impl GroundRecipe {
     /// The recipe as a document holds it. A recipe with no classes has the
     /// three settings alone, so its identity is the one it always had.
     pub fn to_recipe(&self) -> Recipe {
+        self.to_recipe_open(false)
+    }
+
+    /// [`Self::to_recipe`], naming the open kit when `open` and the recipe
+    /// is not the probe's ([`GroundMode::Open`]).
+    pub fn to_recipe_open(&self, open: bool) -> Recipe {
+        let mode = match (self.probe, open) {
+            (true, _) => "probe",
+            (false, true) => "open",
+            (false, false) => "kit",
+        };
         let mut parameters = vec![
             FieldWrite {
                 field: KIT_VERSION.into(),
@@ -227,7 +264,7 @@ impl GroundRecipe {
             },
             FieldWrite {
                 field: MODE.into(),
-                value: Value::Text(if self.probe { "probe" } else { "kit" }.into()),
+                value: Value::Text(mode.into()),
             },
         ];
         parameters.extend(self.classes.iter().map(|c| FieldWrite {
@@ -264,10 +301,9 @@ impl GroundRecipe {
                     )
                     .is_some(),
                 (MODE, Value::Text(mode)) => probe
-                    .replace(match mode.as_str() {
-                        "kit" => false,
-                        "probe" => true,
-                        _ => return Err(bad("mode is kit or probe")),
+                    .replace(match GroundMode::parse(mode) {
+                        Some(mode) => mode == GroundMode::Probe,
+                        None => return Err(bad("mode is kit, probe or open")),
                     })
                     .is_some(),
                 (field, Value::Text(donor)) if field.starts_with(CLASS) => {
@@ -304,6 +340,25 @@ impl GroundRecipe {
             }),
             _ => Err(bad("want kit_version, home and mode")),
         }
+    }
+
+    /// The mode a ground recipe names, `None` for any other recipe or one
+    /// that is malformed ([`Self::of`] says why).
+    pub fn mode_of(recipe: &Recipe) -> Option<GroundMode> {
+        let Recipe::Generate {
+            generator,
+            parameters,
+        } = recipe
+        else {
+            return None;
+        };
+        if generator != GROUND_RECIPE || Self::from_parameters(parameters).is_err() {
+            return None;
+        }
+        parameters.iter().find_map(|write| match (write.field.as_str(), &write.value) {
+            (MODE, Value::Text(mode)) => GroundMode::parse(mode),
+            _ => None,
+        })
     }
 
     /// The ground recipe a recipe is, `None` for any other.
@@ -377,11 +432,22 @@ impl ForgeDoc {
         Ok(found)
     }
 
+    /// The mode of the document's ground recipe ([`GroundMode`]): `None`
+    /// when it asks for no ground, a refusal as [`Self::ground_recipe`].
+    pub fn ground_mode(&self) -> Result<Option<GroundMode>> {
+        if self.ground_recipe()?.is_none() {
+            return Ok(None);
+        }
+        Ok(self.recipes.iter().find_map(GroundRecipe::mode_of))
+    }
+
     /// The document with `recipe` as its ground recipe (`None` removes it).
     /// The recipe goes before the session's kit recipe, which stays last.
     /// A document that already has it is returned as it is; any other
     /// change drops `expect`, as the identity changes.
     pub fn with_ground(&self, recipe: Option<GroundRecipe>) -> ForgeDoc {
+        // An open kit stays open: a GroundRecipe cannot name it.
+        let open = matches!(self.ground_mode(), Ok(Some(GroundMode::Open)));
         let mut doc = self.clone();
         doc.recipes.retain(|r| !names_ground(r));
         if let Some(recipe) = recipe {
@@ -390,7 +456,7 @@ impl ForgeDoc {
                 .iter()
                 .position(|r| *r == crate::kit())
                 .unwrap_or(doc.recipes.len());
-            doc.recipes.insert(at, recipe.to_recipe());
+            doc.recipes.insert(at, recipe.to_recipe_open(open));
         }
         if doc.recipes == self.recipes {
             return self.clone();
@@ -479,7 +545,11 @@ impl ForgeDoc {
                 out.push(1);
                 out.extend(r.kit_version.to_le_bytes());
                 out.push(r.home);
-                out.push(u8::from(r.probe));
+                // 0 the kit, 1 the probe, 2 the open kit.
+                out.push(match self.ground_mode()? {
+                    Some(GroundMode::Open) => 2,
+                    _ => u8::from(r.probe),
+                });
                 // The class list: a class added, cut or given another
                 // donor makes the ground stale.
                 out.extend((r.classes.len() as u32).to_le_bytes());

@@ -221,7 +221,9 @@ impl Labels {
 }
 
 /// The generator's settings: the kit's version, which team's base is the
-/// home base, and whether it builds the kit or the probe.
+/// home base, and whether it builds the kit, the open kit (no zones, no
+/// bases: [`Mode::Open`], which refuses `ff_drop` and `ff_base` labels) or
+/// the probe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct Recipe {
     pub kit_version: u32,

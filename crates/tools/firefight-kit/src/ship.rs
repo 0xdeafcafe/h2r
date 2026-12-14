@@ -505,6 +505,64 @@ pub(crate) fn author<R: Read + Seek>(
     let (Some(first), false) = (runs.iter().flatten().next(), ships.is_empty()) else {
         return Ok(None);
     };
+    let mut fields = place(map, ships, first.points[0], first.yaw)?;
+    let mut sets = ScenarioAi::read_map(map)
+        .map_err(|e| anyhow::anyhow!("reading the scenario's point sets: {e}"))?
+        .point_sets;
+    ensure!(
+        !sets.iter().any(|s| s.name.starts_with(PATH_PREFIX)),
+        "the base already has {PATH_PREFIX}NN point sets"
+    );
+    let made = path_sets(runs, bsp, sizes);
+    let paths = made.len();
+    sets.extend(made);
+    let authored = ScenarioAi {
+        point_sets: sets,
+        ..Default::default()
+    }
+    .blocks();
+    let (at, count, block) = authored
+        .fields
+        .into_iter()
+        .find(|(at, _, _)| *at as usize == layout::SCRIPTING_DATA.0)
+        .context("no scripting data authored for the point sets")?;
+    fields.push((at as usize, count, block));
+    Ok(Some(Authored { fields, paths }))
+}
+
+/// How far over an open kit's park (`crate::Mode::Open`) its ships wait:
+/// above the parked pods, which wait at most [`crate::sky::FALL_HEIGHT`]
+/// over the same point, by more than the widest ship's reach
+/// ([`Dims::default_for`]), and well inside the play volume of a map laid
+/// at run time.
+pub const PARK_HEIGHT: f32 = crate::sky::FALL_HEIGHT + 20.0;
+
+/// An open kit's ships (`crate::Mode::Open`): each kind's placement
+/// `ff_ship_<kind>`, parked [`PARK_HEIGHT`] over the park's `ground` at
+/// yaw 0, and no paths: the host flies them at run time. None when no ship
+/// is kept.
+pub(crate) fn park<R: Read + Seek>(
+    map: &mut Map<R>,
+    ships: &[(ShipKind, TagId)],
+    ground: V3,
+) -> Result<Option<Authored>> {
+    if ships.is_empty() {
+        return Ok(None);
+    }
+    let at = [ground[0], ground[1], ground[2] + PARK_HEIGHT];
+    let fields = place(map, ships, at, 0.0)?;
+    Ok(Some(Authored { fields, paths: 0 }))
+}
+
+/// Each ship's object name and placement, parked at `at` facing `yaw`, and
+/// the palette rows the map lacks: the object names, placements and (when
+/// it grew) palette blocks, `(field, count, block)`.
+fn place<R: Read + Seek>(
+    map: &mut Map<R>,
+    ships: &[(ShipKind, TagId)],
+    at: V3,
+    yaw: f32,
+) -> Result<Vec<(usize, u32, Block)>> {
     let scenario = map.scenario().context("map has no scenario")?.id;
     let root = map.read_tag_bytes(scenario)?;
     let (placements_at, palette_at, stride) = tags::object::OBJECT_TYPES[1]
@@ -548,8 +606,7 @@ pub(crate) fn author<R: Read + Seek>(
         place.put_u16(2, index(name_count, "object name")? as u16);
         // Placed at the start: parked, waiting for its first squad.
         place.put_u32(4, 0);
-        let start = first.points[0];
-        for (j, v) in [start[0], start[1], start[2], first.yaw, 0.0, 0.0].into_iter().enumerate() {
+        for (j, v) in [at[0], at[1], at[2], yaw, 0.0, 0.0].into_iter().enumerate() {
             place.put_f32(8 + 4 * j, v);
         }
         place.put_u32(0x28, UNIQUE_ID_HIGH << 16 | (UNIQUE_LOW + n as u32));
@@ -572,29 +629,7 @@ pub(crate) fn author<R: Read + Seek>(
         }
         fields.push((palette_at, palette.len() as u32, block));
     }
-
-    let mut sets = ScenarioAi::read_map(map)
-        .map_err(|e| anyhow::anyhow!("reading the scenario's point sets: {e}"))?
-        .point_sets;
-    ensure!(
-        !sets.iter().any(|s| s.name.starts_with(PATH_PREFIX)),
-        "the base already has {PATH_PREFIX}NN point sets"
-    );
-    let made = path_sets(runs, bsp, sizes);
-    let paths = made.len();
-    sets.extend(made);
-    let authored = ScenarioAi {
-        point_sets: sets,
-        ..Default::default()
-    }
-    .blocks();
-    let (at, count, block) = authored
-        .fields
-        .into_iter()
-        .find(|(at, _, _)| *at as usize == layout::SCRIPTING_DATA.0)
-        .context("no scripting data authored for the point sets")?;
-    fields.push((at as usize, count, block));
-    Ok(Some(Authored { fields, paths }))
+    Ok(fields)
 }
 
 /// How high the retail campaign flies each kind of ship over the floor when
