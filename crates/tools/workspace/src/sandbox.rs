@@ -1256,6 +1256,17 @@ impl Resolved {
         out
     }
 
+    /// Whether a build for `target` reads Halo 3 tags: its own prefix is
+    /// `halo3\`, or one of a mix's axes (or a selected weapon's source) is
+    /// Halo 3's. Such tags index the global materials past Halo 2's
+    /// (docs/games/h3/geometry.md, "Global materials"), whatever the level.
+    pub fn takes_halo3_tags(&self, target: &Sandbox) -> bool {
+        match &target.axes {
+            Some(mix) => self.games_of(mix).contains(&level_store::key::Game::Halo3),
+            None => target.store_game() == Some(level_store::key::Game::Halo3),
+        }
+    }
+
     /// The role of a placed object's tag, in whichever file holds it.
     pub fn role_of(&self, key: &TagKey) -> Option<RoleOf<'_>> {
         self.items.get(key).map(|(n, role)| RoleOf {
