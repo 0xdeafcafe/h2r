@@ -452,6 +452,10 @@ pub struct Frame {
     pub docks: [super::dock::Dock; 2],
     /// The rectangles of the panels the last frame drew, for `layout.get`.
     pub dock_seen: Vec<(super::dock::Panel, super::dock::Area)>,
+    /// The body the last frame drew under the bar: `first_start` (Home),
+    /// `scripts`, `cinematics`, `bench` or `dock`; `None` before any frame
+    /// (`shell.tabs` reports it).
+    pub body_drawn: Option<&'static str>,
     /// The drawer tab the dock last agreed on with `drawer`: a change of
     /// `drawer` since moves the dock, else the dock's front drawer is it.
     pub drawer_seen: Option<Drawer>,

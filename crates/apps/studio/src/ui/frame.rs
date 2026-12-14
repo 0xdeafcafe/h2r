@@ -567,6 +567,7 @@ impl Studio {
             .build();
         if app.frame.home || self.first_start(app) {
             let _t = crate::perf::span("ui.first_start");
+            app.frame.body_drawn = Some("first_start");
             let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
             let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
             let exit = window.build(|| {
@@ -603,6 +604,7 @@ impl Studio {
                 None => {}
             }
         } else if scripts_in_front(app) {
+            app.frame.body_drawn = Some("scripts");
             self.sidebar_tags.release(app);
             if app.pairing.input.captured() && !app.game_window.popped() {
                 app.pairing.input.request_release();
@@ -610,12 +612,15 @@ impl Studio {
             let _dense = theme::density(ui, theme::Density::Compact);
             self.scripts_bench(ui, app, r.main, actions);
         } else if cinematics_in_front(app) {
+            app.frame.body_drawn = Some("cinematics");
             self.sidebar_tags.release(app);
             self.cinematics_document(ui, app, gpu, r.main, actions);
         } else if full_width_editor(app) {
+            app.frame.body_drawn = Some("bench");
             self.bench(ui, app, gpu, r.main, actions);
         } else {
             let _t = crate::perf::span("ui.dock");
+            app.frame.body_drawn = Some("dock");
             self.dock_body(ui, app, gpu, r.above, actions);
         }
         if app.frame.home && app.loads.busy() {

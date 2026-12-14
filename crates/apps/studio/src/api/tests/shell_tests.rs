@@ -367,6 +367,14 @@ fn shell_capture_draws_the_state_and_answers_its_geometry() {
     let windows = got["windows"].as_array().unwrap();
     assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###viewport"))), "{got}");
     assert!(got["findings"].is_array());
+    // The panels and widgets come with their rectangles, and the body the
+    // frame drew is the one shell.tabs reports.
+    assert!(got["panels"].as_array().is_some_and(|p| p.iter().all(|p| p["width"].is_number())), "{got}");
+    assert!(got["items"].as_array().is_some_and(|i| !i.is_empty() && i.iter().all(|i| i["rect"].is_array())), "{got}");
+    assert!(got["body"].is_string(), "{got}");
+    assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["body"], got["body"]);
+    let lean = call(&mut api, &mut app, m::SHELL_CAPTURE, json!({"size": [1024, 700], "items": false, "out": out.display().to_string()}));
+    assert_eq!(lean["items"], json!([]));
     // A size or scale off the table is refused.
     let bad = api.call(&mut app, m::SHELL_CAPTURE, json!({"scale": 3})).unwrap_err();
     assert_eq!(bad.code, code::INVALID_PARAMS);
@@ -716,4 +724,35 @@ fn shell_capture_draws_the_native_component_catalogue_without_touching_a_documen
             .any(|w| w["name"].as_str().unwrap().contains("studio-components")), "{got}");
         assert_eq!(app.scope(), scope);
     }
+}
+
+/// `shell.tabs` only reads: it reports the body the last frame drew (none
+/// before one), and calling it changes nothing. `shell.open {page}` opens
+/// a page by its tab id.
+#[test]
+fn shell_tabs_only_reads_and_open_page_opens_by_id() {
+    let t = Temp::new("shell-page");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let first = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert!(first["body"].is_null(), "{first}");
+    assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), first);
+    assert!(app.frame.body_drawn.is_none());
+    app.frame.body_drawn = Some("dock");
+    assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["body"], "dock");
+
+    let home = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
+    assert_eq!(home["home"], true, "{home}");
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!((tabs["home"].clone(), tabs["front"].clone()), (json!(true), Value::Null));
+
+    let map = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "map"}));
+    assert_eq!(map["tab"]["doc"], "map", "{map}");
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!((tabs["home"].clone(), tabs["front"].clone()), (json!(false), json!("map")));
+
+    let unknown = api.call(&mut app, m::SHELL_OPEN, json!({"page": "nowhere"})).unwrap_err();
+    assert_eq!(unknown.code, code::INVALID_PARAMS);
+    let mixed = api.call(&mut app, m::SHELL_OPEN, json!({"page": "map", "tag": "itmc"})).unwrap_err();
+    assert_eq!(mixed.code, code::INVALID_PARAMS);
 }
