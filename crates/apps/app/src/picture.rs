@@ -183,3 +183,54 @@ impl agent_proto::picture_surface::SurfaceWriter for SurfacePair {
         }))
     }
 }
+
+/// A hidden editor game never acquires a drawable. Bound its GPU queue
+/// independently of the reader, which can pause, disconnect or skip frames.
+/// One frame can be drawing while we encode the next. Wait outside the
+/// handoff lock, after both the scene and its handoff copy are submitted.
+#[derive(Default)]
+pub(crate) struct FramePace {
+    previous: Option<std::sync::mpsc::Receiver<()>>,
+    stalled: bool,
+}
+
+impl FramePace {
+    pub(crate) fn submitted(&mut self, ctx: &GfxContext) {
+        let (tx, done) = std::sync::mpsc::channel();
+        ctx.queue.on_submitted_work_done(move || {
+            let _ = tx.send(());
+        });
+        let Some(previous) = self.previous.replace(done) else { return };
+        let timeout = std::time::Duration::from_secs(2);
+        match gfx::readback::wait_for_callback(&ctx.device, &previous, Some(timeout)) {
+            Ok(()) => self.stalled = false,
+            Err(e) => {
+                if !self.stalled {
+                    eprintln!("editor frame completion: {e}");
+                }
+                self.stalled = true;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn hidden_present_waits_for_previous_gpu_work_without_a_picture_reader() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let completed = Arc::new(AtomicUsize::new(0));
+    let mut pace = FramePace::default();
+    assert!(pace.previous.is_none());
+    for frame in 0..6 {
+        ctx.queue.submit([]);
+        let count = completed.clone();
+        ctx.queue.on_submitted_work_done(move || {
+            count.fetch_add(1, Ordering::Release);
+        });
+        pace.submitted(&ctx);
+        assert!(!pace.stalled);
+        assert!(pace.previous.is_some());
+        assert!(completed.load(Ordering::Acquire) >= frame);
+    }
+}
