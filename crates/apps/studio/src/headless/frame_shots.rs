@@ -417,7 +417,7 @@ fn the_frame_screens_render_with_one_shape() {
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
     assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
-    let share = here_share(&h, "viewport", &strip_name);
+    let share = here_share(&h, "viewport", "side-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
     // A tag parks the World by default. Asking for it beside the form
