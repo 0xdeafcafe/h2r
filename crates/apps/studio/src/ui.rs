@@ -350,8 +350,11 @@ impl Studio {
     /// the work area with the step they are on.
     /// A level loading on its worker (`app::loading`) shows here too, with
     /// its stage, a bar and Cancel, while the window stays live.
+    /// The World's own card already shows the read when it is on screen
+    /// (`PlayUi::took_read_card`), so the notice leaves it out then.
     fn busy_notice(&mut self, ui: &Ui, app: &mut App) {
-        let loading = match (&mut self.held, app.loading()) {
+        let world_shows_read = self.play.took_read_card();
+        let loading = match (&mut self.held, app.loading().filter(|_| !world_shows_read)) {
             (Some(held), _) => {
                 held.shown = true;
                 crate::app::panel_state::Loading::step(held.step.clone())
@@ -1863,16 +1866,19 @@ impl Studio {
                 // World shows launch progress or explains why the
                 // game is not there (`PlayUi::overlay`): Studio draws no
                 // picture of the level (docs/apps/studio/frame.md, "One
-                // World").
+                // World"). While a level reads, the pane holds the read's card
+                // (docs/apps/studio/loading.md, "The World while a level loads").
                 viewport.hide_surface();
-                if map_visible {
+                if map_visible || app.loading().is_some() {
                     let origin = ui.cursor_screen_pos();
                     let avail = ui.content_region_avail();
-                    let footer = ui.text_line_height_with_spacing() + tool_options::footer_height(app);
+                    let footer = if map_visible { ui.text_line_height_with_spacing() + tool_options::footer_height(app) } else { 0.0 };
                     let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
                     ui.dummy(size);
                     play.overlay(ui, app, Some([origin[0], origin[1], size[0], size[1]]));
-                    tool_options::footer(ui, app, &self.fonts, r);
+                    if map_visible {
+                        tool_options::footer(ui, app, &self.fonts, r);
+                    }
                 } else {
                     // A ready panel with no level on show (a source open,
                     // no level picked) draws nothing under the strip.

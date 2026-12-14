@@ -49,6 +49,12 @@ Opening a map with Live World enabled starts its game at rest. The World
 shows the editor camera through that game. Play mounts the simulation
 in place ([game-view.md](game-view.md#the-game-at-rest)).
 
+The link gives a due status poll a turn between queued calls. Even when
+the poll is slow, a queued command gets a turn before the next poll.
+Studio asks the game to fill placements after the first in-level status,
+so the fill cannot delay that status. Some multiplayer placements may
+appear after the first picture.
+
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
 start (`Play::start_own`): the game runs with `--editor`, no window of its
 own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
@@ -76,8 +82,10 @@ with no Spartan yet its **Walk here** button is the Play. **P** with no text
 field focused is the key (Shift+P is Spartan to camera; at rest it walks).
 
 At tick zero a held level can still be waiting for its first local player.
-Walk here mounts the simulation and keeps the camera position and facing
-until the game supplies that player. F5 releases the same held game after
+Walk here mounts the simulation and keeps the game drawing from the editor
+camera through the opening ticks. Studio sends the Player camera reset
+when the game answers the placement request or the spawn wait ends
+(`play/camera.rs`, `drive_camera`). F5 releases the same held game after
 any pending edits finish.
 
 Tab is not used: the model, mesh and block-out editors take it for their own
@@ -121,7 +129,8 @@ out and the read's answer keeps no figure and sends no unmount
 (`Play::overtake_figure_read`).
 
 If Play arrives while the held level is checking its initial edit journal,
-Studio keeps the requested position for that map. Once the journal answers,
+Studio keeps the requested position for that map and retries a timed-out
+journal read for the same epoch. Once the journal answers,
 Studio checks the move again before mounting. A changed map, Stop or a
 newer play command cancels the pending walk. A nonempty journal still
 requires the owner's decision in Patches (`Play::take_requests`).

@@ -524,7 +524,9 @@ mode nothing waits in Pending for a click.
 #### No loading screens
 
 The World waits for a frame of the level on every launch and reload.
-It skips menus, movies and the game's loading screens.
+It skips menus, movies and the game's loading screens; until the frame
+it shows Studio's own loading card ([loading.md](loading.md), "The World
+while a level loads").
 
 ```text
 World:  Launch and level progress                             ──► the game's render

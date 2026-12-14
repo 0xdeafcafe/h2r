@@ -45,6 +45,7 @@ pub mod sync;
 pub mod tag_sync;
 pub mod warm;
 mod warm_copy;
+pub(crate) use warm_copy::Pending as PlayCopy;
 pub mod world_cut;
 mod capabilities;
 pub mod notes;

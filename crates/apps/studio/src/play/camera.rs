@@ -311,6 +311,17 @@ impl Play {
         if self.bench.mirror {
             return;
         }
+        // Walk here on a tick-zero preview mounts before the local player
+        // exists. Keep drawing from the editor eye while the game runs its
+        // opening ticks and places the player. The pending Player reset
+        // goes out on the move's reply (or if the spawn is abandoned).
+        if app.pairing.view.mode() == Mode::Player
+            && app.pairing.play_state == super::warm::PlayState::Playing
+            && self.pending_spawn.is_some()
+            && matches!(self.waiting, super::Waiting::Launch | super::Waiting::Spawn(_))
+        {
+            return;
+        }
         // A view needs the game's level: it is sent once the game names its
         // map and no load runs (a game inside one refuses it with
         // `code::LOADING`), and at most once a RETRY after a refusal.
