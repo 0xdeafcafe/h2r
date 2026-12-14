@@ -144,6 +144,12 @@ pub fn declare_lightmap_params(hub: &Hub) {
         crate::glow_lights::set_spot_enabled,
     );
     hub.declare_param_with(
+        "flashlight.focus",
+        crate::glow_lights::DEFAULT_FOCUS,
+        "Dynamic flashlight focus (1 original width, 2 tightest)",
+        crate::glow_lights::set_spot_focus,
+    );
+    hub.declare_param_with(
         "glow.lights.scale",
         2.0,
         "a multiplier on the glow lights' colour (1: the glow's own; 2 by default, brighter than the glow)",
