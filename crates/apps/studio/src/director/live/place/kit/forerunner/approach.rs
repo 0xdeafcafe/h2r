@@ -2,6 +2,8 @@
 
 use super::{BED, EDGE, FORK, Kit, Layout, MASS, PANEL, SLOT, Section};
 
+mod spire;
+
 impl Section {
     /// Tip a facade back 30° so its forward faces catch the sky. Applying
     /// the inverse transpose to each plane keeps the collision coincident.
@@ -180,29 +182,7 @@ impl Layout {
             0.,
         );
 
-        // Two courses disappear at different depths into the ridge.
-        // Leave the centre on the original ground all the way through.
-        let mut foot = Section::default();
-        foot.cut(
-            SLOT,
-            [-4., 6.],
-            1.,
-            &[[3.2, -5.], [11., -5.], [11., 1.1], [7., 3.41], [3.2, 3.41]],
-        );
-        foot.cut(
-            MASS,
-            [-1., 10.],
-            -1.,
-            &[[3.8, -6.], [12.2, -6.], [12.2, 2.], [9., 3.85], [3.8, 0.85]],
-        );
-        foot.batter();
-        foot.place(
-            kit,
-            "plinth",
-            [78.5, 0., self.ground_height(89., 0.) - BED],
-            0.,
-        );
-        self.cleft(kit, "crown", 89., 0., 1., 0.88);
+        self.spire(kit);
     }
 }
 
@@ -241,15 +221,27 @@ mod tests {
         let patch = place.patches.iter().find(|p| p.at == [2, 0]).unwrap();
         let floor = patch.z(50, 0); // (89, 0)
         for s in [-1., 1.] {
-            // At both joints the buried stone and cap each overlap
-            // the same recessed support.
+            // Both lower seats carry the inward fold. At the throat
+            // the fold, blade and key all share solid volume.
             assert!(count(89., s * 8.2, floor - 1.) > 0);
             for z in [10., 16.] {
                 assert!(count(89., s * 8.2, floor + z * 0.88) >= 2);
             }
+            assert!(count(89., s * 2.4, floor + 23.) >= 3);
+            assert!(count(90., s * 2.3, floor + 40.) > 0);
+        }
+        for h in &stones {
+            assert_eq!(h.faces.len(), h.planes.len());
+            for (face, &[a, b, c, d]) in h.faces.iter().zip(&h.planes) {
+                for &[x, y, z] in &face.ring {
+                    assert!((a * x + b * y + c * z - d).abs() < 0.002);
+                }
+            }
         }
         for step in 0..=120 {
             let x = 72. + step as f32 * 0.25;
+            // Daylight passes between the two blades above the key.
+            assert_eq!(count(x, 0., floor + 40.), 0);
             for y in [-0.55, 0., 0.55] {
                 for z in [0.12, 1.72] {
                     assert_eq!(count(x, y, floor + z), 0);
