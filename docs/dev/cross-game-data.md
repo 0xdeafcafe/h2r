@@ -395,7 +395,7 @@ A Halo 1 Warthog in a match whose Gameplay is Halo 3.
 | b. Its home game's step, always | Halo 1's driving inside a Halo 3 match | two games' vehicle rules in one match; Gameplay no longer means one thing |
 | c. The role donor's whole object (the match's own Warthog under this one's look) | Halo 3's driving | needs body and look to split; a large slice per kind |
 
-Chosen: **a**, with `native` Gameplay giving b for players who want each object as its own game. c may come later for vehicles only, if a mix is played enough to earn it.
+Chosen: **a**, with `native` Gameplay giving b for players who want each object as its own game. A vehicle whose converted format has no usable Halo 2 drive requires its registered native step instead: Halo 1's `h1mv` vehicles take this path ([physics.md](../games/h1/physics.md#which-objects)). c may come later for vehicles only, if a mix is played enough to earn it.
 
 ### 3. A portable gap with no role in the donor sandbox
 
@@ -412,6 +412,12 @@ Chosen: **a** for `unit.*`, as the match's table does today, with a `donors` row
 ### Zoom pieces
 
 Halo 2 gates a widget on the unit's zoom state in show and hide word A: `0x40` unzoomed, `0x80` level 0, `0x100` level 1. A zoom piece is a bitmap widget, text widget or screen effect (`nhdt +0x20`) shown on `0x80` or `0x100` and not shown unzoomed. A zooming weapon whose donor HUD has no zoom piece draws a copy of it, `<weapon path>_zoom_hud`, with the pieces of one weapon of the `hud` sandbox added. That weapon is the one with the fewest zoom levels apart, then the nearest magnification range, then the first in the `hud` sandbox's `zoom_donors` (Halo 2's lists the battle rifle first, so one level near 2x takes its scope).
+
+Halo 3 also prefers the battle rifle for tied scopes. When the borrowed
+scope has bitmap art at the aim point, the build hides the base reticle
+on the levels covered by that art. Hide word A takes precedence even if
+the primary hand's show bit matches. A label or a screen effect alone
+keeps the base reticle. The rifle scope’s mask, side marks and range ticks also leave the central aim point in place.
 
 A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared as it is while the weapon's zoom matches its labels.
 

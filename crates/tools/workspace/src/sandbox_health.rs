@@ -84,6 +84,13 @@ fn registration(w: &Record, field: &str) -> (f32, f32) {
     }
 }
 
+fn legacy_shield(w: &Record, ammo: &TagKey) -> bool {
+    let special = int(w, "special");
+    (special == 0 || special == i64::from(hud_kit_core::walk::DEPLETION_METER))
+        && int(w, "input_1") == i64::from(INPUT_SHIELD)
+        && key_of(w, "shader").as_ref() == Some(ammo)
+}
+
 /// The shield meter of `widgets`: the special type 5 widget, or an
 /// ordinary meter on the shield input drawn through `ammo` (the converted
 /// Halo 3 shield). A shield-driven flash or mask alone is no placement.
@@ -91,13 +98,26 @@ fn find_shield<'a>(widgets: &'a [Record], ammo: &TagKey) -> Option<&'a Record> {
     widgets
         .iter()
         .find(|w| int(w, "special") == i64::from(SPECIAL_SHIELD_METER))
-        .or_else(|| {
-            widgets.iter().find(|w| {
-                int(w, "special") == 0
-                    && int(w, "input_1") == i64::from(INPUT_SHIELD)
-                    && key_of(w, "shader").as_ref() == Some(ammo)
-            })
-        })
+        .or_else(|| widgets.iter().find(|w| legacy_shield(w, ammo)))
+}
+
+/// A plain legacy meter has no native shield warning. Give it the HUD
+/// clock as a second input, leaving its first input and ramp intact.
+/// Leave an authored second input and the native layered meter alone.
+pub fn shield_warning(nhdt: &mut Record, ammo: &TagKey) -> Result<bool, String> {
+    let Some(Val::Block(widgets)) = nhdt.get_mut(WIDGETS) else { return Ok(false) };
+    if widgets.iter().any(|w| int(w, "special") == i64::from(SPECIAL_SHIELD_METER)) {
+        return Ok(false);
+    }
+    let mut changed = false;
+    for w in widgets {
+        if int(w, "input_2") == 0 && legacy_shield(w, ammo) {
+            set(w, "special", Val::Int(hud_kit_core::walk::DEPLETION_METER.into()))?;
+            set(w, "input_2", Val::Int(2))?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 /// What the strip is made from: the shield meter's bitmap, and the

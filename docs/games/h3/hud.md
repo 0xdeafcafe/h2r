@@ -1,6 +1,6 @@
 # Halo 3's HUD on Halo 2's HUD path
 
-Status: Partly built (slice 13 of [import.md](import.md)). `chdt` and `chgd` read as typed tags; the player's and each weapon's HUD plan into Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view (shield meter at the top centre, grenades side by side at the top left, tracker at the bottom left, weapon panel at the top right, crosshair at the aim point); `h2 import halo3` stores them; the Spartan's biped and the Halo 3 weapons name them; the motion sensor's blips move to Halo 3's centre under the `halo3` HUD; the scoreboard is Halo 3's art fed as Halo 2's, named by the `halo3` sandbox's multiplayer globals. Static sprites and crosshairs draw baked in Halo 3's colours at rest. Not built: the meters' and texts' Halo 3 colours, animations and flashes, overshield layers, zoom-level widgets and messages.
+Status: Partly built (slice 13 of [import.md](import.md)). `chdt` and `chgd` read as typed tags; the player's and each weapon's HUD plan into Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view (shield meter at the top centre, grenades side by side at the top left, tracker at the bottom left, weapon panel at the top right, crosshair at the aim point); `h2 import halo3` stores them; the Spartan's biped and the Halo 3 weapons name them; the motion sensor's blips move to Halo 3's centre under the `halo3` HUD; the scoreboard is Halo 3's art fed as Halo 2's, named by the `halo3` sandbox's multiplayer globals. Static sprites and crosshairs draw baked in Halo 3's colours at rest. Weapon scopes keep their zoom gates. The shield pulses red when empty. Original meter and text colours, animation tags, overshield layers and messages remain unimplemented.
 Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/games/h3-import/src/h3_store_hud.rs` (the import step), `crates/engine/render-bridge/src/native_hud/{grenades,charge}.rs` (the grenade and charge seams), `crates/engine/sim-objects/src/hud_aux.rs`, `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
 Tests: `h3-map/src/tag_tests.rs` (`disc_guardian_hud_tags_say_what_the_hud_is_made_of`), `h3-convert/src/hud_tests.rs`, `h3-convert/src/characters_tests.rs`, `h3-assets/src/ramp.rs`, `game-core/src/{hud,hud_swap_tests}.rs`.
 Switch: the sandbox file's `hud` ([asset-store.md](../h1/asset-store.md), "Settings"); no new environment switch.
@@ -102,7 +102,26 @@ A crosshair whose target word includes `weapon_crosshair_state.normal`
 uses its ordinary sprite with the same hand and zoom gates. Tracking-only
 and headshot-only overlays stay in the loss report.
 
+The crosshair turns red on an aim target: the build marks it from the
+store as it is (`workspace::sandbox_reticle`; a baked crosshair rests on
+special `0x0802` and gets a red `0x0801` copy through
+`widget_gradient_flash`), and the walk draws it in `#f02525` while HUD
+input `0x12` (autoaimed) is 1 ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md#target-reticles)).
+Halo 3's own `crosshair_enemy` colour is not read: the red is Halo 3's
+HUD flash colour.
+
+The [zoom donor](../../dev/cross-game-data.md#zoom-pieces) for a zooming
+sidearm under this HUD supplies the scope on top of the magnum panel.
+The magnum reticle stays between the rifle scope’s side marks. The mask extends to the edges of the view.
+
 ### Meters
+
+When the shield empties, the assembled meter pulses red until it starts
+recharging. `sandbox_health::shield_warning` assigns the legacy meter
+special type `0x0800` with the shield on input 1 and the HUD clock on
+input 2. `hud_kit_core::walk::depletion_colour` uses a 0.6 second pulse
+peaking at the default palette's flash red. The cadence is approximate.
+The native HUD walk applies the colour while keeping the empty ramp.
 
 Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or the brighter of its red and green when the alpha is flat or next to nothing; never blue, which Halo 3 reads as the fill order), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
 
@@ -209,7 +228,7 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Animations (`chad`: dimming, flashes, ping), warning flashes | not planned: Halo 2's widgets have no animation tags |
 | Overshield layers (`shield_meter` and `meter_sup2..4`, gated by `unit_misc_state.overshield_2..4`) | not drawn, named: Halo 2's HUD has no overshield state word; its one shield meter takes the shield on input 16 (past 1 while an over shield stands, the retail sheet's overshield state in `hud-kit`) and shows on word A `0x1000` at every level, so a stacked layer has no widget of its own (`hud::OVERSHIELD_REASON`). Not yet seen in a game: a retail overshield HUD capture would settle whether a state bit exists |
 | Spike and fire grenades | built: the plan writes their collections with inputs `0x28`, `0x29` and highlight bits `0x4000`, `0x8000` of state word A; the engine answers both ([Grenade slots](#grenade-slots-past-halo-2s-two)); the pickup flash is not drawn |
-| Zoom-level widgets (scopes, binoculars), `extend_border` | not planned |
+| Zoom-level widgets | weapon scopes keep their zoom gates. Scope masks extend their border texels. Binoculars remain unimplemented |
 | Scoreboard: both rows' meters and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard ([The scoreboard](#the-scoreboard)) |
 | Scoreboard possession icons and the viewer's marker | not planned: they follow the drawn score's width |
 | Messages, training, navpoints, medals, kudos counts | not planned |

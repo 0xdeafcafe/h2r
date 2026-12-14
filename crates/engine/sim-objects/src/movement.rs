@@ -31,7 +31,8 @@
 //! claim, or for a player or unattended unit, this remains a named gap
 //! followed by Halo 2's update. See [`crate::biped::update`].
 //!
-//! A vehicle asks with the game [`vehicle_game`] picks: the match's model,
+//! A vehicle asks with the game [`crate::steps::MovementSteps::vehicle_model`]
+//! picks: a required native step, or the game [`vehicle_game`] picks: the match's model,
 //! or, when the sandbox's Gameplay is the level's own game
 //! ([`start`]'s `own_game`) or a recording or scripted hover controls the
 //! vehicle ([`crate::vehicle::scripted_motion`]), the definition's game. It
@@ -40,7 +41,7 @@
 //!
 //! | Gameplay | A vehicle with that game's data | Without it |
 //! |---|---|---|
-//! | Halo 2 | Halo 2's update | Halo 2's update |
+//! | Halo 2 | Halo 2's update, unless its format requires a native step | Halo 2's update |
 //! | Halo 1, Halo 3 | that game's step or behaviours | Halo 2's update, no gap |
 //! | its own game | the game of its format | |
 

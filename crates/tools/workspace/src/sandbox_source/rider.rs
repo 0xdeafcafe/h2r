@@ -1,15 +1,16 @@
 //! Retail maps prune the player's graph to the vehicles that can appear
-//! there. A mixed campaign can introduce a vehicle from another level.
+//! there. A mixed sandbox can introduce a vehicle from another level.
 //! Complete only its missing seats from installed copies of the *same*
 //! graph with the same skeleton. Never change the player's existing modes.
 
-use super::sheets::child;
+use super::sheets::{child, ref_at};
 use crate::edit::def_of;
 use level_store::{SourceKind, key::Game};
+use map::FourCC;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use tags::defs::{Record, Str, Val, decode, encode_as};
-use tags::repo::{Body, LooseTag, TagRepo, Tree, Value};
+use tags::repo::{Body, LooseTag, TagKey, TagRepo, Tree, Value};
 
 fn labels(tree: &Tree, at: u32, name: u32) -> impl Iterator<Item = &String> {
     child(tree, 0, at)
@@ -32,6 +33,66 @@ pub(super) fn seats(vehicle: &Tree) -> impl Iterator<Item = &String> {
     labels(vehicle, 0x1c8, 4)
 }
 
+/// Collect just the imported player units and the seats the resolved map
+/// can spawn. Netgame equipment can name collections, and the multiplayer
+/// globals can supply vehicles absent from the scenario's palette.
+pub(super) fn multiplayer(
+    globals: &TagKey,
+    scenario: &TagKey,
+    mut read: impl FnMut(&TagKey) -> tags::repo::Result<Option<LooseTag>>,
+) -> tags::repo::Result<(BTreeSet<TagKey>, BTreeSet<String>)> {
+    let mut players = BTreeSet::new();
+    let mut wanted = BTreeSet::new();
+    let globals = read(globals)?;
+    let Some(tree) = globals.as_ref().and_then(LooseTag::tree) else {
+        return Ok((players, wanted));
+    };
+    // matg.player_representations[2,3].unit after the biped swap.
+    if let Some(reps) = child(tree, 0, 0x138).and_then(|i| tree.nodes.get(i)) {
+        for i in [2, 3] {
+            if let Some(key) = ref_at(reps, i * reps.size as usize + 0xb0)
+                && Game::ALL.into_iter().any(|game| game.owns(&key))
+            {
+                players.insert(key);
+            }
+        }
+    }
+    if players.is_empty() {
+        return Ok((players, wanted));
+    }
+    let mut pending = vec![scenario.clone()];
+    if let Some(mulg) = tree.nodes.first().and_then(|n| ref_at(n, 0x168)) {
+        pending.push(mulg);
+    }
+    let mut seen = BTreeSet::new();
+    while let Some(key) = pending.pop() {
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let tag = read(&key)?;
+        let Some(tree) = tag.as_ref().and_then(LooseTag::tree) else {
+            continue;
+        };
+        if key.group == FourCC(*b"vehi") {
+            wanted.extend(seats(tree).cloned());
+            // A mounted turret can be a separate vehicle attached by
+            // the hull's model variant. It owns the gunner's seat.
+            if let Some(model) = tree.nodes.first().and_then(|n| ref_at(n, 0x34)) {
+                pending.push(model);
+            }
+            continue;
+        }
+        for (_, field) in tree.nodes.iter().flat_map(|n| &n.fields) {
+            if let Value::Ref(k) = field
+                && matches!(&k.group.0, b"vehi" | b"vehc" | b"itmc")
+            {
+                pending.push(k.clone());
+            }
+        }
+    }
+    Ok((players, wanted))
+}
+
 pub(super) fn complete(
     store: &Path,
     graph: &mut LooseTag,
@@ -47,7 +108,7 @@ pub(super) fn complete(
     if wanted.is_empty() {
         return Ok(());
     }
-    let original = skeleton(base).ok_or("missing campaign rider skeleton")?;
+    let original = skeleton(base).ok_or("missing rider skeleton")?;
 
     // Use only currently installed disc copies. Every graph and raw
     // resource comes from the tag repository, never from another scenario.

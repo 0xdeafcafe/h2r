@@ -237,7 +237,7 @@ fn check_rebuilt(
     // slot for the same instance checks we apply to the native stems.
     let authored;
     let lib = if layout.stem == shad::program::glass::CLEAR.stem
-        || layout.stem == shad::program::waves::WAVES.stem
+        || shad::program::waves::handles(layout)
     {
         let white = Bound { id: TagId(0xe000_0002), scale: [1.0; 2], lod_offset: 0.0 };
         authored = shad::Library::new(&[(layout.stem, TagId(0xe000_0001))], &[(shad::Fixed::ColorWhite, white)]);
@@ -1854,4 +1854,137 @@ fn b30_waves_install_four_uvs_and_a_transparent_pass() {
     assert_eq!(periods, [1.0, 1.0, 14.0, 200.0, 19.0, 200.0, 4.0, 1.0]);
     let end = |i: usize| f32::from_le_bytes(pp.properties[i].function[8..12].try_into().unwrap());
     assert_eq!([end(3), end(5)], [-1.0, 1.5]);
+}
+
+#[test]
+#[ignore = "reads Timberland ($H1_CE_DIR)"]
+fn timberland_perimeter_trees_use_the_normal_silhouette_in_both_passes() {
+    use h1_convert::shad::Derive;
+    use h1_map::bitmap::Bitmap;
+
+    let dir = std::path::PathBuf::from(std::env::var_os("H1_CE_DIR").unwrap());
+    let map = H1Map::open_ce(dir.join("timberland.map"), &dir).unwrap();
+    for name in ["treesclump_filler", "trees_filler", "ladder"] {
+        let path = format!(r"levels\test\timberland\shaders\timberland_{name}");
+        let tag = map.find(h1_map::Group::new(b"senv"), &path).unwrap();
+        let shader = shad::read_h1(&map, tag).unwrap();
+        assert_eq!(shader.layout.stem, shad::TEX_BUMP_ALPHA_TEST.stem);
+        let (bindings, _) = shad::bindings(&map, tag, &shader);
+        let get = |role| bindings.iter().find(|b| b.role == role).unwrap();
+        let (base, bump) = (get(Role::Base), get(Role::Bump));
+        if name == "ladder" {
+            assert_eq!(base.derive, Derive::Plain);
+            assert_eq!(bump.derive, Derive::CutoutMask(base.map.bitmap));
+            continue;
+        }
+        let mask = Derive::CutoutMask(bump.map.bitmap);
+        assert_eq!((base.derive, bump.derive), (mask, mask));
+        let coverage = |id| {
+            let bitmap = Bitmap::read(&map, map.tag(id).unwrap()).unwrap();
+            let pixels = bitmap.pixels(&map, 0).unwrap();
+            let levels = h1_assets::bitmaps::decode_image(&bitmap.images[0], pixels).unwrap();
+            levels[0].rgba.chunks_exact(4).filter(|p| p[3] < 128).count()
+        };
+        assert_eq!(coverage(base.map.bitmap), 0);
+        assert!(coverage(bump.map.bitmap) > 40_000);
+        for b in [base, bump] {
+            let bitmap = map.tag(b.map.bitmap).unwrap();
+            h1_convert::textures::bake_derived(&map, bitmap, b.derive).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads Timberland ($H1_CE_DIR) and the Halo 2 disc ($H2_DISC)"]
+fn timberland_water_preserves_mask_scrolling_and_sorted_blend() {
+    use h1_convert::structure::{PART_KIND, PART_KIND_TRANSPARENT, Templates};
+    use map::build::TagSet;
+    use tags_material::TextureSource;
+
+    let dir = std::path::PathBuf::from(std::env::var_os("H1_CE_DIR").unwrap());
+    let h1 = H1Map::open_ce(dir.join("timberland.map"), &dir).unwrap();
+    let h2_disc = std::env::var("H2_DISC").unwrap();
+    let (_, offset, size) = h2_maps(&h2_disc)
+        .into_iter()
+        .find(|m| m.0 == "05a_deltaapproach")
+        .unwrap();
+    let mut base = open(&h2_disc, offset, size);
+    let source = ["stream", "waterfall"]
+        .map(|n| (0, format!(r"levels\test\timberland\shaders\timberland_{n}")));
+    let templates = Templates {
+        collision_materials: vec![],
+        material_heads: vec![[0; 16]],
+        part_kinds: vec![PART_KIND],
+    };
+    let plan = h1_convert::textures::plan(&h1, &mut base, &templates, &source).unwrap();
+    let mut set = TagSet::from_map(&mut base).unwrap();
+    let (materials, indices) = plan.install(&mut set, &templates, &source).unwrap();
+    let (bytes, _) = set.build().unwrap();
+    let mut built = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let mut lib = ShaderLibrary::read(&mut built).unwrap();
+    for (i, &part) in indices.iter().enumerate() {
+        assert_eq!(materials.part_kinds[part], PART_KIND_TRANSPARENT);
+        let id = materials.shader(part);
+        let mat = lib.material(id, None).unwrap();
+        let layer = mat
+            .layers
+            .iter()
+            .find(|l| l.lod == 0 && l.layer == 15)
+            .unwrap();
+        let imp = &layer.passes[0].implementations[0];
+        let names: &[&str] = if i == 0 {
+            &[
+                r"levels\test\timberland\bitmaps\timberland_stream",
+                r"levels\a30\bitmaps\waterfall_color",
+            ]
+        } else {
+            const TILE: &str = r"levels\test\timberland\bitmaps\timberland_waterfall";
+            &[
+                r"levels\test\timberland\bitmaps\timberland_waterfall_mask",
+                TILE,
+                TILE,
+            ]
+        };
+        for (stage, name) in names.iter().enumerate() {
+            let want = set.converted(FourCC(*b"bitm"), name).unwrap();
+            assert!(matches!(imp.textures[stage].unwrap().source,
+                TextureSource::Bitmap { bitmap, image: 0, .. } if bitmap == want));
+        }
+        for (state, value) in [
+            (57, 0x203),
+            (59, 1),
+            (60, 0),
+            (62, 0x302),
+            (63, 0x303),
+            (64, 0),
+        ] {
+            assert!(
+                imp.render_states
+                    .iter()
+                    .any(|r| r.state == state && r.value == value)
+            );
+        }
+        assert_eq!(
+            imp.render_states
+                .iter()
+                .any(|r| r.state == 147 && r.value == 0),
+            i == 1
+        );
+        assert_eq!(imp.animated.len(), 8);
+        let sh = lib.shader(id).unwrap();
+        let pp = sh.compiled().unwrap();
+        let period = |k: usize| f32::from_bits(pp.properties[k].input_b);
+        let end =
+            |k: usize| f32::from_le_bytes(pp.properties[k].function[8..12].try_into().unwrap());
+        if i == 0 {
+            assert_eq!(pp.vectors[3], [0.0, 4.0, 0.0, 0.0]);
+            assert_eq!((period(3), end(3)), (6.0, -1.0));
+        } else {
+            for k in [3, 5] {
+                assert_eq!(pp.vectors[k], [0.0, 2.0, 0.0, 0.5]);
+                assert_eq!(end(k), -0.5);
+            }
+            assert_eq!((period(3), period(5)), (4.0, 8.0));
+        }
+    }
 }
