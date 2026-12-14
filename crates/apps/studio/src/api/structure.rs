@@ -7,7 +7,7 @@
 //! keeps the scene and its options in `sources/<map>/structure.yaml`, so
 //! `blockout.build` rebuilds it with the same mesh.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
@@ -16,6 +16,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::structure::{StructureError, read_report};
 
 /// The package's record of the mesh it was built from.
 const STRUCTURE_FILE: &str = "structure.yaml";
@@ -66,6 +67,16 @@ fn invalid(msg: impl Into<String>) -> RpcError {
     err(code::INVALID_PARAMS, msg)
 }
 
+/// A structure failure as the error code it has always had.
+fn rpc(e: StructureError) -> RpcError {
+    match e {
+        StructureError::Invalid(m) => err(code::INVALID_PARAMS, m),
+        StructureError::Refused(m) => err(code::REFUSED, m),
+        StructureError::NoDocument(m) => err(code::NO_DOCUMENT, m),
+        StructureError::Failed(m) => err(code::FAILED, m),
+    }
+}
+
 /// The package named (default the open one) and its directory.
 fn package(app: &App, map: Option<&str>) -> Result<(String, PathBuf), RpcError> {
     let name = match map {
@@ -75,19 +86,8 @@ fn package(app: &App, map: Option<&str>) -> Result<(String, PathBuf), RpcError> 
             .ok_or_else(|| err(code::NO_DOCUMENT, "no package is open; give map"))?
             .to_owned(),
     };
-    if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
-        return Err(invalid(format!("map: {name:?} is not a package name")));
-    }
-    let dir = content::store::maps_dir(&app.data_root()).join(&name);
+    let dir = app.structure_package_dir(&name).map_err(rpc)?;
     Ok((name, dir))
-}
-
-/// A package's report.json, `Null` when it has none.
-fn read_report(dir: &Path) -> Value {
-    std::fs::read(dir.join("report.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or(Value::Null)
 }
 
 /// The import options of the call's params.
@@ -127,86 +127,23 @@ fn import(app: &mut App, p: &P) -> Reply {
     if p.opt_str("map")?.is_none() && p.get("placements").is_some() {
         return Err(invalid("placements: only with map; a new map's placements are its template's"));
     }
-    // The package to rebuild, with the title, kind and template it was made
-    // from.
-    let (title, kind, template_name, replace) = match p.opt_str("map")? {
+    match p.opt_str("map")? {
+        // A package to rebuild: its scenario kept, or built again from its
+        // template.
         Some(map) => {
-            let (name, dir) = package(app, Some(map))?;
-            let report = read_report(&dir);
-            if report.is_null() {
-                return Err(err(
-                    code::REFUSED,
-                    format!(
-                        "{}: no report.json; structure.import rebuilds a map made by map.new",
-                        dir.display()
-                    ),
-                ));
-            }
-            let kind = starter_map::Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))
-                .map_err(|e| err(code::REFUSED, e.to_string()))?;
-            if keep {
-                return restructure(app, &name, kind, &file, opts);
-            }
-            let title = report["title"].as_str().unwrap_or(&name).to_owned();
-            let template = p
-                .opt_str("template")?
-                .or(report["template"].as_str())
-                .unwrap_or("empty")
-                .to_owned();
-            (title, kind, template, true)
+            let (name, _) = package(app, Some(map))?;
+            let template = p.opt_str("template")?;
+            app.rebuild_structure(&name, &file, opts, keep, template).map_err(rpc)?;
         }
         None => {
-            let title = match p.opt_str("title")? {
-                Some(t) => t.to_owned(),
-                None => file
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| invalid("title: give one, the file has no name to take it from"))?,
-            };
+            let title = p.opt_str("title")?;
             let kind = starter_map::Kind::parse(p.opt_str("kind")?.unwrap_or("multiplayer"))
                 .map_err(|e| invalid(format!("kind: {e}")))?;
-            let template = p.opt_str("template")?.unwrap_or("empty").to_owned();
-            (title, kind, template, replace_param.unwrap_or(false))
+            let template = p.opt_str("template")?.unwrap_or("empty");
+            app.import_mesh(&file, title, kind, template, opts, replace_param.unwrap_or(false))
+                .map_err(rpc)?;
         }
-    };
-    let template = starter_map::Template::named(&template_name)
-        .map_err(|e| invalid(format!("template: {e}")))?;
-    let scene = structure_import::read(&file).map_err(|e| invalid(format!("file: {e}")))?;
-    let mesh = starter_map::Mesh {
-        scene,
-        options: opts,
-        origin: file.display().to_string(),
-    };
-    app.start_new_map_mesh(&title, kind, replace, template, Some(mesh))
-        .map_err(|e| err(code::REFUSED, e))?;
-    built(app)
-}
-
-/// `structure.import {map}` keeping the scenario: the package's structure
-/// replaced by the mesh (`starter_map::restructure`). The build reads the
-/// package as saved, so unsaved edits of the open package refuse it.
-fn restructure(
-    app: &mut App,
-    name: &str,
-    kind: starter_map::Kind,
-    file: &Path,
-    opts: Options,
-) -> Reply {
-    if app.opened_package() == Some(name) && app.session.is_dirty() {
-        return Err(err(
-            code::REFUSED,
-            format!("{name} has unsaved edits; save it first: the structure is replaced in the saved package"),
-        ));
     }
-    let scene = structure_import::read(file).map_err(|e| invalid(format!("file: {e}")))?;
-    let mesh = starter_map::Mesh {
-        scene,
-        options: opts,
-        origin: file.display().to_string(),
-    };
-    app.start_restructure(name, kind, mesh)
-        .map_err(|e| err(code::REFUSED, e))?;
     built(app)
 }
 
@@ -259,50 +196,16 @@ fn get(app: &mut App, p: &P) -> Reply {
 
 fn export(app: &mut App, p: &P) -> Reply {
     let file = PathBuf::from(p.str("file")?);
-    if !file
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("glb"))
-    {
-        return Err(invalid(format!("file: must end in .glb, not {}", file.display())));
-    }
-    match file.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() && !dir.is_dir() => {
-            return Err(invalid(format!("file: the folder {} does not exist", dir.display())));
-        }
-        _ => {}
-    }
     let bsp = p.opt_usize("bsp")?.unwrap_or(0);
-    let source = app
-        .session
-        .source()
-        .cloned()
-        .ok_or_else(|| err(code::NO_DOCUMENT, "no map is open: source.open a map, or doc.open {\"map\": ...}"))?;
-    let mut map = source
-        .open()
-        .map_err(|e| err(code::FAILED, format!("reading the map: {e}")))?;
-    let mut raw = scenario_edit::geometry::RawFiles::open(&source)
-        .map_err(|e| err(code::FAILED, format!("reading the map's resources: {e}")))?;
-    let mut files = scenario_edit::scene::resource_files(&source);
-    let out = structure_import::level::export(&mut map, &mut raw, &mut files, bsp).map_err(|e| {
-        let msg = e.to_string();
-        if msg.contains("structure") && msg.contains(" of the scenario's ") {
-            invalid(format!("bsp: {msg}"))
-        } else {
-            err(code::FAILED, msg)
-        }
-    })?;
-    let bytes = structure_import::glb::write(&out.scene)
-        .map_err(|e| err(code::FAILED, e.to_string()))?;
-    std::fs::write(&file, &bytes)
-        .map_err(|e| err(code::FAILED, format!("{}: {e}", file.display())))?;
+    let out = app.export_structure(&file, bsp).map_err(rpc)?;
     Ok(json!({
-        "file": file.display().to_string(),
+        "file": out.file.display().to_string(),
         "bsp": out.bsp,
-        "meshes": out.scene.meshes.len(),
-        "triangles": out.scene.triangles(),
-        "materials": out.scene.materials.len(),
-        "pictures": out.scene.materials.iter().filter(|m| m.picture.is_some()).count(),
-        "bytes": bytes.len(),
+        "meshes": out.meshes,
+        "triangles": out.triangles,
+        "materials": out.materials,
+        "pictures": out.pictures,
+        "bytes": out.bytes,
         "notes": out.notes,
     }))
 }
