@@ -9,6 +9,7 @@ The branch shader samples the decoded page at Retail's coordinates and
 keeps its alpha. At the authored sun, `dynamic.detail` sets the page's
 share (default 0.94), including the material's bump combiner. Moving
 casters subtract only the additional shade beyond the static shadow map.
+
 The page follows the sky's change in light, with saturated spill in
 sheltered rooms less affected. As the true sun turns through 45 degrees
 or night falls, surfaces open to the sky shift to the live calculation.
