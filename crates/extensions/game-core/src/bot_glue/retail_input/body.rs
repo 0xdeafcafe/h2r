@@ -62,6 +62,7 @@ fn install_visit(d: &mut Dispatch) {
     let _ = d.register_override(visit, VISIT_NAME, move |cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32| {
         if pc == visit {
             let answered = {
+                let _kernel = timeline::nest::enter(timeline::nest::Kind::Rust, visit);
                 let mut mem = ctx.memory();
                 kernels::spatial_visit(cpu, &mut mem)?
             };
@@ -82,19 +83,29 @@ fn drive(seat: &'static Seat, cpu: &mut CpuAbi, ctx: &mut ExecCtx, mut pc: u32) 
         if site && seat.sites.binary_search(&pc).is_err() {
             return original(cpu, ctx, pc, true);
         }
+        // `H2_SIM_NEST=1`: the segment is a Rust frame at the seat's entry,
+        // so the seat's own time leaves the frame of the guest call above.
+        let segment = timeline::nest::enter(timeline::nest::Kind::Rust, seat.point.base);
         let step = {
             let mut mem = ctx.memory();
-            (seat.run)(cpu, &mut mem, pc)?
+            (seat.run)(cpu, &mut mem, pc)
         };
-        let Some(transfer) = step else {
+        drop(segment);
+        let Some(transfer) = step? else {
             declined(seat, pc);
+            let _guest = timeline::nest::enter(timeline::nest::Kind::Guest, pc);
             return original(cpu, ctx, pc, site);
         };
         let at = transfer.resume_pc;
         if transfer.kind != abi::CALL || seat.sites.binary_search(&at).is_err() {
             return Ok(transfer);
         }
-        match ctx.call_inline(cpu, transfer.target_pc, at) {
+        // A callee made in place is a guest frame at its target; a callee
+        // that is a seat opens its own Rust frames below it.
+        let callee = timeline::nest::enter(timeline::nest::Kind::Guest, transfer.target_pc);
+        let inline = ctx.call_inline(cpu, transfer.target_pc, at);
+        drop(callee);
+        match inline {
             Inline::Returned => {
                 RETURNED.fetch_add(1, Ordering::Relaxed);
                 pc = at;
