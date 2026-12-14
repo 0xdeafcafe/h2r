@@ -65,6 +65,7 @@ use setup::StageReady;
 /// a later frame boundary once its worker-built resources are complete.
 #[derive(Default)]
 pub struct Ready {
+    pub(super) glows: crate::native_glow_lights::structure::Patches,
     retire: Option<crate::native_map::RetireQueue>,
     pub(super) sun_world: Option<native_render::sun_casters::SharedWorld>,
     gpu: Mutex<Option<GpuWorld>>,
@@ -1931,6 +1932,7 @@ fn load_ready(
         .map(|t| (t.owner, t.part))
         .collect();
     let mut published: Option<native_render::cluster_light::SharedClusters> = None;
+    let mut glows = crate::native_glow_lights::structure::Patches::default();
     let uses_h3_water_pack;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
@@ -2093,6 +2095,7 @@ fn load_ready(
                 })
                 .unwrap_or_default();
             let to_sun = light.sky_sun.as_ref().map_or(native_render::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
+            glows = crate::native_glow_lights::structure::patches(&mut map, &mut files, bsp_tag, &world, &layer3.shaders);
             match native_render::level_world::gi_volume::for_level(&mut map, &mut files, &world, &layer3.shaders, interiors, lights, to_sun, true) {
                 Some(volume) => set.install_volume(&device, &queue, Arc::new(volume)),
                 None => logging::debug!(target: "native_world", "{} BSP {}: no structure triangle for Dynamic's probe volume", key.map, key.index),
@@ -2144,6 +2147,7 @@ fn load_ready(
     let bsp = key.clone();
     let sun_world = Arc::new(sun_world.with_current(move || bsp.current()));
     if !send(StageReady::World(Arc::new(Ready {
+        glows,
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),
         texaccum: AtomicBool::new(gpu.any_texaccum()),

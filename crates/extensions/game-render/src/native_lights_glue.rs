@@ -553,7 +553,7 @@ pub fn install(state: State) {
     });
     render_bridge::native_lights::set_host(Arc::clone(&glue) as Arc<dyn Host>);
     // The glowing objects' lights (docs/engine/native-render/lighting/glow-lights.md), drawn by this host.
-    crate::native_glow_lights::install();
+    crate::native_glow_lights::install(Arc::clone(&glue.state));
     render_bridge::map_load::register(glue);
 }
 

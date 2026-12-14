@@ -297,9 +297,9 @@ pub fn luminance(c: [f32; 3]) -> f32 {
 /// One glow light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Glow {
-    /// The object's handle (its `InstanceKey`).
+    /// The object's handle (its `InstanceKey`), or NONE for a BSP region.
     pub handle: u32,
-    /// Its definition and render model tag datums.
+    /// Definition and render model tag datums, or the BSP and shader.
     pub definition: u32,
     pub model: u32,
     /// Which of the model's glowing regions ([`ModelGlow::regions`]).
@@ -498,14 +498,13 @@ pub trait Glows {
 
 /// The glow lights of the open view `view` of `scene`: every glowing
 /// region of each instance on its pose ([`glows_of`]), less the objects in
-/// `skip`, chosen and faded through `history`, with colours times `scale`.
-pub fn view_lights(
+/// `skip`. The host adds structure regions before ranking and fading.
+pub fn object_candidates(
     mem: &dyn GuestMemory,
     scene: &FrameScene,
     view: &View,
     glows: &mut dyn Glows,
     skip: &HashSet<u32>,
-    history: &mut History,
     scale: f32,
 ) -> Vec<Glow> {
     let mut candidates = Vec::new();
@@ -519,7 +518,7 @@ pub fn view_lights(
         let nodes = scene.nodes_of(instance);
         candidates.extend(glows_of(handle, instance.definition, instance.model, nodes, &glow, scale));
     }
-    choose(history, view.key.view, view.camera.position, candidates)
+    candidates
 }
 
 /// The glow lights last drawn, by view (`sim.lights`' `glow`).

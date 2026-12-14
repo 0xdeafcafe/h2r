@@ -206,6 +206,13 @@ pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<GuestLight>> {
 /// its fade weight (docs/engine/native-render/lighting/glow-lights.md).
 #[cfg(feature = "desktop-runtime")]
 fn glow_json(view: u8, g: &render_bridge::native_lights::glow::Glow) -> Value {
+    if g.handle == u32::MAX {
+        return json!({
+            "source": "structure", "view": view, "bsp": handle(g.definition), "shader": handle(g.model),
+            "region": g.region, "position": g.origin, "radius": g.radius, "area": g.area,
+            "colour": g.colour, "strength": g.strength, "weight": g.weight,
+        });
+    }
     json!({
         "source": "glow",
         "view": view,
@@ -392,6 +399,10 @@ mod tests {
         let row = &v["glow"][0];
         assert_eq!(row["source"], "glow");
         assert_eq!(row["object"], "0xe1a00012");
+        let patch = glow_json(0, &Glow { handle: u32::MAX, ..camo });
+        assert_eq!(patch["source"], "structure");
+        assert!(patch.get("object").is_none());
+        assert_eq!(patch["shader"], row["model"]);
         assert_eq!(row["position"], json!([106.0, -108.0, 2.0]));
         assert_eq!(row["colour"][2], 1.0);
         assert_eq!((row["region"].as_u64(), row["area"].as_f64().map(|a| (a * 100.0).round())), (Some(0), Some(12.0)));
