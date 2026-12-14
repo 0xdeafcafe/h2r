@@ -64,6 +64,10 @@ struct Look {
     reflect: vec4<f32>,
     facing: vec4<f32>,
     grazing: vec4<f32>,
+    // The live atmosphere's multipliers for baked data only.
+    ambient: vec4<f32>,
+    horizon: vec4<f32>,
+    direct: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> look: Look;
@@ -374,8 +378,11 @@ fn fs_main(v: V) -> Out {
     let distance = length(to_eye);
     let view = to_eye / max(distance, 1e-6);
     let exposure = look.modes.x;
-    let light = water_light(v.lightmap, n);
-    let light_level = dot(light, vec3<f32>(0.212656, 0.715158, 0.0721856));
+    let baked = water_light(v.lightmap, n);
+    let light = baked * look.ambient.rgb;
+    // The cube's sun mask tests the original lightmap. The live
+    // illuminant scales the selected glint independently of bounce light.
+    let light_level = dot(baked, vec3<f32>(0.212656, 0.715158, 0.0721856));
 
     // The scene behind, bent by the slope.
     let frag_w = 1.0 / v.position.w;
@@ -423,8 +430,8 @@ fn fs_main(v: V) -> Out {
     let r = reflect(-view, n);
     let cube = textureSampleLevel(environment, clamped_map, r, 0.0);
     let cube_rgb = water_degamma(cube.rgb, 1.0) * look.colour.y * exposure;
-    let sky = cube_rgb * min(cube.a, look.colour.z);
-    let sun = cube_rgb * clamp(cube.a - look.colour.z, 0.0, 1.0) * pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0);
+    let sky = cube_rgb * min(cube.a, look.colour.z) * look.horizon.rgb;
+    let sun = cube_rgb * clamp(cube.a - look.colour.z, 0.0, 1.0) * pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0) * look.direct.rgb;
     let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, xps_ssr_probe_dir(r), 0.0);
     var reflection = sky + sun;
     if (look.modes.y > 0.5) {
@@ -514,7 +521,7 @@ fn fs_main(v: V) -> Out {
         // Cube texels and the live probe are already display colours.
         // Applying the HDR tone curve again bleaches the horizon.
         let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;
-        let reflected = select(cube.rgb, probe.rgb, live) * ramp.rgb;
+        let reflected = select(cube.rgb * look.horizon.rgb, probe.rgb, live) * ramp.rgb;
         let coverage = clamp(bank * ramp.a * look.modes.w, 0.0, 1.0);
         let over = mix(scene_here, reflected, coverage);
         return Out(vec4<f32>(mix(over, water_to_screen(foam), amount), 1.0), depth);

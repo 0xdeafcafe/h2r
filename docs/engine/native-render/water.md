@@ -206,6 +206,10 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 
 The stage copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
 
+Under Dynamic lighting, both adapters read `water::Daylight` once per view. At the authored sun or without a live atmospheric tint, the three multipliers are one. The sky mean scales baked irradiance for the water body, diffuse term and foam. The static cube follows the low sky. Its glint uses the original lightmap mask and the casting light's own colour and strength. The cube stays in its authored orientation.
+
+The stage leaves local lamps, the refracted scene, the bank background, live probes, mirrors and screen hits in their existing lighting. The atmosphere adapter applies inscatter once, including in a held view without cascades. The underside and the fullscreen underwater pass share the same fog colour from `atmosphere::fog_colour`.
+
 ### Reflections
 
 | Reflections | The water reflects | Fresnel |

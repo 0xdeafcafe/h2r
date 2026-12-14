@@ -322,7 +322,7 @@ fn the_look_block_carries_the_slope_layers_and_the_cube_flag() {
     let b = look_block(&l, 10.0, 1.0, Mode::Full, [0.0; 3], [0.0; 2]);
     assert_eq!(b[4 * 24 + 1], 0.6);
     assert_eq!(&b[4 * 25..4 * 26], &[0.3, 0.5, 0.48, 0.1]);
-    assert_eq!(&b[4 * 26..], &[1.0; 4]);
+    assert_eq!(&b[4 * 26..4 * 27], &[1.0; 4]);
     assert_eq!((b[4 * 24], b[4 * 14 + 1]), (1.0, 1.0), "a cube look takes Planar's row");
     let b = look_block(&l, 10.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
     assert_eq!(b[4 * 14 + 1], 0.0);
@@ -505,6 +505,62 @@ fn the_look_block_carries_no_dynamic_lights() {
     let off = look_block(&l, 0.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
     assert_eq!(off[4 * 17 + 3], 1.0);
     assert_eq!(off[4 * 17 + 2], 0.0);
+}
+
+#[test]
+fn water_daylight_changes_only_baked_terms() {
+    use crate::atmosphere::{Look as AirLook, model, sky_tint};
+    use crate::day_cycle::Light;
+
+    let air = AirLook::default();
+    let tables = model::Tables::new(model::Air::of(&air));
+    let tag = [0.8, 0.0, 0.6];
+    let sky = |sun| sky_tint(&tables, sun, tag, air.repaint, [0.01, 0.02, 0.03]);
+    let original = look_block(&look(), 3.5, 1.0, Mode::Full, [2.0; 3], [1.0, 2.0]);
+    assert_eq!(&original[4 * 27..], &[1.0; 12]);
+    assert!(Daylight::of(&sky(tag), &Light::sun(tag), 1.0, false).is_none());
+
+    let night = sky([0.0, 0.0, -1.0]);
+    let mut light = Light::sun(night.to_sun);
+    light.weight = 0.0;
+    let day = Daylight::of(&night, &light, 1.0, false).unwrap();
+    let mut block = original;
+    day.set_look(&mut block);
+    assert_eq!(&block[..4 * 27], &original[..4 * 27]);
+    assert_eq!(block[108..111], night.mean());
+    assert!(block[108..111].iter().all(|&c| c < 1.0));
+    assert_eq!(block[112..115], night.haze);
+    assert_eq!(block[116..119], [0.0; 3]);
+
+    light.moon = Some([0.4, 0.52, 1.0]);
+    light.weight = 0.04;
+    let moon = Daylight::of(&night, &light, 1.0, true).unwrap();
+    assert_eq!(moon.direct, [0.4 * 0.04, 0.52 * 0.04, 0.04]);
+    assert_eq!(moon.horizon, night.fog([1.0; 3]));
+
+    let pitch = 1.096_594_7f32.to_radians();
+    let dusk = sky([pitch.cos(), 0.0, pitch.sin()]);
+    let low = Daylight::of(&dusk, &Light::sun(dusk.to_sun), 1.0, false).unwrap();
+    assert_eq!(low.direct, dusk.light);
+    assert!(1.0 > low.direct[0] && low.direct[0] > low.direct[1] && low.direct[1] > low.direct[2]);
+    assert_ne!(low.direct, low.ambient);
+}
+
+#[test]
+fn water_daylight_leaves_live_scene_samples_alone() {
+    let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("let light = baked * look.ambient.rgb;"));
+    assert!(flat.contains("let light_level = dot(baked,"));
+    assert!(flat.contains("let sky = cube_rgb * min(cube.a, look.colour.z) * look.horizon.rgb;"));
+    assert!(flat.contains("pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0) * look.direct.rgb;"));
+    assert!(flat.contains("let refraction = mix(water_body, scene,"));
+    assert!(flat.contains("if (xps_ssr.eye.w > 0.5) { base = probe.rgb; }"));
+    assert!(flat.contains("got = mix(base, h.rgb, h.a);"));
+    assert!(flat.contains("select(cube.rgb * look.horizon.rgb, probe.rgb, live)"));
+    assert!(flat.contains("let banked = mix(behind, water, bank);"));
+    assert_eq!(flat.matches("look.ambient").count(), 1);
+    assert_eq!(flat.matches("look.horizon").count(), 2);
+    assert_eq!(flat.matches("look.direct").count(), 1);
 }
 
 /// Under Full a fragment at a lake mirror's height reads the mirror

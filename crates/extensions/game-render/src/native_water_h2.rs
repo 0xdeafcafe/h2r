@@ -738,7 +738,17 @@ pub fn draw(
     let water = gpu.level_water()?;
     let c = view.constants[7];
     let eye = [c[0], c[1], c[2]];
-    let blocks = water.looks().map(|(l, curves)| native_render::water::look_block(l, time, EXPOSURE, mode, eye, curves)).collect();
+    let daylight = native_render::water::Daylight::now();
+    let blocks = water
+        .looks()
+        .map(|(l, curves)| {
+            let mut block = native_render::water::look_block(l, time, EXPOSURE, mode, eye, curves);
+            if let Some(day) = daylight {
+                day.set_look(&mut block);
+            }
+            block
+        })
+        .collect();
     water.retessellate(&t.device, eye);
     let frame: Vec<u8> = native_render::family::frame_bytes(view).iter().flat_map(|f| f.to_ne_bytes()).collect();
     // No effect of Halo 2 starts a ripple here: the contacts the engine
