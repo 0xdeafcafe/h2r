@@ -539,6 +539,10 @@ pub enum Action {
     /// (`App::open_page`): every menu row that opens a page and
     /// `shell.open {page}` run this.
     OpenPage(String),
+    /// A deep link by where it points ([`shell::Dest`], `App::go`): a
+    /// queued route (a field's reference to a placement) resolves where
+    /// every other one does.
+    Go(shell::Dest),
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -1776,7 +1780,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -2158,6 +2162,11 @@ impl App {
             Action::OpenEngineVr => self.open_link_page(shell::LinkPage::Vr),
             Action::OpenPage(key) => {
                 if let Err(why) = self.open_page(&key) {
+                    self.error(why);
+                }
+            }
+            Action::Go(dest) => {
+                if let Err(why) = self.go(dest) {
                     self.error(why);
                 }
             }
