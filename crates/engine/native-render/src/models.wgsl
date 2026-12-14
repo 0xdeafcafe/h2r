@@ -82,6 +82,9 @@ struct V {
     @location(2) @interpolate(flat) highlight: vec4<f32>,
     // One corner of the triangle by its index (see world.wgsl).
     @location(3) bary: vec3<f32>,
+    // The vertex's own light: rgb at half range, a 1 where it has one
+    // (`GpuModels::set_vertex_light`), 0 where the frame's light lights it.
+    @location(4) light: vec4<f32>,
 };
 
 @vertex
@@ -93,6 +96,7 @@ fn vs_main(
     @location(2) normal: vec3<f32>,
     @location(3) node_index: vec4<u32>,
     @location(4) weight: vec4<f32>,
+    @location(5) light: vec4<f32>,
 ) -> V {
     let inst = instances[instance];
     var p = vec3<f32>(0.0);
@@ -116,6 +120,7 @@ fn vs_main(
     out.uv = uv;
     out.normal = n;
     out.highlight = unpack4x8unorm(inst.highlight);
+    out.light = light;
     let corner = vertex % 3u;
     out.bary = vec3<f32>(f32(corner == 0u), f32(corner == 1u), f32(corner == 2u));
     return out;
@@ -164,8 +169,15 @@ fn fs_main(v: V) -> Out {
     let len = length(v.normal);
     var lit = frame.ambient.rgb;
     if (len > 1e-6) {
-        lit = lit + frame.light.w * max(dot(v.normal / len, frame.light.xyz), 0.0);
+        let facing = max(dot(v.normal / len, frame.light.xyz), 0.0);
+        // A vertex with its own light (a terrain patch's, the level's
+        // lightmap under it) takes the facing term relative to level ground
+        // under the same light, so level ground draws its light whole
+        // (`model_gpu::lit`).
+        let relative = min(facing / max(frame.light.z, 0.25), 2.0);
+        lit = lit + frame.light.w * mix(facing, relative, v.light.a);
     }
+    lit = lit * mix(vec3<f32>(1.0), v.light.rgb * 2.0, v.light.a);
     var c = mix(base.rgb * lit, v.highlight.rgb, v.highlight.a);
     let mode = frame.depth.w;
     if (mode > 6.5) {

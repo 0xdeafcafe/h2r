@@ -67,6 +67,9 @@ impl Uploaded {
         if !model.parts.is_empty() {
             self.gpu.set_part_boxes(index, model.parts.clone());
         }
+        if !model.light.is_empty() {
+            self.gpu.set_vertex_light(&self.device, index, &model.light);
+        }
         self.models.push((Arc::clone(model), index));
         index
     }

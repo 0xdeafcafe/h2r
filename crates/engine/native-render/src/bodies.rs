@@ -109,6 +109,10 @@ mod published {
         /// the body's sphere (`instances::part_boxes`); empty culls by the
         /// sphere alone.
         pub parts: Vec<crate::instances::PartBox>,
+        /// A light a vertex of `model`, in its vertex order
+        /// (`model_gpu::vertex_light`, `GpuModels::set_vertex_light`); empty
+        /// for a model the group's light alone lights.
+        pub light: Vec<[u8; 4]>,
     }
 
     /// What the game published for the frame.

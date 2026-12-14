@@ -120,6 +120,7 @@ pub fn load_with(entry: &Entry, open: &crate::skulls_model::gpu::Open<'_>) -> Re
             model: loaded.model,
             bases,
             parts: Vec::new(),
+            light: Vec::new(),
         }),
         mesh,
         source: format!("{tag} in {name}"),
@@ -347,7 +348,7 @@ mod tests {
     fn model() -> Arc<BodyModel> {
         Arc::new(BodyModel {
             model: Model::default(),
-            bases: Vec::new(), parts: Vec::new(),
+            bases: Vec::new(), parts: Vec::new(), light: Vec::new(),
         })
     }
 
