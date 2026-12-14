@@ -57,6 +57,12 @@ pub struct Facet {
     /// Resolved by the ladder at the build ([`ladder`]).
     #[serde(default)]
     pub ladder: bool,
+    /// A bound facet the build refits: its writer fits the donor's value
+    /// to the object's own body (`vehicle.drive`: a donor's drive on the
+    /// vehicle's own ground points), so it climbs the ladder as a portable
+    /// one does, and a `none` row climbs on to the kind donor.
+    #[serde(default)]
+    pub refit: bool,
     pub holds: String,
 }
 
@@ -331,7 +337,7 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
     if at_home(own) && !lacks_hud(own, &subject.object) && !lacks_hud(x, &subject.object) {
         return Ok(step(Rung::Own, None));
     }
-    if facet.fit == Fit::Bound {
+    if facet.fit == Fit::Bound && !facet.refit {
         return Ok(step(Rung::Bound, None));
     }
     let usable = |k: &TagKey| {
@@ -363,9 +369,11 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
             return Ok(step(Rung::Role, Some(k)));
         }
     }
+    // A refitted facet still needs a value where the role has no object
+    // (a `none` row): it climbs on to the kind donor.
     match own_row(x, &subject.role) {
         Own::Tag(k) if usable(k) => return Ok(step(Rung::Role, Some(k))),
-        Own::None => return Ok(step(Rung::Absent, None)),
+        Own::None if !facet.refit => return Ok(step(Rung::Absent, None)),
         _ => {}
     }
     if let Some(alias) = x.aliases.get(&subject.role) {
@@ -380,7 +388,7 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
         }
         match own_row(x, alias) {
             Own::Tag(k) if usable(k) => return Ok(step(Rung::Alias, Some(k))),
-            Own::None => return Ok(step(Rung::Absent, None)),
+            Own::None if !facet.refit => return Ok(step(Rung::Absent, None)),
             _ => {}
         }
     }

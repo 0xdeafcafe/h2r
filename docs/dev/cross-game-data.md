@@ -1,8 +1,8 @@
 # Cross-game data: facets, filled once, resolved by role
 
-Status: Slices 0 and 1 built (the catalogue, the home table, `h2 sandbox explain`, the ladder for `unit.hud` and `weapon.hud`); slices 2 to 7 are design. "Today's patches" lists the code the later slices replace.
-Code: `crates/tools/workspace/src/{facets.rs,facets.yaml}` (catalogue, ladder, report), `sandbox_source.rs` (the writers, `SandboxSource::fill`), `level_sandbox.rs` (`ImageEntry::homes`), `crates/apps/h2-tools/src/sandbox_cmd.rs` (`h2 sandbox explain`). Later slices replace parts of `crates/tools/workspace/src/{sandbox,sandbox_source,sandbox_globals,sandbox_health}.rs`, `crates/engine/sim-objects/src/{movement,steps}.rs` and `crates/extensions/game-core/src/{hud,hud_swap}.rs`.
-Tests: `crates/tools/workspace/src/{facets_tests,sandbox_unit_hud_tests,sandbox_weapon_hud_tests,sandbox_tests,level_sandbox_tests}.rs`.
+Status: Slices 0 and 1 built (the catalogue, the home table, `h2 sandbox explain`, the ladder for `unit.hud`, `weapon.hud`, `vehicle.prompts` and the wheeled `vehicle.drive`, both ways); slices 2 to 7 are design. "Today's patches" lists the code the later slices replace.
+Code: `crates/tools/workspace/src/{facets.rs,facets.yaml}` (catalogue, ladder, report), `sandbox_source.rs` (the writers, `SandboxSource::fill`), `sandbox_source/vehicle_drive.rs` and `vehicle_drive/wheeled.rs` (`vehicle.drive`), `crates/formats/tags/src/facets.rs` (the drive readers and makers a game registers), `crates/games/h1-sim/src/drive_facets.rs` (Halo 1's), `crates/games/h1-contract/src/physics/entry.rs` (`from_halo2_points`), `level_sandbox.rs` (`ImageEntry::homes`), `crates/apps/h2-tools/src/sandbox_cmd.rs` (`h2 sandbox explain`). Later slices replace parts of `crates/tools/workspace/src/{sandbox,sandbox_source,sandbox_globals,sandbox_health}.rs`, `crates/engine/sim-objects/src/{movement,steps}.rs` and `crates/extensions/game-core/src/{hud,hud_swap}.rs`.
+Tests: `crates/tools/workspace/src/{facets_tests,sandbox_unit_hud_tests,sandbox_weapon_hud_tests,sandbox_vehicle_drive_tests,sandbox_tests,level_sandbox_tests}.rs`, `crates/games/h1-sim/src/drive_facets_tests.rs`, `crates/games/h1-contract/src/physics/tests.rs`.
 Switch: none.
 
 Any game's bipeds, weapons, vehicles, HUDs and globals join any sandbox mix
@@ -72,7 +72,9 @@ another game's units.
 The catalogue is data: `crates/tools/workspace/src/facets.yaml`, read by
 `workspace::facets::catalogue`. A row there is a facet; `ladder: true`
 marks the facets the build resolves by the ladder (`unit.hud`,
-`weapon.hud`, `vehicle.prompts`). The rest are listed by `h2 sandbox explain` with the axis
+`weapon.hud`, `vehicle.drive`, `vehicle.prompts`); `refit: true` marks a
+bound facet whose writer fits the donor's value to the object's own body,
+so it climbs the ladder (`vehicle.drive`). The rest are listed by `h2 sandbox explain` with the axis
 whose sandbox gives them through its own tables.
 
 | Kind | Facet | Holds | Axis | Fit |
@@ -88,7 +90,7 @@ whose sandbox gives them through its own tables.
 | | `weapon.triggers` | triggers, barrels, charge, heat | `weapons` | bound |
 | | `weapon.aim` | aim assist, magnetism, lock-on | `weapons` | bound |
 | | `weapon.melee` | the weapon's own blows | `weapons` | bound |
-| vehicle | `vehicle.drive` | physics type, engine, suspension, boost | `vehicles` | bound |
+| vehicle | `vehicle.drive` | physics type, engine, gears, ground laws, friction points (ladder, refit: [below](#vehicledrive)) | `gameplay` | bound |
 | | `vehicle.behaviour` | flight, hover, turret and detach rules | `vehicles` | bound |
 | | `vehicle.seats` | seats and their weapons | `vehicles` | bound |
 | HUD | `hud.parts` | named parts: shield meter, health meter, grenades, sensor frame, scoreboard | `hud` | portable |
@@ -160,12 +162,12 @@ flowchart TD
 
 | Rung | Source | Built for |
 |---|---|---|
-| 1 | the object's own facet | `unit.hud`, `weapon.hud` |
-| 2 | the axis's sandbox, same role. A weapon prefers a direct row for its `hud_role` or a precision tag’s own row before its shared starting role | `unit.hud`, `weapon.hud` |
+| 1 | the object's own facet | `unit.hud`, `weapon.hud`, `vehicle.drive` |
+| 2 | the axis's sandbox, same role. A weapon prefers a direct row for its `hud_role` or a precision tag’s own row before its shared starting role | `unit.hud`, `weapon.hud`, `vehicle.drive` |
 | 3 | the axis's sandbox, the role's alias | `weapon.hud` (no unit role has an alias) |
-| none-row | the axis's sandbox says `none` for the role: the object's own | `weapon.hud` |
-| 4 | the axis's sandbox's kind donor (`donors: { unit: player.multiplayer }`) | `unit.hud`; later the match's movement table, `player.elite.{camera,vitality}` |
-| 5 | bound: no fill | later the vehicle rows of `movement::route` |
+| none-row | the axis's sandbox says `none` for the role: the object's own (a `refit` facet climbs on to rung 4) | `weapon.hud` |
+| 4 | the axis's sandbox's kind donor (`donors: { unit: player.multiplayer }`) | `unit.hud`; `vehicle.drive` by the vehicle's type (`donors.vehicle.type1`, found by the writer, which reads the type); later the match's movement table, `player.elite.{camera,vitality}` |
+| 5 | bound: no fill (a `refit` facet climbs rungs 2 to 4 instead) | the bound facets not on the ladder |
 | gap | a named error (`facets::Gap`: object, role, facet, axis, sandbox); nothing falls back in silence | every ladder facet |
 
 A donor must itself be at home under the axis's model: an object a
@@ -177,8 +179,8 @@ sandbox rows feed the ladder:
 
 | Row | Means | Shipped |
 |---|---|---|
-| `homes: { <facet>: [models] }` | the models this sandbox's objects carry the facet for; absent, its own model | Each shipped sandbox supplies its own unit HUD |
-| `donors: { <kind>: <role> }` | the role whose object fills a kind's gap (rung 4) | all three: `unit: player.multiplayer` |
+| `homes: { <facet>: [models] }` | the models this sandbox's objects carry the facet for; absent, its own model | each shipped sandbox supplies its own unit HUD; Halo 2's and Halo 3's vehicles carry `vehicle.drive` for `halo2` and `halo3` (both run their Halo 2 drive fields; under `halo1` a wheeled one gets an `h1mv` record made) |
+| `donors: { <kind>: <role> }` | the role whose object fills a kind's gap (rung 4); `vehicle.type<N>`: the role whose drive a vehicle of type N takes when the role has no object | all three: `unit: player.multiplayer` and `vehicle.type1: vehicle.warthog` |
 
 Worked rows, all from the one ladder:
 
@@ -196,7 +198,9 @@ Worked rows, all from the one ladder:
 | the same | a Halo 2 Grunt, `unit.movement` | 4 | Halo 3's kind donor's numbers |
 | `hud=halo2,gameplay=halo1` | the HUD, `hud.parts.health_meter` | 2 | the part Halo 2's sandbox declares for a model that shows health |
 | `halo1` | the borrowed Elite, `unit.hud` | 4 | the multiplayer cyborg's (`unit.camera` and `unit.vitality` stay Elite row fields until slice 4) |
-| `vehicles=halo2,gameplay=halo3` | Halo 2's Warthog, `vehicle.drive` | 5 | bound: see Runtime |
+| `vehicles=halo2,gameplay=halo3` | Halo 2's Warthog, `vehicle.drive` | 1 | its own (Halo 2's `homes`: `halo2`, `halo3`) |
+| `vehicles=halo2,gameplay=halo1` | Halo 2's Warthog, `vehicle.drive` | 2 | an `h1mv` record of its own friction points and Halo 1's Warthog's tuning ([below](#vehicledrive)) |
+| `vehicles=halo1,gameplay=halo2` | Halo 1's Warthog, `vehicle.drive` | 2 | Halo 2's Warthog's drive on Halo 1's own mass points ([below](#vehicledrive)) |
 
 A HUD part works the same way in both directions. A model declares the
 parts it needs drawn (`health_meter` for a model with lasting health). A
@@ -206,7 +210,7 @@ when a model asks. The build selects parts by need, independently of the games i
 `SandboxSource` resolves the ladder when it opens (a gap fails the build
 there) and writes each fill into the image's copy of the tag as it reads
 it, by the facet's writer (`SandboxSource::fill`: `unit.hud` copies the
-donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its item prompt strings (`item +0xcc..+0xf0`, `sandbox_source::WEAPON_PROMPTS`); `vehicle.prompts` each seat's entry prompt (`seats[].enter_seat_string`, `vehi +0x1c8`, `+0x84`) and the flip prompt (`vehi +0x21c`),
+donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its item prompt strings (`item +0xcc..+0xf0`, `sandbox_source::WEAPON_PROMPTS`); `vehicle.prompts` each seat's entry prompt (`seats[].enter_seat_string`, `vehi +0x1c8`, `+0x84`) and the flip prompt (`vehi +0x21c`); `vehicle.drive` the donor's drive refitted onto the vehicle's own ground points, or the gameplay model's record made from them, planned when the source opens ([below](#vehicledrive)),
 `weap +0x2b0`). It records:
 
 | Record | Where | Read by |
@@ -214,6 +218,60 @@ donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its it
 | per datum: each ladder facet's home after the build (`unit.hud` to `halo2`) | the image entry's `homes`, beside `formats` (`ImageEntry::homes`) | nothing yet; the seams' routing reads it in slice 5 |
 | per fill: object, facet, rung, donor (a fill whose value the object already had is left out) | `Applied::fills` | tests |
 | the resolved rows | the image id | a changed donor is a new image |
+
+### `vehicle.drive`
+
+A bound facet the build fills both ways (`sandbox_source/vehicle_drive.rs`).
+A vehicle whose drive is not at home under the gameplay axis's model
+climbs to a donor of its type: the gameplay sandbox's vehicle of its role
+or alias, else its `donors.vehicle.type<N>` row. A role or alias donor of
+another type is skipped for the type row (a Mongoose aliased to Halo 1's
+Ghost takes no hover words). Games register, by movement model word, a
+reader of their vehicles' own drive and a maker of their own drive record
+(`tags::facets::{DriveReader, DriveMaker}`). Halo 1's are
+`h1_sim::drive_facets`, registered by `h1_sim::register` beside its
+movement step and by `boot::install_tag_definitions`
+(`boot::register_level_build`), which every binary that reads a tag calls
+first: the headless host, the lab, Studio and the desktop build alike.
+
+| Own model has a reader | Gameplay model has a maker | The build |
+|---|---|---|
+| yes | - | refit: the donor's Halo 2 drive onto the vehicle's own points (a converted Halo 1 vehicle under Halo 2's or Halo 3's gameplay) |
+| no | yes | make: the gameplay model's record from the vehicle's own points (a Halo 2 or Halo 3 vehicle under Halo 1's gameplay) |
+| no | no | a build error naming the missing reader and maker |
+
+One writer and one maker per type (`vehicle_drive/<type>.rs`); wheeled
+(type 1) is built, the other types are left alone, as is a vehicle the
+reader finds no own drive for (no `h1mv` entry).
+
+Refit:
+
+| Tag | What the build writes |
+|---|---|
+| `vehi` | the donor's drive as one span from one donor (`DRIVE_SPAN`: type, control, speeds, turns, slides, engine, gears and the rest of `+0x1f0..+0x284` that is drive; `GROUND_SPAN`: `+0x2ac..+0x2e8`), the engine moment and gear torques scaled by own mass over the donor's |
+| `vehi` friction points | one per own point, written left and right alternating, front to back; marker, radius, powered and front or rear turning from the own point; the tuning from the donor's matching point (a point ahead of the own points' middle takes the donor's front-turning points, one behind the others); region none |
+| `mode` | a marker group per point (`drive_point_<n>`), on node 0, at the point's place, rotated from its forward and up |
+| `phmo` | the converter's own bodies, the mass the vehicle's own (each body's mass and inertia scaled alike) |
+
+Make (Halo 1's maker, `h1_sim::drive_facets::make_entry` and
+`h1_contract::physics::entry::from_halo2_points`):
+
+| Part | From |
+|---|---|
+| `h1mv` `phys` mass points | one per friction point, in its order: its marker's place in the object (through the render model's nodes), its radius; one with the powered bit rides a powered mass point, the others none; the tuning the donor's matching mass point's (front or back half) |
+| `h1mv` `phys` root | the donor's, the mass the physics model's, the centre of mass the points' middle, moments and inertial matrices scaled by the mass ratio |
+| `h1mv` vehicle, unit, materials, player words | the donor's (Halo 1's Warthog by role, else `donors.vehicle.type1` in `halo1.sandbox.yaml`), whole |
+| `h1mv` nodes, tail | the render model's node 0; the donor's flags, no suspension animations |
+| `vehi` | the `H1MV` mark at `obje +0xa4` and the record's datum at `+0xa8` |
+
+The record sits at the vehicle's path in group `h1mv`; the source serves
+it with the level's tags. The reader's source (Halo 1's `h1mv`) is not
+changed. A wheeled vehicle with no donor of its type is a build error
+naming it, as is a friction point whose marker its render model lacks.
+Two vehicles that share a model and need different markers or masses are
+an error too. Known limits: a Halo 3 donor's friction material index is
+copied as stored, not remapped to the level's globals; which step runs a
+made vehicle is the engine's selection, not the build's.
 
 ### `h2 sandbox explain`
 
