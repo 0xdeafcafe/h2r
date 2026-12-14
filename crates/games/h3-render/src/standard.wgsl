@@ -121,7 +121,7 @@ struct Batch {
     sway: vec4<f32>,
     // A halogram's overlay (`h3::world::OVERLAY`, floats 248 to 255): x the
     // kind (0 none, 1 additive_detail, 2 multiply_and_additive_detail, 3
-    // multiply), y
+    // multiply, 4 additive), y
     // overlay_intensity, w the multiply map's curve; overlay_tint. Its maps
     // are the second map (overlay_map), the alpha test map slot
     // (overlay_detail_map) and the multiply map slot (overlay_multiply_map),
@@ -800,23 +800,20 @@ fn fs_main(v: V) -> Out {
         emit = albedo * batch.illum_color.rgb * h3_intensity() * h3_camera.y;
     }
     if (batch.overlay.x > 0.5) {
-        // The halogram's overlay (multiply_and_additive_detail's glow times
-        // the multiply map, then both's additive term): the overlay map
-        // times its detail map times the detail multiplier, tinted, times
-        // overlay_intensity, added after the glow's exposure.
-        let ov = h3_degamma(second.rgb, batch.base_curve[2]) * h3_degamma(alpha_test.rgb, batch.detail_curve[2])
-            * H3_DETAIL_MULTIPLIER * batch.overlay_tint.rgb * batch.overlay.y;
-        var glow = emit;
-        if (batch.overlay.x > 1.5) {
-            glow = glow * h3_degamma(multiply.rgb, batch.overlay.w);
-        }
-        if (batch.overlay.x > 2.5) {
-            // overlay=multiply: the glow times overlay_map, tinted
-            // (`mul r1.xyz, r1, c107; mul r1.xyz, r1, c236.x`, then
-            // `mul r0.xyz, r1, r0`).
-            emit = emit * h3_degamma(second.rgb, batch.base_curve[2]) * batch.overlay_tint.rgb * batch.overlay.y;
+        // The single-map options use the tinted overlay directly. The
+        // detail multiplier belongs only to the two detail options.
+        let overlay = h3_degamma(second.rgb, batch.base_curve[2]) * batch.overlay_tint.rgb * batch.overlay.y;
+        if (batch.overlay.x > 3.5) {
+            // editor_gizmo, static_per_pixel 17, 21, 25: add after the
+            // glow's alternate exposure and before edge fade.
+            emit += overlay;
+        } else if (batch.overlay.x > 2.5) {
+            emit *= overlay;
         } else {
-            emit = glow + ov;
+            if (batch.overlay.x > 1.5) {
+                emit *= h3_degamma(multiply.rgb, batch.overlay.w);
+            }
+            emit += overlay * h3_degamma(alpha_test.rgb, batch.detail_curve[2]) * H3_DETAIL_MULTIPLIER;
         }
     }
     // The blended arms (`h3::reference::blended`): the albedo entry

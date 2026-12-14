@@ -371,6 +371,10 @@ fn append(
         &mut scripts,
         prefix.tail,
     )?;
+    let wake = match room {
+        Some(room) => actors::disposal(&mut nodes, &mut scripts, &globals, wake, room)?,
+        None => wake,
+    };
     nodes.link(wake, gate);
     fade::install(root, nodes, scripts, globals);
     Ok(())

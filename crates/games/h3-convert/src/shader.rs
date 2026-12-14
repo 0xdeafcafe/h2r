@@ -122,10 +122,10 @@ pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_ble
 /// "The halogram family").
 pub const HALOGRAM: &[(&str, &[&str])] = &[
     ("albedo", &["default", "constant_color"]),
-    ("self_illumination", &["simple", "illum_detail", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
+    ("self_illumination", &["simple", "illum_detail", "self_illum_times_diffuse", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("warp", &["none", "from_texture"]),
-    ("overlay", &["none", "additive_detail", "multiply_and_additive_detail", "multiply"]),
+    ("overlay", &["none", "additive", "additive_detail", "multiply_and_additive_detail", "multiply"]),
     ("edge_fade", &["simple", "none"]),
 ];
 
@@ -921,6 +921,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             // overlay, detail.
             if family == Family::Halogram {
                 let kind = match pick_of("overlay") {
+                    "additive" => Some(h3_tags::shader::OverlayKind::Additive),
                     "additive_detail" => Some(h3_tags::shader::OverlayKind::AdditiveDetail),
                     "multiply_and_additive_detail" => Some(h3_tags::shader::OverlayKind::MultiplyAndAdditiveDetail),
                     "multiply" => Some(h3_tags::shader::OverlayKind::Multiply),
@@ -930,11 +931,11 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     let mut o = h3_tags::shader::Overlay { kind, ..Default::default() };
                     for (k, name) in ["overlay_multiply_map", "overlay_map", "overlay_detail_map"].iter().enumerate() {
                         // The multiply map is the multiply-and-additive
-                        // option's alone; `multiply` has no detail map.
+                        // option's alone. Single-map overlays use slot 1.
                         let wanted = match kind {
                             h3_tags::shader::OverlayKind::AdditiveDetail => k > 0,
                             h3_tags::shader::OverlayKind::MultiplyAndAdditiveDetail => true,
-                            h3_tags::shader::OverlayKind::Multiply => k == 1,
+                            h3_tags::shader::OverlayKind::Multiply | h3_tags::shader::OverlayKind::Additive => k == 1,
                         };
                         if !wanted {
                             continue;

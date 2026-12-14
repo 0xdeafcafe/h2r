@@ -456,6 +456,29 @@ fn disc_warehouse_room_a() {
     let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
     let mut program = Program::read(&mission.scenario.root).unwrap();
     let plan = workertown_to_warehouse(&set.main, &mission, &program).unwrap();
+    let read = |p: &Program, last| disposal::read(&mission, p, &plan, last);
+    let (groups, steps) = read(&program, 6).unwrap();
+    assert!(groups.squads.is_empty());
+    assert!(steps.iter().map(|s| s.control).eq([
+        "g_wh_obj_control", "g_lb_obj_control", "g_fb_obj_control", "g_la_obj_control",
+        "g_fs_obj_control",
+    ]));
+    assert!(steps.iter().flat_map(|s| s.groups.iter().map(|g| g.0)).eq([14, 10, 19, 25, 28, 32]));
+    // The initial Lakebed group (26) is a sibling of the target.
+    assert!(groups.groups.iter().any(|g| g.index == 25 && g.parent == 7));
+    assert!(!groups.groups.iter().any(|g| g.index == 26));
+    let (partial, prefix) = read(&program, 1).unwrap();
+    assert_eq!(prefix.len(), 1);
+    assert_eq!(prefix[0].groups.len(), 2);
+    assert!(partial.groups.iter().all(|g| g.index <= 14));
+    let at = program.script(disposal::SCRIPT, "dormant").unwrap();
+    let old = program.scripts[at].root.args[6].args[0].kind;
+    program.scripts[at].root.args[6].args[0].kind = Kind::Literal(0x4000_001a);
+    assert!(read(&program, 6).is_err());
+    program.scripts[at].root.args[6].args[0].kind = old;
+    program.scripts[at].root.args.swap(0, 3);
+    assert!(read(&program, 6).is_err());
+    program.scripts[at].root.args.swap(0, 3);
     let room = read_warehouse_room(&set.main, &mission, &program, &plan).unwrap();
     assert_eq!(room.pauses, [1, 1, 1]);
     assert_eq!(room.actors.squads.len(), 9);

@@ -598,6 +598,8 @@ pub enum OverlayKind {
     /// `overlay=multiply`: the glow times `overlay_map` (the second of
     /// [`Overlay::maps`]) times the tint and intensity.
     Multiply = 3,
+    /// Add the tinted overlay map to the exposed glow before edge fade.
+    Additive = 4,
 }
 
 impl OverlayKind {
@@ -606,6 +608,7 @@ impl OverlayKind {
             1 => Some(Self::AdditiveDetail),
             2 => Some(Self::MultiplyAndAdditiveDetail),
             3 => Some(Self::Multiply),
+            4 => Some(Self::Additive),
             _ => None,
         }
     }
@@ -2012,5 +2015,10 @@ mod tests {
         bad[OVERLAY..OVERLAY + 4].copy_from_slice(&9u32.to_le_bytes());
         assert_eq!(Halo3Shader::parse(&bad), None, "an unknown overlay kind");
         assert_eq!(OverlayKind::from_raw(3), Some(OverlayKind::Multiply));
+        let additive = Halo3Shader {
+            overlay: Some(Overlay { kind: OverlayKind::Additive, maps: [None, Some(42), None], ..Default::default() }),
+            ..s
+        };
+        assert_eq!(Halo3Shader::parse(&additive.to_bytes()), Some(additive));
     }
 }

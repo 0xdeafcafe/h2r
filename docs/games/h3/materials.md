@@ -434,7 +434,7 @@ colour = mode 5 ? colour * alpha : colour                                       
 
 ## The halogram family
 
-Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default` or `constant_color` (the glow reads no albedo but `from_diffuse`'s), `self_illumination` `simple`, `illum_detail`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
+Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default` or `constant_color` (the glow reads albedo for `from_diffuse` and `self_illum_times_diffuse`), `self_illumination` `simple`, `illum_detail`, `self_illum_times_diffuse`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
 
 ```text
 t     = |N.V|^edge_fade_power                                                        16, 17 to 19 (log, mulsc, exp)
@@ -455,6 +455,7 @@ The options past `simple`, each traced from a retail halogram's static_per_pixel
 | `self_illumination=plasma` | as the standard family's | the same glow, then the edge fade (`powerup_plasma`, `sentinel_aggressor_shield`) |
 | `self_illumination=from_diffuse` | `base_map`, `detail_map` | the albedo entry point's colour times the colour, intensity and the edge fade (`island_water_edges`, a sky) |
 | `self_illumination=scope_blur` | `self_illum_map` | "Self-illumination options" |
+| `overlay=additive` | `overlay_map` | `glow * g_alt_exposure.x + overlay_map * overlay_tint * overlay_intensity` before edge fade (`editor_gizmo`, static_per_pixel slots 17, 21 and 25) |
 | `overlay=additive_detail` | `overlay_map`, `overlay_detail_map` | `glow * g_alt_exposure.x + overlay_map * overlay_detail_map * 4.59479 * overlay_tint * overlay_intensity`, the overlay not scaled by the exposure term |
 | `overlay=multiply_and_additive_detail` | the same and `overlay_multiply_map` | the glow times the multiply map's rgb, then as `additive_detail`; the fade multiplies the sum (`guardian_halogram`) |
 | `overlay=multiply` | `overlay_map` | the glow times `overlay_map * overlay_tint * overlay_intensity` (`waterfall_mist`) |

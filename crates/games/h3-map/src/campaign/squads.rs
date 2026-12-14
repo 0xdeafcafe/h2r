@@ -56,6 +56,9 @@ pub mod tower;
 #[path = "squads_cell_c.rs"]
 pub mod cell_c;
 
+#[path = "squads_disposal.rs"]
+pub mod disposal;
+
 #[path = "squads_workertown.rs"]
 mod workertown;
 pub use workertown::{
@@ -689,6 +692,22 @@ impl<R: Read + Seek> Reader<'_, R> {
     }
 }
 
+fn squad_groups(root: &Struct) -> Result<Vec<Group>> {
+    fields(root)
+        .block("squad_groups")?
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            Ok(Group {
+                index,
+                name: name(row, "name")?,
+                parent: number(row, "parent_index")?,
+                objective: number(row, "initial_objective_index")?,
+            })
+        })
+        .collect()
+}
+
 fn ancestors(groups: &[Group], parents: impl IntoIterator<Item = i16>) -> Result<Vec<Group>> {
     let mut selected = BTreeSet::new();
     for mut parent in parents {
@@ -798,19 +817,7 @@ fn read_calls_with_empty<R: Read + Seek>(
         .map(|(i, cond, id)| reader.squad(i, cond, id, empty))
         .collect::<Result<Vec<_>>>()?;
     let source = fields(reader.scenario);
-    let all = source
-        .block("squad_groups")?
-        .iter()
-        .enumerate()
-        .map(|(index, row)| {
-            Ok(Group {
-                index,
-                name: name(row, "name")?,
-                parent: number(row, "parent_index")?,
-                objective: number(row, "initial_objective_index")?,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let all = squad_groups(reader.scenario)?;
     let groups = ancestors(&all, squads.iter().map(|s| s.parent))?;
     for g in &groups {
         checked(

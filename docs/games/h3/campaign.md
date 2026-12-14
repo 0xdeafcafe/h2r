@@ -24,6 +24,8 @@ A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. 
 
 The mission wakes the Warehouse thread on its own encounter trigger. Warehouse sets control values 1 through 13, with either `tv_wh_13a` or `tv_wh_13b` satisfying the final wait. It requests saves at 1, 3, 5, 7, 9, 11, 12 and 13.
 
+The independent `gs_disposable_ai` thread marks the Workertown Flood and Marines disposable after Warehouse control becomes positive. The first positive controls in Lakebed B, Factory Arm B, Lakebed A and Floodship mark the preceding Flood groups in turn. Factory targets `gr_lb_flood`, distinct from `gr_lb_flood_init`. `squads_disposal.rs` verifies the source bindings and `warehouse_actors.rs` emits Halo 2 `ai_disposable` calls for the installed sections.
+
 At `tv_enc_warehouse`, `campaign/warehouse_actors.rs` wakes the first Room A placement thread independently of the objective waits. It shares Workertown’s character and equipment palettes, using the Marines’ default teams and explicit Flood team 4. The source places nine squads over four ticks on Heroic and Legendary. The other difficulties omit two infection swarms.
 
 The linker checks every required tag and installs the combined squad and script tables together. If a Room A dependency is absent, the loss report records the omission and Workertown can still run. The script test restores between the Marine and Flood arrivals.
@@ -62,9 +64,7 @@ At Factory control 4, two squads arrive once at most four Flood remain. Three mo
 
 Lakebed A entry transfers the surviving Flood into its objective. Controls 1, 2 and 4 each release a squad once the combat form count drops to six or fewer.
 
-`squads_combat.rs` checks the task filters, uncapped paths, group ancestry and placement order. `campaign/flood_combat.rs` records which single-placement Halo 2 combat squads have survivors at the transfer in checkpointed script globals. Both counters use current living counts. Casualties reduce the count, and squads arriving in Factory after the transfer stay there.
-
-The transfer affects population tests and preserves squad identity.
+`squads_combat.rs` checks the task filters, uncapped paths, group ancestry and placement order. `campaign/flood_combat.rs` records which single-placement Halo 2 combat squads have survivors at the transfer in checkpointed script globals. Both counters use current living counts. Casualties reduce the count, and squads arriving in Factory after the transfer stay there with their original identity.
 
 The remaining task gates, placement command scripts, Marine infection, swarm commands, elite insertion pods, Phantom flights, tactical orders, dialogue, music, navigation prompts and later insertion points remain unlinked.
 
@@ -87,19 +87,19 @@ The exit omits the H3 films, cinematic zone switch, beacon and light cleanup, te
 
 ## Crow's Nest campaign opening
 
-`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero in `mission_base`. `h3-convert/src/scenario/campaign/crows_nest.rs` uses four authored player flags, waits for a player, clears objectives, closes the cinematic door and runs the camera handoff. The title, objective and encounter threads run independently. `disc_campaign_source_scenarios` runs the serialized scripts in the Halo 2 VM and restores state in Cave A and at the Hangar A entrance.
+`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero in `mission_base`. `h3-convert/src/scenario/campaign/crows_nest.rs` uses four authored player flags, waits for a player, clears objectives, closes the cinematic door and runs the camera handoff. `crows_nest/attack.rs` requires three sections and the local actor and vehicle tags to arm the return. It omits Marine encounters and orders, the crane Pelican, pilot physics and shadow toggles, recycling, music and dialogue. Loop 1 stops at the first return checkpoint.
 
 | Trigger | Halo 2 script action |
 |---|---|
-| Camera handoff finishes | Set `g_insertion_index` to 1, wake `020_command_center_start`, close the cinematic door, set `base_obj_control` to 10 and request a save. `020_title1` separately requests its checkpoint after the title waits |
-| Player enters `command_center_intro_marines` | Wait 270 ticks and show objective slot 0 |
+| Camera handoff finishes | Set `g_insertion_index` to 1, wake `020_command_center_start`, close the cinematic door, set `base_obj_control` to 10 and request a save. `020_title1` separately requests its checkpoint after the title waits. Entry into `command_center_intro_marines` starts a 270-tick delay before objective slot 0 appears |
 | Player enters `cave_a_start_trig` | Request a save, set control to 20 and wait for `cave_a_marine_1` on the Cave A thread |
 | Section 1 active and player enters `highway_a_start_trig` | Request a save and set control to 30. Volume 154 prepares `020_00_01_encounter` and 153 activates it |
 | Player enters `hangar_a_start_trig` (one-tick poll) | Wake `020_04_hangar_a`, poll section 2 every five ticks, set control to 40 and sleep one tick. Volume 156 prepares `020_01_03_encounter` and either 155 or 207 activates it |
-| Player enters `hangar_a_entrance_trig` (five-tick polls from here) | Request a save, regroup partners outside the box at `hangar_a_coop_flag` and close `020_03_d2` |
-| Player enters `hangar_a_door_entrance_trig`, `hangar_a_var02`, `hangar_a_var03` in order | Set `var_hangar_a_pos` to 1, 2 and 3 |
-
-With all three zones and the local actor and vehicle tags, `crows_nest/attack.rs` places five ground squads and starts the three Phantom paths. The initial pilot signals at path B point 0, then the attack needs either zero surviving assault troops or position above 1. Phantom 01_5 drops a captain with three Grunts and then two Jackals before releasing 01 to unload another captain and three Grunts one seat at a time. The Marines, crane Pelican, H3 pilot physics and shadow toggles, orders, music, dialogue, later waves and return remain unlinked, so `hangar_a_done` stays false and volumes 195 and 196 stay disabled.
+| `hangar_a_entrance_trig`, then `hangar_a_door_entrance_trig`, `hangar_a_var02`, `hangar_a_var03` at five-tick polls | Request a save, regroup partners at `hangar_a_coop_flag` and close `020_03_d2` at the entrance. The next three volumes set `var_hangar_a_pos` to 1, 2 and 3 |
+| After the pilot signals, either the assault group is empty or position exceeds 1 | Phantom 01_5 drops a captain with three Grunts, then two Jackals. Pilot 01 follows with a captain and three Grunts |
+| Pilot 01 ready and fewer than six reinforcements remain | Pilot 02 drops the 02 squads through Normal. Heroic and Legendary save and use the 03 squads |
+| Pilot 02 signals `covenant_losing` and fewer than four Hangar A Covenant remain | Save and set position 4. On Heroic and Legendary, wait for pilot 03 to drop squads A, C and B and signal departure |
+| Hangar A Covenant cleared | Set `hangar_a_done`, open `020_03_d2` and arm crossing 196 to retained section 1. Independently, `loop01_return_start_trig` sets control to 50. Wait for `cortana_exit_run_trig`, one tick and `cave_a_hwy_marines00_trig` before saving |
 
 ## Tsavo Highway campaign opening
 
@@ -119,10 +119,7 @@ The direct route skips the cinematic input lock, explosion, dialogue and AI vehi
 
 ### Highway crossings
 
-`campaign::transition::opening_switches` binds the forward route from
-`ab` through `de`. The source prepares the next zone before committing
-it. The Halo 2 scenario already holds its descriptors. Only commit
-volumes change the active structure.
+`campaign::transition::opening_switches` binds the forward route from `ab` through `de`. The source prepares the next zone before committing it. The Halo 2 scenario already holds its descriptors. Only commit volumes change the active structure.
 
 | Crossing | Prepare volume | Commit volumes | Shared source BSP | Halo 2 slots |
 |---|---|---|---|---|

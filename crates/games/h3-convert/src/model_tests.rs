@@ -427,6 +427,23 @@ fn sky_child_aligns_both_bind_frames_and_keeps_the_strip_inputs() {
 }
 
 #[test]
+fn an_absent_named_child_socket_uses_the_first_node_while_a_blank_uses_the_origin() {
+    let mut parent = model(vec![mesh(1, false)]);
+    parent.markers.push(sky_marker("socket", [5., 0., 0.], [0., 0., 0., 1.]));
+    let mut child = model(vec![mesh(1, false)]);
+    child.regions[0].permutations.truncate(1);
+    // Inverse of the root's half-turn and translation maps X=0 to
+    // X=2 and X=1 to X=1 in the connection frame.
+    child.nodes[0].translation = [2., 0., 0.];
+    child.nodes[0].rotation = [0., 0., 1., 0.];
+    attach_sky_child(&mut parent, child.clone(), "socket", "absent", "", 1.).unwrap();
+    attach_sky_child(&mut parent, child, "socket", "", "", 1.).unwrap();
+    let points = |i: usize| [0, 1].map(|j| parent.meshes[i].mesh.vertices[j].position[0]);
+    assert_eq!(points(1), [7., 6.]);
+    assert_eq!(points(2), [5., 6.]);
+}
+
+#[test]
 fn sky_child_failures_leave_the_parent_intact() {
     let mut parent = model(vec![mesh(1, false)]);
     parent
@@ -441,7 +458,9 @@ fn sky_child_failures_leave_the_parent_intact() {
     reject(&child, "socket", "", "", 1.); // two permutations
     child.regions[0].permutations.truncate(1);
     reject(&child, "missing", "", "", 1.);
+    child.nodes[0].parent = 0;
     reject(&child, "socket", "missing", "", 1.);
+    child.nodes[0].parent = -1;
     reject(&child, "socket", "", "unknown", 1.);
     reject(&child, "socket", "", "", f32::NAN);
     reject(&child, "socket", "", "", -1.);

@@ -8,8 +8,9 @@
 //!
 //! When Halo 2 is not extracted into the store (or the import cannot start
 //! for another reason), the import says so, no unit is done, and the game
-//! boots; the next prepare tries again. A map that cannot import is that
-//! unit's failure, named; the other maps' units are done.
+//! boots; the next prepare tries again. Each unit reports its own failed map
+//! or unresolved tag errors. A usable level remains registered even when
+//! that unit fails. Shared cast diagnostics belong to the whole import.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
@@ -81,6 +82,21 @@ pub(crate) fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
         .map(|s| s.to_string())
         .or_else(|| p.downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "(no message)".into())
+}
+
+/// Only the requested map owns this stamp. Shared diagnostics are already
+/// reported once by the import, and do not belong to each individual map.
+pub(super) fn unit_result(sum: &Summary, name: &str) -> Result<(), String> {
+    let map = sum.maps.iter().find(|m| m.stem == name)
+        .ok_or_else(|| format!("no conversion report for {name}"))?;
+    if let Some(why) = &map.failed {
+        return Err(why.clone());
+    }
+    let count = map.rejection_count();
+    if count != 0 {
+        return Err(format!("{count} unresolved conversion error(s), see tags/halo3/errors.txt"));
+    }
+    Ok(())
 }
 
 impl Converter for Halo3 {
@@ -157,13 +173,11 @@ impl Converter for Halo3 {
         let r = catch_unwind(AssertUnwindSafe(|| self.run(&input.path, &maps, &mut *say)))
             .unwrap_or_else(|p| Err(anyhow::anyhow!("panicked: {}", panic_text(&p))));
         // An import that could not start (no Halo 2 in the store, a map the
-        // disc lacks) is not done: it runs at the next prepare. Tags that
-        // did not convert are named errors in the store, not a failed map.
+        // disc lacks) has no receipt. The next prepare can try it again.
         match r {
             Ok(sum) => {
                 for u in todo {
-                    let failed = sum.maps.iter().find(|m| m.stem == u.name).and_then(|m| m.failed.clone());
-                    done(&u.name, failed.map_or(Ok(()), Err));
+                    done(&u.name, unit_result(&sum, &u.name));
                 }
             }
             Err(e) => say(format!("halo3: not imported: {e:#}")),

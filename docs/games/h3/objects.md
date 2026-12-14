@@ -60,7 +60,9 @@ Vehicle, biped and prop models carry Halo 3's `reduce_to_l1` detail distance (`h
 
 `model::attach_sky_child` composes static scenery into additional regions of the sky model. It maps the child's bind-space connection marker (the model origin when blank) to the parent marker, including each marker's node ancestry. The placement scale acts about the connection point.
 
-The tangent frame rotates without scaling. The child keeps its vertex colours, UVs and shaders. The operation rejects missing or ambiguous markers, non-unit marker scales, variants, multiple permutations per region, skinned meshes and invalid references before changing the sky.
+When the scenario names a child connection absent from the model's marker groups, the connection is node zero's bind frame. The retail marker lookup writes this matrix even when its count is zero (`default.xex` at `0x820fd06c`). Attachment uses the written frame for a named connection (`0x8231aff8`).
+
+The tangent frame rotates without scaling. The child keeps its vertex colours, UVs and shaders. The operation rejects missing parent markers, ambiguous or filtered markers, non-unit marker scales, variants, multiple permutations per region, skinned meshes and invalid references before changing the sky.
 
 A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. A nonempty local slot always goes through the local ownership check. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
 

@@ -8,24 +8,39 @@ use crate::campaign::scripts::{
 
 pub const ATTACK: &str = "020_04_covenant_phantom_attack";
 pub const WAIT: &str = "peaceful_flyer";
-pub const PATH: [&str; 3] = [
+pub const PATH: [&str; 5] = [
     "020_04_phantominitpath",
     "020_04_phantom01path",
     "020_04_phantom01_5path",
+    "020_04_phantom02path",
+    "020_04_phantom03path",
 ];
 pub const SET: [&str; 2] = ["hangar_a_phantom_path_a", "hangar_a_phantom_path_b"];
 pub const READY: &str = "phantom_ready";
 pub const RELEASE: &str = "hangar_a_perf_hack";
 pub const ASSAULT: &str = "hangar_a_cov_assaulting";
-pub const PILOTS: [(usize, &str); 3] = [
+pub const LOSING: &str = "covenant_losing";
+pub const DONE: &str = "hangar_a_done";
+pub const REINFORCEMENTS: &str = "hangar_a_cov_reinforcements";
+pub const COVENANT: &str = "hangar_a_cov";
+pub const PILOTS: [(usize, &str); 5] = [
     (1, "hangar_a_cov_init_phantom"),
     (7, "hangar_a_cov_phantom01"),
     (166, "hangar_a_cov_phantom01_5"),
+    (146, "hangar_a_cov_phantom02"),
+    (168, "hangar_a_cov_phantom03"),
 ];
-pub const RIDERS: [(usize, &str); 3] = [
+pub const RIDERS: [(usize, &str); 10] = [
     (8, "hangar_a_cov_phantom01_drop_a"),
     (9, "hangar_a_cov_phantom01_drop_b"),
     (118, "hangar_a_cov_init_phantom_drop"),
+    (10, "hangar_a_cov_phantom02_drop_a"),
+    (11, "hangar_a_cov_phantom02_drop_b"),
+    (12, "hangar_a_cov_phantom03_drop_a"),
+    (13, "hangar_a_cov_phantom03_drop_b"),
+    (167, "hangar_a_phantom04_legend_a"),
+    (178, "hangar_a_phantom04_legend_c"),
+    (177, "hangar_a_phantom04_legend_b"),
 ];
 const GROUND: [(usize, &str); 5] = [
     (2, "hangar_a_cov_init_top01"),
@@ -38,7 +53,7 @@ const GROUND: [(usize, &str); 5] = [
 pub struct Attack {
     pub actors: Allies,
     pub points: [Vec<CommandPoint>; 2],
-    pub commands: [Vec<Cue>; 3],
+    pub commands: [Vec<Cue>; 5],
 }
 
 /// Only cues with a matching H2 operation. Distances and delays are
@@ -53,7 +68,9 @@ pub enum Cue {
     Power(bool),
     Delay(i16),
     Dump(usize),
-    Trickle,
+    Trickle(usize),
+    DifficultyDrops,
+    Losing,
     Hold,
     Release,
     Ready,
@@ -142,6 +159,10 @@ fn point(e: &Expr, s: usize, i: usize) -> bool {
     e.named(&format!("{}/p{i}", SET[s])) && e.kind == Kind::Literal(((s as u32) << 16) | i as u32)
 }
 
+#[path = "squads_hangar_wave.rs"]
+mod wave;
+use wave::{continuation, difficulty, drops};
+
 fn flights(
     p: &Program,
     ship: usize,
@@ -150,18 +171,28 @@ fn flights(
     use Cue::*;
     let cmd = &p.scripts[p.script(PATH[ship], "command_script")?].root.args;
     let mut route = Vec::new();
+    let debug = match ship {
+        3 => "phantom 02 unload",
+        4 => "phantom 03 unload",
+        _ => "phantom 01 unload",
+    };
     // Music and the debug print carry no aircraft command.
     let mut cursor=cmd.iter().filter(|e| {
-        !(ship==1 && e.builtin("set") && matches!(e.args.as_slice(),[var,b] if var.named("g_music_020_04")&&boolean(b,true))
-          || e.builtin("if") && matches!(e.args.as_slice(),[flag,print] if flag.named("debug")&&print.builtin("print")&&matches!(print.args.as_slice(),[msg] if msg.named("phantom 01 unload"))))
+        !(ship==3 && e.builtin("if") && matches!(e.args.as_slice(),[test,body] if difficulty(test,false)
+            && body.builtin("begin") && matches!(body.args.as_slice(),[music,flag] if music.builtin("sound_looping_set_alternate")
+                && flag.builtin("set") && flag.args.first().is_some_and(|g|g.named("g_music_020_05"))))
+          || ship==4 && (e.builtin("sound_looping_set_alternate")
+              || e.builtin("set") && e.args.first().is_some_and(|g|g.named("g_music_020_05")))
+          || ship==1 && e.builtin("set") && matches!(e.args.as_slice(),[var,b] if var.named("g_music_020_04")&&boolean(b,true))
+          || e.builtin("if") && matches!(e.args.as_slice(),[flag,print] if flag.named("debug")&&print.builtin("print")&&matches!(print.args.as_slice(),[msg] if msg.named(debug))))
     });
     let mut check = |cue: Option<Cue>| -> Result<()> {
         let e = cursor.next().ok_or_else(bad)?;
         let Some(cue) = cue else {
             // An object physics toggle on the pilot has no H2 command.
-            // Script 379 names the pilot of 01 here.
+            // Scripts 379 and 381 both name the pilot of 01.
             if !e.builtin("object_set_physics")
-                || !matches!(e.args.as_slice(),[a,b] if actor(a,PILOTS[ship.min(1)],true)&&boolean(b,false))
+                || !matches!(e.args.as_slice(),[a,b] if actor(a,PILOTS[if ship==3 {3} else {ship.min(1)}],true)&&boolean(b,false))
             {
                 return Err(bad());
             }
@@ -195,13 +226,29 @@ fn flights(
             }
             Power(b) => power(e, ship, b),
             Delay(t) => sleep(e, t),
-            Dump(_) | Trickle => {
-                let (helper, i) = if let Dump(i) = cue {
-                    ("ai_dump_via_phantom", i)
+            DifficultyDrops => {
+                drops(p, e, calls)?;
+                true
+            }
+            Losing => {
+                e.builtin("set")
+                    && matches!(e.args.as_slice(),[a,v] if global(p,a,LOSING)&&boolean(v,true))
+            }
+            Dump(i) | Trickle(i) => {
+                let helper = if matches!(cue, Dump(_)) {
+                    "ai_dump_via_phantom"
                 } else {
-                    ("ai_trickle_via_phantom", 2)
+                    "ai_trickle_via_phantom"
                 };
-                calls.push((RIDERS[i].0, Condition::Always, e.id));
+                calls.push((
+                    RIDERS[i].0,
+                    if ship == 4 {
+                        Condition::HeroicOrHigher
+                    } else {
+                        Condition::Always
+                    },
+                    e.id,
+                ));
                 e.kind == Kind::Call(p.script(helper, "static")?)
                     && matches!(e.args.as_slice(),[a,b] if actor(a,PILOTS[ship],true)&&actor(b,RIDERS[i],false))
             }
@@ -240,18 +287,32 @@ fn flights(
             check(Some(cue))?;
         }
         check(Some(Speed(0.6)))?;
-        check(Some(To(0, if ship == 1 { 4 } else { 3 }, Some(2.))))?;
+        check(Some(To(
+            0,
+            match ship {
+                1 => 4,
+                2 => 3,
+                _ => 0,
+            },
+            Some(2.),
+        )))?;
         check(Some(Power(true)))?;
         if ship == 2 {
             for cue in [Dump(0), Delay(90), Dump(1), Delay(90)] {
                 check(Some(cue))?;
             }
-        } else {
+        } else if ship == 1 {
             check(Some(Hold))?;
-            check(Some(Trickle))?;
+            check(Some(Trickle(2)))?;
+        } else if ship == 3 {
+            check(Some(DifficultyDrops))?;
+        } else {
+            for cue in [Trickle(7), Delay(90), Trickle(8), Delay(90), Trickle(9)] {
+                check(Some(cue))?;
+            }
         }
         check(Some(Power(false)))?;
-        if ship == 1 {
+        if ship != 2 {
             check(Some(Delay(30)))?;
         }
         check(Some(Speed(0.8)))?;
@@ -264,6 +325,9 @@ fn flights(
     check(Some(Face(1, 0, 3)))?;
     if ship != 2 {
         check(Some(Ready))?;
+    }
+    if ship == 3 {
+        check(Some(Losing))?;
     }
     check(Some(Speed(1.)))?;
     check(Some(By(1, 1, None)))?;
@@ -388,7 +452,7 @@ pub fn read<R: Read + Seek>(
     if map.header().name != "020_base"
         || h.len() < 28
         || !h[27].wakes(attack)
-        || b.len() < 30
+        || b.len() < 47
         || !hangar
             .switch
             .members
@@ -399,25 +463,12 @@ pub fn read<R: Read + Seek>(
         return Err(bad());
     }
     gates(p, b, hangar)?;
-    let sc = fields(&m.scenario.root);
-    if !sc
-        .block("squads")?
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.int("parent_squad_group_index") == Some(0))
-        .map(|(i, _)| i)
-        .eq([2, 3, 4])
-        || sc
-            .block("squad_groups")?
-            .iter()
-            .any(|g| g.int("parent_index") == Some(0))
-    {
-        return Err(bad());
-    }
+    continuation(p, b)?;
+    wave::verify_groups(m)?;
     let mut calls = Vec::new();
     for (body, indices, actors) in [
         (h, &[17, 18, 19, 24, 25][..], &GROUND[..]),
-        (b, &[0, 2, 25][..], &PILOTS[..]),
+        (b, &[0, 2, 25, 30][..], &PILOTS[..4]),
     ] {
         for (&i, &s) in indices.iter().zip(actors) {
             let e = &body[i];
@@ -427,9 +478,21 @@ pub fn read<R: Read + Seek>(
             calls.push((s.0, Condition::Always, e.id));
         }
     }
+    let extra = b[40].arg(1)?.arg(1)?;
+    if !extra.builtin("ai_place")
+        || !matches!(extra.args.as_slice(),[who] if actor(who,PILOTS[4],false))
+    {
+        return Err(bad());
+    }
+    calls.push((PILOTS[4].0, Condition::HeroicOrHigher, extra.id));
     let init = flights(p, 0, &mut calls)?;
     let outer = flights(p, 2, &mut calls)?;
     let inner = flights(p, 1, &mut calls)?;
+    let second = flights(p, 3, &mut calls)?;
+    let third = flights(p, 4, &mut calls)?;
+    if calls.len() != GROUND.len() + PILOTS.len() + RIDERS.len() {
+        return Err(bad());
+    }
     let actors = read_zone_calls(map, m, &hangar.switch.members, calls, true)?;
     for (s, (id, label)) in actors
         .squads
@@ -441,9 +504,14 @@ pub fn read<R: Read + Seek>(
             3 | 4 => (0, 2, &[(2, 3)]),
             5 | 6 => (1, -1, &[(3, 3)]),
             1 => (44, 2, &[(1, 2)]),
-            7 | 166 => (44, 8, &[(1, 2)]),
+            7 | 166 | 146 | 168 => (44, 8, &[(1, 2)]),
             8 | 118 => (4, 2, &[(1, 9), (3, 3)]),
             9 => (4, 2, &[(2, 4)]),
+            10 | 12 => (4, 2, &[(3, 3), (1, 9)]),
+            11 => (4, 2, &[(1, 2), (2, 4)]),
+            13 => (4, 2, &[(2, 2)]),
+            167 | 177 => (2, 2, &[(3, 3)]),
+            178 => (2, 2, &[(1, 9), (3, 4)]),
             _ => return Err(bad()),
         };
         if s.index != id
@@ -455,7 +523,8 @@ pub fn read<R: Read + Seek>(
             return Err(bad());
         }
         for (t, &(count, char_id)) in s.fireteams.iter().zip(roster) {
-            if t.count != count
+            if t.major_upgrade != if id == 178 && t.index == 0 { 2 } else { 0 }
+                || t.count != count
                 || t.loadout.character.as_ref().map(|c| c.index) != Some(char_id)
                 || t.starts.iter().any(|x| {
                     x.bsp != bsp || x.loadout.character.is_some() || x.loadout.vehicle.is_some()
@@ -487,7 +556,15 @@ pub fn read<R: Read + Seek>(
         || !actors
             .groups
             .iter()
-            .any(|g| g.index == 4 && g.name == "hangar_a_cov_reinforcements" && g.parent == 2)
+            .any(|g| g.index == 4 && g.name == REINFORCEMENTS && g.parent == 2)
+        || !actors
+            .groups
+            .iter()
+            .any(|g| g.index == 2 && g.name == COVENANT && g.parent == 8)
+        || !actors
+            .groups
+            .iter()
+            .any(|g| g.index == 1 && g.name == "hangar_a_cov_defending" && g.parent == 2)
         || !actors.groups.iter().any(|g| g.index == 44 && g.parent == 8)
     {
         return Err(bad());
@@ -502,6 +579,6 @@ pub fn read<R: Read + Seek>(
     Ok(Attack {
         actors,
         points: [points(m, 0)?, points(m, 1)?],
-        commands: [init, inner, outer],
+        commands: [init, inner, outer, second, third],
     })
 }

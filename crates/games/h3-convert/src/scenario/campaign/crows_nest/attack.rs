@@ -1,5 +1,5 @@
-//! Three pilots, two independent flags. The outer Phantom owns both
-//! full drops and only then releases the inner pilot for its trickle.
+//! Hangar A aircraft, separate payload quotas, and independent
+//! readiness, casualty and return gates.
 use super::super::{
     BSP, BSPS, Converted, FourCC, Game, Opening, invalid,
     opening_threads::{action, call, commits_installed, table},
@@ -18,7 +18,9 @@ use tags::repo::TagKey;
 const THREAD: u32 = 8;
 const IDLE: u32 = 9;
 const FLIGHT: u32 = 10;
-const SIGNALS: [&str; 2] = [READY, RELEASE];
+const SIGNALS: [&str; 4] = [READY, RELEASE, LOSING, DONE];
+
+mod waves;
 
 fn bad() -> crate::Error {
     invalid("unlinked Crow's Nest Hangar A aircraft or cargo")
@@ -38,6 +40,7 @@ pub fn schedule_hangar<R: Read + Seek>(
     let rows = table(&dst.root, 0x130, 14)?;
     if opening.zone_index != 0
         || opening.members != mission.zone_members(0)?
+        || plan.hangar.return_path.switch.members != plan.switch.members
         || table(&dst.root, BSPS, BSP)?.len() != 3 * BSP
         || !commits_installed(rows, plan.switch.commit.iter().map(|v| v.volume))
         || !super::hangar::linked(rows, &plan.hangar)
@@ -65,16 +68,17 @@ pub fn schedule_hangar<R: Read + Seek>(
 pub(super) struct Link {
     ground: Vec<(i16, String)>,
     assault: u32,
-    ships: [i16; 3],
-    cargo: [(i16, u32); 3],
-    commands: [Vec<Cue>; 3],
+    reinforcements: u32,
+    covenant: u32,
+    ships: [i16; PILOTS.len()],
+    cargo: [(i16, u32); RIDERS.len()],
+    commands: [Vec<Cue>; PATH.len()],
 }
 
 fn bind(dst: &mut Converted, mut src: Attack, written: &BTreeSet<TagKey>) -> Result<Link> {
-    // Keep both quotas, then recover a single ai_actors operand for the
-    // source call. The new child groups remain under the reinforcement
-    // group. Loading that entire group would also scoop up prior drops.
-    let mut split = [None; 3];
+    // Each mixed cargo gets one child of its own original parent. Loading
+    // the parent would also pick up actors from earlier flights.
+    let mut split = [None; RIDERS.len()];
     let mut next = src
         .actors
         .groups
@@ -83,14 +87,17 @@ fn bind(dst: &mut Converted, mut src: Attack, written: &BTreeSet<TagKey>) -> Res
         .max()
         .ok_or_else(bad)?
         + 1;
-    for (i, name) in [(0, "hangar_a_drop_a"), (2, "hangar_a_init_drop")] {
+    for (i, &(id, _)) in RIDERS.iter().enumerate() {
+        let Some((name, _)) = squads::hangar_split(id) else {
+            continue;
+        };
         let s = src
             .actors
             .squads
             .iter_mut()
             .find(|s| s.index == RIDERS[i].0)
             .ok_or_else(bad)?;
-        if s.fireteams.len() != 2 || s.parent != 4 {
+        if s.fireteams.len() != 2 || s.parent != if id == 178 { 2 } else { 4 } {
             return Err(bad());
         }
         src.actors.groups.push(Group {
@@ -116,9 +123,8 @@ fn bind(dst: &mut Converted, mut src: Attack, written: &BTreeSet<TagKey>) -> Res
         .take(5)
         .map(|(row, s)| (*row, s.name.clone()))
         .collect();
-    let mut ships = [0; 3];
-    let mut cargo = [(0, 0); 3];
-    for i in 0..3 {
+    let mut ships = [0; PILOTS.len()];
+    for i in 0..PILOTS.len() {
         let (row, slot) = rows
             .starting_location((PILOTS[i].0, 0, 0))
             .ok_or_else(bad)?;
@@ -126,6 +132,9 @@ fn bind(dst: &mut Converted, mut src: Attack, written: &BTreeSet<TagKey>) -> Res
             return Err(bad());
         }
         ships[i] = row;
+    }
+    let mut cargo = [(0, 0); RIDERS.len()];
+    for i in 0..RIDERS.len() {
         let base = *rows.squads.get(&RIDERS[i].0).ok_or_else(bad)?;
         cargo[i] = (
             base,
@@ -159,6 +168,8 @@ fn bind(dst: &mut Converted, mut src: Attack, written: &BTreeSet<TagKey>) -> Res
     Ok(Link {
         ground,
         assault: group(0)?,
+        reinforcements: group(4)?,
+        covenant: group(2)?,
         ships,
         cargo,
         commands: src.commands,
@@ -245,30 +256,19 @@ impl Link {
     fn deliver(&self, n: &mut Syntax, tail: usize, i: usize, j: usize) -> usize {
         let (base, target) = self.cargo[j];
         let mut tail = place(n, tail, base, RIDERS[j].1);
-        if j != 1 {
-            tail = place(
-                n,
-                tail,
-                base + 1,
-                if j == 0 {
-                    "hangar_a_drop_a_grunts"
-                } else {
-                    "hangar_a_init_drop_grunts"
-                },
-            );
-        }
+        let group_name = if let Some((group, second)) = squads::hangar_split(RIDERS[j].0) {
+            tail = place(n, tail, base + 1, second);
+            group
+        } else {
+            RIDERS[j].1
+        };
         let obj = self.vehicle(n, i);
         let seat = atom(n, 12, CARGO[0].0, 0x10000);
-        let ai = atom(
-            n,
-            19,
-            ["hangar_a_drop_a", RIDERS[1].1, "hangar_a_init_drop"][j],
-            target,
-        );
+        let ai = atom(n, 19, group_name, target);
         let actors = call(n, 331, "ai_actors", 31, &[ai]);
         let load = action(n, tail, 232, "vehicle_load_magic", &[obj, seat, actors]);
         let pause = delay(n, load, 1);
-        if j != 2 {
+        if j < 2 {
             return self.unload(n, pause, i, 0);
         }
         let mut tail = self.power(n, pause, i, true);
@@ -313,7 +313,9 @@ impl Link {
                 Power(b) => self.power(n, tail, i, b),
                 Delay(t) => delay(n, tail, t),
                 Dump(j) => self.deliver(n, tail, i, j),
-                Trickle => self.deliver(n, tail, i, 2),
+                Trickle(j) => self.deliver(n, tail, i, j),
+                DifficultyDrops => self.difficulty_drops(n, tail),
+                Losing => assign(n, tail, 2, true),
                 Hold => wait(n, tail, 1),
                 Ready => assign(n, tail, 0, true),
                 Release => assign(n, tail, 1, true),
@@ -372,7 +374,8 @@ impl Link {
         let fly = self.run(n, gate, 1, false);
         let outer = place(n, fly, self.ships[2], PILOTS[2].1);
         let fly = self.run(n, outer, 2, false);
-        wait(n, fly, 0);
+        let ready = wait(n, fly, 0);
+        self.finish(n, ready, h);
         defs.push((ATTACK, 1, start));
         let (idle, head) = n.typed_call(0, "begin", 4);
         action(n, head, 20, "sleep_forever", &[]);
@@ -380,208 +383,12 @@ impl Link {
         for (i, name) in PATH.into_iter().enumerate() {
             defs.push((name, 5, self.command(n, i)));
         }
+        waves::return_scripts(n, names, h, defs)?;
         Ok(())
     }
 }
 
 #[cfg(test)]
-pub(super) fn check<R: Read + Seek>(
-    converted: &Converted,
-    map: &H3Map<R>,
-    mission: &Mission,
-    pitch: i16,
-    plan: &CommandCenter,
-) {
-    use crate::scenario::campaign::opening_threads::word;
-    use hs::vm::{
-        Cell, Pass, Vm, VmImage,
-        mock::{Policy, RecordingEngine},
-    };
-    let mut program = Program::read(&mission.scenario.root).unwrap();
-    for (name, a, b) in [
-        (ATTACK, 22, 23),
-        (PATH[0], 4, 5),
-        (PATH[1], 9, 10),
-        (PATH[2], 8, 10),
-        (PATH[2], 15, 17),
-        ("ai_dump_via_phantom", 2, 3),
-    ] {
-        let i = program.scripts.iter().position(|s| s.name == name).unwrap();
-        program.scripts[i].root.args.swap(a, b);
-        assert!(
-            source::read(map, mission, &program, &plan.hangar).is_err(),
-            "{name} accepted {a} and {b} out of order"
-        );
-        program.scripts[i].root.args.swap(a, b);
-    }
-    let read = || source::read(map, mission, &program, &plan.hangar).unwrap();
-    let src = read();
-    assert_eq!(src.actors.squads.len(), 11);
-    assert_eq!(src.points.each_ref().map(|v| v.len()), [5, 5]);
-    let mut keys = squads::required(&src.actors).unwrap();
-    let key = crate::structure::key(Game::Halo3.prefix(), FourCC(*b"vehi"), UNIT);
-    assert!(keys.remove(&key));
-    let mut dst = converted.clone();
-    assert!(bind(&mut dst, src, &keys).is_err());
-    assert!(
-        !dst.root
-            .fixups
-            .iter()
-            .any(|f| matches!(f.offset, 0x160 | 0x228))
-    );
-    keys.insert(key);
-    let bound = bind(&mut dst, read(), &keys).unwrap();
-    assert_eq!(bound.ships, [5, 6, 7]);
-    let rows = table(&dst.root, 0x160, 0x74).unwrap();
-    assert_eq!(rows.len(), 13 * 0x74);
-    let at = |i: usize, off| word(rows, i * 0x74 + off);
-    for i in [8, 11] {
-        assert_eq!((at(i, 0x2c), at(i + 1, 0x2c)), (1, 3));
-        assert_ne!(at(i, 0x36), at(i + 1, 0x36));
-        assert_eq!(at(i, 0x26), at(i + 1, 0x26));
-    }
-    assert_ne!(at(8, 0x26), at(11, 0x26));
-    let masks = table(&dst.root, 0x228, 8).unwrap();
-    assert!(
-        masks
-            .chunks_exact(8)
-            .map(|m| word(m, 4))
-            .eq([240, 16, 32, 64, 128])
-    );
-    link(
-        &mut dst.root,
-        &program,
-        pitch,
-        plan,
-        Reach::Hangar,
-        Some(&bound),
-    )
-    .unwrap();
-    let s = fade::tests::decode(&dst.root);
-    let bytes = crate::tests::disc_halo2_executable();
-    let exe = xbe::Xbe::parse(&bytes).unwrap();
-    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
-    catalog.observe(&s).unwrap();
-    assert_eq!(s.validate(&catalog).unwrap().unrooted_live_nodes, 0);
-    assert!(s.unrunnable(&catalog).unwrap().is_empty());
-    assert_eq!(s.scripts().len(), 13);
-    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
-    // The mock owns only the environment. It services commands actually
-    // dispatched by 371 and never writes either readiness flag.
-    for (casualties, advance) in [(false, false), (true, false), (false, true)] {
-        let mut host = RecordingEngine::new(Policy::Truthy);
-        host.keep = 16000;
-        let mut vm = Vm::new(&s, &catalog, &image);
-        vm.bindings.bind(
-            510,
-            Box::new(|e, _| Ok(Cell::from_short(if e.game_time() < 350 { 1 } else { 2 }))),
-        );
-        vm.bindings.bind(
-            33,
-            Box::new(move |e, c| {
-                Ok(Cell::from_bool(match c.arguments[0].short() {
-                    3 => e.game_time() >= 400,
-                    95 | 142 => advance && e.game_time() >= 600,
-                    _ => true,
-                }))
-            }),
-        );
-        vm.bindings.bind(
-            326,
-            Box::new(move |e, _| {
-                Ok(Cell::from_short(if casualties && e.game_time() >= 600 {
-                    0
-                } else {
-                    6
-                }))
-            }),
-        );
-        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
-        let mut active = [None; 3];
-        let mut sent = 0;
-        for tick in 0..=1350 {
-            host.time = tick;
-            assert_eq!(vm.update(&mut host), Pass::Done);
-            while sent < host.counts.get(&365).copied().unwrap_or(0) as usize {
-                let c = host
-                    .log
-                    .iter()
-                    .filter(|c| c.index == 365)
-                    .nth(sent)
-                    .unwrap();
-                let (ship, who, cmd) = [
-                    (0, 0xc0050000u32, 9u32),
-                    (1, 0xc0060000, 9),
-                    (0, 5, 10),
-                    (1, 0xc0060000, 11),
-                    (2, 0xc0070000, 12),
-                ][sent];
-                assert_eq!(c.arguments, [who, cmd]);
-                if let Some(slot) = active[ship].take() {
-                    vm.stop_thread(slot);
-                }
-                active[ship] = vm.create_command_thread(&mut host, cmd as u16).unwrap();
-                assert!(active[ship].is_some());
-                sent += 1;
-            }
-            for entry in &mut active {
-                if let Some(slot) = *entry {
-                    let _ = vm.run_command_thread(&mut host, slot);
-                    if vm.command_status(slot) == 0 {
-                        *entry = None;
-                    }
-                }
-            }
-            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
-            if tick == 550 {
-                assert_eq!(sent, 3);
-                assert!(!vm.global(4).unwrap().boolean());
-            }
-            if tick < 600 {
-                assert!(!host.counts.contains_key(&232));
-            }
-        }
-        if !casualties && !advance {
-            assert_eq!(sent, 3);
-            assert!(!host.counts.contains_key(&232));
-            continue;
-        }
-        assert_eq!(sent, 5);
-        let calls = |op| {
-            host.log
-                .iter()
-                .filter(|x| x.index == op)
-                .collect::<Vec<_>>()
-        };
-        let loads = calls(232);
-        let unloads = calls(233);
-        assert_eq!((loads.len(), unloads.len()), (3, 6));
-        assert_eq!(
-            calls(290)
-                .iter()
-                .map(|x| x.arguments[0])
-                .collect::<Vec<_>>(),
-            (0..13u32).collect::<Vec<_>>()
-        );
-        assert!(
-            calls(331)
-                .iter()
-                .map(|x| x.arguments[0])
-                .eq(bound.cargo.map(|x| x.1))
-        );
-        assert!(
-            unloads
-                .iter()
-                .map(|x| x.arguments[1])
-                .eq([0x10000, 0x10000, 0x10001, 0x10002, 0x10003, 0x10004])
-        );
-        assert_eq!(unloads[0].tick - loads[0].tick, 1);
-        assert_eq!(loads[1].tick - unloads[0].tick, 90);
-        assert_eq!(unloads[1].tick - loads[1].tick, 1);
-        assert!(loads[2].tick >= unloads[1].tick + 90);
-        assert_eq!(unloads[2].tick - loads[2].tick, 1);
-        assert!(vm.global(4).unwrap().boolean() && vm.global(5).unwrap().boolean());
-        assert_eq!(calls(297).len(), 3);
-        assert!(vm.global(3).unwrap().short() <= 3);
-    }
-}
+mod tests;
+#[cfg(test)]
+pub(super) use tests::check;

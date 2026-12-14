@@ -1643,6 +1643,37 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
     assert_eq!(physics + off_polygon, hit);
 }
 
+/// The waypoint and ring panels use the standard diffuse glow in an additive halogram.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_waypoint_and_ring_glow_use_the_authored_maps() {
+    use h3_tags::shader::{BlendMode, Family, map_key};
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    for (name, texture) in [
+        (r"objects\halograms\070lc_waypoint_reveal\halogram_control_secondary\shaders\secondary_panel",
+         r"objects\halograms\bitmaps\forerunner_holo_shapes"),
+        (r"objects\halograms\070lc_waypoint_reveal\waypoint\shaders\waypoint_icon",
+         r"objects\halograms\070lc_waypoint_reveal\waypoint\bitmaps\waypoint_seams"),
+        (r"objects\halograms\120_halo\shaders\haloring_alpha_outer",
+         r"objects\halograms\bitmaps\static_vertical"),
+    ] {
+        let id = shader::find(&set.main, name).unwrap_or_else(|| panic!("missing {name}"));
+        let (family, blend) = shader::native_of(&mut set.main, id).unwrap();
+        assert_eq!((family, blend), (Family::Halogram, BlendMode::ADDITIVE), "{name}");
+        let rm = shader::read(&mut set.main, id).unwrap();
+        let panel = shader::stored(family, &rm.picks, &rm.params, Chart::None).shader;
+        let glow = panel.self_illum.as_ref().expect("glow");
+        assert_eq!(glow.times_diffuse, Some(0.0), "{name}");
+        assert_eq!(glow.maps[0], Some(map_key(texture)), "{name}");
+        if name.ends_with("secondary_panel") {
+            assert_eq!(panel.layers[0].transforms[0], [2.0, 2.0, 0.0, 0.0]);
+            assert_eq!(panel.layers[0].transforms[1], [16.0, 16.0, 0.0, 0.0]);
+        }
+    }
+}
+
 /// Guardian's glass and its light volume blend: the glass platforms are
 /// standard pre-multiplied alpha, the centre platform's glass alpha
 /// blended, the light volume a halogram drawn additive, each a

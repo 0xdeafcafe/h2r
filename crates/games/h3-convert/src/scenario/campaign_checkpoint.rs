@@ -117,7 +117,7 @@ pub(super) fn volume_test(nodes: &mut Syntax, (name, index): (&str, u16)) -> usi
     test
 }
 
-fn player_wait(
+pub(super) fn player_wait(
     nodes: &mut Syntax,
     first: (&str, u16),
     second: Option<(&str, u16)>,

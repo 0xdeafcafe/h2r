@@ -75,6 +75,7 @@ fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
     let mut cached = Summary { maps: vec![hit], shared: Vec::new() };
     cast_diagnostics(&mut store, &mut cached.shared, false).unwrap();
     assert_eq!(cached.rejection_count(), 2);
+    assert!(package::unit_result(&cached, "guardian").unwrap_err().contains("1 unresolved"));
     let why = cached.check_complete().unwrap_err().to_string();
     assert!(why.contains("guardian") && why.contains("shared-cast") && !why.contains("other"), "{why}");
     store.clear_level_errors("guardian");
@@ -93,7 +94,14 @@ fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
     entered.errors.push((k.clone(), "bitmap".into()));
     entered.level.unmapped.push((k, "placement".into()));
     let failed = MapReport { stem: "missing".into(), failed: Some("bad map".into()), ..MapReport::default() };
-    let sum = Summary { maps: vec![entered, failed], shared: vec![] };
+    let clean = MapReport { stem: "clean".into(), skipped: true, ..MapReport::default() };
+    let shared = MapReport { stem: "shared-cast".into(), errors: entered.errors.clone(), ..MapReport::default() };
+    let sum = Summary { maps: vec![entered, failed, clean], shared: vec![shared] };
+    let why = package::unit_result(&sum, "chill").unwrap_err();
+    assert!(why.contains("2 unresolved") && why.contains("errors.txt"), "{why}");
+    assert_eq!(package::unit_result(&sum, "missing").unwrap_err(), "bad map");
+    assert!(package::unit_result(&sum, "unreported").is_err());
+    package::unit_result(&sum, "clean").unwrap();
     let why = sum.check_complete().unwrap_err().to_string();
     assert!(why.contains("chill: 2 unresolved") && why.contains("missing: not imported: bad map"), "{why}");
     Summary::default().check_complete().unwrap();
@@ -397,6 +405,13 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert!(m.level.entered, "{:?}", m.level.refused);
     let scenario = m.level.scenario.clone().expect("the scenario was read");
     assert_eq!(scenario.path, "halo3\\levels\\multi\\guardian\\guardian");
+    // The waypoint and ring panels use diffuse glow. The editor gizmo
+    // adds a single overlay map. All must reach the native family.
+    for (_, why) in m.errors.iter().chain(&m.level.unmapped) {
+        for rejected in ["no native family (self_illumination=self_illum_times_diffuse)", "no native family (overlay=additive)"] {
+            assert!(!why.contains(rejected), "Guardian still uses a placeholder for {rejected}");
+        }
+    }
 
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     let keys = store.keys().count();

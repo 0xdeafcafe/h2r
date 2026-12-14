@@ -952,7 +952,7 @@ fn convert_and_enter<R: Read + Seek>(
             step.objects_failed += 1;
             objects.losses.push((losses_key(&path), format!("Hangar A attack not scheduled: {why}")));
         } else {
-            objects.losses.push((losses_key(&path), "Hangar A links the first three Phantoms and their infantry. Marines, crane Pelican, H3 pilot physics and shadows, objectives, recycling, music, later waves and the return remain unlinked.".into()));
+            objects.losses.push((losses_key(&path), "Hangar A omits Marine encounters and orders, the crane Pelican, pilot physics and shadow toggles, recycling, music and dialogue. Loop 1 stops at the first return checkpoint.".into()));
         }
     }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "070_waste") {

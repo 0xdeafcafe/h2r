@@ -1187,3 +1187,30 @@ fn disc_floodgate_binds_the_portal_to_each_sky_and_preserves_invalid_rows() {
         assert!(bytes(original) < bytes(attached));
     }
 }
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_workertown_binds_the_ark_at_node_zero_and_keeps_the_other_sky_mask() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "050_floodvoi").unwrap();
+    let scnr_id = set.main.singleton(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let scnr = set.main.read_typed(scnr_id).unwrap();
+    let src = crate::scenario::read(&set.main, &scnr.root, set.main.tag_name(scnr_id).unwrap()).unwrap();
+    let row = src.sky_attachments.iter().find(|a| a.scenery_index == 180).unwrap();
+    assert_eq!((row.sky_index, row.parent_marker.as_str(), row.connection_marker.as_str()), (2, "ark", "ark_object"));
+    assert!(row.unsupported.is_none());
+    let other = src.sky_attachments.iter().find(|a| a.scenery_index == 92).unwrap();
+    assert_eq!(other.bsp_mask, 0x28);
+    assert!(other.unsupported.as_deref().unwrap().contains("BSP mask"));
+    let parent = src.skies[row.sky_index].as_ref().unwrap();
+    let id = set.main.find_tag(&parent.path, h3_map::FourCc::new("scen").unwrap()).unwrap();
+    let children: Vec<_> = src.sky_attachments.iter().filter(|a| a.sky_index == row.sky_index).cloned().collect();
+    let (sky, bound) = convert_sky_with_children(&mut set, id, "halo3\\", [0.; 3], &children).unwrap();
+    assert_eq!(bound, BTreeSet::from([180, 181]), "{:?}", sky.losses);
+    for shader in [r"\ark_dome@none", r"\portal_core@none"] {
+        assert!(sky.materials.iter().any(|m| m.path.ends_with(shader)), "{shader}: {:?}", sky.materials);
+    }
+    for tag in &sky.tags {
+        tag.to_store().unwrap();
+    }
+}

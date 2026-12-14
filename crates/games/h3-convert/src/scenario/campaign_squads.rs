@@ -556,6 +556,19 @@ pub(super) fn write_summit<'a>(
     write_rows(scenario, actors, written, Encounter::Summit, None)
 }
 
+/// (actor group, second fireteam) for payloads with independent quotas.
+pub(super) fn hangar_split(index: usize) -> Option<(&'static str, &'static str)> {
+    Some(match index {
+        8 => ("hangar_a_drop_a", "hangar_a_drop_a_grunts"),
+        118 => ("hangar_a_init_drop", "hangar_a_init_drop_grunts"),
+        10 => ("hangar_a_02a", "hangar_a_02a_captain"),
+        11 => ("hangar_a_02b", "hangar_a_02b_jackals"),
+        12 => ("hangar_a_03a", "hangar_a_03a_captain"),
+        178 => ("hangar_a_04c", "hangar_a_04c_jackals"),
+        _ => return None,
+    })
+}
+
 pub(super) fn write_hangar<'a>(
     scenario: &mut Converted,
     actors: &'a Allies,
@@ -687,9 +700,11 @@ fn write_rows<'a>(
         let names;
         // The lake captain and the four-of-six Grunt pool each have
         // a quota. One H2 squad would allow five Grunts and no captain.
-        let rows = if encounter == Encounter::Hangar && matches!(s.index, 8 | 118) {
-            let grunts = if s.index == 8 { "hangar_a_drop_a_grunts" } else { "hangar_a_init_drop_grunts" };
-            vec![(s.name.as_str(), &s.fireteams[..1], 0), (grunts, &s.fireteams[1..], 0)]
+        let rows = if encounter == Encounter::Hangar && let Some((_, second)) = hangar_split(s.index) {
+            if s.fireteams.len() != 2 {
+                return Err(invalid("missing fireteam in Hangar A cargo"));
+            }
+            vec![(s.name.as_str(), &s.fireteams[..1], 0), (second, &s.fireteams[1..], 0)]
         } else if encounter == Encounter::SierraGround {
             grunt::rows(s)
         } else if (encounter == Encounter::Bowl && (matches!(s.name.as_str(),
@@ -716,7 +731,8 @@ fn write_rows<'a>(
                 if (team.place_on != 0 && !high && !(encounter == Encounter::Summit && team.place_on == 15))
                     || team.count <= 0
                     || team.major_upgrade != upgrade
-                    || (!jungle && upgrade != 0)
+                    || (!jungle && upgrade != 0
+                        && !(encounter == Encounter::Hangar && s.index == 178 && team.index == 0 && upgrade == 2))
                     || (!matches!(encounter, Encounter::Workertown | Encounter::Bowl) && team.script != -1)
                 {
                     return Err(invalid(format!(

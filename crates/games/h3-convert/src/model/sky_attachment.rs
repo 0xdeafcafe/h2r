@@ -36,8 +36,13 @@ fn frame(model: &RenderModel, name: &str) -> Result<(i16, Transform)> {
         return Err(invalid(format!("unsupported sky marker scale {}", m.scale)));
     }
     let bind = i16::from(m.node);
-    let mut i = bind;
-    let mut at = rigid(m.translation, m.rotation)?;
+    Ok((
+        bind,
+        in_model(model, bind, rigid(m.translation, m.rotation)?)?,
+    ))
+}
+
+fn in_model(model: &RenderModel, mut i: i16, mut at: Transform) -> Result<Transform> {
     for _ in 0..model.nodes.len() {
         let node = model
             .nodes
@@ -45,13 +50,11 @@ fn frame(model: &RenderModel, name: &str) -> Result<(i16, Transform)> {
             .ok_or_else(|| invalid(format!("invalid sky marker node {i}")))?;
         at = rigid(node.translation, node.rotation)?.then(&at);
         if node.parent == -1 {
-            return Ok((bind, at));
+            return Ok(at);
         }
         i = node.parent;
     }
-    Err(invalid(format!(
-        "missing or cyclic sky node chain for {name:?}"
-    )))
+    Err(invalid("missing or cyclic sky node chain"))
 }
 
 /// Attach one static, rigid model. Source positions are in model bind
@@ -75,8 +78,14 @@ pub(crate) fn attach_sky_child(
     let (node, target) = frame(parent, parent_marker)?;
     let source = if connection_marker.is_empty() {
         Transform::IDENTITY
-    } else {
+    } else if child.markers.iter().any(|g| g.name == connection_marker) {
         frame(&child, connection_marker)?.1
+    } else {
+        // Retail writes node zero's matrix if a named socket is absent
+        // (default.xex 0x820fd06c..0x820fd148). Attachment consumes this
+        // matrix even for a zero match count (0x8231aff8..0x8231b01c).
+        // A blank socket above instead uses the object's own frame.
+        in_model(&child, 0, Transform::IDENTITY)?
     };
     let rotate = target.then(&Transform {
         r: std::array::from_fn(|i| std::array::from_fn(|j| source.r[j][i])),

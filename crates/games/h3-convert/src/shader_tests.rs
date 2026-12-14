@@ -354,6 +354,11 @@ fn a_stored_self_illumination_times_diffuse_keeps_its_blend() {
     assert_eq!((glow.detail, glow.intensity, glow.times_diffuse), (false, 2.5, Some(0.25)));
     assert_eq!(glow.maps, [Some(h3_tags::shader::map_key("a\\illum")), None]);
     assert_eq!(s.albedo, h3_tags::shader::Albedo::TwoChangeColor);
+    let panel = halogram_picks(&[("self_illumination", "self_illum_times_diffuse"), ("edge_fade", "none")]);
+    assert_eq!(family_for(RMHG, &panel), Ok(Family::Halogram));
+    let stored_panel = stored(Family::Halogram, &panel, &params, Chart::None).shader;
+    assert_eq!(stored_panel.self_illum.as_ref(), Some(&glow));
+    assert_eq!(stored_panel.layers[0].maps[0], s.layers[0].maps[0]);
     params.floats.retain(|(n, _)| n != "primary_change_color_blend");
     assert_eq!(stored(Family::Standard, &over, &params, Chart::None).shader.self_illum.unwrap().times_diffuse, Some(0.0));
 }
@@ -650,6 +655,11 @@ fn the_halogram_stores_scope_blur_plasma_and_its_overlay() {
     let both = halogram_picks(&[("self_illumination", "multilayer_additive"), ("overlay", "multiply_and_additive_detail")]);
     let o = stored(Family::Halogram, &both, &scope, Chart::None).shader.overlay.expect("an overlay");
     assert_eq!((o.kind, o.maps[0]), (OverlayKind::MultiplyAndAdditiveDetail, Some(h3_tags::shader::map_key("p\\grid"))));
+    let additive = halogram_picks(&[("self_illumination", "illum_detail"), ("overlay", "additive")]);
+    assert_eq!(family_for(RMHG, &additive), Ok(Family::Halogram));
+    let single = stored(Family::Halogram, &additive, &scope, Chart::None).shader.overlay.unwrap();
+    assert_eq!((single.kind, single.maps), (OverlayKind::Additive, [None, Some(h3_tags::shader::map_key("p\\dither")), None]));
+    assert_eq!((single.tint, single.intensity), ([0.5, 0.25, 1.0, 1.0], 2.0));
     let multiply = halogram_picks(&[("self_illumination", "plasma"), ("overlay", "multiply")]);
     let o = stored(Family::Halogram, &multiply, &scope, Chart::None).shader.overlay.expect("an overlay");
     assert_eq!((o.kind, o.maps), (OverlayKind::Multiply, [None, Some(h3_tags::shader::map_key("p\\dither")), None]));
