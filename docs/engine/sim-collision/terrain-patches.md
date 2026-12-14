@@ -118,4 +118,4 @@ The first grid for a lattice cell wins; grids past 256 are dropped. `publish` ap
 
 ## Related
 
-[collision-queries.md](collision-queries.md) (the whole query's extra arm), [havok-structure.md](../sim-havok/havok-structure.md) (live faces).
+[collision-queries.md](collision-queries.md) (the whole query's extra arm), [havok-structure.md](../sim-havok/havok-structure.md) (live faces), [actors-on-live-ground.md](../sim-ai/actors-on-live-ground.md) (an actor's sector on a patch).

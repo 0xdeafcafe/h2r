@@ -246,7 +246,7 @@ impl Engine {
 
 fn boarding(count: u16, capacity: u8, ship: u32) -> Boarding {
     Boarding {
-        placement: Placement { slot: 0, character: 0, count, zone: 0, team: 5, weapon_tier: 0 },
+        placement: Placement { slot: 0, character: 0, count, zone: 0, team: 5, weapon_tier: 0, at: None },
         ship,
         capacity,
     }
