@@ -42,10 +42,11 @@ donors:
   unit: player.multiplayer
   # A Halo 2 or Halo 3 vehicle with no counterpart of its type here (its
   # role empty, its alias of another type) takes the Halo 1 tuning of the
-  # row for its type word (0 tread, 1 wheeled) for its `h1mv` record; a type
+  # row for its type word (0 tread, 1 wheeled, 4 hover) for its `h1mv` record; a type
   # with no row is a build error naming the vehicle and the row (`vehicle.drive`, docs/dev/cross-game-data.md).
   vehicle.type0: vehicle.scorpion
   vehicle.type1: vehicle.warthog
+  vehicle.type4: vehicle.ghost
 # Halo 1's globals as the import stores them: water sounds, grenade rows,
 # the multiplayer announcer and falling damage
 # (docs/games/h1/assets/global-sounds.md).

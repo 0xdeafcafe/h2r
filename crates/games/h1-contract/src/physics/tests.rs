@@ -453,7 +453,7 @@ fn donor_entry(kind: u16) -> Entry {
 }
 
 fn ground() -> entry::GroundPoints {
-    let p = |x: f32, y: f32, powered: bool| entry::GroundPoint { position: [x, y, 0.3], radius: 0.4, powered };
+    let p = |x: f32, y: f32, powered: bool| entry::GroundPoint { position: [x, y, 0.3], radius: 0.4, powered, lifts: false };
     entry::GroundPoints {
         mass: 1200.0,
         root_node: "frame".into(),
@@ -503,4 +503,26 @@ fn an_entry_from_halo_2_points_needs_points_and_a_donor_with_physics() {
     let mut bare = donor_entry(1);
     bare.phys.clear();
     assert_eq!(entry::from_halo2_points(&ground(), &bare).unwrap_err(), Error::Entry("the donor has no phys"));
+}
+
+/// A hover vehicle's lift points take the donor's lift points (those on
+/// an antigravity powered point) and ride that powered point; its other
+/// points ride none.
+#[test]
+fn lifting_points_ride_the_donors_antigravity_point() {
+    let mut donor = donor_entry(4);
+    let flags = phys::ROOT_LEN + 2 * phys::MATRIX_LEN + phys::powered::FLAGS;
+    donor.phys[flags..flags + 4].copy_from_slice(&0x40u32.to_le_bytes());
+    let p = |x: f32, lifts: bool| entry::GroundPoint { position: [x, 0.0, 0.2], radius: 0.5, powered: false, lifts };
+    let body = entry::GroundPoints {
+        mass: 600.0,
+        root_node: "hull".into(),
+        points: vec![p(1.0, true), p(-1.0, true), p(0.0, false)],
+    };
+    let e = entry::from_halo2_points(&body, &donor).unwrap();
+    let r = e.read().unwrap();
+    let points = r.phys.unwrap().points;
+    let rides: Vec<i16> = points.iter().map(|m| m.powered).collect();
+    assert_eq!(rides, [0, 0, -1]);
+    assert_eq!(r.vehicle.unwrap().kind, vehicle::Type::Hover);
 }

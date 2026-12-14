@@ -232,8 +232,12 @@ pub fn from_halo1(kind: Kind, s: &Sources<'_>, resolve: &super::Resolve<'_>) -> 
     Ok(e)
 }
 
-/// One ground point of a vehicle with Halo 2's drive (a friction point),
-/// in the object's space.
+/// A powered mass point flag (`phys::powered::FLAGS`, bit 6): antigravity,
+/// the lift a hover or flying routine holds the vehicle up with.
+const ANTIGRAVITY: u32 = 1 << 6;
+
+/// One ground point of a vehicle with Halo 2's drive (a friction or
+/// anti-gravity point), in the object's space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GroundPoint {
     pub position: [f32; 3],
@@ -241,6 +245,9 @@ pub struct GroundPoint {
     /// It has ground friction (Halo 2's powered bit): it rides a powered
     /// mass point.
     pub powered: bool,
+    /// It holds the vehicle up (a Halo 2 anti-gravity point): it rides
+    /// a powered mass point with the antigravity flag.
+    pub lifts: bool,
 }
 
 /// A vehicle with Halo 2's drive, as [`from_halo2_points`] reads it.
@@ -260,7 +267,7 @@ pub struct GroundPoints {
 /// | Part | From |
 /// |---|---|
 /// | `phys` root | the donor's, its mass the vehicle's, its centre of mass the points' middle, its moments and inertial matrices scaled by the mass ratio; its powered mass points the donor's |
-/// | `phys` mass points | one per own point, in the vehicle's order, at its place and radius, on node 0: each a copy of the donor's matching point (a point ahead of the own points' middle takes the donor's front points, one behind its back points, the nth of its half the donor's nth, cycling), its mass scaled by the mass ratio; a point with ground friction rides that point's powered mass point (the donor's first when it rides none), one without rides none |
+/// | `phys` mass points | one per own point, in the vehicle's order, at its place and radius, on node 0: each a copy of the donor's matching point (a lifting point from the donor's lift points, those riding an antigravity powered point, the others from the rest; within those, a point ahead of the own points' middle takes the front ones, one behind the back ones, the nth of its half the nth, cycling), its mass scaled by the mass ratio; a lifting point rides an antigravity powered mass point (its match's, else the donor's first), a point with ground friction its match's powered mass point (the donor's first when it rides none), any other none |
 /// | `vehicle`, `unit`, `materials`, `player` | the donor's, whole |
 /// | `nodes` | the vehicle's node 0 |
 /// | `tail` | the donor's flags and terminal velocity, no suspension animations (the donor's graph is not the vehicle's) |
@@ -306,19 +313,33 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
         w.copy_from_slice(&v.to_le_bytes());
     }
 
-    // The donor's points by half, and the own points' middle.
+    // The donor's points in two pools, its lift points (those riding a
+    // powered mass point with the antigravity flag) and the rest, each by
+    // half; a pool the donor lacks is all its points.
     let middle = |xs: &mut dyn Iterator<Item = f32>| {
         let (lo, hi) = xs.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
         (lo + hi) / 2.0
     };
-    let donor_mid = middle(&mut read.points.iter().map(|p| p.position[0]));
-    let front: Vec<usize> = (0..read.points.len()).filter(|&i| read.points[i].position[0] >= donor_mid).collect();
-    let back: Vec<usize> = (0..read.points.len()).filter(|&i| read.points[i].position[0] < donor_mid).collect();
+    let antigravity = |i: i16| {
+        usize::try_from(i).ok().and_then(|i| read.powered.get(i)).is_some_and(|q| q.flags & ANTIGRAVITY != 0)
+    };
+    let all: Vec<usize> = (0..read.points.len()).collect();
+    let (lifting, rest): (Vec<usize>, Vec<usize>) = all.iter().partition(|&&i| antigravity(read.points[i].powered));
+    let pool = |ids: Vec<usize>| -> [Vec<usize>; 2] {
+        let ids = if ids.is_empty() { all.clone() } else { ids };
+        let mid = middle(&mut ids.iter().map(|&i| read.points[i].position[0]));
+        let (front, back): (Vec<usize>, Vec<usize>) = ids.iter().partition(|&&i| read.points[i].position[0] >= mid);
+        [front, back]
+    };
+    let pools = [pool(rest), pool(lifting)];
+    let first_lift = (0..read.powered.len()).find(|&i| read.powered[i].flags & ANTIGRAVITY != 0);
     let own_mid = middle(&mut body.points.iter().map(|p| p.position[0]));
-    let (mut nf, mut nb) = (0, 0);
+    let mut taken = [[0usize; 2]; 2];
     let mut points = Vec::with_capacity(body.points.len() * phys::MASS_POINT_LEN);
     for (i, p) in body.points.iter().enumerate() {
-        let (half, k) = if p.position[0] >= own_mid { (&front, &mut nf) } else { (&back, &mut nb) };
+        let (which, side) = (usize::from(p.lifts), usize::from(p.position[0] < own_mid));
+        let half = &pools[which][side];
+        let k = &mut taken[which][side];
         let d = if half.is_empty() { i % read.points.len() } else { half[*k % half.len()] };
         *k += 1;
         let from = &read.points[d];
@@ -326,7 +347,14 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
         m[phys::point::NAME..phys::point::NAME + 32].fill(0);
         let name = format!("point {i}");
         m[phys::point::NAME..phys::point::NAME + name.len()].copy_from_slice(name.as_bytes());
-        let powered: i16 = if !p.powered {
+        let powered: i16 = if p.lifts {
+            match first_lift {
+                _ if antigravity(from.powered) => from.powered,
+                Some(q) => q as i16,
+                None if from.powered >= 0 => from.powered,
+                None => i16::from(!read.powered.is_empty()) - 1,
+            }
+        } else if !p.powered {
             -1
         } else if from.powered >= 0 {
             from.powered

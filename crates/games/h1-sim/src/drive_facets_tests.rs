@@ -165,6 +165,7 @@ fn buggy() -> (LooseTag, OwnDrive) {
         radius: 0.3,
         powered,
         steers: powered,
+        lifts: false,
     };
     let own = OwnDrive {
         kind: DriveKind::Wheeled,

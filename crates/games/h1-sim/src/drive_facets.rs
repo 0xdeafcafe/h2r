@@ -23,6 +23,10 @@ pub const MODEL: &str = "halo1";
 /// wheeled or tread routine drives with (`h1_contract::physics::phys::powered`).
 const GROUND_FRICTION: u32 = 1;
 
+/// `phys` powered mass point flag bit 6: antigravity, the lift a hover or
+/// flying routine holds the vehicle up with.
+const ANTIGRAVITY: u32 = 1 << 6;
+
 /// The `h1mv` entry a converted object names: the datum at
 /// [`entry::ID_AT`] when its root carries the mark, else none.
 fn entry_key(vehicle: &Tree) -> Option<TagKey> {
@@ -94,7 +98,8 @@ fn entry_of(key: &TagKey, tag: &LooseTag) -> Result<Entry, String> {
 /// word, `phys` mass and mass points. A mass point steers when it rides a
 /// powered mass point (the type routine turns a powered point's input,
 /// `crate::vehicle::wheeled::inputs`), and is powered when that point's
-/// ground friction flag is set. `None` for a vehicle with no mark or no
+/// ground friction flag is set; it lifts when that point's antigravity flag is
+/// set. `None` for a vehicle with no mark or no
 /// `phys` (Halo 1 runs no physics for it).
 pub fn vehicle_points(vehicle: &LooseTag, read: &mut ReadTag<'_>) -> Result<Option<OwnDrive>, String> {
     let Some((key, tag)) = entry_tag(vehicle, read)? else { return Ok(None) };
@@ -121,6 +126,7 @@ pub fn vehicle_points(vehicle: &LooseTag, read: &mut ReadTag<'_>) -> Result<Opti
                 radius: m.radius,
                 powered: rides.is_some_and(|r| r.flags & GROUND_FRICTION != 0),
                 steers: rides.is_some(),
+                lifts: rides.is_some_and(|r| r.flags & ANTIGRAVITY != 0),
             }
         })
         .collect();
@@ -157,7 +163,7 @@ pub fn make_entry(
         points: own
             .points
             .iter()
-            .map(|p| GroundPoint { position: p.position, radius: p.radius, powered: p.powered })
+            .map(|p| GroundPoint { position: p.position, radius: p.radius, powered: p.powered, lifts: p.lifts })
             .collect(),
     };
     let made = entry::from_halo2_points(&body, &donor_entry).map_err(|e| format!("from donor {donor_key}: {e}"))?;

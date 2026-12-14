@@ -17,7 +17,7 @@
 //!
 //! The reader's source (Halo 1's `h1mv` entry) is never changed. A vehicle
 //! of a type with a writer and no donor is a build error naming it; a type
-//! with no writer yet (hover, flying, turret) is left alone, as is
+//! with no writer yet (boat, plane, flying, turret) is left alone, as is
 //! a vehicle the reader finds no own drive for.
 
 use std::collections::HashMap;
@@ -30,6 +30,7 @@ use super::{FourCC, SandboxSource, def_of, sheets};
 use crate::facets::{self, Rung, Step};
 use crate::sandbox::Row;
 
+mod lift;
 mod tread;
 mod wheeled;
 
@@ -275,6 +276,7 @@ impl<S: TagSource> SandboxSource<S> {
                     match own.kind {
                         DriveKind::Wheeled => wheeled::points,
                         DriveKind::Tread => tread::points,
+                        DriveKind::Hover => lift::points,
                         _ => continue,
                     };
                 let step = self.drive_donor(step, own.kind)?;
@@ -283,7 +285,7 @@ impl<S: TagSource> SandboxSource<S> {
             } else if let Some(maker) = self.drive_set.maker(&target) {
                 let rec = self.rec_of(&tag)?;
                 // The types a maker is built for; the others are later slices.
-                let Some(kind @ (DriveKind::Wheeled | DriveKind::Tread)) = vehicle_kind(&rec) else { continue };
+                let Some(kind @ (DriveKind::Wheeled | DriveKind::Tread | DriveKind::Hover)) = vehicle_kind(&rec) else { continue };
                 let own = self.ground_points(&tag, &rec, kind)?;
                 let step = self.drive_donor(step, kind)?;
                 let plan = self.plan_make(&tag, maker, own, step)?;
@@ -374,21 +376,28 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(step)
     }
 
-    /// A Halo 2-form vehicle's own ground points: each friction point at
-    /// its marker, placed in the object through its render model's nodes,
-    /// its radius, powered when its powered bit is set (ground friction)
-    /// and steering when a turning bit is; its physics model's mass; its
-    /// render model's node 0. A friction point whose marker the render
-    /// model lacks is an error naming it.
+    /// A Halo 2-form vehicle's own contact points: each friction point and
+    /// anti-gravity point at its marker, placed in the object through its
+    /// render model's nodes, its radius; a friction point powered when its
+    /// powered bit is set (ground friction) and steering when a turning bit
+    /// is, an anti-gravity point lifting; its physics model's mass; its
+    /// render model's node 0. A point whose marker the render model lacks
+    /// is an error naming it.
     fn ground_points(&mut self, tag: &LooseTag, rec: &Record, kind: DriveKind) -> Result<OwnDrive> {
         let key = tag.key.clone();
         let fail = |s: &Self, why: String| s.fail(&key, format!("{FACET}: {why}"));
-        let friction = elements(rec.get(wheeled::FRICTION_POINTS));
-        if friction.is_empty() {
-            return Err(fail(self, "it has no friction points".into()));
+        // Its contact points: the friction points (ground), then the
+        // anti-gravity points (lift).
+        let contacts: Vec<(&str, Record)> = elements(rec.get(wheeled::FRICTION_POINTS))
+            .into_iter()
+            .map(|r| ("friction point", r))
+            .chain(elements(rec.get(lift::ANTI_GRAVITY_POINTS)).into_iter().map(|r| ("anti-gravity point", r)))
+            .collect();
+        if contacts.is_empty() {
+            return Err(fail(self, "it has no friction or anti-gravity points".into()));
         }
         let (mode, phmo) = self.model_tags(tag)?;
-        let mode = mode.ok_or_else(|| fail(self, "it has no render model for its friction points' markers".into()))?;
+        let mode = mode.ok_or_else(|| fail(self, "it has no render model for its contact points' markers".into()))?;
         let phmo = phmo.ok_or_else(|| fail(self, "it has no physics model".into()))?;
         let mass = self.model_mass(&phmo)?.ok_or_else(|| fail(self, format!("its physics model {phmo} has no mass")))?;
         let mode_tag =
@@ -396,22 +405,21 @@ impl<S: TagSource> SandboxSource<S> {
         let mode_rec = self.rec_of(&mode_tag)?;
         let nodes = elements(mode_rec.get("nodes"));
         let groups = elements(mode_rec.get("marker_groups"));
-        let mut points = Vec::with_capacity(friction.len());
-        for (i, p) in friction.iter().enumerate() {
-            let name =
-                text(p.get("marker_name")).ok_or_else(|| fail(self, format!("friction point {i} names no marker")))?;
+        let mut points = Vec::with_capacity(contacts.len());
+        for (i, (what, p)) in contacts.iter().enumerate() {
+            let lifts = *what != "friction point";
+            let name = text(p.get("marker_name")).ok_or_else(|| fail(self, format!("{what} {i} names no marker")))?;
             let marker = groups
                 .iter()
                 .find(|g| text(g.get("name")).as_deref() == Some(name.as_str()))
                 .and_then(|g| elements(g.get("markers")).into_iter().next())
-                .ok_or_else(|| fail(self, format!("friction point {i}: its render model {mode} has no marker {name}")))?;
+                .ok_or_else(|| fail(self, format!("{what} {i}: its render model {mode} has no marker {name}")))?;
             let t = floats(marker.get("translation")).filter(|v| v.len() == 3).map_or([0.0; 3], |v| [v[0], v[1], v[2]]);
             let node = int(marker.get("node")).unwrap_or(0);
-            let (nt, nq) =
-                node_pose(&nodes, node).map_err(|e| fail(self, format!("friction point {i} ({name}): {mode}: {e}")))?;
+            let (nt, nq) = node_pose(&nodes, node).map_err(|e| fail(self, format!("{what} {i} ({name}): {mode}: {e}")))?;
             let r = rotate(&nq, t);
             let flags = match p.get("flags") {
-                Some(Val::Flags(f)) => *f,
+                Some(Val::Flags(f)) if !lifts => *f,
                 _ => 0,
             };
             points.push(DrivePoint {
@@ -422,6 +430,7 @@ impl<S: TagSource> SandboxSource<S> {
                 radius: float(p.get("radius")).unwrap_or(0.0),
                 powered: flags & wheeled::POWERED != 0,
                 steers: flags & (wheeled::FRONT_TURNING | wheeled::REAR_TURNING) != 0,
+                lifts,
             });
         }
         let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();

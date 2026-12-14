@@ -1,7 +1,7 @@
 # Cross-game data: facets, filled once, resolved by role
 
-Status: Slices 0 and 1 built (the catalogue, the home table, `h2 sandbox explain`, the ladder for `unit.hud`, `weapon.hud`, `vehicle.prompts` and `vehicle.drive` for tread and wheeled vehicles, both ways); slices 2 to 7 are design. "Today's patches" lists the code the later slices replace.
-Code: `crates/tools/workspace/src/{facets.rs,facets.yaml}` (catalogue, ladder, report), `sandbox_source.rs` (the writers, `SandboxSource::fill`), `sandbox_source/vehicle_drive.rs` and `vehicle_drive/{wheeled,tread}.rs` (`vehicle.drive`), `crates/formats/tags/src/facets.rs` (the drive readers and makers a game registers), `crates/games/h1-sim/src/drive_facets.rs` (Halo 1's), `crates/games/h1-contract/src/physics/entry.rs` (`from_halo2_points`), `level_sandbox.rs` (`ImageEntry::homes`), `crates/apps/h2-tools/src/sandbox_cmd.rs` (`h2 sandbox explain`). Later slices replace parts of `crates/tools/workspace/src/{sandbox,sandbox_source,sandbox_globals,sandbox_health}.rs`, `crates/engine/sim-objects/src/{movement,steps}.rs` and `crates/extensions/game-core/src/{hud,hud_swap}.rs`.
+Status: Slices 0 and 1 built (the catalogue, the home table, `h2 sandbox explain`, the ladder for `unit.hud`, `weapon.hud`, `vehicle.prompts` and `vehicle.drive` for tread, wheeled and hover vehicles, both ways); slices 2 to 7 are design. "Today's patches" lists the code the later slices replace.
+Code: `crates/tools/workspace/src/{facets.rs,facets.yaml}` (catalogue, ladder, report), `sandbox_source.rs` (the writers, `SandboxSource::fill`), `sandbox_source/vehicle_drive.rs` and `vehicle_drive/{wheeled,tread,lift}.rs` (`vehicle.drive`), `crates/formats/tags/src/facets.rs` (the drive readers and makers a game registers), `crates/games/h1-sim/src/drive_facets.rs` (Halo 1's), `crates/games/h1-contract/src/physics/entry.rs` (`from_halo2_points`), `level_sandbox.rs` (`ImageEntry::homes`), `crates/apps/h2-tools/src/sandbox_cmd.rs` (`h2 sandbox explain`). Later slices replace parts of `crates/tools/workspace/src/{sandbox,sandbox_source,sandbox_globals,sandbox_health}.rs`, `crates/engine/sim-objects/src/{movement,steps}.rs` and `crates/extensions/game-core/src/{hud,hud_swap}.rs`.
 Tests: `crates/tools/workspace/src/{facets_tests,sandbox_unit_hud_tests,sandbox_weapon_hud_tests,sandbox_vehicle_drive_tests,sandbox_tests,level_sandbox_tests}.rs`, `crates/games/h1-sim/src/drive_facets_tests.rs`, `crates/games/h1-contract/src/physics/tests.rs`.
 Switch: none.
 
@@ -180,7 +180,7 @@ sandbox rows feed the ladder:
 | Row | Means | Shipped |
 |---|---|---|
 | `homes: { <facet>: [models] }` | the models this sandbox's objects carry the facet for; absent, its own model | each shipped sandbox supplies its own unit HUD; Halo 2's and Halo 3's vehicles carry `vehicle.drive` for `halo2` and `halo3` (both run their Halo 2 drive fields; under `halo1` they get an `h1mv` record made) |
-| `donors: { <kind>: <role> }` | the role whose object fills a kind's gap (rung 4); `vehicle.type<N>`: the role whose drive a vehicle of type N takes when the role has no object | all three: `unit: player.multiplayer`, `vehicle.type0: vehicle.scorpion` and `vehicle.type1: vehicle.warthog` |
+| `donors: { <kind>: <role> }` | the role whose object fills a kind's gap (rung 4); `vehicle.type<N>`: the role whose drive a vehicle of type N takes when the role has no object | all three: `unit: player.multiplayer`, `vehicle.type0: vehicle.scorpion`, `vehicle.type1: vehicle.warthog` and `vehicle.type4: vehicle.ghost` |
 
 Worked rows, all from the one ladder:
 
@@ -249,7 +249,8 @@ type) is a build error naming the vehicle and the row.
 |---|---|---|---|
 | 0 tread | the wheeled writer's friction points, none turning (a tank steers by its treads, `control` from the donor) (`tread.rs`) | as wheeled | `vehicle.type0: vehicle.scorpion` in all three |
 | 1 wheeled | friction points, front or rear turning (`wheeled.rs`) | one mass point per friction point, powered by the powered bit | `vehicle.type1: vehicle.warthog` in all three |
-| 2 boat, 3 plane, 4 hover, 5 flying, 6 turret | left alone (later slices) | left alone (later slices) | |
+| 4 hover | anti-gravity points, one per own lifting point (a mass point on an antigravity powered point), the donor's tuning cycling, markers `lift_point_<n>`; friction points from its powered ground points, none turning (`lift.rs`) | one mass point per friction and anti-gravity point; an anti-gravity one takes the donor's lift points' tuning and rides its antigravity powered point | `vehicle.type4: vehicle.ghost` in all three |
+| 2 boat, 3 plane, 5 flying, 6 turret | left alone (later slices) | left alone (later slices) | |
 
 A vehicle the reader finds no own drive for (no `h1mv` entry) is left
 alone.
@@ -268,7 +269,7 @@ Make (Halo 1's maker, `h1_sim::drive_facets::make_entry` and
 
 | Part | From |
 |---|---|
-| `h1mv` `phys` mass points | one per friction point, in its order: its marker's place in the object (through the render model's nodes), its radius; one with the powered bit rides a powered mass point, the others none; the tuning the donor's matching mass point's (front or back half) |
+| `h1mv` `phys` mass points | one per friction point, then one per anti-gravity point, in order: its marker's place in the object (through the render model's nodes), its radius; an anti-gravity point rides an antigravity powered mass point, a friction point with the powered bit a powered one, the others none; the tuning the donor's matching mass point's (an anti-gravity point from the donor's lift points; front or back half) |
 | `h1mv` `phys` root | the donor's, the mass the physics model's, the centre of mass the points' middle, moments and inertial matrices scaled by the mass ratio |
 | `h1mv` vehicle, unit, materials, player words | the donor's (Halo 1's Warthog by role, else `donors.vehicle.type1` in `halo1.sandbox.yaml`), whole |
 | `h1mv` nodes, tail | the render model's node 0; the donor's flags, no suspension animations |

@@ -51,6 +51,7 @@ fn jeep_points() -> Vec<DrivePoint> {
         radius: 0.4,
         powered,
         steers: true,
+        lifts: false,
     };
     vec![
         p("back left", [-1.0, 0.8, 0.3], false),

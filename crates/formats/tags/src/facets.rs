@@ -59,7 +59,7 @@ impl DriveKind {
     }
 }
 
-/// One point a vehicle touches the ground at, in the object's space
+/// One point a vehicle touches the ground or lifts at, in the object's space
 /// (world units, the object's forward `+x`, left `+y`, up `+z`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DrivePoint {
@@ -74,6 +74,9 @@ pub struct DrivePoint {
     pub powered: bool,
     /// The steering turns it.
     pub steers: bool,
+    /// It holds the vehicle up (a hover or lift point) rather than
+    /// touching the ground.
+    pub lifts: bool,
 }
 
 /// What a vehicle carries of its own drive.
