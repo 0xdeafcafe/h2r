@@ -108,7 +108,7 @@ build_host -p device-pack
 [ -f "$stage/h2game.dll" ] || { echo "build.sh: no h2game.dll yet; run without --no-module once" >&2; exit 1; }
 cp "$stage/h2game.dll" "$out/symbols/h2game.dll"
 
-"$here/../pack-content.sh" "$root" "$host_target" "$stage/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
+"$here/../pack-content.sh" "$root" "$host_target" "$stage/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3" "$customdata" "$custom"
 
 echo "build.sh: manifest $version"
 build_host -p uwp-host --example package --example apicheck
