@@ -216,6 +216,23 @@ fn new_tag_opens_prefilled_from_its_context_and_cancel_writes_nothing() {
 }
 
 #[test]
+fn new_tag_offers_every_scenario_or_one_map_and_keeps_screens_and_huds_fixed() {
+    use crate::app::assets::NewTagScope::{self, Hud, Map, Repository, Screens};
+
+    let alpha = || Map("alpha".into());
+    // Opened on a tag that reaches every map, with a level loaded behind it.
+    assert_eq!(Repository.choices(Some("alpha")), vec![Repository, alpha()]);
+    assert_eq!(Repository.choices(None), vec![Repository]);
+    // Opened on one map's tag while another is loaded: both maps are offered.
+    assert_eq!(alpha().choices(Some("beta")), vec![Repository, alpha(), Map("beta".into())]);
+    assert_eq!(alpha().choices(Some("alpha")), vec![Repository, alpha()]);
+    assert_eq!(Screens.choices(Some("alpha")), vec![Screens]);
+    assert_eq!(Hud("alpha".into()).choices(None), vec![Hud("alpha".into())]);
+    assert_eq!(alpha().choice_label(), "alpha only");
+    assert_eq!(NewTagScope::Repository.choice_label(), "All scenarios");
+}
+
+#[test]
 fn new_tag_refuses_a_duplicate_an_unsupported_type_and_a_bad_package_or_path() {
     use crate::app::assets::{CopyRefusal, NewTagScope};
 
@@ -292,6 +309,12 @@ fn new_tag_opens_through_go_and_one_that_does_not_open_stays_written() {
     let why = made.unopened.unwrap();
     assert!(why.contains("was written to kit-test but did not open: no route"), "{why}");
     assert!(made.reply["doc"].is_null());
+    // New tag shows where it went, to open again or reveal.
+    let written = made.written("kit-test").expect("written, not opened");
+    assert_eq!(written.tag, "tag:ligh:levels\\unopened");
+    assert_eq!(written.item, format!("item:kit-test:{}", made.reply["item"]));
+    assert!(written.file.ends_with("tags/levels/unopened.ligh.yaml"), "{}", written.file.display());
+    assert!(written.file.is_file());
     assert!(kit_tags(&t).contains(&"levels\\unopened".to_owned()));
     assert_eq!(app.front_doc(), Some(doc));
     let again = app.submit_new_tag(&NewTagScope::Repository, "kit-test", FourCC(*b"ligh"), "levels/unopened");
