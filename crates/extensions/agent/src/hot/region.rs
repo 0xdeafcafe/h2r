@@ -33,8 +33,14 @@ fn authorize(
             _ => false,
         };
     permit(session, p, epoch)?;
-    let name = map.unwrap_or_default().rsplit(['/', '\\']).next().unwrap_or_default();
-    if !local || !(name.eq_ignore_ascii_case("incursion") || name.eq_ignore_ascii_case("incursion.map")) {
+    let name = map
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    if !local
+        || !(name.eq_ignore_ascii_case("incursion") || name.eq_ignore_ascii_case("incursion.map"))
+    {
         return Err(RpcError::new(
             code::INVALID_REQUEST,
             "world.region.set requires a local Incursion game",
@@ -59,7 +65,9 @@ struct Wire {
 }
 
 fn decode(mut p: Value, conn: ConnId, stages: &Stages) -> Result<(Wire, Option<u64>), RpcError> {
-    let fields = p.as_object_mut().ok_or_else(|| invalid("expected an object"))?;
+    let fields = p
+        .as_object_mut()
+        .ok_or_else(|| invalid("expected an object"))?;
     fields.remove("epoch");
     let Some(stage) = fields.remove("stage") else {
         return serde_json::from_value(p)
@@ -102,10 +110,15 @@ impl Wire {
             ),
         ] {
             if count > max || ids.len() > max {
-                return Err(format!("{name} and remove_{name} take at most {max} entries each"));
+                return Err(format!(
+                    "{name} and remove_{name} take at most {max} entries each"
+                ));
             }
             for (i, id) in ids.iter().enumerate() {
-                if id.is_empty() || id.len() > instances::MAX_ID || !id.bytes().all(|c| c.is_ascii_graphic()) {
+                if id.is_empty()
+                    || id.len() > instances::MAX_ID
+                    || !id.bytes().all(|c| c.is_ascii_graphic())
+                {
                     return Err(format!("remove_{name}[{i}]: invalid id"));
                 }
             }
@@ -146,8 +159,16 @@ impl Changes {
         let (mut ground, mut built) = (terrain.clone(), objects.clone());
         ground.at_epoch(epoch);
         built.at_epoch(epoch);
-        let removed_patches = self.remove_patches.iter().filter(|id| ground.remove(id)).count();
-        let removed_instances = self.remove_instances.iter().filter(|id| built.remove(id)).count();
+        let removed_patches = self
+            .remove_patches
+            .iter()
+            .filter(|id| ground.remove(id))
+            .count();
+        let removed_instances = self
+            .remove_instances
+            .iter()
+            .filter(|id| built.remove(id))
+            .count();
         let (patches, instances) = (self.patches.len(), self.instances.len());
         if !self.patches.is_empty() {
             ground.put_all(self.patches)?;
@@ -160,10 +181,15 @@ impl Changes {
         // sides of the swap, including replacements and removals.
         let mut moved = Vec::new();
         for (a, b) in [(&*terrain, &ground), (&ground, &*terrain)] {
-            moved.extend(patches::boxes(a.iter().filter(|p| b.get(&p.id) != Some(*p)), None));
+            moved.extend(patches::boxes(
+                a.iter().filter(|p| b.get(&p.id) != Some(*p)),
+                None,
+            ));
         }
         for (a, b) in [(&*objects, &built), (&built, &*objects)] {
-            moved.extend(instances::hull_boxes(a.iter().filter(|i| b.get(&i.id) != Some(*i))));
+            moved.extend(instances::hull_boxes(
+                a.iter().filter(|i| b.get(&i.id) != Some(*i)),
+            ));
         }
         *terrain = ground;
         *objects = built;
@@ -178,8 +204,12 @@ impl Changes {
     }
 }
 
-pub(super) fn add_methods<S>(agent: &Agent, guest: &WithGuest, session: &Arc<S>, stages: &Arc<Mutex<Stages>>)
-where
+pub(super) fn add_methods<S>(
+    agent: &Agent,
+    guest: &WithGuest,
+    session: &Arc<S>,
+    stages: &Arc<Mutex<Stages>>,
+) where
     S: Fn(&Guest, &crate::GameCtx<'_>) -> SessionView + Send + Sync + 'static,
 {
     let (g, probe, stages) = (Arc::clone(guest), Arc::clone(session), Arc::clone(stages));
@@ -227,7 +257,10 @@ mod tests {
     use super::*;
 
     fn changes(p: Value) -> Result<Changes, String> {
-        decode(p, 1, &Stages::default()).map_err(|e| e.message)?.0.check()
+        decode(p, 1, &Stages::default())
+            .map_err(|e| e.message)?
+            .0
+            .check()
     }
 
     fn object(id: &str) -> Value {
@@ -260,7 +293,17 @@ mod tests {
         };
         assert!(authorize(&p, 7, map, tick, host.clone(), false).is_ok());
         host.peers = Some(2);
-        assert!(authorize(&json!({"epoch":7,"confirm_peers":2}), 7, map, tick, host, false).is_err());
+        assert!(
+            authorize(
+                &json!({"epoch":7,"confirm_peers":2}),
+                7,
+                map,
+                tick,
+                host,
+                false
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -282,7 +325,11 @@ mod tests {
         let (reply, moved) = wire
             .check()
             .unwrap()
-            .apply(1, &mut patches::Set::default(), &mut instances::Set::default())
+            .apply(
+                1,
+                &mut patches::Set::default(),
+                &mut instances::Set::default(),
+            )
             .unwrap();
         assert_eq!(reply["live_patches"], 148);
         assert_eq!(moved.len(), 148);
@@ -296,7 +343,8 @@ mod tests {
             .apply(4, &mut ground, &mut built)
             .unwrap();
         let before = (ground.state_rev(), built.rev());
-        let mut edit = json!({"patches":[{"id":"new","at":[1,2],"flat":2}],"remove_instances":["site"]});
+        let mut edit =
+            json!({"patches":[{"id":"new","at":[1,2],"flat":2}],"remove_instances":["site"]});
         assert!(
             changes(edit.clone())
                 .unwrap()
@@ -307,7 +355,10 @@ mod tests {
         assert!(built.get("site").is_some());
         assert!(ground.get("old").is_some());
         edit["remove_patches"] = json!(["old"]);
-        let (reply, moved) = changes(edit).unwrap().apply(4, &mut ground, &mut built).unwrap();
+        let (reply, moved) = changes(edit)
+            .unwrap()
+            .apply(4, &mut ground, &mut built)
+            .unwrap();
         assert_eq!(
             reply,
             json!({"patches":1,"instances":0,"removed_patches":1,"removed_instances":1,"live_patches":1,"live_instances":0})
@@ -327,8 +378,14 @@ mod tests {
                 .unwrap();
         }
         let before = (ground.state_rev(), built.rev());
-        let edit = json!({"patches":[{"id":"new","at":[1,2],"flat":2}],"instances":[object("another")]});
-        assert!(changes(edit).unwrap().apply(4, &mut ground, &mut built).is_err());
+        let edit =
+            json!({"patches":[{"id":"new","at":[1,2],"flat":2}],"instances":[object("another")]});
+        assert!(
+            changes(edit)
+                .unwrap()
+                .apply(4, &mut ground, &mut built)
+                .is_err()
+        );
         assert_eq!((ground.state_rev(), built.rev()), before);
         assert!(ground.is_empty());
         assert!(changes(json!({"instances":[object("a"),object("a")]})).is_err());

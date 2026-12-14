@@ -52,7 +52,9 @@ pub(super) fn publish(
             .as_u64()
             .ok_or_else(|| format!("{EDIT_STAGE_PUT} returned no stage id"))?;
         sent += chunk.len();
-        if stage.is_some_and(|previous| previous != id) || reply["len"].as_u64() != Some(sent as u64) {
+        if stage.is_some_and(|previous| previous != id)
+            || reply["len"].as_u64() != Some(sent as u64)
+        {
             return Err(format!(
                 "{EDIT_STAGE_PUT} did not confirm the same stage with {sent} bytes"
             ));
@@ -157,7 +159,11 @@ mod tests {
                 missing: Some(method),
                 ..Link::default()
             };
-            assert!(publish(&mut link, 2, &[], &[], &[], &[]).unwrap_err().contains(method));
+            assert!(
+                publish(&mut link, 2, &[], &[], &[], &[])
+                    .unwrap_err()
+                    .contains(method)
+            );
             assert!(link.bytes.is_empty() && link.commits.is_empty());
         }
         let mut link = Link {
