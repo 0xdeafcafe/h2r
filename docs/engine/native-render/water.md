@@ -313,7 +313,9 @@ The waves carry buoyancy, so they are simulation state every peer shares: a func
 Registration consumes the body through `WaveBody::indexed`. Large sheets
 keep an XY grid of candidate triangles in source order (`sim-core/src/water/grid.rs`).
 A cell excludes a triangle only when a barycentric weight cannot meet the
-query's edge tolerance anywhere in the cell. The centre and each normal tap
+query's edge tolerance anywhere in the cell.
+
+The centre and each normal tap
 look up their own cell. Small sheets, heavily overlapping sheets and queries
 outside the index range use the full walk.
 
