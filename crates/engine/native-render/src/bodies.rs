@@ -150,6 +150,9 @@ mod published {
         pub materials: Vec<String>,
         pub set: Set,
         pub lighting: crate::model_gpu::Lighting,
+        /// Live heightfields supply XY texture coordinates and the number
+        /// of repeats per world unit for the cliff projections.
+        pub terrain_frequency: Option<f32>,
         /// The light the group's vertices with a light of their own draw
         /// with (`lights`); `None` lights every vertex by `lighting`.
         pub built: Option<crate::model_gpu::BuiltLight>,

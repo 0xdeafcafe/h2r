@@ -278,6 +278,28 @@ fn draw_posed(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32) -> Vec<u8> {
     read(ctx, &color, wgpu::TextureAspect::All)
 }
 
+#[test]
+fn terrain_projects_by_height_on_a_cliff_and_regular_models_keep_their_uvs() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let mut gpu = GpuModels::new(&ctx.device, &ctx.queue);
+    gpu.lighting = Lighting { ambient: [1.0; 3], diffuse: 0.0, ..Lighting::DEFAULT };
+    // The posed square faces -X. Its authored UVs all land between
+    // the two rows. A cliff spans a full repeat from z=-2 to z=2.
+    let m = gpu.add_model(&ctx.device, &ctx.queue, model(), &mut |_| {
+        Some(Image::from_rgba(1, 2, vec![255, 0, 0, 255, 0, 0, 255, 255], Vec::new()))
+    });
+    let contrast = |px: &[u8]| {
+        let red = |y: u32| px[((y * SIZE + SIZE / 2) * 4) as usize];
+        red(SIZE / 2 - 6).abs_diff(red(SIZE / 2 + 5))
+    };
+    assert_eq!(contrast(&draw_posed(&ctx, &mut gpu, m)), 0);
+    gpu.terrain_frequency = Some(0.25);
+    assert!(contrast(&draw_posed(&ctx, &mut gpu, m)) > 230);
+}
+
 /// A live edit's model replaces the uploaded one under the same index
 /// (docs/apps/studio/realtime-edits.md, "The native refresh"): the object draws
 /// the new vertices, exactly as a model uploaded from them, and the old

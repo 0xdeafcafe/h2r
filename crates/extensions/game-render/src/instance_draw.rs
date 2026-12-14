@@ -99,6 +99,7 @@ pub fn groups(
                     }],
                 },
                 lighting: lighting(light, to_sun, ambient),
+                terrain_frequency: None,
                 built: None,
                 lights: Vec::new(),
                 depth_offset: Some(instance_models::DEPTH_OFFSET),

@@ -10,7 +10,7 @@ struct Frame {
     // 0 lit, 1 wireframe, 2 normals, 3 depth, 4 overdraw, 5 and up the
     // lightmap modes (objects have none: drawn flat grey).
     depth: vec4<f32>,
-    // rgb ambient.
+    // rgb ambient. w is terrain texture repeats per unit, zero for ordinary UVs.
     ambient: vec4<f32>,
     // xyz towards the light (world, unit), w the diffuse strength.
     light: vec4<f32>,
@@ -87,7 +87,7 @@ fn apply_vector(m: M, v: vec3<f32>) -> vec3<f32> {
 
 struct V {
     @builtin(position) @invariant position: vec4<f32>,
-    @location(0) uv: vec2<f32>,
+    @location(0) uv: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) @interpolate(flat) highlight: vec4<f32>,
     // One corner of the triangle by its index (see world.wgsl).
@@ -130,7 +130,9 @@ fn vs_main(
     }
     var out: V;
     out.position = frame.view_proj * vec4<f32>(p, 1.0);
-    out.uv = uv;
+    // A rising patch moves its body, so the height coordinate must be
+    // relative to the mesh like its XY coordinates.
+    out.uv = vec3<f32>(uv, -position.z * frame.ambient.w);
     out.normal = n;
     out.highlight = unpack4x8unorm(inst.highlight);
     out.light = light;
@@ -199,13 +201,25 @@ fn live_expose(e: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_main(v: V) -> Out {
-    let base = textureSample(base_map, linear, v.uv);
+    var base = textureSample(base_map, linear, v.uv.xy);
     let len = length(v.normal);
     var n = vec3<f32>(0.0, 0.0, 1.0);
     var facing = 0.0;
     if (len > 1e-6) {
         n = v.normal / len;
         facing = max(dot(n, frame.light.xyz), 0.0);
+    }
+    // A heightfield's horizontal axes are (+X, -Y). As it turns up a
+    // cliff, blend towards (+Y, -Z) and (+X, -Z), the same projections
+    // used on upright wall faces. Low grades keep a single texture read.
+    // The model pass binds only level zero, including on the side views.
+    if (frame.ambient.w > 0.0 && abs(n.z) < 0.95) {
+        let a = max(n * n - vec3<f32>(0.1), vec3<f32>(0.0));
+        let weights = a * a;
+        let side_x = textureSampleLevel(base_map, linear, vec2<f32>(-v.uv.y, v.uv.z), 0.0);
+        let side_y = textureSampleLevel(base_map, linear, v.uv.xz, 0.0);
+        base = (side_x * weights.x + side_y * weights.y + base * weights.z)
+             / (weights.x + weights.y + weights.z);
     }
     var lit = frame.ambient.rgb + frame.light.w * facing;
     if (v.light.a > 0.5 && frame.sun.w > 0.5) {

@@ -21,6 +21,7 @@ const SHADER: &str = include_str!("models.wgsl");
 struct FrameUniform {
     view_proj: Mat4,
     depth: [f32; 4],
+    /// RGB ambient, W the terrain texture frequency (zero for ordinary UVs).
     ambient: [f32; 4],
     light: [f32; 4],
     /// The depth offset in world units: x its units, y its slope's scale.
@@ -301,6 +302,9 @@ pub struct GpuModels {
     drawing: crate::debug_mode::DebugMode,
     current: FrameObjects,
     pub lighting: Lighting,
+    /// Repeats per world unit on live heightfields. Other models use
+    /// only the authored UV channel.
+    pub terrain_frequency: Option<f32>,
     /// The light a vertex with its own light draws with ([`BuiltLight`]);
     /// `None` lights every vertex by `lighting`.
     pub built: Option<BuiltLight>,
@@ -454,6 +458,7 @@ impl GpuModels {
             drawing: crate::debug_mode::DebugMode::Lit,
             current: FrameObjects::default(),
             lighting: Lighting::DEFAULT,
+            terrain_frequency: None,
             built: None,
             receive: None,
             receiving: false,
@@ -663,7 +668,7 @@ impl GpuModels {
         let u = FrameUniform {
             view_proj,
             depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), self.drawing.code()],
-            ambient: [l.ambient[0], l.ambient[1], l.ambient[2], 1.0],
+            ambient: [l.ambient[0], l.ambient[1], l.ambient[2], self.terrain_frequency.unwrap_or(0.0)],
             light: [l.direction[0], l.direction[1], l.direction[2], l.diffuse],
             offset: frame_offset(self.depth_offset),
             sky_up,

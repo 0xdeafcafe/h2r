@@ -39,14 +39,26 @@ fn vertex(c: usize, r: usize) -> u16 {
     (r * SAMPLES + c) as u16
 }
 
-/// The surface normal at sample `(c, r)`, from central differences of the
-/// patch's own heights (one-sided at its edge).
-fn normal(p: &Patch, c: usize, r: usize) -> [f32; 3] {
-    let g = &p.grid;
-    let (c0, c1) = (c.saturating_sub(1), (c + 1).min(SAMPLES - 1));
-    let (r0, r1) = (r.saturating_sub(1), (r + 1).min(SAMPLES - 1));
-    let dx = (g.z(c1, r) - g.z(c0, r)) / (CELL * (c1 - c0) as f32);
-    let dy = (g.z(c, r1) - g.z(c, r0)) / (CELL * (r1 - r0) as f32);
+/// Central differences across shared edges give adjoining patches the
+/// same texture blend and light normal. Keep the one-sided slope at a
+/// cliff edge where the opposite grid is missing or at another height.
+fn normal(g: &Grid, adjacent: &[Option<&Grid>; 4], c: usize, r: usize) -> [f32; 3] {
+    let slope = |i: usize, axis: usize| {
+        let height = |grid: &Grid, j| if axis == 0 { grid.z(j, r) } else { grid.z(c, j) };
+        match i {
+            0 => match adjacent[axis] {
+                Some(a) if height(a, CELLS) == height(g, 0) => (height(g, 1) - height(a, CELLS - 1)) / (2.0 * CELL),
+                _ => (height(g, 1) - height(g, 0)) / CELL,
+            },
+            CELLS => match adjacent[axis + 1] {
+                Some(a) if height(a, 0) == height(g, CELLS) => (height(a, 1) - height(g, CELLS - 1)) / (2.0 * CELL),
+                _ => (height(g, CELLS) - height(g, CELLS - 1)) / CELL,
+            },
+            _ => (height(g, i + 1) - height(g, i - 1)) / (2.0 * CELL),
+        }
+    };
+    let dx = slope(c, 0);
+    let dy = slope(r, 2);
     let len = (dx * dx + dy * dy + 1.0).sqrt();
     [-dx / len, -dy / len, 1.0 / len]
 }
@@ -56,6 +68,10 @@ fn normal(p: &Patch, c: usize, r: usize) -> [f32; 3] {
 /// name into the model-local index (the group's list). A patch with every
 /// cell a hole has no part.
 pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
+    mesh_with_edges(p, &[None; 4], material_of)
+}
+
+fn mesh_with_edges(p: &Patch, adjacent: &[Option<&Grid>; 4], material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
     let g = &p.grid;
     let mut section = ModelSectionInput::default();
     for r in 0..SAMPLES {
@@ -63,7 +79,7 @@ pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
             let at = g.corner(c, r);
             section.positions.push(at);
             section.uvs.push([at[0] / UNITS_PER_REPEAT, -at[1] / UNITS_PER_REPEAT]);
-            section.normals.push(normal(p, c, r));
+            section.normals.push(normal(g, adjacent, c, r));
         }
     }
     let kinds = p.materials.len().clamp(1, 4);
@@ -130,8 +146,13 @@ impl Meshes {
         self.at = Some((mesh_rev, loads));
         let mut materials: Vec<String> = Vec::new();
         let mut entries = Vec::new();
+        let grids: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p.grid.as_ref())).collect();
         for p in all {
-            let input = mesh(p, &mut |name| match materials.iter().position(|m| m == name) {
+            let [x, y] = p.grid.at;
+            let adjacent = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dy]| {
+                grids.get(&[x.checked_add(dx)?, y.checked_add(dy)?]).copied()
+            });
+            let input = mesh_with_edges(p, &adjacent, &mut |name| match materials.iter().position(|m| m == name) {
                 Some(i) => i as u16,
                 None => {
                     materials.push(name.to_owned());
@@ -185,6 +206,7 @@ impl Meshes {
             materials: self.materials.clone(),
             set,
             lighting: Lighting { direction: to_light, ..Lighting::DEFAULT },
+            terrain_frequency: Some(1.0 / UNITS_PER_REPEAT),
             built: None,
             lights: Vec::new(),
             depth_offset: None,
@@ -263,6 +285,29 @@ mod tests {
         assert_eq!(model.indices.len(), 64 * 64 * 2 * 3);
         assert!(s.normals.iter().all(|n| (n[2] - 1.0).abs() < 1e-6 && n[0] == 0.0 && n[1] == 0.0));
         assert_eq!(s.uvs[1], [0.5 / UNITS_PER_REPEAT, 0.0], "world x over the tile, y flipped");
+    }
+
+    #[test]
+    fn shared_cliff_edges_agree_on_projection_and_step_edges_remain_separate() {
+        let mut west = flat();
+        let mut east = flat();
+        east.id = "east".into();
+        // The west slope meets a flat eastern ledge at height one.
+        let heights = (0..SAMPLES * SAMPLES).map(|i| if i % SAMPLES == CELLS { 512 } else { 0 }).collect();
+        west.grid = Arc::new(Grid::new([0, 0], 0, heights, [0; 64]).unwrap());
+        east.grid = Arc::new(Grid::new([1, 0], 512, vec![0; SAMPLES * SAMPLES], [0; 64]).unwrap());
+        let mut meshes = Meshes::default();
+        meshes.refresh(1, 0, &[west.clone(), east.clone()], &|_| None);
+        let a = &meshes.entries[0].model.model.vertices[usize::from(vertex(CELLS, 12))];
+        let b = &meshes.entries[1].model.model.vertices[usize::from(vertex(0, 12))];
+        assert_eq!(a.position, b.position);
+        assert_eq!(a.uv, b.uv);
+        assert_eq!(a.normal, b.normal);
+        assert!(a.normal[0] < -0.7);
+        Arc::make_mut(&mut east.grid).z0 += 512;
+        meshes.refresh(2, 0, &[west, east], &|_| None);
+        let b = &meshes.entries[1].model.model.vertices[usize::from(vertex(0, 12))];
+        assert_eq!(b.normal, [0.0, 0.0, 1.0]);
     }
 
     #[test]
@@ -354,6 +399,7 @@ mod tests {
         let (full, items) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
         assert_eq!(full.set.bodies[0].position, [0.0; 3]);
         assert_eq!(full.depth_offset, None, "terrain takes no depth offset");
+        assert_eq!(full.terrain_frequency, Some(1.0 / UNITS_PER_REPEAT));
         assert_eq!(full.lighting.direction, [0.0, 0.0, 1.0], "towards the light that casts");
         // One thing to light a model, in the models' order: the patch by
         // its id, its vertices a 65 by 65 grid, its box the grid's.
