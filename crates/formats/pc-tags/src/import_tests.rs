@@ -3,6 +3,7 @@
 //! invented layouts; the base is an in-memory Xbox store.
 use crate::disc_tests::{maps, source};
 use crate::import::{VistaImport, from_base, to_xbox_map_from};
+use crate::import_shaders::How;
 use crate::lay::{PcOptions, to_pc_set};
 use crate::source::PcSource;
 use map::{CacheType, FourCC, Map, TagGroup, TagId};
@@ -26,6 +27,10 @@ group scnr 0x218 align 4
   0x8 tagref
 group shad 0x5c align 4
   0x0 tagref
+  0x20 block 0x7c align 4
+group stem 0x60 align 4
+  0x0 tagref
+  0x58 block 0x28 align 4
 group spas 0x4 align 4
 group mcsr 0x4 align 4
 ";
@@ -49,6 +54,9 @@ fn shader_key() -> TagKey {
 }
 fn pass_key() -> TagKey {
     key("spas", "invented\\pass")
+}
+fn stem_key() -> TagKey {
+    key("stem", "invented\\template")
 }
 fn cursor_key() -> TagKey {
     key("mcsr", "invented\\cursor")
@@ -99,6 +107,29 @@ fn with_refs(key: TagKey, size: usize, refs: &[(usize, TagKey)]) -> LooseTag {
     one(key, bytes, fields, Vec::new())
 }
 
+/// `tag` with one zeroed element of `size` bytes in the block at `at` of
+/// its root.
+fn with_block(mut tag: LooseTag, at: u32, size: usize) -> LooseTag {
+    let Body::Tree(t) = &mut tag.body else { unreachable!() };
+    put(&mut t.nodes[0].bytes, at as usize, 1);
+    t.nodes[0].fields.push((at, Value::Block(1)));
+    t.nodes[0].fields.sort_by_key(|f| f.0);
+    t.nodes.push(Node {
+        bytes: vec![0; size],
+        count: 1,
+        size: size as u32,
+        align: 4,
+        fields: Vec::new(),
+    });
+    tag
+}
+
+/// The template, alike on both sides: it names the pass and has an empty
+/// compiled part.
+fn stem_tag() -> LooseTag {
+    with_block(with_refs(stem_key(), 0x60, &[(0, pass_key())]), 0x58, 0x28)
+}
+
 /// The Vista map's own tags.
 fn vista_tags() -> Vec<LooseTag> {
     vec![
@@ -109,7 +140,8 @@ fn vista_tags() -> Vec<LooseTag> {
             vec![raw()],
         ),
         with_refs(scenario_key(), 0x218, &[(0, shader_key()), (8, strings_key())]),
-        with_refs(shader_key(), 0x5c, &[(0, pass_key())]),
+        with_block(with_refs(shader_key(), 0x5c, &[(0, stem_key())]), 0x20, 0x7c),
+        stem_tag(),
         one(pass_key(), vec![1; 4], Vec::new(), Vec::new()),
         one(cursor_key(), vec![4; 4], Vec::new(), Vec::new()),
     ]
@@ -168,11 +200,11 @@ fn base_strings() -> LooseTag {
     one(strings_key(), vec![3; 4], Vec::new(), Vec::new())
 }
 
-/// The Xbox store: the `spas` (other bytes than Vista's) and the shared
-/// strings tag, less `without`.
+/// The Xbox store: the `spas` (other bytes than Vista's), the template and
+/// the shared strings tag, less `without`.
 fn base(without: &[TagKey]) -> Mem {
     Mem {
-        tags: [base_pass(), base_strings()]
+        tags: [base_pass(), stem_tag(), base_strings()]
             .into_iter()
             .filter(|t| !without.contains(&t.key))
             .collect(),
@@ -205,7 +237,7 @@ fn an_own_tag_converts_to_the_xbox_layout() {
     let got = import.read(&shader_key()).unwrap().unwrap();
     let root = &got.tree().unwrap().nodes[0];
     assert_eq!((root.size, root.bytes.len()), (0x54, 0x54), "the Xbox `shad` root");
-    assert_eq!(root.fields, [(4, Value::Ref(pass_key()))]);
+    assert_eq!(root.fields, [(4, Value::Ref(stem_key())), (0x20, Value::Block(1))]);
     // A resource of an own tag is read from the Vista map.
     let globals = import.read(&globals_key()).unwrap().unwrap();
     let r = globals.tree().unwrap().raws[0].clone();
@@ -213,7 +245,7 @@ fn an_own_tag_converts_to_the_xbox_layout() {
     assert_eq!(import.raw(&r).unwrap(), RAW);
     let report = import.report();
     assert_eq!(report.converted, 2);
-    assert_eq!(report.vista_shaders, [shader_key()]);
+    assert_eq!(report.vista_shaders, [(shader_key(), How::Copied)]);
     assert!(report.from_base.is_empty() && report.refused.is_empty());
 }
 
@@ -284,22 +316,22 @@ fn the_built_map_parses_and_lists_its_tags() {
         .iter()
         .filter_map(|t| Some(TagKey::new(t.group, t.name.clone()?)))
         .collect();
-    let want: BTreeSet<TagKey> = [globals_key(), scenario_key(), shader_key(), pass_key(), strings_key()]
+    let want: BTreeSet<TagKey> = [globals_key(), scenario_key(), shader_key(), stem_key(), pass_key(), strings_key()]
         .into_iter()
         .collect();
     assert_eq!(got, want);
     assert_eq!(xbox.scenario().unwrap().group, four("scnr"));
     assert_eq!(xbox.globals().unwrap().group, four("matg"));
     assert_eq!(report.converted, 3);
-    assert_eq!(report.from_base, [pass_key(), strings_key()]);
+    assert_eq!(report.from_base, [pass_key(), stem_key(), strings_key()]);
     assert_eq!(report.dropped, [cursor_key()]);
-    assert_eq!(report.vista_shaders, [shader_key()]);
+    assert_eq!(report.vista_shaders, [(shader_key(), How::Copied)]);
     assert!(report.refused.is_empty());
 }
 
 /// Groups with tags the owner's maps do not import yet. Filled from the
 /// runs of the test below.
-const KNOWN_REFUSED: &[&str] = &["bloc", "ltmp", "sbsp", "scen", "ssce"];
+const KNOWN_REFUSED: &[&str] = &["bloc", "ltmp", "sbsp", "scen", "shad", "ssce"];
 
 /// The owner's Vista maps over the Xbox tag store: every key of each map
 /// that is not a main menu or shared cache read through [`VistaImport`].
