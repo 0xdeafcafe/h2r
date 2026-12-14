@@ -927,7 +927,10 @@ fn a_box_through_the_floor_leaves_two_rooms() {
     assert_eq!((z.clusters, z.portals.len()), (2, 1), "{:?}", r.problems);
     assert_eq!((r.clusters, r.portals), (2, 1));
     assert!(r.clusters_folded >= 1, "the box's inside above the floor folds");
-    assert!(r.pockets >= 1, "under the floor, inside the box, is a pocket");
+    // Under the floor, inside the box, is open (a pocket the portal parts)
+    // or solid (the floor's node decides it, the portal is dropped), as the
+    // tree falls; either way it is no room.
+    assert!(r.pockets >= 1 || r.idle_portals == 1, "{} pockets, {} idle: {:?}", r.pockets, r.idle_portals, r.problems);
     let note = format!("{} sealed pockets with drawn faces joined the nearest room", r.clusters_folded);
     assert!(r.notes.contains(&note), "{:?}", r.notes);
     assert!(z.face.iter().all(|&c| c < 2), "{:?}", z.face);
@@ -1005,4 +1008,44 @@ fn a_crate_through_the_floor_cuts_no_face() {
     assert_eq!(pieces.len(), 2);
     assert_ne!(z.face[pieces[0]], z.face[pieces[1]]);
     assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
+}
+
+#[test]
+fn a_portal_naming_a_pocket_makes_no_room() {
+    // Clusters 0 and 1 are rooms; 2 sees only the backs of one-sided
+    // surfaces. Portals join 0 to 1 and 1 to 2.
+    let portal = |source: usize, clusters: [u16; 2]| collision_build::ZonePortal {
+        source,
+        plane: 0,
+        clusters,
+        points: vec![[0.0; 3]; 3],
+    };
+    let z = Zoned {
+        compiled: collision_build::Compiled {
+            bsp: tags::collision::Bsp::default(),
+            surface_source: Vec::new(),
+            report: collision_build::Report::default(),
+        },
+        leaf_cluster: vec![0, 1, 2],
+        clusters: 3,
+        portals: vec![portal(0, [0, 1]), portal(1, [1, 2])],
+        idle: Vec::new(),
+        facing: vec![10.0, 10.0, 1.0],
+        behind: vec![0.0, 0.5, 4.0],
+    };
+    let open = Open::new(&z);
+    assert_eq!(open.pocket, [false, false, true]);
+    let face = |x: f32| Face {
+        normal: [0.0, 0.0, 1.0],
+        points: vec![[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 1.0, 0.0]],
+        uvs: vec![[0.0; 2]; 3],
+        surface: Surface::Ruler,
+        bay: 0,
+    };
+    let faces = [face(0.0), face(10.0)];
+    let found = rooms(&open, &faces, &[0, 1]);
+    assert_eq!(found.count, 2);
+    assert_eq!(found.map[..2], [0, 1]);
+    assert_eq!(found.portals.len(), 1);
+    assert_eq!(found.portals[0].source, 0);
 }
