@@ -1306,6 +1306,12 @@ impl Tally {
         }
     }
 
+    /// The full-detail recorder can travel with an owned sample. Return it
+    /// before the next tick, a restart or a report.
+    pub fn component_recorder(&mut self) -> &mut crate::diff::Recorder {
+        &mut self.components
+    }
+
     /// [`Tally::tick_components`] with the arena's block digests as `u64`s
     /// (`arena.00`, `arena.01`, ...): no text is made for an unchanged one.
     pub fn tick_components_blocks(

@@ -164,6 +164,18 @@ without the observers. Keep the same observer setting across arms.
 A guest scope pauses during another thread's slice and the host pumps.
 No report work after the last tick or before the first counts.
 
+For full reports with components, `game-core/src/sim_glue/components.rs`
+sends one owned observation and the delta recorder to a worker. The
+machine thread still reads every field and computes the gameplay hash.
+`heap_digest` covers the ordered guest reads. The worker hashes those
+bytes, formats values and records changes.
+
+The next sample, a reset,
+a film restore or a report first collects the recorder. The `components`
+row charges dispatch and any wait on the machine thread. Concurrent CPU
+time stays out of the wall total. The [inline arm](../../runtime/switches.md)
+does all that work on the machine thread.
+
 With `H2_DISPATCH_STATS=1`, the report includes `dispatch_per_tick`
 for the observed match interval. It records the CALLs, JUMPs, RESUMEs,
 RETURNs, STOPs and FAULTs that native generated handlers hand back to the

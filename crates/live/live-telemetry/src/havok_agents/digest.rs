@@ -38,25 +38,56 @@ struct Walk<'a> {
     m: &'a dyn GuestMemory,
     result: Digest,
     remaining: u32,
+    capture: Option<&'a mut Vec<u8>>,
+}
+
+fn append(hash: &mut u64, bytes: &[u8]) {
+    for &byte in bytes {
+        *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+}
+
+/// Ordered bytes from one observation. No guest mappings survive capture.
+/// A fault invalidates even a partially filled buffer.
+pub struct Captured {
+    bytes: Vec<u8>,
+    result: Option<Digest>,
+}
+
+pub fn capture(m: &dyn GuestMemory, mut bytes: Vec<u8>) -> Captured {
+    bytes.clear();
+    let result = walk(m, Some(&mut bytes)).ok();
+    Captured { bytes, result }
+}
+
+impl Captured {
+    pub fn finish(mut self) -> (Option<Digest>, Vec<u8>) {
+        if let Some(d) = &mut self.result {
+            append(&mut d.hash, &self.bytes);
+        }
+        (self.result, self.bytes)
+    }
 }
 
 impl Walk<'_> {
-    fn bytes(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.result.hash ^= u64::from(byte);
-            self.result.hash = self.result.hash.wrapping_mul(0x100000001b3);
-        }
-    }
-
     fn range(&mut self, base: u32, len: u32) -> Result<(), MemFault> {
         span(base, len)?;
         self.remaining = self.remaining.checked_sub(len).ok_or_else(|| bad(base))?;
+        if let Some(bytes) = &mut self.capture {
+            let start = bytes.len();
+            bytes.resize(start + len as usize, 0);
+            // Keep exactly the same read widths and fault boundaries.
+            for (i, chunk) in bytes[start..].chunks_mut(512).enumerate() {
+                self.m.read(base + (i as u32) * 512, chunk)?;
+            }
+            return Ok(());
+        }
         let mut buf = [0; 512];
         let mut at = 0;
         while at < len {
             let n = (len - at).min(buf.len() as u32);
             self.m.read(base + at, &mut buf[..n as usize])?;
-            self.bytes(&buf[..n as usize]);
+            append(&mut self.result.hash, &buf[..n as usize]);
             at += n;
         }
         Ok(())
@@ -166,8 +197,13 @@ impl Walk<'_> {
 
 /// A missing world is a distinct empty state. A bad read fails the whole walk.
 pub fn read(m: &dyn GuestMemory) -> Result<Digest, MemFault> {
+    walk(m, None)
+}
+
+fn walk(m: &dyn GuestMemory, capture: Option<&mut Vec<u8>>) -> Result<Digest, MemFault> {
     let mut walk = Walk {
         m,
+        capture,
         result: Digest { hash: 0xcbf29ce484222325, bodies: 0, constraints: 0, pairs: 0, heap_used: 0 },
         remaining: MAX_WORK_BYTES,
     };
@@ -299,6 +335,21 @@ mod tests {
         put_island(&mut g, 1, &[2], &[]);
         put_island(&mut g, 2, &[], &[]);
         g
+    }
+
+    #[test]
+    fn capture_owns_the_ordered_bytes_and_discards_faulted_prefixes() {
+        let mut g = world();
+        let expected = read(&g).unwrap();
+        let saved = capture(&g, vec![0xff; 4096]);
+        g.set_u16(entity(0) + 0x404, 3).unwrap();
+        let (digest, buffer) = saved.finish();
+        assert_eq!(digest, Some(expected));
+        assert!(read(&g).is_err());
+        let (digest, buffer) = capture(&g, buffer).finish();
+        assert!(digest.is_none());
+        g.set_u32(l::HAVOK_WORLD_PTR, 0).unwrap();
+        assert_eq!(capture(&g, buffer).finish().0, read(&g).ok());
     }
 
     #[test]
