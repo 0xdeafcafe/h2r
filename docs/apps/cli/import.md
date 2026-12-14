@@ -129,7 +129,7 @@ until the run ends; then any other key quits.
 (`state`, `install`) is implemented by `ark_install::Ark` over `ark_install::Import`, which `h2 import
 halo2` and the import at start use too. A kind maps to its part (`Part::of`:
 `Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo1Xbox|Pc|Ce` to Halo 1,
-`Halo3Xbox`); its state is that part's staleness; a picked part runs
+`Halo3Xbox` and `Halo3XboxDlc` to Halo 3); its state is that part's staleness; a picked part runs
 `Work::import`, which is the converter's own skip-what-is-current.
 
 ## Log
@@ -202,6 +202,7 @@ disc.
 | folder of `.map`, `daeh` v`0x261` | cache version (`h1_map::CE_VERSION`) | `Halo1Ce` | Supported |
 | folder of `.map`, `daeh` v`8`, build `02.09.27.09809` | `map::build::BUILD_STRING` at `0x120` | `Halo2XboxDlc` | Supported |
 | folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Pc` (Vista) | Unsupported |
+| folder of `.map`, `head` v`11` (an `h3x/`) | cache version (`h3_map::finder`) | `Halo3XboxDlc` | Supported, with the Halo 3 disc |
 
 A folder holding maps of two kinds gives one `Source` per kind. A source's
 `maps` are lower-case file stems; a map folder's `bytes` is the maps' total
@@ -211,7 +212,10 @@ and its `mtime` the newest map's.
 
 - `.iso` and `.map` files that match no row go in `Scan::unknown` with the
   reason (not an Xbox image, other title ID, unknown cache version, a Halo 1
-  Xbox or Halo 3 map outside its disc). Other file types are ignored.
+  Xbox map outside its disc). Other file types are ignored.
+- Loose Halo 3 maps import with the Halo 3 disc: the shared maps they name
+  come from it, and with no disc the Halo 3 import refuses, naming them
+  ([Halo 3 import](../../games/h3/import.md#loose-maps)).
 - The Halo 3 disc is found by layout and map header; its XEX title ID is not read.
 
 ## Related

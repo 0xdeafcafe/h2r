@@ -1,0 +1,12 @@
+[package]
+name = "level-geo"
+description = "Level geometry with no guest and no GPU: typed 32-bit ids, the retail limits and the widened render sections a structure holds (docs/engine/wide-geometry.md); the renderer and the sim crates both read it"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+tags = { path = "../../formats/tags" }
+
+[lints]
+workspace = true

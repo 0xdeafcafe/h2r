@@ -139,6 +139,7 @@ Got the other discs? Stick the images next to `disc/halo2.iso`. The next time yo
 | `mappack.iso` | The [Halo 2 Multiplayer Map Pack](docs/formats/content/map-pack.md). |
 | `halo1.iso` | [Halo: Combat Evolved](docs/games/h1/README.md) for Xbox. All 13 multiplayer maps and ten campaign levels convert, including Blood Gulch and The Silent Cartographer. |
 | `halo3.iso` | [Halo 3](docs/games/h3/import.md) from the Xbox 360 disc. Includes 11 multiplayer maps and experimental imports of the nine campaign missions. |
+| `h3x/` | A folder of loose Halo 3 Xbox 360 `.map` files, such as DLC maps. They [import with `halo3.iso`](docs/games/h3/import.md#loose-maps), which has the shared maps they need. |
 
 I've only recompiled Halo 2. The importers take the maps, textures, models, sounds and so on from the other discs and turn them into Halo 2 **tags** (Halo's name for the bits of data that describe everything from a bitmap to a Warthog). Halo 2 runs the game. [Conversion and playthroughs are tracked separately](docs/features.md).
 

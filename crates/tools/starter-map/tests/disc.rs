@@ -503,6 +503,20 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         say!("  note: {n}");
     }
     assert_eq!(imported.collision_meshes, 1, "{:?}", imported.notes);
+    // The rooms come back from the drawn meshes' names: one a cluster
+    // section exported (`level::export` leaves out a cluster with no
+    // geometry, so this can be under `own_clusters`).
+    let exported_clusters = out.scene.meshes.iter().filter(|m| m.name.starts_with("cluster_")).count();
+    say!(
+        "level in: {} rooms by name of {exported_clusters} cluster meshes exported ({own_clusters} clusters of its own); faces of other meshes: {} by leaf, {} by nearest; leaves: {} through open space, {} by nearest",
+        imported.rooms_named,
+        imported.faces_by_leaf,
+        imported.faces_by_nearest,
+        imported.leaves_spread,
+        imported.leaves_nearest
+    );
+    assert_eq!(imported.rooms_named, exported_clusters, "{:?}", imported.notes);
+    assert_eq!(imported.clusters, exported_clusters, "{:?}", imported.problems);
     // Only the base's own level finds its shaders in the base.
     if level == template.common(Kind::Multiplayer).base {
         assert!(count("shader") * 2 >= imported.materials.len(), "{:?}", imported.materials);
@@ -525,11 +539,13 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         back.scene.materials.len()
     );
     keep("level-back.glb", &glb::write(&back.scene)?);
+    // A triangle with no area is dropped on the way in and counted.
     assert!(
-        back.drawn_triangles >= out.drawn_triangles,
-        "{} drawn triangles back of {}",
+        back.drawn_triangles + imported.degenerate >= out.drawn_triangles,
+        "{} drawn triangles back of {} ({} with no area dropped)",
         back.drawn_triangles,
-        out.drawn_triangles
+        out.drawn_triangles,
+        imported.degenerate
     );
     Ok(())
 }

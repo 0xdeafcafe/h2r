@@ -136,7 +136,7 @@ pub fn opens(kind: Kind) -> Result<(), &'static str> {
         ),
         // Opened from the imported store, as the game builds it
         // (`app::store_levels`); a level not imported says so on its card.
-        Kind::Halo3Xbox => Ok(()),
+        Kind::Halo3Xbox | Kind::Halo3XboxDlc => Ok(()),
         Kind::Halo2Pc => Err("Halo 2 Vista maps are not supported"),
     }
 }
@@ -488,7 +488,7 @@ impl App {
                     None => self.error(format!("{} has no map {map}", path.display())),
                 }
             }
-            Kind::Halo3Xbox => match store_levels::store_game(kind) {
+            Kind::Halo3Xbox | Kind::Halo3XboxDlc => match store_levels::store_game(kind) {
                 Some(game) => self.open_store_level(game, map),
                 None => self.error(format!("{map}: not a store level")),
             },

@@ -59,6 +59,7 @@ use crate::h3_store_console::{Console, Timings};
 use crate::h3_store_glyphs::WeaponGlyphs;
 use crate::h3_store_level::{self, LevelInputs, LevelStep};
 use crate::h3_store_losses::{self, Loss};
+use crate::h3_store_maps::Maps;
 use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
@@ -71,27 +72,48 @@ pub const CONVERTER: u32 = 251;
 /// This keeps existing multiplayer imports and fresh installs in the same
 /// order for shared tags, and switches gameplay templates just once.
 pub fn disc_maps(iso: &DiscRef) -> Result<Vec<String>> {
-    let mut maps = playable_maps(iso)?;
+    source_maps(Maps::disc(iso))
+}
+
+/// [`disc_maps`] of the disc and the loose maps beside it
+/// ([`crate::h3_store_maps`]).
+pub fn source_maps(source: Maps) -> Result<Vec<String>> {
+    let mut maps = playable(source)?;
     maps.sort_by_key(|stem| h3_map::campaign::playable_mission(stem));
     Ok(maps)
 }
 
 /// All playable map headers shared by native and browser imports, sorted by stem.
 pub fn playable_maps(iso: &DiscRef) -> Result<Vec<String>> {
-    let list = disc::map_kinds(iso.stream()?)
-        .map_err(|e| anyhow!("{}: listing the maps: {e}", iso.label()))?;
+    playable(Maps::disc(iso))
+}
+
+/// [`playable_maps`] of the disc and the loose maps beside it. A loose map
+/// is there to be imported: one whose header does not read, or that is
+/// not a multiplayer map or a playable mission, is an error naming it.
+pub fn playable(source: Maps) -> Result<Vec<String>> {
+    let list = source.kinds()?;
     let mut maps = Vec::new();
     for map in &list {
-        match &map.kind {
-            Ok(h3_map::MapType::Multiplayer) => {}
-            Ok(h3_map::MapType::Campaign)
-                if h3_map::campaign::playable_mission(&map.stem.to_ascii_lowercase()) => {}
-            _ => continue,
+        let file = format!("{}.map", map.stem);
+        let playable = match &map.kind {
+            Ok(h3_map::MapType::Multiplayer) => true,
+            Ok(h3_map::MapType::Campaign) => h3_map::campaign::playable_mission(&map.stem.to_ascii_lowercase()),
+            _ => false,
+        };
+        if !playable {
+            if let Some(path) = source.loose_file(&file) {
+                return Err(match &map.kind {
+                    Err(why) => anyhow!("{}: header: {why}", path.display()),
+                    Ok(kind) => anyhow!("{}: a {kind:?} map, not a multiplayer map or a playable mission", path.display()),
+                });
+            }
+            continue;
         }
         select_source(&list, &map.stem)?;
         maps.push(map.stem.to_ascii_lowercase());
     }
-    anyhow::ensure!(!maps.is_empty(), "{}: no playable Halo 3 map in maps/", iso.label());
+    anyhow::ensure!(!maps.is_empty(), "{}: no playable Halo 3 map in maps/", source.disc.label());
     maps.sort();
     Ok(maps)
 }
@@ -113,6 +135,16 @@ pub struct Request<'a> {
     pub dry_run: bool,
     /// Also print optional conversion notes and losses, tag by tag.
     pub verbose: bool,
+    /// Loose Halo 3 maps beside the disc (`h3x/`), read from their files;
+    /// the shared maps they name come from the disc ([`crate::h3_store_maps`]).
+    pub loose: &'a [PathBuf],
+}
+
+impl Request<'_> {
+    /// The map files the import reads: the disc's and the loose ones.
+    pub fn source(&self) -> Maps<'_> {
+        Maps { disc: self.iso, loose: self.loose }
+    }
 }
 
 /// What the store did with the keys of one step.
@@ -458,8 +490,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let root = content::store::tags_root(r.data);
     let repo = (!r.dry_run).then(|| TagRepo::open(&root)
         .with_context(|| format!("{}: extract Halo 2 first with h2 tags extract", root.display()))).transpose()?;
-    let list = disc::map_kinds(r.iso.stream()?)
-        .with_context(|| format!("listing {}", r.iso.label()))?;
+    let list = r.source().kinds()?;
     let Some(repo) = repo else {
         for m in r.maps {
             let source = select_source(&list, m)?;
@@ -509,7 +540,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
                 active = Some(gameplay);
             }
             let gameplay = active.as_ref().expect("selected campaign exports");
-            cast = shared_cast(r.iso, &list, &mut store, gameplay, &mut run, &maps, say)?;
+            cast = shared_cast(r.source(), &list, &mut store, gameplay, &mut run, &maps, say)?;
             run.timings.add("shared campaign characters", t.elapsed());
         }
         cast_diagnostics(&mut store, &mut cast, refresh_cast)?;
@@ -609,14 +640,14 @@ type SourceResources = Arc<h3_map::resource_index::ResourceIndex<SourceReader>>;
 /// Each worker needs its own seek position. Share the resource catalogue
 /// and already inflated pages without holding the writer's map borrowed.
 fn worker_reader<'a>(
-    iso: &'a DiscRef,
+    maps: Maps<'a>,
     stem: &'a str,
     set: &h3_map::resource::MapSet<SourceReader>,
 ) -> impl Fn() -> Result<h3_map::resource::MapSet<SourceReader>, String> + Sync + use<'a> {
     let resources = set.resources.clone();
     let cache = set.cache.clone();
     move || {
-        let mut reader = disc::open_set(|| iso.stream(), stem)
+        let mut reader = maps.open_set(stem)
             .map_err(|e| e.to_string())?;
         reader.resources.clone_from(&resources);
         reader.cache.clone_from(&cache);
@@ -627,16 +658,17 @@ fn worker_reader<'a>(
 /// Build the source table on the first actual conversion. A dry run or a
 /// run that skips every map has no bitmap tags to read.
 fn indexed_set(
-    iso: &DiscRef,
+    maps: Maps,
     stem: &str,
     bitmaps: &mut Option<SourceResources>,
     say: &mut dyn FnMut(String),
 ) -> Result<h3_map::resource::MapSet<SourceReader>> {
-    let open = || iso.stream();
-    let mut set = disc::open_set(open, stem)
-        .with_context(|| format!("opening {stem} and its shared maps from {}", iso.label()))?;
+    let mut set = maps.open_set(stem).with_context(|| match maps.loose_file(&format!("{stem}.map")) {
+        Some(path) => format!("opening {stem} from {} and its shared maps from {}", path.display(), maps.disc.label()),
+        None => format!("opening {stem} and its shared maps from {}", maps.disc.label()),
+    })?;
     if bitmaps.is_none() {
-        *bitmaps = Some(Arc::new(disc::resource_index(open, say)?));
+        *bitmaps = Some(Arc::new(maps.resource_index(say)?));
     }
     set.resources.clone_from(bitmaps);
     Ok(set)
@@ -692,7 +724,7 @@ fn distinct_cast_errors(maps: &[MapReport], cast: &mut [MapReport]) {
 /// Export loose character dependencies once per import. No source level,
 /// scenario, BSP or campaign menu record is created here.
 fn shared_cast(
-    iso: &DiscRef,
+    files: Maps,
     list: &[disc::DiscMap],
     store: &mut Store,
     gameplay: &Gameplay,
@@ -705,8 +737,8 @@ fn shared_cast(
     let group = h3_map::FourCc::new("bipd").expect("biped group");
     let mut candidates = Vec::new();
     for file in list.iter().filter(|m| matches!(m.kind, Ok(h3_map::MapType::Campaign))) {
-        let path = format!("maps/{}.map", file.stem);
-        let map = match disc::open_map(iso.stream()?, &path) {
+        let path = format!("{}.map", file.stem);
+        let map = match files.open_map(&path) {
             Ok(map) => map,
             Err(e) => {
                 say(format!("  character index: {path}: {e}"));
@@ -736,7 +768,7 @@ fn shared_cast(
     for (stem, roles) in sources {
         let units: Vec<_> = roles.iter().map(|&i| AI_UNITS[i]).collect();
         say(format!("  shared campaign characters: {stem} ({} roles)", units.len()));
-        let mut set = indexed_set(iso, stem, &mut run.bitmaps, say)?;
+        let mut set = indexed_set(files, stem, &mut run.bitmaps, say)?;
         let source = source_of(stem, LevelKind::Campaign);
         let materials = h3_convert::materials::read_globals(&mut set.main)
             .map_err(|e| anyhow!("{stem}: global materials: {e}"))?;
@@ -837,8 +869,7 @@ struct JobDone {
 
 /// Builds `job`: the map's set opened again, its bundles, then its packs.
 fn deferred(r: &Request, job: &Job, files: &PackFiles) -> std::result::Result<JobDone, String> {
-    let open_image = || r.iso.stream();
-    let mut set = disc::open_set(open_image, &job.stem).map_err(|e| format!("opening {} for its lightmaps: {e}", job.stem))?;
+    let mut set = r.source().open_set(&job.stem).map_err(|e| format!("opening {} for its lightmaps: {e}", job.stem))?;
     set.resources = Some(job.bitmaps.clone());
     let mut scratch = MapReport { stem: job.stem.clone(), ..MapReport::default() };
     let t = Instant::now();
@@ -984,10 +1015,12 @@ pub(crate) fn error_text(e: &anyhow::Error) -> String {
 /// "The bundle"). A bundle that does not write fails its map. `Err` only
 /// when the disc is unreadable.
 pub fn import_lightmaps(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
+    // A loose map named like another is refused before anything opens.
+    r.source().kinds()?;
     let mut bitmaps = None;
     let mut warnings = Vec::new();
     let open = |stem: &str| -> Result<_> {
-        let mut set = indexed_set(r.iso, stem, &mut bitmaps, &mut |line| warnings.push(line))?;
+        let mut set = indexed_set(r.source(), stem, &mut bitmaps, &mut |line| warnings.push(line))?;
         let stem = stem.to_ascii_lowercase();
         let playable = h3_map::campaign::playable_mission(&stem);
         let composed = match set.main.header().map_type {
@@ -1243,15 +1276,14 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let Shared { globals, particle_shaders, version, stale } = *shared;
     let open_image = || r.iso.stream();
     let file = format!("{}.map", source.stem);
-    let bytes = disc::read_file(open_image()?, &format!("{}{file}", disc::MAPS_DIR))
-        .with_context(|| format!("reading {file} from {}", r.iso.label()))?;
+    let bytes = r.source().read_map(&file)?;
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     drop(bytes);
     if !r.force && !stale && store.level(&source.stem).is_some_and(|entry| entry.kind == source.level) && store.source_done(source.kind, &sha, version) {
         // Imported already, the map's weapons are still drawn when the
         // glyphs never were (`WeaponGlyphs::wants_imported_maps`).
         if source.level == LevelKind::Multiplayer && glyphs.wants_imported_maps()
-            && let Ok(mut set) = indexed_set(r.iso, &source.stem, &mut run.bitmaps, say)
+            && let Ok(mut set) = indexed_set(r.source(), &source.stem, &mut run.bitmaps, say)
         {
             glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
         }
@@ -1260,7 +1292,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         return Ok(line);
     }
     let map_started = Instant::now();
-    let mut set = indexed_set(r.iso, &source.stem, &mut run.bitmaps, say)?;
+    let mut set = indexed_set(r.source(), &source.stem, &mut run.bitmaps, say)?;
     let (campaign, menu) = if source.level == LevelKind::Campaign {
         let (campaign, menu) = read_campaign(r.iso, &mut set, &source.stem)?;
         (Some(campaign), menu)
@@ -1301,7 +1333,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let t = Instant::now();
     let mut members = BTreeMap::new();
     let (bsps, mut materials) = structures(
-        store, &source, r.iso, &mut set, &map_globals, fogged, &mut report, &mut variants, r.data, campaign.as_ref(), &mut members,
+        store, &source, r.source(), &mut set, &map_globals, fogged, &mut report, &mut variants, r.data, campaign.as_ref(), &mut members,
     );
     let campaign = if let Some(mut campaign) = campaign {
         let result = (|| -> Result<_> {
@@ -1364,7 +1396,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
             say(line);
         }
     }
-    let open = worker_reader(r.iso, &source.stem, &set);
+    let open = worker_reader(r.source(), &source.stem, &set);
     let inputs = LevelInputs {
         open: &open,
         data: r.data,
@@ -1758,7 +1790,7 @@ fn halo2_particle_shaders(repo: &TagRepo) -> Result<Vec<h1_objects::particles::P
 fn structures(
     store: &mut Store,
     source: &Source,
-    iso: &DiscRef,
+    maps: Maps,
     set: &mut h3_map::resource::MapSet<SourceReader>,
     globals: &[String],
     fogged: bool,
@@ -1862,7 +1894,7 @@ fn structures(
     } else {
         // Independent cursors, shared resource index. Only this thread owns
         // the store, water files, report and selection of active structures.
-        let open = worker_reader(iso, &source.stem, set);
+        let open = worker_reader(maps, &source.stem, set);
         let Ok(()) = h1_import::workers::ordered_init(
             0..names.len(),
             MAX_WORKERS,

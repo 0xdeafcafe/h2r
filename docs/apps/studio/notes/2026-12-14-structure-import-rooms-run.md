@@ -127,3 +127,47 @@ Not explained: why collision surfaces of a compiled level overlap on one
 plane, how many of the 306 are an instance's base on the ground, why 29
 portals of each level join no two rooms when compiled again, and why the
 drawn triangles still grow by 13%.
+
+## Rooms by name
+
+Base `00c521af3e`. An exported level's drawn meshes are named
+`cluster_<n>`; the import takes its rooms from those names (`named_zone`,
+`by_name`) and compiles once, with no flood, no automatic plane and no
+face cut. Same test, three levels.
+
+| Figure | The `empty` template's base | A larger multiplayer level | A campaign level |
+|---|---|---|---|
+| Clusters of the level, cluster meshes out | 48, 48 | 55, 55 | 120, 119 |
+| Rooms in | 48 | 55 | 119 |
+| Portals of the level, portal faces in | 95, 115 | 125, 135 | 246, 413 |
+| Portals written, idle | 115, 14 | 137, 6 | 430, 39 |
+| Idle in solid | 14 | 4 | 33 |
+| Collision surfaces in | 9,526 | 10,401 | 30,417 |
+| Faces of other meshes: by leaf, by nearest face | 4,081, 325 | 9,443, 546 | 29,188, 1,908 |
+| Leaves with no named face: through open space, by nearest face | 3,727, 469 | 3,057, 1,404 | 11,035, 2,324 |
+| Drawn triangles out, back | 18,379, 18,379 | 23,397, 23,397 | 88,895, 88,893 |
+| Test time, debug build, busy machine | 22 s | 23 s | 58 s |
+
+The campaign level's two missing triangles have no area and are dropped
+on the way in (`Report.degenerate`). Its import stages, of 55 s:
+compile 9.9 s, render 12.6 s, bitmaps 9.0 s, closure 3.5 s, structure
+3.1 s, pack 1.5 s, collision 1.3 s, place 0.1 s.
+
+Before this, by the flood, the same campaign level was refused: 2,430
+clusters compiled, 285 of its 413 portal faces joining no two rooms, one
+room drawing 252,462 of the level's 293,214 corners and indices, and 529
+rooms after three rounds of automatic planes, over the 512 a structure
+holds. With the instances' collision kept out of the `collision` mesh the
+flood passed with 110 rooms and 203 idle portal faces.
+
+| Check at `00c521af3e` | Result |
+|---|---|
+| Unit tests, the four packages | 348 pass |
+| `a_disc_level_goes_out_and_comes_back`, three levels | Pass |
+| `cargo check --tests`, the four packages, `blockout-build` and `studio` | Pass |
+| Studio window, Blender, a game | Not run |
+
+Not explained: why more portals are written than the level holds (a
+portal's triangles that share an edge with a neighbouring portal's on one
+plane are read as one outline, and a non-convex outline is read triangle
+by triangle), and what the 33 portal faces in solid are.

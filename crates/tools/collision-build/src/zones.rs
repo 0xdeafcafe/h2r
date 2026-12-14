@@ -86,6 +86,9 @@ pub struct Zoned {
     pub open_links: Vec<OpenLink>,
     /// Every portal link, in the order `links` finds them.
     pub portal_links: Vec<PortalCross>,
+    /// Per input portal, its polygon welded, as [`ZonePortal::points`]
+    /// (empty with no portals).
+    pub portal_points: Vec<Vec<[f32; 3]>>,
 }
 
 /// Open space between two leaves across one node's plane.
@@ -111,6 +114,9 @@ pub struct PortalCross {
     pub back: usize,
     /// The middle of the part, its wide pieces weighted by area.
     pub centre: [f32; 3],
+    /// Index into `compiled.bsp.planes`: the plane of the node that kept
+    /// the part, as [`ZonePortal::plane`].
+    pub plane: u32,
 }
 
 /// Why an input portal joins no two clusters.
@@ -184,6 +190,28 @@ impl Zoned {
     /// piece on a node's plane to the side `normal` points to. Pieces in
     /// solid are dropped.
     pub fn areas(&self, points: &[[f32; 3]], normal: [f32; 3]) -> Vec<(u16, f64)> {
+        let mut sum: BTreeMap<u16, f64> = BTreeMap::new();
+        self.descend(points, normal, |l, a| {
+            if let Some(&k) = self.leaf_cluster.get(l) {
+                *sum.entry(k).or_insert(0.0) += a;
+            }
+        });
+        sum.into_iter().filter(|(_, a)| *a > 0.0).collect()
+    }
+
+    /// [`Zoned::areas`] by BSP leaf: the area of the convex polygon
+    /// `points` in each open leaf, in leaf order.
+    pub fn leaf_areas(&self, points: &[[f32; 3]], normal: [f32; 3]) -> Vec<(usize, f64)> {
+        let mut sum: BTreeMap<usize, f64> = BTreeMap::new();
+        self.descend(points, normal, |l, a| *sum.entry(l).or_insert(0.0) += a);
+        sum.into_iter().filter(|(_, a)| *a > 0.0).collect()
+    }
+
+    /// Sends the convex polygon `points` down the BSP and calls `found`
+    /// with each leaf a piece ends in and the piece's area: a piece on a
+    /// node's plane goes to the side `normal` points to, a piece in solid
+    /// is dropped.
+    fn descend(&self, points: &[[f32; 3]], normal: [f32; 3], mut found: impl FnMut(usize, f64)) {
         let bsp = &self.compiled.bsp;
         let normal = geom::wide(normal);
         let root = if !bsp.nodes.is_empty() {
@@ -193,16 +221,11 @@ impl Zoned {
         } else {
             Child::None
         };
-        let mut sum: BTreeMap<u16, f64> = BTreeMap::new();
         let mut stack = vec![(root, points.iter().map(|p| geom::wide(*p)).collect::<Vec<V3>>())];
         while let Some((c, poly)) = stack.pop() {
             match c {
                 Child::None => {}
-                Child::Leaf(l) => {
-                    if let Some(&k) = self.leaf_cluster.get(l as usize) {
-                        *sum.entry(k).or_insert(0.0) += geom::area(&poly);
-                    }
-                }
+                Child::Leaf(l) => found(l as usize, geom::area(&poly)),
                 Child::Node(k) => {
                     let Some(node) = bsp.nodes.get(k as usize) else { continue };
                     let Some(p) = bsp.planes.get(usize::from(node.plane)) else { continue };
@@ -228,7 +251,6 @@ impl Zoned {
                 }
             }
         }
-        sum.into_iter().filter(|(_, a)| *a > 0.0).collect()
     }
 }
 
@@ -413,6 +435,7 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
             behind: Vec::new(),
             open_links: Vec::new(),
             portal_links: Vec::new(),
+            portal_points: Vec::new(),
         });
     }
 
@@ -495,6 +518,7 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
             front: l.front,
             back: l.back,
             centre: narrow(centre),
+            plane: l.plane,
         })
         .collect();
     Ok(Zoned {
@@ -507,6 +531,7 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
         behind,
         open_links,
         portal_links,
+        portal_points: prep.portal_points,
     })
 }
 

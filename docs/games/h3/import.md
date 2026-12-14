@@ -159,7 +159,7 @@ Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `te
 
 ## In Studio
 
-Studio's Open level picker lists the disc's levels in its **Halo 3** tab (`h3_map::finder`). The open worker in `app::store_levels` calls `boot::store_status::level_store_file` for `halo3_<stem>`. It gets the game's seekable Halo 2 image (`vfs::level_map::NATIVE`, built by `workspace::level_sandbox`). Studio shares the skeleton and extent table across readers and opens each raw file when a reader requests its range.
+Studio's Open level picker lists the disc's levels, and the [loose maps](#loose-maps)' under **Xbox 360 DLC**, in its **Halo 3** tab (`h3_map::finder`). The open worker in `app::store_levels` calls `boot::store_status::level_store_file` for `halo3_<stem>`. It gets the game's seekable Halo 2 image (`vfs::level_map::NATIVE`, built by `workspace::level_sandbox`). Studio shares the skeleton and extent table across readers and opens each raw file when a reader requests its range.
 
 The scenario view, placements, Tags and Environment work as for a Halo 2 map. The image stands on the Halo 2 disc's shared maps, so the Halo 2 disc opens first when no Halo 2 source is open.
 
@@ -219,6 +219,32 @@ What is per map and where it comes from:
 A multiplayer map with no level content is refused at the level step, named (`... (the level's authored content)`); its tags still import.
 
 Each map imports on its own: a map that cannot start (the disc lacks it, it does not open, a step panics) is a report with `not imported: <why>`, recorded under `halo3\<stem>.scnr` in `<store>/halo3/errors.txt`, and the next map runs (`h3_store_import::each_map`). It is not stamped, so the next run tries it again.
+
+## Loose maps
+
+Halo 3 maps that are not on the disc (DLC and extra maps) go in an `h3x/` folder of loose `.map` files beside the disc, as Halo 2's go in `h2x/`.
+
+```
+disc/
+├── halo2.iso
+├── halo3.iso
+└── h3x/
+    ├── armory.map
+    └── sandbox.map
+```
+
+| Part | Behaviour |
+|---|---|
+| found by | contents: a `.map` that starts `head`, cache version 11 (`h3_map::finder`, slug `halo3-dlc`, edition `Xbox 360 DLC`, kind `Halo3XboxDlc`), in the disc folder or a folder below it (`h3_map::finder::loose_maps`). The folder's name is not read |
+| read | `h3_store_maps::Maps`: a map is opened by file name, from the loose file when there is one, else from the disc's `maps/`. A loose map's shared maps (`shared.map`, `campaign.map`) come from the disc. The bitmap index covers the disc's maps and the loose ones |
+| selected | with the disc's maps (`source_maps`, `playable`): a loose map is a multiplayer map or a playable mission, else the listing fails naming its file |
+| one name | a loose map named like a disc map, or like another loose map, fails the listing naming both files (`Maps::kinds`) |
+| no disc | the import refuses: `no Halo 3 disc beside ...; the loose Halo 3 maps (...) read their shared maps from it`. Nothing is imported from the loose maps alone |
+| change | each loose map's path, size and time are part of the `halo3` converter's input identity, so a map added, removed or changed runs the import again; the maps already in `halo3/sources.txt` are skipped by hash |
+| menu data | read from the disc's `maps/info/`; a loose map with none there is a note and is listed by its stem |
+| store | a loose map is stored as a disc source (`SourceKind::Disc`), under `halo3\` like the disc's |
+
+The installer and Studio list the folder as its own row (**Halo 3 Xbox 360 DLC maps**); it imports with the Halo 3 disc as one part (`Part::Halo3`), whichever row is picked. The snapshot hands the converter both (`ark_install::discovery::Snapshot::halo3_maps`).
 
 ## Campaign reader
 
@@ -355,12 +381,13 @@ The disc test `disc_sierra_linked_encounter_starts_once_and_restores_past_the_sa
 ## Import CLI
 
 ```sh
-h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--lightmaps-only] [--verbose]
+h2 import halo3 [iso] [--map NAME]... [--data DIR] [--h3x DIR]... [--no-h3x] [--force] [--dry-run] [--lightmaps-only] [--verbose]
 ```
 
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo3.iso` |
+| `--h3x DIR` | the [loose maps](#loose-maps) in `DIR` and its subfolders, repeatable; a folder with none is an error. The default is the loose maps in the disc's folder and its subfolders; `--no-h3x` leaves them out |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
 | `--map NAME` | a multiplayer map or a gameplay mission for [experimental opening export](#sierra-117-opening-export), repeatable. The default selects all multiplayer maps and all nine gameplay missions. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
@@ -468,8 +495,8 @@ The store records each distinct failure for a level and tag in `errors.txt`, inc
 
 | Part | Behaviour |
 |---|---|
-| input | `halo3.iso` (any case) in the folder of the game disc (`$H2_DISC`); the size and modification time of the Halo 3 image identify the input |
-| units | one per playable map of the disc (`disc_maps`), the same maps `h2 import halo3` imports with none named; no settings. A refused scenario or unresolved tag errors fail that unit. A level registered with errors remains playable if its dependencies are present |
+| input | `halo3.iso` (any case) in the folder of the game disc (`$H2_DISC`), and the [loose maps](#loose-maps) the scan found (else the ones in the game disc's folder and its subfolders); the size and modification time of the Halo 3 image and of each loose map identify the input |
+| units | one per playable map of the disc and of the loose maps (`disc_and_loose_maps`), the same maps `h2 import halo3` imports with none named; no settings. A refused scenario or unresolved tag errors fail that unit. A level registered with errors remains playable if its dependencies are present |
 | stamp | Prepare checks both the shared `halo3/sources.txt` and each map's `halo3/levels/<stem>.toml`. A missing registration retries that map, including one registered with tag errors. A refusal that left no registration waits for a new key or `--force`. The importer also invalidates receipts when the converter changes or registered levels lack the global materials sheet (`halo3\globals\materials`). |
 | off | no `halo3.iso` and nothing converted before: the package is off, with the reason. A store with Halo 3 sources keeps it on without the disc |
 | not started | Halo 2 not extracted into the store, or a map the disc lacks: the import says so, no map is stamped, the game boots and the next prepare tries again |

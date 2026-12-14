@@ -275,6 +275,7 @@ fn no_halo2_exports_is_an_error_before_writing_halo3_tags() {
         force: false,
         dry_run: false,
         verbose: false,
+        loose: &[],
     };
     let err = import(&req, &mut |_| {}).err().unwrap();
     assert!(err.to_string().contains("h2 tags extract"), "{err:#}");
@@ -379,6 +380,7 @@ fn disc_guardian_imports_into_a_temp_store() {
         force: false,
         dry_run: false,
         verbose: false,
+        loose: &[],
     };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let m = &sum.maps[0];
@@ -527,6 +529,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         force: false,
         dry_run: false,
         verbose: false,
+        loose: &[],
     };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let l = &sum.maps[0].level;
@@ -713,7 +716,7 @@ fn disc_every_map_enters_and_builds_under_each_sandbox() {
     linked_store(&extracted, &root);
     let maps = s(&RETAIL_MULTIPLAYER);
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false, loose: &[] };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     // A level can build while the install unit and the explicit command
     // still report failure. Check both, including shared cast diagnostics.
@@ -1066,7 +1069,7 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     linked_store(&extracted, &root);
     let maps = s(&["010_jungle"]);
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false, loose: &[] };
     let summary = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let result = &summary.maps[0];
     assert!(result.level.entered, "{:?} {:?}", result.failed, result.level.refused);

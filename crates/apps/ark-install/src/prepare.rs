@@ -23,6 +23,9 @@ pub struct Opts {
     /// The Halo 3 disc, when the caller scanned the disc folder and found
     /// it; else the converter looks beside the game disc.
     pub halo3_iso: Option<PathBuf>,
+    /// The loose Halo 3 maps (`h3x/`), when the caller scanned for them;
+    /// else the converter looks in the game disc's folder.
+    pub halo3_maps: Option<Vec<PathBuf>>,
 }
 
 /// Run the set's `convert` items for the game disc `disc` into `data`.
@@ -52,6 +55,7 @@ fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(Strin
         data: data.to_owned(),
         force: o.force,
         iso: o.halo3_iso.clone(),
+        loose: o.halo3_maps.clone(),
     };
     let map_pack = MapPack {
         game_disc: disc.to_owned(),
