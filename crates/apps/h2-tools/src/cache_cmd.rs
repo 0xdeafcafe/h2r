@@ -25,7 +25,7 @@ pub(crate) static HELP: Help = Help {
     ],
     options: &[
         ("--target <TARGET>", "xbox, port or mcc (export: required; check: xbox)"),
-        ("--out <FILE>", "the cache file to write (export: required)"),
+        ("-o, --out <FILE>", "the cache file to write (export: required)"),
         ("--json", "print the report as JSON"),
         ("--force", "overwrite an existing output"),
     ],

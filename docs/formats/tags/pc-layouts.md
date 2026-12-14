@@ -1,7 +1,7 @@
 # Halo 2 PC tag layouts (`pc-tags`)
 
-Status: Partly built. The table, the PC schemas and element conversion are built; walking whole tag trees with them is not.
-Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`.
+Status: Partly built. The table, the PC schemas, element conversion and reading a map into tag trees are built; the MCC edits and reading the owner's maps whole are not verified.
+Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`.
 Switch: none.
 
 Halo 2 Vista and Halo 2 in MCC keep most Xbox tag layouts. `pc-tags` writes
@@ -92,6 +92,46 @@ checked on any file.
 - `convert_element` and `revert_element` panic on an element of the wrong
   size.
 
+## Reading a PC map
+
+`PcSource` (`src/source.rs`) reads a Vista or MCC map into position-free
+`LooseTag` trees and is a `TagSource`, as `MapSource` is for an Xbox map
+([tag-repo.md](tag-repo.md)). It walks each tag with `schema(map.kind())`
+over one region of memory: the metadata at the header's mask.
+
+```text
+PcMap --mask, metadata--> Memory --schema(kind)--> walk from the root --> Tree
+                                                      |
+            tag index (datum -> slot) and names ------+--> Value::Ref
+            string ids -------------------------------+--> Value::String
+            this file, or a cache from set_cache -----+--> Value::Raw
+```
+
+| Field | Reads as |
+|---|---|
+| Block, data reference | a child node; count (or length) kept, address zeroed |
+| Tag reference, datum | `Value::Ref` of the slot's group and name; a reference's group word kept; `-1` and 0 are null |
+| String id | its text |
+| Raw pointer | `Value::Raw`; the top two bits pick the file (0 this map, 1 main menu, 2 shared, 3 campaign shared) |
+| Tag of the shared map | `read` gives `None`; `shared_keys()` lists it (its name is in this map's name table) |
+| Tag with no size at another tag's address | `Body::Alias` of that tag: a whole tag the compiler shared |
+
+| Rule | Meaning |
+|---|---|
+| Arrays | lie in the tag data (past the index) and inside the metadata |
+| Errors | a tag with no layout, a root larger than the tag, an array out of bounds, a datum naming no slot, an unknown string id or a raw pointer past its file fails with the tag, the field (`root +0x10`, `block 0x20/0x8 element 3 +0x10`) and the reason |
+| Raw length | the paired size field; otherwise up to the next raw start or file region (`matg` and `scnr` sizes are a floor), as in `MapSource` |
+| Cache not given | the pointer is left null and the tree gets a loss line |
+| Not checked | undescribed words holding addresses (`MapSource`'s stray-pointer check) |
+
+Tests: `src/source_tests.rs` on maps built with `map_pc::build::PcSet`
+(**Test**). The ignored `every_own_tag_of_the_owners_maps_reads` reads
+every own tag of every map in `H2_PC_MAPS`
+([switches](../../runtime/switches.md)), prints per group how many read
+and the first failure, and fails on a group outside its `KNOWN_UNREAD`
+list. On the three maps of `h2pc/` every own tag reads, about 2000 tags of
+62 groups, but the one `mcsr`, which has no layout (**V** that test).
+
 ## Left out
 
 | Row | Why |
@@ -108,6 +148,7 @@ checked on any file.
 - Every MCC edit: no MCC map has been read.
 - `DECR` and the `scnr` decorator cache blocks on Vista.
 - Whether the havok size and count words hold the same values on MCC.
+- Raw pointers on MCC, whose resource stores can be outside the map, and whether `matg`'s locale pointers carry a file selector on PC (`MapSource` reads them as offsets in the map).
 
 ## Related
 

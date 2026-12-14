@@ -25,8 +25,11 @@ A map this engine builds is retail's v8 container with more in it
 `TagSet` before it is laid out, so it works on a decomposed map file
 (`export_map`) and on a set a build pipeline holds (`export`). The rule that
 must hold: an export for retail of a retail map that gained only this
-engine's content is the retail map again, byte for byte (**Test**
-`a_retail_map_that_gained_our_tags_exports_back_byte_for_byte`).
+engine's content has the retail map's index and tag memory again, byte for
+byte (**Test**
+`a_retail_map_that_gained_our_tags_exports_back_to_its_tag_memory`). A
+retail map with nothing of ours exports as the same file (**Test**
+`a_retail_map_exports_unchanged_and_clean`).
 
 ## What this engine adds, and what the Xbox export does with it
 
@@ -168,7 +171,7 @@ verify them.
 ## Not verified
 
 - No exported map has been loaded by retail Halo 2 on an Xbox or in an
-  emulator. The byte-for-byte test shows a retail map survives the round
+  emulator. The tests show a retail map's tag memory survives the round
   trip; it does not show retail accepts a map whose tags this engine's
   tools built.
 - Real maps exported so far: two retail maps of `h2x/` and a map this

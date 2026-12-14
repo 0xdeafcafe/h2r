@@ -62,6 +62,9 @@ pub mod anim_keys;
 pub mod anim_sample;
 /// The `jmad` animation encoder (codecs 1, 3 and 8); see `docs/formats/tags/animation.md`.
 pub mod anim_write;
+/// A `jmad` between its Xbox cache form and the Halo 2 PC form; see
+/// `docs/formats/tags/animation.md`, "PC form".
+pub mod pc_anim;
 /// Object family (`obje` subtypes, `hlmt`, `itmc`, `vehc`); see `docs/formats/tags/objects.md`.
 pub mod object;
 pub mod order_areas;
@@ -112,6 +115,8 @@ pub use decode::*;
 pub mod geometry;
 /// The section encoder, the decoder's inverse (docs/tools/mesh-edit/modeling-targets.md).
 pub mod geometry_write;
+/// Vertex streams between the Xbox and Halo 2 Vista forms (docs/formats/tags/pc-geometry.md).
+pub mod pc_geometry;
 pub mod model;
 pub mod structure;
 #[cfg(test)]
@@ -159,6 +164,14 @@ pub enum Error {
         #[source]
         source: Box<Error>,
     },
+    /// A vertex stream type with no settled form on the other platform
+    /// (docs/formats/tags/pc-geometry.md).
+    #[error("{platform} vertex type {type_id:#04x} (stride {stride}) has no settled conversion")]
+    VertexType {
+        platform: &'static str,
+        type_id: u8,
+        stride: u8,
+    },
     #[error("range {address:#x} + {size:#x} is outside this tag's payload")]
     Bounds { address: u32, size: u64 },
     #[error("resource file {0:?} size was not supplied")]
@@ -181,3 +194,5 @@ mod anim_keys_tests;
 mod anim_tests;
 #[cfg(test)]
 mod anim_write_tests;
+#[cfg(test)]
+mod pc_anim_tests;
