@@ -1,6 +1,8 @@
-//! Type 4, hover (an alien scout): the anti-gravity points
+//! Types 2 to 5, the boat, plane (a dropship, the Hornet), hover (an alien
+//! scout) and flying (an alien fighter): the anti-gravity points
 //! (`vehi +0x2e8`) from the vehicle's own lift points, and the friction
-//! points from its own ground points.
+//! points from its own ground points. A donor with neither (Halo 2's
+//! Banshee) gets both blocks empty: its drive holds itself up.
 //!
 //! | Field | From |
 //! |---|---|

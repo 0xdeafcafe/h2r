@@ -17,7 +17,7 @@
 //!
 //! The reader's source (Halo 1's `h1mv` entry) is never changed. A vehicle
 //! of a type with a writer and no donor is a build error naming it; a type
-//! with no writer yet (boat, plane, flying, turret) is left alone, as is
+//! with no writer yet (turret) is left alone, as is
 //! a vehicle the reader finds no own drive for.
 
 use std::collections::HashMap;
@@ -276,7 +276,7 @@ impl<S: TagSource> SandboxSource<S> {
                     match own.kind {
                         DriveKind::Wheeled => wheeled::points,
                         DriveKind::Tread => tread::points,
-                        DriveKind::Hover => lift::points,
+                        DriveKind::Boat | DriveKind::Plane | DriveKind::Hover | DriveKind::Flying => lift::points,
                         _ => continue,
                     };
                 let step = self.drive_donor(step, own.kind)?;
@@ -285,9 +285,11 @@ impl<S: TagSource> SandboxSource<S> {
             } else if let Some(maker) = self.drive_set.maker(&target) {
                 let rec = self.rec_of(&tag)?;
                 // The types a maker is built for; the others are later slices.
-                let Some(kind @ (DriveKind::Wheeled | DriveKind::Tread | DriveKind::Hover)) = vehicle_kind(&rec) else { continue };
-                let own = self.ground_points(&tag, &rec, kind)?;
+                let Some(kind @ (DriveKind::Tread | DriveKind::Wheeled | DriveKind::Boat | DriveKind::Plane | DriveKind::Hover | DriveKind::Flying)) = vehicle_kind(&rec) else { continue };
+                // The donor first: a type no sandbox has a donor for (a boat)
+                // fails naming its row before its points are read.
                 let step = self.drive_donor(step, kind)?;
+                let own = self.ground_points(&tag, &rec, kind)?;
                 let plan = self.plan_make(&tag, maker, own, step)?;
                 self.drives.vehicles.insert(tag.key.clone(), plan);
             } else {
@@ -393,9 +395,6 @@ impl<S: TagSource> SandboxSource<S> {
             .map(|r| ("friction point", r))
             .chain(elements(rec.get(lift::ANTI_GRAVITY_POINTS)).into_iter().map(|r| ("anti-gravity point", r)))
             .collect();
-        if contacts.is_empty() {
-            return Err(fail(self, "it has no friction or anti-gravity points".into()));
-        }
         let (mode, phmo) = self.model_tags(tag)?;
         let mode = mode.ok_or_else(|| fail(self, "it has no render model for its contact points' markers".into()))?;
         let phmo = phmo.ok_or_else(|| fail(self, "it has no physics model".into()))?;
@@ -405,6 +404,16 @@ impl<S: TagSource> SandboxSource<S> {
         let mode_rec = self.rec_of(&mode_tag)?;
         let nodes = elements(mode_rec.get("nodes"));
         let groups = elements(mode_rec.get("marker_groups"));
+        if contacts.is_empty() {
+            // A flier with no contact points of its own (Halo 2's Banshee):
+            // its physics bodies are its points, each lifting.
+            if !matches!(kind, DriveKind::Flying | DriveKind::Plane | DriveKind::Boat) {
+                return Err(fail(self, "it has no friction or anti-gravity points".into()));
+            }
+            let points = self.body_points(&phmo, &nodes).map_err(|e| fail(self, e))?;
+            let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
+            return Ok(OwnDrive { kind, mass, points, root_node });
+        }
         let mut points = Vec::with_capacity(contacts.len());
         for (i, (what, p)) in contacts.iter().enumerate() {
             let lifts = *what != "friction point";
@@ -435,6 +444,38 @@ impl<S: TagSource> SandboxSource<S> {
         }
         let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
         Ok(OwnDrive { kind, mass, points, root_node })
+    }
+
+    /// A physics model's bodies as lifting points: each at its bounding
+    /// sphere's centre, placed through its node, of the sphere's radius.
+    /// None is an error.
+    fn body_points(&mut self, phmo: &TagKey, nodes: &[Record]) -> std::result::Result<Vec<DrivePoint>, String> {
+        let tag = self.inner.read(phmo).map_err(|e| e.to_string())?.ok_or(format!("its physics model {phmo} is not in the store"))?;
+        let rec = self.rec_of(&tag).map_err(|e| e.to_string())?;
+        let bodies = elements(rec.get("rigid_bodies"));
+        if bodies.is_empty() {
+            return Err(format!("it has no friction or anti-gravity points, and its physics model {phmo} no bodies"));
+        }
+        bodies
+            .iter()
+            .enumerate()
+            .map(|(i, b)| {
+                let at = floats(b.get("bounding_sphere_offset")).filter(|v| v.len() == 3).map_or([0.0; 3], |v| [v[0], v[1], v[2]]);
+                let node = int(b.get("node")).unwrap_or(0).max(0);
+                let (nt, nq) = node_pose(nodes, node).map_err(|e| format!("body {i}: {e}"))?;
+                let r = rotate(&nq, at);
+                Ok(DrivePoint {
+                    name: format!("body {i}"),
+                    position: [nt[0] + r[0], nt[1] + r[1], nt[2] + r[2]],
+                    forward: [1.0, 0.0, 0.0],
+                    up: [0.0, 0.0, 1.0],
+                    radius: float(b.get("bounding_sphere_radius")).unwrap_or(0.0),
+                    powered: false,
+                    steers: false,
+                    lifts: true,
+                })
+            })
+            .collect()
     }
 
     /// A made fill: the maker run once now, for its errors and the tags it
