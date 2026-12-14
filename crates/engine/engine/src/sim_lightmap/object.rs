@@ -448,51 +448,6 @@ fn sample_traced<M: Memory, J: Collide<M>>(
     Ok(!failed)
 }
 
-/// How far below the last start [`point`] starts again, and how often:
-/// the single direction's ray is 10 units long (`[0x004406e4]`), so three
-/// starts reach 29 units below the point.
-const POINT_DROP: f32 = 9.5;
-const POINT_STARTS: usize = 3;
-
-/// Not retail: the lightmap's sample of the level's surface under the
-/// world point `at`, for ground the game draws itself
-/// ([`crate::render::ground_light`]). `0x000d2a50`'s single direction
-/// (straight down) from `at`, as a record never sampled casts it: no
-/// object ignored, the first sample's byte, so an unlit mesh gives its
-/// defaults. The centre handed to the port is `at` plus the probe's step
-/// along the direction, which the port takes off again, so the ray starts
-/// at `at`. A start whose ray resolves nothing is tried again
-/// [`POINT_DROP`] lower, [`POINT_STARTS`] starts in all. The frame sits
-/// below `entry`: the 0x14-byte output, then the directions' call and its
-/// own frames. The sampler's five output words, or `None` when no start
-/// found a texel (`0x000d1e10`'s EAX not 0 or 3) or the structure is
-/// unlit.
-pub fn point<M: Memory, J: Collide<M>>(
-    r: &mut Run<'_, M, J>,
-    entry: u32,
-    at: [f32; 3],
-) -> Result<Option<[u32; 5]>, GuestFault> {
-    let out = entry.wrapping_sub(0x14);
-    let directions = out.wrapping_sub(0x18);
-    let probe = f32::from_bits(r.u32(PROBE)?);
-    let d = r.vec3(ONE_DIRECTION)?.map(f32::from_bits);
-    let args = [0, NONE, 1, out, 0];
-    for start in 0..POINT_STARTS {
-        let from = [at[0], at[1], at[2] - POINT_DROP * start as f32];
-        let centre: [u32; 3] = std::array::from_fn(|i| (from[i] + d[i] * probe).to_bits());
-        push_args(r, directions, ret::DIRECTIONS, &args)?;
-        let result = r.directions_at(directions, 0, args, Some(centre))?;
-        if matches!(result, 0 | 3) {
-            let mut words = [0u32; 5];
-            for (i, w) in words.iter_mut().enumerate() {
-                *w = r.u32(out.wrapping_add(4 * i as u32))?;
-            }
-            return Ok(Some(words));
-        }
-    }
-    Ok(None)
-}
-
 /// A call's return address at `entry` and its arguments above.
 pub fn push_args<M: Memory, J: Collide<M>>(
     r: &mut Run<'_, M, J>,

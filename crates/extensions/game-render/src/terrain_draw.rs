@@ -6,23 +6,25 @@
 //! `instance_draw::frame`: one model and one body a patch, one LOD, a part a
 //! material (a cell draws the material with the most weight), the two
 //! triangles a cell that collision reads (`Grid::triangles`), lit by the
-//! level's own lightmap under the patch (`terrain_light`: a light a vertex,
-//! blended from the samples at the patch's corners and centre). A hole
+//! sun and the sky at each vertex's baked shares (`built_light`). A hole
 //! cell is not drawn. Meshes are built again only when the set's mesh
-//! change count, the base map loads or the light samples move; `reveal`
-//! moves the body, not the mesh.
+//! change count or the base map loads move; `reveal` moves the body, not
+//! the mesh, and a bake moves a model's light alone.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use agent::hot::patches::{self, Patch};
 use native_render::bodies::{Body, BodyModel, InstanceGroup, Set};
+use native_render::model_gpu::Lighting;
+use sim_collision::patches::Grid;
 use native_render::gpu::Image;
 use native_render::instance_models;
 use native_render::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
 use sim_collision::patches::{CELL, CELLS, SAMPLES};
 
+use crate::built_light::{Item, Key};
 use crate::instance_draw;
-use crate::terrain_light::{self, PatchLight, Samples};
 
 /// World units a material's base map repeats over: the structure's and the
 /// live instances' tile, so a patch's ground lines up with them.
@@ -108,8 +110,8 @@ struct Entry {
     model: Arc<BodyModel>,
 }
 
-/// The models of the set as of the mesh change count and the count of the
-/// base map loads and light samples.
+/// The models of the set as of the mesh change count and the base map
+/// loads' count.
 #[derive(Default)]
 pub struct Meshes {
     at: Option<(u64, u64)>,
@@ -118,20 +120,10 @@ pub struct Meshes {
 }
 
 impl Meshes {
-    /// Builds every patch's model again when `mesh_rev` or `loads` (the
-    /// base map loads and the light samples, counted together) moved since
-    /// the last call, each material's base map as `image_of` has it (none
-    /// draws white) and each patch's light a vertex as `light_of` has it
-    /// (`terrain_light::vertex_lights`; empty is lit by the group's light
-    /// alone). Says whether it built.
-    pub fn refresh(
-        &mut self,
-        mesh_rev: u64,
-        loads: u64,
-        all: &[Patch],
-        image_of: &dyn Fn(&str) -> Option<Image>,
-        light_of: &dyn Fn(&Patch) -> Vec<[u8; 4]>,
-    ) -> bool {
+    /// Builds every patch's model again when `mesh_rev` or `loads` moved
+    /// since the last call, each material's base map as `image_of` has it
+    /// (none draws white). Says whether it built.
+    pub fn refresh(&mut self, mesh_rev: u64, loads: u64, all: &[Patch], image_of: &dyn Fn(&str) -> Option<Image>) -> bool {
         if self.at == Some((mesh_rev, loads)) {
             return false;
         }
@@ -156,9 +148,7 @@ impl Meshes {
                 .filter_map(|m| Some((m, image_of(materials.get(usize::from(m))?)?)))
                 .collect();
             let parts = native_render::instances::part_boxes(&model);
-            // A light a vertex, in the mesh's order: only one a vertex binds.
-            let light = Some(light_of(p)).filter(|l| l.len() == model.vertices.len()).unwrap_or_default();
-            entries.push(Entry { id: p.id.clone(), model: Arc::new(BodyModel { model, bases, parts, light }) });
+            entries.push(Entry { id: p.id.clone(), model: Arc::new(BodyModel { model, bases, parts }) });
         }
         self.materials = materials;
         self.entries = entries;
@@ -166,16 +156,20 @@ impl Meshes {
     }
 
     /// The group to draw: a body a built patch of `all` (as of the same
-    /// change count), lowered by its `reveal`, each vertex's own light
-    /// shaped by the light that casts (`terrain_light::lighting`: `to_sun`
-    /// at `strength`).
-    pub fn group(&self, rev: u64, all: &[Patch], to_sun: Option<[f32; 3]>, strength: f32) -> InstanceGroup {
+    /// change count), lowered by its `reveal`, with what `built_light`
+    /// lights each of its models by, in the models' order. The caller
+    /// gives the group its built light and its lights a vertex; until then
+    /// it is lit by the model path's default towards `to_light`.
+    pub fn group(&self, rev: u64, all: &[Patch], to_light: [f32; 3]) -> (InstanceGroup, Vec<Item>) {
         let mut set = Set::default();
+        let mut items = Vec::new();
         for p in all {
             let Some(entry) = self.entries.iter().find(|e| e.id == p.id) else { continue };
             let drop = reveal_drop(p);
             let (mut centre, radius) = sphere(p);
             centre[2] -= drop;
+            let (lo, hi) = p.grid.bounds();
+            items.push(Item { key: Key::Patch(p.id.clone()), model: entry.model.clone(), lattice: Some(SAMPLES), lo, hi });
             set.models.push(entry.model.clone());
             set.bodies.push(Body {
                 model: set.models.len() - 1,
@@ -186,47 +180,35 @@ impl Meshes {
                 sphere: (centre, radius),
             });
         }
-        InstanceGroup {
+        let group = InstanceGroup {
             rev,
             materials: self.materials.clone(),
             set,
-            lighting: terrain_light::lighting(to_sun, strength),
+            lighting: Lighting { direction: to_light, ..Lighting::DEFAULT },
+            built: None,
+            lights: Vec::new(),
             depth_offset: None,
-        }
+        };
+        (group, items)
     }
 }
 
 static BUILT: Mutex<Option<Meshes>> = Mutex::new(None);
-/// The level's light under the patches' points, as the answers leave it.
-static LIGHT: Mutex<Option<Samples>> = Mutex::new(None);
-/// The group light the patches' report was last made for.
-static REPORTED: Mutex<Option<native_render::model_gpu::Lighting>> = Mutex::new(None);
 
 /// Once a frame, from `instance_draw::frame`: says the renderer draws the
 /// patches, and returns the group of the set as it is now (none when it
 /// holds no drawable patch). The base maps are the instances' path
-/// (`instance_draw::request`, `image_of`). Each patch's points are asked
-/// for once (`engine::render::ground_light`) and the answers taken; the
-/// light each patch draws with goes to `world.patches`
-/// (`patches::Consumers::set_lights`) when it changes.
-pub fn frame(to_sun: Option<[f32; 3]>, running: Option<&str>) -> Option<InstanceGroup> {
+/// (`instance_draw::request`, `image_of`). With the group come what
+/// `built_light` lights its models by, in their order, and every patch's
+/// grid by id (drawn or not: each shades the others).
+pub fn frame(to_light: [f32; 3], running: Option<&str>) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>) {
     patches::consumers().set_drawn(true);
     let (mesh_rev, _state_rev, all) = patches::latest();
     if all.is_empty() {
-        return None;
+        return (None, Vec::new(), HashMap::new());
     }
-    let mut light = LIGHT.lock().unwrap_or_else(|e| e.into_inner());
-    let samples = light.get_or_insert_with(Samples::default);
-    samples.for_map(running);
-    samples.note(&engine::render::ground_light::answers());
-    for p in &all {
-        let wanted = samples.wanted(p);
-        if !wanted.is_empty() {
-            engine::render::ground_light::ask(&wanted);
-        }
-    }
-    let strength = terrain_light::live_strength();
-    let loads = instance_draw::loads().wrapping_add(samples.rev());
+    let grids = all.iter().map(|p| (p.id.clone(), Arc::clone(&p.grid))).collect();
+    let loads = instance_draw::loads();
     let mut held = BUILT.lock().unwrap_or_else(|e| e.into_inner());
     let meshes = held.get_or_insert_with(Meshes::default);
     if meshes.at != Some((mesh_rev, loads)) {
@@ -238,17 +220,12 @@ pub fn frame(to_sun: Option<[f32; 3]>, running: Option<&str>) -> Option<Instance
         }
         instance_draw::request(&names, running);
     }
-    let built = meshes.refresh(mesh_rev, loads, &all, &|m| instance_draw::image_of(m, running), &|p| {
-        terrain_light::vertex_lights(p, &PatchLight::of(samples.of(p)), &|m| instance_draw::is_detail(m, running))
-    });
-    let group = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_sun, strength);
-    let mut reported = REPORTED.lock().unwrap_or_else(|e| e.into_inner());
-    if built || *reported != Some(group.lighting) {
-        *reported = Some(group.lighting);
-        patches::consumers()
-            .set_lights(all.iter().map(|p| (p.id.clone(), PatchLight::of(samples.of(p)).report(&group.lighting))));
+    meshes.refresh(mesh_rev, loads, &all, &|m| instance_draw::image_of(m, running));
+    let (group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
+    if group.set.bodies.is_empty() {
+        return (None, Vec::new(), grids);
     }
-    (!group.set.bodies.is_empty()).then_some(group)
+    (Some(group), items, grids)
 }
 
 #[cfg(test)]
@@ -360,47 +337,34 @@ mod tests {
         let mut m = Meshes::default();
         let all = [flat()];
         let none = |_: &str| None;
-        let unlit = |_: &Patch| Vec::new();
-        assert!(m.refresh(1, 0, &all, &none, &unlit));
+        assert!(m.refresh(1, 0, &all, &none));
         let first = m.entries[0].model.clone();
-        assert!(!m.refresh(1, 0, &all, &none, &unlit), "the same counts build nothing");
+        assert!(!m.refresh(1, 0, &all, &none), "the same counts build nothing");
         assert!(Arc::ptr_eq(&first, &m.entries[0].model));
-        assert!(m.refresh(2, 0, &all, &none, &unlit));
+        assert!(m.refresh(2, 0, &all, &none));
         assert!(!Arc::ptr_eq(&first, &m.entries[0].model));
-        assert!(m.refresh(2, 1, &all, &none, &unlit), "a base map load or a light sample builds again");
-    }
-
-    #[test]
-    fn a_patch_model_carries_the_light_of_its_samples_a_vertex() {
-        use engine::render::ground_light::GroundSample;
-        let p = flat();
-        let lit = PatchLight::of([Some(GroundSample { normal: [0.0, 0.0, 1.0], albedo: [0.5; 3], light: [0.25, 0.5, 0.75] }); 5]);
-        let mut m = Meshes::default();
-        m.refresh(1, 0, std::slice::from_ref(&p), &|_| None, &|p| terrain_light::vertex_lights(p, &lit, &|_| false));
-        let model = &m.entries[0].model;
-        assert_eq!(model.light.len(), model.model.vertices.len(), "one a vertex, in the mesh's order");
-        assert!(model.light.iter().all(|l| *l == [64, 128, 191, 255]), "twice the lightmap texel, at half range");
-        // A stream that is not one a vertex is not bound: the group's light alone.
-        m.refresh(2, 0, std::slice::from_ref(&p), &|_| None, &|_| vec![[0; 4]; 3]);
-        assert!(m.entries[0].model.light.is_empty());
-        // Level ground under the group's light draws the sample whole.
-        let group = m.group(1, std::slice::from_ref(&p), Some([0.6, 0.0, 0.8]), 1.0);
-        let drawn = native_render::model_gpu::lit(&group.lighting, [0.0, 0.0, 1.0], Some(lit.own(0.5, 0.5, false)));
-        assert!(drawn.iter().zip([0.5, 1.0, 1.5]).all(|(a, b)| (a - b).abs() < 1e-5), "{drawn:?}");
+        assert!(m.refresh(2, 1, &all, &none), "a base map load builds again");
     }
 
     #[test]
     fn reveal_moves_the_body_and_not_the_model() {
         let mut m = Meshes::default();
         let mut p = flat();
-        m.refresh(1, 0, std::slice::from_ref(&p), &|_| None, &|_| Vec::new());
-        let full = m.group(1, std::slice::from_ref(&p), Some([0.0, 0.0, 1.0]), 1.0);
+        m.refresh(1, 0, std::slice::from_ref(&p), &|_| None);
+        let (full, items) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
         assert_eq!(full.set.bodies[0].position, [0.0; 3]);
         assert_eq!(full.depth_offset, None, "terrain takes no depth offset");
-        assert_eq!(full.lighting.direction, [0.0, 0.0, 1.0], "shaped by the sun");
-        assert_eq!(full.lighting.ambient[0] + full.lighting.diffuse, 1.0, "level ground draws its own light whole");
+        assert_eq!(full.lighting.direction, [0.0, 0.0, 1.0], "towards the light that casts");
+        // One thing to light a model, in the models' order: the patch by
+        // its id, its vertices a 65 by 65 grid, its box the grid's.
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].key.clone(), items[0].lattice), (Key::Patch("p".into()), Some(SAMPLES)));
+        assert!(Arc::ptr_eq(&items[0].model, &full.set.models[0]));
+        assert_eq!((items[0].lo, items[0].hi), p.grid.bounds());
+        assert_eq!(items[0].model.model.vertices.len(), SAMPLES * SAMPLES);
+        assert!(full.built.is_none() && full.lights.is_empty(), "the frame gives the light");
         p.reveal = 0.5;
-        let half = m.group(1, std::slice::from_ref(&p), None, 1.0);
+        let (half, _) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
         assert_eq!(half.set.bodies[0].position, [0.0, 0.0, -0.5 * HIDDEN_MARGIN]);
         assert!(Arc::ptr_eq(&full.set.models[0], &half.set.models[0]));
     }
