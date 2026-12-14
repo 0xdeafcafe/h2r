@@ -1354,7 +1354,7 @@ fn the_preview_shapes_face_outward() {
     let facing = |sec: &SectionInput| {
         let mut out = 0usize;
         for t in &sec.parts[0].triangles {
-            let [a, b, c] = (*t).map(|i| sec.positions[usize::from(i)]);
+            let [a, b, c] = (*t).map(|i| sec.positions[i as usize]);
             let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
             let n = [
