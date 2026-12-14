@@ -66,17 +66,24 @@ pub(crate) fn patches<R: std::io::Read + std::io::Seek>(
                 ),
                 None => None,
             };
-            // The baked power describes area emission. A small masked source
-            // uses a fourfold gain to stay visible through the sphere falloff.
-            let gain = if mask.is_some() { 4.0 } else { 1.0 };
+            let emission = params.colour.map(|c| c.max(0.0) * params.power);
             Some(Source {
                 shader: id.0,
-                emission: params.colour.map(|c| c.max(0.0) * params.power * gain),
+                emission: if mask.is_some() { masked_emission(emission) } else { emission },
                 mask,
             })
         })
         .collect();
     collect(bsp.0, world, &sources)
+}
+
+/// Compensate for the sphere's falloff. Give dim masked tips up to
+/// another stop before ranking, stopping at half intensity (full colour
+/// at the default 2x glow scale). Brighter fixtures keep their reach.
+fn masked_emission(raw: [f32; 3]) -> [f32; 3] {
+    let peak = raw.into_iter().fold(0.0, f32::max);
+    let gain = (0.5 / peak.max(0.0625)).clamp(4.0, 8.0);
+    raw.map(|c| c * gain)
 }
 
 struct Source {
@@ -205,6 +212,16 @@ mod tests {
         assert_eq!(lights[0].origin, [1.0 / 6.0, 1.0 / 6.0, 2.0]);
         assert_eq!(lights[0].colour, [0.2, 1.0, 0.4]);
         assert_eq!((lights[0].definition, lights[0].model), (23, 78));
+    }
+
+    #[test]
+    fn dim_masked_tips_compete_for_light_slots_without_boosting_bright_fixtures() {
+        let dim = masked_emission([0.052, 0.07, 0.038]);
+        assert_eq!(dim[1], 0.5);
+        assert!((dim[0] / dim[1] - 0.052 / 0.07).abs() < 1e-6);
+        assert_eq!(masked_emission([0.25, 0.5, 0.0]), [1.0, 2.0, 0.0]);
+        assert_eq!(masked_emission([0.01; 3]), [0.08; 3]);
+        assert_eq!(masked_emission([0.0; 3]), [0.0; 3]);
     }
 
     #[test]

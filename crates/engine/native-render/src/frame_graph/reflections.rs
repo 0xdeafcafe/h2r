@@ -691,7 +691,7 @@ mod tests {
     fn lakes_plan_a_view_only_stage_for_every_view() {
         use super::super::lake::LakeMirror;
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8)), stage(Slot::Opaque, 1, Some(7)), stage(Slot::Opaque, 1, Some(8))];
-        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }, LakeMirror { at: 0, view: 0, slot: 1, height: -1.0 }];
+        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0, filtered: false }, LakeMirror { at: 0, view: 0, slot: 1, height: -1.0, filtered: false }];
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
         assert_eq!(plan(&ops, &cameras(), planar, March::default(), &lakes, &[]).len(), 2, "both views");
         assert!(plan(&ops, &cameras(), planar, March::default(), &[], &[]).is_empty());
@@ -707,7 +707,7 @@ mod tests {
     fn a_pool_with_no_layer_8_plans_the_stage_before_the_pool() {
         use super::super::lake::LakeMirror;
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(15))];
-        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }];
+        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0, filtered: false }];
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
         let planned = plan(&ops, &cameras(), planar, March::default(), &lakes, &[]);
         assert_eq!(planned.iter().map(|(at, slot, _)| (*at, slot.view)).collect::<Vec<_>>(), [(0, 0)]);
