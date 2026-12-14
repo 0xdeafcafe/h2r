@@ -26,21 +26,9 @@ the owner's Rush login for model decisions.
 
 ### Incursion design target
 
-**The player changes the Director's plan. The Director changes what the player wants to do next.**
+**The player shapes the plan and gets a new choice in return.** One trained, non-language neural network runs locally as the silent Director, without Studio or a runtime language model. Choosing to linger at an overlook or return to it might inspire a similar vantage point in the next valley, or the Director may leave things quiet. A squad needs local evidence to rush the player, who can see the patrol leave the yard, hear boots on the stairs and slip out through the opening.
 
-The goal is a silent Director that watches play through a trained, non-language neural network. The network runs locally. The game needs no language model at runtime.
-
-The network should invent and revise routes, encounters and objectives. Even with familiar building parts, it should find ways to connect places and combine objectives that the designers never anticipated.
-
-| Player choice | A possible response the player can see and exploit |
-|---|---|
-| Drive along the canyon rim | A cliffside base connects the rim to a freight yard below. The player can park above the control room or drive through the yard. |
-| Leave the vehicle and climb | A patrol heads upstairs. The player can reach the control ahead of it or double back through the yard it left open. |
-| Recover the vehicle | The Director revises the far end of the tunnel. A shoreline comes into view with a long drive to the next objective and a shorter route on foot. |
-
-Keep visible ground, accepted objectives and earned advantages stable. The player should be able to recognise the response and shape the next decision without seeing a trace.
-
-Mix tight interiors with open spaces that give vehicles a purpose. Build lived-in human bases into Forerunner architecture. Native game AI should control most characters, including opposing squads. Clankers can accompany the player as teammates in this design.
+The network should invent and revise unseen routes, encounters and objectives while preserving visible ground, promised goals and earned advantages. Build lived-in human bases into monumental Forerunner architecture, mixing purposeful vehicle routes and tight interiors in any order. Every connection must fit one continuous 3D world, with real slopes, clearance and a way back through each pass or tunnel, without teleports or loading screens. Native game AI should supply most inhabitants and all opposition, with Clankers as optional teammates.
 
 ### Incursion pilot
 
