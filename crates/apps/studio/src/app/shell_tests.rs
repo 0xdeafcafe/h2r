@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tags::registry::Registry;
 
 use super::kinds;
-use super::shell::{Scope, ScopeState, tool_for};
+use super::shell::{Body, LinkPage, Page, Scope, ScopeState, tool_for};
 use super::tag_api::set_field;
 use super::tag_tests::{self, weap_id};
 use super::*;
@@ -925,4 +925,297 @@ fn the_home_tab_shows_the_levels_and_leaves_the_documents_open() {
     app.dispatch(Action::FocusDoc(kit));
     assert!(!app.home_front());
     assert_eq!(shown(&mut app), (Scope::Disc, Some(kit), ToolKind::Tags));
+}
+
+/// Closing the front tab brings back the tab used last, not its
+/// neighbour; a tab opened twice is one tab, used once; closing a tab
+/// behind the front leaves the front alone (docs/apps/studio/frame.md,
+/// "Pages and focus").
+#[test]
+fn closing_the_front_tab_returns_to_the_last_used_tab_not_its_neighbour() {
+    let t = Temp::new("focus-history");
+    let mut app = app(&t.0);
+    let (weap, kit) = (Doc::Tag(weap_id()), Doc::Tag(kit_id()));
+    app.dispatch(Action::OpenDoc(weap));
+    app.dispatch(Action::OpenDoc(kit));
+    app.dispatch(Action::OpenDoc(kit));
+    assert_eq!(docs(&app), [Doc::Map, weap, kit]);
+    assert_eq!(app.tabs.history().iter().filter(|&&d| d == kit).count(), 1);
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    app.dispatch(Action::FocusDoc(kit));
+    assert_eq!(app.tabs.history(), [weap, Doc::Map, kit]);
+
+    // The weapon is the kit's neighbour, but the map was used last.
+    app.dispatch(Action::CloseDoc(kit));
+    assert_eq!((app.front_doc(), app.tool), (Some(Doc::Map), ToolKind::Scenario));
+    assert_eq!(app.tabs.history(), [weap, Doc::Map]);
+
+    // A tab behind the front closes without moving it.
+    app.dispatch(Action::FocusDoc(weap));
+    app.dispatch(Action::OpenDoc(kit));
+    app.dispatch(Action::CloseDoc(weap));
+    assert_eq!(app.front_doc(), Some(kit));
+    assert_eq!(app.tags.selected, Some(kit_id()));
+    assert_eq!(app.tabs.history(), [Doc::Map, kit]);
+
+    // Behind Home, a close leaves Home in front.
+    app.dispatch(Action::ShowHome);
+    app.dispatch(Action::CloseDoc(kit));
+    assert!(app.home_front());
+    assert_eq!(app.front_page(), Page::Home);
+}
+
+/// A close the unsaved-changes prompt cancels keeps the front and the
+/// history; closed after all with no tab and no level left, Home shows.
+#[test]
+fn a_cancelled_close_keeps_the_front_and_the_history() {
+    let t = Temp::new("close-cancel");
+    let mut app = app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    app.dispatch(Action::OpenDoc(kit));
+    set(&mut app, kit_id(), "count", json!(9));
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    let history = app.tabs.history().to_vec();
+
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    assert!(app.pending().is_some());
+    app.resolve(Answer::Cancel);
+    assert!(app.session.is_open());
+    assert_eq!(docs(&app), [Doc::Map, kit]);
+    assert_eq!(app.front_doc(), Some(Doc::Map));
+    assert_eq!(app.tabs.history(), history.as_slice());
+
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    app.resolve(Answer::Discard);
+    assert!(docs(&app).is_empty());
+    assert!(app.tabs.history().is_empty());
+    assert!(app.frame.home);
+    assert_eq!(app.front_page(), Page::Home);
+}
+
+/// Two packages' items of one name are two tabs with two keys, and the
+/// map's tab is the pinned World page.
+#[test]
+fn two_sources_of_one_name_are_two_pages() {
+    let t = Temp::new("two-sources");
+    let mut app = app(&t.0);
+    let key = {
+        let tag = app.tags.tag(kit_id()).unwrap();
+        tags::repo::TagKey::new(tag.group, &tag.name)
+    };
+    let first = app.source_assets.len();
+    for package in ["alpha", "beta"] {
+        app.source_assets.push(Some(super::assets::SourceAsset {
+            id: format!("item:{package}:0"),
+            package: package.to_owned(),
+            key: Some(key.clone()),
+            view: super::assets::SourceView::Tag(String::new()),
+        }));
+    }
+    let (a, b) = (Doc::SourceAsset(first), Doc::SourceAsset(first + 1));
+    app.dispatch(Action::OpenDoc(a));
+    app.dispatch(Action::OpenDoc(b));
+    assert_eq!(app.doc_title(a), app.doc_title(b), "one name");
+    assert_eq!(app.doc_key(a), "source:item:alpha:0");
+    assert_eq!(app.doc_key(b), "source:item:beta:0");
+    assert_eq!(app.doc_key(Doc::Map), "world");
+    assert_eq!(app.front_doc(), Some(b));
+    app.dispatch(Action::CloseDoc(b));
+    assert_eq!(app.front_doc(), Some(a));
+    assert_eq!(app.doc_key(a), "source:item:alpha:0", "the key outlives its neighbour");
+}
+
+/// The frame's description: the front page, the body it draws and the
+/// strip, World pinned first.
+#[test]
+fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
+    use super::level_tab::LevelTab;
+    let t = Temp::new("frame-view");
+    let mut app = level_app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    assert_eq!(app.front_page(), Page::World);
+    assert_eq!(app.page_body(Page::World), Body::Dock);
+
+    app.dispatch(Action::OpenDoc(kit));
+    assert_eq!(app.front_page(), Page::Doc(kit));
+    assert_eq!(app.page_body(Page::Doc(kit)), Body::Dock);
+    assert_eq!(
+        app.strip_pages(),
+        [Page::World, Page::Tags, Page::Scripts, Page::Cinematics, Page::Doc(kit)]
+    );
+
+    app.dispatch(Action::NewHopper);
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+    assert_eq!(app.page_body(Page::Doc(Doc::Playlists)), Body::Bench);
+
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    assert!(app.choose_level_tab(LevelTab::Scripts));
+    assert_eq!(app.front_page(), Page::Scripts);
+    assert_eq!(app.page_body(Page::Scripts), Body::Scripts);
+
+    app.frame.repository = true;
+    app.frame.chain.restore(None);
+    assert_eq!(app.front_page(), Page::Tags);
+    assert_eq!(app.page_body(Page::Tags), Body::Dock);
+    app.frame.repository = false;
+
+    app.dispatch(Action::ShowHome);
+    assert_eq!(app.front_page(), Page::Home);
+    assert_eq!(app.page_body(Page::Home), Body::Home);
+    let view = app.frame_view();
+    assert_eq!(view["front"], "home");
+    assert_eq!(view["strip"][0], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
+}
+
+/// A drawn body that is not the front page's is kept once while it lasts
+/// and again when it comes back; nothing is checked before a frame draws.
+#[test]
+fn a_body_that_disagrees_with_the_front_page_is_kept_once() {
+    let t = Temp::new("frame-check");
+    let mut app = level_app(&t.0);
+    app.check_body(Page::World, Body::Dock);
+    assert_eq!(app.frame_view()["mismatches"]["count"], 0);
+
+    app.frame.body_drawn = Some("dock");
+    app.check_body(Page::World, Body::Dock);
+    let view = app.frame_view();
+    assert_eq!(view["front"], "world");
+    assert_eq!((view["body"].clone(), view["agrees"].clone()), (json!("dock"), json!(true)));
+    assert_eq!(view["strip"][0]["front"], true);
+
+    // A full-width bench (the VR page) drawn while World is in front.
+    app.frame.body_drawn = Some("bench");
+    for _ in 0..3 {
+        app.check_body(Page::World, Body::Dock);
+    }
+    let view = app.frame_view();
+    assert_eq!(view["agrees"], false);
+    assert_eq!(view["mismatches"]["count"], 1);
+    assert_eq!(
+        view["mismatches"]["kept"][0],
+        json!({"n": 1, "page": "world", "expected": "dock", "drawn": "bench"})
+    );
+
+    app.frame.body_drawn = Some("dock");
+    app.check_body(Page::World, Body::Dock);
+    app.frame.body_drawn = Some("bench");
+    app.check_body(Page::World, Body::Dock);
+    assert_eq!(app.frame_view()["mismatches"]["count"], 2);
+}
+
+/// The keys `shell.tabs` lists under `frame.strip`, and the one lit.
+fn strip(app: &App) -> (Vec<String>, Vec<String>) {
+    let view = app.frame_view();
+    let pages = view["strip"].as_array().unwrap();
+    let key = |p: &Value| p["key"].as_str().unwrap().to_owned();
+    (pages.iter().map(key).collect(), pages.iter().filter(|p| p["front"] == true).map(key).collect())
+}
+
+/// VR over World: an old open action opens the VR page, a tab of its own
+/// in front, drawing the full-width bench; World again leaves it in the
+/// strip, and Close page takes it out (docs/apps/studio/frame.md, "Pages
+/// and focus").
+#[test]
+fn a_link_page_is_its_own_page_not_a_body_over_world() {
+    let t = Temp::new("link-page");
+    let mut app = level_app(&t.0);
+    assert_eq!(app.front_page(), Page::World);
+
+    app.dispatch(Action::OpenEngineVr);
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
+    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+    let (keys, lit) = strip(&app);
+    assert_eq!(keys, ["world", "tags", "scripts", "cinematics", "vr"]);
+    assert_eq!(lit, ["vr"], "one tab lit, the page the body draws");
+    assert_eq!(app.frame_view()["body"], "bench");
+
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    assert_eq!(app.front_page(), Page::World);
+    let (keys, lit) = strip(&app);
+    assert!(keys.contains(&"vr".to_owned()), "{keys:?}");
+    assert_eq!(lit, ["world"]);
+
+    app.open_page("vr").unwrap();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
+    // The other old open actions are pages too; Strings and Fonts draw in
+    // the dock's Bench.
+    app.dispatch(Action::OpenFonts);
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+    assert_eq!(app.page_body(app.front_page()), Body::Dock);
+    app.dispatch(Action::OpenEngineBench);
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Engine));
+    assert_eq!(strip(&app).0[4..], ["vr", "fonts", "engine"]);
+
+    app.close_link_page(LinkPage::Engine);
+    assert_eq!(app.front_page(), Page::World, "the page under it shows");
+    app.close_link_page(LinkPage::Vr);
+    assert_eq!(strip(&app).0[4..], ["fonts"]);
+    assert!(app.open_page("no-such-page").is_err());
+}
+
+/// Home is `frame.home`. Workspace > Home shows Home; a jump from Home to
+/// the editor that leaves Home's layout behind draws the front tab's page,
+/// and the description says so.
+#[test]
+fn home_is_in_front_only_while_home_is_shown() {
+    let t = Temp::new("home-front");
+    let mut app = level_app(&t.0);
+    app.dispatch(Action::ShowHome);
+    assert_eq!((app.front_page(), app.page_body(Page::Home)), (Page::Home, Body::Home));
+    assert_eq!(strip(&app).1, Vec::<String>::new(), "no tab lit over Home");
+
+    // Home's Return to editor: Home's layout stays, Home does not.
+    app.frame.home = false;
+    assert!(app.home_front());
+    assert_eq!(app.front_page(), Page::World);
+    assert_eq!(app.frame_view()["body"], "dock");
+    assert_eq!(strip(&app).1, ["world"]);
+}
+
+/// A tool's document opened over the Tags home comes to the front as a
+/// tab of the strip, not a tab behind the Tags home.
+#[test]
+fn a_tool_document_opened_over_the_tags_home_comes_to_the_front() {
+    let t = Temp::new("tags-home-open");
+    let mut app = level_app(&t.0);
+    app.frame.repository = true;
+    app.frame.chain.restore(None);
+    assert_eq!(app.front_page(), Page::Tags);
+
+    app.dispatch(Action::NewHopper);
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+    assert!(!app.frame.repository);
+    assert_eq!(strip(&app).1, ["playlists"]);
+    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+}
+
+/// A level that lands after another page came to the front opens its tab
+/// behind that page; left alone, it comes to the front.
+#[test]
+fn a_level_that_lands_late_does_not_take_the_front() {
+    let opened = |tag: &str| {
+        let t = Temp::new(tag);
+        std::fs::write(t.0.join("alpha.map"), fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.loads.background = true;
+        app.dispatch(Action::OpenSource(t.0.clone()));
+        app.dispatch(Action::SelectMap("alpha".into()));
+        assert!(app.loads.busy());
+        (t, app)
+    };
+
+    let (_t, mut app) = opened("late-load-alone");
+    app.wait_loads();
+    assert_eq!(app.front_doc(), Some(Doc::Map));
+    assert_eq!(app.front_page(), Page::World);
+
+    let (_t, mut app) = opened("late-load-moved");
+    app.dispatch(Action::NewHopper);
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
+    app.wait_loads();
+    assert!(app.session.is_open());
+    assert!(docs(&app).contains(&Doc::Map), "the level's tab opens");
+    assert_eq!(app.front_doc(), Some(Doc::Playlists));
+    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
 }

@@ -64,13 +64,106 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 | Menus (Workspace, Content, Rules, Engine, Live, Package, the game's session) | the global bar, and nothing else |
 | Device builds and job status | **Devices** in the global bar |
 | The two homes, **World** and **Tags** | the switch at the left of the document row; the default dock omits both tabs even when only Tags is available |
-| Open maps and documents (a tag, a script, a session, a package) | the document row, after the switch, in open order |
+| Open maps and documents (a tag, a script, a package), and the link pages (VR, Engine, Films, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
 | Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
 | Chain links | the right end of the document row, when the row is 640 points or wider |
 | A Map home tool | its icon on the place's rail, or a tab where the place has no rail ([Docking](#docking)) |
 | Drawer panels, the Inspector | tabs of the dock's places |
 | The viewport's own controls | the World toolbar, inside the World panel |
 
+### Pages and focus
+
+The window shows one page at a time. One description names it
+(`app/shell/view.rs`): `ui/frame.rs` draws the body it names,
+`ui/document_tabs.rs` lights its tab, and `shell.tabs` answers it under
+`frame`.
+
+```
+app state ──► App::front_page ──► App::page_body ──► ui/frame.rs draws it
+                    │
+                    ├──► ui/document_tabs.rs lights its tab
+                    └──► shell.tabs {frame}
+```
+
+`App::front_page` takes the first that holds:
+
+| # | When | Page |
+|---|---|---|
+| 1 | Home is shown (`frame.home`) | Home, or Devices |
+| 2 | the chain is on a link page's link | that link page |
+| 3 | the Tags home is shown with no tab's link in front | Tags |
+| 4 | an empty editor: Home's layout, nothing open, no maps to list | Home |
+| 5 | the map's tab is in front, or none with a level open | World, or Scripts or Cinematics while the level's tools are in front on that tab |
+| 6 | no tab in front and no level open | Tags |
+| 7 | another tab is in front | that document |
+
+Home's layout alone (`App::home_front`, left behind by Home's **Return to
+editor**) is not Home in front. **Workspace → Home** shows Home; it is not a
+toggle.
+
+| Page | Key | Body it draws |
+|---|---|---|
+| Home | `home` | Home's page (`first_start`) |
+| Devices | `devices` | over Home's area (`first_start`) |
+| World | `world` | the dock. Pinned: first in the strip while a level is open; the strip never closes it. The map's tab is this page |
+| Tags | `tags` | the dock, with the tag tree |
+| Scripts, Cinematics | `scripts`, `cinematics` | their own body |
+| VR, Films, Packages | `vr`, `films`, `packages` | `bench` (full width) |
+| Engine, Strings, Fonts | `engine`, `strings`, `fonts` | the dock, the link in its Bench |
+| A document | its tab's key | `bench` for playlists, a script, game setup, a screen, a HUD or a package, and for a voice, a Forge variant or a package item with no level open; the dock for the map, a tag, and a tool's document its tag's link brought |
+
+**Link pages.** A link page is a page a chain link opens with no document
+tab of its own (`LinkPage`): `game:vr`, any other `game:` link,
+`films:`/`film:`/`shot:`, `pkg:`, `text:`, `font:`. It joins the strip the
+first time its link is in front, from any open (`App::sync_pages`), and
+keeps the link it was left on. Its tab brings that link back
+(`App::open_page`); a middle-click or **Close page** takes it off the strip.
+The old open actions are translated into the page they open:
+`OpenEngineVr` is `vr`, `OpenEngineBench` `engine`, `OpenText` `strings`,
+`OpenFonts` `fonts`.
+
+The strip, in order: World (while a level is open), Tags, the level's
+Scripts and Cinematics, the link pages in the order they opened, then the
+other tabs (`App::strip_pages`).
+
+A tab's key stays the same for the tab's whole life (`App::doc_key`):
+
+| Tab | Key |
+|---|---|
+| The map | `world` |
+| A tool's document | its tool id: `playlists`, `ui`, `hud`, `rules`, `voice`, `game-setup`, `forge`, `package` |
+| A tag | `tag:<map>:<group>:<path>`, the map it was opened on |
+| A package item shown from its source | `source:<item id>`, so two packages' items of one name are two keys |
+
+The tab store keeps the order tabs were last in front (`Tabs::history`):
+
+| Event | Front |
+|---|---|
+| A tab comes to the front | it is the most recently used; a tab opened twice is one tab, in the history once |
+| An action opens a tool's document | its tab comes to the front; Home and the Tags home give way to it |
+| A level lands after another page came to the front | its tab opens behind that page (`Tabs::opening`, the page in front once its open started) |
+| The front tab closes | the most recently used tab left open, then World; with neither, Home |
+| A tab behind the front closes | the front stays |
+| A tab closes while Home is in front | Home stays |
+| The unsaved-changes prompt is cancelled | nothing changes, the history included |
+
+**Closing.** The strip closes a document's tab and a link page, with a
+middle-click or **Close page** (`close_from_strip` in
+`ui/document_tabs.rs`). World has neither: the scenario closes from **File >
+Close scenario** (`close-scenario`), which asks about its unsaved edits
+first. `shell.close {doc: "world"}` is refused; the scenario closes as
+`shell.close {doc: "map"}`.
+
+**The check.** Each frame records the body it drew (`Frame::body_drawn`) and
+compares it with the description (`App::check_body`). A frame that draws
+another body is a mismatch: written to stderr once when it starts, and kept,
+the newest 32.
+
+`shell.tabs` answers the description under `frame`: `front` (the page's
+key), `body`, `drawn` (the last frame's), `agrees`, `strip` (each page's
+`key`, `title`, `pinned` and `front`), `history` (tab keys, least recent
+first) and `mismatches` (`count` since the start, `kept`). Each tab also
+answers its `key`.
 
 ### Docking
 

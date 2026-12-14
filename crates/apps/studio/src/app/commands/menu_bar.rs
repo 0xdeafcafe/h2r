@@ -29,6 +29,7 @@ menu_items! {
     OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
+    CloseScenario => ("close-scenario", "File", "Close scenario", ""),
     OpenPackage => ("open-package", "File", "Open package...", ""),
     DeviceBuilds => ("device-builds", "File", "Device builds", ""),
     ExportHud => ("export-hud", "File", "Export map with HUD edits...", ""),

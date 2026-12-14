@@ -25,6 +25,7 @@ use dear_imgui_rs::{
 use super::{Studio, controls, map_is_visible};
 use crate::app::frame::{self, Drawer, NodeType};
 use crate::app::graph::Address;
+use crate::app::shell::{Body, Page};
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::viewport::Gpu;
@@ -228,6 +229,10 @@ pub(super) fn show_map(app: &mut App) {
     if !app.choose_level_tab(tab) {
         app.frame.home = false;
         app.frame.repository = false;
+        // A link page over the map gives way to it.
+        if matches!(app.front_page(), Page::Link(_)) {
+            app.frame.chain.restore(app.scenario_link());
+        }
     }
 }
 
@@ -550,8 +555,14 @@ impl Studio {
         self.tags.follow_edit_scope(app);
         self.library.follow(app);
         self.frame_keys(ui, app);
+        app.sync_pages();
+        // The page in front and the body it draws: the one description the
+        // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
+        // "Pages and focus"). The body is drawn from it, never picked here.
+        let page = app.front_page();
+        let shown = app.page_body(page);
         let r = regions(ui, app, top);
-        let docked = !(app.frame.home || self.first_start(app) || full_width_editor(app));
+        let docked = shown == Body::Dock;
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
         // The panes sit PANE_GAP apart over one RULE rectangle, so every
         // gap between two of them is one hairline.
@@ -565,64 +576,65 @@ impl Studio {
             )
             .filled(true)
             .build();
-        if app.frame.home || self.first_start(app) {
-            let _t = crate::perf::span("ui.first_start");
-            app.frame.body_drawn = Some("first_start");
-            let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
-            let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
-            let exit = window.build(|| {
-                super::workspace::first_start(
-                    ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
-                    &mut self.map_list, gpu,
-                )
-            }).flatten();
-            use super::workspace::HomeExit;
-            match exit {
-                Some(HomeExit::NewScenario) => {
-                    use crate::app::commands::menu_bar::WindowItem;
-                    self.run_window_item(WindowItem::NewMap, app, actions);
+        match shown {
+            Body::Home => {
+                let _t = crate::perf::span("ui.first_start");
+                let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
+                let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
+                let exit = window.build(|| {
+                    super::workspace::first_start(
+                        ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
+                        &mut self.map_list, gpu,
+                    )
+                }).flatten();
+                use super::workspace::HomeExit;
+                match exit {
+                    Some(HomeExit::NewScenario) => {
+                        use crate::app::commands::menu_bar::WindowItem;
+                        self.run_window_item(WindowItem::NewMap, app, actions);
+                    }
+                    Some(HomeExit::Repository) => {
+                        self.workspace.home();
+                        show_repository(app);
+                    }
+                    Some(HomeExit::Packages) => {
+                        self.workspace.home();
+                        app.frame.repository = false;
+                        let name = app.write_target_name();
+                        app.frame.chain.restore(None);
+                        hop(app, Address::Other { kind: "pkg".into(), rest: name });
+                    }
+                    Some(HomeExit::GameTypes) => {
+                        self.workspace.home();
+                        actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
+                    }
+                    Some(HomeExit::Editor) => {
+                        app.frame.home = false;
+                        self.workspace.home();
+                    }
+                    None => {}
                 }
-                Some(HomeExit::Repository) => {
-                    self.workspace.home();
-                    show_repository(app);
-                }
-                Some(HomeExit::Packages) => {
-                    self.workspace.home();
-                    app.frame.repository = false;
-                    let name = app.write_target_name();
-                    app.frame.chain.restore(None);
-                    hop(app, Address::Other { kind: "pkg".into(), rest: name });
-                }
-                Some(HomeExit::GameTypes) => {
-                    self.workspace.home();
-                    actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
-                }
-                Some(HomeExit::Editor) => {
-                    app.frame.home = false;
-                    self.workspace.home();
-                }
-                None => {}
             }
-        } else if scripts_in_front(app) {
-            app.frame.body_drawn = Some("scripts");
-            self.sidebar_tags.release(app);
-            if app.pairing.input.captured() && !app.game_window.popped() {
-                app.pairing.input.request_release();
+            Body::Scripts => {
+                self.sidebar_tags.release(app);
+                if app.pairing.input.captured() && !app.game_window.popped() {
+                    app.pairing.input.request_release();
+                }
+                let _dense = theme::density(ui, theme::Density::Compact);
+                self.scripts_bench(ui, app, r.main, actions);
             }
-            let _dense = theme::density(ui, theme::Density::Compact);
-            self.scripts_bench(ui, app, r.main, actions);
-        } else if cinematics_in_front(app) {
-            app.frame.body_drawn = Some("cinematics");
-            self.sidebar_tags.release(app);
-            self.cinematics_document(ui, app, gpu, r.main, actions);
-        } else if full_width_editor(app) {
-            app.frame.body_drawn = Some("bench");
-            self.bench(ui, app, gpu, r.main, actions);
-        } else {
-            let _t = crate::perf::span("ui.dock");
-            app.frame.body_drawn = Some("dock");
-            self.dock_body(ui, app, gpu, r.above, actions);
+            Body::Cinematics => {
+                self.sidebar_tags.release(app);
+                self.cinematics_document(ui, app, gpu, r.main, actions);
+            }
+            Body::Bench => self.bench(ui, app, gpu, r.main, actions),
+            Body::Dock => {
+                let _t = crate::perf::span("ui.dock");
+                self.dock_body(ui, app, gpu, r.above, actions);
+            }
         }
+        app.frame.body_drawn = Some(shown.id());
+        app.check_body(page, shown);
         if app.frame.home && app.loads.busy() {
             // Returning Home during an open must leave Cancel reachable.
             self.footer(ui, app, r.drawer_row);
@@ -636,17 +648,6 @@ impl Studio {
                 self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
             }
         }
-    }
-
-    /// An empty editor without a session also starts at Home.
-    fn first_start(&self, app: &App) -> bool {
-        bench_of(app) == Bench::Empty
-            && app.workspace_start_page()
-            && app.home_front()
-            && !app.frame.repository
-            && !app.session.is_open()
-            && app.loaded_halo1().is_none()
-            && app.halo2_map_entries().is_empty()
     }
 
     /// ` steps the divider; Cmd+L shows the map's tags in a level and the
@@ -1473,31 +1474,20 @@ fn script_panes(r: Rect) -> (Rect, Rect) {
     }
 }
 
+/// The level's Scripts page is in front ([`App::front_page`]).
 pub(super) fn scripts_in_front(app: &App) -> bool {
-    level_document(app, crate::app::level_tab::LevelTab::Scripts)
+    app.front_page() == Page::Scripts
 }
 
+/// The level's Cinematics page is in front ([`App::front_page`]).
 pub(super) fn cinematics_in_front(app: &App) -> bool {
-    level_document(app, crate::app::level_tab::LevelTab::Cinematics)
+    app.front_page() == Page::Cinematics
 }
 
-fn level_document(app: &App, tab: crate::app::level_tab::LevelTab) -> bool {
-    !app.frame.home
-        && app.session.is_open()
-        && app.loaded_halo1().is_none()
-        && app.level_tab() == Some(tab)
-        && level_panel::tools_front(app)
-}
-
+/// The page in front has the whole width, with no dock: the level's
+/// scripts or cinematics, or a full-width editor ([`App::page_body`]).
 pub(super) fn full_width_editor(app: &App) -> bool {
-    if cinematics_in_front(app) || scripts_in_front(app) {
-        return true;
-    }
-    match bench_of(app) {
-        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Playlists | Surface::Textures),
-        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr" || crate::app::films::is_kind(&kind)),
-        _ => false,
-    }
+    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Bench)
 }
 
 #[cfg(test)]
@@ -1538,5 +1528,59 @@ mod place_tests {
         assert_eq!(place_facts("this level", "level"), vec!["this level"]);
         assert_eq!(place_facts("3 maps", "disc"), vec!["3 maps", "disc"]);
         assert!(place_facts("not in the tree", "unknown").is_empty());
+    }
+}
+
+/// The body drawn is the one the frame's description names, and the strip
+/// lights that page (docs/apps/studio/frame.md, "Pages and focus").
+/// Skipped without a wgpu adapter.
+#[cfg(test)]
+mod page_tests {
+    use crate::app::shell::{LinkPage, Page};
+    use crate::app::{Action, App};
+    use crate::headless::Headless;
+    use crate::script::{Button, Step};
+
+    #[test]
+    fn the_body_drawn_is_the_front_pages_and_workspace_home_shows_home() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 800.0], 1.0) else {
+            return;
+        };
+        let source = crate::app::map_cards_tests::Temp::new("frame-pages");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        h.capture(&mut app, 4).unwrap();
+        let agrees = |app: &App, body: &str| {
+            let view = app.frame_view();
+            assert_eq!((view["body"].as_str(), view["agrees"].as_bool()), (Some(body), Some(true)), "{view}");
+        };
+        assert_eq!(app.front_page(), Page::World);
+        agrees(&app, "dock");
+
+        // VR over World: its own tab, lit, drawing the full-width bench.
+        app.dispatch(Action::OpenEngineVr);
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
+        assert!(h.scene.find("##document-tabs>###page-vr").is_ok());
+        agrees(&app, "bench");
+        h.step(&mut app, &Step::Click("##document-tabs>###document-Map".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::World);
+        assert!(h.scene.find("##document-tabs>###page-vr").is_ok(), "VR stays in the strip");
+        agrees(&app, "dock");
+
+        // Workspace > Home shows Home, and again leaves it there.
+        for _ in 0..2 {
+            h.step(&mut app, &Step::Click("##studio-bar>###bar-workspace".into(), Button::Left)).unwrap();
+            h.step(&mut app, &Step::Click("###workspace-home".into(), Button::Left)).unwrap();
+            h.capture(&mut app, 2).unwrap();
+            assert_eq!(app.front_page(), Page::Home);
+            agrees(&app, "first_start");
+        }
+        assert_eq!(app.frame_view()["mismatches"]["count"], 0);
     }
 }
