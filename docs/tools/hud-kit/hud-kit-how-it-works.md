@@ -623,13 +623,17 @@ ends 10 pixels short of its widest words in font 6 (27 and 92 pixels).
 (`packed`): place `k` of the row is `Value::fill(skull_fill(s))` for the
 `k`th slot on, with `Motion::Arrive`, so it blinks three times when it
 first shows and stays lit; the places left over are hidden, so the row has
-no gap and no place moves. A pip's fill picks its picture (`pip_fill`: 0
+no gap and no place moves.
+
+A pip's fill picks its picture (`pip_fill`: 0
 still to come, a half done, 1 on), and the one that is on has
 `Motion::Arrive`. The runtime draws `Style::Normal` and a flash and no
 dimmed style, so a pip's state is its picture and never a style
 (`the_pips_fill_from_the_left`). The last life's count and mark have
 `Motion::Arrive` too; no lives left is `Style::Flash(TimeWarning)` and the
-hollow mark; the other lines are steady. The banner is the game's line, so
+hollow mark; the other lines are steady.
+
+The banner is the game's line, so
 the game fades it. `State` is what the game gives one local user
 (`game::firefight::hud::state_of`, from the layout for that user's
 screen: full for one local user, half for two, quarter for three or four);

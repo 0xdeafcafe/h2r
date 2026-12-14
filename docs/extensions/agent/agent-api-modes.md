@@ -335,11 +335,14 @@ zone's firing positions: a seeded lattice of cells 1 world unit apart
 within the radius, each at the height of the ground under it, from 1
 world unit above the point to 6 below. Live ground counts (a terrain
 patch or a live hull), so a squad can stand on a patch. `zone` still
-names the squad's firing positions and orders. The typed command is
+names the squad's firing positions and orders.
+
+The typed command is
 `place_squad_at_point` (`agent_proto::firefight::Command::PlaceSquadAtPoint`);
 the method reads a `place_squad` that carries `at` as it, and takes
 either name. The log holds a `place_squad` whose `at` is in fixed point
 (docs/formats/firefight/firefight.md, "A squad at a point").
+
 `INVALID_PARAMS` refuses a coordinate that is not finite or is beyond
 100000, a radius outside 0 to 32, a yaw that is not finite, and a `count`
 above the cells the radius holds (1 under a radius of 1, 7 under 2, 19

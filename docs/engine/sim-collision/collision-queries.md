@@ -429,6 +429,7 @@ above the hit straight down for 128 (`beneath_ray`), with the query's
 flags less the liquids, the objects and the relocation, and this arm off.
 A hit gives its instance placement and surface (`+0x3c`, `+0x50`) to the
 record (`Record::carry_keys`); a miss or a declined cast leaves them -1.
+
 The position, the plane and `+0x4c` stay the live hit's, so the lighting's
 structure hit below still resolves nothing. The sector lookup `0x1fa3a0`
 then names the sector under the live ground

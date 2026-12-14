@@ -1694,8 +1694,9 @@ colour, ordered as Halo 3: ODST's Firefight HUD is: the skulls on as a row
 of badges; under it where the match is (the set, a pip for each round and
 each wave); under that what is left (the enemies of the wave, the lives
 beside their mark). A centred line says what begins (`firefight/hud.rs`).
-The plate shows the score, so the HUD has no score line. All of it is a
-function of the **mode blob**,
+The plate shows the score, so the HUD has no score line.
+
+The HUD reads the **mode blob**,
 `hud::Mode`: the stage (warmup, spawning, fighting, cleanup,
 intermission, won, lost, team 0 won, team 1 won, draw), the round and
 wave with their totals, whether the wave is a boss wave, the actors
@@ -1707,8 +1708,9 @@ HUD draws no meter of it), the one-team score, the team count, and the
 lives (the shared pool, each player's own up to eight players, or each
 team's pool). Each player's own lives are a mask of their roster slots
 and a count each, in slot order. With two teams the blob carries both scores and a mask of
-team 1's slots, so each viewer sees its own team's pool. Version 4
-encodes to 26 bytes with one shared pool, 42 with eight players' own
+team 1's slots, so each viewer sees its own team's pool.
+
+Version 4 encodes to 26 bytes with one shared pool, 42 with eight players' own
 lives, 34 with two team pools and 48 with two teams and eight players'
 own lives, inside the 51 bytes left of the actor channel's 63-byte mode
 state by the script role's 12-byte header
@@ -1735,7 +1737,9 @@ and "DRAW".
 of the blob, the viewer's roster slot, the scope and the screen (full
 640x480, half 640x240, quarter 320x240). The block sits at the bottom
 right of the frame (x 48..592, y 36..444 at full size), over the score
-plate. Offsets are from the frame's bottom right corner: a text's is its
+plate.
+
+Offsets are from the frame's bottom right corner: a text's is its
 line's right end and top, a picture's its cell's left and top. A line of
 the font is 21 px and its capitals 11 (rows 5 to 16). The ids are the
 kit's.
@@ -1793,12 +1797,10 @@ off. Place `k` from the right shows the `k`th skull on in slot order
 (Ghost, Catch, Black Eye, Thunderstorm, Famine, Mythic, and Iron, which
 has no session skull of ours yet), so the lit badges stand edge to edge
 and end with the lines (`kit::packed`, `the_skulls_on_are_a_packed_row`).
-A badge is 20 px: a pixel short of a line of the font and nearly twice
-its capitals. The
-kit has no backing that fits a row of any length, so each badge carries
-its own: an 18 px plate with rounded corners in the HUD's text colour, a
-faint fill inside a brighter rim, with the skull's glyph on it at full
-strength. The game's text shadow gives the plate a dark edge over bright
+
+Each 20 px badge has its own 18 px plate so the backing fits any row length.
+The plate has rounded corners, a faint fill in the HUD text colour, a
+brighter rim and the skull glyph at full strength. The game's text shadow gives the plate a dark edge over bright
 ground. Assassins, Angry and Low Gravity have no picture and so no badge;
 their banners still name them.
 
@@ -1807,6 +1809,7 @@ done (filled, at about half strength) and the one that is on (filled,
 larger, at full strength), which blinks as its round or wave begins. The
 kit's runtime draws one style, so what a pip says is in its picture. The
 rounds and waves fill from the left and end at the right (`kit::pips`).
+
 There are three round pips and five wave pips: a set's rounds and a
 round's waves in every definition we ship. A definition with more of
 either, and a bonus round, which shows its clock, say the same as words in

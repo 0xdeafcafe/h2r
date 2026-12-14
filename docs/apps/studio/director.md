@@ -418,8 +418,6 @@ h2 studio director.site '{"prefix":"outpost","apply":true,"spec":{
 
 
 - A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
-- `director.site` with `apply` against a real game: it is tested on a scripted game link; the live ground and `world.instances` replies are assumed from the docs.
-- `director.terrain` with `apply` against a real game: it is tested on a scripted game link, and the game side of `world.ground` (its params and the reply `{at, step, size, z}`) is assumed from the builder's reader.
 - The replay page in a browser with a video: its output was read as HTML and its page script run against a stub of the page, with no video element.
 - `rush session read --json` for a Codex session and the shape of a tool call's arguments and result.
 - Claude as the Director's agent: its permission mode is unset and a clean-environment session may reach no Claude login.
