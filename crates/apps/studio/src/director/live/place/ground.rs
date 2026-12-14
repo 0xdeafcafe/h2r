@@ -87,9 +87,14 @@ impl Layout {
         let edge = (toe * 0.7).max(bench);
         let mut floor = BED + stone * 1.5 + crag * 2.;
         if self.index == 0 {
-            let spine = window(u, 36., 74., 102., 140.);
+            // A low stepped foot reveals the split spire and the two
+            // shelves beside it from the launch apron.
+            let shelf = window(u, 47., 66., 102., 126.);
             let talus = y.abs() + 3. * stone;
-            floor += spine * (14. + stone * 5.) * (1. - ease((talus - 4.) / 15.));
+            let cut = (u + y * 0.55 + stone * 3.).min(146. - y.abs() * 2.);
+            let step = ease((cut - 60.) / 2.5) + ease((cut - 72.) / 2.5);
+            let plinth = shelf * (1. - ease((talus - 9.) / 6.));
+            floor += (BED - 1.5 + 1.5 * step + 0.28 * stone - floor) * plinth;
             // A high shoulder opens out into a lookout. Across the fork,
             // two tongues of rock press in against the dry wash, separated
             // by a flatter cove for turning around.
@@ -98,8 +103,13 @@ impl Layout {
             } else {
                 42. - 10. * window(u, 29., 45., 55., 71.) - 10. * window(u, 93., 108., 122., 140.)
             };
-            floor += ease((talus - bank) / 12.) * (10. + stone * 3. + crag * 5.);
-            floor += ease((outward - 47.) / 5.) * (8. + 4. * peak);
+            let spur = window(u + y * 0.3 + crag * 8., 24., 33., 48., 63.);
+            floor += ease((talus - bank + 6. * spur) / 6.) * (6. + stone * 3. + spur * 7.);
+            floor += ease((outward - 47.) / 4.) * (6. + 4. * peak);
+            // Flatten the two earthen lips immediately around the pad.
+            // These terraces carry the stone cover under the first arch.
+            let apron = window(u, -14., -6., 23., 42.) * (1. - ease((y.abs() - 14.) / 9.));
+            floor += (lane + stone * 0.3 - floor) * apron;
         } else {
             let v = y * self.side();
             let d = self.depth();
@@ -133,12 +143,17 @@ impl Layout {
             let between = (y - (a + b) * 0.5).abs();
             floor += window(u, 20., 38., 48., 62.) * (1. - ease((between - 2.) / 6.)) * 6.;
         }
-        let width = if self.index == 0 && u < 14. { 8. } else { 5.5 };
+        // Sink the shoulders into the land on a broken line. The wheel
+        // envelope remains flat through the entire split.
+        let width = if self.index == 0 {
+            4.4 + 0.8 * stone + 0.25 * grit + 3. * (1. - ease((u - 8.) / 12.))
+        } else {
+            5.5
+        };
         floor += (lane - floor) * (1. - ease((dist - width) / 6.));
         if self.index == 0 {
-            floor += (-0.06 - floor) * (1. - ease((u.abs().max(y.abs()) - 7.) / 6.));
             // Backstop behind the pad, with no lip under the spawn.
-            floor += ease((-u - 7.) / 19.) * (23. + stone * 6.);
+            floor += ease((-u - 10.) / 16.) * (23. + stone * 6.);
             let lookout = window(u, 67., 78., 102., 115.) * window(y, 25., 29., 39., 46.);
             floor += (BED + 5. - floor) * lookout;
         }
@@ -156,7 +171,11 @@ impl Layout {
         };
         let throat = start.max(end);
         let shoulder = ease(((y - self.bend(u)).abs() - 8.) / 10.);
-        let mouth = BED + shoulder * (23. + stone * 4. + crag * 4. + peak * 4.);
+        // Keep the passage cut below the skyline. Vary the height of
+        // each exposed buttress along its face, not across the join.
+        let notch = (y + x * 0.4 + 12. * crag).rem_euclid(43.);
+        let bluff = window(notch, 0., 7., 16., 37.);
+        let mouth = BED + shoulder * (13. + 9. * bluff + stone * 4. + crag * 5. + peak * 7.);
         // At a seam even a last-bit cancellation in the blend can round
         // the two boundary columns to different quantised heights.
         floor = if throat == 1. {
@@ -175,8 +194,8 @@ impl Layout {
                 window(self.len - u, 66., 70., 80., 84.) * window(y.abs(), 4., 6., 14., 18.);
             floor += (BED - floor) * recess;
         }
-        // A pair of worn tracks feather into rocky shoulders. Restrict
-        // hard paving to the service apron and the interior of the pass.
+        // A pair of worn tracks feather into grassy shoulders. Hard
+        // paving picks out the apron, landmarks and interior of the pass.
         let wear = ease((4.1 - dist + grit * 0.5 + crag * 1.2) / 3.);
         let tyres = 1. - ease(((dist - 1.3).abs() + grit * 0.08) / 0.65);
         let ruts = (0.38 + tyres * 0.42 + stone * 0.27 + grit * 0.16).clamp(0., 1.);
@@ -192,12 +211,27 @@ impl Layout {
                     self.depth() + 5.,
                 )
         };
-        let road = (apron * 0.92).max(throat * (1. - shoulder));
-        let gravel = stone * 0.72
-            + grit * 0.25
-            + crag * 0.22
-            + window(dist, 2., 3.5, 4., 6.) * 0.2
-            + wear * ruts * 0.6;
+        let mut road = (apron * 0.92).max(throat * (1. - shoulder));
+        if self.index == 0 {
+            // The live plate clears the starter grid by four height
+            // quanta, with a shallow transition at all four edges.
+            let pad = u.abs().max(y.abs());
+            floor += (4. / Z_UNITS - floor) * (1. - ease((pad - 6.5) / 2.));
+            // The renderer chooses the dominant material per half-unit
+            // cell. Broad insets make the two branches legible from the
+            // launch pad even where there is no room for another prop.
+            let launch = pad <= 6.5 || ((6.5..=18.).contains(&u) && y.abs() < 6.);
+            let crossing = ((19.5..=23.).contains(&u) && y.abs() <= 5.)
+                || ((28.5..=30.5).contains(&u) && dist <= 3.5);
+            let gallery = (77.5..=102.).contains(&u) && (26.5..=39.).contains(&y);
+            let foundation = (74.5..=99.).contains(&u) && y.abs() < 10.;
+            if launch || crossing || gallery || foundation {
+                road = 1.;
+            }
+        }
+        // Bias toward broad meadow banks. Zero is the grass/gravel
+        // crossover, so noise centred on zero would look speckled.
+        let gravel = stone * 0.4 + grit * 0.09 + crag * 0.2 - 0.26 + wear * (0.5 + ruts * 0.4);
         [floor + rim, road, edge.max(throat * shoulder), gravel]
     }
 
@@ -206,7 +240,7 @@ impl Layout {
         let mats = vec![
             roles.resolve("role:ground.grass")?,
             roles.resolve("role:ground.rock")?,
-            roles.resolve("role:cliff.rock")?,
+            roles.resolve("starter/covenant_rock")?,
             // The threshold straddles a port. Keep the same material
             // there regardless of which destination the Director chose.
             roles.resolve("starter/forerunner_floor")?,
@@ -272,6 +306,23 @@ impl Layout {
 mod tests {
     use super::*;
     use crate::director::live::place::{CANYON, Design, Scale, Side, WIDTH};
+
+    #[test]
+    fn crown_saddle_stays_below_the_lookout() {
+        let canyon = Layout {
+            index: 0,
+            x: 0.,
+            len: CANYON,
+            design: Design::default(),
+        };
+        // The old centre mound hid the plinth. Keep the central saddle
+        // below the lookout, including its shoulders at either side.
+        for u in 54..=100 {
+            for y in -4..=4 {
+                assert!(canyon.ground_height(u as f32, y as f32) < BED + 4.);
+            }
+        }
+    }
 
     #[test]
     fn lookout_galleries_and_pier_retain_their_footings() {

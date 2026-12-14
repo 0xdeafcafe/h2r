@@ -49,10 +49,12 @@ impl Layout {
             // runs between successive tongues of rock and the centre fin.
             for (u, y, size) in [
                 (-8., -15., 4.3),
-                (6., 12., 3.2),
-                (30., -11., 2.5),
+                (6., 13.6, 5.1),
+                (8., -11., 3.3),
+                (30., -12., 3.5),
+                (32., 14., 4.),
                 (46., 37., 5.9),
-                (56., -8., 3.6),
+                (57., -4., 5.6),
                 (61., 31., 4.3),
                 (73., -38., 4.5),
                 (80., 15., 2.9),
@@ -109,7 +111,7 @@ impl Layout {
             at: [self.x, 0.],
             parts,
             materials: site::Materials {
-                rock: templates::roles_for("incursion").resolve("role:cliff.rock")?,
+                rock: templates::roles_for("incursion").resolve("role:ground.rock")?,
                 ..Default::default()
             },
             ..Default::default()
