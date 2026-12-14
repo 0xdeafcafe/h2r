@@ -412,6 +412,12 @@ pub trait Stage: Send {
         false
     }
 
+    /// An opaque world material in this view reads the live probe. The
+    /// frame graph shares a scheduled cube or budgets one face per frame.
+    fn live_probe(&self) -> bool {
+        false
+    }
+
     /// Whether the stage draws the view's own sky, which the 3D sky's
     /// bodies follow (`crate::frame_graph::sky_stage::body_stages`) so the fog
     /// the view lays after its sky lies over them as it lies over the

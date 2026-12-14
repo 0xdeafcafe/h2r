@@ -392,6 +392,8 @@ pub struct WorldSelection {
     /// A mirror or probe sharing the view's lighting and exposure
     /// ([`crate::family::ShaderFamily::replay_write`]).
     pub replay: bool,
+    /// A selected family material requests a live environment cube.
+    pub live_probe: bool,
     spans: Vec<(usize, usize, usize)>,
     pub(crate) materials: HashMap<u16, MaterialUse>,
     pub(crate) vertices: HashSet<(u16, Option<u32>)>,
@@ -2480,7 +2482,11 @@ impl GpuWorld {
             if draw.index_count == 0 {
                 return None;
             }
-            let family = self.programs.as_ref().is_some_and(|p| p.has_family(draw.material));
+            let family = self.programs.as_ref().and_then(|p| p.families().find(|f| f.has(draw.material)));
+            if !selection.live_probe {
+                selection.live_probe = family.is_some_and(|f| f.live_probe(draw.material));
+            }
+            let family = family.is_some();
             match levels.get(part).copied().unwrap_or(0) {
                 0 => selection.push(slot, draw, family),
                 level => {

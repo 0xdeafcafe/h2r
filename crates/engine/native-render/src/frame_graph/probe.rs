@@ -34,9 +34,11 @@
 //! reflection reads the cube at `R` with its z turned
 //! (`shaders::psh::ssr::probe_direction`).
 //!
-//! Retail plans no probe, nor does a Halo 2 level's multiplayer game or
-//! any Halo 2 row below Full: no face is drawn, the view's probe row says
-//! none, and the objects read the material's cube as before.
+//! A selected world material can also request this cube at Planar or
+//! Full ([`crate::stage::Stage::live_probe`]). Where the view has no
+//! probe of its own, all views together draw one face a frame, including
+//! on cuts. [`current`] exposes only complete cubes to the opaque pass.
+//! Retail schedules no probe.
 
 use frame_scene::{FrameScene, RenderCamera, ViewKind};
 use frame_types::{Slot, SlotAt};
@@ -45,6 +47,34 @@ use super::Cameras;
 use crate::options::{Reflections, RenderOptions};
 use crate::program::ViewInputs;
 use crate::stage::FrameOp;
+
+thread_local! {
+    static CURRENT: std::cell::RefCell<Option<wgpu::TextureView>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The complete cube from this view's preceding frames, only while its
+/// requesting world stage records. Mirrors and probe faces use the
+/// authored environment, so the probe never reflects itself. Sample at
+/// world reflection (x, y, -z). RGB holds the display colour.
+pub fn current() -> Option<wgpu::TextureView> {
+    CURRENT.with_borrow(Clone::clone)
+}
+
+/// Restores the enclosing view's binding on drop.
+#[must_use]
+pub struct Binding(Option<wgpu::TextureView>);
+
+impl Drop for Binding {
+    fn drop(&mut self) {
+        CURRENT.replace(self.0.take());
+    }
+}
+
+/// Scope a completed material probe to a stage's recording thread.
+/// Callers outside the frame graph must supply a full, mipmapped cube.
+pub fn bind(view: Option<wgpu::TextureView>) -> Binding {
+    Binding(CURRENT.replace(view))
+}
 
 /// A face's edge, in texels.
 pub const SIZE: u32 = 128;
@@ -172,6 +202,9 @@ impl Rota {
 pub struct Schedules {
     views: Vec<(u8, Schedule)>,
     rota: Rota,
+    /// Family-only probes share one face, rotating views before faces.
+    family_next: usize,
+    family_only: bool,
     /// The two-eye draw (`crate::immersive::WalkEyes::draw`) these plans
     /// were made in.
     drawn: Option<(u64, Vec<ProbePlan>)>,
@@ -223,9 +256,12 @@ impl Schedules {
     /// Halo 1 level's (`halo1`) share the [`Rota`]. Within the two-eye
     /// draw `draw` on a Halo 1 level, the first walk plans and the others
     /// take its centres with no faces: one cube for both eyes. A view with
-    /// no site is forgotten: its next site draws all six faces.
+    /// no site is forgotten. A family-only site spreads even its first
+    /// six faces over the shared budget.
     pub(crate) fn plan(&mut self, sites: &[Site], halo1: bool, cut: bool, draw: Option<u64>) -> Vec<ProbePlan> {
-        if halo1
+        let family_only = sites.first().is_some_and(|s| s.family_only);
+        let shared = halo1 || family_only;
+        if shared
             && let (Some(d), Some((at, plans))) = (draw, &self.drawn)
             && d == *at
         {
@@ -238,12 +274,32 @@ impl Schedules {
                 .collect();
         }
         for (view, schedule) in &mut self.views {
-            if !sites.iter().any(|s| s.view == *view) {
+            if family_only != self.family_only || !sites.iter().any(|s| s.view == *view) {
                 schedule.forget();
             }
         }
+        self.family_only = family_only;
         let plan = |s: &Site, faces: Vec<u8>, ready: bool| ProbePlan { at: s.at, view: s.view, centre: s.centre, camera: s.camera, faces, ready };
-        let plans: Vec<ProbePlan> = if halo1 {
+        let plans: Vec<ProbePlan> = if family_only {
+            let turn = self.family_next % sites.len();
+            self.family_next = (turn + 1) % sites.len();
+            sites.iter().enumerate().map(|(i, s)| {
+                // A cut or teleport invalidates all six faces. The main
+                // pass uses its authored cube while we refill this one.
+                if self.of(s.view).whole(s.centre, cut) {
+                    self.tally(s.view).drawn_at.fill(None);
+                    self.of(s.view).next = 0;
+                }
+                let ready = self.tally(s.view).drawn_at.iter().all(Option::is_some);
+                let mut faces = Vec::new();
+                if i == turn {
+                    let schedule = self.of(s.view);
+                    faces.push(schedule.next);
+                    schedule.next = (schedule.next + 1) % 6;
+                }
+                plan(s, faces, ready)
+            }).collect()
+        } else if halo1 {
             let (mut ready, mut whole) = (Vec::with_capacity(sites.len()), Vec::with_capacity(sites.len()));
             for s in sites {
                 let schedule = self.of(s.view);
@@ -262,7 +318,7 @@ impl Schedules {
                 })
                 .collect()
         };
-        self.drawn = draw.filter(|_| halo1).map(|d| (d, plans.clone()));
+        self.drawn = draw.filter(|_| shared).map(|d| (d, plans.clone()));
         self.frame += 1;
         for p in &plans {
             let frame = self.frame;
@@ -396,6 +452,17 @@ pub(crate) struct Site {
     pub view: u8,
     pub centre: [f32; 3],
     pub camera: RenderCamera,
+    pub family_only: bool,
+}
+
+/// A material requesting a shared world probe at Planar or Full.
+fn requests(op: &FrameOp) -> bool {
+    matches!(op, FrameOp::Stage { slot, stage } if slot.slot == Slot::Opaque && stage.live_probe())
+}
+
+pub(super) fn share_eyes(ops: &[FrameOp], scene: &FrameScene, options: RenderOptions) -> bool {
+    scene.halo1 || (options.reflections != Reflections::Retail && ops.iter().any(requests)
+        && !(scene.campaign && options.reflections == Reflections::Full))
 }
 
 /// Where the frame's probes are drawn, before their faces are chosen.
@@ -417,16 +484,17 @@ pub(crate) fn sites(
     scene: &FrameScene,
     eyes: Option<&[RenderCamera; 2]>,
 ) -> Vec<Site> {
-    if !scene.halo1 {
-        return halo2_site(ops, cameras, options, scene).into_iter().collect();
-    }
     if options.reflections == Reflections::Retail {
         return Vec::new();
+    }
+    if !scene.halo1 && let Some(site) = halo2_site(ops, cameras, options, scene) {
+        return vec![site];
     }
     let mut views: Vec<u8> = Vec::new();
     for op in ops {
         if let FrameOp::Stage { slot, .. } = op
             && slot.slot.in_game_view()
+            && (scene.halo1 || requests(op))
             && !views.contains(&slot.view)
         {
             views.push(slot.view);
@@ -453,8 +521,8 @@ pub(crate) fn sites(
             Some(e) => RenderCamera { position: std::array::from_fn(|k| 0.5 * (e[0].position[k] + e[1].position[k])), ..camera },
             None => camera,
         };
-        let centre = subject(scene, view, &point).unwrap_or(point.position);
-        out.push(Site { at, view, centre, camera });
+        let centre = if scene.halo1 { subject(scene, view, &point).unwrap_or(point.position) } else { point.position };
+        out.push(Site { at, view, centre, camera, family_only: !scene.halo1 });
     }
     out
 }
@@ -473,17 +541,17 @@ fn halo2_site(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, scene:
     let at = i.checked_sub(1)?;
     let camera = cameras.get(view)?;
     let centre = subject(scene, view, &camera).unwrap_or(camera.position);
-    Some(Site { at, view, centre, camera })
+    Some(Site { at, view, centre, camera, family_only: false })
 }
 
-/// The frame's probes: [`sites`], with the faces [`Schedules::plan`] gives
-/// (each view's cube made in `targets` at its first draw). A view with no
-/// site draws none, and its next site draws all six faces.
-pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, scene: &FrameScene, targets: &mut super::Targets) -> Vec<ProbePlan> {
+/// The frame's probes and whether they serve only world materials, which
+/// require no screen copy or reflection rows in later stages.
+pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, scene: &FrameScene, targets: &mut super::Targets) -> (Vec<ProbePlan>, bool) {
     let walk = crate::immersive::walk_eyes();
-    let eyes = walk.as_ref().map(|w| w.eyes).filter(|_| scene.halo1);
+    let eyes = walk.as_ref().map(|w| w.eyes);
     let sites = sites(ops, cameras, options, scene, eyes.as_ref());
-    targets.plan_probes(&sites, scene.halo1, scene.cut.0 != 0, walk.map(|w| w.draw))
+    let family_only = sites.first().is_some_and(|s| s.family_only);
+    (targets.plan_probes(&sites, scene.halo1, scene.cut.0 != 0, walk.map(|w| w.draw)), family_only)
 }
 
 /// The head of the nearest character-sized object game view `view`
@@ -1030,6 +1098,9 @@ mod tests {
         fn layer(&self) -> Option<u8> {
             self.0
         }
+        fn live_probe(&self) -> bool {
+            self.0.is_none()
+        }
         fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
             unimplemented!("test: record")
         }
@@ -1100,11 +1171,58 @@ mod tests {
         assert_eq!(h2, [0], "Halo 2 at Full in a campaign: the first view with layer 8");
     }
 
+    #[test]
+    fn a_material_requests_a_cube_only_when_needed_and_reuses_a_campaign_probe() {
+        let material = |view| FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view }, stage: Box::new(Layer(None)) };
+        let ops = [material(0), material(0), stage(0, 8), stage(1, 3)];
+        let scene = FrameScene::default();
+        for reflections in [Reflections::Planar, Reflections::Full] {
+            let got = sites(&ops, &cameras(), row(reflections), &scene, None);
+            assert_eq!(got.len(), 1);
+            assert!(got[0].family_only);
+            assert_eq!((got[0].view, got[0].at), (0, 1));
+        }
+        assert!(sites(&ops, &cameras(), row(Reflections::Retail), &scene, None).is_empty());
+        assert!(sites(&ops[2..], &cameras(), full(), &scene, None).is_empty());
+        let existing = sites(&ops, &cameras(), full(), &campaign(), None);
+        assert_eq!(existing.len(), 1);
+        assert!(!existing[0].family_only);
+    }
+
+    #[test]
+    fn material_cubes_share_one_face_even_on_cuts_and_never_bind_partial_results() {
+        let site = |view| Site { at: 0, view, centre: [0.0; 3], camera: camera(), family_only: true };
+        let mut views = [site(0), site(1)];
+        let mut s = Schedules::default();
+        for frame in 0..12 {
+            let plans = s.plan(&views, false, false, Some(frame));
+            let turn = frame as usize % 2;
+            assert_eq!(plans[turn].faces, [frame as u8 / 2]);
+            assert!(plans[1 - turn].faces.is_empty());
+            assert!(!plans[turn].ready);
+            let second_eye = s.plan(&views, false, false, Some(frame));
+            assert!(second_eye.iter().all(|p| p.faces.is_empty()));
+        }
+        let complete = s.plan(&views, false, false, None);
+        assert!(complete.iter().all(|p| p.ready));
+        views[1].centre[0] = JUMP + 1.0;
+        let jumped = s.plan(&views, false, false, None);
+        assert!(jumped[0].ready && !jumped[1].ready);
+        assert_eq!(jumped[1].faces, [0]);
+        let cut = s.plan(&views, false, true, None);
+        assert_eq!(cut.iter().map(|p| p.faces.len()).sum::<usize>(), 1);
+        assert!(cut.iter().all(|p| !p.ready));
+        assert!(s.stats(&cut).iter().all(|p| !p.whole));
+        s.plan(&[], false, false, None);
+        let back = s.plan(&views, false, false, None);
+        assert!(back.iter().all(|p| !p.ready));
+    }
+
     /// Four views share 2 faces a frame in turn once their cubes are
     /// whole: each cube whole every twelve frames, each face once.
     #[test]
     fn four_views_share_two_faces_a_frame_in_turn() {
-        let at = |view: u8| Site { at: 0, view, centre: [0.0, 0.0, 0.0], camera: camera() };
+        let at = |view: u8| Site { at: 0, view, centre: [0.0, 0.0, 0.0], camera: camera(), family_only: false };
         let four: Vec<Site> = (0..4).map(at).collect();
         let mut s = Schedules::default();
         let first = s.plan(&four, true, false, None);
@@ -1137,7 +1255,7 @@ mod tests {
     /// second walk of a two-eye draw is not a frame of its own.
     #[test]
     fn the_stats_count_each_views_faces_and_their_age() {
-        let site = Site { at: 0, view: 0, centre: [1.0, 2.0, 3.0], camera: camera() };
+        let site = Site { at: 0, view: 0, centre: [1.0, 2.0, 3.0], camera: camera(), family_only: false };
         let mut s = Schedules::default();
         let p = s.plan(std::slice::from_ref(&site), true, false, None);
         let st = &s.stats(&p)[0];

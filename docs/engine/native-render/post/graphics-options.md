@@ -263,7 +263,11 @@ The lakes and pools do not share the ocean's combine: a lake's or pool's mirror 
 
 #### The probe
 
-Visors, glass and metal on objects (Master Chief's and the Elites' helmets in cutscenes, other players, a vehicle's glass) reflect mostly what is behind the camera or off screen, which the march cannot find. Under Full in a campaign (solo or co-op) their marked cube fetches fall back to a live cube of the world around the camera before the material's own cube. A multiplayer game draws no probe and its objects keep the march and then the cube, at no cost.
+Visors, glass and metal on objects (Master Chief's and the Elites' helmets in cutscenes, other players, a vehicle's glass) reflect mostly what is behind the camera or off screen, which the march cannot find. Under Full in a campaign (solo or co-op) their marked cube fetches fall back to a live cube of the world around the camera before the material's own cube. Halo 2 multiplayer objects keep the march and then the cube.
+
+At Planar and Full, an opaque world material can request a live cube through `ShaderFamily::live_probe`. `WorldSelection` carries the request to `Stage::live_probe` only when the view selects such a material. The family uses an existing probe where available. Otherwise all requesting views share a budget of **one 128 × 128 face per frame**. Both eyes share the cube at their midpoint. The material keeps its authored environment until the six faces are complete, including after a cut, a jump beyond four units or a break in demand.
+
+`frame_graph::probe::current` exposes the previous frames' cube during the main world draw. A mirror or probe replay always uses the authored environment, preventing feedback. This path adds no screen copy and leaves the water and object passes' probe rows alone. `render.stats` reports face counts, completion and oldest face age under `reflections.probes`.
 
 ```
  view 0's ops:  ... layer 7 | lake mirrors | probe faces (2 a frame) + mips | reflection_copy | layer 8 ...
