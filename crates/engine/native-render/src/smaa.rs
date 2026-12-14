@@ -87,7 +87,7 @@ fn table(device: &wgpu::Device, queue: &wgpu::Queue, label: &str, size: (u32, u3
 }
 
 fn target(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
+    gfx::texture_memory::SMAA.create(device, &wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         mip_level_count: 1,

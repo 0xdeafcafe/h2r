@@ -839,7 +839,7 @@ fn keep<'s>(
     label: &str,
 ) -> &'s Kept {
     if slot.as_ref().is_none_or(|(e, f, _, _)| *e != extent || *f != format) {
-        let t = device.create_texture(&wgpu::TextureDescriptor {
+        let t = gfx::texture_memory::SCREEN.create(device, &wgpu::TextureDescriptor {
             label: Some(label),
             size: extent,
             mip_level_count: 1,

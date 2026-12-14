@@ -108,10 +108,7 @@ handled by `repack.rs` in one of two modes (`FetchMode`, per draw in
 `RepackPlan::with_mode(layout, strides, mode)` is a pure function, so the
 program's `input_fetch` (computed by `Nv2aShaders`) and the pipeline's
 vertex formats (`PipelineKey::from_plan`) always agree.
-The deleted device's `vertex_fetch` test drew every type both ways and compared
-pixels; its bench timed a draw-heavy frame
-in each mode. The `NORMPACKED3` field order (x in the low bits) is
-verified. The register number is the wgpu shader location. Multi-stream
+`NORMPACKED3` stores x in the low bits. The register number is the wgpu shader location. Multi-stream
 draws are supported via `Draw::streams`.
 
 ### Shader hook
@@ -372,6 +369,42 @@ pipelines the game thread had to wait for or build at encode time (the
 `pipeline wait` span), not cache misses: a miss a worker finished in time
 costs the frame nothing. Workers record no timeline spans.
 `Renderer::cache().misses()` still counts misses.
+
+## Live texture memory
+
+The native renderer registers its device with the memory watchdog, even
+when it draws without an app frame handoff. Renderers and handoffs sharing
+a device have one registration. The flight recorder and
+[`host.memory.gpu`](../../extensions/agent/agent-api-host.md#finding-a-leak-after-the-fact)
+report the same counters.
+
+`native.display_raster_pixels` sums the physical scene area of the latest
+display draw of each live renderer, excluding any extra eye or scope passes.
+
+On macOS, `gfx.metal_<owner>_textures` and `gfx.metal_<owner>_bytes`
+measure live textures by creator. `gfx::texture_memory` reads Metal's
+`allocatedSize` once per texture and retires both gauges on its final
+native release. Cached views and queued work can keep an allocation alive
+after a resize. The gauges appear on first use.
+
+| Owner | Textures |
+|---|---|
+| `scene`, `game`, `auxiliary` | scene colour and depth, game table entries, other frame targets and reflection copies |
+| `presenter`, `handoff` | presenter depth and offscreen colour, app frame slots |
+| `glow`, `screen`, `snapshot`, `smaa`, `glamour` | opaque glow copies, screen effects, snapshot scratch, antialiasing and glamour targets |
+| `showcase`, `ui_target` | model previews, overlay offscreen, depth, blur and held targets |
+| `ui_bitmap`, `ui_glyph`, `ui_movie` | overlay bitmaps, font pages and movie frames |
+
+The `glow_bound` and `world_bound` rows are **overlapping subsets** of
+these owners. Each counts a texture once across all views in the glow
+binding cache or the world material accumulation target cache. Exclude
+both rows when summing creators. The device total also includes untracked
+textures, buffers and driver allocations.
+
+Compare the same menu at its original raster, after a resize, and again
+at the original raster after pending submissions drain. If live bytes stay
+above their starting value, compare the two binding subsets with the
+creator rows to see which caches still reference the allocations.
 
 ## The device's turn
 

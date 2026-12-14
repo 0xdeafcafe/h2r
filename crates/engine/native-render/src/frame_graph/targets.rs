@@ -71,7 +71,7 @@ pub const ACCUMULATION: GameTarget = entry(1, GUEST.0, GUEST.1, GameFormat::Line
 impl GameTarget {
     /// Allocate this table entry at its physical render extent.
     pub fn allocate(&self, device: &wgpu::Device, label: &str, size: (u32, u32)) -> Target {
-        Target::new(device, label, size, self.format.native(), u32::from(self.levels))
+        Target::allocate(&gfx::texture_memory::GAME, device, label, size, self.format.native(), u32::from(self.levels))
     }
 }
 
@@ -140,7 +140,18 @@ pub struct Target {
 
 impl Target {
     pub(crate) fn new(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::TextureFormat, levels: u32) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        Self::allocate(&gfx::texture_memory::AUXILIARY, device, label, size, format, levels)
+    }
+
+    fn allocate(
+        owner: &'static gfx::texture_memory::Owner,
+        device: &wgpu::Device,
+        label: &str,
+        size: (u32, u32),
+        format: wgpu::TextureFormat,
+        levels: u32,
+    ) -> Self {
+        let texture = owner.create(device, &wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
             mip_level_count: levels.max(1),
@@ -342,7 +353,7 @@ pub const IDLE_DRAWS: u64 = 1800;
 /// [`Targets::early_view`]).
 fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::ReflectionCopies {
     let texture = |what: &str, format| {
-        device.create_texture(&wgpu::TextureDescriptor {
+        gfx::texture_memory::AUXILIARY.create(device, &wgpu::TextureDescriptor {
             label: Some(&format!("{label} {what}")),
             size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
             mip_level_count: 1,
@@ -472,10 +483,10 @@ impl Targets {
             TargetRef::None => None,
             TargetRef::PreviousDisplay => self.previous_colour.clone(),
             TargetRef::SceneColour => Some(
-                self.colour.get_or_insert_with(|| Target::new(device, "scene colour", size, COLOUR_FORMAT, 1)).clone(),
+                self.colour.get_or_insert_with(|| Target::allocate(&gfx::texture_memory::SCENE, device, "scene colour", size, COLOUR_FORMAT, 1)).clone(),
             ),
             TargetRef::SceneDepth => {
-                Some(self.depth.get_or_insert_with(|| Target::new(device, "scene depth", size, DEPTH_FORMAT, 1)).clone())
+                Some(self.depth.get_or_insert_with(|| Target::allocate(&gfx::texture_memory::SCENE, device, "scene depth", size, DEPTH_FORMAT, 1)).clone())
             }
             TargetRef::Game(_) | TargetRef::GameLevel { .. } | TargetRef::Slot(_) | TargetRef::Aux(_) => {
                 let shape = guest_target(r)?;
@@ -533,7 +544,7 @@ impl Targets {
             return copies.clone();
         }
         let texture = |label, format| {
-            device.create_texture(&wgpu::TextureDescriptor {
+            gfx::texture_memory::AUXILIARY.create(device, &wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
                 mip_level_count: 1,

@@ -513,7 +513,7 @@ impl Showcase {
             Some(i) => self.targets.remove(i),
             None => {
                 let make = |label, format, sample_count, usage| {
-                    device.create_texture(&wgpu::TextureDescriptor {
+                    gfx::texture_memory::SHOWCASE.create(device, &wgpu::TextureDescriptor {
                         label: Some(label),
                         size: wgpu::Extent3d {
                             width,

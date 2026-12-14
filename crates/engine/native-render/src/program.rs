@@ -3336,7 +3336,7 @@ const KEPT_TARGETS: usize = 3;
 /// for, the newest last.
 #[derive(Default)]
 struct Kept {
-    targets: Vec<Vec<wgpu::TextureView>>,
+    targets: Vec<(Vec<wgpu::TextureView>, gfx::texture_memory::Bindings)>,
     groups: Vec<(Vec<wgpu::TextureView>, Vec<(u32, KeptBound)>, wgpu::BindGroup)>,
 }
 
@@ -3344,15 +3344,18 @@ impl Kept {
     /// Marks `target` the newest; drops the groups of the oldest target
     /// past [`KEPT_TARGETS`].
     fn touch(&mut self, target: &[wgpu::TextureView]) {
-        match self.targets.iter().position(|t| t == target) {
+        match self.targets.iter().position(|(t, _)| t == target) {
             Some(at) => {
                 let t = self.targets.remove(at);
                 self.targets.push(t);
             }
-            None => self.targets.push(target.to_vec()),
+            None => {
+                let bindings = gfx::texture_memory::Cache::World.bindings(target.iter());
+                self.targets.push((target.to_vec(), bindings));
+            }
         }
         if self.targets.len() > KEPT_TARGETS {
-            let old = self.targets.remove(0);
+            let (old, _) = self.targets.remove(0);
             self.groups.retain(|(t, ..)| *t != old);
         }
     }
