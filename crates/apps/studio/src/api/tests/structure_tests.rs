@@ -161,3 +161,46 @@ fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
     // Neither started a bake.
     assert!(app.light_bake.last().is_none());
 }
+
+#[test]
+fn a_dropped_mesh_is_checked_by_what_is_open() {
+    use crate::app::interact::{Payload, Target};
+    let t = Temp::new("structure-drop");
+    let window = Target::Window { package: None };
+    let drop = |name: &str| Payload::Files(vec![t.path(name)]);
+
+    // Nothing open: the reason File > New map from mesh gives.
+    let mut bare = App::new();
+    bare.set_data_root(t.path("data"));
+    assert_eq!(bare.drop_check(&drop("Yard.GLB"), &window), Err("Open your Halo 2 disc first".into()));
+    // Any other file is what it was.
+    assert!(bare.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+
+    // A disc source open and no New map package: a new map.
+    let mut app = app(&t);
+    for name in ["yard.glb", "yard.gltf", "YARD.OBJ"] {
+        let does = app.drop_check(&drop(name), &window).unwrap();
+        assert_eq!(does, format!("start a new map from {name}"));
+    }
+    assert!(app.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+    assert_eq!(
+        app.drop_check(&Payload::Files(vec![t.path("a.glb"), t.path("b.obj")]), &window),
+        Err("one mesh is imported at a time".into())
+    );
+    assert!(app.mesh_ask.is_none());
+
+    // A New map package open: a question, with the overwrite sentence.
+    let dir = t.path("data").join("maps").join("yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"imported":{"problems":[]}}"#).unwrap();
+    app.open_package_for_test("yard");
+    assert_eq!(app.structure_package().as_deref(), Some("yard"));
+    let does = app.drop_check(&drop("yard2.glb"), &window).unwrap();
+    assert!(does.starts_with("ask: a new map from yard2.glb, or replace the structure of yard."), "{does}");
+    assert!(does.contains("every edit made to it in Studio is lost"), "{does}");
+    // Applying it asks; nothing is built.
+    app.mesh_drop(t.path("yard2.glb"));
+    assert_eq!(app.mesh_ask.as_ref().map(|a| a.new_map), Some(true));
+    assert!(app.new_map_running().is_none());
+    assert!(app.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+}

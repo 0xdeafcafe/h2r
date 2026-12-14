@@ -346,6 +346,9 @@ pub enum FileDrop {
     Item(DropKind),
     /// A map, a disc image or a folder: it opens as the source.
     Source,
+    /// A .glb, .gltf or .obj: a new map from it, or a replacement of the
+    /// open New map package's structure (`App::mesh_drop`).
+    Mesh,
     /// Not imported: why.
     Refused(String),
 }
@@ -365,16 +368,7 @@ impl FileDrop {
                     .into(),
             ),
             Some("map" | "iso") | None => FileDrop::Source,
-            Some("obj") => FileDrop::Refused(
-                "Studio has no .obj importer: a model item is a YAML description beside its atlas \
-                 PNG (import.model)"
-                    .into(),
-            ),
-            Some("glb" | "gltf") => FileDrop::Refused(
-                "a .glb or .gltf is read for its animation only (anim.transfer, from the Animation \
-                 window); a model item is a YAML description beside its atlas PNG (import.model)"
-                    .into(),
-            ),
+            Some("glb" | "gltf" | "obj") => FileDrop::Mesh,
             Some(other) => FileDrop::Refused(format!(
                 "Studio does not import .{other} files: it takes a .wav, a .png, a model .yaml, a \
                  .map, a disc image or a folder of maps"
@@ -388,6 +382,7 @@ impl FileDrop {
         match self {
             FileDrop::Item(kind) => Ok(format!("import {name} as a {} item", kind.id())),
             FileDrop::Source => Ok(format!("open {name} as the source")),
+            FileDrop::Mesh => Ok(format!("import {name} as a mesh")),
             FileDrop::Refused(why) => Err(why.clone()),
         }
     }
@@ -1552,9 +1547,15 @@ impl App {
                 if files.is_empty() {
                     return Err("no file was dropped".into());
                 }
+                if files.iter().filter(|f| FileDrop::of(f) == FileDrop::Mesh).count() > 1 {
+                    return Err("one mesh is imported at a time".into());
+                }
                 let mut does = Vec::new();
                 for file in files {
-                    does.push(FileDrop::of(file).does(file)?);
+                    does.push(match FileDrop::of(file) {
+                        FileDrop::Mesh => self.mesh_drop_does(file)?,
+                        other => other.does(file)?,
+                    });
                 }
                 Ok(does.join("; "))
             }
@@ -1655,6 +1656,7 @@ impl App {
                             file: file.clone(),
                             package: package.clone(),
                         }),
+                        FileDrop::Mesh => self.mesh_drop(file.clone()),
                         FileDrop::Refused(why) => return Err(why),
                     }
                 }
@@ -1765,7 +1767,7 @@ impl App {
             FileDrop::Source => [ToolKind::Scenario, ToolKind::Textures]
                 .into_iter()
                 .find(|t| self.tool_dirty(*t)),
-            FileDrop::Item(_) | FileDrop::Refused(_) => None,
+            FileDrop::Item(_) | FileDrop::Mesh | FileDrop::Refused(_) => None,
         })
     }
 
