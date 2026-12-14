@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod build;
+pub mod doc;
 pub mod glb;
 pub mod gltf;
 pub mod level;

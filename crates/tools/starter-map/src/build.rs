@@ -96,6 +96,9 @@ pub struct Report {
     /// What the structure of brushes built (`blockout-build`), when the
     /// template has one.
     pub structure: Option<blockout_build::Report>,
+    /// What the imported mesh built, when the structure is a mesh and not
+    /// brushes.
+    pub imported: Option<structure_import::Report>,
     /// The modes the map starts (multiplayer).
     pub modes: Vec<Mode>,
     /// The squad, zone and order (campaign).
@@ -114,6 +117,18 @@ pub struct Built {
     /// The brushes the structure was built from, as `blockout.yaml`
     /// holds them ([`write`] saves it in the package).
     pub structure: Option<blockout_build::Document>,
+    /// The mesh the structure was imported from ([`write`] saves it in the
+    /// package).
+    pub mesh: Option<Mesh>,
+}
+
+/// A structure imported from a mesh file, in place of the template's brushes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mesh {
+    pub scene: structure_import::Scene,
+    pub options: structure_import::Options,
+    /// The path the user imported, for display.
+    pub origin: String,
 }
 
 /// What [`write`] wrote.
@@ -138,6 +153,16 @@ pub fn build(
     req: &Request,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Built> {
+    build_with(template, req, disc, None)
+}
+
+/// [`build`] with the structure an imported mesh when `mesh` is given.
+pub fn build_with(
+    template: &Template,
+    req: &Request,
+    disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    mesh: Option<&Mesh>,
+) -> Result<Built> {
     let common = template.common(req.kind);
     let base_bytes = disc(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
@@ -159,7 +184,7 @@ pub fn build(
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, common.base)?;
-    build_over(template, req, &mut src, &base)
+    build_over_with(template, req, &mut src, &base, mesh)
 }
 
 /// Opens the base map `base` from `disc` with the shared caches it leans
@@ -217,6 +242,19 @@ pub fn build_over(
     src: &mut dyn TagSource,
     base: &Base,
 ) -> Result<Built> {
+    build_over_with(template, req, src, base, None)
+}
+
+/// [`build_over`] with the structure an imported mesh when `mesh` is given:
+/// the template's structure, clip and cut brushes are not built, and its
+/// `piece` brushes and everything after the structure are unchanged.
+pub fn build_over_with(
+    template: &Template,
+    req: &Request,
+    src: &mut dyn TagSource,
+    base: &Base,
+    mesh: Option<&Mesh>,
+) -> Result<Built> {
     let kind = req.kind;
     let common = template.common(kind);
     if map_name(&req.name)? != req.name {
@@ -224,8 +262,26 @@ pub fn build_over(
     }
 
     // 1. The floor, or the structure of brushes in its place.
-    let (brushed, structure) = match &template.structure {
-        Some(doc) if doc.has_structure() => {
+    let mut mesh_notes = Vec::new();
+    let (brushed, structure, imported) = match (mesh, &template.structure) {
+        (Some(mesh), doc) => {
+            let skipped = doc.as_ref().map_or(0, |d| {
+                d.of_form(blockout_build::Form::Structure).count()
+                    + d.of_form(blockout_build::Form::Clip).count()
+                    + d.of_form(blockout_build::Form::Cut).count()
+            });
+            if skipped > 0 {
+                mesh_notes.push(format!(
+                    "{skipped} brushes of the template are not built: the structure is the imported mesh"
+                ));
+            }
+            let built = structure_import::build(&mesh.scene, &mesh.options, &|name| {
+                shader_of(base, name)
+            })
+            .map_err(|e| Error::Structure(e.to_string()))?;
+            (Some(built.brushed), None, Some(built.report))
+        }
+        (None, Some(doc)) if doc.has_structure() => {
             let mut doc = doc.clone();
             doc.map = req.name.clone();
             doc.base = common.base.to_owned();
@@ -233,9 +289,9 @@ pub fn build_over(
                 .map_err(|e| Error::Structure(e.to_string()))?;
             let built = blockout_build::build(&doc, &starter)
                 .map_err(|e| Error::Structure(e.to_string()))?;
-            (Some(built.brushed), Some((doc, built.report)))
+            (Some(built.brushed), Some((doc, built.report)), None)
         }
-        _ => (None, None),
+        _ => (None, None, None),
     };
     let facts = Facts::read_for(src, &base.globals, common.biped)?;
     let layout = template.lit_layout(facts.player)?;
@@ -300,7 +356,13 @@ pub fn build_over(
         scenario: scenario.clone(),
         kits: vec!["new-map".into()],
     };
-    let key = build_key(template, req, base);
+    let mut key = build_key(template, req, base);
+    if let Some(mesh) = mesh {
+        let mut text = key.into_bytes();
+        text.extend_from_slice(&structure_import::glb::write(&mesh.scene).map_err(|e| Error::Structure(e.to_string()))?);
+        text.extend_from_slice(format!("{:?}", mesh.options).as_bytes());
+        key = tags::repo::hex(&tags::repo::sha256(&text));
+    }
     let floor = content_kit::stage::map::build_over(
         src,
         base,
@@ -367,8 +429,13 @@ pub fn build_over(
         pieces_tag_memory,
         headroom,
         placed: placed.counts,
-        notes: placed.notes,
+        notes: {
+            let mut notes = placed.notes;
+            notes.extend(mesh_notes);
+            notes
+        },
         structure: structure.as_ref().map(|(_, r)| r.clone()),
+        imported,|(_, r)| r.clone()),
         modes,
         ai: written_ai,
         stage: floor.report,
@@ -380,6 +447,8 @@ pub fn build_over(
         session,
         report,
         structure: structure.map(|(d, _)| d),
+        mesh: mesh.cloned(),
+    })|(d, _)| d),
     })
 }
 
@@ -619,6 +688,27 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         let at = saved.dir.join("sources").join(&req.name).join(BLOCKOUT_FILE);
         content::store::write_atomic(&at, yaml.as_bytes()).map_err(io)?;
     }
+    let sources = saved.dir.join("sources").join(&req.name);
+    let yaml_at = sources.join(structure_import::doc::FILE);
+    let glb_at = sources.join(structure_import::doc::MESH);
+    if let Some(mesh) = &built.mesh {
+        let glb = structure_import::glb::write(&mesh.scene)
+            .map_err(|e| Error::Structure(e.to_string()))?;
+        content::store::write_atomic(&glb_at, &glb).map_err(io)?;
+        let yaml = structure_import::doc::Document::new(&mesh.origin, &mesh.options)
+            .to_yaml()
+            .map_err(|e| Error::Structure(e.to_string()))?;
+        content::store::write_atomic(&yaml_at, yaml.as_bytes()).map_err(io)?;
+    } else {
+        // A mesh left by an earlier build of the package is not this map's.
+        for at in [&yaml_at, &glb_at] {
+            match std::fs::remove_file(at) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(io(e)),
+            }
+        }
+    }
     Ok(Written {
         name: req.name.clone(),
         kind: req.kind,
@@ -627,3 +717,50 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         scenario: built.report.scenario.clone(),
     })
 }
+
+/// The shader of `base` a material of an imported mesh names: the `shad` tag
+/// whose path equals `name` ignoring case, `/` read as `\`; else the one
+/// whose last path segment equals it, when exactly one does; else `None`.
+pub fn shader_of(base: &Base, name: &str) -> Option<TagKey> {
+    let want = name.replace('/', "\\").to_ascii_lowercase();
+    let shaders = || base.keys.iter().filter(|k| k.group == FourCC(*b"shad"));
+    if let Some(k) = shaders().find(|k| k.path.to_ascii_lowercase() == want) {
+        return Some(k.clone());
+    }
+    let mut leaves = shaders().filter(|k| {
+        k.path
+            .rsplit('\\')
+            .next()
+            .is_some_and(|leaf| leaf.eq_ignore_ascii_case(&want))
+    });
+    let first = leaves.next()?;
+    leaves.next().is_none().then(|| first.clone())
+}
+
+/// The mesh a package keeps for map `name`: `Ok(None)` when
+/// `sources/<name>/structure.yaml` is absent; else the record read, its
+/// `file` read beside it, and the options and origin the record holds.
+pub fn load_mesh(package_dir: &Path, name: &str) -> Result<Option<Mesh>> {
+    let dir = package_dir.join("sources").join(name);
+    let yaml_at = dir.join(structure_import::doc::FILE);
+    let yaml = match std::fs::read_to_string(&yaml_at) {
+        Ok(y) => y,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(Error::Structure(format!("{}: {e}", yaml_at.display()))),
+    };
+    let fail = |at: &Path, e: &dyn std::fmt::Display| Error::Structure(format!("{}: {e}", at.display()));
+    let doc = structure_import::doc::Document::parse(&yaml).map_err(|e| fail(&yaml_at, &e))?;
+    let options = doc.options().map_err(|e| fail(&yaml_at, &e))?;
+    let mesh_at = dir.join(&doc.file);
+    let bytes = std::fs::read(&mesh_at).map_err(|e| fail(&mesh_at, &e))?;
+    let scene = structure_import::gltf::read(&bytes, Some(&dir)).map_err(|e| fail(&mesh_at, &e))?;
+    Ok(Some(Mesh {
+        scene,
+        options,
+        origin: doc.origin,
+    }))
+}
+
+#[cfg(test)]
+#[path = "mesh_tests.rs"]
+mod mesh_tests;
