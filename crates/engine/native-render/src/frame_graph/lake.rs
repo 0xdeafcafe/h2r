@@ -61,6 +61,37 @@ pub(super) fn target_size((w, h): (u32, u32), filtered: bool) -> (u32, u32) {
     }
 }
 
+/// A filtered mirror can serve one more display frame at the same
+/// projection. The water still samples it with the current wave field.
+/// Alternate the two heights so both never skip on the same draw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Image {
+    pub epoch: u64,
+    pub view: u8,
+    pub height: f32,
+    pub words: [u32; 48],
+    pub scissor: Option<gfx::ScissorRect>,
+    pub options: RenderOptions,
+    pub clear: [f32; 4],
+}
+
+#[derive(Default)]
+pub(super) struct History([Option<(u64, Image)>; PER_VIEW]);
+
+impl History {
+    /// Record only an image that was actually drawn. Even identical
+    /// cameras refresh objects, lighting and sky every other frame.
+    pub fn reuse(&mut self, draw: u64, slot: usize, image: Option<Image>) -> bool {
+        let previous = self.0[slot].take();
+        let Some(image) = image else { return false };
+        if draw % 2 != slot as u64 && previous.is_some_and(|(at, key)| at + 1 == draw && key == image) {
+            return true;
+        }
+        self.0[slot] = Some((draw, image));
+        false
+    }
+}
+
 /// The frame's lake mirrors: for each game view with water planes and an
 /// op before its [`anchor`], the heights [`choose`] picks from the planes
 /// of all its stages, at the op before the anchor. None for Retail.
@@ -209,6 +240,24 @@ pub(crate) mod tests {
     use crate::stage::{Stage, StageWork};
     use frame_types::{Slot, SlotAt};
     use gfx::external::ExternalAttachments;
+
+    #[test]
+    fn stationary_filtered_mirrors_rotate_and_invalidate_on_changes() {
+        let image = Image { epoch: 1, view: 0, height: 2.0, words: [0; 48], scissor: None, options: RenderOptions::default(), clear: [0.0; 4] };
+        let mut history = History::default();
+        for draw in 0..8 {
+            let reused = [0, 1].map(|slot| history.reuse(draw, slot, Some(image)));
+            assert_eq!(reused, [draw % 2 == 1, draw != 0 && draw % 2 == 0]);
+        }
+        let mut moved = image;
+        moved.words[7] = 1;
+        for next in [None, Some(moved), Some(Image { view: 1, ..image }), Some(Image { epoch: 2, ..image }),
+            Some(Image { height: 0.5, ..image }), Some(Image { scissor: Some(gfx::ScissorRect::default()), ..image })] {
+            assert!(!history.reuse(8, 0, Some(image)));
+            assert!(!history.reuse(9, 0, next));
+        }
+        assert!(!history.reuse(13, 0, Some(image)));
+    }
 
     /// The invented scene: the camera 10 units above the water at z 0,
     /// looking down at 45 degrees along +x with a 1.2 radian lens, so the

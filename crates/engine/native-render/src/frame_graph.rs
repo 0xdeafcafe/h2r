@@ -1900,7 +1900,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
     fn after(&mut self, i: usize, ops: &mut [FrameOp], cameras: &Cameras, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
         let lakes: Vec<lake::LakeMirror> = self.lakes.iter().filter(|m| m.at == i).copied().collect();
         for m in &lakes {
-            self.walk.lake_mirror(ops, m, self.lake_clear, view, cameras);
+            self.walk.lake_mirror(ops, m, self.lake_clear, view, cameras, self.cut);
         }
         let probes: Vec<probe::ProbePlan> = self.probes.iter().filter(|p| p.at == i).cloned().collect();
         for p in &probes {

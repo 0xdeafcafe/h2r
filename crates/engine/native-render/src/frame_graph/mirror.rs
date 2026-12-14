@@ -360,13 +360,22 @@ impl super::Walk<'_, '_> {
         clear: [f32; 4],
         inputs: &dyn Fn(frame_types::SlotAt, (u32, u32)) -> ViewInputs,
         cameras: &super::Cameras,
+        cut: bool,
     ) {
         let size = self.targets.size();
         let (colour, depth) = self.targets.lake(self.gpu.device, lake.slot, lake.filtered);
-        self.clear_lake(&colour, &depth, clear);
         let request = inputs(frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: lake.view }, size);
         let words = reflected(&request.constants, lake.height);
         let scissor = super::lake::scissor(ops, cameras, lake, colour.size);
+        let reusable = lake.filtered && !cut && !request.eye_view && self.source == gfx::timing::Source::Display
+            && !self.watch.recording && self.tree.is_none() && !crate::target_tap::waiting();
+        let image = reusable.then_some(super::lake::Image {
+            epoch: self.report.id.map_epoch, view: lake.view, height: lake.height, words, scissor, options: self.options, clear,
+        });
+        if self.targets.reuse_lake(lake.slot, image) {
+            return;
+        }
+        self.clear_lake(&colour, &depth, clear);
         if scissor.is_some_and(gfx::ScissorRect::is_empty) {
             return;
         }
