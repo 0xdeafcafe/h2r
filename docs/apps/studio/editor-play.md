@@ -51,7 +51,9 @@ in place ([game-view.md](game-view.md#the-game-at-rest)).
 
 The link gives a due status poll a turn between queued calls. Even when
 the poll is slow, a queued command gets a turn before the next poll.
-Studio asks the game to fill placements after the first in-level status,
+For its held start Studio reads the editable tag index only after the
+first in-level status, when the map identity has settled. It also asks
+the game to fill placements after that status,
 so the fill cannot delay that status. Some multiplayer placements may
 appear after the first picture.
 
