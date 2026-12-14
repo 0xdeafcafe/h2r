@@ -406,8 +406,8 @@ seen_s}`:
 
 - `job` is the game's job number, `trial` the newest trial any seat ran.
 - `tick` is the last tick of the `trace` trial when the game sent one, else
-  null; `phase` is the first seat's phase (`in`, `release`, `fall`, ...) or
-  the trial's `current`.
+  null; `phase` is the phase (`in`, `release`, `fall`, ...) of the seat that
+  `trial` names, or the trial's `current`.
 - `outcome` is the game's state (`running`, `done`, `cancelled`) or
   `failed: <why>` once Studio gives up on the run: the game lost, the map
   changed, `LOST` unreadable or failed polls. The trail then still holds the
@@ -420,6 +420,28 @@ sim's run directory, `trial` the match (`slayer s3`, `slayer s3 swapped`),
 far it got (`not started`, `playing`, `writing`, `report`, `bounce block`) and
 `outcome` the child's exit status or the file error. The log tail stays in
 `why`.
+
+The trail's `trial` and `phase` come from one seat: the seat on the newest
+trial (the first of equals), with that seat's phase (`Trail::position` in
+`app/simulation.rs`). When that seat has no phase, the report's `current`
+stands in, then the phase last seen on the same trial; another seat's phase
+is never borrowed. `tick` belongs to the `trace` trial, which the run asks
+for apart from the seats.
+
+#### Failure details
+
+Both panels keep the short error visible and put the record under a
+**Failure details** disclosure, closed by default. A field the record does
+not know is left out.
+
+| Panel | Short error | Under **Failure details** | Code |
+|---|---|---|---|
+| Superbounce simulation (a failed live run) | The status line; the seat rows go away | Kind, job, trial, phase, tick, trials done of planned, seconds into the run | `failure_details` (`ui/simulation.rs`) |
+| Headless practice (failed matches) | `Seed 3 failed · <game type> · swapped leg · <why>` | Per match, named `slayer s3` or `slayer s3 swapped`: phase, tick, outcome, run directory, seconds from the batch's start | `failure_details`, `failures` (`ui/playtest.rs`) |
+
+The practice rows name the game type and the swapped leg, so two failed legs
+of one seed read apart. A phase of `ended` (a source that said only why) and
+an outcome that repeats `why` are left out.
 
 ### How an edit gets in
 
