@@ -326,21 +326,18 @@ device under it. Without feature `services` it does nothing.
 
 ### The feature plan
 
-The browser builds boot's plan with the page's services. With `services`
-enabled, `services::install_plan` passes `h1_runtime::Halo1` in
-`game::plan::Host::games`. The `draw` feature enables its GPU hooks.
-The plan installs the kernel VFS through `game::hot_glue::install_lightmap_files`
-so first-person and world objects can sample lightmaps from either the
-disc or an installed level.
+`services::install_plan` registers `h1_runtime::Halo1` in `game::plan::Host::games`.
+The `draw` feature enables its GPU hooks. `game::hot_glue::install_lightmap_files`
+binds the kernel VFS so first-person and world objects can sample lighting
+from disc and installed levels.
 
-`game::registration`
-(`crates/extensions/game/src/registration.rs`) holds `register_core` and
-`register_late`, which boot calls (re-exported as `boot::registration`,
-with the plan's checks against the lift in
-`crates/apps/boot/src/registration/`); `game::plan` holds the rows boot adds
-outside them that every player's game runs, `register_render_stream` and
-`register_sim`, and `register_game`, a player's game from all of them in
-boot's order: `register_core`, the render stream, `register_late`, Forge
+`game::registration` in `crates/extensions/game/src/registration.rs` defines
+`register_core` and `register_late`. Boot re-exports both as `boot::registration`
+with the lift checks in `crates/apps/boot/src/registration/`.
+
+The shared `game::plan` module defines
+`register_render_stream` and `register_sim` for every player. Its `register_game`
+starts with `register_core`, the render stream, `register_late`, Forge
 (`registration::local_forge`), the simulation (`SimNative`, the lightmap
 store), the viewer skips and, in a `gpu` build that presents, the frame
 step (`RenderFrame`). `services::install_plan` calls `register_game` with
