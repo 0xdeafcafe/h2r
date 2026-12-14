@@ -29,6 +29,20 @@ pub fn field_column(ui: &Ui, fields: &[(&str, &str)]) -> f32 {
         .ceil()
 }
 
+/// The share of a row's width a section's label column takes at most.
+const COLUMN_SHARE: f32 = 0.45;
+
+/// The label column a section's rows share: [`field_column`], held to
+/// 45 % of the width there is. A label longer than that stacks its own
+/// value under it, rather than pushing every value of the section aside.
+pub fn section_column(ui: &Ui, fields: &[(&str, &str)]) -> f32 {
+    capped_column(field_column(ui, fields), ui.content_region_avail()[0])
+}
+
+fn capped_column(column: f32, avail: f32) -> f32 {
+    column.min((avail * COLUMN_SHARE).round().max(1.0))
+}
+
 /// One field: `label` with its faint `unit` at the end of the label column,
 /// and `value` beside it, or both stacked where that does not fit. `value`
 /// is given the width it has, and must submit an item; its last item stays
@@ -245,6 +259,13 @@ mod tests {
         assert_eq!(lines, ["abc", "def", "ghi", "j"]);
         // Narrower than one character still makes progress.
         assert_eq!(wrap_value("ab", 1.0, seven), ["a", "b"]);
+    }
+
+    #[test]
+    fn one_long_label_does_not_widen_a_sections_column() {
+        assert_eq!(capped_column(80.0, 400.0), 80.0);
+        assert_eq!(capped_column(260.0, 400.0), 180.0);
+        assert_eq!(capped_column(260.0, 224.0), 101.0);
     }
 
     #[test]
