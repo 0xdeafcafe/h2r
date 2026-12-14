@@ -32,7 +32,6 @@ const MAX_PARALLEL: usize = 4;
 
 /// What the open project gave the run.
 struct Prepared {
-                    died = Some(died_at(&dir, job, wall_s, how_far(&dir), status.to_string()));
     map: String,
 }
 
@@ -317,6 +316,7 @@ impl Source for SimSource {
                             .find(|t| !t.is_empty())
                             .unwrap_or_default()
                     );
+                    died = Some(died_at(&dir, job, wall_s, how_far(&dir), status.to_string()));
                     (Err(why), None)
                 }),
             };
