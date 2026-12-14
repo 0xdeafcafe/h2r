@@ -605,8 +605,8 @@ fn weighted_centre(parts: &[Vec<V3>]) -> V3 {
     for p in parts {
         let a = geom::area(p);
         let c = geom::centroid(p);
-        for k in 0..3 {
-            sum[k] += c[k] * a;
+        for (s, c) in sum.iter_mut().zip(c) {
+            *s += c * a;
         }
         total += a;
     }
