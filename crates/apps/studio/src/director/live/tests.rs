@@ -50,6 +50,7 @@ enum Fault {
     None,
     RejectFirst,
     RejectSecondStart,
+    DefeatedThenRefused,
     EndFirst(&'static str),
 }
 
@@ -105,12 +106,29 @@ impl Game {
             36 => {
                 // Already at the trigger, but the host has not awarded the exit.
                 assert_eq!(obs["index"], 1);
-                assert_eq!(obs["encounter"]["target"], "deck");
+                if self.fault == Fault::DefeatedThenRefused {
+                    assert_eq!(obs["encounter"]["phase"], "cleared");
+                    assert_eq!(obs["can_redirect"], false);
+                    assert_eq!(obs["gate"]["ready"], false);
+                } else {
+                    assert_eq!(obs["encounter"]["target"], "deck");
+                }
                 assert_eq!(obs["encounter"]["objective_complete"], false);
             }
             42 => {
                 assert_eq!(obs["index"], 2);
                 assert_eq!(state.info["committed_by"], "fallback");
+                if self.fault == Fault::DefeatedThenRefused {
+                    assert_eq!(obs["encounter"]["phase"], "bypass");
+                    assert_eq!(obs["encounter"]["objective_complete"], false);
+                    assert_eq!(obs["gate"]["ready"], true);
+                    return;
+                }
+                state.phase = "stopping";
+            }
+            48 if self.fault == Fault::DefeatedThenRefused => {
+                assert_eq!(obs["index"], 3);
+                assert_eq!(obs["encounter"]["phase"], "active");
                 state.phase = "stopping";
             }
             12 => {}
@@ -151,6 +169,7 @@ impl GameLink for Game {
                     12 => 60,
                     18 => 90,
                     24 => 160,
+                    42.. if self.fault == Fault::DefeatedThenRefused => 700,
                     _ => 430,
                 };
                 let parent = (self.tick == 6).then_some("0x0002");
@@ -187,15 +206,30 @@ impl GameLink for Game {
                 assert_eq!(params["epoch"], 17);
                 let index = params["index"].as_u64().unwrap();
                 match params["action"].as_str().unwrap_or("status") {
-                    "status" if index > self.starts.len() as u64 => {
+                    "status"
+                        if self
+                            .starts
+                            .last()
+                            .is_none_or(|start| start["index"] != index) =>
+                    {
                         return Ok(json!({"phase":"inactive","ready":true}));
+                    }
+                    "status" if index == 1 && self.fault == Fault::DefeatedThenRefused => {
+                        return Ok(json!({"phase":"cleared","alive":0,"target":"yard",
+                            "objective":"deck","objective_complete":self.tick>=36}));
                     }
                     "status" if self.tick == 36 => {
                         if let Fault::EndFirst(phase) = self.fault {
                             return Ok(json!({"phase":phase,"objective_complete":false,"alive":0}));
                         }
                     }
-                    "start" if index == 2 && self.fault == Fault::RejectSecondStart => {
+                    "start"
+                        if index == 2
+                            && matches!(
+                                self.fault,
+                                Fault::RejectSecondStart | Fault::DefeatedThenRefused
+                            ) =>
+                    {
                         assert_eq!(self.stops, [1]);
                         return Err("no arrival path".into());
                     }
@@ -312,4 +346,23 @@ fn retired_patrol_does_not_strand_player_or_receive_duplicate_stop() {
                 .any(|r| r["kind"] == "reveal" && r["why"] == "bypass_exit")
         );
     }
+}
+
+#[test]
+fn defeated_patrol_keeps_its_control_and_a_rejected_successor_leaves_a_route() {
+    let (game, rows) = trial(false, Fault::DefeatedThenRefused);
+    assert_eq!(game.redirects, 0, "cannot order a defeated squad");
+    assert_eq!(game.commits, 4);
+    assert_eq!(
+        game.stops,
+        [1, 3],
+        "retire each accepted encounter exactly once"
+    );
+    assert_eq!(game.starts[1]["index"], 3);
+    let exits = rows
+        .iter()
+        .filter(|row| row["kind"] == "reveal")
+        .map(|row| row["why"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(exits, ["canyon_exit", "earned_exit", "bypass_exit"]);
 }
