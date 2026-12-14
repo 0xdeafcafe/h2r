@@ -1,6 +1,9 @@
-//! The scenario name, workspace tabs (World, Tags, Scripts, Cinematics)
-//! and the open documents share one strip in shell.tabs order
-//! (docs/apps/studio/studio-redesign.md, "The document strip").
+//! The scenario name, workspace tabs (World, Tags, Scripts, Cinematics),
+//! the link pages (VR, Engine, Films, Packages, Strings, Fonts) and the open
+//! documents share one strip in shell.tabs order
+//! (docs/apps/studio/studio-redesign.md, "The document strip"). The lit tab
+//! is the page in front of the frame's one description (`App::front_page`,
+//! docs/apps/studio/frame.md, "Pages and focus"), the page the body draws.
 //! The level menu is on the global bar (`bar::draw`).
 mod fit;
 mod paint;
@@ -11,6 +14,7 @@ use dear_imgui_rs::{MouseButton, StyleColor, StyleVar, Ui, WindowFlags};
 use super::{controls, frame};
 use crate::app::interact::Payload;
 use crate::app::level_tab::LevelTab;
+use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::theme::type_glyph::Glyph;
@@ -39,6 +43,7 @@ enum Go {
     Tags,
     Scripts,
     Cinematics,
+    Link(LinkPage),
 }
 
 /// One workspace of the switch.
@@ -119,19 +124,21 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         if let Some(i) = map_at {
             widths[i] = 0.0;
         }
-        let front = app.front_doc().filter(|_| {
-            !app.frame.home
-                && app.browsing().is_none()
-                && (!app.frame.repository || app.frame.chain.current().is_some())
-        });
+        // The page in front: the one the body draws and `shell.tabs` names.
+        let page = app.front_page();
+        let front = match page {
+            Page::Doc(doc) => Some(doc),
+            Page::World | Page::Scripts | Page::Cinematics => Some(Doc::Map),
+            _ => None,
+        };
 
-        // The switch: World (while a map is open), Tags, then the map's
-        // Scripts and Cinematics.
+        // The switch: World (while a map is open), Tags, the map's Scripts
+        // and Cinematics, then the link pages open.
         let level_tools = map_at.is_some() && app.session.is_open() && app.loaded_halo1().is_none();
-        let in_cine = level_tools && frame::cinematics_in_front(app);
-        let in_scripts = level_tools && frame::scripts_in_front(app);
-        let in_tags = app.frame.repository && !app.frame.home;
-        let in_map = !in_cine && !in_scripts && front == Some(Doc::Map) && !in_tags;
+        let in_cine = page == Page::Cinematics;
+        let in_scripts = page == Page::Scripts;
+        let in_tags = page == Page::Tags;
+        let in_map = page == Page::World;
         let map_name = map_at.map(|_| doc_label(Doc::Map));
         let mut switches = Vec::new();
         if let (Some(i), Some(name)) = (map_at, &map_name) {
@@ -141,7 +148,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 id: format!("document-{:?}", Doc::Map),
                 glyph: marks[i].0.unwrap_or(theme::type_glyph::level_tab(LevelTab::Outliner)),
                 on: in_map,
-                tip: format!("World: {name}, what it places and the tags it holds\nMiddle-click to close \u{b7} right-click for more"),
+                tip: format!("World: {name}, what it places and the tags it holds\nPinned: File > Close scenario closes it"),
             });
         }
         switches.push(Switch {
@@ -149,7 +156,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             word: TAGS_HOME,
             id: "home-tags".to_owned(),
             glyph: theme::type_glyph::tags_home(),
-            on: in_tags && app.frame.chain.current().is_none(),
+            on: in_tags,
             tip: "Tags: every tag across the maps and packages, with filters and previews (Content > Tags)".to_owned(),
         });
         if level_tools {
@@ -168,6 +175,20 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 glyph: theme::type_glyph::level_tab(LevelTab::Cinematics),
                 on: in_cine,
                 tip: "Cinematics: this scenario\u{2019}s shots, camera and timeline".to_owned(),
+            });
+        }
+        // The link pages, in the order they opened (`App::strip_pages`).
+        for link in app.strip_pages().into_iter().filter_map(|p| match p {
+            Page::Link(link) => Some(link),
+            _ => None,
+        }) {
+            switches.push(Switch {
+                go: Go::Link(link),
+                word: link.title(),
+                id: format!("page-{}", link.key()),
+                glyph: theme::type_glyph::address(&link.address("")),
+                on: page == Page::Link(link),
+                tip: format!("{}\nMiddle-click to close \u{b7} right-click for more", link_tip(link)),
             });
         }
         let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), None)).collect();
@@ -226,6 +247,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             ui.set_cursor_screen_pos(start);
         }
         let mut go = None;
+        let mut closing = None;
         for (i, s) in switches.iter().enumerate() {
             if i > 0 {
                 ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
@@ -241,13 +263,22 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 if in_tags && interact::dragging_over(ui, |p| matches!(p, Payload::Tag(_))) {
                     go = Some(Go::World);
                 }
+            }
+            // A middle-click or Close page closes what the strip may: a
+            // link page leaves it; World is pinned and offers neither.
+            let switch_page = match s.go {
+                Go::World => Some(Page::World),
+                Go::Link(link) => Some(Page::Link(link)),
+                Go::Tags | Go::Scripts | Go::Cinematics => None,
+            };
+            if let Some(close) = switch_page.and_then(close_from_strip) {
                 if ui.is_item_clicked_with_button(MouseButton::Middle) {
-                    actions.push(Action::CloseDoc(Doc::Map));
+                    closing = Some(close);
                 }
                 if let Some(_popup) = ui.begin_popup_context_item()
-                    && ui.menu_item("Close document")
+                    && ui.menu_item("Close page")
                 {
-                    actions.push(Action::CloseDoc(Doc::Map));
+                    closing = Some(close);
                 }
             }
         }
@@ -304,15 +335,20 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                     pin = Some(doc);
                 }
             }
-            if ui.is_item_clicked_with_button(MouseButton::Middle) {
-                actions.push(Action::CloseDoc(doc));
+            let close = close_from_strip(Page::Doc(doc));
+            if let Some(close) = close
+                && ui.is_item_clicked_with_button(MouseButton::Middle)
+            {
+                closing = Some(close);
             }
             if let Some(_popup) = ui.begin_popup_context_item() {
                 if preview && ui.menu_item("Keep open") {
                     pin = Some(doc);
                 }
-                if ui.menu_item("Close document") {
-                    actions.push(Action::CloseDoc(doc));
+                if let Some(close) = close
+                    && ui.menu_item("Close page")
+                {
+                    closing = Some(close);
                 }
                 // Each dirty document owns its save prompt. Never queue
                 // several prompts in one frame or close the scenario here.
@@ -370,6 +406,14 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 app.choose_level_tab(LevelTab::Cinematics);
             }
             Some(Go::Tags) => frame::show_repository(app),
+            Some(Go::Link(link)) => {
+                let _ = app.open_page(link.key());
+            }
+            None => {}
+        }
+        match closing {
+            Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
+            Some(StripClose::Link(link)) => app.close_link_page(link),
             None => {}
         }
     });
@@ -383,6 +427,39 @@ fn capitalised(text: &str) -> String {
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
+/// What closing a page from the strip does (a middle-click, **Close
+/// page**): a document's tab closes, its editor asking about unsaved
+/// edits first; a link page leaves the strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StripClose {
+    Doc(Doc),
+    Link(LinkPage),
+}
+
+/// The close the strip offers on `page`, if any. World is pinned: the
+/// strip never closes it, and the scenario closes from File > Close
+/// scenario. The Tags home and the level's Scripts and Cinematics stay too.
+fn close_from_strip(page: Page) -> Option<StripClose> {
+    match page {
+        Page::World | Page::Doc(Doc::Map) => None,
+        Page::Doc(doc) => Some(StripClose::Doc(doc)),
+        Page::Link(link) => Some(StripClose::Link(link)),
+        Page::Home | Page::Devices | Page::Tags | Page::Scripts | Page::Cinematics => None,
+    }
+}
+
+/// A link page's tooltip, its word first.
+fn link_tip(link: LinkPage) -> &'static str {
+    match link {
+        LinkPage::Vr => "VR: poses and the headset view of the paired game",
+        LinkPage::Engine => "Engine: the paired game's session, render passes and frame timing",
+        LinkPage::Films => "Films: the films and screenshots of this machine's game",
+        LinkPage::Packages => "Packages: the packages the open scenario writes to",
+        LinkPage::Strings => "Strings: the string tables",
+        LinkPage::Fonts => "Fonts: the fonts the menus and the HUD draw with",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,5 +468,23 @@ mod tests {
     fn a_worded_switch_drops_its_word_from_the_tooltip() {
         assert_eq!(capitalised("every tag across the maps"), "Every tag across the maps");
         assert_eq!(capitalised(""), "");
+    }
+
+    /// World is pinned: no middle-click, no Close page, whether it is the
+    /// World switch or the map's own tab (docs/apps/studio/frame.md,
+    /// "Pages and focus").
+    #[test]
+    fn the_strip_never_closes_world() {
+        assert_eq!(close_from_strip(Page::World), None);
+        assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
+        for fixed in [Page::Home, Page::Devices, Page::Tags, Page::Scripts, Page::Cinematics] {
+            assert_eq!(close_from_strip(fixed), None, "{fixed:?}");
+        }
+        assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));
+        for link in LinkPage::ALL {
+            assert_eq!(close_from_strip(Page::Link(link)), Some(StripClose::Link(link)));
+            let tip = link_tip(link);
+            assert!(tip.starts_with(&format!("{}: ", link.title())), "{tip}");
+        }
     }
 }
