@@ -68,7 +68,7 @@ pub fn layered_dimension_in<R: std::io::Read + std::io::Seek>(
     if matches!(image.format, tags::PixelFormat::P8 | tags::PixelFormat::P8Bump) {
         return Err("layered bitmap requires a stage palette".into());
     }
-    let decode = || -> LayeredDecode {
+    let mut decode = || -> LayeredDecode {
         let decoded = assets::bitmap::decode_image(image, files).map_err(|e| e.to_string())?;
         if decoded.desc.format.layout() == gfx::format::Layout::Linear {
             return Err("layered bitmap uses linear addressing".into());
