@@ -1631,6 +1631,24 @@ impl hooks::Feature for SimMetrics {
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
         hosted::install(b, Arc::clone(&self.sim))?;
+        if b.switches().implementation("sim.bot-overlap", false)
+            && self.sim.matched.bots.len() > 1
+            && self.sim.matched.config.train.is_none()
+            && !self.sim.matched.superbounce
+            && self.film_playback != Some(true)
+        {
+            let phantoms = bots::phantom::global();
+            // An explicit pipeline has different input latency. Leave it alone.
+            let mode = phantoms.think_mode();
+            if !mode.pipelined() {
+                let threads = match mode {
+                    bots::think::Mode::Serial => 1,
+                    bots::think::Mode::Batched { threads, .. }
+                    | bots::think::Mode::Overlap { threads } => threads,
+                };
+                phantoms.set_think_mode(bots::think::Mode::Overlap { threads });
+            }
+        }
         let policy = match self.film_playback {
             Some(playback) => film_state::policy(&self.sim, playback),
             None => hooks::SnapshotPolicy::Stateless,

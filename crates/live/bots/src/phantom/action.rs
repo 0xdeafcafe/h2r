@@ -499,6 +499,7 @@ impl Phantoms {
     where
         F: std::future::Future<Output = Option<[u8; ACTION_SIZE]>>,
     {
+        let mut gathering = false;
         let input = cx.read(|m| -> Result<_, MemFault> {
             let Some(tick) = guest::game_tick(m) else {
                 return Ok(None);
@@ -596,6 +597,7 @@ impl Phantoms {
                 p.uplink.think_ticks = report.think_ticks;
                 p.uplink.sample_with_gate(tick, report.pad, report.latency, gated)
             };
+            gathering = books.thinker.gathering();
             let sample = SeatInput {
                 player,
                 player_addr,
@@ -616,7 +618,11 @@ impl Phantoms {
         if let Some((sample, neutral)) = sample {
             let gated = neutral.is_some();
             let (tick, unit) = (sample.tick, sample.unit);
-            let candidate = if let Some(bytes) = build(sample).await {
+            let built = build(sample).await;
+            if gathering {
+                self.lock().finish_gather();
+            }
+            let candidate = if let Some(bytes) = built {
                 // The builder's guest writes are discarded, so its control
                 // update's clear of the facing flag is made here on the
                 // live biped (docs/live/bots/bots.md §5.1, "The facing release").
@@ -768,6 +774,17 @@ impl super::Phantom {
 }
 
 impl Books {
+    fn finish_gather(&mut self) {
+        let batch = &mut self.batch;
+        self.thinker.finish_gather(|key, report| {
+            if let Some(batch) = batch
+                && let Some((_, pad)) = batch.pads.iter_mut().find(|(h, _)| h.0 == key)
+            {
+                *pad = report;
+            }
+        });
+    }
+
     /// Phantom `caller`'s pad from this tick's batch, sampling the batch
     /// at the tick's first gather ([`think::Mode::Batched`]).
     ///
@@ -785,6 +802,11 @@ impl Books {
         caller: usize,
         want: u32,
     ) -> Result<Report, MemFault> {
+        // A cancelled or suspended builder must never expose a partial
+        // batch to a second gather.
+        if self.thinker.gathering() {
+            self.finish_gather();
+        }
         let handle = self.list[caller].info.handle;
         let current = self
             .batch
@@ -843,7 +865,8 @@ impl Books {
                     }
                 })
                 .collect();
-            let reports = self.thinker.sample_reports(tick, m, &seats);
+            let first = order.iter().position(|&(_, j)| j == caller).unwrap();
+            let reports = self.thinker.start_gather(tick, m, &seats, first);
             let handles = order.iter().map(|&(_, j)| self.list[j].info.handle);
             self.batch = Some(Batch {
                 session,

@@ -202,8 +202,13 @@ fn run(mode: Mode) -> Run {
     let g = FakeGuest::new();
     let (pads, shot_ranges) = (0..TICKS)
         .map(|tick| {
-            thinker
-                .sample_reports(tick, &g, &seats(&w, tick))
+            let seats = seats(&w, tick);
+            let caller = tick as usize % seats.len();
+            let mut reports = thinker.start_gather(tick, &g, &seats, caller);
+            let first = reports[caller].pad;
+            thinker.finish_gather(|key, result| reports[key as usize] = result);
+            assert_eq!(first, reports[caller].pad);
+            reports
                 .into_iter()
                 .map(|report| (report.pad, report.shot_range))
                 .unzip::<_, _, Vec<_>, Vec<_>>()
@@ -257,6 +262,14 @@ fn batched_brains_match_serial_at_any_thread_count() {
     let serial = run(Mode::Serial);
     for threads in [0, 1, 2, 3, 8] {
         assert_eq!(run(batched(threads)), serial, "{threads} threads");
+    }
+}
+
+#[test]
+fn same_tick_gathers_match_serial_even_when_the_caller_is_not_the_first_slot() {
+    let serial = run(Mode::Serial);
+    for threads in [0, 1, 3] {
+        assert_eq!(run(Mode::Overlap { threads }), serial, "{threads} threads");
     }
 }
 

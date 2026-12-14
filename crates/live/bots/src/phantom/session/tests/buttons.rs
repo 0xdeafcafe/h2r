@@ -126,6 +126,76 @@ fn a_running_think_neither_holds_the_shell_nor_fires_into_the_next_match() {
     assert_eq!(fire.unwrap(), 0.0);
 }
 
+#[test]
+fn refused_first_build_still_joins_the_other_seats_current_think() {
+    use crate::pad_source::Sampled;
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::time::Duration;
+
+    struct Other(mpsc::Sender<()>, mpsc::Receiver<()>, Arc<Mutex<bool>>);
+    impl PadSource for Other {
+        fn pad(&mut self, _: &Frame<'_>) -> HostPadState {
+            unreachable!("the second slot must use the batch")
+        }
+        fn observe(&mut self, _: &Frame<'_>) -> Sampled {
+            Sampled::Think
+        }
+        fn think(&mut self) -> HostPadState {
+            self.0.send(()).unwrap();
+            self.1.recv_timeout(Duration::from_secs(5)).unwrap();
+            active_pad()
+        }
+        fn conclude(&mut self) {
+            *self.2.lock().unwrap() = true;
+        }
+        fn phantom_latency(&self) -> PhantomLatency {
+            PhantomLatency { ping_ms: Some(0.), jitter_ms: 0. }
+        }
+    }
+
+    let (ph, mut g, slot) = game(|_| active_pad());
+    ph.lock().thinker = crate::think::Thinker::on_radio(
+        crate::think::Mode::Overlap { threads: 1 },
+        Box::leak(Box::default()),
+    );
+    let (entered, started) = mpsc::channel();
+    let (finish, release) = mpsc::channel();
+    let concluded = Arc::new(Mutex::new(false));
+    let other = ph.add(
+        Identity { gamertag: "Other".into(), xuid: 2 },
+        None,
+        Box::new(Other(entered, release, concluded.clone())),
+    ).unwrap();
+    ph.tick(&mut g, 2).unwrap();
+    game_makes(&mut g, 2, machine_id(other), [1., 0., 0.]);
+    ph.tick(&mut g, 3).unwrap();
+    let second = slot_of(&g, machine_id(other)).unwrap().unwrap();
+    g.map(OUT, ACTION_SIZE as u32)
+        .put_u32(STACK + 4, slot)
+        .put_u32(STACK + 8, OUT);
+    let first = ph.clone();
+    let started = Arc::new(Mutex::new(started));
+    let run = entry::testing::run(
+        &move |cx| {
+            let (first, started, finish) = (first.clone(), started.clone(), finish.clone());
+            Box::pin(async move {
+                first.slot_action(cx, slot, |_| {
+                    started.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+                    finish.send(()).unwrap();
+                    std::future::ready(None)
+                }).await
+            })
+        },
+        g,
+        Regs { esp: STACK, ..Default::default() },
+        guest_query,
+    );
+    assert_eq!(run.result, Ok(Ret::new(0, 8)));
+    assert!(*concluded.lock().unwrap());
+    let g = gather(&ph, run.guest, second);
+    assert_eq!(g.f32(OUT + 0x14).unwrap(), 1.);
+}
+
 fn at_tick(g: &mut FakeGuest, tick: u32) {
     g.put_u32(TIME + guest::GAME_TIME_TICK, tick);
 }
