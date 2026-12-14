@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::mpsc::SyncSender};
 
 const ENCOUNTER: &str = "incursion.encounter";
+const STATUS: &str = "incursion.status";
 
 struct Prepared {
     place: Place,
@@ -71,7 +72,7 @@ impl Run {
     }
 
     fn live(&self) -> bool {
-        self.index > 0 && self.encounter["phase"] != "bypass"
+        self.index > 0 && !self.encounter.is_null() && self.encounter["phase"] != "bypass"
     }
 
     fn can_redirect(&self) -> bool {
@@ -80,22 +81,41 @@ impl Run {
             && self.encounter["alive"].as_u64().is_some_and(|n| n > 0)
     }
 
+    fn at_exit(&self, [x, y, z]: [f32; 3]) -> bool {
+        if self.index != MAX_INDEX {
+            return x >= self.place.reveal_x;
+        }
+        // Reach the court between the pylons. The near edge is the trigger,
+        // and the far margin allows for a vehicle crossing between samples.
+        let [end, center, floor] = self.place.exit;
+        (self.place.reveal_x..=end + 6.).contains(&x)
+            && (y - center).abs() <= 11.
+            && (z - floor).abs() <= 1.5
+    }
+
     fn zone(&self, sample: &Sample, observe_only: bool) -> &'static str {
-        let Some([x, y, _]) = sample.pos else {
+        let Some([x, y, z]) = sample.pos else {
             return "unknown";
         };
         if observe_only {
             return "pad";
         }
-        if x >= self.place.reveal_x {
+        if self.at_exit([x, y, z]) {
             return "exit";
         }
         if x < self.place.entry[0] {
             return "approach";
         }
-        let near = |p: [f32; 3]| (p[0] - x).hypot(p[1] - y) <= 14.;
-        if near(self.place.deck) {
-            if self.index == 0 { "rim" } else { "deck" }
+        let near = |p: [f32; 3]| (p[0] - x).hypot(p[1] - y) <= 14. && (z - p[2]).abs() <= 1.5;
+        let [dx, dy, dz] = self.place.deck;
+        if self.index == 0 && near(self.place.deck) {
+            "rim"
+        } else if self.index > 0
+            && (x - dx).abs() <= 12.
+            && (y - dy).abs() <= 7.
+            && (z - dz).abs() <= 1.5
+        {
+            "deck"
         } else if near(self.place.yard) {
             "yard"
         } else if y.abs() > 12. {
@@ -123,6 +143,10 @@ impl Run {
             "place":if config.observe_only {json!("pad")} else if self.index == 0 {json!("canyon")}
                 else {self.place.report["design"].clone()},
             "current":self.current,"encounter":self.encounter,
+            "anchors":(!config.observe_only).then(||json!({
+                "entry":self.place.entry,"yard":self.place.yard,"deck_or_rim":self.place.deck,
+                "exit":self.place.exit,"forward":"+x","north":"+y"
+            })),
             "pending":pending,"can_plan":self.index<MAX_INDEX,"can_redirect":self.can_redirect(),
             "gate":{"ready":!self.live() || self.encounter["objective_complete"]==true,
                 "terminal":self.index==MAX_INDEX,
@@ -212,27 +236,24 @@ impl Run {
         if !self.live() {
             return Ok(());
         }
-        let status = link.call(
-            ENCOUNTER,
-            json!({"action":"status","epoch":self.epoch,"index":self.index}),
-        )?;
-        if matches!(status["phase"].as_str(), Some("failed" | "inactive")) {
+        let status = link.call(STATUS, json!({"epoch":self.epoch,"index":self.index}))?;
+        if matches!(
+            status["phase"].as_str(),
+            Some("failed" | "inactive" | "stopped")
+        ) {
             // A host that cannot maintain this encounter must not silently
             // grant the objective. Preserve an explicit, unrewarded bypass.
-            if status["phase"] == "failed" {
-                link.call(
-                    ENCOUNTER,
-                    json!({"action":"stop","epoch":self.epoch,"index":self.index}),
-                )?;
-            }
+            // The host ticker already retires failed patrols.
+            let earned = status["objective_complete"] == true
+                || self.encounter["objective_complete"] == true;
             shared
                 .lock()
                 .unwrap()
                 .record(json!({"kind":"encounter_error","tick":tick,
                 "index":self.index,"status":status}));
             self.watch.event(tick, "encounter_unavailable");
-            self.encounter =
-                json!({"phase":"bypass","error":status["error"],"objective_complete":false});
+            self.encounter = json!({"phase":"bypass","error":status["error"],
+                "objective_complete":earned,"host_phase":status["phase"]});
             return Ok(());
         }
         if status["objective_complete"] == true && self.encounter["objective_complete"] != true {
@@ -303,11 +324,21 @@ impl Run {
         };
         let why = if self.index == 0 {
             "canyon_exit"
-        } else if self.live() {
+        } else if self.encounter["objective_complete"] == true {
             "earned_exit"
         } else {
             "bypass_exit"
         };
+        // A rejected new route leaves the old host encounter untouched.
+        // Retire it after the earned exit is physical, before relinquishing
+        // ownership of its index or starting the next encounter.
+        if self.live() {
+            link.call(
+                ENCOUNTER,
+                json!({"action":"stop","epoch":self.epoch,"index":self.index}),
+            )?;
+        }
+        self.encounter = Value::Null;
         let Prepared {
             place,
             plan,
@@ -348,10 +379,7 @@ impl Run {
             Err(error) => {
                 // A rejected start must not leave a sealed, empty location.
                 // Only bypass when the host confirms no objective is active.
-                let status = link.call(
-                    ENCOUNTER,
-                    json!({"action":"status","epoch":self.epoch,"index":index}),
-                )?;
+                let status = link.call(STATUS, json!({"epoch":self.epoch,"index":index}))?;
                 if status["phase"] == "inactive" {
                     shared
                         .lock()
@@ -377,13 +405,10 @@ pub(super) fn drive(
 ) -> Result<(), String> {
     let epoch = driver::epoch(link)?;
     if !config.observe_only {
-        if !link.has(ENCOUNTER) {
+        if !link.has(ENCOUNTER) || !link.has(STATUS) {
             return Err("paired game does not support Incursion encounters".into());
         }
-        let host = link.call(
-            ENCOUNTER,
-            json!({"action":"status","epoch":epoch,"index":1}),
-        )?;
+        let host = link.call(STATUS, json!({"epoch":epoch,"index":1}))?;
         if host["ready"] != true || host["phase"] != "inactive" {
             return Err(host["refusal"]
                 .as_str()
@@ -466,14 +491,18 @@ impl Run {
         let mut respawn = false;
         let mut checkpoint = [-4.5, 0., 1.];
         while shared.lock().unwrap().active() {
-            let sample = driver::sample(link, self.epoch, Some(tick))?;
+            let Some(sample) = driver::next_live(link, self.epoch, tick)? else {
+                continue;
+            };
             if !shared.lock().unwrap().active() {
                 break;
             }
             tick = sample.tick;
             if !config.observe_only {
                 if respawn && !sample.dead && sample.pos.is_some() {
-                    driver::restore(link, self.epoch, checkpoint)?;
+                    if !driver::restore(link, self.epoch, checkpoint)? {
+                        self.watch.event(tick, "recovered_on_foot");
+                    }
                     respawn = false;
                     continue;
                 }
@@ -484,7 +513,7 @@ impl Run {
                 self.update(link, shared, tick)?;
             }
             self.accept(link, shared, tick);
-            let at_exit = !sample.dead && sample.pos.is_some_and(|p| p[0] >= self.place.reveal_x);
+            let at_exit = !sample.dead && sample.pos.is_some_and(|p| self.at_exit(p));
             let earned = !self.live() || self.encounter["objective_complete"] == true;
             if !config.observe_only && at_exit && earned {
                 if self.index == MAX_INDEX {
@@ -497,5 +526,33 @@ impl Run {
             self.observe(shared, config, &sample, tx);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elevated_service_deck_and_terminal_have_real_boundaries() {
+        let mut run = Run::new(17).unwrap();
+        run.index = MAX_INDEX;
+        run.place = place::build(MAX_INDEX, &Default::default()).unwrap();
+        let sample = |p| Sample {
+            tick: 0,
+            pos: Some(p),
+            dead: false,
+            in_vehicle: false,
+        };
+        let [x, y, z] = run.place.deck;
+        assert_eq!(run.zone(&sample([x, y, z]), false), "deck");
+        assert_ne!(run.zone(&sample([x, y, run.place.yard[2]]), false), "deck");
+        assert_ne!(run.zone(&sample([x, y + 9., z]), false), "deck");
+        let gate = run.place.reveal_x;
+        let floor = run.place.exit[2];
+        assert!(run.at_exit([gate, 0., floor]));
+        assert!(!run.at_exit([gate, 20., floor]));
+        assert!(!run.at_exit([gate, 0., floor + 8.]));
+        assert!(!run.at_exit([gate - 1., 0., floor]));
     }
 }

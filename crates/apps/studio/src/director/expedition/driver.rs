@@ -18,7 +18,15 @@ pub(in crate::director) struct Sample {
 
 pub(in crate::director) fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
     let map = link.call("edit.map", json!({}))?;
-    if map["name"] != "incursion" || map["at"]["phase"] != "gameplay" {
+    let name = map["name"]
+        .as_str()
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    if !(name.eq_ignore_ascii_case("incursion") || name.eq_ignore_ascii_case("incursion.map"))
+        || map["at"]["phase"] != "gameplay"
+    {
         return Err("Start gameplay on the Incursion map".into());
     }
     // The host attests that the only remote seats are local Phantom bots.
@@ -113,6 +121,22 @@ fn observe(player: &Value, objects: &Value) -> Result<Sample, String> {
     Ok(sample)
 }
 
+/// A wait deadline is not a new game sample. Return control to the run
+/// so a pause keeps the current encounter intact and Stop still works.
+pub(in crate::director) fn next_live(
+    link: &mut dyn GameLink,
+    expected: u64,
+    tick: u64,
+) -> Result<Option<Sample>, String> {
+    match sample(link, expected, Some(tick)) {
+        Err(error) if error == "session.when: timed out before the condition held" => {
+            check(link, expected)?;
+            Ok(None)
+        }
+        result => result.map(Some),
+    }
+}
+
 pub(in crate::director) fn sample(
     link: &mut dyn GameLink,
     expected: u64,
@@ -122,7 +146,7 @@ pub(in crate::director) fn sample(
         link.call(
             "session.when",
             json!({
-                "until": {"map_ticks": tick.saturating_add(6)}, "timeout_ms": 5000
+                "until": {"map_ticks": tick.saturating_add(6), "paused":false}, "timeout_ms": 5000
             }),
         )?;
     }
@@ -139,14 +163,20 @@ pub(in crate::director) fn sample(
 
 pub(in crate::director) fn start(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
     check(link, expected)?;
-    ensure_ride(link, expected, PAD)
+    if ensure_ride(link, expected, PAD)? {
+        Ok(())
+    } else {
+        Err("both Incursion vehicle bays are obstructed".into())
+    }
 }
 
+/// False means the player recovered safely, but both vehicle bays were
+/// obstructed. Leave wrecks in place and continue on foot.
 pub(in crate::director) fn restore(
     link: &mut dyn GameLink,
     expected: u64,
     at: [f32; 3],
-) -> Result<(), String> {
+) -> Result<bool, String> {
     check(link, expected)?;
     let [x, y, _] = at;
     let pad = x < 0.0;
@@ -178,7 +208,7 @@ pub(in crate::director) fn restore(
     ensure_ride(link, expected, car)
 }
 
-fn ensure_ride(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<(), String> {
+fn ensure_ride(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<bool, String> {
     let tags = link.call("edit.tags", json!({"group": "vehi", "name": "warthog"}))?;
     let tag = tags["tags"]
         .as_array()
@@ -204,19 +234,22 @@ fn ensure_ride(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<(
             && row["vitality"]["depleted"] == false
             && row["up"][2].as_f64().is_some_and(|z| z > 0.5)
         {
-            return check(link, expected);
+            check(link, expected)?;
+            return Ok(true);
         }
         bays.retain(|bay| (x - bay[0]).hypot(y - bay[1]) >= 2.5);
     }
-    let at = bays
-        .first()
-        .ok_or("both Incursion vehicle bays are obstructed")?;
+    let Some(at) = bays.first() else {
+        check(link, expected)?;
+        return Ok(false);
+    };
     // sim.spawn and sim.state.set don't accept an epoch. Check immediately
     // before the write as well as after it.
     check(link, expected)?;
     let reply = link.call("sim.spawn", json!({"tag": tag, "pos": at, "yaw": 0}))?;
     handle(&reply["object"]).ok_or("sim.spawn returned no Warthog handle")?;
-    check(link, expected)
+    check(link, expected)?;
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -259,6 +292,10 @@ mod tests {
                 "world.patch.at" => json!({"solid":true, "hole":false, "z":7.0}),
                 "session.when" => {
                     assert_eq!(params["until"]["map_ticks"], 106);
+                    assert_eq!(params["until"]["paused"], false);
+                    if self.map["at"]["paused"] == true {
+                        return Err("session.when: timed out before the condition held".into());
+                    }
                     json!({})
                 }
                 "world.object" => json!({"object":self.player}),
@@ -331,6 +368,29 @@ mod tests {
         assert_eq!(link.objects[2]["position"], json!([5.5, 0.0, 0.8_f32]));
         start(&mut link, 1).unwrap();
         assert_eq!(link.spawn_count, 2);
+    }
+
+    #[test]
+    fn paused_game_preserves_epoch_checks_and_resumes_from_the_same_sample() {
+        let mut link = Link::default();
+        link.map["name"] = json!(r"levels\solo/INCURSION.map");
+        link.map["at"]["paused"] = json!(true);
+        assert!(next_live(&mut link, 1, 100).unwrap().is_none());
+        assert!(next_live(&mut link, 2, 100).is_err());
+        link.map["at"]["paused"] = json!(false);
+        assert_eq!(next_live(&mut link, 1, 100).unwrap().unwrap().tick, 108);
+        link.map["name"] = json!("levels/nonincursion.map");
+        assert!(epoch(&mut link).is_err());
+    }
+
+    #[test]
+    fn a_wreck_across_both_bays_leaves_the_recovered_player_on_foot() {
+        let mut link = Link::default();
+        link.objects
+            .push(json!({"kind":"vehi","position":[3.75,0.,0.8],"up":[0,0,-1]}));
+        assert!(!restore(&mut link, 1, [-4.5, 0., 1.]).unwrap());
+        assert_eq!(link.restored.unwrap()["pos"], json!([-4.5, 0., 1.]));
+        assert_eq!(link.spawn_count, 0);
     }
 
     #[test]

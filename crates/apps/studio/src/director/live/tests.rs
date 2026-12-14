@@ -45,6 +45,14 @@ fn only_real_unanswered_observations_from_this_revision_are_valid() {
     assert!(gate.submit("rush", &proposal(3, 1), &now).is_err());
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fault {
+    None,
+    RejectFirst,
+    RejectSecondStart,
+    EndFirst(&'static str),
+}
+
 struct Game {
     shared: Shared,
     tick: u64,
@@ -53,7 +61,9 @@ struct Game {
     starts: Vec<Value>,
     redirects: usize,
     observe_only: bool,
-    reject_first: bool,
+    fault: Fault,
+    paused_once: bool,
+    stops: Vec<u64>,
 }
 
 impl Game {
@@ -119,6 +129,10 @@ impl GameLink for Game {
             "edit.map" => json!({"epoch":17,"name":"incursion","at":{"phase":"gameplay"},
                 "session":{"kind":"mp_host","writes":true},"incursion_local":true}),
             "session.when" => {
+                if self.tick == 30 && !self.paused_once {
+                    self.paused_once = true;
+                    return Err("session.when: timed out before the condition held".into());
+                }
                 self.tick = params["until"]["map_ticks"].as_u64().unwrap();
                 self.on_sample();
                 json!({})
@@ -156,22 +170,33 @@ impl GameLink for Game {
             }
             "world.region.set" => {
                 self.bytes = 0;
-                if self.reject_first && self.commits == 1 {
-                    self.reject_first = false;
+                if self.fault == Fault::RejectFirst && self.commits == 1 {
+                    self.fault = Fault::None;
                     return Err("proposal refused".into());
                 }
                 self.commits += 1;
                 json!({"live_patches":self.commits})
             }
-            "incursion.encounter" => {
+            "incursion.status" | "incursion.encounter" => {
                 assert_eq!(params["epoch"], 17);
-                if self.starts.is_empty() && params["action"] == "status" {
-                    return Ok(json!({"phase":"inactive","ready":true}));
-                }
-                match params["action"].as_str().unwrap() {
+                let index = params["index"].as_u64().unwrap();
+                match params["action"].as_str().unwrap_or("status") {
+                    "status" if index > self.starts.len() as u64 => {
+                        return Ok(json!({"phase":"inactive","ready":true}));
+                    }
+                    "status" if self.tick == 36 => {
+                        if let Fault::EndFirst(phase) = self.fault {
+                            return Ok(json!({"phase":phase,"objective_complete":false,"alive":0}));
+                        }
+                    }
+                    "start" if index == 2 && self.fault == Fault::RejectSecondStart => {
+                        assert_eq!(self.stops, [1]);
+                        return Err("no arrival path".into());
+                    }
                     "start" => self.starts.push(params.clone()),
                     "redirect" => self.redirects += 1,
-                    "stop" | "status" => {}
+                    "stop" => self.stops.push(index),
+                    "status" => {}
                     _ => panic!(),
                 }
                 json!({"phase":"active","target":if self.redirects>0 {"deck"} else {"yard"},
@@ -182,7 +207,7 @@ impl GameLink for Game {
     }
 }
 
-fn trial(observe_only: bool, reject_first: bool) -> (Game, Vec<Value>) {
+fn trial(observe_only: bool, fault: Fault) -> (Game, Vec<Value>) {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {
         run_id: "trial".into(),
@@ -200,7 +225,9 @@ fn trial(observe_only: bool, reject_first: bool) -> (Game, Vec<Value>) {
         starts: vec![],
         redirects: 0,
         observe_only,
-        reject_first,
+        fault,
+        paused_once: false,
+        stops: vec![],
     };
     let (tx, _rx) = mpsc::sync_channel(1);
     play::drive(&mut game, &shared, &config, tx).unwrap();
@@ -214,7 +241,7 @@ fn trial(observe_only: bool, reject_first: bool) -> (Game, Vec<Value>) {
 
 #[test]
 fn observing_accepts_revisions_without_any_world_writes() {
-    let (game, rows) = trial(true, false);
+    let (game, rows) = trial(true, Fault::None);
     assert_eq!(game.commits, 0);
     assert!(
         rows.iter()
@@ -224,7 +251,9 @@ fn observing_accepts_revisions_without_any_world_writes() {
 
 #[test]
 fn dismount_revises_unseen_place_redirect_keeps_objective_and_host_unlocks_exit() {
-    let (game, rows) = trial(false, false);
+    let (game, rows) = trial(false, Fault::None);
+    assert!(game.paused_once);
+    assert_eq!(game.stops, [1, 2]);
     assert_eq!(game.commits, 3);
     assert_eq!(game.redirects, 1);
     assert_eq!(game.starts.len(), 2);
@@ -242,11 +271,39 @@ fn dismount_revises_unseen_place_redirect_keeps_objective_and_host_unlocks_exit(
 
 #[test]
 fn rejected_publication_uses_checked_alternative() {
-    let (game, rows) = trial(false, true);
+    let (game, rows) = trial(false, Fault::RejectFirst);
     assert_eq!(game.commits, 3);
     assert_eq!(game.starts[0]["squad_size"], 2);
     assert!(
         rows.iter()
             .any(|r| r["kind"] == "publish_error" && r["decision"] == 2)
     );
+}
+
+#[test]
+fn refused_second_encounter_retires_first_and_keeps_earned_exit() {
+    let (game, rows) = trial(false, Fault::RejectSecondStart);
+    assert_eq!(game.stops, [1]);
+    assert_eq!(game.commits, 3);
+    assert_eq!(
+        game.shared.lock().unwrap().observation["encounter"]["phase"],
+        "bypass"
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r["kind"] == "reveal" && r["why"] == "earned_exit")
+    );
+}
+
+#[test]
+fn retired_patrol_does_not_strand_player_or_receive_duplicate_stop() {
+    for phase in ["stopped", "failed", "inactive"] {
+        let (game, rows) = trial(false, Fault::EndFirst(phase));
+        assert_eq!(game.stops, [2]);
+        assert_eq!(game.commits, 3);
+        assert!(
+            rows.iter()
+                .any(|r| r["kind"] == "reveal" && r["why"] == "bypass_exit")
+        );
+    }
 }
