@@ -369,10 +369,10 @@ the methods, tested there).
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `world.instance.set` | act | `{instances: [{id, light?, hulls: [{faces: [{ring, material}], planes?}]}], epoch?, confirm_peers?}` | `{set, live, drawn, collides}` |
-| `world.instance.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides}` |
-| `world.instance.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides}` |
-| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes}], drawn, collides}` |
+| `world.instance.set` | act | `{instances: [{id, light?, hulls: [{faces: [{ring, material}], planes?}]}], epoch?, confirm_peers?}` | `{set, live, drawn, collides, bodies}` |
+| `world.instance.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides, bodies}` |
+| `world.instance.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
+| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes}], drawn, collides, bodies, body: {faces, queries, keys, children, stale, dropped}}` |
 
 `id` is 1 to 64 printable ASCII characters; the same id replaces. `light`
 is `quick` (the sun and sky fill, the default) or `draft` (flat). A hull
@@ -385,8 +385,8 @@ instances. A bad request names the field (`instances[3].hulls[0].faces[2].ring[1
 and sets nothing. The set belongs to the map it was made on: a map change
 drops it. Sessions are those of the other edit writes.
 
-`drawn` and `collides` say whether the renderer and the collision world
-read the set. They are the truth, not a promise: an editor that sees
+`drawn`, `collides` and `bodies` say whether the renderer, the collision
+world and the level's Havok shape read the set. They are the truth, not a promise: an editor that sees
 `false` has not shown the player anything and builds and reloads
 instead.
 
@@ -394,6 +394,12 @@ instead.
 |---|---|---|
 | The renderer | `instances::latest` once a frame (`game::instance_draw::frame`, from the native world's `begin_frame`): one model per light model, drawn by the bodies' stage over the world's colour and depth ([native-objects.md](../../engine/native-render/objects/native-objects.md), "Live instances") | `drawn: true` from the first frame the native renderer runs |
 | The collision world | the hulls `instances.rs` publishes after every change (`sim_collision::hulls`), read by the whole query, entry J, after the structure and the objects ([collision-queries.md](../../engine/sim-collision/collision-queries.md), "Extra hulls") | `collides: true` once the native collision query is installed |
+| The level's Havok shape | the faces `sim_collision::live_faces` holds for the hulls (keys of type 6 in the level's collection), so a body meets a live face as a contact with the level ([collision-queries.md](../../engine/sim-collision/collision-queries.md), "Extra hulls") | `bodies: true` once `sim_native::install_collision` calls `live_faces::register_bodies`; false on a game with no native collision install |
+
+`world.instances` also gives `body`, from `live_faces::stats`: `faces` held,
+`queries` (level box queries answered), `keys` handed out, `children`
+(polygons built), `stale` (stale keys answered with the empty shape) and
+`dropped` (faces past 65,536).
 
 An instance is drawn with a small polygon offset toward the camera, so a
 face coplanar with structure wins its depth test, and with its material's
