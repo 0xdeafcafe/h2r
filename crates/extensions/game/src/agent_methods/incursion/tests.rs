@@ -47,3 +47,29 @@ fn only_a_continuous_hold_counts_and_success_survives_a_death() {
     assert!(!e.progress(Some(deck)));
     assert_eq!(e.view()["reward"], "exit");
 }
+
+#[test]
+fn a_redirect_reverses_the_ramp_without_revisiting_the_far_end() {
+    let mut p = plan();
+    let middle = [3., 8., 3.];
+    p.to_deck = vec![p.yard, middle, p.deck];
+    let here = [3.2, 7.9, 3.];
+    assert_eq!(p.approach(here), VecDeque::from([middle, p.yard]));
+    p.target = Zone::Deck;
+    assert_eq!(p.approach(here), VecDeque::from([middle, p.deck]));
+    p.to_deck.resize(25, middle);
+    assert!(p.check().is_err());
+}
+
+#[test]
+fn withdrawal_leaves_a_real_objective_to_capture() {
+    let mut e = Encounter::new(plan(), 1, 1);
+    e.arrival_error = Some("no squad seat".into());
+    assert_eq!(e.view()["phase"], "cleared");
+    assert_eq!(e.view()["objective_complete"], false);
+    assert_eq!(e.view()["alive"], 0);
+    for _ in 0..HOLD {
+        e.progress(Some(e.plan.deck));
+    }
+    assert_eq!(e.view()["objective_complete"], true);
+}

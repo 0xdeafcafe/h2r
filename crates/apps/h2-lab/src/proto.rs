@@ -1610,12 +1610,14 @@ mod tests {
         for call in [
             "press a", "pause", "step 3", "claim", "unpress", "input.pad {}", "game.load {}",
             "world.poke {}", "cheat.set {}", "-", "run s.txt", "sim.state.set {}", "state load x",
+            "incursion.encounter {}", "world.region.set {}",
         ] {
             assert!(player_refusal(&w(call)).is_some(), "{call}");
         }
         for call in [
             "status", "methods", "count team", "query {}", "session.wait {}", "render.stats",
             "world.object x", "counters", "ui", "frame draws", "watch", "capture 30", "vr.projection",
+            "incursion.status {}",
         ] {
             assert!(player_refusal(&w(call)).is_none(), "{call}");
         }

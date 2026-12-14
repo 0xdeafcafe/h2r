@@ -393,7 +393,22 @@ The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yam
 A new map plays from its tags as they are: the Game tab starts it by name with
 no package or build step ([game-view.md](game-view.md), "Which level the game opens").
 
-**Played with no Studio.** `h2 play --level incursion` builds the `incursion` template over the disc with the same `starter_map::build` Studio's `map.new` runs, and saves the whole map as `<data>/incursion-map/coagulation.map` beside a stamp of the build version, the template and the disc, so a current stamp skips the build (`crates/apps/cli/src/starter_serve.rs`). `H2_MAP_DIR` serves that directory for the base's level, which boots; an `H2_MAP_DIR` already set is refused and a failed build is an error. The game plays Slayer with no time limit and no score to win unless the caller gives a variant, and `h2 run` and `h2 serve` do the same for `H2_LEVEL=incursion` but take no variant. `h2 lab run --level incursion` passes the name to the host's `h2 play` unchanged, so the lab Mac builds the map into its own data directory ([switches.md](../../runtime/switches.md)).
+**Played with no Studio.** `h2 play --level incursion` builds the starter
+over the disc with the same `starter_map::build` as Studio's `map.new`.
+`crates/apps/cli/src/starter_serve.rs` saves the map as
+`<data>/incursion-map/coagulation.map` beside a stamp of the build version,
+template and disc. A matching stamp skips the build. `H2_MAP_DIR` serves
+that directory for the base level. A pre-existing override or failed build
+stops the launch.
+
+The default game starts one human on a private loopback System Link host.
+It plays Team Slayer with unlimited lives, no time or score limit and
+friendly fire off. Only [Incursion encounters](../../extensions/agent/agent-api-sim.md#incursion-encounters)
+request the defending patrols. The drive starts with no defenders.
+`--endless` keeps these defaults, including on `h2 lab run --level incursion --serve`.
+An explicit variant or time limit follows the normal level boot.
+`h2 run` and `h2 serve` with `H2_LEVEL=incursion` build the same map
+without the private host or variant ([switches.md](../../runtime/switches.md)).
 
 The pieces are the Forge block-out set, so the map is edited later with
 the same pieces. A piece that does not install, a tag the template names

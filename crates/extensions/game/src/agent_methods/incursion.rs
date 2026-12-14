@@ -2,6 +2,7 @@
 //! supplies destinations but never reports player progress, bot positions,
 //! kills or success. The encounter advances even with no connected client.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use agent::hot::region::{is_incursion, solo};
@@ -82,6 +83,10 @@ fn within(a: Point, b: Point, r: f32) -> bool {
     (a[2] - b[2]).abs() <= 1.5 && (a[0] - b[0]).hypot(a[1] - b[1]) <= r
 }
 
+fn distance2(a: Point, b: Point) -> f32 {
+    a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum()
+}
+
 impl Plan {
     fn point(&self, zone: Zone) -> Point {
         match zone {
@@ -139,6 +144,24 @@ impl Plan {
         }
         Ok(())
     }
+
+    /// Rejoin the checked ramp at the nearest waypoint, including when
+    /// a redirect reverses a patrol halfway up it.
+    fn approach(&self, at: Point) -> VecDeque<Point> {
+        let mut path = VecDeque::new();
+        if let Some((nearest, _)) = self
+            .to_deck
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| distance2(**a, at).total_cmp(&distance2(**b, at)))
+        {
+            match self.target {
+                Zone::Yard => path.extend(self.to_deck[..=nearest].iter().rev().copied()),
+                Zone::Deck => path.extend(self.to_deck[nearest..].iter().copied()),
+            }
+        }
+        path
+    }
 }
 
 /// Resolve salted handles on this tick. A rider uses the vehicle position
@@ -192,10 +215,12 @@ struct Defender {
     move_call: Option<PendingCall>,
     first: Option<u32>,
     live: Option<Body>,
-    order: Option<Order>,
+    order: Option<(Order, bool)>,
     retired: bool,
     reached: bool,
-    left: u64,
+    path: VecDeque<Point>,
+    best: f32,
+    advanced: u64,
 }
 
 impl Defender {
@@ -215,7 +240,8 @@ impl Defender {
         m: &dyn GuestMemory,
         calls: &Shared,
         team: i8,
-        to: Point,
+        plan: &Plan,
+        player: Option<Point>,
         tick: u64,
     ) -> Result<(), String> {
         if self.retired {
@@ -263,20 +289,39 @@ impl Defender {
                     self.name
                 ));
             }
-            self.left = tick;
+            self.advanced = tick;
+            self.path = plan.approach(b.at);
         }
         self.live = Some(b);
+        let to = plan.point(plan.target);
         self.reached |= within(b.at, to, 2.5);
-        // On a blocked route restore the ability to fight. Never teleport
-        // again as a substitute for walking the ramp or following a redirect.
-        let engage = self.reached || tick.saturating_sub(self.left) >= 450;
-        let order = if engage {
+        while self.path.front().is_some_and(|&p| within(b.at, p, 1.25)) {
+            self.path.pop_front();
+            self.best = f32::INFINITY;
+        }
+        let next = self.path.front().copied().unwrap_or(to);
+        let remaining = distance2(b.at, next).sqrt();
+        if remaining + 0.25 < self.best {
+            self.best = remaining;
+            self.advanced = tick;
+        }
+        // A patrol can return fire and fight a nearby player en route.
+        // Keep the waypoint order so it can resume walking after combat.
+        let damaged =
+            b.body.shield(m).is_ok_and(|v| v < 0.99) || b.body.health(m).is_ok_and(|v| v < 0.99);
+        let engage = self.reached
+            || tick.saturating_sub(self.advanced) >= 450
+            || damaged
+            || player.is_some_and(|p| distance2(b.at, p) <= 18. * 18.);
+        let order = if self.reached {
             Order::Hold(to, 2.5)
         } else {
-            Order::GoUntilCleared(to)
+            Order::GoUntilCleared(next)
         };
-        if self.order != Some(order) && phantom::global().direct(self.handle, order, engage) {
-            self.order = Some(order);
+        if self.order != Some((order, engage))
+            && phantom::global().direct(self.handle, order, engage)
+        {
+            self.order = Some((order, engage));
         }
         Ok(())
     }
@@ -285,7 +330,8 @@ impl Defender {
         json!({"handle":self.handle.0,"name":self.name,"alive":self.live.is_some(),
             "player":self.live.map(|b|b.player & 0xffff), "unit":self.live.map(|b|format!("{:08x}",b.unit)),
             "team":self.live.map(|b|b.team),"position":self.live.map(|b|b.at),
-            "arrived":self.reached, "retired":self.retired})
+            "arrived":self.reached, "retired":self.retired, "waypoint":self.path.front(),
+            "engage":self.order.is_some_and(|(_,engage)|engage) && !self.retired})
     }
 }
 
@@ -335,7 +381,11 @@ impl Encounter {
         for d in &mut self.defenders {
             d.order = None;
             d.reached = false;
-            d.left = tick;
+            d.advanced = tick;
+            d.best = f32::INFINITY;
+            if let Some(b) = d.live {
+                d.path = self.plan.approach(b.at)
+            }
         }
         hud_kit::notify(
             0,
@@ -365,7 +415,9 @@ impl Encounter {
                 order: None,
                 retired: false,
                 reached: false,
-                left: 0,
+                path: VecDeque::new(),
+                best: f32::INFINITY,
+                advanced: 0,
             });
             // Hold neutral input until the guest confirms the landing.
             if !phantom::global().hold_pad(handle, Some(Default::default())) {
@@ -409,15 +461,7 @@ impl Encounter {
                     Zone::Deck => ("Hold the upper deck control", self.plan.deck),
                 }
             };
-            let metres = pos.map(|p| {
-                (p.iter()
-                    .zip(at)
-                    .map(|(a, b)| (a - b).powi(2))
-                    .sum::<f32>()
-                    .sqrt()
-                    * 3.048)
-                    .round() as u16
-            });
+            let metres = pos.map(|p| (distance2(p, at).sqrt() * 3.048).round() as u16);
             crate::objective_hud::incursion(
                 text,
                 at,
@@ -426,7 +470,7 @@ impl Encounter {
             );
         }
         if self.arrival_error.is_none()
-            && let Err(error) = self.advance_defenders(m, calls, tick)
+            && let Err(error) = self.advance_defenders(m, calls, pos, tick)
         {
             for d in &mut self.defenders {
                 d.retire()
@@ -441,15 +485,24 @@ impl Encounter {
         &mut self,
         m: &dyn GuestMemory,
         calls: &Shared,
+        player: Option<Point>,
         tick: u64,
     ) -> Result<(), String> {
         let elapsed = tick.saturating_sub(self.start);
         if elapsed >= CUE && self.defenders.is_empty() && !self.complete() {
+            if player.is_some_and(|p| {
+                self.plan
+                    .arrivals
+                    .iter()
+                    .take(self.plan.squad_size.into())
+                    .any(|&at| within(p, at, 3.0))
+            }) {
+                return Err("a landing is occupied by the player".into());
+            }
             self.seat()?;
         }
-        let target = self.plan.point(self.plan.target);
         for d in &mut self.defenders {
-            d.tick(m, calls, self.team, target, tick)?;
+            d.tick(m, calls, self.team, &self.plan, player, tick)?;
             if !d.retired && d.live.is_none() && elapsed > CUE + ARRIVAL_TIMEOUT {
                 return Err(format!("{} never arrived", d.name));
             }
@@ -552,8 +605,14 @@ fn apply(
             if let Some(e) = current.as_mut() {
                 e.stop()
             }
+            hud_kit::notify(
+                0,
+                match plan.target {
+                    Zone::Yard => "Patrol inbound to the yard",
+                    Zone::Deck => "Patrol inbound to the upper deck",
+                },
+            );
             *current = Some(Encounter::new(plan, tick, team));
-            hud_kit::notify(0, "Patrol inbound to the yard");
         }
         Request::Stop { .. } | Request::Redirect { .. } => {
             let e = current
