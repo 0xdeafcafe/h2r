@@ -767,6 +767,11 @@ mod enabled {
         }
         let nowhere = std::path::Path::new("");
         let served = menu.as_ref().map(|m| m.data.as_path()).unwrap_or(nowhere);
+        // First-person and world objects sample the active map through
+        // the same VFS that serves the disc and the installed levels.
+        if let Some(vfs) = k.vfs() {
+            game::hot_glue::install_lightmap_files(vfs);
+        }
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {

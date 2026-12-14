@@ -329,6 +329,9 @@ device under it. Without feature `services` it does nothing.
 The browser builds boot's plan with the page's services. With `services`
 enabled, `services::install_plan` passes `h1_runtime::Halo1` in
 `game::plan::Host::games`. The `draw` feature enables its GPU hooks.
+The plan installs the kernel VFS through `game::hot_glue::install_lightmap_files`
+so first-person and world objects can sample lightmaps from either the
+disc or an installed level.
 
 `game::registration`
 (`crates/extensions/game/src/registration.rs`) holds `register_core` and
