@@ -1,0 +1,30 @@
+[package]
+name = "structure-import"
+description = "Structure import and export: reads a mesh file (glTF, OBJ) with its materials into a neutral scene, builds the scene into a brushed structure (render faces, materials, collision) for the content stage's fresh build, and writes a scene back out as a GLB (docs/apps/studio/structure-import.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["apps/studio/structure-import.md"]
+status = "in progress"
+
+[dependencies]
+# The level's collision: the scene's triangles joined and compiled.
+collision-build = { path = "../collision-build" }
+# The structure's faces and materials (`stage::brushed`).
+content-kit = { path = "../content-kit" }
+# A material that names a shader of the base (`TagKey`).
+tags.workspace = true
+# A picture decoded from PNG or JPEG (`map_list::decode_image`).
+content.workspace = true
+# glTF's JSON.
+serde.workspace = true
+serde_json.workspace = true
+# A material's picture, read and written as PNG.
+png.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
