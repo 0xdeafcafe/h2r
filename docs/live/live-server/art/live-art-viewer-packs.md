@@ -98,11 +98,12 @@ bipeds' feet (`ground.ts`) go to a grid of the level's triangles
 update's 12 to 18 ms spikes on a campaign level); pictures sixteen at a
 time (each is a round trip of 100 to 300 ms to the art host, so six at a
 time was latency-bound: a campaign level's 197 took 12 s), and models
-after the level. What is left, by the profile: the shadow pass redraws
-every caster each frame though the level never moves (about half the
-remaining draw calls; a cached static shadow map would halve them), and
-three's per-object program checks (`getProgram`) between skinned and
-plain meshes in that pass. A campaign level with its AI is ~1900 draw
+after the level. The sun's shadow map keeps the level's casters
+(`web/src/viewer/shadowcache.ts`: drawn again only when the level, zones,
+sun, height cut or opening sweep change) and draws only the moving casters
+each frame; the occlusion is worked out at half size each way
+(`AO_SCALE`, `aopass.ts`). What is left, by the profile: three's per-object
+program checks (`getProgram`) between skinned and plain meshes. A campaign level with its AI is ~1900 draw
 calls, of which the AI's skinned meshes are about 450 (223 meshes, drawn
 and shadowed).
 

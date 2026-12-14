@@ -2,7 +2,7 @@
 // `bun run build`. Not a test (bunfig.toml roots `bun test` at ./test).
 //
 //   bun run bench:viewer [--games ID,ID] [--server URL] [--runs N]
-//                        [--throttle MBIT] [--pre JS] [--why] [--seconds S] [--chrome PATH] [--out FILE]
+//                        [--throttle MBIT] [--pre JS] [--why] [--shots DIR] [--seconds S] [--chrome PATH] [--out FILE]
 //
 // Serves the built site (dist/) on a loopback port, forwarding the API
 // (/v1) and the art manifest (/art) to --server (default
@@ -156,6 +156,7 @@ async function main() {
           const profile = process.argv.includes("--profile");
           if (profile) { await send("Profiler.enable"); await send("Profiler.setSamplingInterval", { interval: 200 }); await send("Profiler.start"); }
           if (arg("--pre")) { await evaluate(send, `(async () => { const s = window.h2Viewer; ${arg("--pre")}; s.invalidate(); })()`); await Bun.sleep(500); }
+          if (arg("--shots")) await shoot(send, arg("--shots")!, id);
           const ao = await measureFrames(send, seconds, true);
           if (profile) printProfile((await send("Profiler.stop")).profile);
           frame = { ao, noAo: await measureFrames(send, seconds, false) };
@@ -180,6 +181,22 @@ async function main() {
     await chrome.proc.exited;
     rmSync(profile, { recursive: true, force: true });
     server.stop(true);
+  }
+}
+
+/** --shots DIR: the replay paused 30% in with everything at rest, as PNGs (AO on and off) for pixel diffs (bench/diff.ts). */
+async function shoot(send: (m: string, p?: object) => Promise<any>, dir: string, id: string) {
+  await evaluate(send, `(async () => {
+    const pos = document.querySelector('input[aria-label="Replay position"]');
+    if (pos) { pos.value = String(Math.round(+pos.min + (+pos.max - +pos.min) * 0.3)); pos.dispatchEvent(new Event('input', { bubbles: true })); }
+    await new Promise(r => setTimeout(r, 1500));
+    const b = document.querySelector('.replay-bar button.play');
+    if (b && b.getAttribute('aria-label') === 'Pause') b.click();
+  })()`);
+  for (const ao of (process.argv.includes("--noao-first") ? [false, true] : [true, false])) {
+    await evaluate(send, `(async () => { window.h2Viewer.setAo(${ao}); window.h2Viewer.invalidate(); await new Promise(r => setTimeout(r, 5000)); })()`);
+    const shot = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(dir, `${id}-${ao ? "ao" : "noao"}.png`), Buffer.from(shot.data, "base64"));
   }
 }
 
