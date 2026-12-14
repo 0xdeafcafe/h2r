@@ -887,7 +887,12 @@ struct Drive {
     /// Each game's agent socket is up (`agent: listening`): no press
     /// before then, so a game still building isn't pressed into "stuck".
     ready: Vec<bool>,
+    /// When each game's `ui.campaign` was last read.
+    campaign_at: Vec<u64>,
 }
+
+/// How often a picking host's `ui.campaign` is read.
+const CAMPAIGN_READ_MS: u64 = 400;
 
 impl Drive {
     fn new(games: &[Game], roles: &Roles, target: Option<Target>) -> Self {
@@ -913,6 +918,7 @@ impl Drive {
             clients: games.iter().map(|_| None).collect(),
             started: false,
             ready: games.iter().map(|_| false).collect(),
+            campaign_at: games.iter().map(|_| 0).collect(),
         }
     }
 
@@ -942,6 +948,18 @@ impl Drive {
             if !self.ready.get(i).copied().unwrap_or(false) {
                 continue;
             }
+            if self.drivers[i].wants_campaign()
+                && now.saturating_sub(self.campaign_at[i]) >= CAMPAIGN_READ_MS
+            {
+                self.campaign_at[i] = now;
+                match self.read_campaign(i, game) {
+                    Ok(v) => self.drivers[i].campaign(now, v),
+                    Err(e) => sup.note(
+                        i,
+                        &format!("coop-drive: {}: ui.campaign failed: {e:#}", game.tag),
+                    )?,
+                }
+            }
             if let Some(p) = self.drivers[i].poll(now) {
                 let line = self.drivers[i].press_line(&p);
                 sup.note(i, &line)?;
@@ -957,6 +975,28 @@ impl Drive {
             }
         }
         Ok(())
+    }
+
+    /// The game's `ui.campaign`, for its driver's game pick.
+    fn read_campaign(&mut self, i: usize, game: &Game) -> Result<coop_drive::CampaignView> {
+        let c = self.client(i, game)?;
+        match c.call(agent_proto::method::UI_CAMPAIGN, serde_json::json!({})) {
+            Ok(v) => Ok(coop_drive::CampaignView::from_json(&v)),
+            Err(e) => {
+                self.clients[i] = None;
+                bail!("ui.campaign: {e}");
+            }
+        }
+    }
+
+    fn client(&mut self, i: usize, game: &Game) -> Result<&mut agent_proto::Client> {
+        if self.clients[i].is_none() {
+            let c = agent_proto::Client::connect(&game.agent)
+                .with_context(|| format!("connecting to {}", game.agent.display()))?;
+            c.set_timeout(Some(Duration::from_secs(3)))?;
+            self.clients[i] = Some(c);
+        }
+        Ok(self.clients[i].as_mut().expect("connected above"))
     }
 
     fn send(&mut self, i: usize, game: &Game, p: &coop_drive::Press) -> Result<()> {

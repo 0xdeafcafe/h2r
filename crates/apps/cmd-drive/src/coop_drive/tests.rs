@@ -504,9 +504,9 @@ fn a_fresh_profile_is_pressed_through_to_the_main_menu() {
             break;
         }
     }
-    assert_eq!(presses, ["a", "a", "down", "a"], "{presses:?}");
+    // Then DOWN toward Xbox Live from the main menu, as always.
+    assert_eq!(presses, ["a", "a", "down", "a", "down"], "{presses:?}");
     assert!(!d.done());
-    assert!(d.at_main());
 }
 
 #[test]
@@ -750,29 +750,76 @@ fn presses(d: &mut Driver, t: &mut u64, ms: u64) -> Vec<&'static str> {
     v
 }
 
+fn view(page: &str, rows: &[&str], focused: Option<u32>, game: Option<&str>) -> CampaignView {
+    CampaignView {
+        page: page.into(),
+        rows: rows.iter().map(|r| r.to_string()).collect(),
+        focused_row: focused,
+        game: game.map(str::to_string),
+    }
+}
+
+/// The pages as `ui.campaign` read them on run 20261214-145324's data
+/// (Halo 1 and Halo 2 installed).
 #[test]
 fn an_imported_campaign_is_picked_before_xbox_live() {
-    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(2, 1)));
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
     d.line(0, "Alpha", "ui: screen none");
     d.line(10, "Alpha", "coop-live: lobby mode 4294967295");
     let mut t = 0;
     // The main menu: A on Campaign, nothing for Xbox Live yet.
     assert_eq!(presses(&mut d, &mut t, 5000), ["a"]);
-    // The picker (any screen of ours): DOWN to row 2, A.
-    d.line(t, "Alpha", "ui: screen 0x31 (window 1, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 6000), ["down", "down", "a"]);
-    // Campaign Options: back to the picker, then to the main menu.
-    d.line(t, "Alpha", "ui: screen 0xda (window 3, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 4000), ["b", "b"]);
-    // The main menu again: Xbox Live as always.
-    d.line(t, "Alpha", "ui: screen none");
+    assert!(d.wants_campaign());
+    // Campaign's home page: A on New Campaign (row 0).
+    d.campaign(t, view("home", &["new_campaign", "co_op"], Some(0), None));
+    assert_eq!(presses(&mut d, &mut t, 4000), ["a"]);
+    // The game picker, Halo 1 on row 0 with the cursor on Halo 2: UP, A.
+    d.campaign(t, view("picker", &["halo1", "halo2"], Some(1), None));
+    assert_eq!(presses(&mut d, &mut t, 4000), ["up", "a"]);
+    // Halo 1's levels page: back to the main menu.
+    d.campaign(t, view("levels", &[], None, Some("halo1")));
+    assert_eq!(presses(&mut d, &mut t, 5000), ["b", "b", "b"]);
+    // The main menu again (page `other`): Xbox Live as always.
+    d.campaign(t, view("other", &[], None, None));
     assert_eq!(presses(&mut d, &mut t, 4000), ["down", "a"]);
+    assert!(!d.wants_campaign());
     assert!(
         d.take_said()
             .iter()
             .any(|s| s.contains("picked the game halo1")),
     );
 }
+
+/// The levels page of another game is not the pick.
+#[test]
+fn another_games_levels_page_is_not_the_pick() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
+    d.line(0, "Alpha", "ui: screen none");
+    d.line(10, "Alpha", "coop-live: lobby mode 4294967295");
+    let mut t = 0;
+    presses(&mut d, &mut t, 5000);
+    d.campaign(t, view("home", &["new_campaign", "co_op"], Some(0), None));
+    presses(&mut d, &mut t, 4000);
+    d.campaign(t, view("picker", &["halo1", "halo2"], Some(0), None));
+    assert_eq!(presses(&mut d, &mut t, 4000), ["a"]);
+    d.campaign(t, view("levels", &[], None, Some("halo2")));
+    assert!(presses(&mut d, &mut t, 4000).is_empty());
+}
+
+/// Signing in flashes `0xb6` and `0xee` before the main menu: the host
+/// still picks its game first.
+#[test]
+fn the_sign_in_flash_of_campaign_screens_is_not_the_way_to_live() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
+    d.line(37_560, "Alpha", "ui: screen 0xb6 (window 1, slot 4)");
+    d.line(37_688, "Alpha", "ui: screen 0xee (window 1, slot 4)");
+    d.line(38_117, "Alpha", "ui: screen none (slot 4: window 5 active 0x84537e90 pending 0x84539070 list [0xffff/0x4588b0]; slot 0: no window)");
+    d.line(38_137, "Alpha", "coop-live: lobby mode 4294967295");
+    let mut t = 30_000;
+    assert_eq!(presses(&mut d, &mut t, 12_000), ["a"]);
+    assert!(d.wants_campaign(), "{:?}", d.step);
+}
+
 
 #[test]
 fn game_picker_retries_count_across_the_trips_through_boot() {

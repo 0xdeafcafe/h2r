@@ -384,11 +384,14 @@ installed. `--dry-run` prints the resolved level and its picker row.
 
 With `--drive` the host (`coop_drive::Driver::with_target`):
 
-1. On the main menu, A on Campaign opens the game picker; DOWN to the
-   campaign's row, A sets the game (the lobby's level list shows the last
-   game picked, [campaign-picker.md](../../games/h1-runtime/campaign-picker.md));
-   Campaign Options (`0xda`) opens, then B twice to the main menu. Xbox
-   Live and Co-op Campaign follow as in 12.6.
+1. On the main menu, A on Campaign. The campaign pages read as no
+   screen, so the harness reads `ui.campaign` every 400 ms while the host
+   picks, and the driver goes by its `page`, `rows` and `focused_row`:
+   on `home`, to `new_campaign`, A; on `picker`, to the game's key
+   (`halo1`), A, which sets the game (the lobby's level list shows the
+   last game picked, [campaign-picker.md](../../games/h1-runtime/campaign-picker.md));
+   on `levels` with that `game`, B three times; on `other`, the main
+   menu. Xbox Live and Co-op Campaign follow as in 12.6.
 2. On `coop-live: hosting`, in the lobby: DOWN to Change Level
    (`coop_drive::LOBBY_LEVEL_ROW`, row 1; retried one row down), A, the
    level list (screen 11), DOWN to the level's place, A, then UP to Start
