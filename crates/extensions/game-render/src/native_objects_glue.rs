@@ -3840,7 +3840,7 @@ impl ObjectsPass {
         let live = self.live_objects(t.lighting);
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, atmosphere,
-            live.as_ref().map(|f| native_render::object_program_gpu::IssueLight::Body(f)), false)?;
+            live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), false)?;
         Ok(draws)
     }
 }
@@ -3930,7 +3930,7 @@ impl ObjectsPass {
         let live = self.live_objects(t.lighting);
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, None,
-            live.as_ref().map(|f| native_render::object_program_gpu::IssueLight::Body(f)), true)
+            live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), true)
     }
 }
 

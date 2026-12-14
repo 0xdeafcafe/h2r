@@ -397,7 +397,9 @@ impl Host for Glue {
         let mut row20 = layer_entry.c18.row20();
         {
             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
+            let tint = owner_tint();
             for instance in scene.instances_of(view) {
+                let owner = lit_instance(instance, tint);
                 if !set.definitions.contains_key(&(instance.model as u16)) {
                     if let Some(why) = models.failed.lock().unwrap_or_else(|e| e.into_inner()).get(&instance.model) {
                         panic!("one_frame: first-person model {:#x} failed to load: {why}", instance.model);
@@ -410,7 +412,7 @@ impl Host for Glue {
                 }
                 let lit = lit.as_ref().expect("one_frame: first-person geometry unavailable");
                 for part in scene.parts_of(instance) {
-                    let mut draw = lit.plan_part_of(instance.model, scene, instance, part, &states, time,
+                    let mut draw = lit.plan_part_of(instance.model, scene, &owner, part, &states, time,
                         view.structure_parameters.as_ref(), false, row20).unwrap_or_else(|why| {
                             panic!("one_frame: first-person model {:#x} part {:?}: {why}", instance.model, part.key)
                         });
@@ -427,7 +429,12 @@ impl Host for Glue {
             for pass in scene.layers_of(view) {
                 let mut planned = Vec::new();
                 for item in scene.items_of(pass) {
-                    match lit.plan_layer_item(item.model, pass.layer, scene, pass, item, &layer_entry) {
+                    let mut item = std::borrow::Cow::Borrowed(item);
+                    if let Some(tint) = tint && item.lighting.is_some() {
+                        let light = &mut item.to_mut().lighting;
+                        *light = light.take().map(|l| tint_owner(l, tint));
+                    }
+                    match lit.plan_layer_item(item.model, pass.layer, scene, pass, &item, &layer_entry) {
                         Ok(made) => {
                             layer_entry.c18 = lit.c18_after(item.model, layer_entry.c18, &made);
                             layer_names.extend(std::iter::repeat_n(
@@ -514,11 +521,7 @@ impl Host for Glue {
             let texaccum = crate::native_objects_glue::frame_accumulation(&draws);
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
-                stage: Box::new(FirstPersonPass {
-                    models, draws, texaccum,
-                    lights: scene.instances_of(view).iter()
-                        .filter_map(|i| Some((i.key, i.lighting.clone()?))).collect(),
-                }),
+                stage: Box::new(FirstPersonPass { models, draws, texaccum }),
             });
         }
         // The Halo 3 parts after layer 3's, opaque, lit by the owner's probe
@@ -806,7 +809,6 @@ impl Glue {
         let pass = Box::new(FirstPersonPass {
             models: Arc::clone(gpu),
             draws: draws.to_vec(),
-            lights: Vec::new(),
             texaccum: texaccum.map(|t| t.size),
         });
         let view = render_bridge::one_frame::scene_view(mem
@@ -955,6 +957,7 @@ fn plan_parts(
     };
     // Hardware `c[20]` through the parts: the bank's register 2, then
     // what each drawn pass that declares it leaves.
+    let tint = owner_tint();
     let mut row20 = crate::native_objects_glue::bank_row20(mem);
     for &index in parts {
         let planned = (|| -> Result<(u32, PlannedDraw), String> {
@@ -988,7 +991,8 @@ fn plan_parts(
                 return Err("the stencil bracket of the geometry draw, where the draw state does not hold stencil mode 1, which its epilogue leaves".into());
             }
             let lit = lit.as_ref().ok_or("no first-person model is uploaded")?;
-            let mut draw = lit.plan_part_of(model, scene, instance, part, &entry.states, time, entry.structure.as_ref(), false, row20)?;
+            let owner = lit_instance(instance, tint);
+            let mut draw = lit.plan_part_of(model, scene, &owner, part, &entry.states, time, entry.structure.as_ref(), false, row20)?;
             row20 = lit.row20_after(model, row20, &draw);
             if marked {
                 native_render::object_state::mark(&mut draw.state);
@@ -1095,10 +1099,21 @@ fn h3_draws(
     out
 }
 
-/// One first-person call's preplanned draws.
-/// Preserve the owner's local lighting at the authored sun. Only the
-/// ambient, key and secondary colours follow the change in daylight.
-/// Directions, animation inputs, change colours and emissive maps stay put.
+/// The same owner lights the layer 1 accumulation and the layer 3 parts
+/// that read it. Tint the inputs before either material resolves its rows.
+fn owner_tint() -> Option<[f32; 3]> {
+    if !native_render::sun_world::receive_enabled() {
+        return None;
+    }
+    let mut tint = native_render::sky_visibility::day_scale();
+    if let Some(n) = native_render::cluster_light::night_now() {
+        let open = native_render::sky_visibility::OPEN_SKY;
+        tint = std::array::from_fn(|k| tint[k] * (1.0 - n.night) + n.night * n.sky_hemi[0][k] / open[k]);
+    }
+    (tint != [1.0; 3]).then_some(tint)
+}
+
+/// Keep directions, animation inputs, change colours and emissive maps.
 fn tint_owner(mut light: frame_scene::Lighting, tint: [f32; 3]) -> frame_scene::Lighting {
     // Object lighting +0x10, +0x30, +0x48 (level_light::ObjectLight).
     for start in [4, 12, 18] {
@@ -1109,8 +1124,16 @@ fn tint_owner(mut light: frame_scene::Lighting, tint: [f32; 3]) -> frame_scene::
     light
 }
 
+fn lit_instance(instance: &frame_scene::Instance, tint: Option<[f32; 3]>) -> std::borrow::Cow<'_, frame_scene::Instance> {
+    let mut out = std::borrow::Cow::Borrowed(instance);
+    if let (Some(tint), Some(light)) = (tint, &instance.lighting) {
+        out.to_mut().lighting = Some(tint_owner(light.clone(), tint));
+    }
+    out
+}
+
+/// One first-person call's preplanned draws.
 struct FirstPersonPass {
-    lights: Vec<(frame_scene::InstanceKey, frame_scene::Lighting)>,
     models: Arc<Models>,
     draws: Vec<(u32, PlannedDraw)>,
     /// Logical dimensions used by engine texture 3.
@@ -1137,16 +1160,7 @@ impl FirstPersonPass {
         }
         let view = ViewInputs { size: target.size, ..*request };
         let accumulation = crate::native_objects_glue::texaccum_level(target, self.texaccum)?;
-        let mut tint = native_render::sky_visibility::day_scale();
-        if let Some(n) = native_render::cluster_light::night_now() {
-            let open = native_render::sky_visibility::OPEN_SKY;
-            tint = std::array::from_fn(|k| tint[k] * (1.0 - n.night) + n.night * n.sky_hemi[0][k] / open[k]);
-        }
-        let sample = |key| self.lights.iter().find(|(id, _)| *id == key)
-            .map(|(_, light)| tint_owner(light.clone(), tint));
-        let live = (target.lighting == gfx::external::Lighting::Dynamic && tint != [1.0; 3])
-            .then_some(native_render::object_program_gpu::IssueLight::FirstPerson(&sample));
-        let draws = lit.draws_with_view(
+        let draws = lit.draws(
             &target.device,
             &target.queue,
             &target.uploads,
@@ -1157,7 +1171,6 @@ impl FirstPersonPass {
             crate::native_world_glue::projection_factor(),
             &self.draws,
             accumulation,
-            None, None, None, None, live, false,
         )?;
         Ok(draws)
     }
