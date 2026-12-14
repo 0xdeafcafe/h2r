@@ -151,6 +151,9 @@ pub fn sheet(original: &(u32, u32, Vec<u8>), candidates: &[(u32, u32, Vec<u8>)],
 #[derive(Clone, Debug)]
 pub struct LikeSet {
     pub id: u64,
+    /// The bitmap as the request named it (the Make window's `like`): the
+    /// window shows only the sets of the image it is on.
+    pub key: String,
     pub bitmap: String,
     pub image: usize,
     pub traits: Traits,
@@ -161,6 +164,9 @@ pub struct LikeSet {
     pub dir: PathBuf,
     pub original: PathBuf,
     pub sheet: Option<PathBuf>,
+    /// Why the sheet could not be made; it is not tried again until
+    /// `App::make_like_retry_sheet`.
+    pub sheet_error: Option<String>,
     /// What Keep wrote.
     pub kept: Option<Value>,
 }

@@ -143,6 +143,7 @@ impl App {
         ));
         self.maker.sets.push(LikeSet {
             id,
+            key: req.bitmap.clone(),
             bitmap: slot.bitmap,
             image: slot.image,
             traits,
@@ -152,6 +153,7 @@ impl App {
             dir,
             original,
             sheet: None,
+            sheet_error: None,
             kept: None,
         });
         Ok(id)
@@ -197,8 +199,10 @@ impl App {
             candidates.push(c);
         }
         let mut sheet = set.sheet.clone();
-        let mut sheet_error = None;
-        if !running && !pictures.is_empty() && sheet.is_none() {
+        // A sheet that failed is not built again each frame: Retry preview
+        // (`make_like_retry_sheet`) asks for it.
+        let mut sheet_error = set.sheet_error.clone();
+        if !running && !pictures.is_empty() && sheet.is_none() && sheet_error.is_none() {
             let built = std::fs::read(&set.original)
                 .map_err(|e| e.to_string())
                 .and_then(|b| bitmap_edit::decode_png(&b).map_err(|e| e.to_string()))
@@ -215,8 +219,15 @@ impl App {
             }
             if let Some(s) = self.maker.set_mut(set.id) {
                 s.sheet = sheet.clone();
+                s.sheet_error = sheet_error.clone();
             }
         }
+        let sheet_state = match (&sheet, &sheet_error) {
+            (Some(_), _) => "ready",
+            (None, Some(_)) => "failed",
+            (None, None) if !running && pictures.is_empty() => "none",
+            (None, None) => "pending",
+        };
         let state = if running {
             "running"
         } else if pictures.is_empty() {
@@ -236,9 +247,44 @@ impl App {
             "original": {"path": set.original.display().to_string(), "note": "the asset's own picture: shown beside the candidates, never sent to a generator"},
             "candidates": candidates,
             "sheet": sheet.map(|p| p.display().to_string()),
+            "sheet_state": sheet_state,
             "sheet_error": sheet_error,
             "kept": set.kept,
         }))
+    }
+
+    /// Retry preview: the next `make_like_report` builds set `id`'s sheet
+    /// again after it failed.
+    pub fn make_like_retry_sheet(&mut self, id: u64) {
+        if let Some(s) = self.maker.set_mut(id) {
+            s.sheet_error = None;
+        }
+    }
+
+    /// The newest set made like image `image` of `bitmap` (as the Make
+    /// window names it), not another image's.
+    pub fn make_like_latest(&self, bitmap: &str, image: usize) -> Option<u64> {
+        self.maker.sets.iter().rev().find(|s| s.key == bitmap && s.image == image).map(|s| s.id)
+    }
+
+    /// The window's Keep: [`Self::make_like_keep`], refused when set `id`
+    /// was made like another image than `like`, the one the window is on.
+    pub fn make_like_keep_for(
+        &mut self,
+        like: (&str, usize),
+        id: u64,
+        candidate: usize,
+        package: &str,
+        tag: &str,
+    ) -> Result<Value, CopyRefusal> {
+        let set = self.maker.set(id).ok_or_else(|| CopyRefusal::Params(format!("no set {id}")))?;
+        if (set.key.as_str(), set.image) != like {
+            return Err(refused(format!(
+                "set {id} was made like {} image {}, not {} image {}: make candidates for this image first",
+                set.key, set.image, like.0, like.1
+            )));
+        }
+        self.make_like_keep(id, candidate, package, tag)
     }
 
     /// The owner's Keep: candidate `candidate` of set `id` into the local
@@ -374,6 +420,29 @@ impl App {
         .ok_or_else(|| "no run: make.code.run starts one".to_owned())
     }
 
+    /// The newest run of `script`, not another script's.
+    pub fn make_code_latest(&self, script: &Path) -> Option<u64> {
+        self.maker.runs.iter().rev().find(|r| r.script.as_path() == script).map(|r| r.id)
+    }
+
+    /// The window's Keep: [`Self::make_code_keep`], refused when run `id`
+    /// makes another kind than `want`, the maker the window has chosen.
+    pub fn make_code_keep_as(
+        &mut self,
+        want: Made,
+        id: u64,
+        package: &str,
+        tag: &str,
+        replace: bool,
+    ) -> Result<Value, CopyRefusal> {
+        let run = self.maker.run(id).ok_or_else(|| CopyRefusal::Params(format!("no run {id}")))?;
+        let makes = if run.described.output == "wav" { Made::Sound } else { Made::Bitmap };
+        if makes != want {
+            return Err(refused(format!("run {id} makes a {}, not a {}", made_word(makes), made_word(want))));
+        }
+        self.make_code_keep(id, package, tag, replace)
+    }
+
     /// The owner's Keep of a finished run: the output is imported as a
     /// bitmap or sound item for `tag`, and the script, its parameter values
     /// and a provenance record go into the asset's own recipe folder
@@ -506,6 +575,14 @@ pub fn check_code_name(name: &str) -> Result<(), String> {
         return Err(format!("name: lowercase letters, digits, - and _, not {name:?}"));
     }
     Ok(())
+}
+
+/// `bitmap` or `sound`.
+pub fn made_word(made: Made) -> &'static str {
+    match made {
+        Made::Bitmap => "bitmap",
+        Made::Sound => "sound",
+    }
 }
 
 /// The recipe folder of the asset whose source is `file` (`bitmaps/rust.png`)
@@ -852,6 +929,16 @@ impl App {
             .expect("every kind has both routes");
         if let Some(why) = cell.none {
             return Err(format!("{} by {}: {why}", kind.label(), route.label()));
+        }
+        // Another maker starts clean: no draft values, verdict or line of
+        // the last one carry over to it.
+        if self.maker.ui.chosen != Some((kind, route)) {
+            let m = &mut self.maker.ui;
+            m.values.clear();
+            m.pending_run = false;
+            m.replace_recipe = false;
+            m.line.clear();
+            m.check.clear();
         }
         self.maker.ui.chosen = Some((kind, route));
         Ok(cell)

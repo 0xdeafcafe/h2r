@@ -238,6 +238,11 @@ fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_cont
     };
     assert_eq!(r["state"], "done", "{r}");
     assert_eq!(r["script_current"], true);
+    // The window shows this script's newest run, and its Sound maker does
+    // not keep a bitmap.
+    assert_eq!(app.make_code_latest(&script), Some(again));
+    let as_sound = app.make_code_keep_as(crate::app::new_asset::Made::Sound, again, "mine", "ui\\swatch", false);
+    assert!(matches!(as_sound, Err(crate::app::assets::CopyRefusal::Refused(_))), "{as_sound:?}");
     // The owner's Keep puts the output, the script and its values in the
     // package: the recipe in the asset's own folder.
     let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": again, "package": "mine", "tag": "ui\\swatch"}));
@@ -332,9 +337,45 @@ fn keep_waits_for_the_preview_of_the_candidates_beside_the_original() {
     let early = api.call(&mut app, m::MAKE_LIKE_KEEP, keep.clone());
     assert_eq!(code_of(early), code::REFUSED);
     assert!(!t.path("data/packages/mine/bitmaps/early.png").exists());
+    assert_eq!(call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}))["sheet_state"], "pending");
+    // The sheet fails (its original is gone): it says why, Keep stays
+    // refused, and it is not built again until Retry preview.
+    let original = std::path::PathBuf::from(
+        call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}))["original"]["path"].as_str().unwrap(),
+    );
+    let bytes = std::fs::read(&original).unwrap();
+    std::fs::remove_file(&original).unwrap();
     go.send(()).unwrap();
-    let done = finish(&mut api, &mut app, set);
+    let failed = finish(&mut api, &mut app, set);
+    assert_eq!(failed["sheet_state"], "failed", "{failed}");
+    assert!(failed["sheet_error"].as_str().is_some_and(|e| !e.is_empty()), "{failed}");
+    std::fs::write(&original, bytes).unwrap();
+    let again = call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}));
+    assert_eq!(again["sheet_state"], "failed", "a failed sheet waits for Retry preview");
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_LIKE_KEEP, keep.clone())), code::REFUSED);
+    app.make_like_retry_sheet(set);
+    let done = call(&mut api, &mut app, m::MAKE_LIKE_RESULT, json!({"set": set}));
+    assert_eq!(done["sheet_state"], "ready", "{done}");
     assert!(done["sheet"].is_string(), "{done}");
     let k = call(&mut api, &mut app, m::MAKE_LIKE_KEEP, keep);
     assert_eq!(k["tag"], "tag:bitm:ui\\early");
+}
+
+#[test]
+fn the_window_keeps_only_the_set_made_like_the_image_it_is_on() {
+    let t = Temp::new("make-like-mine");
+    let (mut api, mut app, _) = open(&t);
+    assert_eq!(app.make_like_latest("floor", 0), None, "no set yet");
+    let set = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}))["set"].as_u64().unwrap();
+    finish(&mut api, &mut app, set);
+    assert_eq!(app.make_like_latest("floor", 0), Some(set));
+    // Another image has no candidates: the window shows none, and a Keep
+    // of this set for it is refused and writes nothing.
+    assert_eq!(app.make_like_latest("floor", 1), None);
+    assert_eq!(app.make_like_latest("other", 0), None);
+    let wrong = app.make_like_keep_for(("floor", 1), set, 0, "mine", "ui\\wrong");
+    assert!(matches!(wrong, Err(crate::app::assets::CopyRefusal::Refused(_))), "{wrong:?}");
+    assert!(!t.path("data/packages/mine/bitmaps/wrong.png").exists());
+    let k = app.make_like_keep_for(("floor", 0), set, 0, "mine", "ui\\right").unwrap();
+    assert_eq!(k["tag"], "tag:bitm:ui\\right");
 }

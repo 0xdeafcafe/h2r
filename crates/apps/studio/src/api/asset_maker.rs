@@ -32,9 +32,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_LIKE_RESULT,
-        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. A failed candidate carries the generator's `error` and `why`",
+        "A make.like set (the newest without `set`): its state, the measured traits, the style source with the cards cited, each candidate's picture, and the sheet (`scale` times game size, default 1) once every candidate has finished. `sheet_state` is pending, ready, failed (with `sheet_error`; it is built again only after the window's Retry preview) or none (no candidate made a picture). A failed candidate carries the generator's `error` and `why`",
         r#"{"set?":"integer","scale?":"integer (1 to 8)"}"#,
-        r#"{"set":"integer","state":"running|done|failed","traits":"object","source":"object","cite":"string","original":"{path}","candidates":"[{index,job,state,path?,size?,error?,why?}]","sheet":"path|null","kept":"object|null"}"#,
+        r#"{"set":"integer","state":"running|done|failed","traits":"object","source":"object","cite":"string","original":"{path}","candidates":"[{index,job,state,path?,size?,error?,why?}]","sheet":"path|null","sheet_state":"pending|ready|failed|none","sheet_error":"string|null","kept":"object|null"}"#,
         r#"{"scale":1}"#,
     ),
     def(

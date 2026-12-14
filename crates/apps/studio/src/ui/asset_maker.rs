@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::controls::{self, ViewState};
 use crate::app::App;
-use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, check_code_name, recipe_dir};
+use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, check_code_name, made_word, recipe_dir};
 use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
@@ -85,7 +85,7 @@ fn body(ui: &Ui, app: &mut App) {
             controls::note(ui, cell.input, None);
             code_source(ui, app, like.as_ref());
             target(ui, app);
-            code_run(ui, app);
+            code_run(ui, app, if kind == MakeKind::Sound { Made::Sound } else { Made::Bitmap });
         }
         (MakeKind::Shader | MakeKind::Effect, MakeRoute::Classic) => {
             let group = if kind == MakeKind::Shader { *b"shad" } else { *b"effe" };
@@ -224,24 +224,52 @@ fn keep_off(ui: &Ui, app: &mut App, made: Made, recipe: bool) -> Option<String> 
     (!m.replace_recipe).then(|| "Choose another tag, or replace the recipe there".to_owned())
 }
 
+/// The candidates made like the image the window is on: never another
+/// image's set. Keep waits for the comparison sheet.
 fn like_set(ui: &Ui, app: &mut App) {
-    let Ok(r) = app.make_like_report(None, 1) else {
+    let Some((bitmap, image)) = app.maker.ui.like.clone() else {
+        return;
+    };
+    let Some(id) = app.make_like_latest(&bitmap, image) else {
+        return;
+    };
+    let Ok(r) = app.make_like_report(Some(id), 1) else {
         return;
     };
     theme::section(ui, "Candidates");
-    ui.text(format!("Set {}: {}", r["set"], r["state"].as_str().unwrap_or("")));
+    ui.text(format!("Set {id} like {bitmap} image {image}: {}", r["state"].as_str().unwrap_or("")));
     ui.text_wrapped(r["cite"].as_str().unwrap_or(""));
     ui.text_disabled(r["source"]["note"].as_str().unwrap_or(""));
-    if let Some(sheet) = r["sheet"].as_str()
-        && controls::ghost(ui, "Open the original beside the candidates", "make-sheet")
-    {
-        let _ = std::process::Command::new("open").arg(sheet).spawn();
-    }
+    // The comparison sheet: the original beside the candidates. Nothing is
+    // kept before it is there to look at.
+    let sheet_off = match r["sheet_state"].as_str().unwrap_or("") {
+        "ready" => {
+            if let Some(sheet) = r["sheet"].as_str()
+                && controls::ghost(ui, "Open comparison", "make-sheet")
+            {
+                let _ = std::process::Command::new("open").arg(sheet).spawn();
+            }
+            ui.set_item_tooltip("The original beside the candidates, at game size");
+            None
+        }
+        "failed" => {
+            crate::ui::states::failed(ui, "The comparison sheet was not made", r["sheet_error"].as_str().unwrap_or(""));
+            if controls::action(ui, "Retry preview", "make-sheet-retry") {
+                app.make_like_retry_sheet(id);
+            }
+            Some("The comparison sheet failed: Retry preview")
+        }
+        "none" => Some("No candidate was made"),
+        _ => {
+            crate::ui::states::loading_step(ui, "Comparison pending: it is made once every candidate has finished");
+            Some("Wait for the comparison sheet")
+        }
+    };
     if let Some(tag) = r["kept"]["tag"].as_str() {
         kept(ui, tag, r["kept"]["package"].as_str().unwrap_or(""));
     }
     let off = keep_off(ui, app, Made::Bitmap, false);
-    let set = r["set"].as_u64().unwrap_or(0);
+    let off = sheet_off.map(str::to_owned).or(off);
     for c in r["candidates"].as_array().into_iter().flatten() {
         let i = c["index"].as_u64().unwrap_or(0) as usize;
         ui.text(format!("Candidate {i}: {}", c["state"].as_str().unwrap_or("")));
@@ -252,12 +280,13 @@ fn like_set(ui: &Ui, app: &mut App) {
             ui.same_line();
             if controls::action_off(ui, "Keep", &format!("make-keep-{i}"), off.as_deref()) {
                 let (p, t) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone());
-                app.maker.ui.line = match app.make_like_keep(set, i, &p, &t) {
+                app.maker.ui.line = match app.make_like_keep_for((bitmap.as_str(), image), id, i, &p, &t) {
                     Ok(_) => String::new(),
                     Err(e) => keep_words(&e),
                 };
                 app.maker.ui.check.clear();
             }
+            ui.set_item_tooltip(format!("Keeps candidate {i} of set {id} as a bitmap, made like {bitmap} image {image}"));
         }
     }
 }
@@ -289,9 +318,8 @@ fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
         };
     }
     controls::same_line_if_fits(ui, "Run");
-    let running = app.maker.runs.last().is_some_and(|r| {
-        r.script == std::path::Path::new(&app.maker.ui.script) && r.state_name() == "running"
-    });
+    let latest = app.make_code_latest(std::path::Path::new(&app.maker.ui.script));
+    let running = latest.and_then(|id| app.maker.run(id)).is_some_and(|r| r.state_name() == "running");
     if controls::action_off(ui, "Run", "make-run", ask_off.or(running.then_some("This script is running"))) {
         app.maker.ui.pending_run = false;
         let script = PathBuf::from(&app.maker.ui.script);
@@ -304,16 +332,18 @@ fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
     }
 }
 
-/// The newest run: its output, a control for each param and Keep.
-fn code_run(ui: &Ui, app: &mut App) {
-    let Ok(run) = app.make_code_report(None) else {
+/// The newest run of the script in the field: its output, a control for
+/// each param and Keep, for the kind the chosen maker makes only.
+fn code_run(ui: &Ui, app: &mut App, want: Made) {
+    let Some(id) = app.make_code_latest(std::path::Path::new(&app.maker.ui.script)) else {
         return;
     };
-    if run["script"].as_str() != Some(app.maker.ui.script.as_str()) {
+    let Ok(run) = app.make_code_report(Some(id)) else {
         return;
-    }
+    };
+    let makes = if run["output_kind"] == "wav" { Made::Sound } else { Made::Bitmap };
     theme::section(ui, "Script output");
-    ui.text(format!("Run {}: {}", run["id"], run["state"].as_str().unwrap_or("")));
+    ui.text(format!("Run {id} makes a {}: {}", made_word(makes), run["state"].as_str().unwrap_or("")));
     if let Some(out) = run["output"]["path"].as_str() {
         ui.text_wrapped(out);
         if controls::ghost(ui, "Open the output", "make-out") {
@@ -385,7 +415,6 @@ fn code_run(ui: &Ui, app: &mut App) {
     if app.maker.ui.values.iter().any(|(k, v)| &run["values"][k] != v) {
         return;
     }
-    let id = run["id"].as_u64().unwrap_or(0);
     if let Some(tag) = run["kept"]["tag"].as_str() {
         kept(ui, tag, run["kept"]["package"].as_str().unwrap_or(""));
     }
@@ -402,11 +431,23 @@ fn code_run(ui: &Ui, app: &mut App) {
         controls::readout(ui, &format!("The script changed since run {id}: it runs again"), Some(theme::WARN));
         return;
     }
-    let made = if run["output_kind"] == "wav" { Made::Sound } else { Made::Bitmap };
-    let off = keep_off(ui, app, made, true);
-    if controls::primary_action_off(ui, "Keep the script and its output", "make-code-keep", off.as_deref()) {
+    // A bitmap maker keeps a bitmap and a sound maker a sound.
+    if makes != want {
+        controls::readout(
+            ui,
+            &format!(
+                "This script makes a {}: choose {} by Classic to keep it",
+                made_word(makes),
+                if makes == Made::Sound { "Sound" } else { "Bitmap" }
+            ),
+            Some(theme::WARN),
+        );
+        return;
+    }
+    let off = keep_off(ui, app, makes, true);
+    if controls::primary_action_off(ui, &format!("Keep the script and its {}", made_word(makes)), "make-code-keep", off.as_deref()) {
         let (p, t, replace) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone(), app.maker.ui.replace_recipe);
-        app.maker.ui.line = match app.make_code_keep(id, &p, &t, replace) {
+        app.maker.ui.line = match app.make_code_keep_as(want, id, &p, &t, replace) {
             Ok(_) => String::new(),
             Err(e) => keep_words(&e),
         };

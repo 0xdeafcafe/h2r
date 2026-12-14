@@ -80,7 +80,7 @@ measured features. Keep records the source and result in the package.
 | Brief | Halo 2: `reference.brief` for an image, approved cards only (`api::reference::image_brief`). Another game: no card unless `cards` names some, because the bible's cards are Halo 2's; the set's `source` says `traits` and why. A cut that fails is said in `source.note`, never silent. |
 | Prompt | The brief's text (if any), the style-source line, the traits as sentences, then the caller's `notes` (`asset_maker::like_prompt`). |
 | Generate | `n` (1 to 4, default 3) `image.generate`-style jobs at the original's size with **no references** and the brief stamp in their provenance. The source is the image source in use (Codex by default, `H2_IMAGEGEN`). |
-| Show | `make.like.result` builds `sheet.png`: original, then each candidate, at `scale` times game size over a checkerboard. |
+| Show | `make.like.result` builds `sheet.png`: original, then each candidate, at `scale` times game size over a checkerboard. Its `sheet_state` is `pending` until every candidate has finished, then `ready`, or `failed` with `sheet_error`. A failed sheet is not built again until **Retry preview** (`App::make_like_retry_sheet`). |
 | Keep | `make.like.keep` (owner's), refused until `make.like.result` has built the sheet: `import.bitmap` of the candidate, plus `<name>.provenance.json` naming the traits, the source and cards (`brief <sha> (index <rev>): cards ...` or `no card: <why>`), the prompt and the generator. |
 
 The original's pixels never reach a generator: the job has no reference, the brief is words and numbers, and the original's PNG and the sheet live under `<data>/reference/make/<set>/`, where a briefed job refuses any file (`ai.disc_upload`). The sheet is for the owner's eyes.
@@ -130,7 +130,9 @@ until it finishes. With all slots running, a new request returns `busy`.
 | Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
 | From the Image editor | its **Make one like this** and **Make with code** buttons open the window with Bitmap by AI maker or Bitmap by Classic chosen (`App::make_choose`, `ui/image_gen.rs`), skipping the table |
 | Destination | Choose a local package or create one [inline](new-asset.md#the-window), then enter a tag path. Both routes share this destination. Only **Keep** writes the asset. |
-| Candidates, Script output | what Keep writes (tag and source file) or why it cannot (`check_target`, [new-asset.md](new-asset.md#how-it-works)), then **Keep** |
+| Candidates | the newest set made like the image the window is on (`App::make_like_latest`), never another image's; the comparison sheet pending, **Open comparison** once ready, or its failure with **Retry preview**; then **Keep** on each finished candidate, off until the sheet is ready. The window's Keep refuses a set made like another image (`App::make_like_keep_for`) |
+| Script output | the newest run of the script in the field (`App::make_code_latest`) and the kind it makes. Keep is offered only to the maker of that kind: a WAV script under Bitmap says to choose Sound (`App::make_code_keep_as` refuses the mismatch) |
+| Keep | what it writes (tag and source file, and for a script its recipe folder) or why it cannot (`check_target`, [new-asset.md](new-asset.md#how-it-works)). Choosing another maker clears the draft values and the last line (`App::make_choose`) |
 
 ## Who may Keep
 
