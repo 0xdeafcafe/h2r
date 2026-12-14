@@ -165,6 +165,11 @@ mod tests {
         });
         assert_eq!(s.tally.ticks(), 3);
         assert_eq!(s.tally.resets(), 0);
+        s.tally.verification_mut().arena_probe = Some(sim_bench::diff::ArenaProbe {
+            tick: 42,
+            rows: vec![],
+            columns: vec![],
+        });
         drop(s);
 
         // Loading a keyframe from a film without a saved owner must clear
@@ -176,5 +181,6 @@ mod tests {
             .restore(&fresh.0)
             .unwrap();
         assert_eq!(fresh.0.lobby.lock().unwrap().owned_squad, None);
+        assert!(fresh.0.lock().tally.verification_mut().arena_probe.is_none());
     }
 }

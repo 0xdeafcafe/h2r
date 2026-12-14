@@ -852,6 +852,27 @@ pub struct PhaseMs {
     pub ms_per_tick: f64,
 }
 
+/// Inclusive timings within the match window. A callback can contain
+/// another callback or a store crossing, so the rows overlap.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TickDetail {
+    pub name: String,
+    pub ms_per_tick: f64,
+    pub calls_per_tick: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<TickItems>,
+}
+
+/// Per-tick traffic on a store crossing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TickItems {
+    pub unit: String,
+    pub read_per_tick: f64,
+    pub kept_per_tick: f64,
+    pub pages_per_tick: f64,
+    pub vouched_per_tick: f64,
+}
+
 /// The tick driver's time per phase over a match (docs/engine/sim-rewrite.md,
 /// "The tick driver"; `sim.ledger` reads the same totals live).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -870,6 +891,8 @@ pub struct TickPhases {
     pub outside: Option<Outside>,
     /// The 29 phases in retail order.
     pub phases: Vec<PhaseMs>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breakdown: Vec<TickDetail>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -907,6 +930,27 @@ impl TickPhases {
         });
     }
 
+    /// Add one delta from the match's starting and ending snapshots.
+    /// Traffic is (unit, read, kept, pages written, vouched crossings).
+    pub fn detail(&mut self, name: String, ns: u64, calls: u64, traffic: Option<(&str, u64, u64, u64, u64)>) {
+        if calls == 0 || self.ticks == 0 {
+            return;
+        }
+        let mean = |total: u64| total as f64 / self.ticks as f64;
+        self.breakdown.push(TickDetail {
+            name,
+            ms_per_tick: mean(ns) / 1e6,
+            calls_per_tick: mean(calls),
+            items: traffic.map(|(unit, read, kept, pages, vouched)| TickItems {
+                unit: unit.to_owned(),
+                read_per_tick: mean(read),
+                kept_per_tick: mean(kept),
+                pages_per_tick: mean(pages),
+                vouched_per_tick: mean(vouched),
+            }),
+        });
+    }
+
     /// The means over `ticks` ticks of the match: `tick_ns` in the body,
     /// `loop_ns` over `loops` entry-to-entry spans, and `(name, ns)` per
     /// phase. `None` for no ticks.
@@ -926,6 +970,7 @@ impl TickPhases {
             tick_ms_per_tick: ms(tick_ns, ticks),
             outside: None,
             loop_ms_per_tick: (loops > 0).then(|| ms(loop_ns, loops)),
+            breakdown: Vec::new(),
             phases: phases
                 .into_iter()
                 .map(|(name, ns)| PhaseMs { name, ms_per_tick: ms(ns, ticks) })
@@ -1081,6 +1126,8 @@ pub struct TickCursor {
 pub struct Verification {
     hashes: Vec<(u32, u64, Option<u64>)>,
     components: crate::diff::Recorder,
+    /// Travels with the ordered records and resets with the component series.
+    pub arena_probe: Option<crate::diff::ArenaProbe>,
     rolling: Rolling,
     census: CensusTally,
 }
@@ -1602,7 +1649,10 @@ impl Tally {
                     arena: arena.map(|h| format!("{h:016x}")),
                 })
                 .collect(),
-            state_components_v1: self.verification.components.finish(),
+            state_components_v1: self.verification.components.finish().map(|mut series| {
+                series.arena_probe.clone_from(&self.verification.arena_probe);
+                series
+            }),
             state_digest_v1: self.verification.rolling.report(),
             game_seconds: speed.game_seconds(),
             wall: Wall {
@@ -1883,6 +1933,27 @@ mod tests {
         let out = t.outside.unwrap();
         assert_eq!((out.slices, out.preemptions), (12, 1));
         assert_eq!((out.ms_per_gap, out.boundary_ms_per_tick), (2., -0.5));
+    }
+
+    #[test]
+    fn tick_breakdown_keeps_old_reports_readable_and_counts_store_traffic() {
+        let mut phases = TickPhases::over(4, 8_000_000, 0, 0, []).unwrap();
+        let old = serde_json::to_value(&phases).unwrap();
+        assert!(old.get("breakdown").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(old).unwrap(), phases);
+        phases.detail("unused".into(), 10, 0, None);
+        phases.detail("store/heap".into(), 500_000, 12, Some(("bytes", 20, 40, 8, 9)));
+        phases.detail("call/sync".into(), 1_000_000, 10, None);
+        let json = serde_json::to_value(&phases).unwrap();
+        let rows = json["breakdown"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["ms_per_tick"], 0.125);
+        assert_eq!(rows[0]["calls_per_tick"], 3.0);
+        assert_eq!(rows[0]["items"]["read_per_tick"], 5.0);
+        assert_eq!(rows[0]["items"]["kept_per_tick"], 10.0);
+        assert_eq!(rows[0]["items"]["vouched_per_tick"], 2.25);
+        assert!(rows[1].get("items").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(json).unwrap(), phases);
     }
 
     #[test]

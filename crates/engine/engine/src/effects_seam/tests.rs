@@ -245,3 +245,32 @@ fn a_parent_the_store_lacks_panics_by_name() {
     t.alloc(e).unwrap();
     run_row(t, Some(Arc::new(Mutex::new(objects))), answer);
 }
+
+#[test]
+fn a_nested_write_is_repaired_before_the_next_effect_even_on_the_last_partial_page() {
+    use super::host::publish_view;
+    let mut players = sim_players::PlayersState::default();
+    let address = 0x600ffdu32;
+    players.first_person.addr = address;
+    players.first_person.bytes.fill(0x5a);
+    let len = players.first_person.bytes.len();
+    let mut guest = FakeGuest::new();
+    guest.map(address & !4095, 0xb000);
+    assert_eq!(publish_view(&mut guest, &players, false), Ok(len));
+    assert_eq!(publish_view(&mut guest, &players, true), Ok(0));
+
+    let nested = |m: &mut dyn GuestMemory, offset: usize| m.write(address + offset as u32, &[0x11]).unwrap();
+    for offset in [0, 3, 0x2060, len - 1] {
+        nested(&mut guest, offset);
+        let mut reference = guest.clone();
+        assert_eq!(publish_view(&mut reference, &players, false), Ok(len));
+        assert_eq!(publish_view(&mut guest, &players, true), Ok(len));
+        assert_eq!(guest.bytes(address, len), reference.bytes(address, len));
+        assert_eq!(publish_view(&mut guest, &players, true), Ok(0));
+    }
+    // A refused comparison must take the same fault as a full publication.
+    let mut missing = FakeGuest::new();
+    let error = publish_view(&mut missing, &players, true).unwrap_err();
+    assert!(error.write);
+    assert_eq!(publish_view(&mut missing, &players, false), Err(error));
+}

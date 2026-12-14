@@ -320,15 +320,15 @@ impl Want {
     }
 
     /// The call with the shell's frame and the tick record kept clear.
-    pub fn guest_call(&self) -> GuestCall {
+    pub fn guest_call(self) -> GuestCall {
         self.guest_call_reserving(crate::sim_tick::below(FRAME))
     }
 
     /// The call with `reserve` bytes below the entry's `ESP` kept clear: the
     /// checkpoint bracket's entry has no tick record
     /// ([`crate::havok_bracket`]).
-    pub fn guest_call_reserving(&self, reserve: u32) -> GuestCall {
-        let mut call = GuestCall::new(self.target).reserve(reserve).args(self.args.iter().copied());
+    pub fn guest_call_reserving(self, reserve: u32) -> GuestCall {
+        let mut call = GuestCall::new(self.target).reserve(reserve).args(self.args);
         if let Some(v) = self.eax {
             call = call.eax(v);
         }

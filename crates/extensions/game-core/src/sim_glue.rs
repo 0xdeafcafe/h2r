@@ -656,7 +656,7 @@ impl Sim {
                 machines: Default::default(),
                 bindings: Default::default(),
                 tally,
-                sample: Some(Box::default()),
+                sample: Some(verification::Sample::for_match()),
                 worker: None,
                 phase: Phase::Waiting,
                 end: None,
@@ -1326,7 +1326,7 @@ fn build_report(inner: &Inner, s: &State) -> Report {
                 .collect(),
         );
     }
-    if let Some(start) = s.costs_start {
+    if let Some(start) = &s.costs_start {
         let now = costs_now();
         report.set_costs(
             now.bots.saturating_sub(start.bots),
@@ -1337,6 +1337,17 @@ fn build_report(inner: &Inner, s: &State) -> Report {
         if let Some(phases) = &mut report.tick_phases {
             let outside = now.outside.since(start.outside);
             phases.set_outside(outside.gaps, outside.slices, outside.preemptions, outside.rows());
+            for (name, delta) in engine::store_stats::changes(&now.callouts, &start.callouts) {
+                phases.detail(format!("call/{name}"), delta.ns, delta.calls, None);
+            }
+            for (site, counts) in &now.stores {
+                let before = start.stores.iter().find(|(s, _)| s.name == site.name).map_or_else(Default::default, |(_, c)| *c);
+                let d = counts.minus(before);
+                let traffic = (!site.unit.is_empty() || d.pages != 0 || d.vouched != 0)
+                    .then_some((site.unit, d.read, d.kept, d.pages, d.vouched));
+                phases.detail(format!("{}/{}", site.dir, site.name), d.ns, d.calls, traffic);
+            }
+            phases.breakdown.sort_by(|a, b| b.ms_per_tick.total_cmp(&a.ms_per_tick).then(a.name.cmp(&b.name)));
         }
     }
     let mut lean = s.lean.clone();
@@ -1467,6 +1478,30 @@ fn kit_map_named<'a>(
     })
 }
 
+/// Called by the ordered verifier on the bytes used for this tick's hash.
+/// No guest reads, raw bytes in the report or changes to equality.
+fn arena_probe(tick: u32, bytes: &[u8]) -> Option<sim_bench::diff::ArenaProbe> {
+    let block = bytes.get(..sim_bench::diff::ARENA_BLOCK as usize)?;
+    let digest = |b: &[u8]| format!("{:016x}", lockstep::hash_arena(b, None));
+    let rows = block.chunks_exact(256).map(digest).collect();
+    let columns = (0..256).map(|i| {
+        let column: [u8; 256] = std::array::from_fn(|j| block[j * 256 + i]);
+        digest(&column)
+    }).collect();
+    Some(sim_bench::diff::ArenaProbe { tick, rows, columns })
+}
+
+/// Follow the tally's replacement rule, including a failed recapture.
+fn observe_arena_probe(
+    probe: &mut Option<sim_bench::diff::ArenaProbe>,
+    tick: u32,
+    sample: Option<&[u8]>,
+) {
+    if probe.as_ref().is_none_or(|p| p.tick == tick) {
+        *probe = sample.and_then(|bytes| arena_probe(tick, bytes));
+    }
+}
+
 /// The tick driver's time per phase between two ledger reads: the report's
 /// `tick_phases`.
 fn tick_phases(
@@ -1486,8 +1521,10 @@ fn tick_phases(
 }
 
 /// The process's running cost totals, for the report's costs.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Costs {
+    stores: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
+    callouts: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
     /// Bot game-thread nanoseconds ([`bots::think::game_thread_ns`]).
     bots: u64,
     /// Flat window fixups (`None` with no window).
@@ -1502,6 +1539,8 @@ struct Costs {
 fn costs_now() -> Costs {
     let w = runtime::window_process_stats();
     Costs {
+        stores: engine::store_stats::snapshot(),
+        callouts: engine::store_stats::callout_snapshot(),
         bots: bots::think::game_thread_ns(),
         fixups: (w.windows > 0).then_some(w.fixups),
         phantom: crate::bot_glue::phantom_build_costs(),
@@ -2265,6 +2304,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn first_block_probe_isolates_an_arena_byte_without_masking_it() {
+        let mut bytes = vec![0; 0x10001];
+        let before = arena_probe(1, &bytes).unwrap();
+        bytes[0x10000] = 1;
+        assert_eq!(arena_probe(1, &bytes).unwrap(), before);
+        bytes[0x28e0] = 1;
+        let after = arena_probe(1, &bytes).unwrap();
+        let changed = |a: &[String], b: &[String]| {
+            a.iter().zip(b).enumerate().filter_map(|(i, (x, y))| (x != y).then_some(i)).collect::<Vec<_>>()
+        };
+        assert_eq!(changed(&before.rows, &after.rows), [0x28]);
+        assert_eq!(changed(&before.columns, &after.columns), [0xe0]);
+        assert!(arena_probe(1, &bytes[..0xffff]).is_none());
+    }
+
+    #[test]
+    fn probe_tracks_the_last_observation_of_the_first_readable_tick() {
+        let mut probe = None;
+        let mut sample = vec![0; 0x10000];
+        observe_arena_probe(&mut probe, 7, Some(&sample));
+        sample[17] = 1;
+        assert_ne!(probe, arena_probe(7, &sample));
+        observe_arena_probe(&mut probe, 7, Some(&sample));
+        assert_eq!(probe, arena_probe(7, &sample));
+        observe_arena_probe(&mut probe, 7, None);
+        assert!(probe.is_none());
+        observe_arena_probe(&mut probe, 8, Some(&sample));
+        observe_arena_probe(&mut probe, 9, Some(&[0; 32]));
+        assert_eq!(probe, arena_probe(8, &sample));
+    }
+
+    #[test]
     fn spawn_words_follow_the_match_seed_alone() {
         assert_eq!(spawn_words(1), spawn_words(1));
         assert_eq!(spawn_words(1)[0], seed32(1));
@@ -2813,16 +2884,75 @@ mod tests {
     }
 
     #[test]
+    fn verified_arena_blocks_and_probe_follow_the_owned_sample() {
+        use lockstep::SimRegion;
+        use runtime::guest::Permissions;
+
+        let SimRegion::Indirect { pointer, len } = SimRegion::HALO2 else {
+            panic!("expected the game-state arena pointer");
+        };
+        let base = 0x100_0000;
+        let mut guest = runtime::Guest::new();
+        guest.map_zeroed(pointer & !0xfff, 0x1000, Permissions::RW).unwrap();
+        guest.map_zeroed(base, len, Permissions::RW).unwrap();
+        guest.set_u32(pointer, base).unwrap();
+        for threaded in [false, true] {
+            let sim = sim_with("map = 'midship'\n[[bot]]\n[[bot]]\n");
+            if threaded {
+                sim.0.lock().worker = Some(verification::Worker::start().unwrap());
+            }
+            for (tick, value) in [(7, 1), (7, 2), (3, 3)] {
+                guest.set_u8(base + 1, value).unwrap();
+                let mut bytes = Vec::new();
+                let mut blocks = Vec::new();
+                let (_, expected) = lockstep::hash_sim_blocks(
+                    &guest,
+                    SimRegion::HALO2,
+                    sim_bench::diff::ARENA_BLOCK as usize,
+                    &mut bytes,
+                    &mut blocks,
+                ).unwrap();
+                let snap = telemetry::Snapshot { tick, ..Default::default() };
+                {
+                    let mut s = sim.0.lock();
+                    let sample = s.sample.as_mut().unwrap();
+                    assert!(sample.capture_arena(&guest, true));
+                    sample.capture_heap(&guest, true, threaded);
+                    guest.set_u8(base + 1, 0xff).unwrap();
+                    s.tally.tick_owned(tick_sample(&snap));
+                    s.verify(snap, None, Default::default(), None);
+                }
+                // report() joins the pending job. A repeat replaces the
+                // first image and a rewind starts the whole series again.
+                let report = sim.report();
+                assert_eq!(report.state_hashes_v1.len(), 1);
+                assert_eq!(report.state_hashes_v1[0].arena, Some(format!("{expected:016x}")));
+                let series = report.state_components_v1.unwrap();
+                assert_eq!(series.arena_probe, arena_probe(tick as u32, &bytes));
+                assert_eq!(series.arena_base, Some(base));
+                assert_eq!(series.ticks.len(), 1);
+                for (i, hash) in blocks.iter().enumerate() {
+                    assert_eq!(series.ticks[0].changed[&format!("arena.{i:02}")], format!("{hash:016x}"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn verification_worker_preserves_repeats_rewinds_live_reports_and_last_tick() {
         use sim_bench::metrics::CensusSample;
 
-        for detail in ["full", "training"] {
-            let config = format!("map = 'midship'\ndetail = '{detail}'\n[[bot]]\n[[bot]]\n");
+        for (settings, full) in [
+            ("detail = 'full'", true),
+            ("components = false", false),
+            ("detail = 'training'", false),
+            ("detail = 'spatial'", false),
+        ] {
+            let config = format!("map = 'midship'\n{settings}\n[[bot]]\n[[bot]]\n");
             let direct = sim_with(&config);
             let worker = sim_with(&config);
             worker.0.lock().worker = Some(verification::Worker::start().unwrap());
             let guest = runtime::Guest::new();
-            let full = detail == "full";
             // The empty guest also exercises an unreadable heap and arena.
             for (n, tick) in [55, 56, 56, 58, 2, 3, 3, 4, 30].into_iter().enumerate() {
                 let snap = telemetry::Snapshot {

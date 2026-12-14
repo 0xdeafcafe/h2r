@@ -37,13 +37,13 @@ class LoopTests(unittest.TestCase):
                                         "rows": [{"name": "host", "ms_per_tick": .9}]}},
         }
 
-    def check(self, fast=None):
+    def check(self, fast=None, *, integrated=False):
         for arm, report in (("base", self.report), ("fast", fast or self.report)):
             path = self.job / "sim" / f"{arm}-r1" / "report.json"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(report))
         (self.job / "sim-summary.json").write_text(json.dumps(self.summary))
-        return compare(self.root, 1, 2)
+        return compare(self.root, 1, 2, integrated=integrated)
 
     def test_deltas_keep_values_and_gameplay_is_compared_separately(self):
         base, fast = self.check()
@@ -57,6 +57,28 @@ class LoopTests(unittest.TestCase):
         other["state_components_v1"]["ticks"][1]["changed"]["rng.seed"] = "0xf"
         with self.assertRaisesRegex(ValueError, "state_components_v1 differs"):
             self.check(other)
+
+    def test_integrated_requires_explicit_opposite_settings_and_no_loop_observers(self):
+        with self.assertRaisesRegex(ValueError, "explicit switches"):
+            self.check(integrated=True)
+        for arm in self.summary["arms"]:
+            prefix = "-" if arm["name"] == "base" else ""
+            for name in ("bot-overlap", "verify-worker", "tick-havok", "tick-walks",
+                         "tick-trees", "tick-views", "tick-heap"):
+                arm["features"] += f",{prefix}impl.sim.{name}"
+            arm["features"] += ",-impl.sim.loop-items"
+        self.check(integrated=True)
+        with self.assertRaises(ValueError):
+            self.check()
+        for arm in self.summary["arms"]:
+            correct = arm["features"]
+            for wrong in (correct.replace("-impl.sim.loop-items", "impl.sim.loop-items"),
+                          correct.replace("impl.sim.tick-views", "impl.sim.tick-heap"),
+                          correct.replace("impl.sim.verify-worker", "impl.sim.component-worker")):
+                arm["features"] = wrong
+                with self.assertRaisesRegex(ValueError, "explicit switches"):
+                    self.check(integrated=True)
+            arm["features"] = correct
 
     def test_matching_empty_reports_fail(self):
         for row in self.rows:

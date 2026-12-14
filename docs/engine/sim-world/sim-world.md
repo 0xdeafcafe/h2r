@@ -120,6 +120,15 @@ imports what the row reads from outside the stores (derived state in the
 world: `World::input`, a store's `env`) and `Seam::leave` writes what the
 guest's remaining readers take from it. The tests' seam does neither.
 
+The Havok shell can share one callout seam over its declared stores. The
+shell and its callees operate directly on the arena throughout the step.
+Nested object writers refresh their inputs there and flush each edit there
+(`sim_objects::writers`).
+
+With grouping enabled the bridge scatters objects
+before the shell and refreshes them on return, including an error return.
+The ledger counts each call. Other rows retain their per-call seams.
+
 The game store's import replaces every record, so the bridge's leave
 (`engine::game_seam::leave`, from `sim_bridge::tick::WorldSeam::leave`)
 scatters the game records a row changed before, after a row that writes
@@ -294,8 +303,14 @@ that also carries their callouts; see [sim-world-design.md](sim-world-design.md)
 slice K1.
 
 The live host is `sim_bridge::sim_units::UnitCalls`: the entries
-for `c6b30`, `c60c0` and `111650` work on one table kept between them. An
-entry reads the unit's object tree again (`ObjectTable::resync_tree`: the
+for `c6b30`, `c60c0` and `111650` share a table between calls. The bridge
+can retain a second table for nested entries, independently for units
+and bipeds, and reconcile allocation changes in place with a full read.
+Each table stays tied to the guest mapping and simulation epoch that lent
+it, including across nested calls. A level reload discards old tables
+even when the new pool has the same addresses and salts.
+
+An entry reads the unit's object tree again (`ObjectTable::resync_tree`: the
 root it rides in and every child, the slots the systems read) and imports
 the whole array only when the allocation state moved or a tree slot is not
 the table's. It writes the slots the systems changed before each callout
@@ -337,6 +352,15 @@ siblings. Allocation is `datum_new` over the name seed `"pl"`
 Seat callouts scatter the player datums and globals while retaining the live
 first-person block in the arena. Row 26 captures the block on exit so later
 scatters carry its final writes.
+
+The effects walk publishes the block before the first update. Later updates
+can reuse the guest copy when plain reads prove every byte still matches.
+A nested write or a refused comparison triggers a full publication.
+
+The player
+scatter can reuse a comparison buffer while still reading every byte on
+each crossing. The light walk can retain the image constants until the
+end of its row.
 
 Each block keeps the address the guest's allocator gave it, which is state.
 `PlayersState::import` reads the three arrays at the tick's entry and after each row that writes them
@@ -394,9 +418,13 @@ hands out. A section is `globals | u32 len | bytes`; a base of 0 (no heap
 reserved) has no bytes, and a length or size word other than retail's is
 `Corrupt`.
 
-`sim_bridge::world::import_heap` reads the guest's heap in at the tick's
-exit, after the object table, since the guest's Havok code still writes
-it; `Heap::scatter` gives the writes that put it back. A checkpoint is
+`sim_bridge::physics_writes` refreshes the globals and the heap after
+each row that imports physics. A physical write watch covers the header
+and heap, including writes through aliases. The reader copies adjacent
+dirty pages together and reads the whole heap after a restore, relocation,
+watch epoch change or missing coverage.
+
+`Heap::scatter` gives the writes that put it back. A checkpoint is
 the section plus the machine snapshot, as for the objects. Tests:
 `the_heap_imports_from_its_base_and_scatters_back_byte_for_byte`,
 `a_save_restores_the_same_heap_and_a_bad_one_is_refused_by_name`,

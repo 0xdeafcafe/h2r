@@ -31,6 +31,15 @@ pub(super) struct Sample {
 }
 
 impl Sample {
+    pub(super) fn for_match() -> Box<Self> {
+        Box::new(Self {
+            arena_observer: Some(Box::new(|records, tick, bytes| {
+                super::observe_arena_probe(&mut records.arena_probe, tick, bytes);
+            })),
+            ..Default::default()
+        })
+    }
+
     /// The read half of lockstep::hash_sim_blocks, before the census.
     pub(super) fn capture_arena(&mut self, guest: &runtime::Guest, enabled: bool) -> bool {
         self.region = enabled

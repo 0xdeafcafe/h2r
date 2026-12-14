@@ -1013,10 +1013,11 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        let (data, stride) = {
-            let head = ArrayHead::read(m, addr);
-            (head.get(DatumArray::DATA)?, head.get(DatumArray::ELEMENT_SIZE)? as u32)
-        };
+        self.refresh_at(m, h, &ArrayHead::read(m, addr))
+    }
+
+    fn refresh_at<M: Mem + ?Sized>(&mut self, m: &M, h: Handle, head: &ArrayHead<'_, M>) -> Result<bool, Fault> {
+        let (data, stride) = (head.get(DatumArray::DATA)?, head.get(DatumArray::ELEMENT_SIZE)? as u32);
         let header = HeaderSpan::read(m, data.wrapping_add(u32::from(h.index()).wrapping_mul(stride)));
         if header.get(ObjectHeader::SALT)? != h.salt() {
             return Ok(false);
@@ -1046,7 +1047,9 @@ impl ObjectTable {
     /// alone. A changed allocation state requires a complete import.
     pub fn reload_after_call<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<(), ImportError> {
         const NONE: u32 = u32::MAX;
-        if !self.agrees_with(m)? {
+        let addr = guest_layout::global::OBJECTS.pointer(m)?.ok_or(ImportError::Corrupt("callout removed the objects array"))?;
+        let head = ArrayHead::read(m, addr);
+        if !self.agrees_at(m, &head)? {
             *self = Self::import(m)?.ok_or(ImportError::Corrupt("callout removed the objects array"))?;
             return Ok(());
         }
@@ -1056,7 +1059,7 @@ impl ObjectTable {
         let cap = self.capacity();
         let mut root = raw;
         for _ in 0..cap {
-            self.resync_one(m, root)?;
+            self.resync_one(m, root, &head)?;
             let parent = link(self, root, crate::ObjectCore::PARENT);
             if parent == NONE {
                 break;
@@ -1071,7 +1074,7 @@ impl ObjectTable {
             assert!(seen <= cap, "the object tree of {raw:#x} loops");
             let mut child = link(self, o, crate::ObjectCore::FIRST_CHILD);
             while child != NONE {
-                self.resync_one(m, child)?;
+                self.resync_one(m, child, &head)?;
                 self.bufs.children.push(child);
                 child = link(self, child, crate::ObjectCore::NEXT_SIBLING);
                 seen += 1;
@@ -1097,14 +1100,15 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        if DatumArray::at(addr).data(m)? != self.data_addr || !self.agrees_with(m)? {
+        let head = ArrayHead::read(m, addr);
+        if head.get(DatumArray::DATA)? != self.data_addr || !self.agrees_at(m, &head)? {
             return Ok(false);
         }
         let cap = self.capacity();
         let mut root = raw;
         let mut steps = 0u32;
         loop {
-            if !self.resync_one(m, root)? {
+            if !self.resync_one(m, root, &head)? {
                 return Ok(false);
             }
             let parent = self.tree_link(root, crate::ObjectCore::PARENT);
@@ -1117,16 +1121,17 @@ impl ObjectTable {
             }
             root = parent;
         }
-        let mut stack = vec![root];
+        self.bufs.children.clear();
+        self.bufs.children.push(root);
         let mut seen = 0u32;
-        while let Some(o) = stack.pop() {
+        while let Some(o) = self.bufs.children.pop() {
             let mut child = self.tree_link(o, crate::ObjectCore::FIRST_CHILD);
             while child != NONE {
                 seen += 1;
-                if seen > cap || !self.resync_one(m, child)? {
+                if seen > cap || !self.resync_one(m, child, &head)? {
                     return Ok(false);
                 }
-                stack.push(child);
+                self.bufs.children.push(child);
                 child = self.tree_link(child, crate::ObjectCore::NEXT_SIBLING);
             }
         }
@@ -1182,9 +1187,9 @@ impl ObjectTable {
 
     /// The object in `raw`'s slot read again; `false` when the table holds
     /// none there or the guest's slot carries another salt.
-    fn resync_one<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<bool, Fault> {
+    fn resync_one<M: Mem + ?Sized>(&mut self, m: &M, raw: u32, head: &ArrayHead<'_, M>) -> Result<bool, Fault> {
         match self.pool.handle_at(raw as u16) {
-            Some(h) => self.refresh(m, h),
+            Some(h) => self.refresh_at(m, h, head),
             None => Ok(false),
         }
     }
@@ -1292,7 +1297,7 @@ impl ObjectTable {
         if head.get(DatumArray::DATA)? != self.data_addr || head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32 != self.capacity() {
             return Ok(false);
         }
-        if !self.agrees_with(m)? {
+        if !self.agrees_at(m, &head)? {
             return Ok(false);
         }
         // Each part on its own, not the span around them all: a write to a
@@ -1332,7 +1337,10 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        let head = ArrayHead::read(m, addr);
+        self.agrees_at(m, &ArrayHead::read(m, addr))
+    }
+
+    fn agrees_at<M: Mem + ?Sized>(&self, m: &M, head: &ArrayHead<'_, M>) -> Result<bool, Fault> {
         let scan = head.get(FREE_SCAN_START)?.max(0) as u32;
         let count = head.get(DatumArray::ACTIVE_COUNT)?.max(0) as u32;
         let next_salt = head.get(NEXT_SALT)?;

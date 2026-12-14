@@ -187,6 +187,8 @@ pub struct Callouts<'a> {
     callees: &'static [Callee],
     index: usize,
     ledger: &'a Mutex<Ledger>,
+    // The Havok shell reads and writes the arena directly between calls.
+    grouped: bool,
 }
 
 impl Callouts<'_> {
@@ -272,10 +274,14 @@ impl Callouts<'_> {
         let _scope = crate::store_stats::enter_callout();
         let (start, args) = (Instant::now(), CallArgs::of(&call));
         let seam_row = self.declared(callee);
-        self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
+        if !self.grouped {
+            self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
+        }
         self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
         let regs = self.cx.call_as(callee.name, call).await?;
-        self.cx.write(|m| self.seam.call_after(&seam_row, a.lend(), m))?;
+        if !self.grouped {
+            self.cx.write(|m| self.seam.call_after(&seam_row, a.lend(), m))?;
+        }
         self.slowest(counter, callee.name, start, &args);
         Ok(regs)
     }
@@ -521,7 +527,7 @@ pub const SYSTEMS: &[System] = &[
     // The Havok step's shell, a World row (crate::havok_shell,
     // docs/engine/havok-world-design.md, HV2): the shell is Rust; the step,
     // the glue and the walk's leaves are its callees.
-    world(0x001c_3d30, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects]), crate::havok_shell::ROW),
+    world(HAVOK_STEP, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects]), crate::havok_shell::ROW),
     rust(
         crate::tick_phases::object_walks::POST,
         "objects_after_physics",
@@ -596,12 +602,21 @@ pub const SYSTEMS: &[System] = &[
     world(0x0016_f200, "countdown_requests", set(&[S::Game]), set(&[S::Seats]), crate::countdown_requests::ROW),
 ];
 
+const HAVOK_STEP: u32 = 0x001c_3d30;
+
 /// What a row's seam does around the row, on the driver's behalf. `engine`
 /// owns the table and the call order; the bridge owns the stores, so it
 /// implements this (`sim_bridge::tick::WorldSeam`) and the driver calls it
 /// around every `Port` and `Guest` row and around each callout of a `World`
 /// row; a `World` row itself has no seam.
 pub trait Seam: Sync {
+    /// The bridge can publish the object table once for the entire Havok
+    /// shell. Its nested writers refresh from the arena and flush in place.
+    /// Observing seams still receive each individual call by default.
+    fn group_havok_calls(&self) -> bool {
+        false
+    }
+
     /// Before the row: scatter the dirty slots of `row.seam_before()`. A
     /// memory fault is returned, and ends the tick as any guest fault does.
     fn before(&self, row: &System, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
@@ -1138,16 +1153,30 @@ pub async fn run_world_row(
     let Some(host) = rows.world else {
         panic!("row {} is a World row and the driver has no World to lend it", phase.name);
     };
-    let callouts = Callouts { cx, seam: rows.seam, row: phase, callees: world_row.callees, index, ledger };
+    let grouped = phase.entry == HAVOK_STEP && rows.seam.group_havok_calls();
+    let callouts = Callouts { cx, seam: rows.seam, row: phase, callees: world_row.callees, index, ledger, grouped };
     let mut world = host.take();
     // The seam brackets the body: the inputs from the guest before it, and
     // what the guest's remaining readers take from it after.
     let record = cx.entry().esp.wrapping_sub(RECORD_SIZE);
-    let done = match cx.write(|m| rows.seam.enter(phase, record, &mut world, m)) {
+    let done = match cx.write(|m| {
+        rows.seam.enter(phase, record, &mut world, m)?;
+        if grouped {
+            rows.seam.call_before(phase, &mut world, m)?;
+        }
+        Ok(())
+    }) {
         Ok(()) => {
             let done = {
                 let mut access = Access::new(&mut world, phase.name, phase.reads, phase.writes);
                 (world_row.body)(&mut access, tick, &callouts).await
+            };
+            // Refresh even on a failed call. Always return the lent world
+            // and preserve an earlier guest fault over a refresh failure.
+            let done = if grouped {
+                done.and(cx.write(|m| rows.seam.call_after(phase, &mut world, m)).map_err(EntryError::Fault))
+            } else {
+                done
             };
             match done {
                 Ok(()) => cx.write(|m| rows.seam.leave(phase, &mut world, m)).map_err(EntryError::Fault),
@@ -1267,10 +1296,11 @@ pub async fn run_table(
     let flag_at = record.wrapping_add(RUN_FLAG);
     let runs = cx.read(|m| m.u8(flag_at))? != 0;
     let mut phase_ns = [0u64; SYSTEMS.len()];
+    let opened = Instant::now();
+    let mut mark = opened;
     if runs {
         // Each phase's time runs from the previous clock read to the one
         // after its call.
-        let mut mark = Instant::now();
         let views = match present {
             Present::Always => LOCAL_USER_COUNT,
             Present::LocalOnly => cx.read(|m| local_users(m)),
@@ -1372,7 +1402,12 @@ pub async fn run_table(
     if let Some(scan) = cx.read(|m| crate::render_census::scan_poses(m)) {
         crate::render_census::record_scan(scan);
     }
-    let tick_ns = ns_between(entered, Instant::now());
+    let ended = Instant::now();
+    let tick_ns = ns_between(entered, ended);
+    // Use the same boundaries as the phase ledger. This also accounts for
+    // a tick with its run flag clear and the trailing skipped seat rows.
+    crate::seam_static!("open", "tick", "").record(ns_between(entered, opened));
+    crate::seam_static!("close", "tick", "").record(ns_between(mark, ended));
     let cpu_ns = cpu_in.zip(timeline::host::thread_cpu_ns()).map_or(0, |(a, b)| b.saturating_sub(a));
     let faults = faults_in.zip(timeline::host::process_faults()).map_or_else(Default::default, |(a, b)| b.minus(a));
     crate::frame_ledger::add(crate::frame_ledger::Step::Tick, tick_ns);
@@ -1385,6 +1420,8 @@ pub async fn run_table(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod havok;
 
     /// A slow callout is described by what it was given: an AI callee's
     /// actor, a Havok pair's agent and both bodies with their objects.
@@ -1718,6 +1755,10 @@ mod tests {
     }
 
     impl Seam for Log {
+        fn group_havok_calls(&self) -> bool {
+            true
+        }
+
         fn before(&self, row: &System, _: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
             self.push(format!("before {} {:?}", row.name, names(row.seam_before())));
             Ok(())
@@ -1736,6 +1777,10 @@ mod tests {
     }
 
     fn drive_world_row() -> Driven {
+        drive_table(WORLD_TABLE)
+    }
+
+    fn drive_table(table: &'static [System]) -> Driven {
         use crate::effects_seam::tests::{STACK, answer, guest};
         use guest_layout::entry::{self, EntryFuture};
         let mut g = guest();
@@ -1752,7 +1797,7 @@ mod tests {
             world: Some(lend),
         }));
         let f = move |cx: Cx| -> EntryFuture {
-            Box::pin(run_table(cx, ledger, Present::Always, Bodies::NONE, rows, WORLD_TABLE))
+            Box::pin(run_table(cx, ledger, Present::Always, Bodies::NONE, rows, table))
         };
         crate::envelope::test_globals(&mut g);
         crate::envelope::test_run(&mut g, true);
@@ -1764,6 +1809,36 @@ mod tests {
             answer(c, m)
         });
         Driven { log, lend, ledger, run }
+    }
+
+    #[test]
+    fn the_havok_shell_shares_one_object_crossing_but_counts_every_call() {
+        fn twice<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+            Box::pin(async move {
+                for _ in 0..2 {
+                    assert_eq!(c.call(a, &CALLEE, c.guest_call(&CALLEE)).await?.eax, 5);
+                }
+                Ok(())
+            })
+        }
+        let table = Box::leak(Box::new([System {
+            entry: HAVOK_STEP,
+            name: "shell",
+            run: Run::World(WorldRow { body: twice, callees: &[CALLEE] }),
+            ..WORLD_TABLE[0]
+        }]));
+        let d = drive_table(table);
+        assert_eq!(d.run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(d.ledger.lock().unwrap().callouts(0), 2);
+        let log = d.log.0.lock().unwrap();
+        let row: Vec<_> = log.iter().map(String::as_str).filter(|line| !line.contains("record_")).collect();
+        assert_eq!(row, [r#"before shell ["rng", "objects"]"#, "call", "call", r#"after shell ["rng"]"#]);
+        // The real shell cannot grow a callback to a store outside its bracket.
+        let shell = SYSTEMS.iter().find(|s| s.entry == HAVOK_STEP).unwrap();
+        for callee in shell.callees() {
+            assert!(callee.reads.iter().all(|id| shell.seam_before().contains(id)));
+            assert!(callee.writes.iter().all(|id| shell.writes.contains(id)));
+        }
     }
 
     #[test]

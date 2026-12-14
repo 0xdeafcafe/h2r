@@ -140,11 +140,34 @@ so a wrong pointer is left out, never counted. An array never read is
 absent. The reads are three pointers, five headers and 64 bytes a tick.
 A report has no `guest_census` before its first counted tick.
 
+With arena verification and component reporting, `state_components_v1.arena_probe`
+holds row and column digests of the first captured `arena.00`, a 256 by 256
+byte grid. At the same tick in two reports, differing rows and columns
+give candidate byte offsets `row * 256 + column`. A single differing row
+or column pins down the offsets. The probe leaves the raw hash intact.
+
+A repeated observation replaces that tick’s probe, clearing it if capture
+fails. A film restore or tick reset starts a fresh probe.
+
 The `tick_phases` block (`sim_bench::metrics::TickPhases`) is the tick
 driver's mean ms per tick over the match: `tick_ms_per_tick`,
 `loop_ms_per_tick` (tick entry to the next entry, sound included) and
 `phases`, the 27 phases in retail order as `{name, ms_per_tick}`
 (docs/engine/sim-rewrite.md, "The tick driver").
+
+`tick_phases.breakdown` lists inclusive `ms_per_tick` and `calls_per_tick`
+over the same match window, largest first. `tick/open` covers entry through
+record build and apply. `tick/close` covers the last phase boundary through
+tick exit. Together with `phases` these account for the tick body.
+
+The other timings overlap. The three object walks exclude their surrounding
+store copies. `call/` includes per-object callbacks, type slots by target
+and the named callees of the Havok, effects, lights and player rows.
+
+Store rows include per-tick item traffic where available, including heap
+bytes read and kept. Store timings inside a callout sample one crossing
+in 16. Counts include every crossing. The counters are process-wide
+deltas, so shared entries can also include work between ticks.
 
 `tick_phases.outside` measures each complete gap from the return of
 `sim_tick::run_rows` to the next call (`timeline::sim_loop`, started by
@@ -198,6 +221,20 @@ times.
 It checks each gameplay hash and the initial tick, seed, world,
 Havok, team and player values. Later rows carry changes only, including
 the tick counter every time. Both full series must agree across runs.
+
+For the combined comparison, `--integrated` checks all ten optimisation
+switches and requires the extra loop observers off in both arms. The
+reference disables each optimisation explicitly, including those enabled
+by default. Both arms use the same bot thread and pipeline settings.
+
+```sh
+flags=impl.sim.phantom-journal,impl.sim.null-scene,impl.sim.bot-edges,impl.sim.bot-overlap,impl.sim.verify-worker,impl.sim.tick-havok,impl.sim.tick-walks,impl.sim.tick-trees,impl.sim.tick-views,impl.sim.tick-heap
+h2 lab sim --host "$host" --branch "$branch" --build-env H2_OPT=2 --repeat 3 \
+    --env H2_BOT_THREADS=0 --env H2_BOT_PIPELINE=0 \
+    --arm "base=-${flags//,/,-},-impl.sim.loop-items" --arm "fast=$flags,-impl.sim.loop-items" \
+    --wait --to "$dir" docs/runtime/sim-examples/tune-bots-match.toml &&
+    python3 scripts/sim-attribution/loop.py --integrated "$dir"
+```
 
 The table shows each row's median in ms. Only indented rows belong to
 the gap. Their individual medians need not sum to the median gap.
@@ -372,8 +409,7 @@ must fit. The physical destination and file offset must have the same
 remainder modulo the host page size. Partial edge pages are copied,
 and guest writes to a mapped page are private to that process.
 
-Flat
-RAM aliases, access traps, HLE write capture, mutable files and composed
+Flat RAM aliases, access traps, HLE write capture, mutable files and composed
 map streams take the ordinary copy path. The host reports the first
 refusal for each reason on stderr. See [the switch registry](../../runtime/switches.md)
 for the copy control.

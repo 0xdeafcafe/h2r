@@ -490,12 +490,42 @@ impl Mem for PlayersMem<'_> {
 /// `bytes` stored at `at` when the guest's differ, else nothing written: a
 /// scatter of what the guest holds leaves its pages unwritten.
 fn store_changed<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<(), Fault> {
-    let mut held = vec![0u8; bytes.len()];
-    m.read_bytes(at, &mut held)?;
-    if held != bytes {
+    let same = if REUSE_VIEW_INPUTS.load(std::sync::atomic::Ordering::Relaxed) {
+        matches_guest(m, at, bytes)?
+    } else {
+        let mut held = vec![0u8; bytes.len()];
+        m.read_bytes(at, &mut held)?;
+        held == bytes
+    };
+    if !same {
         m.write_bytes(at, bytes)?;
     }
     Ok(())
+}
+
+/// Reuse scratch storage and check the view block before resending it during
+/// the effects walk. The bridge sets this at plan construction.
+pub static REUSE_VIEW_INPUTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn matches_guest<M: Mem + ?Sized>(m: &M, at: u32, bytes: &[u8]) -> Result<bool, Fault> {
+    if bytes.len() <= GLOBALS_SIZE {
+        let mut small = [0; GLOBALS_SIZE];
+        let held = &mut small[..bytes.len()];
+        m.read_bytes(at, held)?;
+        return Ok(&*held == bytes);
+    }
+    thread_local! {
+        static SCRATCH: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+    }
+    // Keep the comparison a single guest read, even across page boundaries.
+    // Taking the buffer also allows a nested guest access on this thread.
+    SCRATCH.with(|scratch| {
+        let mut held = scratch.take();
+        held.resize(bytes.len(), 0);
+        let result = m.read_bytes(at, &mut held).map(|()| held == bytes);
+        scratch.set(held);
+        result
+    })
 }
 
 #[cfg(test)]

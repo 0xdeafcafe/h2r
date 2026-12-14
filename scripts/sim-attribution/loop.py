@@ -9,6 +9,10 @@ from statistics import median
 
 
 SWITCHES = {"impl.sim.phantom-journal", "impl.sim.null-scene", "impl.sim.bot-edges"}
+INTEGRATED = SWITCHES | {
+    "impl.sim.bot-overlap", "impl.sim.verify-worker", "impl.sim.tick-havok",
+    "impl.sim.tick-walks", "impl.sim.tick-trees", "impl.sim.tick-views", "impl.sim.tick-heap",
+}
 OBSERVER = "impl.sim.loop-items"
 REQUIRED = {
     "time.tick", "rng.seed", "world.bsp", "world.flags", "havok.world",
@@ -17,7 +21,7 @@ REQUIRED = {
 }
 
 
-def verified_run(root, repeats):
+def verified_run(root, repeats, integrated):
     # Lab writes the literal H2_FEATURES passed to each step in the summary.
     # Bind every report to the same fetch as its arm settings.
     summaries = list(root.rglob("sim-summary.json"))
@@ -35,8 +39,13 @@ def verified_run(root, repeats):
         if not isinstance(arm.get("features"), str):
             raise ValueError(f"{name}: missing explicit arm settings")
         flags = [flag.strip() for flag in arm["features"].split(",")]
-        expected = {("-" if name == "base" else "") + switch for switch in SWITCHES}
-        if len(flags) != len(set(flags)) or set(flags) - {OBSERVER} != expected:
+        switches = INTEGRATED if integrated else SWITCHES
+        expected = {("-" if name == "base" else "") + switch for switch in switches}
+        if integrated:
+            # Extra observer transfers can change scheduling in a timing run.
+            expected.add("-" + OBSERVER)
+        actual = set(flags) if integrated else set(flags) - {OBSERVER}
+        if len(flags) != len(set(flags)) or actual != expected:
             raise ValueError(f"{name}: expected explicit switches {sorted(expected)}")
         observers.add(OBSERVER in flags)
     if len(observers) != 1:
@@ -97,10 +106,10 @@ def sample(report, expected_ticks):
     return hashes, components, costs
 
 
-def compare(root, repeats, ticks):
+def compare(root, repeats, ticks, *, integrated=False):
     if repeats < 1 or ticks < 1:
         raise ValueError("repeat and tick counts must be positive")
-    sim = verified_run(root, repeats)
+    sim = verified_run(root, repeats, integrated)
     results = {}
     reference = None
     for arm in ("base", "fast"):
@@ -127,9 +136,11 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--ticks", type=int, default=5400)
+    parser.add_argument("--integrated", action="store_true",
+                        help="require all loop, tick and concurrency changes with loop observers off")
     args = parser.parse_args()
     try:
-        base, fast = compare(args.root, args.repeat, args.ticks)
+        base, fast = compare(args.root, args.repeat, args.ticks, integrated=args.integrated)
     except (OSError, KeyError, ValueError, TypeError) as error:
         parser.error(str(error))
     print(f"{2 * args.repeat} runs agree on all {args.ticks} hashes and component rows")

@@ -16,6 +16,7 @@ struct Fake {
     mem: HashMap<u32, u8>,
     log: Vec<String>,
     read_batches: Cell<usize>,
+    single_step: bool,
     /// What a callout of this name does to a header's flags (address, value).
     after: HashMap<&'static str, (u32, u8)>,
 }
@@ -81,6 +82,10 @@ impl GuestMemory for Fake {
 }
 
 impl WalkHost for Fake {
+    fn batch_reads(&self) -> bool {
+        !self.single_step
+    }
+
     fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T {
         self.read_batches.set(self.read_batches.get() + 1);
         visit(self)
@@ -214,4 +219,28 @@ fn the_type_update_calls_every_level_with_a_slot_and_ors_the_answers() {
     assert_eq!(al, ((descriptor + ANCESTRY + 12) & !0xff) | 0x30);
     let o = Fake::handle(4);
     assert_eq!(h.log, [format!("slot 0x10000010 {o:#x}"), format!("slot 0x10000020 {o:#x}")]);
+}
+
+#[test]
+fn batched_scans_match_single_steps_across_words_callbacks_and_flag_writes() {
+    fn run(single_step: bool) -> (Fake, [u32; 3]) {
+        let mut slots = (0..100).map(|i| (i, 0)).collect::<Vec<_>>();
+        slots[31].1 = ACTIVE;
+        slots[63].1 = header::POST;
+        slots[64].1 = header::DEFER;
+        slots[95].1 = ACTIVE | header::NEW;
+        slots[99].1 = header::DELETE;
+        let mut h = Fake::pool(&slots, &[], 100);
+        h.single_step = single_step;
+        h.after.insert("pre", (Fake::header(32) + HEADER_FLAGS, ACTIVE));
+        let eax = [block_on(pre_physics(&mut h)), block_on(post_physics(&mut h)), block_on(finalize(&mut h))];
+        (h, eax)
+    }
+    let (one, reference) = run(true);
+    let (batch, actual) = run(false);
+    assert_eq!(actual, reference);
+    assert_eq!(batch.log, one.log);
+    assert_eq!(batch.mem, one.mem);
+    assert!(batch.log.contains(&format!("pre {:#x}", Fake::handle(32))));
+    assert!(batch.read_batches.get() * 10 < one.read_batches.get());
 }

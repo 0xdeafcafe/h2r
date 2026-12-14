@@ -31,16 +31,17 @@ takes them back before the next sample, a restart or film restore, a live
 report or census query, and match end. No worker reads live guest or
 extension state. A failed worker start logs a warning and runs inline.
 
-`State.worker` is the only ordered verification worker. Arena diagnostics
-install `Sample::arena_observer` once before the first handoff. In both
+`State.worker` is the only ordered verification worker. `Sample::for_match`
+installs `Sample::arena_observer` once before the first handoff. In both
 arms `Sample::record` calls it after recording full components, before the
 sample returns for reuse. It receives the mutable `Verification` records,
 tick and a borrow of the exact bytes used for the arena hash.
 
 An absent or unreadable arena passes `None`, including on a repeat of the
-same tick. The observer can replace a probe for that tick and keep its
-result in the records so a tally restart clears it. It must never lock the
-sim, which can be waiting for the sample while holding that lock.
+same tick. The observer replaces that tick’s probe in
+`Verification::arena_probe`. A tally restart or film restore clears it.
+The observer must never lock the sim, which can be waiting for the
+sample while holding that lock.
 
 For a stricter comparison, `H2_FEATURES=impl.sim.arena-hash` adds an
 `arena` field to each row using the existing lockstep hash of the
