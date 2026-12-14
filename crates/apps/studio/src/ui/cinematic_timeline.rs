@@ -2,14 +2,16 @@
 //! timeline panel"): a ruler in seconds and ticks with the playhead, then one
 //! row a track (`app::cinematics::timeline::tracks`): Camera (each shot a
 //! block with its point and cut style), one row an actor with its kind's
-//! badge, Dialogue, Sound, Points and Calls, and the pinned props. A
-//! click picks an item for the inspector under it and focuses it; a drag
-//! moves a call (snapping to the other items' edges and the ruler) or a
-//! shot's right edge (its length). Ctrl or Cmd and the wheel zoom about
-//! the pointer; Shift and the wheel, the side wheel or the middle button
-//! pan. The toolbar plays the cutscene in Studio, follows its camera in
-//! the Scene viewport, possesses and records an actor in the paired game,
-//! and opens the main menu's flythrough.
+//! badge, Dialogue, Sound, Points and Calls, and the pinned props. Items
+//! that start at one tick stack, a sub-row each ([`levels`]). A click
+//! picks an item for the inspector under it and focuses it; a drag moves
+//! a call by where it was grabbed (snapping its start to the other items'
+//! edges and the ruler) or a shot's right edge (its length). Ctrl or
+//! Cmd and the wheel zoom about the pointer; Shift and the wheel, the
+//! side wheel or the middle button pan. The toolbar plays the cutscene in
+//! Studio, follows its camera in the Scene viewport, possesses and
+//! records an actor in the paired game, and opens the main menu's
+//! flythrough.
 //!
 //! The panel reads `&App` and pushes [`CinematicAction`]s; the geometry
 //! is [`timeline::View`]'s, so the tests read it without a window.
@@ -122,9 +124,43 @@ pub fn badge(kind: &str) -> (&'static str, [f32; 4]) {
     }
 }
 
-/// How tall track `t` is drawn.
-pub fn height(t: &Track) -> f32 {
+/// A further item's sub-row, under a track's first row.
+const STACK: f32 = 18.0;
+
+/// The height of track `t`'s first row.
+fn base(t: &Track) -> f32 {
     if t.kind == Kind::Actor { ACTOR } else { TRACK }
+}
+
+/// Each item's level in its track: how many items before it start at the
+/// same tick. Items that share a tick stack, a sub-row each, so neither
+/// their marks nor their labels draw over each other.
+pub fn levels(t: &Track) -> Vec<usize> {
+    let mut seen: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    t.items
+        .iter()
+        .map(|i| {
+            let n = seen.entry(i.start).or_default();
+            *n += 1;
+            *n - 1
+        })
+        .collect()
+}
+
+/// How tall track `t` is drawn: its first row, and a sub-row for each
+/// level its items stack to.
+pub fn height(t: &Track) -> f32 {
+    let deepest = levels(t).into_iter().max().unwrap_or(0);
+    base(t) + STACK * deepest as f32
+}
+
+/// The `[top, height]` of level `level` of a track drawn from `y` whose
+/// first row is `first` tall.
+pub fn level_row(y: f32, first: f32, level: usize) -> [f32; 2] {
+    match level {
+        0 => [y, first],
+        n => [y + first + STACK * (n - 1) as f32, STACK],
+    }
 }
 
 /// The timeline, when the shown cutscene reads as a set piece. `false`
@@ -218,15 +254,21 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
         if t.kind == Kind::Camera {
             shot_edges(ui, &dl, tool, &view, x0, y, h, &marks, actions);
         }
+        let (first, stacked) = (base(t), levels(t));
         for (ii, item) in t.items.iter().enumerate() {
-            item_block(ui, &dl, tool, &view, x0, width, [y, h], item, (ti, ii), &marks, actions);
+            let row = level_row(y, first, stacked[ii]);
+            item_block(ui, &dl, tool, &view, x0, width, row, item, (ti, ii), &marks, actions);
         }
         if t.kind == Kind::Actor {
             // Each cue judged alone: a recording the map holds and whose
             // stream reads (its channels edit as curves).
-            for item in t.items.iter().filter(|i| i.end > i.start && curves_ui::item_readable(app, i)) {
+            for (ii, item) in t.items.iter().enumerate() {
+                if item.end <= item.start || !curves_ui::item_readable(app, item) {
+                    continue;
+                }
+                let [ry, rh] = level_row(y, first, stacked[ii]);
                 let (a, z) = (x0 + view.x(item.start as f32), x0 + view.x(item.end as f32));
-                dl.add_line([a, y + h - 3.0], [z.max(a + 4.0), y + h - 3.0], LIVE).thickness(2.0).build();
+                dl.add_line([a, ry + rh - 3.0], [z.max(a + 4.0), ry + rh - 3.0], LIVE).thickness(2.0).build();
             }
         }
         drop(clip);
@@ -510,7 +552,9 @@ fn item_block(
     let active = ui.is_item_active();
     // Others' edges: the item's own do not snap it.
     let others: Vec<u32> = marks.iter().copied().filter(|&m| m != item.start && m != item.end).collect();
-    let grab = ui.io().mouse_pos()[0] - x0;
+    // Where the drag puts the item's start: its own place moved as far as
+    // the pointer, so the point it was grabbed by stays under the pointer.
+    let grab = view.x(item.start as f32) + ui.mouse_drag_delta_with_threshold(MouseButton::Left, 0.0)[0];
     let moving = item.movable && active && ui.is_mouse_dragging(MouseButton::Left);
     if moving {
         let drop = view.snapped(grab, &others);
@@ -972,6 +1016,29 @@ mod tests {
         }
         assert!(zones[0].1 <= zones[1].0, "the runs do not overlap each other");
         assert_eq!(header_zones(false), [(0.0, HEAD - 4.0)], "no arrow: the whole header picks");
+    }
+
+    /// Calls that share a tick (a print, a sleep_until and a sound at 0)
+    /// stack a sub-row each; the row grows to hold them.
+    #[test]
+    fn items_that_share_a_tick_stack_in_sub_rows() {
+        let at = |start: u32| Item { start, end: start, ..item("call", "c") };
+        let t = Track {
+            kind: Kind::Calls,
+            name: "Calls".into(),
+            actor: None,
+            items: vec![at(0), at(0), at(30), at(0), at(30)],
+        };
+        assert_eq!(levels(&t), [0, 1, 0, 2, 1]);
+        assert_eq!(height(&t), TRACK + 2.0 * STACK);
+        assert_eq!(level_row(100.0, TRACK, 0), [100.0, TRACK]);
+        assert_eq!(level_row(100.0, TRACK, 2), [100.0 + TRACK + STACK, STACK]);
+        // Rows never overlap: each starts where the one above ends.
+        let [y1, h1] = level_row(100.0, TRACK, 1);
+        assert_eq!(y1, 100.0 + TRACK);
+        assert_eq!(level_row(100.0, TRACK, 2)[0], y1 + h1);
+        let alone = Track { items: vec![at(0), at(5)], ..t };
+        assert_eq!(height(&alone), TRACK);
     }
 
     #[test]
