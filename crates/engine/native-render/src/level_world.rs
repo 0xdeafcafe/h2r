@@ -535,7 +535,8 @@ impl GameWorld {
                 programs.insert(m, p);
             }
         }
-        let world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
+        let mut world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
+        program::split_lighting_clusters(&mut world, |m| programs.contains_key(&m));
         let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         let sky_sun = sky_sun(map, index);
         let name = map.header().name.clone();

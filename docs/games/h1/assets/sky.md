@@ -63,7 +63,7 @@ Root `0xac` bytes; read by `map::sky`. 91 identities on 28 maps, 71 lights, 13 w
 | model | `+00` | `model_from_map`'s output, installed in the same set; null stays null |
 | first ambient colour (`+48`) | `+34` | copied |
 | light yaw/pitch (`+68/+6c`) | light `+0c/+10` | copied (the pairing is **Design**) |
-| light colour, power, falloff, cutoff | params `+08/+14/+18/+24` | copied |
+| light colour, power, falloff, cutoff | params `+04/+10/+14/+24` | copied |
 | - | params flags `+00` | **Design:** `15`; Halo 1's flags (1/3) mean something unknown |
 | - | model scale `+14` | **Design:** "The model scale" |
 | - | camera translation scale `+18` | **Design:** `1.0`, the sky box stays centred on the camera |

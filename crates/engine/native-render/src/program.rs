@@ -2954,40 +2954,58 @@ struct BakedFile {
     queue: wgpu::Queue,
 }
 
-/// The BSP cluster each world batch draws in, for Dynamic's cluster
-/// constants ([`crate::cluster_light`]), index for index with
-/// `world.batches`: the cluster its draws belong to (a lightmap page and
-/// palette are one cluster's). A batch of placements, which no cluster owns,
-/// takes the cluster most of its placements are lit as
-/// ([`placement_clusters`]), so a slab or pillar in a shut room is lit as the
-/// room; [`crate::cluster_light::OUTDOOR`] where none is.
+/// Each draw reads one cluster's uniform and that cluster's probe grid.
+/// Split *before* reflection and shader-level batches copy the ranges.
+/// Keep the draw order, so indirect slots and part indices stay stable.
+pub fn split_lighting_clusters(world: &mut World, uses_clusters: impl Fn(u16) -> bool) {
+    // Other material families supply their own lighting. In particular,
+    // leave their multi-draw ranges intact even on a mixed BSP.
+    let placed = if world.draws.iter().any(|d| matches!(d.owner, Owner::Instance(_)) && uses_clusters(d.material)) {
+        placement_clusters(world)
+    } else {
+        HashMap::new()
+    };
+    split_by_cluster(world, placed, uses_clusters);
+}
+
+fn lighting_cluster(owner: Owner, placed: &HashMap<Owner, u32>) -> u32 {
+    use crate::cluster_light::OUTDOOR;
+    match owner {
+        Owner::Cluster(c) => c.min(OUTDOOR),
+        Owner::Instance(_) => placed.get(&owner).copied().unwrap_or(OUTDOOR),
+    }
+}
+
+fn split_by_cluster(world: &mut World, placed: HashMap<Owner, u32>, uses_clusters: impl Fn(u16) -> bool) {
+    let original = std::mem::take(&mut world.batches);
+    world.batches.reserve(original.len());
+    for batch in original {
+        let first = batch.first_draw as usize;
+        let lit = uses_clusters(batch.material);
+        let mut previous = None;
+        for i in first..first + batch.draw_count as usize {
+            let draw = &mut world.draws[i];
+            let cluster = if lit { lighting_cluster(draw.owner, &placed) } else { crate::cluster_light::OUTDOOR };
+            if previous != Some(cluster) {
+                world.batches.push(crate::world::Batch { first_draw: i as u32, draw_count: 0, ..batch });
+                previous = Some(cluster);
+            }
+            draw.batch = world.batches.len() as u32 - 1;
+            world.batches.last_mut().unwrap().draw_count += 1;
+        }
+    }
+    world.lighting_placements = Some(placed);
+}
+
+/// Split batches, including their shader levels, share one lighting record.
+/// Preview worlds without a placement survey use outdoor placement light.
 pub(crate) fn batch_clusters(world: &World) -> Vec<u32> {
-    let placed = placement_clusters(world);
-    world
-        .batches
-        .iter()
-        .map(|batch| {
-            let from = batch.first_draw as usize;
-            let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
-            let draws = world.draws.get(from..to).unwrap_or_default();
-            if let Some(c) = draws.iter().find_map(|d| match d.owner {
-                Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
-                _ => None,
-            }) {
-                return c;
-            }
-            let mut votes: std::collections::BTreeMap<u32, usize> = Default::default();
-            let mut seen = std::collections::HashSet::new();
-            for d in draws {
-                if seen.insert(d.owner)
-                    && let Some(c) = placed.get(&d.owner)
-                {
-                    *votes.entry(*c).or_default() += 1;
-                }
-            }
-            votes.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map_or(crate::cluster_light::OUTDOOR, |(c, _)| c)
-        })
-        .collect()
+    let empty = HashMap::new();
+    let placed = world.lighting_placements.as_ref().unwrap_or(&empty);
+    world.batches.iter().map(|b| {
+        world.draws.get(b.first_draw as usize)
+            .map_or(crate::cluster_light::OUTDOOR, |d| lighting_cluster(d.owner, placed))
+    }).collect()
 }
 
 /// The cluster each placement of `world` is lit as; a placement left out

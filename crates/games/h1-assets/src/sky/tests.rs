@@ -198,7 +198,7 @@ fn converted_sky_round_trips_through_a_built_map() {
         assert_eq!(p.power, b.power);
         assert_eq!(p.falloff_distance, b.falloff_distance);
         assert_eq!(p.cutoff_angle, b.cutoff_angle);
-        assert_eq!(p.word_04, 0);
+        assert_eq!(p.word_18, 0);
     }
 }
 
@@ -238,9 +238,14 @@ fn h2_decoder_follows_blocks_to_foreign_addresses() {
     put(&mut foreign, light_at + h2::light::PARAMS + 4, params_addr);
     let p = h2::BITMAP_LAYER_LEN + h2::LIGHT_LEN;
     put(&mut foreign, p + h2::params::FLAGS, 12);
-    for (i, v) in [1.0f32, 0.95, 0.87].into_iter().enumerate() {
-        putf(&mut foreign, p + h2::params::COLOR + 4 * i, v);
+    // Lockout's light. Use literal Xbox offsets so the writer and reader
+    // cannot move together and silently take the power as blue.
+    let rgb = [0.592157, 0.611765, 0.701961];
+    for (i, v) in rgb.into_iter().enumerate() {
+        putf(&mut foreign, p + 0x04 + 4 * i, v);
     }
+    putf(&mut foreign, p + 0x10, 0.25);
+    putf(&mut foreign, p + 0x14, 50.0);
     let mut reads = 0;
     let out = h2::Sky::decode(&payload, 0x8068_2e58, &mut |at, n| {
         reads += 1;
@@ -261,7 +266,8 @@ fn h2_decoder_follows_blocks_to_foreign_addresses() {
     assert_eq!(l.pitch, 0.436_332);
     let p = l.params.as_ref().unwrap();
     assert_eq!(p.flags, 12);
-    assert_eq!(p.color, [1.0, 0.95, 0.87]);
+    assert_eq!(p.color, rgb);
+    assert_eq!((p.power, p.falloff_distance), (0.25, 50.0));
 }
 
 /// An invented one-part model: a strip of the given points.
