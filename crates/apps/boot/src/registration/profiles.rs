@@ -46,7 +46,7 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
             })
             .unwrap_or("?")
     };
-    let entries = hooks::replaced_in_every(plans, &candidates)
+    let mut entries: BTreeMap<_, _> = hooks::replaced_in_every(plans, &candidates)
         .into_iter()
         .map(|(entry, p)| {
             let root = emit::pruned::Root { entry, point: p.name.to_owned(), feature: feature(entry).to_owned() };
@@ -60,9 +60,36 @@ fn lift_replaced_of(plans: &[hooks::Plan]) -> emit::pruned::Replaced {
         let (resume, generated) = h.continuation_sites();
         resume.iter().chain(generated).copied().collect::<Vec<_>>()
     });
-    let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).chain(resumes).collect();
-    emit::pruned::Replaced { entries, calls, declared: host_answers() }
+    let calls = plans.iter().flat_map(|p| p.calls_guest.keys().copied()).chain(resumes)
+        .chain([dsound::xwma::INPUT_CALLBACK, XHV_DPC]).collect();
+    // The stream container and the original XHV engine still run. Unlike
+    // whole-library answers, audio overrides replace each entry even when
+    // its library stays. Boot checks that the audio layer is installed.
+    let (audio, declared): (BTreeMap<_, _>, _) =
+        host_answers().into_iter().partition(|(_, root)| root.feature == "host:dsound");
+    entries.extend(audio);
+    emit::pruned::Replaced { entries, calls, declared, gap_audit: Some(VOICE_TRANSFORMS) }
 }
+
+// voice::hle::register resolves this original before installing its wrapper.
+// The voice crate is optional on hosts without local devices.
+const XHV_DPC: u32 = 0x0033_2f4c;
+
+// Retail only. The transform drivers at 355708/3559f8 call the four
+// kernels 35fba0/360710/3612c0/361e30 directly. Their only computed
+// transfers use the four short-transform tables at 465298..4652d8.
+// Neither those tables nor any other image pointer names these four
+// unused variants or their four nested gap discoveries. See the audio
+// keep-set test in prune_check.rs and lift-pruning.md, "Cold ranges".
+const VOICE_TRANSFORMS: emit::pruned::GapAudit = emit::pruned::GapAudit {
+    image: 0x9c29_1757_4228_0993,
+    entries: &[
+        0x0036_29e0,
+        0x0036_3450, 0x0036_3fde, 0x0036_403e,
+        0x0036_4070,
+        0x0036_4ae0, 0x0036_566e, 0x0036_56ce,
+    ],
+};
 
 /// One hook (or tick or render row) of the boot plans, with where the
 /// feature's code declared it: what `h2 ghidra export` writes as a guest
@@ -245,8 +272,8 @@ const LIBRARY_DATA_WORDS: &[(u32, &str)] = &[
 /// Library entries the host answers in every boot, by the override of the
 /// layer that owns them: the Bink API ([`bink_hle`]), the D3D entries
 /// (`render_bridge::guest_entries`) and the XAPI input, memory unit and
-/// device-type statics ([`xapi`]); plus [`LIBRARY_DATA_WORDS`]. The lift
-/// reads them as answered (`Replaced::declared`); boot refuses a switch
+/// device-type statics ([`xapi`]), DirectSound and WMA ([`dsound`]), Live,
+/// and [`LIBRARY_DATA_WORDS`]. Boot refuses a switch
 /// that leaves one without its override ([`check_host_answers`]).
 pub fn host_answers() -> BTreeMap<u32, emit::pruned::Root> {
     use bink_hle::addr::*;
@@ -276,6 +303,12 @@ pub fn host_answers() -> BTreeMap<u32, emit::pruned::Root> {
     }
     for &(entry, point, _) in render_bridge::guest_entries::ENTRIES {
         add(entry, point, "d3d");
+    }
+    for e in dsound::overrides::ENTRIES {
+        add(e.va, e.name, "dsound");
+    }
+    for (entry, point, _) in dsound::xwma::ENTRIES {
+        add(entry, point, "dsound");
     }
     for o in xapi::register::OVERRIDES {
         add(o.addr, o.name, "xapi");
@@ -316,6 +349,8 @@ pub struct HostAnswers {
     pub bink: bool,
     /// The D3D entries (not `--no-d3d`).
     pub d3d: bool,
+    /// DirectSound and the native WMA decoder (not `--no-dsound`).
+    pub dsound: bool,
     /// The XAPI overrides (not `--no-xapi`).
     pub xapi: bool,
 }
@@ -332,6 +367,7 @@ pub fn check_host_answers(roots: &[emit::pruned::Root], host: HostAnswers) -> an
             let on = match who {
                 "bink" => host.bink,
                 "d3d" => host.d3d,
+                "dsound" => host.dsound,
                 "xapi" => host.xapi,
                 _ => true,
             };

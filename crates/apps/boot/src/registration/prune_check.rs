@@ -535,6 +535,56 @@ impl Ctx {
 }
 
 #[test]
+fn the_audio_cut_keeps_the_container_and_voice_callbacks() {
+    let Some(c) = ctx() else { return };
+    for (entry, _, _) in dsound::xwma::ENTRIES {
+        assert_eq!(c.replaced.entries[&entry].feature, "host:dsound");
+        assert!(c.keep.dropped.contains_key(&entry), "codec entry {entry:#x}");
+    }
+    for entry in [
+        dsound::register::COMPLETION_DPC_TARGET,
+        0x0037_ad25, // CDirectSoundStream::Process
+        0x0033_21d5, 0x0033_2368, // the decoder's two .text helpers
+        0x0038_c0d5, 0x0038_caf0, 0x0039_1ca6, // codec implementation
+    ] {
+        assert!(c.keep.dropped.contains_key(&entry), "still lifted {entry:#x}");
+    }
+    for entry in [
+        0x0038_7e31, 0x0038_7503, 0x0038_7e3a, // XWMAXMO, Process, reader
+        0x0038_8533, 0x0038_86b0, 0x0038_8777, 0x0039_01a2, // step, PCM, input, shared helper
+        0x0033_3055, 0x0033_2f4c, 0x0033_4322, // XHV create, original DPC, talker
+        0x0033_51a9, 0x0033_51c0, // microphone and headphone completions
+        0x0033_6d98, 0x0033_77e0, 0x0033_6ae5, 0x0033_70ca, // encode, core, dequeue, mail
+        0x0037_f38a, 0x0037_f3a8, // DirectSound helpers that XPP still calls
+        0x0041_1143, 0x0041_0e77, 0x0041_12dc, // optional local communicator
+        0x0035_5708, 0x0035_59f8, 0x0036_7d6e, // codec drivers and the reachable voice path
+        0x0035_fba0, 0x0036_0710, 0x0036_12c0, 0x0036_1e30, // direct transform calls
+    ] {
+        assert!(c.keep.kept.contains(&entry), "missing guest audio code {entry:#x}");
+    }
+    let audit = c.replaced.gap_audit.as_ref().unwrap();
+    assert_eq!(emit::fnv64(c.x.data()), audit.image);
+    // Include unaligned words and executable sections, beyond the graph's
+    // stored-pointer scan. Relative transfers are checked by the CFG below.
+    for word in c.x.data().windows(4) {
+        let value = u32::from_le_bytes(word.try_into().unwrap());
+        assert!(!audit.entries.contains(&value), "image holds {value:#x}");
+    }
+    for &entry in audit.entries {
+        assert_eq!(c.graph.functions[&entry].source, analyze::Source::GapScan);
+        assert!(c.keep.dropped[&entry].by.is_empty(), "unexpected cut root {entry:#x}");
+        assert!(!c.graph.stored.contains(&entry));
+        assert!(!c.graph.functions.values().any(|n| n.refs.contains(&entry) || n.targets.contains(&entry)));
+    }
+    // Both drivers' indexed calls still have their short-transform tables.
+    for slot in (0x0046_5298..0x0046_52d8).step_by(4) {
+        let target = c.x.read_u32(slot).unwrap();
+        let owner = c.owner(target).unwrap();
+        assert!(c.keep.kept.contains(&owner), "table {slot:#x} -> {target:#x}");
+    }
+}
+
+#[test]
 fn the_lifecycle_driver_bodies_are_dropped_from_the_shared_image() {
     let Some(c) = ctx() else { return };
     use guest_layout::points;

@@ -170,7 +170,7 @@ owner, since interior entries register against the canonical owner.
 | XBE entry point, TLS and kernel thunks | `Source::Entry` | yes |
 | every address-taken function: code immediates and `Analysis::labels` | `Source::CodeRef` | no: kept only when a kept function holds the immediate (`Node::refs`, `Why::Held`); a function found by `CodeRef` that no function holds stays a root |
 | every function a data section points to: vtables, callback tables, handler tables | `Source::DataPointer`, `pointer_seeds`, `dispatch::tables`, `dispatch::catalog`; a stored word that equals an entry | yes, always |
-| gap-scan candidates | `Source::GapScan` | yes: no known referrer means an unknown one |
+| gap-scan candidates | `Source::GapScan` | yes, except for [individually audited discoveries](#cold-ranges) on the matching image |
 | every chain point in the plan that is not replaced | `Plan::chains` | yes |
 | every declared Rust call into guest code | `Plan::calls_guest`, fed by the calling modules' lists and phase tables | yes |
 | `resume_sites` and `generated_sites` owners | `Hook` | yes |
@@ -273,22 +273,19 @@ h2 analyze --prune-report --replaced cut.txt --why 0x3f6000
 
 ### Cold ranges
 
-`emit::pruned::COLD` names code the image holds that nothing live runs. It
-is empty: the guest D3D library (`0x003f5000..0x00402000`) is reached at
-start-up through stored pointers (the CRT's initialiser table calls
-`0x3f76e0` from `0x2d1d0b`), and a cold range does not count those, so a
-cold D3D range stops the boot. `prune::keep_cold` ignores the data words and the
-gap-scan or pointer finds inside a cold range as roots. A call, branch or
-held address in a kept function still reaches in and keeps its callee, so
-the range shrinks as the guest code that calls it is replaced. What is left
-of it is dropped with no owning point (a `range` row with root 0 in the
-pruned table) and stops by name like any other left-out code.
+`prune::keep_cold` ignores stored pointers and discovery roots inside cold ranges.
+Kept edges still reach in. The default `emit::pruned::COLD` is empty because
+the CRT initialiser table alone reaches D3D's `0x3f76e0` from `0x2d1d0b`.
+Dropped code without an owning point has root 0 in the pruned table.
+
+Boot's [voice transform audit](../../platform/voice/live-voice-host.md#31-keep-the-engine-emulate-the-communicator)
+supplies `emit::pruned::GapAudit`. Only exact `GapScan` discoveries without a stored pointer
+lose their discovery root on the matching image. Calls, branches, held addresses and
+explicit roots still count. Both module stamps include the fingerprint and entry list.
 
 ### Library cuts
 
-A statically linked library is a replaced owner as a whole once every entry
-into it from kept code is answered. `prune::libraries` names the libraries
-from the XBE section table (code sections only):
+`prune::libraries` groups code sections from the XBE header.
 
 | Library | Sections |
 |---|---|
@@ -314,7 +311,12 @@ flowchart TD
   entry into it is answered when it is a replaced entry (a Rust hook stands
   in) or is named in the `declared` set. Calls to answered entries stop at
   the cut as they do for any replaced function.
-- The `declared` set is `Replaced::declared`, which boot fills from the host
+- Boot puts individual [DirectSound](../../platform/dsound/dsound.md) and [WMA](../../platform/wma/wma.md#runtime-boundary) overrides into `Replaced::entries` from
+  `dsound::overrides::ENTRIES` and `dsound::xwma::ENTRIES`. The `host:dsound` roots
+  require both handlers even on clock-only hosts. The Rust `DirectSoundDoWork`
+  still runs the guest stream callbacks. Boot refuses `--no-dsound` on an
+  image that omits these entries.
+- The `declared` set is `Replaced::declared`, which boot fills from the remaining host answers
   (`boot::registration::host_answers`): the Bink API and its DirectSound
   callback (`bink_hle::addr`, answered in skip mode and playback mode alike),
   the D3D entries (`render_bridge::guest_entries::ENTRIES`), XAPI's input
@@ -370,9 +372,7 @@ flowchart TD
   calls `0x3f76e0` is one).
 - A table nothing in code names stays a root, since code the analysis could
   not see may hold it.
-- A library that keeps an entry stays whole: its own roots count again. A
-  library called only by a kept library stays too, with the other's
-  function as the entry.
+- A library with an unanswered entry counts its own roots again. Individual replacements still cut their bodies and newly unreachable callees. Calls from other kept libraries count as entries.
 - `Replaced::keep` applies it, so both tiers' builds and boot's
   pruned-table check see the same keep set. A dropped library leaves the
   table as `range` rows with root 0. `H2_LIFT_PRUNE=0` lifts all of it.
@@ -384,8 +384,8 @@ flowchart TD
 `cut` or `kept`, functions, bytes, inbound count) and an `inbound` row per
 entry that keeps a library (library, entry, kind `stored`, `extra`, `edge`
 or `held`, the address, the caller or `-`). The `--replaced` list is the
-plan's (`H2_REPLACED_OUT`); the plan's guest calls are roots that report
-does not know, so the lift can keep more than the report says.
+plan's (`H2_REPLACED_OUT`). This report omits the plan's guest-call roots
+and image-specific gap audit. The boot tests check the actual keep set.
 
 ### Boot safety
 

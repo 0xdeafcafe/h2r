@@ -16,13 +16,14 @@ Inputs to this implementation are Microsoft's public ASF specification and the
 owner's retail XBE/streams. No FFmpeg, Symphonia, WMA fork, or other WMA decoder
 implementation was read. The earlier private media research's suggestion to use
 FFmpeg as a reference is superseded: only the game's decoder is the oracle.
+
 No game bytes, extracted tables, streams, disassembly listings, or PCM belong in
 this repository. Tests use synthetic structures and analytically generated
 signals, not reduced or transformed game fixtures.
 
 The ASF specification was read from a [mirror of Microsoft's June 2010 document][spec]
 and cross-checked with [Microsoft's ASF structure overview][overview]. Codec
-behavior below was recovered using `h2 disasm` (the repository's XBE reader and
+behaviour below was recovered using `h2 disasm` (the repository's XBE reader and
 iced-x86 disassembler). Algorithm descriptions and address identifiers below are
 provenance facts, not a reproduction of machine code or table contents.
 
@@ -51,7 +52,7 @@ file offsets. `Tables::load` translates them through the XBE's section map.
 | Channel flags, mid/side, total gain, exponent refresh | `0x38fd24..0x390113` | E |
 | Huffman relative-node layout and extended leaves | `0x392447..0x392509` | E |
 | Run/level symbols, sign, escape, EOB | `0x38f46b..0x38f5bf`; escape width `0x38c069` | E |
-| Gain and exponent normalization | `0x38c0d5`, `0x38c146`, `0x38c180` | E |
+| Gain and exponent normalisation | `0x38c0d5`, `0x38c146`, `0x38c180` | E |
 | Right-channel mid/side codebook selection | `0x38f63f` | E |
 | Noise enable decision | `0x390507..0x390648` | E; disabled for both accepted profiles |
 | Frequency cutoff and band reuse across block sizes | `0x38ccbc`, `0x38bdfe`, `0x38c180` | E |
@@ -114,7 +115,7 @@ interleaved i16 PCM, using one packet of lookahead for the reservoir. `finish`
 consumes the final packet; it does not fabricate a missing continuation. Errors
 poison the decoder. Bit consumption, tree depth, coefficient runs, block bounds,
 and total gain are bounded. Memory per packet is bounded independently of file
-duration. `decode_asf` additionally takes an interleaved sample limit (CLI: 128 Mi
+duration. `decode_asf` also takes an interleaved sample limit (CLI: 128 Mi
 interleaved samples) and verifies decoded frame count against superframe headers.
 
 Output retains the codec's final padding; it is not trimmed or stretched to ASF
@@ -138,7 +139,7 @@ alignment, gain fitting, or concealment is used for oracle comparisons.
   so the clicks sat at odd multiples of 1024 (mean step about 4670 vs 310 on
   stream 0), where this metric never looks. Use the oracle comparison instead.
 - ASF duration residual: 19.3–2076.1 samples. The harness checks against one
-  final 2048-sample frame plus 1 ms timestamp quantization (44.1 samples).
+  final 2048-sample frame plus 1 ms timestamp quantisation (44.1 samples).
 - Stream 388 is silent and has zero nonzero decoded coefficients; this is
   internally consistent, and the oracle's output for it is also all zero.
 - Spectral diagnostics use three 1024-point Hann windows per channel per stream.
@@ -179,7 +180,9 @@ cargo run -p wma --example compare -- "$KEEP/native-5.pcm" "$KEEP/oracle-5.pcm"
 
 Output reports both lengths, compared length, max absolute error, RMSE, and SNR.
 A length mismatch exits nonzero and labels the common-prefix measurement; it is
-never silently trimmed away. Output creation is exclusive. Select a fresh path
+never silently trimmed away.
+
+Output creation is exclusive. Select a fresh path
 for a repeated run. Useful indices: 0 (128 kbps music), 5 (96 kbps, variable
 blocks), 38 (includes zero-frame reservoir packet), 388 (native silent output).
 `asf::disc::Disc` defines index order: mainmenu gestalt order, then shared,
@@ -248,6 +251,12 @@ stdcall entries:
 | begin packet `0x38a189` | `(handle)` | `4` |
 | decode `0x38a1a7` | `(handle)` | `4` |
 | PCM `0x38a1cc` | `(handle, &u16 frames, buffer, bytes)`; writes LE i16 stereo and the u16 count | `10h` |
+
+Boot marks these six addresses as individual `host:dsound` replacements
+for [lift pruning](../../recompiler/emit/lift-pruning.md#library-cuts).
+The decoder's helper at `0x3321d5` and callback at `0x332368` are in
+`.text` alongside the voice engine. Only the decoder reaches them.
+The container still calls `0x3901a2` from `0x388b7d` inside `WMADEC`.
 
 The handle is opaque: it is stored at the container's `[esi+158h]` and only
 passed back to these entries, so the adapter hands out its own tokens.
