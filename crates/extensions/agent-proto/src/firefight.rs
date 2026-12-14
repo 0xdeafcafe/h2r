@@ -83,6 +83,9 @@ pub struct State {
     /// (each also one row in `errors`).
     #[serde(default)]
     pub placements_unseen: u32,
+    /// Hunt orders the host renewed for squads that had gone idle.
+    #[serde(default)]
+    pub hunt_renewals: u32,
     /// The players' drop pods; none until a match runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pods: Option<Pods>,

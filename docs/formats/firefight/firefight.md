@@ -345,6 +345,17 @@ pub enum Outcome { Won, Lost, TeamWon { team }, Draw }
   (`Host::place_and_hunt`), at the slot's target base. The guest then makes
   the squad aware of every living player. An allied squad's `Ally` gives
   it its hold order after its placement.
+- **Renewal.** One `Hunt` does not last: a hunted squad pauses 3 to 5 s,
+  runs at 2.2 wu/s for about 10 s, then its actors' combat status decays
+  to idle (1) and they wander at 0.5 wu/s for the rest of the match (lab
+  job 0155, 2026-12-14). So `Host::post_tick` sends `Hunt { slot }` again
+  for each enemy slot with a living actor whose combat status is 0 or 1
+  (`Game::actors_idle_by_squad`), at most once per `HUNT_RENEW` (90 ticks,
+  3 s) after the slot's last hunt, placement or renewal. Allied, erased and
+  pod-waiting slots are left. The renewal is logged like the director's
+  commands (no author), runs while the director is held, and stops once
+  the match is stopped or finished. `firefight.state` counts them as
+  `hunt_renewals`.
 - **Cleanup.** Once some of the wave has died and at most three actors
   are alive, each remaining squad gets a second `Hunt` (it is sent at the
   players again, and made aware of them again). Sixty seconds later what is left gets `EraseSquad` and the

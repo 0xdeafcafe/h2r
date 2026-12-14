@@ -100,6 +100,7 @@ impl Source for Fake {
             errors: Vec::new(),
             refused: None,
             placements_unseen: 0,
+            hunt_renewals: 0,
             pods: None,
         }
     }

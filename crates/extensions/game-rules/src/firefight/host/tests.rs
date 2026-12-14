@@ -35,6 +35,8 @@ struct FakeGame {
     ai: Option<AiGlobals>,
     players: Vec<PlayerView>,
     actors: [u16; SQUAD_SLOTS],
+    /// Of them, the asleep or idle.
+    idle: [u16; SQUAD_SLOTS],
     kills: Vec<KillSeen>,
     player_kills: Vec<PlayerKill>,
     calls: Vec<Call>,
@@ -57,6 +59,7 @@ impl FakeGame {
             }),
             players: vec![player(0, 0)],
             actors: [0; SQUAD_SLOTS],
+            idle: [0; SQUAD_SLOTS],
             kills: Vec::new(),
             player_kills: Vec::new(),
             calls: Vec::new(),
@@ -106,6 +109,9 @@ impl Game for FakeGame {
     }
     fn actors_by_squad(&self) -> [u16; SQUAD_SLOTS] {
         self.actors
+    }
+    fn actors_idle_by_squad(&self) -> [u16; SQUAD_SLOTS] {
+        self.idle
     }
     fn sees(&self, _: [f32; 3]) -> bool {
         false
@@ -2123,4 +2129,80 @@ fn the_director_sees_each_faction_pool_apart() {
     let seen = observe(host.kit(), &BTreeMap::new(), 1, &SquadPods::new(1, 1), &game);
     assert_eq!((seen.pods.free, seen.pods.free_flood), (1, 1));
     assert!(seen.pods.flood_classes.contains("flood"));
+}
+
+/// The `Hunt` slots in the host's log, with the tick each was logged for.
+fn hunts_logged(host: &Host) -> Vec<(u32, u8)> {
+    host.log
+        .since(0)
+        .iter()
+        .filter_map(|e| match e.op {
+            Command::Hunt { slot } => Some((e.tick, slot)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_idle_squad_gets_one_hunt_and_not_another_for_a_renewal_window() {
+    let mut game = FakeGame::new();
+    game.actors[1] = 2;
+    game.idle[1] = 2;
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    for tick in 0..HUNT_RENEW {
+        host.post_tick(tick, &game).unwrap();
+    }
+    assert_eq!(hunts_logged(&host), [(1, 1)]);
+    assert_eq!(host.hunt_renewals(), 1);
+    host.post_tick(HUNT_RENEW, &game).unwrap();
+    assert_eq!(hunts_logged(&host), [(1, 1), (HUNT_RENEW + 1, 1)]);
+    assert_eq!(host.hunt_renewals(), 2);
+}
+
+#[test]
+fn an_applied_hunt_holds_the_renewal_off_too() {
+    let mut game = FakeGame::new();
+    game.idle[0] = 1;
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    host.append(10, Command::Hunt { slot: 0 }).unwrap();
+    assert!(host.pre_tick(10, &mut game).is_empty());
+    for tick in 11..10 + HUNT_RENEW {
+        host.post_tick(tick, &game).unwrap();
+    }
+    assert_eq!(host.hunt_renewals(), 0);
+    host.post_tick(10 + HUNT_RENEW, &game).unwrap();
+    assert_eq!(host.hunt_renewals(), 1);
+}
+
+#[test]
+fn a_squad_with_no_idle_actor_gets_no_hunt() {
+    let mut game = FakeGame::new();
+    game.actors[0] = 3;
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    for tick in 0..300 {
+        host.post_tick(tick, &game).unwrap();
+    }
+    assert!(hunts_logged(&host).is_empty());
+    assert_eq!(host.hunt_renewals(), 0);
+}
+
+#[test]
+fn an_allied_slot_and_an_erased_slot_get_no_hunt() {
+    let mut game = FakeGame::new();
+    game.idle[0] = 1;
+    game.idle[1] = 1;
+    game.idle[2] = 1;
+    let mut host = start(Role::Host, &game);
+    host.set_held(true).unwrap();
+    host.allied[0] = true;
+    host.append(1, Command::EraseSquad { slot: 1 }).unwrap();
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    for tick in 2..300 {
+        host.post_tick(tick, &game).unwrap();
+    }
+    let slots: BTreeSet<u8> = hunts_logged(&host).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(slots, BTreeSet::from([2]));
 }

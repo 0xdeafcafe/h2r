@@ -253,7 +253,7 @@ registered; with the `firefight` feature off
 
 | Method and access | Parameters | Result |
 |---|---|---|
-| `firefight.state` (read) | `{}` or omitted | `{running, test, refused?, map?, role?, team?, director?, log?, errors, placements_unseen, pods?}` |
+| `firefight.state` (read) | `{}` or omitted | `{running, test, refused?, map?, role?, team?, director?, log?, errors, placements_unseen, hunt_renewals, pods?}` |
 | `firefight.command` (act) | `{command?, director?: "hold" \| "run"}`, at least one | `{appended?: {seq, tick}, held, log}` |
 | `firefight.kit` (read) | `{}` or omitted | `{kit, slots, team?, zones: [{index, point, starts}], classes, bases, characters, hunt_orders}` |
 
@@ -278,7 +278,7 @@ and `live_allies` (the round's allied squads, which also count toward
 `log` is the head (`seq`, `tick`, `hash` in hex) and `applied`, the last
 entry applied here. `errors` holds the latest 16 entries the engine
 refused, each with its `seq` (none for the AI switch), `tick` and
-`error`. `pods` is the players' drop pods: `on`, `hidden` (why the kit has none), `open_starts`, `pod_spawns` and `pod_fallbacks` by reason, and the squads' pods: `squad_falls`, `squad_fallbacks` by reason (`no_fall`, `no_free_pod`) and `squad_reparks` (docs/formats/firefight/firefight.md, "Drop pods"). `placements_unseen` counts the squad placements applied here whose
+`error`. `pods` is the players' drop pods: `on`, `hidden` (why the kit has none), `open_starts`, `pod_spawns` and `pod_fallbacks` by reason, and the squads' pods: `squad_falls`, `squad_fallbacks` by reason (`no_fall`, `no_free_pod`) and `squad_reparks` (docs/formats/firefight/firefight.md, "Drop pods"). `hunt_renewals` counts the hunt orders the host renewed for idle squads (docs/formats/firefight/firefight.md, "Advance"). `placements_unseen` counts the squad placements applied here whose
 slot showed no actor within 90 ticks (the director's slot timeout), each
 also one row in `errors` ("slot N: C placed at tick T, none seen"); a wave
 that clears at once with this above 0 means the game never made, or the

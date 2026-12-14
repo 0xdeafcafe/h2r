@@ -167,6 +167,13 @@ impl SquadPods {
         out
     }
 
+    /// The squad of `squad_slot` is in a pod that has not landed.
+    pub fn waiting(&self, squad_slot: u8) -> bool {
+        self.slots
+            .iter()
+            .any(|s| matches!(s, Slot::Falling(f) if f.slot == squad_slot))
+    }
+
     /// The squad of `squad_slot` was placed (its landing was applied): the
     /// pod is a wreck from `tick`. A placement of any other squad is none
     /// of the pods'.

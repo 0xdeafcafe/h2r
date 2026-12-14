@@ -398,6 +398,20 @@ pub fn read_actors(m: &dyn GuestMemory, kit: &KitLayout) -> [u16; SQUAD_SLOTS] {
     by_squad
 }
 
+/// Living actors in each kit squad slot whose combat status is 0 or 1
+/// (asleep or idle), counted as [`read_actors`] counts.
+pub fn read_idle_actors(m: &dyn GuestMemory, kit: &KitLayout) -> [u16; SQUAD_SLOTS] {
+    let mut by_squad = [0u16; SQUAD_SLOTS];
+    let _ = sim_state::visit_ai_units(m, false, |a| {
+        if (0..=1).contains(&a.combat_status)
+            && let Some(slot) = kit.squads.iter().position(|s| *s == Some(a.squad))
+        {
+            by_squad[slot] = by_squad[slot].saturating_add(1);
+        }
+    });
+    by_squad
+}
+
 /// The game, as the host runtime reads and changes it at one boundary.
 /// Reads and memory writes happen at once; the engine calls are kept in
 /// `calls`, tagged with their entry, for the tick's async body.
@@ -474,6 +488,10 @@ impl Game for GuestGame<'_> {
     fn actors_by_squad(&self) -> [u16; SQUAD_SLOTS] {
         self.kit
             .map_or([0; SQUAD_SLOTS], |kit| read_actors(&*self.m, kit))
+    }
+    fn actors_idle_by_squad(&self) -> [u16; SQUAD_SLOTS] {
+        self.kit
+            .map_or([0; SQUAD_SLOTS], |kit| read_idle_actors(&*self.m, kit))
     }
     fn sees(&self, point: [f32; 3]) -> bool {
         self.kit
@@ -1643,6 +1661,7 @@ impl Runtime {
                 log: Some(log(&game.host)),
                 errors,
                 placements_unseen: game.host.placements_unseen(),
+                hunt_renewals: game.host.hunt_renewals(),
                 pods: Some(pods_state(game)),
             },
         }

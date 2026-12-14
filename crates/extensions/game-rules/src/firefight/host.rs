@@ -131,6 +131,9 @@ pub trait Game: SquadEntry {
     fn players(&self) -> Vec<PlayerView>;
     /// Live actors in each kit squad slot.
     fn actors_by_squad(&self) -> [u16; SQUAD_SLOTS];
+    /// Living actors in each kit squad slot whose combat status is 0 or 1
+    /// (asleep or idle).
+    fn actors_idle_by_squad(&self) -> [u16; SQUAD_SLOTS];
     /// Some player has line of sight to `point` (the AI's visibility test).
     fn sees(&self, point: [f32; 3]) -> bool;
     /// This tick's actor kills, in event order.
@@ -374,6 +377,15 @@ pub struct Host {
     stop_error: Option<ApplyError>,
     /// A placement was made by the entry being applied.
     placed_now: bool,
+    /// The tick each squad slot was last given its hunt order (a `Hunt`
+    /// applied or appended, or a placement's own).
+    last_hunt: [Option<u32>; SQUAD_SLOTS],
+    /// Slots made allies (`Ally` applied, until the slot is placed again).
+    allied: [bool; SQUAD_SLOTS],
+    /// Slots erased (`EraseSquad` applied, until the slot is placed again).
+    erased: [bool; SQUAD_SLOTS],
+    /// Hunt orders the host renewed for squads gone idle.
+    hunt_renewals: u32,
 }
 
 /// The placements of the wave under way: the sequence numbers of the
@@ -398,6 +410,11 @@ impl WavePlacements {
 /// Ticks after a placement is applied at which a slot with no actor counts
 /// as a placement nobody sees: the director's slot timeout (3 s).
 pub const UNSEEN_AFTER: u32 = 90;
+
+/// Ticks a squad that has gone idle (combat status 0 or 1) is left before its
+/// hunt order is renewed: a hunted squad runs for about 10 s and then
+/// wanders, so the host sends `Hunt` again at most this often per slot (3 s).
+pub const HUNT_RENEW: u32 = 90;
 
 impl Host {
     /// Start the mode at map load, or refuse it.
@@ -468,6 +485,10 @@ impl Host {
             stopped: None,
             stop_error: None,
             placed_now: false,
+            last_hunt: [None; SQUAD_SLOTS],
+            allied: [false; SQUAD_SLOTS],
+            erased: [false; SQUAD_SLOTS],
+            hunt_renewals: 0,
         })
     }
 
@@ -637,10 +658,31 @@ impl Host {
                     Command::PlaceSquad { slot, class, .. } => {
                         self.unseen.insert(*slot, (entry.tick, class.clone()));
                         self.pods.landed(*slot, entry.tick);
+                        self.note_placed(*slot, entry.tick);
+                    }
+                    Command::DropSquad { slot, .. } => {
+                        // A pod's fall places nothing yet: its landing is a
+                        // later `PlaceSquad`.
+                        if self.placed_now {
+                            self.note_placed(*slot, entry.tick);
+                        }
+                    }
+                    Command::Hunt { slot } => {
+                        if let Some(at) = self.last_hunt.get_mut(usize::from(*slot)) {
+                            *at = Some(entry.tick);
+                        }
+                    }
+                    Command::Ally { slot, .. } => {
+                        if let Some(ally) = self.allied.get_mut(usize::from(*slot)) {
+                            *ally = true;
+                        }
                     }
                     Command::EraseSquad { slot } => {
                         self.unseen.remove(slot);
                         self.pods.cancel(*slot);
+                        if let Some(erased) = self.erased.get_mut(usize::from(*slot)) {
+                            *erased = true;
+                        }
                     }
                     _ => {}
                 },
@@ -667,8 +709,18 @@ impl Host {
     /// shows and append its commands for the next tick. Returns how many
     /// entries were appended.
     pub fn post_tick(&mut self, tick: u32, game: &impl Game) -> Result<usize, host_log::Error> {
-        if self.director.is_none() || self.held || self.stopped.is_some() {
+        if self.director.is_none() || self.stopped.is_some() {
             return Ok(0);
+        }
+        if self.held {
+            // A held director issues nothing, but a squad it sent still
+            // goes idle.
+            let renewals = if self.finished {
+                Vec::new()
+            } else {
+                self.renew_hunts(tick, game)
+            };
+            return self.append_commands(tick.saturating_add(1), renewals);
         }
         if self.wave_refused(tick) {
             return Ok(0);
@@ -710,6 +762,14 @@ impl Host {
             zone: f.zone,
             weapon_tier: f.weapon_tier,
         }));
+        if !self.finished {
+            commands.extend(self.renew_hunts(tick, game));
+        }
+        self.append_commands(at, commands)
+    }
+
+    /// Append the director's commands at tick `at`, as no operator's.
+    fn append_commands(&mut self, at: u32, commands: Vec<Command>) -> Result<usize, host_log::Error> {
         let appended = commands.len();
         for op in commands {
             let head = self.log.head();
@@ -722,6 +782,42 @@ impl Host {
             })?;
         }
         Ok(appended)
+    }
+
+    /// A squad of `slot` was placed at `tick`, with its hunt order.
+    fn note_placed(&mut self, slot: u8, tick: u32) {
+        let i = usize::from(slot);
+        if i < SQUAD_SLOTS {
+            self.last_hunt[i] = Some(tick);
+            self.allied[i] = false;
+            self.erased[i] = false;
+        }
+    }
+
+    /// A `Hunt` for each enemy squad that has gone idle: a hunted squad
+    /// runs at the players for about 10 s, then its actors' combat status
+    /// decays to idle and they wander. A slot is renewed when a living
+    /// actor of it is asleep or idle and no hunt was given it within
+    /// [`HUNT_RENEW`] ticks. Allied, erased and pod-waiting slots are left.
+    fn renew_hunts(&mut self, tick: u32, game: &impl Game) -> Vec<Command> {
+        let idle = game.actors_idle_by_squad();
+        let mut out = Vec::new();
+        for (i, &n) in idle.iter().enumerate() {
+            let Ok(slot) = u8::try_from(i) else { break };
+            let recent = self.last_hunt[i].is_some_and(|at| tick < at.saturating_add(HUNT_RENEW));
+            if n == 0 || recent || self.allied[i] || self.erased[i] || self.pods.waiting(slot) {
+                continue;
+            }
+            self.last_hunt[i] = Some(tick);
+            self.hunt_renewals = self.hunt_renewals.saturating_add(1);
+            out.push(Command::Hunt { slot });
+        }
+        out
+    }
+
+    /// Hunt orders renewed for squads that had gone idle.
+    pub fn hunt_renewals(&self) -> u32 {
+        self.hunt_renewals
     }
 
     /// A placement whose slot shows no actor [`UNSEEN_AFTER`] ticks after it
