@@ -4,6 +4,7 @@
 //! See docs/engine/sim-world/sim-world.md, "The physics heap".
 
 use std::any::Any;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use guest_layout::memory::GuestMemory;
 use sim_havok::heap::{BASE_GLOBAL, HEADER, HEAP_SIZE, Heap};
@@ -11,6 +12,8 @@ use sim_objects::{Unwritten, WrittenPages};
 use sim_world::{RestoreError, Store, kind};
 
 use crate::object_writes::{ObjectWrites, Pages, vouches};
+
+pub(crate) static WATCH_HEAP: AtomicBool = AtomicBool::new(true);
 
 const BLOCK: u32 = HEADER + HEAP_SIZE;
 
@@ -36,10 +39,14 @@ impl PhysicsStore {
     /// Refresh the globals and the reserved block. Count only block bytes
     /// in the returned copy volume. The seven globals are always read.
     pub(crate) fn import(&mut self, m: &mut dyn GuestMemory) -> usize {
+        self.import_with_watch(m, WATCH_HEAP.load(Ordering::Relaxed))
+    }
+
+    fn import_with_watch(&mut self, m: &mut dyn GuestMemory, enabled: bool) -> usize {
         let seam = engine::seam_static!("world import physics", "watched", "bytes");
         let _timer = seam.time();
         let stamp = self.read_at.take();
-        let Some(g) = m.machine_mut() else {
+        let Some(g) = m.machine_mut().filter(|_| enabled) else {
             let copied = refresh(&mut self.heap, m, None);
             seam.watched(false, 0);
             seam.items(copied as u64, 0);

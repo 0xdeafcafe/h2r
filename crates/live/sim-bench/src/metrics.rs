@@ -852,6 +852,27 @@ pub struct PhaseMs {
     pub ms_per_tick: f64,
 }
 
+/// Inclusive timings within the match window. A callback can contain
+/// another callback or a store crossing, so the rows overlap.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TickDetail {
+    pub name: String,
+    pub ms_per_tick: f64,
+    pub calls_per_tick: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<TickItems>,
+}
+
+/// Per-tick traffic on a store crossing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TickItems {
+    pub unit: String,
+    pub read_per_tick: f64,
+    pub kept_per_tick: f64,
+    pub pages_per_tick: f64,
+    pub vouched_per_tick: f64,
+}
+
 /// The tick driver's time per phase over a match (docs/engine/sim-rewrite.md,
 /// "The tick driver"; `sim.ledger` reads the same totals live).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -865,11 +886,71 @@ pub struct TickPhases {
     /// `None` with fewer than two ticks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loop_ms_per_tick: Option<f64>,
+    /// Exclusive times for complete gaps on the sim host thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
     /// The 29 phases in retail order.
     pub phases: Vec<PhaseMs>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breakdown: Vec<TickDetail>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Outside {
+    pub gaps: u64,
+    pub slices: u64,
+    pub preemptions: u64,
+    pub ms_per_gap: f64,
+    /// Ledger subtraction includes the first body instead of the last.
+    pub boundary_ms_per_tick: f64,
+    pub rows: Vec<PhaseMs>,
 }
 
 impl TickPhases {
+    pub fn set_outside(
+        &mut self,
+        gaps: u64,
+        slices: u64,
+        preemptions: u64,
+        times: impl IntoIterator<Item = (&'static str, u64)>,
+    ) {
+        let Some(loop_ms) = self.loop_ms_per_tick.filter(|_| gaps > 0) else { return };
+        let rows: Vec<_> = times.into_iter().map(|(name, ns)| PhaseMs {
+            name: name.to_owned(),
+            ms_per_tick: ns as f64 / gaps as f64 / 1e6,
+        }).collect();
+        let ms_per_gap = rows.iter().map(|p| p.ms_per_tick).sum::<f64>();
+        self.outside = Some(Outside {
+            gaps,
+            slices,
+            preemptions,
+            ms_per_gap,
+            boundary_ms_per_tick: loop_ms - self.tick_ms_per_tick - ms_per_gap,
+            rows,
+        });
+    }
+
+    /// Add one delta from the match's starting and ending snapshots.
+    /// Traffic is (unit, read, kept, pages written, vouched crossings).
+    pub fn detail(&mut self, name: String, ns: u64, calls: u64, traffic: Option<(&str, u64, u64, u64, u64)>) {
+        if calls == 0 || self.ticks == 0 {
+            return;
+        }
+        let mean = |total: u64| total as f64 / self.ticks as f64;
+        self.breakdown.push(TickDetail {
+            name,
+            ms_per_tick: mean(ns) / 1e6,
+            calls_per_tick: mean(calls),
+            items: traffic.map(|(unit, read, kept, pages, vouched)| TickItems {
+                unit: unit.to_owned(),
+                read_per_tick: mean(read),
+                kept_per_tick: mean(kept),
+                pages_per_tick: mean(pages),
+                vouched_per_tick: mean(vouched),
+            }),
+        });
+    }
+
     /// The means over `ticks` ticks of the match: `tick_ns` in the body,
     /// `loop_ns` over `loops` entry-to-entry spans, and `(name, ns)` per
     /// phase. `None` for no ticks.
@@ -887,7 +968,9 @@ impl TickPhases {
         Some(TickPhases {
             ticks,
             tick_ms_per_tick: ms(tick_ns, ticks),
+            outside: None,
             loop_ms_per_tick: (loops > 0).then(|| ms(loop_ns, loops)),
+            breakdown: Vec::new(),
             phases: phases
                 .into_iter()
                 .map(|(name, ns)| PhaseMs { name, ms_per_tick: ms(ns, ticks) })
@@ -1037,6 +1120,59 @@ pub struct TickCursor {
     resets: u32,
 }
 
+/// Ordered report data that no gameplay or event hook consumes. The tick
+/// clock, scores and last sample remain in the live tally.
+#[derive(Clone, Debug, Default)]
+pub struct Verification {
+    hashes: Vec<(u32, u64, Option<u64>)>,
+    components: crate::diff::Recorder,
+    /// Travels with the ordered records and resets with the component series.
+    pub arena_probe: Option<crate::diff::ArenaProbe>,
+    rolling: Rolling,
+    census: CensusTally,
+}
+
+impl Verification {
+    pub fn hash(&mut self, detail: Detail, tick: u32, gameplay: u64, arena: Option<u64>) {
+        let entry = (tick, gameplay, arena);
+        if detail == Detail::Training {
+            self.rolling.observe(entry);
+            // Sparse rows: the first, then every `TRAINING_STRIDE`th tick.
+            let sampled = self.hashes.is_empty() || tick % TRAINING_STRIDE == 0;
+            if let Some(last) = self.hashes.last_mut()
+                && last.0 == tick
+            {
+                *last = entry;
+            } else if sampled {
+                self.hashes.push(entry);
+            }
+            return;
+        }
+        if let Some(last) = self.hashes.last_mut()
+            && last.0 == tick
+        {
+            *last = entry;
+        } else {
+            self.hashes.push(entry);
+        }
+    }
+
+    pub fn components(
+        &mut self,
+        tick: u32,
+        arena_base: Option<u32>,
+        components: impl IntoIterator<Item = (String, String)>,
+        arena_blocks: &[u64],
+    ) {
+        self.components
+            .record_split(tick, arena_base, components, arena_blocks);
+    }
+
+    pub fn census(&mut self, tick: u32, sample: &CensusSample) {
+        self.census.add(tick, sample);
+    }
+}
+
 /// Aggregates a match.
 #[derive(Clone, Debug, Default)]
 pub struct Tally {
@@ -1046,11 +1182,9 @@ pub struct Tally {
     acc: BTreeMap<u8, Acc>,
     kills: Vec<KillEvent>,
     last: Option<TickSample>,
-    hashes: Vec<(u32, u64, Option<u64>)>,
-    components: crate::diff::Recorder,
+    verification: Verification,
     /// How much state the run records ([`Detail`]).
     detail: Detail,
-    rolling: Rolling,
     resets: u32,
     /// `(attacker, victim)` → the first and the latest tick of the fight's
     /// hits, for the time to kill.
@@ -1058,7 +1192,6 @@ pub struct Tally {
     /// The superbounce practice's tally ([`Tally::track_bounces`]).
     bounce: crate::bounce::BounceTally,
     bounce_on: bool,
-    census: CensusTally,
 }
 
 impl Tally {
@@ -1222,27 +1355,13 @@ impl Tally {
     pub fn tick_hashed(&mut self, sample: TickSample, gameplay: u64, arena: Option<u64>) {
         let tick = sample.tick;
         self.tick_owned(sample);
-        let entry = (tick, gameplay, arena);
-        if self.detail == Detail::Training {
-            self.rolling.observe(entry);
-            // Sparse rows: the first, then every `TRAINING_STRIDE`th tick.
-            let sampled = self.hashes.is_empty() || tick % TRAINING_STRIDE == 0;
-            if let Some(last) = self.hashes.last_mut()
-                && last.0 == tick
-            {
-                *last = entry;
-            } else if sampled {
-                self.hashes.push(entry);
-            }
-            return;
-        }
-        if let Some(last) = self.hashes.last_mut()
-            && last.0 == tick
-        {
-            *last = entry;
-        } else {
-            self.hashes.push(entry);
-        }
+        self.verification.hash(self.detail, tick, gameplay, arena);
+    }
+
+    /// The owner may lend these fields to a worker between observations.
+    /// Restore them before recording another sample, resetting or reporting.
+    pub fn verification_mut(&mut self) -> &mut Verification {
+        &mut self.verification
     }
 
     /// How much state this run records. Set it before the first tick; it
@@ -1264,7 +1383,7 @@ impl Tally {
         components: impl IntoIterator<Item = (String, String)>,
     ) {
         if self.detail == Detail::Full {
-            self.components.record(tick, arena_base, components);
+            self.verification.components.record(tick, arena_base, components);
         }
     }
 
@@ -1278,8 +1397,7 @@ impl Tally {
         arena_blocks: &[u64],
     ) {
         if self.detail == Detail::Full {
-            self.components
-                .record_split(tick, arena_base, components, arena_blocks);
+            self.verification.components(tick, arena_base, components, arena_blocks);
         }
     }
 
@@ -1287,12 +1405,12 @@ impl Tally {
     /// to [`Tally::tick_hashed`]); a second read of one tick is not
     /// counted. Same timeline, same resets.
     pub fn tick_census(&mut self, tick: u32, sample: &CensusSample) {
-        self.census.add(tick, sample);
+        self.verification.census(tick, sample);
     }
 
     /// The census so far, as the report carries it.
     pub fn census(&self) -> Option<GuestCensus> {
-        self.census.report()
+        self.verification.census.report()
     }
 
     /// A shot by `player`.
@@ -1522,6 +1640,7 @@ impl Tally {
             },
             ticks: self.ticks,
             state_hashes_v1: self
+                .verification
                 .hashes
                 .iter()
                 .map(|&(tick, gameplay, arena)| TickHash {
@@ -1530,8 +1649,11 @@ impl Tally {
                     arena: arena.map(|h| format!("{h:016x}")),
                 })
                 .collect(),
-            state_components_v1: self.components.finish(),
-            state_digest_v1: self.rolling.report(),
+            state_components_v1: self.verification.components.finish().map(|mut series| {
+                series.arena_probe.clone_from(&self.verification.arena_probe);
+                series
+            }),
+            state_digest_v1: self.verification.rolling.report(),
             game_seconds: speed.game_seconds(),
             wall: Wall {
                 setup_s: speed.setup_s,
@@ -1797,6 +1919,41 @@ mod tests {
         assert!(t.phases.iter().map(|p| p.ms_per_tick).sum::<f64>() <= t.tick_ms_per_tick);
         assert!(TickPhases::over(0, 1, 1, 1, []).is_none());
         assert_eq!(TickPhases::over(2, 1, 0, 0, []).unwrap().loop_ms_per_tick, None);
+    }
+
+    #[test]
+    fn outside_means_reconcile_with_the_ledger_even_for_unequal_boundary_ticks() {
+        let mut t = TickPhases::over(2, 6_000_000, 9_000_000, 2, []).unwrap();
+        let old = serde_json::to_value(&t).unwrap();
+        assert!(old.get("outside").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(old).unwrap(), t);
+        t.set_outside(0, 0, 0, []);
+        assert!(t.outside.is_none());
+        t.set_outside(2, 12, 1, [("guest", 2_000_000), ("host", 2_000_000)]);
+        let out = t.outside.unwrap();
+        assert_eq!((out.slices, out.preemptions), (12, 1));
+        assert_eq!((out.ms_per_gap, out.boundary_ms_per_tick), (2., -0.5));
+    }
+
+    #[test]
+    fn tick_breakdown_keeps_old_reports_readable_and_counts_store_traffic() {
+        let mut phases = TickPhases::over(4, 8_000_000, 0, 0, []).unwrap();
+        let old = serde_json::to_value(&phases).unwrap();
+        assert!(old.get("breakdown").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(old).unwrap(), phases);
+        phases.detail("unused".into(), 10, 0, None);
+        phases.detail("store/heap".into(), 500_000, 12, Some(("bytes", 20, 40, 8, 9)));
+        phases.detail("call/sync".into(), 1_000_000, 10, None);
+        let json = serde_json::to_value(&phases).unwrap();
+        let rows = json["breakdown"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["ms_per_tick"], 0.125);
+        assert_eq!(rows[0]["calls_per_tick"], 3.0);
+        assert_eq!(rows[0]["items"]["read_per_tick"], 5.0);
+        assert_eq!(rows[0]["items"]["kept_per_tick"], 10.0);
+        assert_eq!(rows[0]["items"]["vouched_per_tick"], 2.25);
+        assert!(rows[1].get("items").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(json).unwrap(), phases);
     }
 
     #[test]
@@ -2182,7 +2339,7 @@ mod tests {
             9,
             None,
         );
-        assert_eq!(tally.hashes, [(3, 9, None)]);
+        assert_eq!(tally.verification.hashes, [(3, 9, None)]);
     }
 
     #[test]

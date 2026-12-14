@@ -69,6 +69,8 @@ fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFutur
         // The tick length, read once for the row, as the bits the update
         // takes on the stack.
         let dt = t.dt.to_bits();
+        let reuse = sim_players::REUSE_VIEW_INPUTS.load(std::sync::atomic::Ordering::Relaxed);
+        let mut published = false;
         let mut at = effects::read(a, walk::first);
         while let Some(handle) = at {
             let mut host = Host::new(&mut *a, c, handle);
@@ -79,7 +81,10 @@ fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFutur
             } else if host.retires() {
                 bodies::delete(&mut host, handle).await;
             } else {
-                host.update(dt).await?;
+                // A nested callback can touch the block even when the
+                // enclosing callee does not declare the players store.
+                host.update(dt, reuse && published).await?;
+                published = true;
             }
             // The next live slot is scanned from the pool as the callees
             // left it, as retail scans the bitmap with its header re-read.

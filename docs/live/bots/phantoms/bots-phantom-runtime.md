@@ -63,8 +63,8 @@ preparation asks for every Clanker's through the same supply
 synchronous world").
 
 In a Clankers sample on Waterworks the brains took about 62% of the game
-thread. Three modes, set with `Phantoms::set_think_mode`, or from the
-environment for the process's phantoms:
+thread. The environment selects three of the modes available through
+`Phantoms::set_think_mode`.
 
 | `H2_BOT_THREADS` | `H2_BOT_PIPELINE` | Mode |
 |---|---|---|
@@ -131,6 +131,24 @@ read walks it once for pickups, supplies, held power, loose and live
 grenades and vehicles (`arms::ground_for`); the others copy what it found
 and keep the live grenades within `incoming::DANGER` of their own feet. The
 walk costs once per tick, not once per bot.
+
+**Same-tick overlap** (`impl.sim.bot-overlap` in a sim) uses the batch's
+slot order and observations. The calling seat thinks inline. Other seats
+think on workers during that decision and the caller's private action build.
+`Phantoms::supply` joins them even if the build fails, before the live action
+check.
+
+The boot loop holds a `MatchOverlap` guard for the eligible match. Dropping
+it discards an unfinished batch and restores the configured thinker mode,
+including on error or unwind. Building a hook profile leaves the mode alone.
+
+The host publishes radio calls in slot order. Each decision belongs to a
+session, tick, phantom handle and input generation. The join checks those
+identities before publishing, and the gather checks them again on use.
+
+A reset during a suspended build retires that seat's decision. The caller
+also rechecks its stream after the live action check. A one-seat batch
+takes the synchronous path with the same transport delay.
 
 **Pipelined**, the thinks staged at tick N run while the guest simulates
 N, and their pads are tick N+1's: the bot acts on what it saw a tick ago.

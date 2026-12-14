@@ -24,6 +24,10 @@ use crate::heap::{BlockPool, HeapError, Moved};
 /// Slots in retail's objects array; an import takes the guest array's own
 /// `maximum_count` instead.
 pub const OBJECT_CAPACITY: u32 = 2048;
+
+/// Share the array header for one synchronous tree traversal only.
+pub static SHARE_TREE_HEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The array's name seed: the first two bytes of retail's `"object"`
 /// (`data_new` at `0xb67e6` is given `0x800` slots of 12 bytes and the name at
 /// `0x45322c`), read as the little-endian word `data_initialize` `0x16b6da`
@@ -1149,10 +1153,11 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        let (data, stride) = {
-            let head = ArrayHead::read(m, addr);
-            (head.get(DatumArray::DATA)?, head.get(DatumArray::ELEMENT_SIZE)? as u32)
-        };
+        self.refresh_at(m, h, &ArrayHead::read(m, addr))
+    }
+
+    fn refresh_at<M: Mem + ?Sized>(&mut self, m: &M, h: Handle, head: &ArrayHead<'_, M>) -> Result<bool, Fault> {
+        let (data, stride) = (head.get(DatumArray::DATA)?, head.get(DatumArray::ELEMENT_SIZE)? as u32);
         let header = HeaderSpan::read(m, data.wrapping_add(u32::from(h.index()).wrapping_mul(stride)));
         if header.get(ObjectHeader::SALT)? != h.salt() {
             return Ok(false);
@@ -1182,7 +1187,9 @@ impl ObjectTable {
     /// alone. A changed allocation state requires a complete import.
     pub fn reload_after_call<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<(), ImportError> {
         const NONE: u32 = u32::MAX;
-        if !self.agrees_with(m)? {
+        let addr = guest_layout::global::OBJECTS.pointer(m)?.ok_or(ImportError::Corrupt("callout removed the objects array"))?;
+        let head = ArrayHead::read(m, addr);
+        if !self.agrees_with_head(m, &head)? {
             *self = Self::import(m)?.ok_or(ImportError::Corrupt("callout removed the objects array"))?;
             return Ok(());
         }
@@ -1192,7 +1199,7 @@ impl ObjectTable {
         let cap = self.capacity();
         let mut root = raw;
         for _ in 0..cap {
-            self.resync_one(m, root)?;
+            self.resync_one(m, root, Some(&head))?;
             let parent = link(self, root, crate::ObjectCore::PARENT);
             if parent == NONE {
                 break;
@@ -1207,7 +1214,7 @@ impl ObjectTable {
             assert!(seen <= cap, "the object tree of {raw:#x} loops");
             let mut child = link(self, o, crate::ObjectCore::FIRST_CHILD);
             while child != NONE {
-                self.resync_one(m, child)?;
+                self.resync_one(m, child, Some(&head))?;
                 self.bufs.children.push(child);
                 child = link(self, child, crate::ObjectCore::NEXT_SIBLING);
                 seen += 1;
@@ -1229,18 +1236,24 @@ impl ObjectTable {
     /// tree keep what the table read before. The refreshed slots are marked
     /// changed, as [`Self::refresh`] leaves them.
     pub fn resync_tree<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<bool, Fault> {
+        self.resync_tree_with(m, raw, SHARE_TREE_HEAD.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn resync_tree_with<M: Mem + ?Sized>(&mut self, m: &M, raw: u32, share: bool) -> Result<bool, Fault> {
         const NONE: u32 = u32::MAX;
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        if DatumArray::at(addr).data(m)? != self.data_addr || !self.agrees_with(m)? {
+        let head = ArrayHead::read(m, addr);
+        if head.get(DatumArray::DATA)? != self.data_addr || !self.agrees_with_head(m, &head)? {
             return Ok(false);
         }
+        let head = share.then_some(&head);
         let cap = self.capacity();
         let mut root = raw;
         let mut steps = 0u32;
         loop {
-            if !self.resync_one(m, root)? {
+            if !self.resync_one(m, root, head)? {
                 return Ok(false);
             }
             let parent = self.tree_link(root, crate::ObjectCore::PARENT);
@@ -1253,16 +1266,17 @@ impl ObjectTable {
             }
             root = parent;
         }
-        let mut stack = vec![root];
+        self.bufs.children.clear();
+        self.bufs.children.push(root);
         let mut seen = 0u32;
-        while let Some(o) = stack.pop() {
+        while let Some(o) = self.bufs.children.pop() {
             let mut child = self.tree_link(o, crate::ObjectCore::FIRST_CHILD);
             while child != NONE {
                 seen += 1;
-                if seen > cap || !self.resync_one(m, child)? {
+                if seen > cap || !self.resync_one(m, child, head)? {
                     return Ok(false);
                 }
-                stack.push(child);
+                self.bufs.children.push(child);
                 child = self.tree_link(child, crate::ObjectCore::NEXT_SIBLING);
             }
         }
@@ -1318,9 +1332,12 @@ impl ObjectTable {
 
     /// The object in `raw`'s slot read again; `false` when the table holds
     /// none there or the guest's slot carries another salt.
-    fn resync_one<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<bool, Fault> {
+    fn resync_one<M: Mem + ?Sized>(&mut self, m: &M, raw: u32, head: Option<&ArrayHead<'_, M>>) -> Result<bool, Fault> {
         match self.pool.handle_at(raw as u16) {
-            Some(h) => self.refresh(m, h),
+            Some(h) => match head {
+                Some(head) => self.refresh_at(m, h, head),
+                None => self.refresh(m, h),
+            },
             None => Ok(false),
         }
     }

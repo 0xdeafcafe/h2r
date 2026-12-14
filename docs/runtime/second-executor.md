@@ -238,6 +238,11 @@ when it closes. The phantoms' action build uses it
   watch sees nothing, because nothing is left changed. The alias does not
   borrow the executor; `snapshot` takes the main guard, so it waits for
   the alias to close.
+- **Snapshot tracking.** `SecondExecutor::for_alias` leaves the executor's
+  whole-RAM snapshot watch empty until the first `snapshot`. The journal
+  restores every changed page and native callees keep their own watches.
+  The phantom builder compares readable full stack pages in place through
+  `Guest::fast_physical`, with a checked read for every other page.
 - **Clock.** `alias` starts the executor's time-stamp counter and guest
   clock as `snapshot` does (the counter from the main runtime's, the
   clock at its guest time); `alias_continued` runs them on from the last

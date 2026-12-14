@@ -174,7 +174,9 @@ paced or not (`crates/runtime/kernel/src/pacer.rs`). So a paced and an unpaced r
 of the same match are the same match. `sim::clock` holds the parsing and
 the arithmetic (tested); boot sets `Machine::pacer` from it. Pass
 `--pace realtime` to `h2 sim run` or `h2 sim batch` to override the match
-file for this invocation. A real-time light host can group its wall waits
+file for this invocation.
+
+A real-time light host can group its wall waits
 on the pack slot’s 30 Hz phase. Socket readiness releases the grouped wait
 at the ordinary deadline. The guest still observes each intervening vblank,
 audio completion and thread deadline. [Switches](../../runtime/switches.md)
@@ -298,6 +300,7 @@ What a sim run's result depends on, and what breaks reproducibility:
 | The render thread | none: no GPU backend |
 | Audio | logical pacing into a `NullSink` |
 | Input | Each phantom observes guest state on the game thread during the simulation tick’s input gather |
+| Same-tick bot overlap (`impl.sim.bot-overlap`) | The first slot builds its action while other seats think. The gather joins and publishes in slot order before validating the action. Each pad still belongs to the tick it observed ([phantom gathers](../bots/phantoms/bots-phantom-runtime.md#55-brains-off-the-game-thread)). |
 | Bot thinking threads (`H2_BOT_THREADS`, `H2_BOT_PIPELINE`) | the guest is read on the game thread only and the thinks are independent, so pads do not depend on the thread count. Batched equals serial. Pipelining is reproducible with pads delivered a tick later, crediting that tick toward any configured wire delay ([bots.md §5.5](../bots/bots.md)) |
 | Spawn locations | `0x14ef00` mixes the player index and spawn count with two game-options words that the session fills anew for each game, not the shared seed. Sim writes them from the match seed ahead of the first spawn (`crates/extensions/game-core/src/sim_glue.rs`); without that, two runs start their players in different places |
 | The bots' randomness | SplitMix64 of the match seed and logical seat drives individual choices (`sim::config::bot_seed`). The gamertag fixes the profile |
@@ -334,7 +337,9 @@ Clanker Training uses the [dedicated light profile](../live-server/dedicated-hos
 The default skips steady-state world draws, uses descriptor-only texture
 handles in the D3D shim, runs the audio clock without mixing, and maps the
 disc read-only. Verified server-map copies are picked up from
-`H2_SERVER_MAP_DIR`. Distributed System Link seats and packed telemetry
+`H2_SERVER_MAP_DIR`.
+
+Distributed System Link seats and packed telemetry
 use their ordinary paths. Sim uses the match's pace, with unpaced as the
 default. Dedicated serve waits for real-time deadlines.
 

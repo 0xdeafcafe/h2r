@@ -34,7 +34,35 @@ pub struct Digest {
     pub heap_used: u32,
 }
 
+fn hash(hash: &mut u64, bytes: &[u8]) {
+    for &byte in bytes {
+        *hash = (*hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+    }
+}
+
+/// A bounded copy of the exact byte stream visited by the walk. The
+/// counters and bytes belong to the same read, even after a guest write.
+#[derive(Default)]
+pub struct Capture {
+    bytes: Vec<u8>,
+    counters: Option<Digest>,
+}
+
+impl Capture {
+    pub fn capture(&mut self, m: &dyn GuestMemory) {
+        self.bytes.clear();
+        self.counters = walk(m, Some(&mut self.bytes)).ok();
+    }
+
+    pub fn finish(&mut self) -> Option<Digest> {
+        let mut result = self.counters.take()?;
+        hash(&mut result.hash, &self.bytes);
+        Some(result)
+    }
+}
+
 struct Walk<'a> {
+    capture: Option<&'a mut Vec<u8>>,
     m: &'a dyn GuestMemory,
     result: Digest,
     remaining: u32,
@@ -42,9 +70,10 @@ struct Walk<'a> {
 
 impl Walk<'_> {
     fn bytes(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.result.hash ^= u64::from(byte);
-            self.result.hash = self.result.hash.wrapping_mul(0x100000001b3);
+        if let Some(out) = &mut self.capture {
+            out.extend_from_slice(bytes);
+        } else {
+            hash(&mut self.result.hash, bytes);
         }
     }
 
@@ -166,8 +195,13 @@ impl Walk<'_> {
 
 /// A missing world is a distinct empty state. A bad read fails the whole walk.
 pub fn read(m: &dyn GuestMemory) -> Result<Digest, MemFault> {
+    walk(m, None)
+}
+
+fn walk(m: &dyn GuestMemory, capture: Option<&mut Vec<u8>>) -> Result<Digest, MemFault> {
     let mut walk = Walk {
         m,
+        capture,
         result: Digest { hash: 0xcbf29ce484222325, bodies: 0, constraints: 0, pairs: 0, heap_used: 0 },
         remaining: MAX_WORK_BYTES,
     };
@@ -299,6 +333,23 @@ mod tests {
         put_island(&mut g, 1, &[2], &[]);
         put_island(&mut g, 2, &[], &[]);
         g
+    }
+
+    #[test]
+    fn a_deferred_hash_uses_only_the_captured_bytes_and_forgets_failed_reads() {
+        let mut g = world();
+        let mut snapshot = Capture::default();
+        let expected = read(&g).unwrap();
+        snapshot.capture(&g);
+        g.set_f32(entity(1) + 0x408, 2.0).unwrap();
+        assert_ne!(expected, read(&g).unwrap());
+        assert_eq!(snapshot.finish(), Some(expected));
+        snapshot.capture(&g);
+        g.set_u32(entity(0) + l::RIGID_MOTION, 0).unwrap();
+        snapshot.capture(&g);
+        assert_eq!(snapshot.finish(), None);
+        snapshot.capture(&world());
+        assert_eq!(snapshot.finish(), read(&world()).ok());
     }
 
     #[test]

@@ -301,3 +301,16 @@ fn the_import_reads_the_same_with_spans() {
     assert_eq!(fa, fb);
     assert!(fa.is_some());
 }
+
+#[test]
+fn comparison_scratch_reloads_every_byte_and_propagates_read_faults() {
+    let mut ram = arena(&[0x8010], 0x8011, 1);
+    for size in [2, GLOBALS_SIZE, FIRST_PERSON_SIZE, FIRST_PERSON_SIZE - 1] {
+        let bytes = vec![17; size];
+        w(&mut ram, FIRST, &bytes);
+        assert!(matches_guest(&ram, FIRST, &bytes).unwrap());
+        w(&mut ram, FIRST + size as u32 - 1, &[18]);
+        assert!(!matches_guest(&ram, FIRST, &bytes).unwrap());
+        assert!(matches_guest(&ram, BASE - 1, &bytes).is_err());
+    }
+}

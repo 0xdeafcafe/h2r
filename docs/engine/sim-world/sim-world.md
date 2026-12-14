@@ -120,6 +120,13 @@ imports what the row reads from outside the stores (derived state in the
 world: `World::input`, a store's `env`) and `Seam::leave` writes what the
 guest's remaining readers take from it. The tests' seam does neither.
 
+The Havok shell and its callees work directly on the arena. Nested object
+writers refresh and flush each edit there (`sim_objects::writers`). The bridge
+normally scatters and refreshes objects once per call sequence, which can
+include sibling calls through one virtual slot. With grouping enabled, one
+scatter precedes the shell and one refresh follows it, even on error. Object
+comparison keeps per-sequence checks. The ledger counts each call.
+
 The game store's import replaces every record, so the bridge's leave
 (`engine::game_seam::leave`, from `sim_bridge::tick::WorldSeam::leave`)
 scatters the game records a row changed before, after a row that writes
@@ -309,6 +316,10 @@ callout. A nested update takes the same records. On return the World's
 write watch picks up changes anywhere in the pool, including contacts
 outside the biped's tree. See [Reading the guest again](../sim-objects/sim-rewrite-objects.md#reading-the-guest-again).
 
+Lifecycle calls refresh a tree with `ObjectTable::resync_tree`. They can
+share the array header across the slots in one memory borrow. The next
+refresh reads the header again, even when it visits the same tree.
+
 `PoolMem` shows the table as guest memory (the objects global, the array
 header, headers, bitmap, and bodies at their real addresses) for the
 readers that still take guest memory (`sim_objects::Objects`,
@@ -344,6 +355,13 @@ siblings. Allocation is `datum_new` over the name seed `"pl"`
 Seat callouts scatter the player datums and globals while retaining the live
 first-person block in the arena. Row 26 captures the block on exit so later
 scatters carry its final writes.
+
+The effects walk publishes the block before the first update. Later updates
+can reuse the guest copy when plain reads prove every byte still matches.
+A nested write or a refused comparison triggers a full publication.
+
+Player scatter can reuse a comparison buffer and still read every byte.
+The light walk can retain image constants until the row ends.
 
 Each block keeps the address the guest's allocator gave it, which is state.
 `PlayersState::import` reads the three arrays at the tick's entry and after each row that writes them

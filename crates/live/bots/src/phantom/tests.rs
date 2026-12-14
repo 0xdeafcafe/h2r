@@ -6,6 +6,32 @@ use guest_layout::testing::FakeGuest;
 const PLAYERS_HEADER: u32 = 0x0061_0000;
 const PLAYERS_DATA: u32 = 0x0061_1000;
 
+#[test]
+fn match_overlap_restores_the_configured_mode_on_exit_and_error() {
+    fn run(ph: &Phantoms, expected: Mode, fail: bool) -> Result<(), ()> {
+        let _guard = ph.overlap_for_match();
+        assert_eq!(ph.think_mode(), expected);
+        if fail {
+            return Err(());
+        }
+        Ok(())
+    }
+
+    let ph = Phantoms::default();
+    let pipeline = Mode::Batched { threads: 2, pipeline: true };
+    for (before, during) in [
+        (Mode::Serial, Mode::Overlap { threads: 1 }),
+        (Mode::Batched { threads: 3, pipeline: false }, Mode::Overlap { threads: 3 }),
+        (pipeline, pipeline),
+    ] {
+        ph.set_think_mode(before);
+        for fail in [true, false] {
+            assert_eq!(run(&ph, during, fail).is_err(), fail);
+            assert_eq!(ph.think_mode(), before);
+        }
+    }
+}
+
 fn idle() -> Box<dyn PadSource> {
     Box::new(|_: &crate::pad_source::Frame<'_>| Default::default())
 }

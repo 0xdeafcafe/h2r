@@ -88,11 +88,13 @@ fn a_light_with_no_function_is_updated_in_the_store_and_scattered_without_a_call
     light.bytes[0x54] = 0xff;
     light.bytes[0x55] = 0xff;
     light.set_u32(0xcc, 0.5f32.to_bits());
+    let second = lights.lock().unwrap().alloc(light.clone()).unwrap();
     let h = lights.lock().unwrap().alloc(light).unwrap();
     let (calls, g) = run(guest(), &lights, rows::WALK);
     assert!(calls.is_empty(), "{calls:x?}");
     let table = lights.lock().unwrap();
     assert_eq!(table.get(h).unwrap().u32(0xd0), 0.5f32.to_bits(), "the weight is the base");
+    assert_eq!(table.get(second).unwrap().u32(0xd0), 0.5f32.to_bits());
     assert!(!table.is_dirty(), "scattered and clean");
     let at = DATA + u32::from(h.index()) * lights::STRIDE;
     assert_eq!(g.u32(at + 0xd0), Ok(0.5f32.to_bits()), "the guest's element has it");

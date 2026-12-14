@@ -32,12 +32,24 @@ pub const ABSENT: &str = "-";
 /// cheapest to find) and says where the series stops.
 pub const MAX_ENTRIES: usize = 250_000;
 
+/// One sample of the first 64 KiB laid out as 256 rows of 256 bytes.
+/// Intersect differing row and column indices to localize a raw mismatch.
+/// This is auxiliary evidence only and does not enter either digest.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArenaProbe {
+    pub tick: u32,
+    pub rows: Vec<String>,
+    pub columns: Vec<String>,
+}
+
 /// The component series in a report.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StateComponents {
     /// Guest address of arena block 0, when the arena was read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arena_base: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arena_probe: Option<ArenaProbe>,
     /// Set once [`MAX_ENTRIES`] was reached: the last tick recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub truncated_after: Option<u32>,
@@ -274,6 +286,7 @@ impl Recorder {
         }
         Some(StateComponents {
             arena_base: self.arena_base,
+            arena_probe: None,
             truncated_after: self.truncated_after,
             ticks: self
                 .rows
@@ -742,6 +755,7 @@ mod tests {
     fn series(rows: &[(u32, &[(&str, &str)])]) -> StateComponents {
         StateComponents {
             arena_base: Some(0x1000_0000),
+            arena_probe: None,
             truncated_after: None,
             ticks: rows
                 .iter()

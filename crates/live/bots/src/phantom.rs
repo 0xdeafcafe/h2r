@@ -265,7 +265,7 @@ pub fn churn_line(frames: u32, m: &Maintenance) -> String {
 struct Batch {
     session: u32,
     tick: u32,
-    pads: Vec<(PhantomHandle, crate::think::Report)>,
+    pads: Vec<(PhantomHandle, u64, crate::think::Report)>,
 }
 
 /// Why a Clankermatch's phantom waits outside the match.
@@ -284,6 +284,21 @@ enum Phase {
 /// The phantoms of one host. Cheap to clone; clones share.
 #[derive(Clone, Default)]
 pub struct Phantoms(Arc<Mutex<Books>>, Arc<std::sync::atomic::AtomicU64>);
+
+/// Restores the pre-match phantom schedule on normal exit, error or unwind.
+#[must_use = "keep this guard for the duration of the match loop"]
+pub struct MatchOverlap<'a> {
+    phantoms: &'a Phantoms,
+    previous: Option<Mode>,
+}
+
+impl Drop for MatchOverlap<'_> {
+    fn drop(&mut self) {
+        if let Some(mode) = self.previous {
+            self.phantoms.set_think_mode(mode);
+        }
+    }
+}
 
 impl Phantoms {
     fn lock(&self) -> std::sync::MutexGuard<'_, Books> {
@@ -581,6 +596,23 @@ impl Phantoms {
 
     pub fn think_mode(&self) -> Mode {
         self.lock().thinker.mode()
+    }
+
+    /// Borrow the configured worker count for one same-tick match.
+    /// An explicit pipeline has different input latency and stays intact.
+    pub fn overlap_for_match(&self) -> MatchOverlap<'_> {
+        let mut b = self.lock();
+        let previous = b.thinker.mode();
+        let threads = match previous {
+            Mode::Serial => 1,
+            Mode::Batched { threads, pipeline: false } => threads,
+            Mode::Batched { pipeline: true, .. } | Mode::Overlap { .. } => {
+                return MatchOverlap { phantoms: self, previous: None };
+            }
+        };
+        b.batch = None;
+        b.thinker.set_mode(Mode::Overlap { threads });
+        MatchOverlap { phantoms: self, previous: Some(previous) }
     }
 
     /// Marks a phantom failed (the game thread could not make it).

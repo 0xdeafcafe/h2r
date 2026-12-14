@@ -101,3 +101,17 @@ fn unwatched_reads_invalidate_even_a_matching_base() {
     compare(&mut store, &mut g, TOTAL);
     compare(&mut store, &mut g, 0);
 }
+
+#[test]
+fn disabling_the_heap_watch_copies_every_byte_and_breaks_the_read_chain() {
+    let mut g = guest();
+    let mut store = PhysicsStore::new(Heap::default());
+    compare(&mut store, &mut g, TOTAL);
+    compare(&mut store, &mut g, 0);
+    g.write(BASE + 17, [42]).unwrap();
+    assert_eq!(store.import_with_watch(&mut g, false), TOTAL);
+    assert_eq!(store.heap.bytes[HEADER as usize + 17], 42);
+    assert_eq!(store.import_with_watch(&mut g, false), TOTAL);
+    compare(&mut store, &mut g, TOTAL);
+    compare(&mut store, &mut g, 0);
+}

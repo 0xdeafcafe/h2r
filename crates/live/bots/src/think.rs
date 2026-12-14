@@ -57,6 +57,9 @@ pub enum Mode {
     /// `pipeline`, the thinks overlap the guest's tick and their pads are
     /// the next tick's.
     Batched { threads: usize, pipeline: bool },
+    /// At a phantom gather, build the caller's action while the other
+    /// seats think. Publish every decision before returning that action.
+    Overlap { threads: usize },
 }
 
 /// The worker count: `0`, `off` or unset for [`Mode::Serial`], a number,
@@ -82,11 +85,11 @@ pub fn game_thread_ns() -> u64 {
 }
 
 /// Adds the time from its creation to its drop to [`GAME_THREAD_NS`].
-pub(crate) struct GameThreadTimer(Instant);
+pub(crate) struct GameThreadTimer(Instant, #[allow(dead_code)] timeline::sim_loop::Work);
 
 impl GameThreadTimer {
     pub(crate) fn start() -> Self {
-        Self(Instant::now())
+        Self(Instant::now(), timeline::sim_loop::work("bots"))
     }
 }
 
@@ -138,13 +141,13 @@ impl Mode {
     }
 
     pub fn batched(self) -> bool {
-        matches!(self, Mode::Batched { .. })
+        !matches!(self, Mode::Serial)
     }
 
     fn threads(self) -> usize {
         match self {
             Mode::Serial => 0,
-            Mode::Batched { threads, .. } => threads,
+            Mode::Batched { threads, .. } | Mode::Overlap { threads } => threads,
         }
     }
 }
@@ -333,7 +336,8 @@ struct Thought {
     pad: Slot,
 }
 
-/// Thinks staged at `tick`, running while the guest simulates it.
+/// Thinks staged at `tick`, running during the first action build
+/// (overlap) or while the guest simulates the tick (pipeline).
 struct InFlight {
     tick: u32,
     thoughts: Vec<Thought>,
@@ -417,7 +421,10 @@ impl Thinker {
     /// Finishes and publishes pipelined decisions before changing modes,
     /// dropping their pads. A game transition uses `end_game` instead.
     pub fn settle(&mut self) {
-        if let Some(f) = self.in_flight.take() {
+        if self.gathering() {
+            // Only the gather owner can validate a suspended batch.
+            self.finish_gather(|_, _, _, _| false);
+        } else if let Some(f) = self.in_flight.take() {
             self.conclude(&f);
         }
     }
@@ -439,6 +446,7 @@ impl Thinker {
         tick: u32,
         guest: &dyn GuestMemory,
         seats: &[Seat<'_>],
+        caller: Option<usize>,
     ) -> (Vec<Report>, Vec<(usize, Thought)>) {
         radio::lock(self.radio).begin_batch();
         let mut pads = vec![Report::default(); seats.len()];
@@ -466,6 +474,7 @@ impl Thinker {
         }
         let jobs = thoughts
             .iter()
+            .filter(|(i, _)| Some(*i) != caller)
             .map(|(_, t)| {
                 let (source, pad) = (Arc::clone(&t.source), Arc::clone(&t.pad));
                 Box::new(move || {
@@ -477,6 +486,63 @@ impl Thinker {
             .collect();
         self.pool().submit(jobs);
         (pads, thoughts)
+    }
+
+    /// The phantom gather knows which pad is needed first. Only that
+    /// report may be read before finish_gather. The caller thinks inline
+    /// so it never queues behind another seat, even with a single worker.
+    pub(crate) fn start_gather(
+        &mut self,
+        tick: u32,
+        guest: &dyn GuestMemory,
+        seats: &[Seat<'_>],
+        caller: usize,
+    ) -> Vec<Report> {
+        if !matches!(self.mode, Mode::Overlap { .. }) || seats.len() < 2 {
+            return self.sample_reports(tick, guest, seats);
+        }
+        let _timer = GameThreadTimer::start();
+        self.settle();
+        // supply already holds the shared ground scan for this tick.
+        let (mut pads, thoughts) = self.observe(tick, guest, seats, Some(caller));
+        if let Some((_, t)) = thoughts.iter().find(|(i, _)| *i == caller) {
+            let mut source = lock_source(&t.source);
+            let pad = source.think();
+            pads[caller] = Report::from_source(pad, &**source);
+        }
+        self.in_flight = Some(InFlight {
+            tick,
+            thoughts: thoughts.into_iter().map(|(_, t)| t).collect(),
+        });
+        pads
+    }
+
+    pub(crate) fn gathering(&self) -> bool {
+        matches!(self.mode, Mode::Overlap { .. }) && self.in_flight.is_some()
+    }
+
+    /// Join even when the builder refused the first action. The owner
+    /// validates the stream before publishing each decision in slot order.
+    /// The inline seat has no pending pad, but still needs a radio commit.
+    pub(crate) fn finish_gather(
+        &mut self,
+        mut accept: impl FnMut(u32, u32, u64, Option<Report>) -> bool,
+    ) {
+        if !self.gathering() {
+            return;
+        }
+        let _timer = GameThreadTimer::start();
+        let f = self.in_flight.take().unwrap();
+        if let Some(pool) = &self.pool {
+            pool.wait();
+        }
+        for t in f.thoughts {
+            let report = lock(&t.pad).take();
+            if accept(f.tick, t.key, t.generation, report) {
+                lock_source(&t.source).conclude();
+            }
+        }
+        radio::lock(self.radio).end_batch();
     }
 
     /// One pad per seat for `tick`, in seat order.
@@ -531,9 +597,10 @@ impl Thinker {
             }
             Mode::Batched {
                 pipeline: false, ..
-            } => {
+            }
+            | Mode::Overlap { .. } => {
                 self.settle();
-                let (mut pads, thoughts) = self.observe(tick, guest, seats);
+                let (mut pads, thoughts) = self.observe(tick, guest, seats, None);
                 if let Some(pool) = &self.pool {
                     pool.wait();
                 }
@@ -551,7 +618,7 @@ impl Thinker {
                 if let Some(f) = &previous {
                     self.conclude(f);
                 }
-                let (mut pads, thoughts) = self.observe(tick, guest, seats);
+                let (mut pads, thoughts) = self.observe(tick, guest, seats, None);
                 for (i, t) in &thoughts {
                     pads[*i] = previous
                         .as_ref()

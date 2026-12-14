@@ -59,6 +59,7 @@ mod film_state;
 pub mod hosted;
 pub mod spatial;
 mod state_hash;
+mod verification;
 
 /// The engine's shared random seed: a pointer to the struct whose first
 /// word it is.
@@ -129,6 +130,9 @@ struct State {
     machines: BTreeMap<u8, [u8; 6]>,
     bindings: BTreeMap<u8, u8>,
     tally: Tally,
+    /// Absent only while the worker owns this tick's report data.
+    sample: Option<Box<verification::Sample>>,
+    worker: Option<verification::Worker>,
     phase: Phase,
     end: Option<End>,
     first_tick: Option<Instant>,
@@ -247,6 +251,11 @@ impl Inner {
     /// Ends the match (the first end wins) and asks the loop to stop.
     fn end(&self, s: &mut State, end: End) {
         if s.end.is_none() {
+            let pending = s.sample.is_none();
+            s.flush_verification();
+            if pending {
+                s.last_tick = Some(Instant::now());
+            }
             s.end = Some(end);
             s.phase = Phase::Over;
             logging::info!(
@@ -647,6 +656,8 @@ impl Sim {
                 machines: Default::default(),
                 bindings: Default::default(),
                 tally,
+                sample: Some(verification::Sample::for_match()),
+                worker: None,
                 phase: Phase::Waiting,
                 end: None,
                 first_tick: None,
@@ -950,7 +961,8 @@ impl Sim {
         // Metered holds the pad source while recording to the sim tally.
         // Release the tally before locking a source to read its diagnostics.
         let (mut report, machines) = {
-            let state = inner.lock();
+            let mut state = inner.lock();
+            state.flush_verification();
             (build_report(inner, &state), state.machines.clone())
         };
         for player in &mut report.players {
@@ -1034,6 +1046,14 @@ impl Sim {
             logging::info!(target: "sim", "{note}");
             self.0.lock().notes.push(note);
         }
+        // Phantom sources can retain the sim after its report. Retire the
+        // worker here even on abort, once the game loop has stopped.
+        let worker = {
+            let mut s = self.0.lock();
+            s.flush_verification();
+            s.worker.take()
+        };
+        drop(worker);
         let mut r = self.report();
         if let Some(note) = self.write_trace(&r) {
             logging::info!(target: "sim", "{note}");
@@ -1134,7 +1154,11 @@ impl Sim {
             Access::Read,
             move |params, ctx| {
                 let now = ctx.read_guest(|m| crate::sim_census::read(m)).ok();
-                let so_far = me.0.lock().tally.census();
+                let so_far = {
+                    let mut s = me.0.lock();
+                    s.flush_verification();
+                    s.tally.census()
+                };
                 crate::sim_census::answer(&params, now, so_far)
             },
         );
@@ -1302,7 +1326,7 @@ fn build_report(inner: &Inner, s: &State) -> Report {
                 .collect(),
         );
     }
-    if let Some(start) = s.costs_start {
+    if let Some(start) = &s.costs_start {
         let now = costs_now();
         report.set_costs(
             now.bots.saturating_sub(start.bots),
@@ -1310,6 +1334,21 @@ fn build_report(inner: &Inner, s: &State) -> Report {
         );
         report.set_phantom_costs(now.phantom.since(start.phantom));
         report.tick_phases = tick_phases(&start.ticks, &now.ticks);
+        if let Some(phases) = &mut report.tick_phases {
+            let outside = now.outside.since(start.outside);
+            phases.set_outside(outside.gaps, outside.slices, outside.preemptions, outside.rows());
+            for (name, delta) in engine::store_stats::changes(&now.callouts, &start.callouts) {
+                phases.detail(format!("call/{name}"), delta.ns, delta.calls, None);
+            }
+            for (site, counts) in &now.stores {
+                let before = start.stores.iter().find(|(s, _)| s.name == site.name).map_or_else(Default::default, |(_, c)| *c);
+                let d = counts.minus(before);
+                let traffic = (!site.unit.is_empty() || d.pages != 0 || d.vouched != 0)
+                    .then_some((site.unit, d.read, d.kept, d.pages, d.vouched));
+                phases.detail(format!("{}/{}", site.dir, site.name), d.ns, d.calls, traffic);
+            }
+            phases.breakdown.sort_by(|a, b| b.ms_per_tick.total_cmp(&a.ms_per_tick).then(a.name.cmp(&b.name)));
+        }
     }
     let mut lean = s.lean.clone();
     lean.setup = Some(s.setup.phases(s.first_tick.unwrap_or_else(Instant::now)));
@@ -1439,6 +1478,30 @@ fn kit_map_named<'a>(
     })
 }
 
+/// Called by the ordered verifier on the bytes used for this tick's hash.
+/// No guest reads, raw bytes in the report or changes to equality.
+fn arena_probe(tick: u32, bytes: &[u8]) -> Option<sim_bench::diff::ArenaProbe> {
+    let block = bytes.get(..sim_bench::diff::ARENA_BLOCK as usize)?;
+    let digest = |b: &[u8]| format!("{:016x}", lockstep::hash_arena(b, None));
+    let rows = block.chunks_exact(256).map(digest).collect();
+    let columns = (0..256).map(|i| {
+        let column: [u8; 256] = std::array::from_fn(|j| block[j * 256 + i]);
+        digest(&column)
+    }).collect();
+    Some(sim_bench::diff::ArenaProbe { tick, rows, columns })
+}
+
+/// Follow the tally's replacement rule, including a failed recapture.
+fn observe_arena_probe(
+    probe: &mut Option<sim_bench::diff::ArenaProbe>,
+    tick: u32,
+    sample: Option<&[u8]>,
+) {
+    if probe.as_ref().is_none_or(|p| p.tick == tick) {
+        *probe = sample.and_then(|bytes| arena_probe(tick, bytes));
+    }
+}
+
 /// The tick driver's time per phase between two ledger reads: the report's
 /// `tick_phases`.
 fn tick_phases(
@@ -1458,8 +1521,10 @@ fn tick_phases(
 }
 
 /// The process's running cost totals, for the report's costs.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Costs {
+    stores: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
+    callouts: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
     /// Bot game-thread nanoseconds ([`bots::think::game_thread_ns`]).
     bots: u64,
     /// Flat window fixups (`None` with no window).
@@ -1468,15 +1533,19 @@ struct Costs {
     phantom: sim_bench::metrics::PhantomCosts,
     /// The tick driver's ledger (`sim_bridge::tick::ledger`): time per phase.
     ticks: engine::sim_tick::Ledger,
+    outside: timeline::sim_loop::Totals,
 }
 
 fn costs_now() -> Costs {
     let w = runtime::window_process_stats();
     Costs {
+        stores: engine::store_stats::snapshot(),
+        callouts: engine::store_stats::callout_snapshot(),
         bots: bots::think::game_thread_ns(),
         fixups: (w.windows > 0).then_some(w.fixups),
         phantom: crate::bot_glue::phantom_build_costs(),
         ticks: sim_bridge::tick::ledger(),
+        outside: timeline::sim_loop::totals(),
     }
 }
 
@@ -1631,6 +1700,14 @@ impl hooks::Feature for SimMetrics {
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
         hosted::install(b, Arc::clone(&self.sim))?;
+        // Extra observer transfers can perturb the logical schedule. Keep the
+        // detailed guest breakdown opt-in, independently of the host clock.
+        if b.switches().implementation("sim.loop-items", false) {
+            for &(point, row) in crate::frame_items::ITEMS {
+                b.raw().observe_before(point, "sim: loop entry", move |_| timeline::sim_loop::enter(row));
+                b.raw().observe_after(point, "sim: loop exit", move |_| timeline::sim_loop::exit(row));
+            }
+        }
         let policy = match self.film_playback {
             Some(playback) => film_state::policy(&self.sim, playback),
             None => hooks::SnapshotPolicy::Stateless,
@@ -1669,6 +1746,7 @@ impl hooks::Feature for SimMetrics {
                 hle.begin_voice_trace();
             }
             let mut s = me.lock();
+            s.flush_verification();
             s.bindings.clear();
             s.tally.start((tick & 0xffff_ffff) as u32);
             s.trace_start((tick & 0xffff_ffff) as u32);
@@ -1695,10 +1773,14 @@ impl hooks::Feature for SimMetrics {
             logging::info!(target: "sim", "match started at tick {tick}");
         });
         let me = Arc::clone(&self.sim);
-        let arena_buffer = b
-            .switches()
-            .implementation("sim.arena-hash", false)
-            .then(|| Mutex::new(Vec::new()));
+        let bot_edges = b.switches().implementation("sim.bot-edges", true);
+        let arena_hash = b.switches().implementation("sim.arena-hash", false);
+        if b.switches().implementation("sim.verify-worker", false) {
+            match verification::Worker::start() {
+                Ok(worker) => me.lock().worker = Some(worker),
+                Err(e) => logging::warn!(target: "sim", "verification stays inline: {e}"),
+            }
+        }
         let projected = b.switches().implementation("sim.metrics-projection", true);
         let page_census = b.switches().implementation("sim.page-census", true);
         me.lock().pages.enabled = page_census;
@@ -1709,6 +1791,7 @@ impl hooks::Feature for SimMetrics {
         // components when the report has them.
         let havok_digest = full_detail && me.matched.config.components != Some(false);
         b.frame().on_tick("sim: tick sample", move |o| {
+            let _report = timeline::sim_loop::work("report");
             if !matches!(me.lock().phase, Phase::Playing | Phase::Binding) {
                 return;
             }
@@ -1727,6 +1810,7 @@ impl hooks::Feature for SimMetrics {
                 }
                 return;
             }
+            let snapshot_time = timeline::sim_loop::work("snapshot");
             let snap = if projected {
                 telemetry::sim_snapshot(&g)
             } else {
@@ -1743,33 +1827,27 @@ impl hooks::Feature for SimMetrics {
                 .filter(|p| *p != 0)
                 .and_then(|p| g.u8(p + telemetry::layout::GAME_ENDED).ok())
                 .is_some_and(|b| b != 0);
-            // With arena verification on, also hash it in fixed blocks so a
-            // divergence names the first differing block.
-            let mut arena_blocks = Vec::new();
-            let arena = arena_buffer.as_ref().and_then(|buffer| {
-                let mut bytes = buffer.lock().unwrap_or_else(|e| e.into_inner());
-                lockstep::hash_sim_blocks(
-                    &g,
-                    lockstep::SimRegion::HALO2,
-                    sim_bench::diff::ARENA_BLOCK as usize,
-                    &mut bytes,
-                    &mut arena_blocks,
-                )
-            });
-            let (arena_base, arena) = match arena {
-                Some((base, hash)) => (Some(base), Some(hash)),
-                None => (None, None),
+            drop(snapshot_time);
+            // Keep all guest reads in observation order. Only the pure
+            // digest and recording steps may move to the worker.
+            let (arena_read, census, voice_tick) = {
+                let mut s = me.lock();
+                s.flush_verification();
+                let threaded = s.worker.is_some();
+                let sample = s.sample.as_mut().unwrap();
+                let arena_read = sample.capture_arena(&g, arena_hash);
+                let census = {
+                    let _census = timeline::sim_loop::work("census");
+                    crate::sim_census::read(&*g)
+                };
+                let voice_tick = audio.as_ref().map(|_| {
+                    snap.as_ref()
+                        .map(|s| s.tick)
+                        .unwrap_or_else(|_| telemetry::game_tick(&g).unwrap_or(0)) as u32
+                });
+                sample.capture_heap(&g, havok_digest, threaded);
+                (arena_read, census, voice_tick)
             };
-            // A handful of reads (docs/live/sim-bench/sim.md §6, `guest_census`).
-            let census = crate::sim_census::read(&*g);
-            let voice_tick = audio.as_ref().map(|_| {
-                snap.as_ref()
-                    .map(|s| s.tick)
-                    .unwrap_or_else(|_| telemetry::game_tick(&g).unwrap_or(0)) as u32
-            });
-            let havok = havok_digest
-                .then(|| live_telemetry::havok_agents::digest::read(&*g).ok())
-                .flatten();
             drop(g);
             let voice_events = audio.as_ref().zip(voice_tick)
                 .and_then(|(hle, tick)| hle.direct_sound().voice_events(tick));
@@ -1791,6 +1869,9 @@ impl hooks::Feature for SimMetrics {
                             }
                             return;
                         }
+                        if bot_edges && let Some(map) = bots::cache::current() {
+                            map.walls.prepare_sight();
+                        }
                         s.phase = Phase::Playing;
                         let now = Instant::now();
                         s.first_tick = Some(now);
@@ -1803,34 +1884,8 @@ impl hooks::Feature for SimMetrics {
                     }
                     let resets = s.tally.resets();
                     let tick = sample.tick;
-                    s.tally
-                        .tick_hashed(sample, state_hash::gameplay(&snap, rng), arena);
-                    s.tally.tick_census(tick, &census);
-                    // `components = false` in the match file leaves the
-                    // breakdown out (a timing arm); the digests above stay.
-                    // `detail = "training"` or "spatial" leaves it out too,
-                    // with all but a sparse few of the digests.
-                    if full_detail && me.matched.config.components != Some(false) {
-                        let mut components = state_hash::components(&snap, rng);
-                        if let Some(events) = voice_events {
-                            components.push(("sound.voices".into(), events));
-                        }
-                        // The Havok walk names the first tick where physics
-                        // differs when the arena hash cannot.
-                        let havok = havok.map_or_else(
-                            || "unreadable".to_owned(),
-                            |d| {
-                                format!(
-                                    "hash={:016x} bodies={} constraints={} pairs={} heap={}",
-                                    d.hash, d.bodies, d.constraints, d.pairs, d.heap_used
-                                )
-                            },
-                        );
-                        components.push(("havok.world".into(), havok));
-                        s.tally
-                            .tick_components_blocks(tick, arena_base, components, &arena_blocks);
-                    }
-                    if arena_buffer.is_some() && arena.is_none() {
+                    s.tally.tick_owned(sample);
+                    if !arena_read {
                         const NOTE: &str = "arena hash unavailable on one or more sampled ticks";
                         if !s.notes.iter().any(|n| n == NOTE) {
                             s.notes.push(NOTE.into());
@@ -1871,6 +1926,7 @@ impl hooks::Feature for SimMetrics {
                             }
                         }
                     }
+                    s.verify(snap, rng, census, voice_events);
                 }
                 Err(e) => {
                     if s.notes.len() < 16 {
@@ -1911,6 +1967,7 @@ impl hooks::Feature for SimMetrics {
             drop(g);
             let mut s = me.lock();
             if ended && s.phase == Phase::Playing {
+                s.flush_verification();
                 if let Some(snap) = last {
                     s.tally.tick(&tick_sample(&snap));
                 }
@@ -2245,6 +2302,38 @@ fn write_seed(g: &mut runtime::Guest, seed: u64) -> std::result::Result<u32, run
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_block_probe_isolates_an_arena_byte_without_masking_it() {
+        let mut bytes = vec![0; 0x10001];
+        let before = arena_probe(1, &bytes).unwrap();
+        bytes[0x10000] = 1;
+        assert_eq!(arena_probe(1, &bytes).unwrap(), before);
+        bytes[0x28e0] = 1;
+        let after = arena_probe(1, &bytes).unwrap();
+        let changed = |a: &[String], b: &[String]| {
+            a.iter().zip(b).enumerate().filter_map(|(i, (x, y))| (x != y).then_some(i)).collect::<Vec<_>>()
+        };
+        assert_eq!(changed(&before.rows, &after.rows), [0x28]);
+        assert_eq!(changed(&before.columns, &after.columns), [0xe0]);
+        assert!(arena_probe(1, &bytes[..0xffff]).is_none());
+    }
+
+    #[test]
+    fn probe_tracks_the_last_observation_of_the_first_readable_tick() {
+        let mut probe = None;
+        let mut sample = vec![0; 0x10000];
+        observe_arena_probe(&mut probe, 7, Some(&sample));
+        sample[17] = 1;
+        assert_ne!(probe, arena_probe(7, &sample));
+        observe_arena_probe(&mut probe, 7, Some(&sample));
+        assert_eq!(probe, arena_probe(7, &sample));
+        observe_arena_probe(&mut probe, 7, None);
+        assert!(probe.is_none());
+        observe_arena_probe(&mut probe, 8, Some(&sample));
+        observe_arena_probe(&mut probe, 9, Some(&[0; 32]));
+        assert_eq!(probe, arena_probe(8, &sample));
+    }
 
     #[test]
     fn spawn_words_follow_the_match_seed_alone() {
@@ -2792,6 +2881,128 @@ mod tests {
         let c = sim_bench::config::parse_match(text, false).unwrap();
         let m = sim_bench::config::resolve(c, &|_| Err("no files".into())).unwrap();
         Sim::new(PathBuf::from("/tmp/m.toml"), m, report)
+    }
+
+    #[test]
+    fn verified_arena_blocks_and_probe_follow_the_owned_sample() {
+        use lockstep::SimRegion;
+        use runtime::guest::Permissions;
+
+        let SimRegion::Indirect { pointer, len } = SimRegion::HALO2 else {
+            panic!("expected the game-state arena pointer");
+        };
+        let base = 0x100_0000;
+        let mut guest = runtime::Guest::new();
+        guest.map_zeroed(pointer & !0xfff, 0x1000, Permissions::RW).unwrap();
+        guest.map_zeroed(base, len, Permissions::RW).unwrap();
+        guest.set_u32(pointer, base).unwrap();
+        for threaded in [false, true] {
+            let sim = sim_with("map = 'midship'\n[[bot]]\n[[bot]]\n");
+            if threaded {
+                sim.0.lock().worker = Some(verification::Worker::start().unwrap());
+            }
+            for (tick, value) in [(7, 1), (7, 2), (3, 3)] {
+                guest.set_u8(base + 1, value).unwrap();
+                let mut bytes = Vec::new();
+                let mut blocks = Vec::new();
+                let (_, expected) = lockstep::hash_sim_blocks(
+                    &guest,
+                    SimRegion::HALO2,
+                    sim_bench::diff::ARENA_BLOCK as usize,
+                    &mut bytes,
+                    &mut blocks,
+                ).unwrap();
+                let snap = telemetry::Snapshot { tick, ..Default::default() };
+                {
+                    let mut s = sim.0.lock();
+                    let sample = s.sample.as_mut().unwrap();
+                    assert!(sample.capture_arena(&guest, true));
+                    sample.capture_heap(&guest, true, threaded);
+                    guest.set_u8(base + 1, 0xff).unwrap();
+                    s.tally.tick_owned(tick_sample(&snap));
+                    s.verify(snap, None, Default::default(), None);
+                }
+                // report() joins the pending job. A repeat replaces the
+                // first image and a rewind starts the whole series again.
+                let report = sim.report();
+                assert_eq!(report.state_hashes_v1.len(), 1);
+                assert_eq!(report.state_hashes_v1[0].arena, Some(format!("{expected:016x}")));
+                let series = report.state_components_v1.unwrap();
+                assert_eq!(series.arena_probe, arena_probe(tick as u32, &bytes));
+                assert_eq!(series.arena_base, Some(base));
+                assert_eq!(series.ticks.len(), 1);
+                for (i, hash) in blocks.iter().enumerate() {
+                    assert_eq!(series.ticks[0].changed[&format!("arena.{i:02}")], format!("{hash:016x}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn verification_worker_preserves_repeats_rewinds_live_reports_and_last_tick() {
+        use sim_bench::metrics::CensusSample;
+
+        for (settings, full) in [
+            ("detail = 'full'", true),
+            ("components = false", false),
+            ("detail = 'training'", false),
+            ("detail = 'spatial'", false),
+        ] {
+            let config = format!("map = 'midship'\n{settings}\n[[bot]]\n[[bot]]\n");
+            let direct = sim_with(&config);
+            let worker = sim_with(&config);
+            worker.0.lock().worker = Some(verification::Worker::start().unwrap());
+            let guest = runtime::Guest::new();
+            // The empty guest also exercises an unreadable heap and arena.
+            for (n, tick) in [55, 56, 56, 58, 2, 3, 3, 4, 30].into_iter().enumerate() {
+                let snap = telemetry::Snapshot {
+                    tick,
+                    players: vec![player(0, None, 0xe001)],
+                    objects: vec![Some(object(Some(0xa1), None, 1.0, 2))],
+                    ..Default::default()
+                };
+                let rng = Some(n as u32);
+                let census = CensusSample { local_users: rng, ..Default::default() };
+                let voices = format!("event {n}");
+                {
+                    let mut s = direct.0.lock();
+                    s.tally.tick_hashed(tick_sample(&snap), state_hash::gameplay(&snap, rng), None);
+                    s.tally.tick_census(tick as u32, &census);
+                    if full {
+                        let mut parts = state_hash::components(&snap, rng);
+                        parts.push(("sound.voices".into(), voices.clone()));
+                        parts.push(("havok.world".into(), "unreadable".into()));
+                        s.tally.tick_components(tick as u32, None, parts);
+                    }
+                    s.tally.shot(0);
+                }
+                {
+                    let mut s = worker.0.lock();
+                    s.flush_verification();
+                    let sample = s.sample.as_mut().unwrap();
+                    assert!(!sample.capture_arena(&guest, true));
+                    sample.capture_heap(&guest, full, true);
+                    s.tally.tick_owned(tick_sample(&snap));
+                    s.verify(snap, rng, census, Some(voices));
+                    // Event hooks keep working while the records are away.
+                    assert_eq!(s.tally.last().unwrap().tick, tick as u32);
+                    s.tally.shot(0);
+                    if tick == 30 {
+                        worker.0.end(&mut s, End::TickLimit);
+                        assert!(s.sample.is_some());
+                    }
+                }
+                if n == 2 || tick == 30 {
+                    let (a, b) = (direct.report(), worker.report());
+                    assert_eq!(a.ticks, b.ticks);
+                    assert_eq!(a.state_hashes_v1, b.state_hashes_v1);
+                    assert_eq!(a.state_components_v1, b.state_components_v1);
+                    assert_eq!(a.state_digest_v1, b.state_digest_v1);
+                    assert_eq!(a.guest_census, b.guest_census);
+                    assert_eq!(a.players, b.players);
+                }
+            }
+        }
     }
 
     /// Forty ticks of a two-player match through the observers' state

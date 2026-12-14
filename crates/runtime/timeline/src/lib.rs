@@ -26,6 +26,7 @@ pub mod host;
 pub mod host_clock;
 // Hook, loop-item and thread-slice time for the sim frame ledger.
 pub mod frame_rows;
+pub mod sim_loop;
 pub mod phase;
 pub mod native;
 pub mod setup;
