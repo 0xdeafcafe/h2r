@@ -17,9 +17,6 @@ pub(super) fn center(exit: &Connector, x: f32) -> f32 {
     exit.from[1] + (exit.to[1] - exit.from[1]) * eased + bend * 4. * eased * (1. - eased)
 }
 
-/// Place a straight site on a chord of the road. The shear keeps both ends
-/// in planes of constant x, so a bend leaves no wedge between wall panels.
-/// Apply the inverse transpose to the collision normals and keep them unit.
 fn section(
     prefix: &str,
     parts: Vec<Part>,
@@ -38,6 +35,18 @@ fn section(
         ..Default::default()
     };
     let mut instances = site::build(&spec, prefix, None)?.instances;
+    place_on_chord(&mut instances, origin, slope);
+    Ok(instances)
+}
+
+/// Place a straight site on a chord of the road. The shear keeps both ends
+/// in planes of constant x, so a bend leaves no wedge between wall panels.
+/// Apply the inverse transpose to the collision normals and keep them unit.
+pub(in crate::director) fn place_on_chord(
+    instances: &mut [Instance],
+    origin: [f32; 3],
+    slope: [f32; 2],
+) {
     let [x, y, z] = origin;
     let [dy, dz] = slope;
     for hull in instances.iter_mut().flat_map(|i| &mut i.hulls) {
@@ -54,7 +63,6 @@ fn section(
             *plane = [a, b, c, d].map(|v| v / len);
         }
     }
-    Ok(instances)
 }
 
 pub(super) fn build(

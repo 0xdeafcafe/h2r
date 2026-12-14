@@ -1,0 +1,201 @@
+//! Solve both lines and their shoulders in the same local coordinates used
+//! by the driver and the geometry. At a boundary the profile is independent
+//! of all five choices in the model's proposal.
+
+use super::{Approach, BED, Kind, Layout, MAX_INDEX, Patch, Point};
+use crate::director::{
+    templates,
+    terrain::{CELLS, SAMPLES, Z_UNITS},
+};
+use forge_shapes::noise::fbm;
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+fn window(x: f32, start: f32, rise: f32, fall: f32, end: f32) -> f32 {
+    ease((x - start) / (rise - start)) * ease((end - x) / (end - fall))
+}
+
+impl Layout {
+    // The tunnel builder follows the same knots, eight units at a time.
+    pub(super) fn bend(&self, u: f32) -> f32 {
+        if self.index == MAX_INDEX {
+            return 0.;
+        }
+        let t = (self.len - u) / 64.;
+        // Leave the last four units square to the join. Both wheel tracks
+        // then reach the seam on this place's checked ground.
+        self.side() * 14. * window(t, 0.0625, 0.5, 0.5, 1.)
+    }
+
+    pub(super) fn line(&self, u: f32, alternative: bool) -> Point {
+        let x = self.x + u;
+        let mut z = BED;
+        let y = if self.index == 0 && u <= 152. {
+            let fork = window(u, 20., 76., 100., 152.);
+            z = -0.06
+                + (BED + 0.06) * ease((u - 8.) / 46.)
+                + fork * if alternative { -3. } else { 5. };
+            fork * if alternative { -28. } else { 24. }
+        } else if u <= 96. {
+            let switchback = self.design.approach == Approach::Switchback;
+            if alternative != switchback {
+                -self.side() * self.depth() * 0.8 * window(u, 10., 44., 58., 96.)
+            } else {
+                self.side() * if switchback { 12. } else { 0. } * window(u, 14., 40., 46., 80.)
+            }
+        } else {
+            self.bend(u)
+        };
+        [x, y, z]
+    }
+
+    // Height, wheel track influence, exposed stone and surface variation.
+    fn sample(&self, u: f32, y: f32) -> [f32; 4] {
+        let [x, a, za] = self.line(u, false);
+        let [_, b, zb] = self.line(u, true);
+        let dist = (y - a).abs().min((y - b).abs());
+        let lane = if a == b {
+            za
+        } else {
+            // Where a high and a low road converge, grade the strip between
+            // them as well. A nearest-line step would cut a vertical seam.
+            zb + (za - zb) * ease(((y - b) / (a - b) - 0.15) / 0.7)
+        };
+        let stone = fbm(379, [x / 20., y / 17., 0.], 3);
+        let crag = fbm(13, [x / 41., y / 27., 0.], 4);
+        let edge = ease((y.abs() - 55. + crag * 8.) / 30.);
+        let rim = edge * (24. + stone * 7. + crag * 12.);
+        let mut floor = BED + stone * 1.5 + crag * 2.;
+        if self.index == 0 {
+            let spine = window(u, 36., 74., 102., 140.);
+            floor += spine * (14. + stone * 5.) * (1. - ease((y.abs() - 4.) / 15.));
+            floor += ease((y.abs() - 35.) / 24.) * (9. + stone * 3.);
+        } else {
+            let v = y * self.side();
+            let d = self.depth();
+            let court = window(u, 40., 60., 154., 178.);
+            let cliff = ease((v - d - 10.) / 15.);
+            floor += court * cliff * (23. + crag * 7. + stone * 4.);
+            floor += match self.design.kind {
+                Kind::Freight => court * ease((-v - d - 6.) / 18.) * (17. + stone * 6.),
+                Kind::Shore => -window(u, 8., 58., 145., 188.) * ease((-v - 11.) / 35.) * 6.,
+                Kind::Landing => window(u, 25., 48., 135., 178.) * ease((-v - d - 9.) / 12.) * 9.,
+            };
+            // Continuous ramp foundation, vehicle apron and squad positions.
+            let flat = window(u, 34., 54., 146., 169.)
+                * (1. - ease((v - d - 9.) / 5.))
+                * (1. - ease((-v - d - 2.) / 7.));
+            floor += (BED - floor) * flat;
+            // A raised splitter keeps the two approaches legible.
+            let between = (y - (a + b) * 0.5).abs();
+            floor += window(u, 20., 38., 48., 62.) * (1. - ease((between - 2.) / 6.)) * 6.;
+        }
+        let width = if self.index == 0 && u < 14. { 8. } else { 5.5 };
+        floor += (lane - floor) * (1. - ease((dist - width) / 6.));
+        if self.index == 0 {
+            floor += (-0.06 - floor) * (1. - ease((u.abs().max(y.abs()) - 7.) / 6.));
+            // Backstop behind the pad, with no lip under the spawn.
+            floor += ease((-u - 7.) / 19.) * (23. + stone * 6.);
+        }
+        // Every port has the same deep notch, backed by solid lining. Rise
+        // on both sides to hide the next place and screen the outer edges.
+        let end = if self.index == MAX_INDEX {
+            0.
+        } else {
+            ease((u - self.len + 84.) / 20.)
+        };
+        let start = if self.index == 0 {
+            0.
+        } else {
+            1. - ease(u / 26.)
+        };
+        let throat = start.max(end);
+        let shoulder = ease(((y - self.bend(u)).abs() - 8.) / 10.);
+        let mouth = BED + shoulder * (23. + stone * 4. + crag * 4.);
+        // At a seam even a last-bit cancellation in the blend can round
+        // the two boundary columns to different quantised heights.
+        floor = if throat == 1. {
+            mouth
+        } else {
+            floor + (mouth - floor) * throat
+        };
+        if self.index == MAX_INDEX {
+            let pad = ease((u - 166.) / 20.) * (1. - ease((y.abs() - 24.) / 9.));
+            floor += (BED - floor) * pad;
+            floor += ease((u - 222.) / 25.) * (28. + stone * 5.);
+        }
+        let road = 1. - ease((dist - 2.4 + stone * 0.7) / 2.);
+        [floor + rim, road, edge.max(throat * shoulder), stone]
+    }
+
+    pub(super) fn ground(&self) -> Result<Vec<Patch>, String> {
+        let roles = templates::roles_for("incursion");
+        let mats = vec![
+            roles.resolve("role:ground.grass")?,
+            roles.resolve("role:ground.rock")?,
+            roles.resolve("role:cliff.rock")?,
+            roles.resolve(if self.index == 0 || self.design.kind == Kind::Shore {
+                "role:ground.rock"
+            } else {
+                "starter/human_concrete"
+            })?,
+        ];
+        let mut patches = Vec::new();
+        let first = if self.index == 0 {
+            -1
+        } else {
+            (self.x / 32.) as i32
+        };
+        for cx in first..((self.x + self.len) / 32.) as i32 {
+            for cy in -3..3 {
+                let mut values = Vec::with_capacity(SAMPLES * SAMPLES);
+                for r in 0..SAMPLES {
+                    for c in 0..SAMPLES {
+                        let u = (cx * 32) as f32 - self.x + c as f32 * 0.5;
+                        let y = (cy * 32) as f32 + r as f32 * 0.5;
+                        values.push(self.sample(u, y));
+                    }
+                }
+                let mut weights = Vec::with_capacity(CELLS * CELLS * 4);
+                for r in 0..CELLS {
+                    for c in 0..CELLS {
+                        let k = r * SAMPLES + c;
+                        let [z, road, rock, grain] = values[k];
+                        let slope = (values[k + 1][0] - z).hypot(values[k + SAMPLES][0] - z) * 2.;
+                        let cliff = ease((slope - 0.42) / 0.68).max(rock);
+                        let stone = ease((grain + 0.25) * 2.);
+                        let road = (road * 255.).round() as u8;
+                        let cliff = (cliff * f32::from(255 - road)).round() as u8;
+                        let stone = (stone * f32::from(255 - road - cliff)).round() as u8;
+                        weights.extend([255 - road - cliff - stone, stone, cliff, road]);
+                    }
+                }
+                let z0 = -12 * 512;
+                let heights = values
+                    .into_iter()
+                    .map(|[z, ..]| {
+                        if !z.is_finite() {
+                            return Err("non-finite Incursion surface".to_string());
+                        }
+                        u16::try_from((z * Z_UNITS).round() as i32 - z0).map_err(|_| {
+                            format!("Incursion surface out of range at cell {cx},{cy}")
+                        })
+                    })
+                    .collect::<Result<_, _>>()?;
+                patches.push(Patch {
+                    id: format!("live.{}.ground.{cx}.{cy}", self.index),
+                    at: [cx, cy],
+                    z0,
+                    heights,
+                    holes: vec![0; 512],
+                    materials: mats.clone(),
+                    weights,
+                });
+            }
+        }
+        Ok(patches)
+    }
+}
