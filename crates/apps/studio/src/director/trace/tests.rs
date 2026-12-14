@@ -25,12 +25,15 @@ fn run_row(id: &str) -> RunRow {
         obs_v: 1,
         actions_v: 1,
         source: Source::Policy,
+        agent: None,
         model: None,
-        prompt_sha256: None,
+        effort: None,
+        session: None,
+        first_sha256: None,
         catalogue_sha256: "00".into(),
         players: 1,
         difficulty: None,
-        usd_cap: 1.0,
+        max_turns: 150,
         cadence_s: 10,
         tuning: json!({}),
         film: None,
@@ -105,7 +108,7 @@ fn obs(t: u32) -> Obs {
             actors_free: 16,
             threat_left: 0,
             actions_left_10s: 3,
-            usd_left: 1.0,
+            turns_left: 100,
             frame_ms_p99: None,
         },
         last: vec![],
@@ -141,8 +144,8 @@ fn rows_read_back_in_order() {
         apply(1),
         Row::Fallback(FallbackRow {
             tick: 5,
-            why: "timeout".into(),
-            asked_ms: Some(9),
+            why: "turn_timeout".into(),
+            push: Some(9),
         }),
         Row::Obs(obs(2)),
     ];
@@ -256,8 +259,8 @@ fn score_over_a_hand_made_run() {
     }));
     rows.push(Row::Fallback(FallbackRow {
         tick: 1,
-        why: "timeout".into(),
-        asked_ms: None,
+        why: "turn_timeout".into(),
+        push: None,
     }));
     let s = score_of(&rows);
     assert_eq!(s.seconds, 20);

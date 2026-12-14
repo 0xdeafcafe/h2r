@@ -1783,6 +1783,13 @@ impl Api {
                 Err(e) => Response::err(id, e),
             }));
         }
+        // The Director's call: its two methods, and nothing the Chat's
+        // `agent_gate` and `agent_watch` steps below would bound.
+        if matches!(inc.actor, scope::Actor::Director)
+            && let Some(e) = scope::director_refusal(&inc.request.method)
+        {
+            return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
+        }
         // The Chat's call: the owner's API, but never an owner's verdict.
         let chat = matches!(inc.actor, scope::Actor::Chat);
         if chat && let Some(e) = scope::chat_refusal(&inc.request.method) {

@@ -20,7 +20,9 @@ pub fn of(rows: &[Row]) -> Score {
         refused: 0,
         fallbacks: 0,
         engine_errors: 0,
-        usd: 0.0,
+        turns: 0,
+        // slice 10: no row carries skipped pushes yet.
+        skipped: 0,
         rating: None,
         total: 0.0,
     };
@@ -69,7 +71,7 @@ pub fn of(rows: &[Row]) -> Score {
                 prev = Some(o);
                 obs_all.push(o);
             }
-            Row::Decision(d) => s.usd += d.usd,
+            Row::Turn(_) => s.turns += 1,
             Row::Gate(g) => {
                 for v in &g.verdicts {
                     match v.kind {

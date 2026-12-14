@@ -28,6 +28,10 @@
 //! The Chat's listener (`server::Listener::chat`) carries [`Actor::Chat`]:
 //! the whole API as the owner has it, but [`OWNER_ONLY`] refused
 //! ([`chat_refusal`], docs/apps/studio/studio-chat.md).
+//!
+//! The Director's listener (`server::Listener::director`) carries
+//! [`Actor::Director`]: the Director's Rush session, which calls
+//! [`DIRECTOR_ADMITTED`] and nothing else ([`director_refusal`]).
 
 use std::collections::{HashMap, VecDeque};
 use std::io::Write;
@@ -99,6 +103,28 @@ pub enum Actor {
     /// A connection of the Chat's listener: the Chat's Rush session. It
     /// calls what the owner can but [`OWNER_ONLY`].
     Chat,
+    /// A connection of the Director's listener: the Director's Rush
+    /// session. It calls [`DIRECTOR_ADMITTED`] and nothing else.
+    Director,
+}
+
+/// The methods the Director's session may call: its acts and its reads of
+/// the observation. Every other method is refused.
+pub const DIRECTOR_ADMITTED: &[&str] = &[m::DIRECTOR_ACT, m::DIRECTOR_OBS];
+
+/// The Director's refusal of a method it is not admitted to: `REFUSED`
+/// with `data: {scope: "director", why: "not_admitted", method}`; `None`
+/// for [`DIRECTOR_ADMITTED`].
+pub fn director_refusal(method: &str) -> Option<RpcError> {
+    if DIRECTOR_ADMITTED.contains(&method) {
+        return None;
+    }
+    let mut e = err(
+        code::REFUSED,
+        format!("{method} is not one of the Director's: its session calls director.act and director.obs only"),
+    );
+    e.data = Some(json!({"scope": "director", "why": "not_admitted", "method": method}));
+    Some(e)
 }
 
 /// The owner's verdicts (the Studio agent skill's owner-only steps):

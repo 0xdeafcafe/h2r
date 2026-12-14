@@ -557,6 +557,7 @@ fn main() -> Result<()> {
     }
     // The window listens too, so an agent drives what the user sees.
     let mut chat_listener = None;
+    let mut director_listener = None;
     let listening = if args.no_listen {
         None
     } else {
@@ -572,6 +573,16 @@ fn main() -> Result<()> {
                         chat_listener = Some(c);
                     }
                     Err(e) => app.info(format!("the Chat's socket is off: {e}")),
+                }
+                // The Director's listener: director.act and director.obs
+                // only (docs/apps/studio/director.md).
+                let director = studio::api::server::director_socket(&socket);
+                match l.0.director(&director) {
+                    Ok(d) => {
+                        app.set_director_socket(Some(director));
+                        director_listener = Some(d);
+                    }
+                    Err(e) => app.info(format!("the Director's socket is off: {e}")),
                 }
                 Some(l)
             }
@@ -606,6 +617,7 @@ fn main() -> Result<()> {
         api,
         listening,
         _chat_listener: chat_listener,
+        _director_listener: director_listener,
         redraw,
         redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
@@ -695,6 +707,8 @@ struct Runner {
     )>,
     /// The Chat's listener, beside the agent API's socket on its queue.
     _chat_listener: Option<studio::api::server::Listener>,
+    /// The Director's listener, beside the agent API's socket on its queue.
+    _director_listener: Option<studio::api::server::Listener>,
     /// When the window draws: on input, agent requests and motion.
     redraw: studio::perf::Redraw,
     /// The next frame tried while the window is covered ([`Win::covered`]).

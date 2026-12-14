@@ -83,7 +83,7 @@ pub struct GateTuning {
 impl Default for GateTuning {
     fn default() -> Self {
         GateTuning {
-            stale_ticks: 90,
+            stale_ticks: 300,
             actions_per_10s: 3,
             skull_gap_s: 45,
             reach_s: 4.0,

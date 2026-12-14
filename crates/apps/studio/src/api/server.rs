@@ -121,6 +121,34 @@ impl Listener {
             format!("{}: no Unix sockets here", path.display()),
         ))
     }
+
+    /// The Director's listener at `path` beside this one: its calls join
+    /// this listener's queue as [`Actor::Director`], which admits
+    /// `director.act` and `director.obs` only. Dropping it stops
+    /// accepting and removes the file.
+    #[cfg(any(unix, windows))]
+    pub fn director(&self, path: &Path) -> std::io::Result<Listener> {
+        open(path, Door::Director, self.queue.clone())
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub fn director(&self, path: &Path) -> std::io::Result<Listener> {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            format!("{}: no Unix sockets here", path.display()),
+        ))
+    }
+}
+
+/// The Director's listener beside the ordinary socket: `studio.sock` gives
+/// `studio-director.sock`.
+pub fn director_socket(ordinary: &Path) -> std::path::PathBuf {
+    let stem = ordinary.file_stem().and_then(|s| s.to_str()).unwrap_or("studio");
+    let name = match ordinary.extension().and_then(|e| e.to_str()) {
+        Some(ext) => format!("{stem}-director.{ext}"),
+        None => format!("{stem}-director"),
+    };
+    ordinary.with_file_name(name)
 }
 
 /// Which listener a connection came in on.
@@ -132,6 +160,8 @@ enum Door {
     Agent(Arc<Grants>),
     /// The Chat's listener: no binding; the owner's verdicts refused.
     Chat,
+    /// The Director's listener: no binding; only its two methods admitted.
+    Director,
 }
 
 /// Listens at `path` and queues requests on the returned receiver. A
@@ -211,7 +241,7 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
     };
     let mut lines = BufReader::new(conn);
     let mut agent = match &door {
-        Door::Ordinary | Door::Chat => None,
+        Door::Ordinary | Door::Chat | Door::Director => None,
         Door::Agent(grants) => Some(scope::Conn::new(grants)),
     };
     loop {
@@ -253,6 +283,7 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
                 continue;
             }
             (parsed, Door::Chat, _) => (parsed, Actor::Chat),
+            (parsed, Door::Director, _) => (parsed, Actor::Director),
             (parsed, _, _) => (parsed, Actor::Owner),
         };
         let reply = match parsed {

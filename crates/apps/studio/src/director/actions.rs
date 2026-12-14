@@ -96,11 +96,14 @@ pub enum SendAt {
     Base,
 }
 
-/// Who made a decision.
+/// Who made a decision, or who a run leaves it to: a run is `Off`,
+/// `Policy`, `Rush` or `Scripted`; a decision is any but `Off`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
-    Haiku,
+    Off,
     Policy,
+    Rush,
+    Scripted,
     Manual,
 }

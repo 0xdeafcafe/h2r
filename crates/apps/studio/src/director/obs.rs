@@ -160,7 +160,8 @@ pub struct Budget {
     /// The plan's points not yet spent this round.
     pub threat_left: u16,
     pub actions_left_10s: u8,
-    pub usd_left: f32,
+    /// Pushes left of `max_turns`; 0 when no session runs.
+    pub turns_left: u16,
     pub frame_ms_p99: Option<f32>,
 }
 

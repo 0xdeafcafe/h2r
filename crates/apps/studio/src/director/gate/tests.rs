@@ -85,7 +85,7 @@ fn obs() -> Obs {
             "engaging": 0, "nearest_wu": null, "far": 0},
         "pace": {"now": 0.5, "avg_30s": 0.5, "avg_120s": 0.5, "target": 0.5, "kills_30s": 0,
             "since_kill": 0, "since_spawn": 0, "since_action": 0},
-        "budget": {"actors_free": 6, "threat_left": 12, "actions_left_10s": 3, "usd_left": 1.0,
+        "budget": {"actors_free": 6, "threat_left": 12, "actions_left_10s": 3, "turns_left": 100,
             "frame_ms_p99": null},
         "last": [], "events": [], "gaps": []
     }))
@@ -142,9 +142,6 @@ fn shape_refuses() {
     assert_eq!(v.len(), 4);
     v.iter().for_each(|v| refused(v, Check::Shape));
 
-    let mut r = reply(vec![wait.clone()]);
-    r.plan = "loud".into();
-    refused(&g.judge(&r, &o, &plan(), Source::Policy)[0], Check::Shape);
     let mut r = reply(vec![wait]);
     r.why = "y".repeat(161);
     refused(&g.judge(&r, &o, &plan(), Source::Policy)[0], Check::Shape);
@@ -154,7 +151,7 @@ fn shape_refuses() {
             &mut g,
             Action::Jump { round: 0, wave: 0 },
             &o,
-            Source::Haiku,
+            Source::Rush,
         ),
         Check::Shape,
     );
@@ -187,7 +184,7 @@ fn shape_refuses() {
         scale: None,
         seconds: 0,
     };
-    let v = g.judge(&reply(vec![sun]), &o, &p, Source::Haiku);
+    let v = g.judge(&reply(vec![sun]), &o, &p, Source::Rush);
     refused(&v[0], Check::Shape);
 }
 
@@ -234,10 +231,10 @@ fn ids_refuse() {
 }
 
 #[test]
-fn reply_91_ticks_old_is_stale() {
+fn reply_301_ticks_old_is_stale() {
     let mut g = gate();
     let mut o = obs();
-    o.tick = 1091;
+    o.tick = 1301;
     let v = judge1(
         &mut g,
         Action::Wait { reason: "r".into() },
@@ -245,7 +242,7 @@ fn reply_91_ticks_old_is_stale() {
         Source::Policy,
     );
     assert_eq!((v.kind, v.check), (VerdictKind::Stale, Check::Stale));
-    o.tick = 1090;
+    o.tick = 1300;
     let v = judge1(
         &mut g,
         Action::Wait { reason: "r".into() },

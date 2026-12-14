@@ -77,11 +77,13 @@ pub fn runs(dir: &Path, params: &Value) -> Result<Value, String> {
                 r.started_unix,
                 json!({
                     "run": r.run,
-                    "started_unix": r.started_unix,
+                    "started": r.started_unix,
+                    "seconds": sc.seconds,
                     "source": r.source,
-                    "model": r.model,
-                    "rows": rows.len(),
-                    "score": sc,
+                    "agent": r.agent,
+                    "turns": sc.turns,
+                    "total": sc.total,
+                    "rating": sc.rating,
                 }),
             ));
         }

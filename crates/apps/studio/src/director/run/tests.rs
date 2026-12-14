@@ -116,9 +116,12 @@ fn opts(mode: Mode) -> StartOpts {
     StartOpts {
         mode,
         plan: Some("open-field-1".into()),
-        usd_cap: 0.25,
+        max_turns: 150,
         cadence_s: 8,
         dry_run: false,
+        agent: None,
+        model: None,
+        effort: None,
         period: Duration::from_millis(5),
     }
 }
@@ -130,8 +133,8 @@ fn make(
 ) -> (
     Core,
     Fake,
-    Receiver<(u32, Ask)>,
-    Sender<(u32, Result<Answer, BrainError>)>,
+    Receiver<Push>,
+    Sender<Result<Vec<BrainEvent>, BrainError>>,
 ) {
     let fake = Fake::new();
     let (ask_tx, ask_rx) = mpsc::channel();
@@ -154,29 +157,6 @@ fn run_secs(core: &mut Core, fake: &Fake, from: u64, to: u64) {
     for s in from..to {
         fake.set_tick(s * 30);
         core.step(s * 1000).unwrap();
-    }
-}
-
-fn answer(reply: Reply, usd: f32) -> Answer {
-    Answer {
-        usd,
-        latency_ms: 800,
-        tokens_in: 1200,
-        tokens_out: 40,
-        cache_read: 1000,
-        model: Some("invented-model".into()),
-        ..Answer::free(reply)
-    }
-}
-
-fn wait_reply(tick: u64) -> Reply {
-    Reply {
-        based_on_tick: tick,
-        plan: "open-field-1".into(),
-        actions: vec![Action::Wait {
-            reason: "quiet".into(),
-        }],
-        why: "nothing to add".into(),
     }
 }
 
@@ -248,72 +228,94 @@ fn the_firefight_director_is_never_held() {
     }
 }
 
+fn rows_of<T>(core: &Core, pick: impl Fn(&Row) -> Option<&T>) -> Vec<&T> {
+    core.rows.iter().filter_map(pick).collect()
+}
+
 #[test]
-fn a_slow_answer_is_stale_and_the_policy_acted_meanwhile() {
-    let (mut core, fake, asks, ans) = make("slow", &opts(Mode::Scripted));
+fn a_cadence_push_opens_a_turn_and_its_end_closes_it() {
+    let (mut core, fake, pushes, ans) = make("turn", &opts(Mode::Scripted));
     run_secs(&mut core, &fake, 0, 2);
-    let (id, ask) = asks.try_recv().expect("the cadence asked at once");
-    assert_eq!(ask.trigger, "cadence");
-    run_secs(&mut core, &fake, 2, 14);
-    ans.send((id, Ok(answer(wait_reply(ask.obs.tick), 0.001))))
-        .unwrap();
-    run_secs(&mut core, &fake, 14, 15);
-    let decisions: Vec<(Source, Vec<VerdictKind>)> = core
-        .rows
-        .iter()
-        .filter_map(|r| match r {
-            Row::Decision(d) => Some(d.source),
-            _ => None,
-        })
-        .zip(core.rows.iter().filter_map(|r| match r {
-            Row::Gate(g) => Some(g.verdicts.iter().map(|v| v.kind).collect()),
-            _ => None,
-        }))
-        .collect();
-    assert_eq!(
-        decisions,
-        vec![
-            (Source::Policy, vec![VerdictKind::Ok]),
-            (Source::Haiku, vec![VerdictKind::Stale]),
-        ]
+    let push = pushes.try_recv().expect("the cadence pushed at once");
+    assert_eq!(push.kind, PushKind::Obs);
+    assert_eq!(core.meter.pushes, 1);
+    // A turn under way: no second push.
+    run_secs(&mut core, &fake, 2, 7);
+    assert!(pushes.try_recv().is_err());
+    ans.send(Ok(vec![BrainEvent::TurnEnded {
+        reply: "held back".into(),
+    }]))
+    .unwrap();
+    run_secs(&mut core, &fake, 7, 8);
+    let sent = rows_of(&core, |r| match r {
+        Row::Push(p) => Some(p),
+        _ => None,
+    });
+    assert_eq!(sent[0].id, push.id);
+    assert_eq!(sent[0].trigger, "cadence");
+    assert!(!sent[0].mid_turn);
+    let turns = rows_of(&core, |r| match r {
+        Row::Turn(t) => Some(t),
+        _ => None,
+    });
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].push, push.id);
+    assert_eq!(turns[0].reply, "held back");
+    assert!(!turns[0].interrupted);
+    assert_eq!(core.meter.turns, 1);
+}
+
+#[test]
+fn a_turn_that_never_ends_times_out_and_is_interrupted() {
+    let (mut core, fake, pushes, _ans) = make("timeout", &opts(Mode::Scripted));
+    run_secs(&mut core, &fake, 0, 2);
+    pushes.try_recv().expect("pushed at once");
+    run_secs(&mut core, &fake, 2, 40);
+    let turns = rows_of(&core, |r| match r {
+        Row::Turn(t) => Some(t),
+        _ => None,
+    });
+    assert!(turns[0].interrupted);
+    assert!(
+        core.rows
+            .iter()
+            .any(|r| matches!(r, Row::Fallback(f) if f.why == "turn_timeout" && f.push == Some(0)))
     );
-    assert_eq!(core.meter.stale, 1);
-    assert_eq!(core.meter.calls, 1);
 }
 
 #[test]
-fn a_run_over_its_usd_cap_stops_asking() {
-    let (mut core, fake, asks, ans) = make("cap", &opts(Mode::Scripted));
+fn a_run_out_of_turns_stops_pushing() {
+    let mut o = opts(Mode::Scripted);
+    o.max_turns = 1;
+    let (mut core, fake, pushes, ans) = make("turns", &o);
     run_secs(&mut core, &fake, 0, 2);
-    let (id, ask) = asks.try_recv().expect("asked at once");
-    ans.send((id, Ok(answer(wait_reply(ask.obs.tick), 0.3))))
-        .unwrap();
+    pushes.try_recv().expect("pushed at once");
+    ans.send(Ok(vec![BrainEvent::TurnEnded {
+        reply: "done".into(),
+    }]))
+    .unwrap();
     run_secs(&mut core, &fake, 2, 30);
-    assert!(asks.try_recv().is_err(), "no ask once the cap is passed");
-    let over: Vec<&FallbackRow> = core
-        .rows
-        .iter()
-        .filter_map(|r| match r {
-            Row::Fallback(f) => Some(f),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(over.len(), 1);
-    assert_eq!(over[0].why, "over_cap");
-    assert!(core.meter.usd >= 0.25);
+    assert!(pushes.try_recv().is_err(), "no push once the turns are used");
+    let out: Vec<&FallbackRow> = rows_of(&core, |r| match r {
+        Row::Fallback(f) => Some(f),
+        _ => None,
+    });
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].why, "out_of_turns");
+    assert_eq!(core.meter.turns_left(), 0);
 }
 
 #[test]
-fn a_failed_ask_is_a_fallback_and_the_policy_goes_on() {
-    let (mut core, fake, asks, ans) = make("fallback", &opts(Mode::Scripted));
+fn a_failed_push_is_a_fallback_and_the_policy_goes_on() {
+    let (mut core, fake, pushes, ans) = make("fallback", &opts(Mode::Scripted));
     run_secs(&mut core, &fake, 0, 2);
-    let (id, _) = asks.try_recv().unwrap();
-    ans.send((id, Err(BrainError::Timeout))).unwrap();
+    pushes.try_recv().unwrap();
+    ans.send(Err(BrainError::Send("invented".into()))).unwrap();
     run_secs(&mut core, &fake, 2, 15);
     assert!(
         core.rows
             .iter()
-            .any(|r| matches!(r, Row::Fallback(f) if f.why == "timeout"))
+            .any(|r| matches!(r, Row::Fallback(f) if f.why == "send_failed"))
     );
     assert!(
         core.rows
@@ -382,7 +384,7 @@ fn stop_joins_both_threads_and_writes_the_score() {
         .start_with(
             Box::new(fake.clone()),
             opts(Mode::Scripted),
-            Some(Box::new(Scripted::new([]))),
+            Some(Box::new(Scripted::new(|_| vec![BrainEvent::Gone]))),
             tmp("stop"),
         )
         .unwrap();
@@ -398,6 +400,10 @@ fn stop_joins_both_threads_and_writes_the_score() {
         assert!(Instant::now() < until, "the run never reached second 3");
         std::thread::sleep(Duration::from_millis(5));
     }
+    while h.status()["meter"]["fallbacks"].as_u64().unwrap_or(0) < 1 {
+        assert!(Instant::now() < until, "the session's end never showed");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(h.snapshot().state, State::Running);
     assert!(h.obs().is_some());
     let out = h.stop().unwrap();
@@ -407,10 +413,10 @@ fn stop_joins_both_threads_and_writes_the_score() {
     let path = PathBuf::from(started["trace"].as_str().unwrap());
     let rows = read_rows(&path).unwrap();
     assert!(matches!(rows.last(), Some(Row::Score(_))));
-    // The empty brain timed out: a fallback, never a hold.
+    // The brain's session ended: a fallback, never a hold.
     assert!(
         rows.iter()
-            .any(|r| matches!(r, Row::Fallback(f) if f.why == "timeout"))
+            .any(|r| matches!(r, Row::Fallback(f) if f.why == "session_gone"))
     );
     assert!(h.stop().is_err());
     assert!(fake.commands().iter().all(|p| p.get("director").is_none()));

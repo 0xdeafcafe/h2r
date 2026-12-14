@@ -3,14 +3,16 @@
 use serde_json::{Value, json};
 
 use super::actions::{Action, Arrive, Reply, SendAt, Source};
-use super::brain::{Answer, Ask, Brain, BrainError, Scripted};
+use super::brain::{Brain, BrainError, BrainEvent, Push, PushKind, Scripted};
 use super::gate::{Applied, Check, GateTuning, Verdict, VerdictKind};
 use super::obs::{
     Budget, LastAction, Look, Obs, Pace, PaceTuning, Phase, PlayerObs, TeamObs, Threat, ZoneObs,
 };
 use super::plan::{RoomPlan, Rule, When};
 use super::run::Handle;
-use super::trace::{Feel, Moved, Rating, Row, Score};
+use super::trace::{
+    DecisionRow, FallbackRow, Feel, Moved, PushRow, Rating, Row, RunRow, Score, TurnRow,
+};
 use crate::App;
 use crate::api::Api;
 use studio_proto::{code, method as m};
@@ -102,7 +104,7 @@ fn obs() -> Obs {
             actors_free: 17,
             threat_left: 20,
             actions_left_10s: 3,
-            usd_left: 0.25,
+            turns_left: 100,
             frame_ms_p99: None,
         },
         last: vec![LastAction {
@@ -123,7 +125,7 @@ const OBS: &str = r#"{"v":1,"t":12,"tick":360,"phase":"fighting","set":1,"round"
 "zones":[{"id":2,"player_wu":30.5,"reach_s":12.2,"actors":3,"looked_30s":true,"visited":false}],
 "threat":{"live":3,"cap":20,"reserve":4,"allies":0,"mine":1,"by_class":{"grunt":3},"engaging":2,"nearest_wu":25.0,"far":0},
 "pace":{"now":0.5,"avg_30s":0.25,"avg_120s":0.125,"target":0.5,"kills_30s":2,"since_kill":4,"since_spawn":6,"since_action":8},
-"budget":{"actors_free":17,"threat_left":20,"actions_left_10s":3,"usd_left":0.25,"frame_ms_p99":null},
+"budget":{"actors_free":17,"threat_left":20,"actions_left_10s":3,"turns_left":100,"frame_ms_p99":null},
 "last":[{"verb":"wait","tick":300,"gate":"ok","out":null}],"events":["wave"],"gaps":["perf"]}"#;
 
 #[test]
@@ -248,7 +250,7 @@ fn gate_types_round_trip() {
             tuning.actions_per_10s,
             tuning.skull_gap_s
         ),
-        (90, 3, 45)
+        (300, 3, 45)
     );
     assert_eq!(tuning.class_cost["hunter"], 8);
     assert_eq!(PaceTuning::default().near_cap, 8);
@@ -302,7 +304,8 @@ fn trace_rows_round_trip() {
         refused: 0,
         fallbacks: 0,
         engine_errors: 0,
-        usd: 0.0,
+        turns: 12,
+        skipped: 3,
         rating: Some(Rating {
             good: true,
             feel: Some(Feel::Right),
@@ -311,7 +314,7 @@ fn trace_rows_round_trip() {
         total: 0.75,
     };
     let literal = r#"{"kind":"score","v":1,"seconds":60,"flow":0.5,"close_calls":1,"deaths":0,"cheap_deaths":0,"idle_s":0,
-"zones_visited":0.5,"stale":0,"refused":0,"fallbacks":0,"engine_errors":0,"usd":0.0,
+"zones_visited":0.5,"stale":0,"refused":0,"fallbacks":0,"engine_errors":0,"turns":12,"skipped":3,
 "rating":{"good":true,"feel":"right","note":null},"total":0.75}"#;
     round_trip(&Row::Score(score), literal);
     round_trip(&Moved::Toward, r#""toward""#);
@@ -321,20 +324,135 @@ fn trace_rows_round_trip() {
 }
 
 #[test]
-fn a_scripted_brain_answers_in_order_then_times_out() {
-    let ask = Ask {
-        obs: obs(),
-        plan: serde_json::from_value(json!({
-            "id":"open","note":"","pace_target":[0.5,0.5,0.5,0.5,0.5],"threat_points":0,"verbs":[],"skulls":[],"sun":null,"rules":[]
-        }))
-        .unwrap(),
-        trigger: "cadence".into(),
+fn every_source_has_its_wire_name() {
+    for (source, word) in [
+        (Source::Off, "off"),
+        (Source::Policy, "policy"),
+        (Source::Rush, "rush"),
+        (Source::Scripted, "scripted"),
+        (Source::Manual, "manual"),
+    ] {
+        round_trip(&source, &format!("\"{word}\""));
+    }
+    assert!(serde_json::from_str::<Source>("\"haiku\"").is_err());
+}
+
+#[test]
+fn the_new_trace_rows_round_trip() {
+    let run = RunRow {
+        v: 1,
+        run: "20261214-101500-00ab".into(),
+        started_unix: 1_000,
+        studio_commit: "abc".into(),
+        game_commit: None,
+        obs_v: 1,
+        actions_v: 1,
+        source: Source::Rush,
+        agent: Some("claude".into()),
+        model: Some("invented-model".into()),
+        effort: Some("low".into()),
+        session: Some("0f0f0f0f-0000-4000-8000-000000000000".into()),
+        first_sha256: Some("11".into()),
+        catalogue_sha256: "00".into(),
+        players: 1,
+        difficulty: None,
+        max_turns: 150,
+        cadence_s: 15,
+        tuning: json!({}),
+        film: None,
     };
-    let mut b = Scripted::new([Ok(Answer::free(reply(vec![]))), Err(BrainError::NoKey)]);
-    assert_eq!(b.decide(&ask).unwrap().reply, reply(vec![]));
-    assert_eq!(b.decide(&ask), Err(BrainError::NoKey));
-    assert_eq!(b.decide(&ask), Err(BrainError::Timeout));
-    assert_eq!(BrainError::Http(529).why(), "http 529");
+    round_trip(
+        &Row::Run(run),
+        r#"{"kind":"run","v":1,"run":"20261214-101500-00ab","started_unix":1000,"studio_commit":"abc","game_commit":null,
+"obs_v":1,"actions_v":1,"source":"rush","agent":"claude","model":"invented-model","effort":"low",
+"session":"0f0f0f0f-0000-4000-8000-000000000000","first_sha256":"11","catalogue_sha256":"00","players":1,
+"difficulty":null,"max_turns":150,"cadence_s":15,"tuning":{},"film":null}"#,
+    );
+    round_trip(
+        &Row::Push(PushRow {
+            id: 4,
+            tick: 900,
+            sent_ms: 30_000,
+            trigger: "cadence".into(),
+            mid_turn: false,
+            bytes: 210,
+            text_sha256: "22".into(),
+        }),
+        r#"{"kind":"push","id":4,"tick":900,"sent_ms":30000,"trigger":"cadence","mid_turn":false,"bytes":210,"text_sha256":"22"}"#,
+    );
+    round_trip(
+        &Row::Turn(TurnRow {
+            push: 4,
+            ended_ms: 33_000,
+            length_ms: 3_000,
+            acts: 2,
+            approvals: 0,
+            denials: 1,
+            reply: "held back".into(),
+            interrupted: false,
+        }),
+        r#"{"kind":"turn","push":4,"ended_ms":33000,"length_ms":3000,"acts":2,"approvals":0,"denials":1,"reply":"held back","interrupted":false}"#,
+    );
+    round_trip(
+        &Row::Fallback(FallbackRow {
+            tick: 900,
+            why: "turn_timeout".into(),
+            push: Some(4),
+        }),
+        r#"{"kind":"fallback","tick":900,"why":"turn_timeout","push":4}"#,
+    );
+    round_trip(
+        &Row::Decision(DecisionRow {
+            id: 1,
+            source: Source::Rush,
+            push: Some(4),
+            obs_tick: 900,
+            asked_ms: 30_000,
+            replied_ms: 31_000,
+            latency_ms: 1_000,
+            trigger: "cadence".into(),
+            reply: reply(vec![]),
+        }),
+        r#"{"kind":"decision","id":1,"source":"rush","push":4,"obs_tick":900,"asked_ms":30000,"replied_ms":31000,
+"latency_ms":1000,"trigger":"cadence","reply":{"based_on_tick":900,"plan":"open","actions":[],"why":"quiet"}}"#,
+    );
+}
+
+#[test]
+fn a_scripted_brain_runs_its_closure_on_each_push() {
+    let mut n = 0;
+    let mut b = Scripted::new(move |p: &Push| {
+        n += 1;
+        if n == 1 {
+            vec![BrainEvent::TurnEnded {
+                reply: format!("saw {}", p.id),
+            }]
+        } else {
+            vec![BrainEvent::Gone]
+        }
+    });
+    let push = |id| Push {
+        id,
+        tick: 900,
+        kind: PushKind::Obs,
+        text: "[obs]".into(),
+    };
+    assert!(b.poll().is_empty());
+    b.push(&push(7)).unwrap();
+    assert_eq!(
+        b.poll(),
+        vec![BrainEvent::TurnEnded {
+            reply: "saw 7".into()
+        }]
+    );
+    assert!(b.poll().is_empty());
+    b.push(&push(8)).unwrap();
+    assert_eq!(b.poll(), vec![BrainEvent::Gone]);
+    assert_eq!(BrainError::NoRush.why(), "no_account");
+    assert_eq!(BrainError::OldRush("0.1".into()).why(), "no_account");
+    assert_eq!(BrainError::SignedOut.why(), "no_account");
+    assert_eq!(BrainError::Send("x".into()).why(), "send_failed");
+    assert_eq!(BrainError::Gone.why(), "session_gone");
 }
 
 #[test]
@@ -344,7 +462,8 @@ fn status_on_a_fresh_app_is_idle() {
     let v = api.call(&mut app, m::DIRECTOR_STATUS, Value::Null).unwrap();
     assert_eq!(v["state"], "idle");
     assert_eq!(v["game"]["paired"], false);
-    assert!(v["key_present"].is_boolean());
+    assert_eq!(v["account"]["state"], "checking");
+    assert!(v.get("key_present").is_none());
     assert_eq!(app.director.snapshot(), Handle::default().snapshot());
     let v = api.call(&mut app, m::DIRECTOR_PLANS, Value::Null).unwrap();
     assert_eq!(v["plans"].as_array().unwrap().len(), 6);
@@ -365,6 +484,10 @@ fn the_methods_answer_for_an_idle_director() {
     }
     let e = api
         .call(&mut app, m::DIRECTOR_START, json!({"source": "haiku"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    let e = api
+        .call(&mut app, m::DIRECTOR_START, json!({"source": "rush"}))
         .unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     let e = api

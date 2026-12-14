@@ -28,9 +28,11 @@ pub enum Row {
     Run(RunRow),
     Obs(Obs),
     Plan(PlanRow),
+    Push(PushRow),
     Decision(DecisionRow),
     Gate(GateRow),
     Apply(ApplyRow),
+    Turn(TurnRow),
     Outcome(WindowRow),
     Reaction(ReactionRow),
     Fallback(FallbackRow),
@@ -46,13 +48,20 @@ pub struct RunRow {
     pub game_commit: Option<String>,
     pub obs_v: u8,
     pub actions_v: u8,
+    /// Off, Policy, Rush or Scripted.
     pub source: Source,
+    /// "claude" or "codex"; None unless Rush.
+    pub agent: Option<String>,
     pub model: Option<String>,
-    pub prompt_sha256: Option<String>,
+    pub effort: Option<String>,
+    /// The Rush session's UUID.
+    pub session: Option<String>,
+    /// The first message.
+    pub first_sha256: Option<String>,
     pub catalogue_sha256: String,
     pub players: u8,
     pub difficulty: Option<u8>,
-    pub usd_cap: f32,
+    pub max_turns: u16,
     pub cadence_s: u16,
     /// `PaceTuning` and `GateTuning` as used.
     pub tuning: serde_json::Value,
@@ -68,22 +77,35 @@ pub struct PlanRow {
     pub reason: String,
 }
 
+/// One message pushed to the brain.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PushRow {
+    pub id: u32,
+    pub tick: u64,
+    pub sent_ms: u64,
+    /// "cadence", "death", "wave", "idle", "pace", "plan".
+    pub trigger: String,
+    /// Sent into a turn under way.
+    pub mid_turn: bool,
+    pub bytes: u32,
+    /// The text itself is rebuilt from the Obs row at `tick`.
+    pub text_sha256: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DecisionRow {
     pub id: u32,
     pub source: Source,
-    pub model: Option<String>,
+    /// The push it answers; None for Policy and Manual.
+    pub push: Option<u32>,
+    /// The tick of that push's observation.
     pub obs_tick: u64,
     pub asked_ms: u64,
     pub replied_ms: u64,
+    /// Push sent, call arrived.
     pub latency_ms: u32,
-    /// "cadence", "death", "wave", "idle", "pace", "rule:<n>", "manual".
+    /// The push's, or "rule:<n>", "manual".
     pub trigger: String,
-    pub tokens_in: u32,
-    pub tokens_out: u32,
-    pub cache_read: u32,
-    pub cache_write: u32,
-    pub usd: f32,
     pub reply: Reply,
 }
 
@@ -98,6 +120,20 @@ pub struct ApplyRow {
     pub decision: u32,
     pub index: u8,
     pub applied: Applied,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TurnRow {
+    pub push: u32,
+    pub ended_ms: u64,
+    pub length_ms: u32,
+    /// `director.act` calls in the turn.
+    pub acts: u8,
+    pub approvals: u8,
+    pub denials: u8,
+    /// The turn's last words, at most 300 bytes.
+    pub reply: String,
+    pub interrupted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -135,12 +171,12 @@ pub enum Moved {
     Stayed,
 }
 
-/// `why`: "timeout", "refusal", "no_key", "over_cap", "http <status>", "bad_reply".
+/// `why`: "turn_timeout", "send_failed", "session_gone", "out_of_turns", "no_account".
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FallbackRow {
     pub tick: u64,
     pub why: String,
-    pub asked_ms: Option<u64>,
+    pub push: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -160,7 +196,8 @@ pub struct Score {
     pub refused: u16,
     pub fallbacks: u16,
     pub engine_errors: u16,
-    pub usd: f32,
+    pub turns: u16,
+    pub skipped: u16,
     pub rating: Option<Rating>,
     /// 0 with any cheap death; else
     /// 0.5*flow + 0.3*min(close_calls,6)/6 + 0.2*(1 - min(idle_s,120)/120).

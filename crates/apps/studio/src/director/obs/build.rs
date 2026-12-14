@@ -168,7 +168,7 @@ pub struct Inputs {
     pub target: f32,
     pub threat_left: u16,
     pub actions_left_10s: u8,
-    pub usd_left: f32,
+    pub turns_left: u16,
     pub last: Vec<LastAction>,
     pub since_action: u32,
     /// Actors the director withdrew since the last sample (taken by it).
@@ -729,7 +729,7 @@ impl Builder {
                 actors_free: dir.cap.saturating_sub(live.saturating_add(dir.live_allies)),
                 threat_left: self.inputs.threat_left,
                 actions_left_10s: self.inputs.actions_left_10s,
-                usd_left: self.inputs.usd_left,
+                turns_left: self.inputs.turns_left,
                 frame_ms_p99,
             },
             last: self.inputs.last[last_from..].to_vec(),

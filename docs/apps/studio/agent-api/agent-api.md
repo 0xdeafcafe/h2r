@@ -414,7 +414,7 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 
 ### Director
 
-`director.*`: watch the paired Firefight game, nudge it through a gate, trace and rate the run. `start`, `act` and `rate` are the owner's. See [The Director](../director.md).
+`director.*`: watch the paired Firefight game, nudge it through a gate, trace and rate the run. `start`, `act` and `rate` are the owner's; `act` and `obs` are also the Director's session's, on its own socket. See [The Director](../director.md).
 
 ### Reviews
 

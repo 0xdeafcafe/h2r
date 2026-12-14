@@ -1,100 +1,106 @@
-//! The brain behind one decision: an [`Ask`] in, one checked [`Answer`]
-//! or a [`BrainError`] out. [`Scripted`] answers from a list, for tests
-//! and for a run that needs no network.
+//! The seam between the loop and a model: the loop pushes text to a
+//! [`Brain`] and polls what happened; the model's calls arrive by the
+//! director socket (`director.act`), never as a return value here.
+//! [`Scripted`] runs a closure on each push, for tests and for a run that
+//! needs no account.
 
 use std::collections::VecDeque;
 
-use super::actions::Reply;
-use super::obs::Obs;
-use super::plan::RoomPlan;
-
-/// The Keychain service of the key the model call reads at send time.
-pub const KEY_SERVICE: &str = "anthropic";
-
-/// What a brain is asked.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Ask {
-    pub obs: Obs,
-    pub plan: RoomPlan,
-    /// "cadence", "death", "wave", "idle", "pace", "rule:<n>", "manual".
-    pub trigger: String,
+/// What a push carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PushKind {
+    /// A fresh observation.
+    Obs,
+    /// A death or a new wave, into a turn under way.
+    Event,
+    /// A new round's plan.
+    Plan,
 }
 
-/// What a brain answers with, and what it cost.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Answer {
-    pub reply: Reply,
-    pub model: Option<String>,
-    pub latency_ms: u32,
-    pub tokens_in: u32,
-    pub tokens_out: u32,
-    pub cache_read: u32,
-    pub cache_write: u32,
-    pub usd: f32,
+/// One message to the brain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Push {
+    pub id: u32,
+    pub tick: u64,
+    pub kind: PushKind,
+    pub text: String,
 }
 
-impl Answer {
-    /// A free answer with no model.
-    pub fn free(reply: Reply) -> Self {
-        Answer {
-            reply,
-            model: None,
-            latency_ms: 0,
-            tokens_in: 0,
-            tokens_out: 0,
-            cache_read: 0,
-            cache_write: 0,
-            usd: 0.0,
-        }
-    }
+/// What a brain reports back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BrainEvent {
+    /// The turn is over; `reply` is the model's last words.
+    TurnEnded { reply: String },
+    /// The approver let the session's shell command through.
+    Approved { text: String },
+    /// The approver refused it.
+    Denied { text: String },
+    /// The session is gone.
+    Gone,
 }
 
-/// Why a brain gave no answer. Never holds a key.
+/// Why a push did not go. Never holds a key; Studio has none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BrainError {
-    Timeout,
-    Refusal,
-    NoKey,
-    OverCap,
-    Http(u16),
-    BadReply(String),
+    NoRush,
+    OldRush(String),
+    SignedOut,
+    Send(String),
+    Gone,
 }
 
 impl BrainError {
     /// The `FallbackRow::why` word.
     pub fn why(&self) -> String {
         match self {
-            BrainError::Timeout => "timeout".into(),
-            BrainError::Refusal => "refusal".into(),
-            BrainError::NoKey => "no_key".into(),
-            BrainError::OverCap => "over_cap".into(),
-            BrainError::Http(s) => format!("http {s}"),
-            BrainError::BadReply(_) => "bad_reply".into(),
+            BrainError::NoRush | BrainError::OldRush(_) | BrainError::SignedOut => {
+                "no_account".into()
+            }
+            BrainError::Send(_) => "send_failed".into(),
+            BrainError::Gone => "session_gone".into(),
         }
     }
 }
 
 pub trait Brain: Send {
-    fn decide(&mut self, ask: &Ask) -> Result<Answer, BrainError>;
+    /// Sends one push; an error is a push that did not go.
+    fn push(&mut self, p: &Push) -> Result<(), BrainError>;
+    /// What happened since the last poll, oldest first.
+    fn poll(&mut self) -> Vec<BrainEvent>;
+    /// Stops the turn under way.
+    fn interrupt(&mut self);
+    /// Ends the session.
+    fn stop(&mut self);
 }
 
-/// A brain that answers from a list, oldest first; an empty list is a
-/// timeout.
-#[derive(Default)]
+/// A brain that runs a closure on each push and reports the events it
+/// returns at the next poll.
 pub struct Scripted {
-    answers: VecDeque<Result<Answer, BrainError>>,
+    on_push: Box<dyn FnMut(&Push) -> Vec<BrainEvent> + Send>,
+    events: VecDeque<BrainEvent>,
 }
 
 impl Scripted {
-    pub fn new(answers: impl IntoIterator<Item = Result<Answer, BrainError>>) -> Self {
+    pub fn new(on_push: impl FnMut(&Push) -> Vec<BrainEvent> + Send + 'static) -> Self {
         Scripted {
-            answers: answers.into_iter().collect(),
+            on_push: Box::new(on_push),
+            events: VecDeque::new(),
         }
     }
 }
 
 impl Brain for Scripted {
-    fn decide(&mut self, _ask: &Ask) -> Result<Answer, BrainError> {
-        self.answers.pop_front().unwrap_or(Err(BrainError::Timeout))
+    fn push(&mut self, p: &Push) -> Result<(), BrainError> {
+        let out = (self.on_push)(p);
+        self.events.extend(out);
+        Ok(())
     }
+
+    fn poll(&mut self) -> Vec<BrainEvent> {
+        self.events.drain(..).collect()
+    }
+
+    fn interrupt(&mut self) {}
+
+    fn stop(&mut self) {}
 }

@@ -32,6 +32,7 @@ mod new_asset_tests;
 mod review_tests;
 mod scope_tests;
 mod chat_scope_tests;
+mod director_scope_tests;
 mod ai_tests;
 mod asset_maker_tests;
 mod markers_tests;

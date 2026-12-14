@@ -1,15 +1,15 @@
 //! A run: the worker thread that watches the paired game once a second,
-//! applies the plan's local policy, asks a [`Brain`] when a trigger fires,
-//! judges every answer through the gate and traces it; and the app's
+//! applies the plan's local policy, pushes to a [`Brain`] when a trigger
+//! fires, judges every act through the gate and traces it; and the app's
 //! [`Handle`] over it.
 //!
 //! The API thread only locks the shared state and sends a [`Cmd`]. One
 //! worker owns the game connection, the observation builder, the gate and
-//! the trace file; one brain thread takes the worker's [`Ask`]s, so a slow
+//! the trace file; one brain thread takes the worker's [`Push`]es, so a slow
 //! brain never holds a second of the watch. The firefight director is never
 //! held: the loop sends commands and nothing else.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::actions::{Action, Reply, Source};
-use super::brain::{Answer, Ask, Brain, BrainError};
+use super::brain::{Brain, BrainError, BrainEvent, Push, PushKind};
 use super::gate::apply::confirm;
 use super::gate::{Applied, Catalogue as GateCatalogue, Gate, GateTuning, Verdict, VerdictKind};
 use super::obs::{
@@ -31,15 +31,17 @@ use super::obs::{
 use super::plan::{self, Plan};
 use super::policy::{Policy, Triggers};
 use super::trace::{
-    ApplyRow, DecisionRow, FallbackRow, GateRow, PlanRow, Row, RunRow, WindowRow, Windows, Writer,
-    run_id, score_of,
+    ApplyRow, DecisionRow, FallbackRow, GateRow, PlanRow, PushRow, Row, RunRow, TurnRow, WindowRow,
+    Windows, Writer, run_id, score_of,
 };
 
 #[cfg(test)]
 mod tests;
 
-/// Seconds an ask may stay unanswered before the loop writes a fallback.
-const ASK_TIMEOUT_S: u32 = 20;
+/// Seconds a turn may last before the loop writes a fallback.
+const TURN_TIMEOUT_S: u32 = 30;
+/// The most a turn's last words keep in its `TurnRow`.
+const TURN_REPLY_BYTES: usize = 300;
 /// The ceilings of a squad's `count` and `weapon_tier` the gate checks
 /// (the kit carries neither).
 const MAX_COUNT: u8 = 8;
@@ -83,8 +85,9 @@ impl Mode {
     /// The trace's source: a scripted brain stands where the model will.
     pub fn source(self) -> Source {
         match self {
-            Mode::Off | Mode::Policy => Source::Policy,
-            Mode::Scripted => Source::Haiku,
+            Mode::Off => Source::Off,
+            Mode::Policy => Source::Policy,
+            Mode::Scripted => Source::Scripted,
         }
     }
 }
@@ -108,9 +111,14 @@ pub struct Snapshot {
 pub struct StartOpts {
     pub mode: Mode,
     pub plan: Option<String>,
-    pub usd_cap: f32,
+    /// Pushes a run may make (1..=400).
+    pub max_turns: u16,
     pub cadence_s: u16,
     pub dry_run: bool,
+    /// `director.start`'s `agent`, `model` and `effort`, kept in the run row.
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
     /// Wall time between two samples (a second).
     pub period: Duration,
 }
@@ -120,9 +128,12 @@ impl Default for StartOpts {
         StartOpts {
             mode: Mode::Off,
             plan: None,
-            usd_cap: 0.25,
-            cadence_s: 8,
+            max_turns: 150,
+            cadence_s: 15,
             dry_run: false,
+            agent: None,
+            model: None,
+            effort: None,
             period: Duration::from_secs(1),
         }
     }
@@ -140,16 +151,14 @@ pub enum Cmd {
     },
 }
 
-/// What a run has cost and how it went.
+/// What a run has used and how it went.
 #[derive(Clone, Debug, Default)]
 pub struct Meter {
-    pub calls: u32,
-    pub usd: f32,
-    pub usd_cap: f32,
-    pub tokens_in: u64,
-    pub tokens_out: u64,
-    pub cache_read: u64,
-    pub latencies: Vec<u32>,
+    pub pushes: u32,
+    pub turns: u32,
+    pub max_turns: u16,
+    /// Length of each turn that ended.
+    pub turn_ms: Vec<u32>,
     pub stale: u32,
     pub refused: u32,
     pub fallbacks: u32,
@@ -157,7 +166,7 @@ pub struct Meter {
 
 impl Meter {
     fn percentile(&self, p: usize) -> u32 {
-        let mut v = self.latencies.clone();
+        let mut v = self.turn_ms.clone();
         v.sort_unstable();
         match v.len() {
             0 => 0,
@@ -165,12 +174,20 @@ impl Meter {
         }
     }
 
+    /// Pushes left of `max_turns`.
+    pub fn turns_left(&self) -> u16 {
+        u32::from(self.max_turns)
+            .saturating_sub(self.pushes)
+            .min(u32::from(u16::MAX)) as u16
+    }
+
+    // slice 11: the rest of section 4's meter (mid_turn, skipped, acts,
+    // ok, clipped, waits, approvals, denials, interrupts, act_ms_*,
+    // cadence_s, slow).
     pub fn to_json(&self) -> Value {
         json!({
-            "calls": self.calls, "usd": self.usd, "usd_cap": self.usd_cap,
-            "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
-            "cache_read": self.cache_read,
-            "latency_ms_p50": self.percentile(50), "latency_ms_p95": self.percentile(95),
+            "pushes": self.pushes, "turns": self.turns, "turns_left": self.turns_left(),
+            "turn_ms_p50": self.percentile(50), "turn_ms_p95": self.percentile(95),
             "stale": self.stale, "refused": self.refused, "fallbacks": self.fallbacks,
         })
     }
@@ -219,7 +236,7 @@ fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
     shared.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-type Answers = Receiver<(u32, Result<Answer, BrainError>)>;
+type Answers = Receiver<Result<Vec<BrainEvent>, BrainError>>;
 
 impl Handle {
     pub fn snapshot(&self) -> Snapshot {
@@ -295,7 +312,7 @@ impl Handle {
         dir: PathBuf,
     ) -> Result<Value, String> {
         self.reap()?;
-        let (ask_tx, ask_rx) = mpsc::channel::<(u32, Ask)>();
+        let (ask_tx, ask_rx) = mpsc::channel::<Push>();
         let (ans_tx, ans_rx) = mpsc::channel();
         let scripted = opts.mode == Mode::Scripted && brain.is_some();
         let period = opts.period;
@@ -312,11 +329,24 @@ impl Handle {
                 thread::Builder::new()
                     .name("director-brain".into())
                     .spawn(move || {
-                        while let Ok((id, ask)) = ask_rx.recv() {
-                            if ans_tx.send((id, b.decide(&ask))).is_err() {
+                        loop {
+                            match ask_rx.recv_timeout(Duration::from_millis(50)) {
+                                Ok(p) => {
+                                    if let Err(e) = b.push(&p)
+                                        && ans_tx.send(Err(e)).is_err()
+                                    {
+                                        break;
+                                    }
+                                }
+                                Err(RecvTimeoutError::Timeout) => {}
+                                Err(RecvTimeoutError::Disconnected) => break,
+                            }
+                            let events = b.poll();
+                            if !events.is_empty() && ans_tx.send(Ok(events)).is_err() {
                                 break;
                             }
                         }
+                        b.stop();
                     })
                     .map_err(|e| format!("starting the brain thread: {e}"))?,
             ),
@@ -350,7 +380,7 @@ impl Handle {
     }
 
     /// Ends the run and joins its threads: `{run, seconds, decisions,
-    /// applied, usd, score}`.
+    /// applied, turns, score}`.
     pub fn stop(&mut self) -> Result<Value, String> {
         let w = self.worker.take().ok_or("no run is on")?;
         let (tx, rx) = mpsc::channel();
@@ -401,7 +431,7 @@ fn prepare(
     opts: &StartOpts,
     dir: &Path,
     shared: Arc<Mutex<Shared>>,
-    asks: Option<Sender<(u32, Ask)>>,
+    asks: Option<Sender<Push>>,
     answers: Answers,
 ) -> Result<(Core, Value), String> {
     if !link.has(ff::STATE) {
@@ -451,12 +481,16 @@ fn prepare(
         obs_v: 1,
         actions_v: 1,
         source: opts.mode.source(),
-        model: None,
-        prompt_sha256: None,
+        agent: opts.agent.clone(),
+        model: opts.model.clone(),
+        effort: opts.effort.clone(),
+        // slice 10: the Rush session's id and the first message's digest.
+        session: None,
+        first_sha256: None,
         catalogue_sha256: crate::ai::cache::sha256_hex(format!("{catalogue:?}").as_bytes()),
         players,
         difficulty: None,
-        usd_cap: opts.usd_cap,
+        max_turns: opts.max_turns,
         cadence_s: opts.cadence_s,
         tuning: json!({"pace": PaceTuning::default(), "gate": GateTuning::default()}),
         film: None,
@@ -486,7 +520,7 @@ fn prepare(
         plan_idx: named.unwrap_or(0),
         planned: false,
         mode: opts.mode,
-        usd_cap: opts.usd_cap,
+        max_turns: opts.max_turns,
         cadence_s: opts.cadence_s,
         dry_run: opts.dry_run,
         slot_squads: kit.slots,
@@ -498,14 +532,13 @@ fn prepare(
         triggers: Triggers::new(),
         windows: Windows::default(),
         meter: Meter {
-            usd_cap: opts.usd_cap,
+            max_turns: opts.max_turns,
             ..Meter::default()
         },
         next_decision: 0,
-        ask_seq: 0,
+        push_seq: 0,
         in_flight: None,
-        asked: BTreeMap::new(),
-        cap_noted: false,
+        turns_noted: false,
         last: VecDeque::new(),
         applied_ts: Vec::new(),
         last_action_t: None,
@@ -536,13 +569,13 @@ struct Core {
     /// A `Row::Plan` was written.
     planned: bool,
     mode: Mode,
-    usd_cap: f32,
+    max_turns: u16,
     cadence_s: u16,
     dry_run: bool,
     /// The scenario squad of each kit slot.
     slot_squads: Vec<Option<u16>>,
     shared: Arc<Mutex<Shared>>,
-    asks: Option<Sender<(u32, Ask)>>,
+    asks: Option<Sender<Push>>,
     answers: Answers,
     run: String,
     policy: Policy,
@@ -550,12 +583,11 @@ struct Core {
     windows: Windows,
     meter: Meter,
     next_decision: u32,
-    ask_seq: u32,
-    /// `(ask id, second asked)`.
+    push_seq: u32,
+    /// `(push id, second pushed)` of the turn under way.
     in_flight: Option<(u32, u32)>,
-    /// Ask id to `(obs tick, second asked, trigger)`.
-    asked: BTreeMap<u32, (u64, u32, String)>,
-    cap_noted: bool,
+    /// The `out_of_turns` fallback was written.
+    turns_noted: bool,
     last: VecDeque<LastAction>,
     applied_ts: Vec<u32>,
     last_action_t: Option<u32>,
@@ -618,7 +650,11 @@ impl Core {
                 .tuning
                 .actions_per_10s
                 .saturating_sub(self.applied_ts.len().min(255) as u8),
-            usd_left: (self.usd_cap - self.meter.usd).max(0.0),
+            turns_left: if self.asks.is_some() {
+                self.meter.turns_left()
+            } else {
+                0
+            },
             last: self.last.iter().cloned().collect(),
             since_action: next_t.saturating_sub(self.last_action_t.unwrap_or(0)),
             withdrawn: 0,
@@ -728,11 +764,11 @@ impl Core {
             actions: vec![action],
             why: trigger.to_owned(),
         };
-        self.decide(Source::Policy, reply, trigger, None, None, obs);
+        self.decide(Source::Policy, reply, trigger, None, obs);
     }
 
-    /// Ask the brain when a trigger fired, none is in flight and the cap
-    /// allows it.
+    /// Push to the brain when a trigger fired, no turn is under way and
+    /// the run has turns left.
     fn maybe_ask(&mut self, obs: &Obs) {
         let Some(tx) = self.asks.clone() else { return };
         let Some(trigger) = self.triggers.check(obs, self.cadence_s) else {
@@ -741,67 +777,105 @@ impl Core {
         if self.in_flight.is_some() {
             return;
         }
-        if self.meter.usd >= self.usd_cap {
-            if !self.cap_noted {
-                self.cap_noted = true;
-                self.fallback("over_cap", None, obs.tick);
+        if self.meter.turns_left() == 0 {
+            if !self.turns_noted {
+                self.turns_noted = true;
+                self.fallback("out_of_turns", None, obs.tick);
             }
             return;
         }
-        let id = self.ask_seq;
-        self.ask_seq += 1;
-        let ask = Ask {
-            obs: obs.clone(),
-            plan: self.plan().plan.clone(),
+        let id = self.push_seq;
+        self.push_seq += 1;
+        // slice 10: `brain::text::push_text` builds the text the model reads.
+        let text = serde_json::to_string(obs).unwrap_or_default();
+        let row = PushRow {
+            id,
+            tick: obs.tick,
+            sent_ms: u64::from(obs.t) * 1000,
             trigger: trigger.to_owned(),
+            mid_turn: false,
+            bytes: text.len().min(u32::MAX as usize) as u32,
+            text_sha256: crate::ai::cache::sha256_hex(text.as_bytes()),
         };
-        if tx.send((id, ask)).is_ok() {
+        let push = Push {
+            id,
+            tick: obs.tick,
+            kind: PushKind::Obs,
+            text,
+        };
+        if tx.send(push).is_ok() {
+            self.meter.pushes += 1;
             self.in_flight = Some((id, obs.t));
-            self.asked.insert(id, (obs.tick, obs.t, trigger.to_owned()));
+            self.put(Row::Push(row));
+            lock(&self.shared).meter = self.meter.clone();
         } else {
-            self.fallback("timeout", None, obs.tick);
+            self.fallback("session_gone", Some(id), obs.tick);
         }
     }
 
     fn take_answers(&mut self, obs: &Obs) {
-        while let Ok((id, result)) = self.answers.try_recv() {
-            let (tick, ask_t, trigger) =
-                self.asked
-                    .remove(&id)
-                    .unwrap_or((obs.tick, obs.t, "cadence".to_owned()));
-            if self.in_flight.is_some_and(|(i, _)| i == id) {
-                self.in_flight = None;
-            }
+        while let Ok(result) = self.answers.try_recv() {
             match result {
-                Ok(answer) => {
-                    let reply = answer.reply.clone();
-                    self.decide(
-                        Source::Haiku,
-                        reply,
-                        &trigger,
-                        Some(&answer),
-                        Some((tick, ask_t)),
-                        obs,
-                    );
+                Ok(events) => {
+                    for event in events {
+                        match event {
+                            BrainEvent::TurnEnded { reply } => self.end_turn(obs, reply, false),
+                            // slice 10: counted into the turn's approvals and denials.
+                            BrainEvent::Approved { .. } | BrainEvent::Denied { .. } => {}
+                            BrainEvent::Gone => {
+                                let push = self.in_flight.take().map(|(i, _)| i);
+                                self.fallback("session_gone", push, obs.tick);
+                            }
+                        }
+                    }
                 }
-                Err(e) => self.fallback(&e.why(), Some(ask_t), tick),
+                Err(e) => {
+                    let push = self.in_flight.take().map(|(i, _)| i);
+                    self.fallback(&e.why(), push, obs.tick);
+                }
             }
         }
         if let Some((id, since)) = self.in_flight
-            && obs.t > since + ASK_TIMEOUT_S
+            && obs.t > since + TURN_TIMEOUT_S
         {
-            self.in_flight = None;
-            self.asked.remove(&id);
-            self.fallback("timeout", Some(since), obs.tick);
+            // slice 10: interrupt the session; the next trigger pushes.
+            self.end_turn(obs, String::new(), true);
+            self.fallback("turn_timeout", Some(id), obs.tick);
         }
     }
 
-    fn fallback(&mut self, why: &str, asked_t: Option<u32>, tick: u64) {
+    /// The turn under way ended: one `Turn` row.
+    fn end_turn(&mut self, obs: &Obs, reply: String, interrupted: bool) {
+        let Some((push, since)) = self.in_flight.take() else {
+            return;
+        };
+        let length_ms = obs.t.saturating_sub(since).saturating_mul(1000);
+        self.meter.turns += 1;
+        self.meter.turn_ms.push(length_ms);
+        let mut end = reply.len().min(TURN_REPLY_BYTES);
+        while !reply.is_char_boundary(end) {
+            end -= 1;
+        }
+        self.put(Row::Turn(TurnRow {
+            push,
+            ended_ms: u64::from(obs.t) * 1000,
+            length_ms,
+            // slice 10: the calls, approvals and denials of the turn.
+            acts: 0,
+            approvals: 0,
+            denials: 0,
+            reply: reply[..end].to_owned(),
+            interrupted,
+        }));
+        lock(&self.shared).meter = self.meter.clone();
+    }
+
+    fn fallback(&mut self, why: &str, push: Option<u32>, tick: u64) {
         self.meter.fallbacks += 1;
         self.put(Row::Fallback(FallbackRow {
             tick,
             why: why.to_owned(),
-            asked_ms: asked_t.map(|t| u64::from(t) * 1000),
+            push,
         }));
         lock(&self.shared).meter = self.meter.clone();
     }
@@ -813,8 +887,9 @@ impl Core {
         source: Source,
         reply: Reply,
         trigger: &str,
-        answer: Option<&Answer>,
-        asked: Option<(u64, u32)>,
+        // `(push id, obs tick, second pushed)`: slice 10 passes it for a
+        // call of the session.
+        push: Option<(u32, u64, u32)>,
         obs: &Obs,
     ) -> (u32, Vec<Verdict>) {
         let plan = self.plan().plan.clone();
@@ -825,28 +900,15 @@ impl Core {
         } else {
             self.gate.run(&mut *self.link, &reply, obs, &plan, source)
         };
-        if let Some(a) = answer {
-            self.meter.calls += 1;
-            self.meter.usd += a.usd;
-            self.meter.tokens_in += u64::from(a.tokens_in);
-            self.meter.tokens_out += u64::from(a.tokens_out);
-            self.meter.cache_read += u64::from(a.cache_read);
-            self.meter.latencies.push(a.latency_ms);
-        }
         let row = DecisionRow {
             id,
             source,
-            model: answer.and_then(|a| a.model.clone()),
-            obs_tick: asked.map_or(obs.tick, |a| a.0),
-            asked_ms: asked.map_or(u64::from(obs.t) * 1000, |a| u64::from(a.1) * 1000),
+            push: push.map(|p| p.0),
+            obs_tick: push.map_or(obs.tick, |p| p.1),
+            asked_ms: push.map_or(u64::from(obs.t) * 1000, |p| u64::from(p.2) * 1000),
             replied_ms: u64::from(obs.t) * 1000,
-            latency_ms: answer.map_or(0, |a| a.latency_ms),
+            latency_ms: push.map_or(0, |p| obs.t.saturating_sub(p.2).saturating_mul(1000)),
             trigger: trigger.to_owned(),
-            tokens_in: answer.map_or(0, |a| a.tokens_in),
-            tokens_out: answer.map_or(0, |a| a.tokens_out),
-            cache_read: answer.map_or(0, |a| a.cache_read),
-            cache_write: answer.map_or(0, |a| a.cache_write),
-            usd: answer.map_or(0.0, |a| a.usd),
             reply: reply.clone(),
         };
         self.put(Row::Decision(row.clone()));
@@ -972,7 +1034,7 @@ impl Core {
             actions,
             why: why.unwrap_or_else(|| "manual".to_owned()),
         };
-        let (decision, verdicts) = self.decide(Source::Manual, reply, "manual", None, None, &obs);
+        let (decision, verdicts) = self.decide(Source::Manual, reply, "manual", None, &obs);
         Ok(json!({ "decision": decision, "verdicts": verdicts }))
     }
 
@@ -980,14 +1042,13 @@ impl Core {
     fn finish(&mut self) -> Value {
         lock(&self.shared).snapshot.state = State::Stopping;
         let mut score = score_of(&self.rows);
-        score.usd = self.meter.usd;
         self.put(Row::Score(score.clone()));
         let out = json!({
             "run": self.run,
             "seconds": score.seconds,
             "decisions": self.next_decision,
             "applied": self.applied_n,
-            "usd": self.meter.usd,
+            "turns": self.meter.turns,
             "score": score,
         });
         let mut s = lock(&self.shared);

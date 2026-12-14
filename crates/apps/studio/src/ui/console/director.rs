@@ -9,9 +9,7 @@
 use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, Ui, WindowFlags};
 use serde_json::{Value, json};
 
-use crate::ai::keys::KeyStore;
 use crate::app::App;
-use crate::director::brain::KEY_SERVICE;
 use crate::director::obs::{Obs, PlayerObs, ZoneObs};
 use crate::director::run::{Mode, Snapshot, StartOpts, State};
 use crate::director::trace::{self, Feel};
@@ -22,7 +20,8 @@ use crate::ui::controls;
 const PACE_SPAN: f32 = 120.0;
 /// Decisions listed.
 const SHOWN: usize = 8;
-const NOT_BUILT: &str = "The Haiku source is not built yet";
+// slice 11: the Rush source, its account line and its meter.
+const NOT_BUILT: &str = "The Rush source is not built yet";
 
 /// One decision row as the table shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,11 +36,9 @@ pub(super) struct DecisionView {
 /// The meter's numbers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MeterView {
-    pub calls: u64,
-    pub usd: f64,
-    pub usd_cap: f64,
-    pub tokens_in: u64,
-    pub cache_read: u64,
+    pub pushes: u64,
+    pub turns: u64,
+    pub turns_left: u64,
     pub p50: u64,
     pub p95: u64,
     pub stale: u64,
@@ -52,43 +49,32 @@ pub(super) struct MeterView {
 impl MeterView {
     fn from(v: &Value) -> Self {
         let n = |k: &str| v[k].as_u64().unwrap_or_default();
-        let f = |k: &str| v[k].as_f64().unwrap_or_default();
         MeterView {
-            calls: n("calls"),
-            usd: f("usd"),
-            usd_cap: f("usd_cap"),
-            tokens_in: n("tokens_in"),
-            cache_read: n("cache_read"),
-            p50: n("latency_ms_p50"),
-            p95: n("latency_ms_p95"),
+            pushes: n("pushes"),
+            turns: n("turns"),
+            turns_left: n("turns_left"),
+            p50: n("turn_ms_p50"),
+            p95: n("turn_ms_p95"),
             stale: n("stale"),
             refused: n("refused"),
             fallbacks: n("fallbacks"),
         }
     }
 
-    pub fn over_cap(&self) -> bool {
-        self.usd_cap > 0.0 && self.usd >= self.usd_cap
+    /// Every turn of the run is used.
+    pub fn out_of_turns(&self) -> bool {
+        self.pushes > 0 && self.turns_left == 0
     }
 
-    /// Whole percent of input tokens read from the cache.
-    pub fn cache_share(&self) -> Option<u64> {
-        (self.tokens_in > 0).then(|| self.cache_read * 100 / self.tokens_in)
-    }
-
-    pub fn dollars(&self) -> String {
-        format!("${:.4} of ${:.2}", self.usd, self.usd_cap)
-    }
-
-    pub fn calls_line(&self) -> String {
-        let share = self
-            .cache_share()
-            .map_or("no input yet".to_owned(), |p| format!("{p}% cache read"));
-        format!("{} calls · {} · {share}", self.calls, self.dollars())
+    pub fn turns_line(&self) -> String {
+        format!(
+            "{} pushes · {} turns · {} left",
+            self.pushes, self.turns, self.turns_left
+        )
     }
 
     pub fn latency_line(&self) -> String {
-        format!("latency p50 {} ms · p95 {} ms", self.p50, self.p95)
+        format!("turn p50 {} ms · p95 {} ms", self.p50, self.p95)
     }
 
     pub fn trouble_line(&self) -> String {
@@ -104,7 +90,6 @@ impl MeterView {
 pub(super) struct Model {
     pub snap: Snapshot,
     pub paired: bool,
-    pub key: bool,
     pub obs: Option<Obs>,
     pub pace: Vec<[f32; 3]>,
     pub decisions: Vec<DecisionView>,
@@ -177,9 +162,9 @@ fn decision(e: &Value) -> DecisionView {
 }
 
 impl Model {
-    /// From `Handle::status` (with or without the API's `game` and
-    /// `key_present`, which the caller passes).
-    pub fn from_status(v: &Value, paired: bool, key: bool, last_run: Option<String>) -> Model {
+    /// From `Handle::status` (with or without the API's `game`, which the
+    /// caller passes).
+    pub fn from_status(v: &Value, paired: bool, last_run: Option<String>) -> Model {
         let snap: Snapshot = serde_json::from_value(v.clone()).unwrap_or_default();
         let pace = v["pace"]
             .as_array()
@@ -203,7 +188,6 @@ impl Model {
         Model {
             snap,
             paired,
-            key,
             obs: serde_json::from_value(v["obs"].clone()).ok(),
             pace,
             decisions: rows[from..].iter().rev().map(decision).collect(),
@@ -228,19 +212,14 @@ impl Model {
         parts.join(" · ")
     }
 
-    /// The game's side: paired or not, and the key.
+    /// The game's side: paired or not.
+    // slice 11: the account line joins it.
     pub fn link_line(&self) -> String {
-        let game = if self.paired {
-            "game paired"
+        if self.paired {
+            "game paired".to_owned()
         } else {
-            "no game paired"
-        };
-        let key = if self.key {
-            "key in the Keychain"
-        } else {
-            "no key in the Keychain (service anthropic)"
-        };
-        format!("{game} · {key}")
+            "no game paired".to_owned()
+        }
     }
 
     /// The latest pace against its target, with the points in the span.
@@ -284,7 +263,7 @@ impl Model {
 
     /// Why Start is off for a source, or `None` when it can start.
     pub fn start_off(&self, source: Source) -> Option<&'static str> {
-        if source == Source::Haiku {
+        if source == Source::Rush {
             return Some(NOT_BUILT);
         }
         if self.snap.state != State::Idle {
@@ -309,17 +288,17 @@ impl Model {
 pub(super) enum Source {
     Watch,
     Policy,
-    Haiku,
+    Rush,
 }
 
 impl Source {
-    const ALL: [Source; 3] = [Source::Watch, Source::Policy, Source::Haiku];
+    const ALL: [Source; 3] = [Source::Watch, Source::Policy, Source::Rush];
 
     fn label(self) -> &'static str {
         match self {
             Source::Watch => "Watch",
             Source::Policy => "Policy",
-            Source::Haiku => "Haiku",
+            Source::Rush => "Rush",
         }
     }
 
@@ -327,7 +306,7 @@ impl Source {
         match self {
             Source::Watch => Some(Mode::Off),
             Source::Policy => Some(Mode::Policy),
-            Source::Haiku => None,
+            Source::Rush => None,
         }
     }
 }
@@ -367,9 +346,7 @@ impl Panel {
             .published
             .as_ref()
             .is_some_and(|v| v["state"] == "connected");
-        let key = app.ai.keys().present(KEY_SERVICE);
-        let model =
-            Model::from_status(&app.director.status(), paired, key, app.director.last_run());
+        let model = Model::from_status(&app.director.status(), paired, app.director.last_run());
         let mut intent = None;
         theme::panel_pane(ui, "##console-director", 0.0, WindowFlags::empty(), || {
             intent = self.body(ui, &model);
@@ -453,16 +430,16 @@ impl Panel {
 
         theme::group_header(ui, "Meter");
         let meter = &m.meter;
-        let colour = if meter.over_cap() {
+        let colour = if meter.out_of_turns() {
             theme::ERROR
         } else {
             theme::TEXT
         };
-        ui.text_colored(colour, meter.calls_line());
-        if meter.over_cap() {
+        ui.text_colored(colour, meter.turns_line());
+        if meter.out_of_turns() {
             ui.text_colored(
                 theme::ERROR,
-                "Over the cap: the plan's rules carry on, the model is not asked",
+                "Out of turns: the plan's rules carry on, the model is not pushed to",
             );
         }
         ui.text_disabled(meter.latency_line());
@@ -656,28 +633,28 @@ mod tests {
             "dry": true
         }]);
         v["meter"] = json!({
-            "calls": 4, "usd": 0.0123, "usd_cap": 0.25, "tokens_in": 1000, "cache_read": 620,
-            "latency_ms_p50": 800, "latency_ms_p95": 1900, "stale": 1, "refused": 2, "fallbacks": 0
+            "pushes": 4, "turns": 3, "turns_left": 146,
+            "turn_ms_p50": 800, "turn_ms_p95": 1900, "stale": 1, "refused": 2, "fallbacks": 0
         });
         v
     }
 
     #[test]
     fn idle_names_the_state_and_offers_watch_and_policy() {
-        let m = Model::from_status(&status("idle", json!({})), true, true, None);
+        let m = Model::from_status(&status("idle", json!({})), true, None);
         assert_eq!(m.header(), "Idle");
         assert_eq!(m.pace_line(), "no pace yet");
         assert_eq!(m.start_off(Source::Watch), None);
         assert_eq!(m.start_off(Source::Policy), None);
-        assert_eq!(m.start_off(Source::Haiku), Some(NOT_BUILT));
+        assert_eq!(m.start_off(Source::Rush), Some(NOT_BUILT));
         assert_eq!(m.rate_target(), None);
     }
 
     #[test]
     fn an_unpaired_game_turns_start_off() {
-        let m = Model::from_status(&status("idle", json!({})), false, true, None);
+        let m = Model::from_status(&status("idle", json!({})), false, None);
         assert!(m.start_off(Source::Watch).unwrap().contains("Pair"));
-        assert_eq!(m.link_line(), "no game paired · key in the Keychain");
+        assert_eq!(m.link_line(), "no game paired");
     }
 
     #[test]
@@ -686,7 +663,7 @@ mod tests {
             "watching",
             json!({ "source": "off", "t": 61, "plan": "open-field-1" }),
         );
-        let m = Model::from_status(&v, true, true, Some("r1".into()));
+        let m = Model::from_status(&v, true, Some("r1".into()));
         assert_eq!(m.header(), "Watching · Watch · open-field-1 · 1:01");
         assert!(m.start_off(Source::Policy).unwrap().contains("run is on"));
         assert_eq!(m.rate_target(), None);
@@ -694,17 +671,14 @@ mod tests {
 
     #[test]
     fn running_reads_the_meter_the_pace_and_the_decision() {
-        let m = Model::from_status(&running(), true, true, Some("r1".into()));
+        let m = Model::from_status(&running(), true, Some("r1".into()));
         assert_eq!(m.header(), "Running · Policy · open-field-1 · 2:05");
         assert_eq!(m.pace_line(), "pace 0.62 against target 0.70");
         assert_eq!(m.pace_span().len(), 3);
-        assert_eq!(
-            m.meter.calls_line(),
-            "4 calls · $0.0123 of $0.25 · 62% cache read"
-        );
-        assert_eq!(m.meter.latency_line(), "latency p50 800 ms · p95 1900 ms");
+        assert_eq!(m.meter.turns_line(), "4 pushes · 3 turns · 146 left");
+        assert_eq!(m.meter.latency_line(), "turn p50 800 ms · p95 1900 ms");
         assert_eq!(m.meter.trouble_line(), "stale 1 · refused 2 · fallbacks 0");
-        assert!(!m.meter.over_cap());
+        assert!(!m.meter.out_of_turns());
         assert_eq!(
             m.decisions,
             vec![DecisionView {
@@ -721,31 +695,22 @@ mod tests {
     fn the_pace_line_keeps_the_last_two_minutes() {
         let mut v = running();
         v["pace"] = json!([[0.0, 0.1, 0.5], [30.0, 0.2, 0.5], [200.0, 0.3, 0.5]]);
-        let m = Model::from_status(&v, true, true, None);
+        let m = Model::from_status(&v, true, None);
         assert_eq!(m.pace_span(), vec![[200.0, 0.3, 0.5]]);
     }
 
     #[test]
-    fn spending_up_to_the_cap_is_over_cap() {
+    fn using_the_last_turn_is_out_of_turns() {
         let mut v = running();
-        v["meter"]["usd"] = json!(0.25);
-        let m = Model::from_status(&v, true, true, None);
-        assert!(m.meter.over_cap());
-        assert_eq!(m.meter.dollars(), "$0.2500 of $0.25");
-    }
-
-    #[test]
-    fn no_key_is_said_with_its_service() {
-        let m = Model::from_status(&status("idle", json!({})), true, false, None);
-        assert_eq!(
-            m.link_line(),
-            "game paired · no key in the Keychain (service anthropic)"
-        );
+        v["meter"]["turns_left"] = json!(0);
+        let m = Model::from_status(&v, true, None);
+        assert!(m.meter.out_of_turns());
+        assert_eq!(m.meter.turns_line(), "4 pushes · 3 turns · 0 left");
     }
 
     #[test]
     fn after_a_stop_the_last_run_is_the_one_to_rate() {
-        let m = Model::from_status(&status("idle", json!({})), true, true, Some("r9".into()));
+        let m = Model::from_status(&status("idle", json!({})), true, Some("r9".into()));
         assert_eq!(m.rate_target(), Some("r9"));
     }
 
@@ -755,7 +720,7 @@ mod tests {
             .map(|i| json!({ "decision": { "id": i, "reply": { "actions": [], "why": "" } }, "gate": [], "dry": false }))
             .collect();
         let v = status("running", json!({ "decisions": rows }));
-        let m = Model::from_status(&v, true, true, None);
+        let m = Model::from_status(&v, true, None);
         assert_eq!(m.decisions.len(), 8);
         assert_eq!((m.decisions[0].id, m.decisions[7].id), (10, 3));
         assert_eq!(m.decisions[0].verb, "wait");

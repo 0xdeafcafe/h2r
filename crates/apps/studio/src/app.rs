@@ -847,6 +847,9 @@ pub struct App {
     /// The Chat's listener beside it, the socket the Chat's session is
     /// given (`app::chat_session`).
     chat_socket: Option<PathBuf>,
+    /// The Director's listener beside it, the socket the Director's
+    /// session is given (`director.act`, `director.obs`).
+    director_socket: Option<PathBuf>,
     /// The Chat's session id, kept in the workspace (`app::chat_session`).
     chat_session: Option<String>,
     /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
@@ -1178,6 +1181,7 @@ impl App {
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
             chat_socket: None,
+            director_socket: None,
             chat_session: None,
             chat_outbox: Vec::new(),
             agent_edits: Default::default(),
@@ -1521,6 +1525,13 @@ impl App {
     }
     pub fn set_chat_socket(&mut self, socket: Option<PathBuf>) {
         self.chat_socket = socket;
+    }
+    pub fn set_director_socket(&mut self, socket: Option<PathBuf>) {
+        self.director_socket = socket;
+    }
+    /// The socket the Director's session is given, when Studio listens.
+    pub fn director_socket(&self) -> Option<&std::path::Path> {
+        self.director_socket.as_deref()
     }
     pub fn fly_speed(&self) -> f32 {
         self.fly_speed

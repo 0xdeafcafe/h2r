@@ -74,9 +74,6 @@ pub(super) fn judge(
     if reply.why.len() > 160 {
         return all(Check::Shape, "why is over 160 bytes");
     }
-    if reply.plan != plan.id || obs.plan != plan.id {
-        return all(Check::Shape, "the reply names a plan that is not in force");
-    }
     // 3 Stale, the reply's own.
     if obs.tick.saturating_sub(reply.based_on_tick) > g.tuning.stale_ticks {
         return all(Check::Stale, "the observation is too old");
@@ -112,7 +109,7 @@ fn shape(a: &Action, source: Source, plan: &RoomPlan, g: &Gate) -> Result<(), St
     if matches!(a, Action::Wait { .. }) {
         return Ok(());
     }
-    if source == Source::Haiku {
+    if matches!(source, Source::Rush | Source::Scripted) {
         if matches!(a, Action::Jump { .. }) {
             return Err("a model may not use jump".into());
         }
