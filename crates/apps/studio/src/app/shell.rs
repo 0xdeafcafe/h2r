@@ -1172,7 +1172,8 @@ impl App {
         if !self.tabs.has(doc) {
             return;
         }
-        let home = self.frame.home || self.home_front();
+        let project = self.home_front();
+        let home = self.frame.home || project;
         if doc == Doc::Forge && self.doc_dirty(doc) {
             return self.error(
                 "the map variant has unsaved edits: save it, or undo them, before closing",
@@ -1213,9 +1214,17 @@ impl App {
         }
         self.tabs.remove(doc);
         self.sync_tabs();
+        // Home stays in front, whatever tab the strip now has in front.
+        if home {
+            if project {
+                self.tabs.scopes.shown = Scope::Project;
+                self.tabs.scopes.seen = (self.tool, self.tabs.front);
+            }
+            return;
+        }
         // Closing a background map can also close the tag in front: the
-        // front moves only when its own tab is gone, and never off Home.
-        if home || previous_front.is_none_or(|front| self.tabs.has(front)) {
+        // front moves only when its own tab is gone.
+        if previous_front.is_none_or(|front| self.tabs.has(front)) {
             return;
         }
         match self.tabs.recent() {
