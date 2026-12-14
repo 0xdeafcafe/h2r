@@ -68,9 +68,9 @@ pub struct DirectorApi;
 const METHODS: &[MethodDef] = &[
     def(
         m::DIRECTOR_INCURSION,
-        "Adaptive Incursion. Status is the default. Check builds offline, all=true sweeps every design and slot. Geometry returns solved wire arrays offline for index 0 (canyon, no design) or 1..4 (optional design). Owner start and stop only. Start needs a paired game and source rush (one Codex session) or scripted (test fixture). Traversal runs objectives without opponents. Default play uses the historical opposing bot pilot. Observe only records without publishing.",
-        r#"{"action?":"status|check|geometry|start|stop","all?":"boolean","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?}","source?":"rush|scripted","observe_only?":"boolean","traversal?":"boolean"}"#,
-        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted","mode?":"observe_only|traversal|opposing_bot_pilot","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
+        "Adaptive Incursion. Status is the default. Check builds offline. With all=true, sweep every design and slot, train and rank using optional preferences, and return neural.model and metrics. Geometry returns solved wire arrays offline for index 0 (canyon) or 1..4 (optional design and exported model). Owner start and stop only. Start needs a paired game and source rush (one Codex session) or scripted (test fixture). Traversal runs objectives without opponents. Default play uses the historical opposing bot pilot. Observe only records without publishing.",
+        r#"{"action?":"status|check|geometry|start|stop","all?":"boolean","preferences?":"[{id,feature,target,weight}]","model?":"neural.model","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?}","source?":"rush|scripted","observe_only?":"boolean","traversal?":"boolean"}"#,
+        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted","mode?":"observe_only|traversal|opposing_bot_pilot","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","neural?":"object","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
         r#"{"action":"status"}"#,
     ),
     def(
@@ -260,8 +260,8 @@ impl Provider for DirectorApi {
 fn incursion(app: &mut App, p: &Value) -> Reply {
     use crate::director::live;
     let fields: &[&str] = match p["action"].as_str() {
-        Some("geometry") => &["index", "design"],
-        Some("check") => &["all"],
+        Some("geometry") => &["index", "design", "model"],
+        Some("check") => &["all", "preferences"],
         Some("start") => &["source", "observe_only", "traversal"],
         _ => &[],
     };
@@ -274,11 +274,20 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         None => return Ok(app.incursion.status()),
         Some(a) if a == "status" => return Ok(app.incursion.status()),
         Some(a) if a == "stop" => return Ok(app.incursion.stop()),
-        Some(a) if a == "check" => return live::check(opt_flag(p, "all")?).map_err(|e| err(code::FAILED, e)),
+        Some(a) if a == "check" => {
+            let training = if opt_flag(p, "all")? {
+                Some(live::Preferences::parse(p.get("preferences")).map_err(invalid)?)
+            } else if p.get("preferences").is_some() {
+                return Err(invalid("preferences require all=true"));
+            } else {
+                None
+            };
+            return live::check(training).map_err(|e| err(code::FAILED, e));
+        }
         Some(a) if a == "geometry" => {
             let index = p["index"].as_u64().and_then(|n| u32::try_from(n).ok())
                 .ok_or_else(|| invalid("geometry needs an integer index from 0 through 4"))?;
-            return live::geometry(index, p.get("design")).map_err(invalid);
+            return live::geometry(index, p.get("design"), p.get("model")).map_err(invalid);
         }
         Some(a) if a == "start" => {}
         _ => return Err(invalid("action must be status, check, geometry, start or stop")),
@@ -1092,6 +1101,13 @@ mod tests {
             json!({"action":"geometry","index":1,"design":{"kind":"unknown"}}),
             json!({"action":"geometry","index":1,"design":{"at":[1,2,3]}}),
             json!({"action":"geometry","index":1,"out":"map.json"}),
+            json!({"action":"geometry","index":0,"model":{}}),
+            json!({"action":"geometry","index":1,"model":null}),
+            json!({"action":"check","preferences":[]}),
+            json!({"action":"check","all":true,"preferences":[]}),
+            json!({"action":"check","all":true,"model":{}}),
+            json!({"action":"status","model":{}}),
+            json!({"action":"start","source":"scripted","preferences":[]}),
             json!({"action":"start","source":"scripted","native":true}),
             json!({"action":"start","source":"scripted","traversal":1}),
             json!({"action":"start","source":"scripted","traversal":true,"observe_only":true}),
@@ -1104,6 +1120,37 @@ mod tests {
         assert_eq!(canyon["patches"].as_array().unwrap().len() as u64, canyon["report"]["patches"]);
         assert!(canyon["patches"][0]["heights"].is_string());
         assert!(canyon["instances"][0]["hulls"][0]["faces"][0]["ring"].is_array());
+        assert_eq!(app.incursion.status()["state"], "idle");
+    }
+
+    #[test]
+    #[ignore = "full offline sweep of all 192 solved destinations"]
+    fn incursion_sweep_exports_a_replayable_environment_model() {
+        let mut app = App::new();
+        let response = incursion(&mut app, &json!({"action":"check","all":true})).unwrap();
+        let neural = &response["neural"];
+        assert_eq!(response["sweep"]["checked"], 192);
+        assert_eq!(neural["metrics"]["train_candidates"], 128);
+        assert_eq!(neural["metrics"]["held_out_candidates"], 64);
+        let ranking = neural["ranking"].as_array().unwrap();
+        assert_eq!(ranking.len(), 192);
+        for (i, slot) in ranking.chunks_exact(48).enumerate() {
+            assert!(slot.iter().all(|row| row["index"] == i + 1));
+            assert!(slot.windows(2).all(|pair| {
+                pair[0]["score"].as_f64().unwrap() >= pair[1]["score"].as_f64().unwrap()
+            }));
+        }
+        let top = &ranking[0];
+        let geometry = incursion(
+            &mut app,
+            &json!({
+                "action":"geometry", "index":top["index"], "design":top["design"],
+                "model":neural["model"]
+            }),
+        )
+        .unwrap();
+        assert_eq!(geometry["neural"]["features"], top["features"]);
+        assert_eq!(geometry["neural"]["score"], top["score"]);
         assert_eq!(app.incursion.status()["state"], "idle");
     }
 

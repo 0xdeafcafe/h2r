@@ -2,7 +2,7 @@
 //! The checks run while a place is still a proposal. A rejection leaves the
 //! previous choice and its gate alone.
 
-use super::{Patch, Place, Point};
+use super::{Patch, Place, Point, neural};
 use crate::director::site::Hull;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -340,7 +340,7 @@ fn edge(p: &Place, east: bool) -> Vec<u32> {
 
 #[derive(Default)]
 struct Slot {
-    count: usize,
+    candidates: Vec<neural::Candidate>,
     patches: usize,
     instances: usize,
     hulls: usize,
@@ -349,7 +349,8 @@ struct Slot {
 }
 
 impl Slot {
-    fn record(&mut self, place: &Place, terminal: bool) -> Result<(), String> {
+    fn record(&mut self, place: &Place, layout: &super::Layout) -> Result<(), String> {
+        let terminal = layout.index == super::MAX_INDEX;
         if place.gate.is_empty() != terminal {
             return Err("incorrect gate for slot".into());
         }
@@ -366,7 +367,7 @@ impl Slot {
             }
             *profile = sample;
         }
-        self.count += 1;
+        self.candidates.push(neural::Candidate::new(layout, place)?);
         self.patches = self.patches.max(place.patches.len());
         self.instances = self.instances.max(place.instances.len());
         self.hulls = self
@@ -377,7 +378,7 @@ impl Slot {
 }
 
 fn sweep_slot(index: u32) -> Result<Slot, String> {
-    use super::{Approach, Design, Exit, Kind, Layout, MAX_INDEX, Scale, Side};
+    use super::{Approach, Design, Exit, Kind, Layout, Scale, Side};
     let mut slot = Slot::default();
     for kind in [Kind::Freight, Kind::Shore, Kind::Landing] {
         for side in [Side::North, Side::South] {
@@ -402,7 +403,7 @@ fn sweep_slot(index: u32) -> Result<Slot, String> {
                         layout.design.exit = exit;
                         layout
                             .with_ground(terrain.clone())
-                            .and_then(|p| slot.record(&p, index == MAX_INDEX))
+                            .and_then(|p| slot.record(&p, &layout))
                             .map_err(|e| format!("slot {index} {:?}: {e}", layout.design))?;
                     }
                 }
@@ -413,8 +414,11 @@ fn sweep_slot(index: u32) -> Result<Slot, String> {
 }
 
 /// The slow, explicitly requested offline check. One worker per destination
-/// bounds both concurrency and memory. Each retains only two edge profiles.
-pub(in crate::director::live) fn sweep(opening: &Place) -> Result<Value, String> {
+/// bounds concurrency. Retain edge profiles and feature rows, never the meshes.
+pub(in crate::director::live) fn sweep(
+    opening: &Place,
+    preferences: neural::Preferences,
+) -> Result<Value, String> {
     use super::MAX_INDEX;
     let slots = std::thread::scope(|scope| {
         let jobs = (1..=MAX_INDEX)
@@ -442,10 +446,14 @@ pub(in crate::director::live) fn sweep(opening: &Place) -> Result<Value, String>
             "route capacity exceeded: {patches} patches, {instances} instances"
         ));
     }
+    let designs = slots[0].candidates.len();
+    let candidates: Vec<_> = slots.into_iter().flat_map(|s| s.candidates).collect();
+    let checked = candidates.len();
+    let neural = neural::train(candidates, preferences)?;
     Ok(
-        json!({"sweep":{"slots":slots.len(),"designs":slots[0].count,
-        "checked":slots.iter().map(|s|s.count).sum::<usize>(),
-        "max_patches":patches,"max_instances":instances,"max_hulls":hulls,"joins":slots.len()}}),
+        json!({"sweep":{"slots":MAX_INDEX,"designs":designs,"checked":checked,
+        "max_patches":patches,"max_instances":instances,"max_hulls":hulls,"joins":MAX_INDEX},
+        "neural":neural}),
     )
 }
 

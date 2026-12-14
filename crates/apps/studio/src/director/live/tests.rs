@@ -13,7 +13,9 @@ fn proposal(id: u64, revision: u64) -> Value {
 #[test]
 fn geometry_matches_the_full_solved_destination() {
     let design = json!({"kind":"shore","side":"south","scale":"wide"});
-    let reply = geometry(4, Some(&design)).unwrap();
+    let reply = geometry(4, Some(&design), None).unwrap();
+    assert_eq!(reply["neural"]["features"].as_array().unwrap().len(), 7);
+    assert!(reply["neural"]["score"].is_null());
     let solved = place::build(4, &serde_json::from_value(design).unwrap()).unwrap();
     assert_eq!(reply["report"], solved.report);
     assert_eq!(reply["instances"], json!(solved.instances));

@@ -426,14 +426,20 @@ For live objectives without Clankers use
 Status labels each run with `mode` and `traversal`.
 
 On the owner socket, `{"action":"geometry","index":0}` solves the canyon
-offline. Indices 1–4 solve destinations and accept an optional `design`.
+offline. Indices 1–4 solve destinations and accept an optional `design`
+and an exported `model` for offline scoring. Destination `neural` contains
+normalized features, normalization and a score (null without a model).
 The response contains `report` and the full `patches` and `instances` wire
 arrays. The call writes no files and needs no game.
 
 Only `check` accepts `all: true`. It checks every design in every slot
 and returns `sweep` with `slots`, `designs`,
 `checked`, `joins` and the worst-case `max_patches`, `max_instances` and
-`max_hulls` for a complete run.
+`max_hulls` for a complete run. The same call trains the
+[offline environment scorer](../director.md#offline-environment-scorer)
+and returns `neural.model`, `neural.metrics`, `neural.ranking` and the
+effective training settings. Optional `preferences` replace the compiled
+rows for one full check. A short check returns the fallback's features.
 
 The match's private socket admits only
 `director.incursion.obs` and `director.incursion.act`, each bound to

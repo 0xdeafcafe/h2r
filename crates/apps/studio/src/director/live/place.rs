@@ -10,6 +10,7 @@ mod check;
 mod ground;
 mod kit;
 mod native;
+pub(crate) mod neural;
 
 type Point = [f32; 3];
 
@@ -80,6 +81,7 @@ pub(super) struct Place {
     pub exit: Point,
     pub arrivals: Vec<Point>,
     pub waypoints: Vec<Point>,
+    alternative: Vec<Point>,
     pub to_deck: Vec<Point>,
     pub report: Value,
 }
@@ -204,10 +206,11 @@ impl Layout {
             exit: [x + end, 0., BED],
             arrivals,
             waypoints,
+            alternative,
             to_deck,
             report: Value::Null,
         };
-        let mut checks = check::verify(&result, &alternative)?;
+        let mut checks = check::verify(&result, &result.alternative)?;
         if !canyon {
             checks["native_corridor"] =
                 native::verify(&result).map_err(|why| format!("front ramp navigation: {why}"))?;
@@ -216,7 +219,7 @@ impl Layout {
             "index":self.index, "design":(!canyon).then_some(self.design), "terminal":terminal,
             "entry":result.entry,"yard":yard,"deck":deck,"exit":result.exit,
             "to_deck":result.to_deck,"arrivals":result.arrivals,"reveal_x":result.reveal_x,
-            "waypoints":result.waypoints,"alternative":alternative,"checks":checks,
+            "waypoints":result.waypoints,"alternative":result.alternative,"checks":checks,
             "patches":result.patches.len(),"instances":result.instances.len(),"gate":result.gate,
         });
         Ok(result)

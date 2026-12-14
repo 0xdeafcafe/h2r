@@ -21,22 +21,32 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub fn check(all: bool) -> Result<Value, String> {
+pub(crate) use place::neural::Preferences;
+
+pub(crate) fn check(training: Option<Preferences>) -> Result<Value, String> {
     let opening = place::canyon()?;
-    if all {
-        return place::sweep(&opening);
+    if let Some(preferences) = training {
+        return place::sweep(&opening, preferences);
     }
     let plan = Plan::default();
     let spare = place::build(1, &plan.design)?;
+    let neural = place::neural::inspect(&spare, None)?;
     Ok(
         json!({"canyon":opening.report, "fallback":spare.report, "plan":plan,
-              "max_destinations":place::MAX_INDEX}),
+              "max_destinations":place::MAX_INDEX,"neural":neural}),
     )
 }
 
 /// The same checked, world-space payload used by expedition::publish,
 /// without the upload, gate removals or any run state.
-pub(crate) fn geometry(index: u32, design: Option<&Value>) -> Result<Value, String> {
+pub(crate) fn geometry(
+    index: u32,
+    design: Option<&Value>,
+    model: Option<&Value>,
+) -> Result<Value, String> {
+    if index == 0 && model.is_some() {
+        return Err("only destinations accept a model".into());
+    }
     let place = match (index, design) {
         (0, None) => place::canyon()?,
         (0, Some(_)) => return Err("the canyon has no design parameter".into()),
@@ -52,7 +62,11 @@ pub(crate) fn geometry(index: u32, design: Option<&Value>) -> Result<Value, Stri
         }
     };
     let patches: Vec<_> = place.patches.iter().map(|patch| patch.wire()).collect();
-    Ok(json!({"report":place.report, "patches":patches, "instances":place.instances}))
+    let mut reply = json!({"report":place.report, "patches":patches, "instances":place.instances});
+    if index != 0 {
+        reply["neural"] = place::neural::inspect(&place, model)?;
+    }
+    Ok(reply)
 }
 
 type Shared = Arc<Mutex<State>>;
