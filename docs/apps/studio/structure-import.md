@@ -235,6 +235,7 @@ A mesh (`.glb`, `.gltf` or `.obj`, any case) dropped on the window is checked by
 | State | A dropped mesh |
 |---|---|
 | No disc open, or a new map building | Refused with the reason of **New map from mesh...** |
+| Dropped with any other file | Refused: a mesh is dropped on its own, one at a time |
 | A disc open, no New map package open | Starts a new map from the mesh, titled from the file's stem, as **New map from mesh...** does |
 | A New map package open | Asks (`ui/mesh_ask.rs`): **New map** or **Replace structure**. **Replace structure** is off with its reason when **Replace structure from mesh...** is (unsaved edits) |
 

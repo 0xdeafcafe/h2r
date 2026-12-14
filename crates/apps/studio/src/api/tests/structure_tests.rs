@@ -185,8 +185,9 @@ fn a_dropped_mesh_is_checked_by_what_is_open() {
     assert!(app.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
     assert_eq!(
         app.drop_check(&Payload::Files(vec![t.path("a.glb"), t.path("b.obj")]), &window),
-        Err("one mesh is imported at a time".into())
+        Err("a mesh is dropped on its own, one at a time".into())
     );
+    assert!(app.drop_check(&Payload::Files(vec![t.path("a.glb"), t.path("boing.wav")]), &window).unwrap_err().contains("on its own"));
     assert!(app.mesh_ask.is_none());
 
     // A New map package open: a question, with the overwrite sentence.

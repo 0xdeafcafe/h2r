@@ -1547,8 +1547,9 @@ impl App {
                 if files.is_empty() {
                     return Err("no file was dropped".into());
                 }
-                if files.iter().filter(|f| FileDrop::of(f) == FileDrop::Mesh).count() > 1 {
-                    return Err("one mesh is imported at a time".into());
+                // A mesh starts or replaces a map: it is dropped alone.
+                if files.len() > 1 && files.iter().any(|f| FileDrop::of(f) == FileDrop::Mesh) {
+                    return Err("a mesh is dropped on its own, one at a time".into());
                 }
                 let mut does = Vec::new();
                 for file in files {
@@ -2005,15 +2006,16 @@ mod tests {
         assert_eq!(of("lockout.map"), FileDrop::Source);
         assert_eq!(of("halo2.iso"), FileDrop::Source);
         assert_eq!(of("/games/maps"), FileDrop::Source);
-        for (file, word) in [("crate.obj", ".obj"), ("walk.glb", "animation"), ("notes.docx", ".docx")] {
-            match of(file) {
-                FileDrop::Refused(why) => assert!(why.contains(word), "{why}"),
-                other => panic!("{file}: {other:?}"),
-            }
+        for file in ["crate.obj", "walk.glb", "yard.GLTF"] {
+            assert_eq!(of(file), FileDrop::Mesh, "{file}");
+        }
+        match of("notes.docx") {
+            FileDrop::Refused(why) => assert!(why.contains(".docx"), "{why}"),
+            other => panic!("notes.docx: {other:?}"),
         }
         let wav = Path::new("/tmp/boing.wav");
         assert_eq!(FileDrop::of(wav).does(wav), Ok("import boing.wav as a sound item".into()));
-        assert!(FileDrop::of(Path::new("a.obj")).does(Path::new("a.obj")).is_err());
+        assert_eq!(FileDrop::of(Path::new("a.obj")).does(Path::new("a.obj")), Ok("import a.obj as a mesh".into()));
     }
 
     #[test]
