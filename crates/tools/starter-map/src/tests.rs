@@ -387,6 +387,8 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
             scenario_edit: Default::default(),
             gestalt: None,
             gestalt_whole: None,
+            timings: Vec::new(),
         },
+        timings: Vec::new(),
     }
 }

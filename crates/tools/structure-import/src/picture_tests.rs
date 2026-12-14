@@ -53,3 +53,20 @@ fn png_round_trips() {
 fn decode_refuses_garbage() {
     assert!(decode(b"not a picture", "x").is_err());
 }
+
+#[test]
+fn fast_png_decodes_to_the_same_pixels() {
+    // Rows that differ, alpha that varies and a side that is not a power
+    // of two: every row goes through the `Up` filter and back.
+    let (width, height) = (37u32, 29u32);
+    let rgba = (0..width * height)
+        .flat_map(|i| {
+            let (x, y) = (i % width, i / width);
+            [(x * 7) as u8, (y * 9) as u8, (x * y % 256) as u8, (255 - (x + y) * 3 % 256) as u8]
+        })
+        .collect();
+    let p = Picture { name: "fast".to_owned(), width, height, rgba };
+    let bytes = encode_png(&p).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert_eq!(decode(&bytes, "fast").unwrap(), p);
+}

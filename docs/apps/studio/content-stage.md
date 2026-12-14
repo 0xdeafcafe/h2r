@@ -84,6 +84,33 @@ With no tree extracted yet, the build reads the base map straight from
 the disc (`tag_repo_build::MapSource`, the same `TagSource`), so the stage
 does not wait for a full extraction.
 
+#### The base kept between builds
+
+Reading a tag from a disc map extracts it and hashes each raw resource it
+points at with SHA-256: the hash is the resource's name in the tag
+(`tags::repo::RawRes::hash`), which the builder dedupes and lays out by.
+Studio's new map and structure import (`starter_map::build_with`) read
+the same base on every build, so the base's tags are kept in the
+process (`content_kit::stage::memo`):
+
+```
+disc bytes (base + shared caches) -> BaseId::of (fingerprint) -> memo_for(id)
+MapSource -> Memoised(memo) -> build_over_with -> closure, to_tag_set
+             tag in memo?  yes: a copy; a resource read by its kept place
+                           no:  read from the map, kept with its places
+```
+
+| Part | What it does |
+|---|---|
+| `BaseId::of` | A 128-bit fingerprint (four lanes of xxHash64's round) of each file's stem and bytes; a changed file is another base. Not cryptographic |
+| `memo_for` | The memo of a base; the process keeps the last two |
+| `Memoised` | A `TagSource` over a `MapSource`: tags by key from the memo, and each raw resource's place (file, offset, length) by hash, read with `MapSource::read_raw` |
+
+A tag read from a map depends on its files alone, not on the roots a
+build walks from, so one memo serves every build over the base. A
+restructure reads the package's own map, which each restructure changes,
+and goes without the memo.
+
 ### Content goes in the way it goes into a retail map
 
 Content is one of three kinds, each with one route:
@@ -428,6 +455,8 @@ takes S4 when it is there. S7 needs S5, S6 and W4.
 - That `maps.load` replaces a running game's map, and finds a package
   written after the game started.
 - The time of each step in the budget table.
+- The time the base memo saves on a disc build, and what fingerprinting
+  the base and shared caches costs (`content_kit::stage::memo`).
 - That the host mixer can be tapped before the device on every host,
   and runs with no device.
 

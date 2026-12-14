@@ -24,7 +24,7 @@ macro_rules! menu_items {
 }
 
 menu_items! {
-    NewMap => ("new-map", "File", "New map...", ""),
+    NewMap => ("new-map", "File", "New scenario...", ""),
     NewAsset => ("new-asset", "File", "New picture...", ""),
     OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
@@ -103,12 +103,9 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
         bar("films", "Content", i::PLAY, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
         bar("all", "Content", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library"),
-        bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
-        bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
+        bar("tags", "Content", i::TREE, "Tag repo", "Browse every tag in the store, across all maps"),
         bar("lightmaps", "Content", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake"),
         bar("imports", "Content", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps"),
-        bar("sky", "Content", i::MOUNTAIN, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
-        bar("water", "Content", i::PALETTE, "Water", "Drag out water on the open level, then pull its height"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
         bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),
@@ -124,9 +121,8 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
 /// remain available by id without duplicating them in the ribbon.
 pub(crate) type Groups = &'static [(&'static str, &'static [&'static str])];
 pub(crate) const CONTENT_GROUPS: Groups = &[
-    ("Scenario", &["maps", "new-map", "map-tags", "forge"]),
-    ("Environment", &["sky", "water", "lightmaps"]),
-    ("Library", &["tags", "new-asset", "text", "fonts", "films"]),
+    ("Scenario", &["maps", "new-map", "forge", "lightmaps"]),
+    ("Library", &["tags", "text", "fonts", "films"]),
     ("Sources", &["games", "imports"]),
 ];
 pub(crate) const RULES_GROUPS: Groups = &[
@@ -214,19 +210,19 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
         }));
     }
     for item in &mut out {
-        if item["id"] == "new-map" || item["id"] == "new-asset" {
+        if item["id"] == "new-map" {
             item["group"] = json!(content_group(item["id"].as_str().unwrap()));
             item["bar_menu"] = json!("Content");
         }
     }
     for (id, label, method) in ACCOUNT_METHODS {
         out.push(json!({
-            "id": id, "menu": "Content", "group": "New picture", "label": label, "shortcut": "",
+            "id": id, "menu": "File", "group": "New picture", "label": label, "shortcut": "",
             "kind": "method", "enabled": true, "methods": [method],
         }));
     }
     out.push(json!({
-        "id": CODEX, "menu": "Content", "group": "New picture", "label": "Codex", "shortcut": "",
+        "id": CODEX, "menu": "File", "group": "New picture", "label": "Codex", "shortcut": "",
         "kind": "method", "enabled": true,
         "methods": ["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"],
     }));
@@ -320,7 +316,6 @@ pub(crate) fn is_window_item(id: &str) -> bool {
 pub(crate) fn off_reason(app: &App, id: &str) -> Option<&'static str> {
     use crate::ui::content_rows::Row;
     let row = match id {
-        "map-tags" => Row::MapTags,
         "engine-patches" => Row::EnginePatches,
         _ => return None,
     };
@@ -366,7 +361,6 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("games", Action::Row(Row::Games)),
         ("all", Action::Row(Row::All)),
         ("tags", Action::Row(Row::Tags)),
-        ("map-tags", Action::Row(Row::MapTags)),
         ("lightmaps", Action::Row(Row::Lightmaps)),
         ("imports", Action::Row(Row::Imports)),
         ("playlists", Action::Row(Row::Playlists)),
@@ -387,8 +381,6 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
-        ("sky", Action::OpenSky),
-        ("water", Action::PlaceWater),
         ("films", Action::OpenFilms),
     ] {
         let item = bar_item(id);
@@ -473,7 +465,7 @@ mod tests {
                 for id in *ids {
                     assert!(listed.contains(*id), "{id}");
                     assert_eq!(content_group(id), Some(*name));
-                    if !matches!(*id, "new-map" | "new-asset") {
+                    if *id != "new-map" {
                         assert_eq!(bar_item(id).menu, menu);
                     }
                 }
@@ -483,7 +475,7 @@ mod tests {
             assert!(listed.contains(*id) && account_method(id) == Some(*method), "{id}");
         }
         let heads: Vec<&str> = CONTENT_GROUPS.iter().map(|g| g.0).collect();
-        assert_eq!(heads, ["Scenario", "Environment", "Library", "Sources"]);
+        assert_eq!(heads, ["Scenario", "Library", "Sources"]);
     }
 
     /// The rows of the open scenario are off with none open, and say why in
@@ -492,9 +484,9 @@ mod tests {
     fn the_rows_of_the_open_scenario_are_off_without_one() {
         let app = App::new();
         let rows = entries(&app);
-        let row = rows.iter().find(|r| r.id == "menu:map-tags").unwrap();
+        let row = rows.iter().find(|r| r.id == "menu:engine-patches").unwrap();
         assert!(matches!(row.target, BarTarget::Disabled));
-        assert_eq!(off_reason(&app, "map-tags"), Some("Open a scenario first: it lists that scenario's tags"));
+        assert_eq!(off_reason(&app, "engine-patches"), Some("Open a scenario first: it is tested in one"));
         let games = rows.iter().find(|r| r.id == "menu:games").unwrap();
         assert!(matches!(games.target, BarTarget::Action(_)));
         assert_eq!(off_reason(&app, "games"), None);

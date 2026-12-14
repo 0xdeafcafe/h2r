@@ -9,6 +9,12 @@ fn key(path: &str) -> TagKey {
     TagKey::new(content::map::FourCC(*b"shad"), path)
 }
 
+/// `b` without its timings, which differ from run to run.
+fn untimed(mut b: Built) -> Built {
+    b.report.timings.clear();
+    b
+}
+
 fn any_shader(name: &str) -> Option<TagKey> {
     Some(key(name))
 }
@@ -108,6 +114,8 @@ fn a_closed_room_builds() {
     assert_eq!(b.brushed.materials, vec![Material::Base(key("wall"))]);
     assert!(b.brushed.normals.is_empty());
     assert!(b.brushed.mesh.faces.iter().all(|f| f.points.len() == 4));
+    // Lit flat: Studio's GPU bake lights an imported level.
+    assert_eq!(b.brushed.lighting, Lighting::Flat);
 }
 
 #[test]
@@ -306,7 +314,7 @@ fn the_same_scene_builds_the_same_twice() {
     let a = build(&scene, &Options::default(), &any_shader).unwrap();
     let b = build(&scene, &Options::default(), &any_shader).unwrap();
     assert_eq!(a.brushed, b.brushed);
-    assert_eq!(a.report, b.report);
+    assert_eq!(untimed(a).report, untimed(b).report);
 }
 
 #[test]
@@ -565,7 +573,7 @@ fn a_doorway_portal_makes_two_rooms() {
     assert_eq!(r.faces_unplaced, 0);
     faces_in_their_rooms(&b);
     assert!(r.problems.is_empty(), "{:?}", r.problems);
-    assert_eq!(b, build_rooms(&quads), "the same scene builds the same");
+    assert_eq!(untimed(b), untimed(build_rooms(&quads)), "the same scene builds the same");
 }
 
 #[test]
@@ -936,7 +944,7 @@ fn a_box_through_the_floor_leaves_two_rooms() {
     assert!(z.face.iter().all(|&c| c < 2), "{:?}", z.face);
     assert!(z.leaves.iter().all(|&c| c < 2));
     assert_ne!(room_at(&b, room_centre(0)), room_at(&b, room_centre(1)));
-    assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
+    assert_eq!(untimed(b), untimed(build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds")));
 }
 
 #[test]
@@ -1007,7 +1015,7 @@ fn a_crate_through_the_floor_cuts_no_face() {
     let pieces: Vec<usize> = (0..b.brushed.material.len()).filter(|&i| b.brushed.material[i] == carpet).collect();
     assert_eq!(pieces.len(), 2);
     assert_ne!(z.face[pieces[0]], z.face[pieces[1]]);
-    assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
+    assert_eq!(untimed(b), untimed(build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds")));
 }
 
 #[test]
@@ -1048,4 +1056,153 @@ fn a_portal_naming_a_pocket_makes_no_room() {
     assert_eq!(found.map[..2], [0, 1]);
     assert_eq!(found.portals.len(), 1);
     assert_eq!(found.portals[0].source, 0);
+}
+
+// Joining rooms and the nearest face.
+
+/// Rooms `0..n` with no faces or leaves, joined by `portals` (source,
+/// rooms).
+fn bare_rooms(n: usize, portals: &[(usize, [u16; 2])]) -> Rooms {
+    Rooms {
+        count: n,
+        face: Vec::new(),
+        leaves: (0..n as u16).collect(),
+        portals: portals
+            .iter()
+            .map(|&(source, clusters)| collision_build::ZonePortal {
+                source,
+                plane: 0,
+                clusters,
+                points: vec![[0.0; 3]; 3],
+            })
+            .collect(),
+        map: (0..n as u16).collect(),
+        folded: 0,
+    }
+}
+
+#[test]
+fn an_automatic_plane_between_two_light_rooms_is_joined_away() {
+    // One input portal (source 0) between rooms 1 and 2; an automatic
+    // plane (source 1) between rooms 0 and 1.
+    let mut found = bare_rooms(3, &[(0, [1, 2]), (1, [0, 1])]);
+    let joins = join_rooms(&mut found, &[(100, 150); 3], 1);
+    assert_eq!(joins, Joins { auto: 1, over: 0 });
+    assert_eq!(found.count, 2);
+    assert_eq!(found.map, [0, 0, 1]);
+    assert_eq!(found.leaves, [0, 0, 1]);
+    assert_eq!(found.portals.len(), 1);
+    assert_eq!((found.portals[0].source, found.portals[0].clusters), (0, [0, 1]));
+}
+
+#[test]
+fn an_automatic_plane_between_two_heavy_rooms_stays() {
+    let heavy = (20_000, 30_000);
+    let mut found = bare_rooms(2, &[(1, [0, 1])]);
+    let joins = join_rooms(&mut found, &[heavy; 2], 1);
+    assert_eq!(joins, Joins::default());
+    assert_eq!(found.count, 2);
+    assert_eq!(found.portals.len(), 1);
+}
+
+#[test]
+fn past_512_rooms_the_lightest_join_first_and_never_pass_the_cap() {
+    // A chain of 600 rooms, each joined to the next by an input portal.
+    // Room 7 is the lightest; room 300 is too heavy to join anything.
+    const N: usize = 600;
+    let portals: Vec<(usize, [u16; 2])> = (0..N - 1).map(|i| (i, [i as u16, i as u16 + 1])).collect();
+    let mut load: Vec<(usize, usize)> = (0..N).map(|i| (100 + (i * 37) % 500, 150 + (i * 53) % 700)).collect();
+    load[7] = (1, 1);
+    load[300] = (ROOM_CAP - 10, ROOM_CAP - 10);
+    let mut found = bare_rooms(N, &portals);
+    let joins = join_rooms(&mut found, &load, N);
+    assert_eq!(joins, Joins { auto: 0, over: N - MAX_ROOMS });
+    assert_eq!(found.count, MAX_ROOMS);
+    // Room 7 joined a neighbour; room 300 is alone.
+    assert!(found.map[7] == found.map[6] || found.map[7] == found.map[8]);
+    assert_ne!(found.map[300], found.map[299]);
+    assert_ne!(found.map[300], found.map[301]);
+    let mut sum = vec![(0usize, 0usize); found.count];
+    for (r, &m) in found.map.iter().enumerate() {
+        let s = &mut sum[usize::from(m)];
+        *s = (s.0 + load[r].0, s.1 + load[r].1);
+    }
+    assert!(sum.iter().all(|s| s.0.max(s.1) <= ROOM_CAP), "a room past the cap");
+    // Each kept portal joins two rooms, once per (source, rooms).
+    assert!(found.portals.iter().all(|p| p.clusters[0] != p.clusters[1]));
+    assert_eq!(found.portals.len(), MAX_ROOMS - 1);
+}
+
+#[test]
+fn rooms_past_512_with_no_neighbour_that_fits_stay() {
+    let mut found = bare_rooms(MAX_ROOMS + 2, &[(0, [0, 1])]);
+    let heavy = vec![(ROOM_CAP, ROOM_CAP); MAX_ROOMS + 2];
+    let joins = join_rooms(&mut found, &heavy, 1);
+    assert_eq!(joins, Joins::default());
+    assert_eq!(found.count, MAX_ROOMS + 2);
+}
+
+#[test]
+fn the_grid_finds_the_nearest_as_brute_force_does() {
+    // A fixed linear congruential sequence in [0, 1).
+    let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = move || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 40) as f32 / (1u64 << 24) as f32
+    };
+    // A flat spread like a level's, with some repeated points.
+    let mut points: Vec<[f32; 3]> = (0..400).map(|_| [next() * 200.0 - 50.0, next() * 120.0, next() * 6.0]).collect();
+    for i in 0..20 {
+        points.push(points[i * 7]);
+    }
+    let near = Near::new(points.iter().enumerate().map(|(i, &p)| (p, i as u16)));
+    let brute = |q: [f32; 3]| {
+        let mut best: Option<(f32, u16)> = None;
+        for (i, &p) in points.iter().enumerate() {
+            let d = sub(p, q);
+            let d = dot(d, d);
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, i as u16));
+            }
+        }
+        best.map(|b| b.1)
+    };
+    for k in 0..300 {
+        // Queries inside the spread and well outside it.
+        let s = if k % 5 == 0 { 3.0 } else { 1.0 };
+        let q = [(next() * 200.0 - 50.0) * s, (next() * 120.0) * s, (next() * 6.0 - 3.0) * s];
+        assert_eq!(near.nearest(q), brute(q), "query {q:?}");
+    }
+    for &p in &points {
+        assert_eq!(near.nearest(p), brute(p));
+    }
+    assert_eq!(Near::new(std::iter::empty()).nearest([0.0; 3]), None);
+}
+
+const STAGES: [&str; 6] = ["gather", "faces", "collision", "compile", "place", "finish"];
+
+/// A report has each stage once, in order, with a time that is not negative.
+fn assert_timed(r: &Report) {
+    let names: Vec<&str> = r.timings.iter().map(|t| t.stage).collect();
+    assert_eq!(names, STAGES);
+    assert!(r.timings.iter().all(|t| t.seconds >= 0.0 && t.seconds.is_finite()), "{:?}", r.timings);
+    assert!(r.timings.iter().all(|t| t.count >= 1 || t.stage == "place"), "{:?}", r.timings);
+}
+
+#[test]
+fn a_small_build_times_each_stage_once() {
+    let b = built(&["wall", "lid"], with_ceiling(1));
+    assert_timed(&b.report);
+    // A level of one room compiles once and places no faces.
+    let row = |s: &str| b.report.timings.iter().find(|t| t.stage == s).unwrap().clone();
+    assert_eq!(row("compile").count, 1);
+    assert_eq!(row("place").count, 0);
+}
+
+#[test]
+fn a_zoned_build_counts_its_compiles() {
+    let b = built(&["wall", "+portal"], with_ceiling(1));
+    assert_timed(&b.report);
+    let compile = b.report.timings.iter().find(|t| t.stage == "compile").unwrap();
+    assert!(compile.count >= 1);
 }

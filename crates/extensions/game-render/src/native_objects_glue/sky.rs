@@ -138,7 +138,7 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
         if let Some(mesh) = mesh {
             let name = name.as_deref().unwrap_or_default();
             mesh.solar_layer = h3_render::sky_sun::solar_layer(name);
-            note(name, if mesh.solar_layer { "sun" } else { "none" }, "mesh", "");
+            note(name, if mesh.solar_layer == h3_render::sky_sun::Layer::Static { "none" } else { "sun" }, "mesh", "");
             continue;
         }
         if !is_drawn {

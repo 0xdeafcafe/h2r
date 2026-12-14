@@ -4,7 +4,7 @@ Status: Built. The disc tests build, replace and export ([notes/2026-12-14-struc
 Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/structure.rs` (what the API and the File menu share), `crates/apps/studio/src/ui/menu_commands.rs` (the File items), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
 Switch: none.
 
-A mesh file becomes the structure of a map, and a map's structure becomes a mesh file. The importer sits between a modelling tool and the same `Brushed` structure the block-out build produces, so the stage installs it as the level's structure BSP. The rule that must hold: the build is deterministic, so the same scene and options give the same structure and report.
+A mesh file becomes the structure of a map, and a map's structure becomes a mesh file. A mesh is imported once: from then the level lives in Studio and is edited there. Importing a mesh over a map made by New map (Replace) overwrites the structure and every edit made to the level in Studio, and the window says so before it runs. The importer sits between a modelling tool and the same `Brushed` structure the block-out build produces, so the stage installs it as the level's structure BSP. The rule that must hold: the build is deterministic, so the same scene and options give the same structure and report.
 
 ## Pipeline
 
@@ -19,6 +19,9 @@ A mesh file becomes the structure of a map, and a map's structure becomes a mesh
       |  content_kit::stage::kit::install_with
       v
     package          map.new's layout over the template; sources/<map>/structure.glb + structure.yaml
+      |  App::bake_imported -> light_bake_start   (BSP 0, the Bake button's tier)
+      v
+    GPU bake         job bake-lightmaps: h2 lighting lightmaps <map> --bsp 0 --tier standard
 
     map on disk -> level::export -> Scene -> glb::write -> .glb      (the way out)
 ```
@@ -101,6 +104,7 @@ A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sid
 | Normals | The file's per corner; a glTF primitive without them gets one per vertex from the triangles that share it | `gltf.rs`, `Brushed::normals` |
 | Collision | The colliding triangles, joined (`from_render`), cut apart where faces overlap on one plane (`disjoint`: a face over a larger one, such as an overlay drawn on a wall, keeps only its parts outside the larger, and is left out when wholly under it; mark an overlay `!` to keep it out of collision) and compiled by `collision-build`. `overlaps_cut` and `overlaps_covered` count those faces, with one note. A pair the compiler still refuses as overlapping loses its smaller face, with a problem, up to 32 times; then the build fails | `build::collision`, `collision_build::disjoint` |
 | Report | Counts, bounds in world units, one row per material, `dropped` by reason, `notes`, `problems` | `build::Report` |
+| Lighting | Flat: every face reads one shared 2 by 2 cell of the layout's flat grey and no shadow ray is cast (`Brushed::lighting` is `Lighting::Flat`, `light::bake_lit`). Studio's GPU bake then lights the level ("Lighting") | `build::build`, `content_kit::stage::light` |
 
 Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` when a room is still over the cap after six rounds of automatic portals, and `Build` when the scale is not finite and positive, the collision does not compile, or the rooms pass a limit.
 
@@ -139,15 +143,50 @@ no +portal faces, fits one room  ->  one cluster, no portals (Brushed::zones = N
 
 The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `auto_portals`, `faces_cut`, `faces_unplaced`, `clusters_folded`, `pockets` and `collision_meshes`. Model a portal as one flat face that fills its opening edge to edge and touches the walls, floor and ceiling around it; a level with no closed hull (an open-air ground plane) is one room outside every building, and a portal in a doorway still separates the building.
 
+## Lighting
+
+An import does not light the level on the CPU. The build lights every face flat (the "Lighting" row above), so the package is written as soon as its structure and collision are, and Studio's GPU bake ([light-bake-background.md](light-bake-background.md)) lights it after.
+
+| Step | What happens | Code |
+|---|---|---|
+| Build | One shared flat cell, no rays | `Lighting::Flat`, `light::bake_lit` |
+| Bake | When the build succeeds, `App::bake_imported` asks `light_bake_start` for BSP 0 of the package's map at the Bake button's tier (`DEFAULT_TIER`, `standard`), at the full GPU share (not `background`) | `app/structure.rs` |
+| Answer | `structure.import` gives `bake: {job}` (follow it with `lighting.bake.result`) or `bake: {skipped: "<why>"}`; the File menu's items put the same on the status line | `api/structure.rs`, `app/new_map.rs` |
+
+A bake is skipped, and the import stands lit flat, when `bake` is false, the bake gate refuses the map (`light_bake::gate`: only a map made with New map whose package is written bakes), another bake is running, or the job's `h2` does not start (no `h2` beside a headless Studio). The block-out build keeps the content stage's quick light (`Lighting::Quick`, `blockout-build`).
+
 ## API
 
 | Method | Params | Answers |
 |---|---|---|
-| `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?` | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report) |
+| `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `seconds`, `timings` |
 | `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
-| `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes` |
+| `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes`, `seconds`, `timings` |
 
-`structure.import` waits for the build. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name. It is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
+`structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name. It is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
+
+## Timings
+
+The build reports how long each stage took, wall time in seconds, so its speed can be driven down; they are the one part of a report that differs between two builds of the same scene. A row is `{stage, seconds, count}`: `count` is the calls the seconds sum, 1 for a stage that runs once. `structure.import` answers `seconds` (the total, the file read included) and `timings`. `starter_map::Report.timings` and `Written.timings` carry the same rows without `read`, which the caller times; `report.json` keeps them as `timings`, and `imported.timings` and `stage.timings` keep each part's. `structure.export` answers its own rows.
+
+| Stage | From | What it covers |
+|---|---|---|
+| `read` | Studio | The mesh file read to a scene (`structure_import::read`) |
+| `gather` | `structure_import::build` | The scene to triangles and materials |
+| `faces` | the same | Triangles to drawn faces |
+| `collision` | the same | The collider's set-up (`Collider::new`) |
+| `compile` | the same | Every collision compile, summed, `count` the calls |
+| `place` | the same | Faces into rooms (`place`, `rooms`, `join_rooms`), summed over the rounds, `count` the rounds; 0 for a level of one room |
+| `finish` | the same | The collision finished, then the report and the structure checked |
+| `light` | `kit::install_with` | `light::bake` |
+| `bitmaps` | the same | Every bitmap converted, the lightmap page and the sky's picture included, `count` the conversions |
+| `render` | the same | The render parts of the faces |
+| `structure` | the same | `Structure::write` |
+| `closure` | `map::lay_out` | `tags::repo::closure` over the base |
+| `pack` | the same | The rest of `lay_out`: the tag set, the scenario and the map file |
+| `total` | `starter_map` | The wall time of the build, including the base map's read, with `read` added by the caller |
+
+The disc test `a_disc_level_goes_out_and_comes_back` prints the rows as `level timing: total 1.23 s: read 0.01, gather 0.02, ...` and writes the line to its log.
 
 ## Replacing a package's structure
 
@@ -178,18 +217,29 @@ The hidden shaders are left out of the shader match, so a material named for a s
 | Materials | One per distinct shader, named by its tag path, pictured by its base map (the first of its bitmaps whose name reads as a diffuse map). A shader without a decodable base map has no picture and adds a note |
 | Transparent parts | Kept |
 | Units and axes | Metres, Y up: the game's Z-up positions and normals turn `(x, y, z)` to `(x, z, -y)` and scale by 3.048; the winding is kept |
-| GLB layout | One node and glTF mesh per mesh; one primitive per material used, in first-use order; every scene material is written in order; identical pictures are written once, as PNG |
+| GLB layout | One node and glTF mesh per mesh; one primitive per material used, in first-use order; every scene material is written in order; identical pictures are written once, as PNG at the `png` crate's fastest deflate with every row filtered `Up` (`picture::encode_png`): the file is an intermediate, so speed counts over size |
 | Refused | A BSP index past the scenario's BSPs (`INVALID_PARAMS`); a BSP with no geometry |
 
 ## In the window
 
-Three File menu items run the importer without the agent API. Each opens a file dialog and calls the `App` method the matching `structure.*` call calls (`app/structure.rs`); a disabled item shows its reason as a tooltip. The window does not wait for a build: it starts it and `poll_new_map` finishes it, opening the map. The result or the refusal goes to the status line.
+Three File menu items and a mesh file dropped on the window run the importer without the agent API. Each item opens a file dialog and calls the `App` method the matching `structure.*` call calls (`app/structure.rs`); a disabled item shows its reason as a tooltip. The window does not wait for a build: it starts it and `poll_new_map` finishes it, opening the map and starting the GPU bake as `structure.import` does ("Lighting"). The result or the refusal goes to the status line.
 
 | Item (id) | Enabled when | Does |
 |---|---|---|
 | **New map from mesh...** (`import-mesh`) | A Halo 2 disc is open and no new map is building | Picks a `.glb`, `.gltf` or `.obj`; builds a multiplayer map titled by the file's stem over the `empty` template with the default options (`structure.import {file}`) |
-| **Replace structure from mesh...** (`replace-structure`) | The open package was made by New map (its directory has a `report.json`), has no unsaved edits, and a disc is open | Picks a mesh; replaces the package's structure and keeps its placements (`structure.import {file, map}`) |
+| **Replace structure from mesh...** (`replace-structure`) | The open package was made by New map (its directory has a `report.json`), has no unsaved edits, and a disc is open | Picks a mesh, asks (below), then replaces the package's structure and keeps its placements (`structure.import {file, map}`) |
 | **Export structure as GLB...** (`export-structure`) | A map is open | Saves a `.glb` of BSP 0 (`structure.export {file}`) |
+
+A mesh (`.glb`, `.gltf` or `.obj`, any case) dropped on the window is checked by `App::drop_check` (`drop.check` and the hover outline say the same) and run by `App::mesh_drop`:
+
+| State | A dropped mesh |
+|---|---|
+| No disc open, or a new map building | Refused with the reason of **New map from mesh...** |
+| Dropped with any other file | Refused: a mesh is dropped on its own, one at a time |
+| A disc open, no New map package open | Starts a new map from the mesh, titled from the file's stem, as **New map from mesh...** does |
+| A New map package open | Asks (`ui/mesh_ask.rs`): **New map** or **Replace structure**. **Replace structure** is off with its reason when **Replace structure from mesh...** is (unsaved edits) |
+
+The question, for a drop, reads "<file> can start a new map, or replace the structure of <map>." and, for the File item, "Replace the structure of <map> with <file>?". Both go on with "Replacing the structure of <map> overwrites the level: every edit made to it in Studio is lost." and offer **Cancel** (Escape too) and **Replace structure**; a drop also offers **New map**. One mesh is taken at a time. The agent API asks nothing: `structure.import` replaces when `map` or `replace` says so.
 
 A scale, an up axis, a template, another kind or another BSP need the API.
 
@@ -215,11 +265,11 @@ A level's rooms come back from its portals where they close their openings again
 
 | File | Holds |
 |---|---|
-| `sources/<map>/structure.glb` | The scene as imported, written by `glb::write` (`doc::MESH`). Read back with `gltf::read` |
+| `sources/<map>/structure.glb` or `structure.gltf` | The imported `.glb` as the file was, or a `.gltf` that names no file beside it as `structure.gltf` (`doc::MESH_GLTF`): `structure_import::read_kept`, `starter_map::Mesh::read`. An `.obj`, a glTF that reads files beside it, or a scene made in code is written once by `glb::write` (`doc::MESH`, `Mesh::settled`), and the build key hashes the same bytes. Read back with `gltf::read` |
 | `sources/<map>/structure.yaml` | `structure_import::doc::Document`: `file` (default `structure.glb`), `origin` (the imported path, for display), `scale?`, `up?` (`y`\|`z`), `max_picture` |
 | `report.json` `imported` | The build `Report` (`version`, counts, `materials`, `dropped`, `notes`, `problems`) |
 
-`blockout.build` on a package with a `structure.yaml` rebuilds it with the same mesh (`starter_map::load_mesh`). A package built without a mesh has the two files removed on write.
+`blockout.build` on a package with a `structure.yaml` rebuilds it with the same mesh (`starter_map::load_mesh`). A package built without a mesh has its mesh and record removed on write.
 
 ## Not built
 
@@ -233,7 +283,6 @@ A level's rooms come back from its portals where they close their openings again
 | A second BSP in one scenario | One structure per import |
 | Replacing a retail map's structure | Only a map made by `map.new` |
 | Instanced geometry on import | The importer reads meshes; a placed instance is not rebuilt as an instance |
-| Dropping a file on the window | Not built; the File menu items (see "In the window") take a file through a dialog |
 
 ## Related
 

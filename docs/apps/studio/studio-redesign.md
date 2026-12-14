@@ -107,12 +107,12 @@ footer drawer or a second library.
 | Thing | Its one home | Reached by |
 |---|---|---|
 | What the map places | Scenario > **Outliner**: the placements by kind, Properties for the selection, the placement tool | the Scenario tab; picking in the viewport |
-| The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter. The scenario tag is one row of it | Cmd+L; **Content > Scenario tags** |
+| The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter. The scenario tag is one row of it | Cmd+L |
 | The selected thing's editor | the **Bench**: a placement's Properties, or a tag's editor (model, animation, texture, sound, effect, sky, shader, or the field form) | a click on a tag anywhere: a list, a Links row, a reference field |
 | The environment | Scenario > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
-| Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tags** |
+| Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag repo** |
 | Work waiting or running | the footer: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the footer's row |
 
 **One editor per tag.** A tag opens the same editor from either home, in
@@ -1669,7 +1669,7 @@ API (`api/interact.rs`) makes the same actions from `drop.*` and
 | | A list's bar | Adds an element and sets its first reference that takes the kind: a palette entry | No reference of an element takes the kind; the list is full; the tag is the scenario (its palettes are read from the map) |
 | A tag's row in the Tags home or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
 | | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it (an item collection goes to the block that names its item itself) | No palette lists the tag; the block is full and growth is off; the cursor is off the level |
-| Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | A mesh file (`.obj`, `.glb`, `.gltf`) is not imported by a drop: `structure.import` builds it as a map's structure ([structure-import.md](structure-import.md)). `.glb`, `.gltf` dropped are read for animation only (`anim.transfer`). Any other extension |
+| Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | A mesh file (`.obj`, `.glb`, `.gltf`) starts a new map from it, or with a New map package open asks between a new map and replacing that map's structure, which overwrites the edits made in Studio ([structure-import.md](structure-import.md#in-the-window)). Any other extension |
 | A row of a list's element drop-down | Another row of the list | The element takes that slot; the ones between move one | Another list; the tag is read only |
 | A Scene list row | A row of the same block | The placement takes that slot (the block's tail is removed and added in the new order, one step) | Another block; netgame flags (areas and labels are by slot); a placement from the slot on has a scenario object name |
 | A Scene list row (the whole selection when the row is in it) | A layer of the viewport’s View menu (holding the drag over **View** opens it) | Shows the layer and selects the placements | Any layer but the placement's own |

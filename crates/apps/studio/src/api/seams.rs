@@ -146,6 +146,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::light_tools::LightToolsApi));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
+    // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
+    api.register(Box::new(super::sky::SkyApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::place::PlaceApi));
     // The Water tool: surfaces placed on any open level (app::water).
@@ -324,7 +326,7 @@ pub fn register(api: &mut Api) {
     // New lines: a character's clone says a line the disc lacks, the Chat
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
-    // map.new: File > New map, a starter map built and opened
+    // map.new: File > New scenario, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));
     // history.*: the authoring folder's Git history, status, diff, stage,

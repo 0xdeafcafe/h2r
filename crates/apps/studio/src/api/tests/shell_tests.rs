@@ -645,7 +645,7 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "games"}));
     assert!(app.frame.home);
     let mut blank = App::new();
-    let why = api.call(&mut blank, m::SHELL_MENU, json!({"item": "map-tags"})).unwrap_err();
+    let why = api.call(&mut blank, m::SHELL_MENU, json!({"item": "engine-patches"})).unwrap_err();
     assert_eq!(why.code, code::REFUSED);
     assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
     let maps = api.call(&mut app, m::SHELL_MENU, json!({"item": "maps"})).unwrap_err();

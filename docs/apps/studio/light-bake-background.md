@@ -8,7 +8,7 @@ Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
 
 ## Which maps bake
 
-Studio bakes maps made with File > New map. A custom map can carry a
+Studio bakes maps made with File > New scenario. A custom map can carry a
 lightmap tag for its chart layout. Halo 1, 2 and 3 maps, and every map built from one
 (a patch, a conversion, a download, a mode of a map), keep the lighting they
 shipped with and are never baked by Studio.
@@ -27,7 +27,7 @@ map ──> Library::choose ──> no package: the disc's map ─────�
 
 | `custom_manifest` asks | Refused as |
 |---|---|
-| `[package] tool = "studio"` (File > New map writes it; a download drops it) | "was not made with Studio's File > New map" |
+| `[package] tool = "studio"` (File > New scenario writes it; a download drops it) | "was not made with Studio's File > New scenario" |
 | `[base] derived = true` (the package carries its whole map; the disc's is not read) | "patches a disc map" |
 | no `[[variant]]` | "is a converted map" |
 | no `[package] mode` | "is a mode of another map" |
@@ -39,6 +39,7 @@ Studio writes a package):
 | Way in | A map that is not custom |
 |---|---|
 | `App::light_bake_start` (Bake, the Lightmaps window, `lighting.bake`, the queue, this page's scheduler) | REFUSED with the reason |
+| a structure import's bake (`App::bake_imported`: `structure.import`, File > New map from mesh, Replace structure from mesh; [structure-import.md](structure-import.md#lighting)) | no bake; the import stands, lit flat, and answers `bake: {skipped}` with the reason |
 | the `bake-lightmaps` background job (`job.start`) | REFUSED before any job or log; it needs `map` |
 | `lighting.bake {ask}`, `lighting.view {confirm}` | REFUSED; no confirm is armed |
 | Generate lightmaps (`light_queue`) | its list and `All custom maps` hold custom maps only; a queue naming any other map is REFUSED whole |

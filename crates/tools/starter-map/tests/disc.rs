@@ -34,6 +34,17 @@ fn say(line: String) {
 }
 
 /// Keeps `bytes` as `name` in `H2_STRUCTURE_OUT`, when that is set.
+/// One line of where the time went: `level timing: total 1.23 s: read 0.01, ...`.
+fn timing_line(what: &str, rows: &[content_kit::stage::timing::Timing]) -> String {
+    let total = rows.iter().find(|r| r.stage == "total").map_or(0.0, |r| r.seconds);
+    let parts: Vec<String> = rows
+        .iter()
+        .filter(|r| r.stage != "total")
+        .map(|r| format!("{} {:.2}", r.stage, r.seconds))
+        .collect();
+    format!("{what} timing: total {total:.2} s: {}", parts.join(", "))
+}
+
 fn keep(name: &str, bytes: &[u8]) {
     if let Some(dir) = std::env::var_os("H2_STRUCTURE_OUT") {
         let _ = std::fs::write(std::path::Path::new(&dir).join(name), bytes);
@@ -244,7 +255,7 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     scene.check()?;
     say!("scene: {} triangles, {} materials", scene.triangles(), scene.materials.len());
     assert!(scene.triangles() >= 150, "a few hundred triangles");
-    let mesh = Mesh { scene, options: Options::default(), origin: "import-room.glb".into() };
+    let mesh = Mesh::new(scene, Options::default(), "import-room.glb");
     keep("room.glb", &glb::write(&mesh.scene)?);
 
     // 2. The build.
@@ -255,6 +266,8 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
         Some(&mesh),
     )?;
     let imported = built.report.imported.clone().ok_or("the report has no imported structure")?;
+    let rows = built.report.timings.clone();
+    say!("{}", timing_line("level", &rows));
     say!("imported: {}", serde_json::to_string_pretty(&imported)?);
     assert_eq!(imported.problems.len(), 1, "problems: {:?}", imported.problems);
     assert!(imported.problems[0].contains("crate_metal"), "{}", imported.problems[0]);
@@ -319,7 +332,7 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
         before.flags.len(),
         before.items.len()
     );
-    let edited = Mesh { scene: again, options: Options::default(), origin: "import-room-back.glb".into() };
+    let edited = Mesh::new(again, Options::default(), "import-room-back.glb");
     let rewritten = restructure(data.path(), &written.name, &edited, &disc)?;
     assert_eq!(rewritten.dir, written.dir);
     let report: serde_json::Value =
@@ -391,7 +404,10 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     let mut map = source.open()?;
     let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
     let mut files = scenario_edit::scene::resource_files(&source);
+    let exporting = std::time::Instant::now();
     let out = level::export(&mut map, &mut raw, &mut files, 0, &ExportOptions::default())?;
+    let exported = exporting.elapsed().as_secs_f32();
+    say!("level export timing: total {exported:.2} s");
     let pictured = out.scene.materials.iter().filter(|m| m.picture.is_some()).count();
     say!(
         "level out: {} meshes, {} triangles ({} drawn, {} collision, {} portals), {} materials ({} with a picture), {} notes",
@@ -423,13 +439,15 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     assert!(pictured * 2 >= out.scene.materials.len(), "{pictured} pictures");
     let glb = glb::write(&out.scene)?;
     keep("level.glb", &glb);
+    let reading = std::time::Instant::now();
     let scene = gltf::read(&glb, None)?;
+    let read = reading.elapsed().as_secs_f32();
     say!("level glb: {} bytes, {} triangles", glb.len(), scene.triangles());
     assert_eq!(scene.triangles(), out.scene.triangles());
 
     // 2. Back in: a new map over the same base, so each material finds the
     // shader it was named for.
-    let mesh = Mesh { scene, options: Options::default(), origin: "level.glb".into() };
+    let mesh = Mesh::new(scene, Options::default(), "level.glb");
     let built = build_with(
         &template,
         &Request::new("Level Back", Kind::Multiplayer)?,
@@ -437,6 +455,9 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         Some(&mesh),
     )?;
     let imported = built.report.imported.clone().ok_or("the report has no imported structure")?;
+    let mut rows = built.report.timings.clone();
+    content_kit::stage::timing::with_read(&mut rows, read);
+    say!("{}", timing_line("level", &rows));
     let count = |kind: &str| imported.materials.iter().filter(|m| m.kind == kind).count();
     say!(
         "level in: {} drawn triangles, {} drawn vertices, {} collision surfaces; materials: {} shader, {} picture, {} dev, {} special",
@@ -478,7 +499,9 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     let mut map = source.open()?;
     let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
     let mut files = scenario_edit::scene::resource_files(&source);
+    let exporting = std::time::Instant::now();
     let back = level::export(&mut map, &mut raw, &mut files, 0, &ExportOptions::default())?;
+    say!("level back export timing: total {:.2} s", exporting.elapsed().as_secs_f32());
     say!(
         "level back out: {} triangles ({} drawn, {} collision, {} portals), {} materials",
         back.scene.triangles(),
@@ -762,7 +785,7 @@ fn rooms_and_a_portal_reach_the_structure() -> Res<()> {
 
     let scene = two_rooms_scene();
     scene.check()?;
-    let mesh = Mesh { scene, options: world_units(), origin: "import-rooms.glb".into() };
+    let mesh = Mesh::new(scene, world_units(), "import-rooms.glb");
     let built = build_with(
         &Template::named("empty")?,
         &Request::new("Import Rooms", Kind::Multiplayer)?,
@@ -836,7 +859,7 @@ fn rooms_and_a_portal_reach_the_structure() -> Res<()> {
     // The exported scene goes in again, through a GLB, and makes the same
     // two rooms and portal.
     let again = gltf::read(&glb::write(&out.scene)?, None)?;
-    let mesh = Mesh { scene: again, options: Options::default(), origin: "rooms-back.glb".into() };
+    let mesh = Mesh::new(again, Options::default(), "rooms-back.glb");
     let rebuilt = build_with(
         &Template::named("empty")?,
         &Request::new("Rooms Back", Kind::Multiplayer)?,
@@ -888,7 +911,7 @@ fn a_big_mesh_is_cut_into_rooms() -> Res<()> {
         notes: vec![],
     };
     scene.check()?;
-    let mesh = Mesh { scene, options: world_units(), origin: "import-grid.glb".into() };
+    let mesh = Mesh::new(scene, world_units(), "import-grid.glb");
     let built = build_with(
         &Template::named("empty")?,
         &Request::new("Import Grid", Kind::Multiplayer)?,

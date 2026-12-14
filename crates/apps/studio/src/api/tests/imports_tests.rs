@@ -172,7 +172,7 @@ fn lighting_view_drives_the_lightmaps_window() {
     assert_eq!(app.lighting.id(), "lightmap");
     // The open map ships its own lighting: no Bake to confirm.
     assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
-    // Made a custom map (as File > New map writes one), it bakes.
+    // Made a custom map (as File > New scenario writes one), it bakes.
     let map = app.light_bake_map(None).unwrap_or_else(|| {
         // No level named: the paired game's map is the window's.
         app.pairing.engine.cloud_layer = Some(json!({"map": "courtyard"}));

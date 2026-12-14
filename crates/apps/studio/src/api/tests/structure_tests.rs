@@ -96,7 +96,7 @@ fn an_export_needs_an_open_map_and_a_glb_path() {
 }
 
 #[test]
-fn the_file_menu_lists_the_three_mesh_items_off_with_nothing_open() {
+fn the_file_menu_lists_the_three_mesh_items_off_without_a_window() {
     let t = Temp::new("structure-menu");
     let mut app = app(&t);
     let mut api = Api::new();
@@ -111,8 +111,97 @@ fn the_file_menu_lists_the_three_mesh_items_off_with_nothing_open() {
         assert_eq!(row["label"], label);
         assert_eq!(row["enabled"], false, "{id}");
     }
-    // Each item's reason with nothing open (`Studio::item_off` reads these).
-    assert!(app.import_mesh_off().is_some());
+    // No window, so no file dialog: each is off whatever the app says. With
+    // the fixture map open a new map can be made; it is no New map package,
+    // so its structure cannot be replaced.
+    assert_eq!(app.import_mesh_off(), None);
     assert!(app.replace_structure_off().is_some());
-    assert!(app.export_structure_off().is_some());
+}
+
+#[test]
+fn an_answer_carries_its_seconds_and_a_row_a_stage() {
+    use content_kit::stage::timing::{self, Timing};
+    let mut rows = vec![
+        Timing { stage: "gather", seconds: 0.25, count: 1 },
+        Timing { stage: "compile", seconds: 0.5, count: 3 },
+        Timing { stage: "total", seconds: 1.0, count: 1 },
+    ];
+    timing::with_read(&mut rows, 0.5);
+    let a = super::structure::timed(json!({"map": "yard"}), &rows);
+    assert_eq!(a["map"], "yard");
+    assert_eq!(a["seconds"], 1.5);
+    let stages: Vec<&str> = a["timings"].as_array().unwrap().iter().map(|r| r["stage"].as_str().unwrap()).collect();
+    assert_eq!(stages, ["read", "gather", "compile", "total"]);
+    let compile = &a["timings"][2];
+    assert_eq!((compile["seconds"].as_f64(), compile["count"].as_u64()), (Some(0.5), Some(3)));
+}
+
+#[test]
+fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
+    let t = Temp::new("structure-bake");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    // A package with no Studio manifest: the gate refuses its map.
+    let dir = ::content::store::maps_dir(&t.path("data")).join("yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    let w = crate::app::new_map::Written {
+        name: "yard".into(),
+        kind: starter_map::Kind::Multiplayer,
+        dir,
+        map_id: "yard".into(),
+        scenario: r"levels\yard\yard".into(),
+        timings: Vec::new(),
+    };
+    let not_asked = crate::api::structure::import_bake(&mut app, &w, false);
+    assert_eq!(not_asked, json!({"skipped": "not asked (bake: false)"}));
+    let refused = crate::api::structure::import_bake(&mut app, &w, true);
+    let why = refused["skipped"].as_str().unwrap_or_else(|| panic!("{refused}"));
+    assert!(why.contains("not a custom map"), "{why}");
+    assert!(refused.get("job").is_none());
+    // Neither started a bake.
+    assert!(app.light_bake.last().is_none());
+}
+
+#[test]
+fn a_dropped_mesh_is_checked_by_what_is_open() {
+    use crate::app::interact::{Payload, Target};
+    let t = Temp::new("structure-drop");
+    let window = Target::Window { package: None };
+    let drop = |name: &str| Payload::Files(vec![t.path(name)]);
+
+    // Nothing open: the reason File > New map from mesh gives.
+    let mut bare = App::new();
+    bare.set_data_root(t.path("data"));
+    assert_eq!(bare.drop_check(&drop("Yard.GLB"), &window), Err("Open your Halo 2 disc first".into()));
+    // Any other file is what it was.
+    assert!(bare.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+
+    // A disc source open and no New map package: a new map.
+    let mut app = app(&t);
+    for name in ["yard.glb", "yard.gltf", "YARD.OBJ"] {
+        let does = app.drop_check(&drop(name), &window).unwrap();
+        assert_eq!(does, format!("start a new map from {name}"));
+    }
+    assert!(app.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
+    assert_eq!(
+        app.drop_check(&Payload::Files(vec![t.path("a.glb"), t.path("b.obj")]), &window),
+        Err("a mesh is dropped on its own, one at a time".into())
+    );
+    assert!(app.drop_check(&Payload::Files(vec![t.path("a.glb"), t.path("boing.wav")]), &window).unwrap_err().contains("on its own"));
+    assert!(app.mesh_ask.is_none());
+
+    // A New map package open: a question, with the overwrite sentence.
+    let dir = t.path("data").join("maps").join("yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("report.json"), r#"{"imported":{"problems":[]}}"#).unwrap();
+    app.open_package_for_test("yard");
+    assert_eq!(app.structure_package().as_deref(), Some("yard"));
+    let does = app.drop_check(&drop("yard2.glb"), &window).unwrap();
+    assert!(does.starts_with("ask: a new map from yard2.glb, or replace the structure of yard."), "{does}");
+    assert!(does.contains("every edit made to it in Studio is lost"), "{does}");
+    // Applying it asks; nothing is built.
+    app.mesh_drop(t.path("yard2.glb"));
+    assert_eq!(app.mesh_ask.as_ref().map(|a| a.new_map), Some(true));
+    assert!(app.new_map_running().is_none());
+    assert!(app.drop_check(&drop("notes.txt"), &window).unwrap_err().contains("does not import .txt"));
 }

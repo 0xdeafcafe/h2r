@@ -35,7 +35,7 @@ use std::collections::BTreeMap;
 use tags::collision::{Bsp, Child};
 
 use crate::disjoint::{self, Shape};
-use crate::geom::{self, V3};
+use crate::geom::{self, Bounds, Class, V3};
 use crate::prep::Prepared;
 use crate::tree::{Facing, Kept};
 use crate::tree2d;
@@ -257,36 +257,37 @@ fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
     }
     let (centre, radius) = bounds(prep);
 
-    // Each node's ancestors: (node, front side).
-    let mut paths: Vec<Option<Vec<(usize, bool)>>> = vec![None; bsp.nodes.len()];
-    let mut stack = vec![(0usize, Vec::new())];
-    while let Some((node, path)) = stack.pop() {
-        if paths[node].is_some() {
+    // Each node reached from the root: its parent and side of it, `None`
+    // for the root.
+    let mut up: Vec<Option<Option<(usize, bool)>>> = vec![None; bsp.nodes.len()];
+    let mut stack = vec![(0usize, None)];
+    while let Some((node, from)) = stack.pop() {
+        if up[node].is_some() {
             continue;
         }
         let n = bsp.nodes[node];
         for (front, c) in [(false, n.back), (true, n.front)] {
             if let Child::Node(k) = c {
-                let mut p = path.clone();
-                p.push((node, front));
-                stack.push((k as usize, p));
+                stack.push((k as usize, Some((node, front))));
             }
         }
-        paths[node] = Some(path);
+        up[node] = Some(from);
     }
 
-    for (node, path) in paths.iter().enumerate() {
-        let Some(path) = path else { continue };
+    let mut path: Vec<(usize, bool)> = Vec::new();
+    let mut spare: Vec<V3> = Vec::new();
+    for node in 0..bsp.nodes.len() {
+        let Some(mut from) = up[node] else { continue };
+        // Its ancestors, root first: (node, front side).
+        path.clear();
+        while let Some((a, side)) = from {
+            path.push((a, side));
+            from = up[a].flatten();
+        }
+        path.reverse();
         let rec = bsp.nodes[node];
         let (n, d) = prep.plane64(usize::from(rec.plane));
-        let mut w = quad(n, d, centre, radius);
-        for &(a, side) in path {
-            let (an, ad) = prep.plane64(usize::from(bsp.nodes[a].plane));
-            w = geom::clip(&w, an, ad, side);
-            if w.is_empty() {
-                break;
-            }
-        }
+        let w = cross_section(bsp, prep, &path, quad(n, d, centre, radius), &mut spare);
         if geom::area(&w) <= geom::AREA_EPS {
             continue;
         }
@@ -361,6 +362,35 @@ fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
     out
 }
 
+/// `w` clipped by each node of `path` to its side, root first, stopping
+/// when empty. A clip the box puts `w` wholly past is skipped when `w` is
+/// settled (it gives `w` back) and empties `w` when on the other side;
+/// `spare` is the other buffer of the clips.
+fn cross_section(bsp: &Bsp, prep: &Prepared, path: &[(usize, bool)], mut w: Vec<V3>, spare: &mut Vec<V3>) -> Vec<V3> {
+    let mut bounds = Bounds::of(&w);
+    let mut settled = geom::settled(&w);
+    for &(a, side) in path {
+        let (an, ad) = prep.plane64(usize::from(bsp.nodes[a].plane));
+        match bounds.side(an, ad) {
+            Some(past) if past != side => {
+                w.clear();
+                break;
+            }
+            Some(_) if settled => continue,
+            _ => {
+                geom::clip_into(&w, an, ad, side, spare);
+                std::mem::swap(&mut w, spare);
+                if w.is_empty() {
+                    break;
+                }
+                bounds = Bounds::of(&w);
+                settled = geom::settled_cut(&w);
+            }
+        }
+    }
+    w
+}
+
 /// The box's centre and half diagonal: the bounds of the surface points
 /// (not the portals', so a portal larger than the level covers a node's
 /// whole cross-section), grown by 10% plus 1.0 on each side.
@@ -406,32 +436,37 @@ fn quad(n: V3, d: f64, c: V3, r: f64) -> Vec<V3> {
 }
 
 /// `poly` sent down the tree from `root`: each piece with its open leaf,
-/// `None` in solid. A piece on a node's plane goes to both sides.
+/// `None` in solid. A piece on a node's plane goes to both sides. Each
+/// piece carries a box about its corners, so most nodes' sides come from
+/// the box (`Bounds::class`).
 fn descend(bsp: &Bsp, prep: &Prepared, root: Child, poly: Vec<V3>) -> Vec<(Vec<V3>, Option<usize>)> {
     let mut out = Vec::new();
-    let mut stack = vec![(root, poly)];
-    while let Some((c, poly)) = stack.pop() {
+    let bounds = Bounds::of(&poly);
+    let mut stack = vec![(root, poly, bounds)];
+    while let Some((c, poly, bounds)) = stack.pop() {
         match c {
             Child::None => out.push((poly, None)),
             Child::Leaf(l) => out.push((poly, Some(l as usize))),
             Child::Node(k) => {
                 let node = bsp.nodes[k as usize];
                 let (n, d) = prep.plane64(usize::from(node.plane));
-                let (lo, hi) = geom::extent(&poly, n, d);
-                if lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS {
-                    stack.push((node.back, poly.clone()));
-                    stack.push((node.front, poly));
-                } else if lo >= -geom::PLANE_EPS {
-                    stack.push((node.front, poly));
-                } else if hi <= geom::PLANE_EPS {
-                    stack.push((node.back, poly));
-                } else {
-                    let (a, b) = geom::split(&poly, n, d);
-                    if geom::area(&b) > geom::AREA_EPS {
-                        stack.push((node.back, b));
+                match bounds.class(&poly, n, d) {
+                    Class::On => {
+                        stack.push((node.back, poly.clone(), bounds));
+                        stack.push((node.front, poly, bounds));
                     }
-                    if geom::area(&a) > geom::AREA_EPS {
-                        stack.push((node.front, a));
+                    Class::Front => stack.push((node.front, poly, bounds)),
+                    Class::Back => stack.push((node.back, poly, bounds)),
+                    Class::Split => {
+                        let (a, b) = geom::split(&poly, n, d);
+                        if geom::area(&b) > geom::AREA_EPS {
+                            let bb = Bounds::of(&b);
+                            stack.push((node.back, b, bb));
+                        }
+                        if geom::area(&a) > geom::AREA_EPS {
+                            let ba = Bounds::of(&a);
+                            stack.push((node.front, a, ba));
+                        }
                     }
                 }
             }
@@ -454,11 +489,13 @@ fn inside(p: &[V3], k: &Shape) -> Vec<V3> {
     let (u, v) = ((w + 1) % 3, (w + 2) % 3);
     let polys = [(0u32, k.points.iter().map(|q| [q[u], q[v]]).collect::<Vec<_>>())];
     let mut rest = p.to_vec();
+    let mut spare = Vec::with_capacity(rest.len() + 2);
     for line in tree2d::candidates(&polys, &[0]) {
         let mut plane = [0.0; 3];
         plane[u] = line.n[0];
         plane[v] = line.n[1];
-        rest = geom::clip(&rest, plane, line.d, false);
+        geom::clip_into(&rest, plane, line.d, false, &mut spare);
+        std::mem::swap(&mut rest, &mut spare);
         if rest.is_empty() {
             break;
         }
@@ -502,4 +539,216 @@ impl Sets {
             self.0[hi] = lo;
         }
     }
+}
+
+/// The links as they were before the cross-sections were clipped through
+/// reused buffers and pieces sent down by their boxes, over the reference
+/// clip: the tests hold [`links`] to them.
+#[cfg(test)]
+mod reference {
+    use tags::collision::{Bsp, Child};
+
+    use super::{Links, PortalLink, bounds, quad, wide};
+    use crate::disjoint::{self, Shape};
+    use crate::geom::{self, V3, reference::{clip, split}};
+    use crate::prep::Prepared;
+    use crate::tree::{Facing, Kept};
+    use crate::tree2d;
+
+    /// Every link between two open leaves, by node, and what each open leaf
+    /// sees of the one-sided surfaces on its cross-section pieces.
+    pub(super) fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
+        let leaves = bsp.leaves.len();
+        let mut out = Links {
+            open: Vec::new(),
+            portal: Vec::new(),
+            facing: vec![0.0; leaves],
+            behind: vec![0.0; leaves],
+        };
+        if bsp.nodes.is_empty() {
+            return out;
+        }
+        let (centre, radius) = bounds(prep);
+
+        // Each node's ancestors: (node, front side).
+        let mut paths: Vec<Option<Vec<(usize, bool)>>> = vec![None; bsp.nodes.len()];
+        let mut stack = vec![(0usize, Vec::new())];
+        while let Some((node, path)) = stack.pop() {
+            if paths[node].is_some() {
+                continue;
+            }
+            let n = bsp.nodes[node];
+            for (front, c) in [(false, n.back), (true, n.front)] {
+                if let Child::Node(k) = c {
+                    let mut p = path.clone();
+                    p.push((node, front));
+                    stack.push((k as usize, p));
+                }
+            }
+            paths[node] = Some(path);
+        }
+
+        for (node, path) in paths.iter().enumerate() {
+            let Some(path) = path else { continue };
+            let rec = bsp.nodes[node];
+            let (n, d) = prep.plane64(usize::from(rec.plane));
+            let mut w = quad(n, d, centre, radius);
+            for &(a, side) in path {
+                let (an, ad) = prep.plane64(usize::from(bsp.nodes[a].plane));
+                w = clip(&w, an, ad, side);
+                if w.is_empty() {
+                    break;
+                }
+            }
+            if geom::area(&w) <= geom::AREA_EPS {
+                continue;
+            }
+            let here = &kept[node];
+            let shape = |pts: &Vec<V3>| Shape {
+                points: pts.clone(),
+                n,
+                d,
+                two_sided: false,
+            };
+            let surfaces: Vec<(Shape, Facing)> = here.surfaces.iter().map(|(pts, f)| (shape(pts), *f)).collect();
+            let splitters: Vec<(usize, Shape)> = here
+                .splitters
+                .iter()
+                .map(|(piece, pts)| (prep.portals[*piece as usize].source, shape(pts)))
+                .collect();
+            let sided = surfaces.iter().any(|(_, f)| *f != Facing::Both);
+            for (piece, front) in descend(bsp, prep, rec.front, w) {
+                if front.is_none() && !sided {
+                    continue;
+                }
+                for (part, back) in descend(bsp, prep, rec.back, piece) {
+                    // Who sees each one-sided fragment's front and who its back.
+                    for (k, f) in &surfaces {
+                        let (seen, behind) = match f {
+                            Facing::Front => (front, back),
+                            Facing::Back => (back, front),
+                            Facing::Both => continue,
+                        };
+                        if seen.is_none() && behind.is_none() {
+                            continue;
+                        }
+                        let a = geom::area(&inside(&part, k));
+                        if a <= geom::AREA_EPS {
+                            continue;
+                        }
+                        if let Some(l) = seen {
+                            out.facing[l] += a;
+                        }
+                        if let Some(l) = behind {
+                            out.behind[l] += a;
+                        }
+                    }
+                    let (Some(front), Some(back)) = (front, back) else { continue };
+                    let mut rest = vec![part];
+                    for (k, _) in &surfaces {
+                        rest = rest.iter().flat_map(|r| disjoint::cut(r, k)).collect();
+                        if rest.is_empty() {
+                            break;
+                        }
+                    }
+                    for (source, k) in &splitters {
+                        if rest.is_empty() {
+                            break;
+                        }
+                        if rest.iter().any(|r| wide(&inside(r, k))) {
+                            out.portal.push(PortalLink {
+                                plane: u32::from(rec.plane),
+                                front,
+                                back,
+                                source: *source,
+                            });
+                        }
+                        rest = rest.iter().flat_map(|r| disjoint::cut(r, k)).collect();
+                    }
+                    if rest.iter().any(|r| wide(r)) {
+                        out.open.push((front, back));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// `poly` sent down the tree from `root`: each piece with its open leaf,
+    /// `None` in solid. A piece on a node's plane goes to both sides.
+    fn descend(bsp: &Bsp, prep: &Prepared, root: Child, poly: Vec<V3>) -> Vec<(Vec<V3>, Option<usize>)> {
+        let mut out = Vec::new();
+        let mut stack = vec![(root, poly)];
+        while let Some((c, poly)) = stack.pop() {
+            match c {
+                Child::None => out.push((poly, None)),
+                Child::Leaf(l) => out.push((poly, Some(l as usize))),
+                Child::Node(k) => {
+                    let node = bsp.nodes[k as usize];
+                    let (n, d) = prep.plane64(usize::from(node.plane));
+                    let (lo, hi) = geom::extent(&poly, n, d);
+                    if lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS {
+                        stack.push((node.back, poly.clone()));
+                        stack.push((node.front, poly));
+                    } else if lo >= -geom::PLANE_EPS {
+                        stack.push((node.front, poly));
+                    } else if hi <= geom::PLANE_EPS {
+                        stack.push((node.back, poly));
+                    } else {
+                        let (a, b) = split(&poly, n, d);
+                        if geom::area(&b) > geom::AREA_EPS {
+                            stack.push((node.back, b));
+                        }
+                        if geom::area(&a) > geom::AREA_EPS {
+                            stack.push((node.front, a));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The part of `p` under `k` (both on `k`'s plane), cut by `k`'s edge
+    /// lines in the plane's projection as `disjoint::cut` cuts.
+    fn inside(p: &[V3], k: &Shape) -> Vec<V3> {
+        let m = k.n.map(f64::abs);
+        let w = if m[0] >= m[1] && m[0] >= m[2] {
+            0
+        } else if m[1] >= m[2] {
+            1
+        } else {
+            2
+        };
+        let (u, v) = ((w + 1) % 3, (w + 2) % 3);
+        let polys = [(0u32, k.points.iter().map(|q| [q[u], q[v]]).collect::<Vec<_>>())];
+        let mut rest = p.to_vec();
+        for line in tree2d::candidates(&polys, &[0]) {
+            let mut plane = [0.0; 3];
+            plane[u] = line.n[0];
+            plane[v] = line.n[1];
+            rest = clip(&rest, plane, line.d, false);
+            if rest.is_empty() {
+                break;
+            }
+        }
+        rest
+    }
+}
+
+/// Compiles `polygons` with `portals` and asserts [`links`] finds what
+/// the reference finds, every area to the bit.
+#[cfg(test)]
+pub(crate) fn assert_links_match_reference(polygons: &[Polygon], portals: &[Vec<[f32; 3]>]) {
+    let (compiled, prep, kept) = compile(polygons, portals, &Options::default()).expect("compiles");
+    let got = links(&compiled.bsp, &prep, &kept);
+    let want = reference::links(&compiled.bsp, &prep, &kept);
+    assert_eq!(got.open, want.open);
+    let portal = |l: &Links| -> Vec<(u32, usize, usize, usize)> {
+        l.portal.iter().map(|p| (p.plane, p.front, p.back, p.source)).collect()
+    };
+    assert_eq!(portal(&got), portal(&want));
+    let bits = |v: &[f64]| -> Vec<u64> { v.iter().map(|x| x.to_bits()).collect() };
+    assert_eq!(bits(&got.facing), bits(&want.facing));
+    assert_eq!(bits(&got.behind), bits(&want.behind));
 }

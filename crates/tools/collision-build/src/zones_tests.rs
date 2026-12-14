@@ -285,3 +285,23 @@ fn under_the_floor_inside_a_box_is_seen_from_behind() {
         assert!(behind_share(&z, c) < 0.01, "room {i}");
     }
 }
+
+#[test]
+fn links_match_the_reference_on_rooms_and_a_level_of_boxes() {
+    use crate::fixtures::{box_portals, boxes};
+    use crate::zones::assert_links_match_reference;
+    assert_links_match_reference(&rooms(2), &[door_portal(0, DOOR_Y[1])]);
+    assert_links_match_reference(&rooms(3), &[door_portal(0, DOOR_Y[1]), door_portal(1, 2.0)]);
+    let mut pocket = rooms(2);
+    let (lo, hi) = ([0.5f32, 0.5, -0.5], [1.5f32, 1.5, 1.0]);
+    for a in 0..3 {
+        pocket.push(face(a, lo[a], true, lo, hi).two_sided());
+        pocket.push(face(a, hi[a], false, lo, hi).two_sided());
+    }
+    assert_links_match_reference(&pocket, &[door_portal(0, DOOR_Y[1])]);
+    let level = boxes(0x200e_5eed, 120);
+    let portals = box_portals(120);
+    assert_links_match_reference(&level, &portals);
+    let z = build_zoned(&level, &portals, &Options::default()).expect("compiles");
+    assert!(verify::check(&z.compiled.bsp, 1).is_empty());
+}

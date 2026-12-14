@@ -517,7 +517,9 @@ modeling-targets.md's ("Structure collision", step 1):
 - **References and 2D trees** (`tree.rs`, `tree2d.rs`): an open leaf
   takes one reference per plane of its path where a fragment kept at that
   node, seen from its side, still has area clipped to the leaf; the flip
-  bit is set on the back. The 2D tree over those surfaces splits on their
+  bit is set on the back. Those clips run on the way down, each kept
+  fragment clipped once per node below its own, so a leaf reads its
+  surfaces off what its parent hands it. The 2D tree over those surfaces splits on their
   edge lines; a surface reaching both sides goes to both, unsplit.
   Overlapping coplanar surfaces have no separating line and are refused.
   Leaf flag bit 0 is set where a reference reaches a two-sided surface.

@@ -55,6 +55,7 @@ use tag_repo_build::{BuildOptions, MapSource, to_tag_set};
 use crate::stage::brushed::Brushed;
 use crate::stage::kit::{self, Facts, Keys, LTMP, SBSP, SKY};
 use crate::stage::layout::Layout;
+use crate::stage::timing::{self, Timing};
 use crate::stage::{Error, Result};
 
 /// `scnr +0x210`: the BSP descriptors, `0x44` each: the region's file
@@ -730,6 +731,10 @@ pub struct Report {
     /// The sound gestalt cut to the sounds kept, or why it stays whole.
     pub gestalt: Option<String>,
     pub gestalt_whole: Option<String>,
+    /// Wall time of `light`, `bitmaps`, `render` and `structure` (the kit's
+    /// [`kit::Installed::timings`]), then `closure` and `pack` (the rest: the
+    /// tag set, the scenario and the map file).
+    pub timings: Vec<Timing>,
 }
 
 /// The build key (see [`Report::key`]).
@@ -1170,6 +1175,8 @@ struct Tail {
 /// The layer over `src`, the closure, the tag set, the stage's tags and
 /// the map: what [`build_over`] and [`rebuild_over`] share.
 fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) -> Result<Built> {
+    let started = std::time::Instant::now();
+    let mut closure_rows: Vec<Timing> = Vec::new();
     let Tail {
         layout,
         mut facts,
@@ -1220,7 +1227,7 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
     let mut seen = HashSet::new();
     roots.retain(|k| seen.insert(k.clone()));
 
-    let c = closure(&mut stage, &roots)?;
+    let c = timing::timed(&mut closure_rows, "closure", || closure(&mut stage, &roots))?;
     if !c.missing.is_empty() {
         let items = c
             .missing
@@ -1309,6 +1316,10 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
     if let Some(b) = &brushed {
         own.extend(picture_keys(b, &keys));
     }
+    let mut timings = installed.timings.clone();
+    timings.append(&mut closure_rows);
+    let spent = timing::sum(&timings, &["light", "bitmaps", "render", "structure", "closure"]);
+    timing::add(&mut timings, "pack", (started.elapsed().as_secs_f32() - spent).max(0.0), 1);
     let report = Report {
         key,
         version: crate::stage::version(),
@@ -1335,6 +1346,7 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
         scenario_edit,
         gestalt,
         gestalt_whole,
+        timings,
     };
     Ok(Built {
         bytes,

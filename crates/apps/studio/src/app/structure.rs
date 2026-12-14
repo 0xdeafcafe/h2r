@@ -7,10 +7,12 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use content_kit::stage::timing::{self, Timing};
 use structure_import::Options;
 use structure_import::level::ExportOptions;
 
 use super::App;
+use super::light_bake::{BakeAsk, Bsps, DEFAULT_TIER};
 use super::problems::Problem;
 use crate::api::checks::Severity;
 
@@ -59,6 +61,41 @@ pub struct ExportSummary {
     pub pictures: usize,
     pub bytes: usize,
     pub notes: Vec<String>,
+    /// Wall time by stage: `read` (the map and its resources), `export`
+    /// (the level as a scene), `write` (the GLB), then `total`.
+    pub timings: Vec<Timing>,
+}
+
+/// What an import did about the level's lighting. The import lights the
+/// level flat (`content_kit::stage::brushed::Lighting::Flat`); Studio's
+/// GPU bake (`App::light_bake_start`) lights it after.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ImportBake {
+    /// The bake's background job.
+    Job(u64),
+    /// Why no bake started; the import stands, lit flat.
+    Skipped(String),
+}
+
+impl ImportBake {
+    /// `{job}` or `{skipped}`, as `structure.import` answers it.
+    pub fn json(&self) -> serde_json::Value {
+        match self {
+            ImportBake::Job(job) => serde_json::json!({"job": job}),
+            ImportBake::Skipped(why) => serde_json::json!({"skipped": why}),
+        }
+    }
+}
+
+/// The map a written package serves, as the bake names it: its manifest's
+/// map, bare; the package's name when the manifest does not read.
+fn written_map(w: &super::new_map::Written) -> String {
+    std::fs::read_to_string(w.dir.join(content::manifest::MANIFEST_FILE))
+        .ok()
+        .and_then(|text| content::Manifest::from_toml(&text).ok())
+        .map(|m| level_packs::lightmap_recipe::bare_map(&m.base.map))
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| w.name.clone())
 }
 
 /// The package's `report.json`, null when it has none.
@@ -67,6 +104,23 @@ pub fn read_report(dir: &Path) -> serde_json::Value {
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or(serde_json::Value::Null)
+}
+
+/// What a replace says before it runs: the structure and the level's edits
+/// made in Studio are overwritten.
+pub fn overwrite_warning(package: &str) -> String {
+    format!(
+        "Replacing the structure of {package} overwrites the level: every edit made to it in Studio is lost."
+    )
+}
+
+/// A mesh the window asks about before it runs: the file, and whether a new
+/// map is a choice (a dropped mesh) or only Replace (File > Replace
+/// structure from mesh).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshAsk {
+    pub file: PathBuf,
+    pub new_map: bool,
 }
 
 impl App {
@@ -119,6 +173,41 @@ impl App {
             .collect()
     }
 
+    /// Starts the GPU bake of the structure an import wrote: BSP 0 of the
+    /// package's map at the Bake button's tier ([`DEFAULT_TIER`]), at the
+    /// full share (not `background`). Skipped, with why, when the gate
+    /// refuses the map, a bake is running, or the job's process does not
+    /// start (no `h2` to run).
+    pub fn bake_imported(&mut self, w: &super::new_map::Written) -> ImportBake {
+        let ask = BakeAsk {
+            map: written_map(w),
+            bsps: Bsps::One(0),
+            tier: DEFAULT_TIER.to_owned(),
+            pages: Vec::new(),
+            background: false,
+            memory: None,
+            resume: false,
+        };
+        let job = match self.light_bake_start(ask) {
+            Ok(job) => job,
+            Err(why) => return ImportBake::Skipped(why),
+        };
+        // A job whose process did not spawn has ended already.
+        match self.light_bake_status(job) {
+            Ok(s) if s.done && s.failed => {
+                ImportBake::Skipped(s.error.unwrap_or_else(|| "the bake did not start".into()))
+            }
+            _ => ImportBake::Job(job),
+        }
+    }
+
+    /// The window's import bakes when its build is done (`finish_new_map`).
+    pub fn bake_when_built(&mut self) {
+        if let Some(r) = self.new_map.as_mut() {
+            r.bake = true;
+        }
+    }
+
     /// Why File > New map from mesh can't run, if it can't.
     pub fn import_mesh_off(&self) -> Option<&'static str> {
         if self.new_map_running().is_some() {
@@ -139,6 +228,65 @@ impl App {
             return Some("Open a map made by New map first");
         }
         self.session.is_dirty().then_some("Save the map first")
+    }
+
+    /// What dropping the mesh `file` on the window would do, or why it
+    /// cannot: a new map, or, with a New map package open, a question
+    /// ([`MeshAsk`]).
+    pub fn mesh_drop_does(&self, file: &Path) -> Result<String, String> {
+        if let Some(why) = self.import_mesh_off() {
+            return Err(why.to_owned());
+        }
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("the file");
+        let Some(package) = self.structure_package() else {
+            return Ok(format!("start a new map from {name}"));
+        };
+        Ok(match self.replace_structure_off() {
+            None => format!(
+                "ask: a new map from {name}, or replace the structure of {package}. {}",
+                overwrite_warning(&package)
+            ),
+            Some(why) => format!(
+                "ask: a new map from {name} (replacing the structure of {package} is off: {why})"
+            ),
+        })
+    }
+
+    /// Run a dropped mesh: a new map from it, or with a New map package
+    /// open the question ([`MeshAsk`]).
+    pub fn mesh_drop(&mut self, file: PathBuf) {
+        if self.structure_package().is_some() {
+            self.mesh_ask = Some(MeshAsk { file, new_map: true });
+        } else {
+            self.run_import_mesh(&file);
+        }
+    }
+
+    /// Start a new map from the mesh `file`, titled from its stem, as File >
+    /// New map from mesh does.
+    pub fn run_import_mesh(&mut self, file: &Path) {
+        let done = self.import_mesh(file, None, starter_map::Kind::Multiplayer, "empty", Options::default(), false);
+        self.mesh_started(file, done);
+    }
+
+    /// Replace the structure of the open New map package with the mesh
+    /// `file`, as File > Replace structure from mesh does.
+    pub fn run_replace_structure(&mut self, file: &Path) {
+        let Some(name) = self.structure_package() else {
+            return;
+        };
+        let done = self.replace_structure(&name, file, Options::default());
+        self.mesh_started(file, done);
+    }
+
+    fn mesh_started(&mut self, file: &Path, done: Result<(), StructureError>) {
+        match done {
+            Ok(()) => {
+                self.bake_when_built();
+                self.info(format!("building a map from {}", file.display()))
+            }
+            Err(why) => self.error(why.to_string()),
+        }
     }
 
     /// Why File > Export structure as GLB can't run, if it can't.
@@ -209,7 +357,7 @@ impl App {
                     "{name} has unsaved edits; save it first: the structure is replaced in the saved package"
                 )));
             }
-            let mesh = read_mesh(file, options)?;
+            let mesh = self.read_mesh(file, options)?;
             return self.start_restructure(name, kind, mesh).map_err(Refused);
         }
         let title = report["title"].as_str().unwrap_or(name).to_owned();
@@ -231,9 +379,23 @@ impl App {
     ) -> Result<(), StructureError> {
         let template = starter_map::Template::named(template)
             .map_err(|e| Invalid(format!("template: {e}")))?;
-        let mesh = read_mesh(file, options)?;
+        let mesh = self.read_mesh(file, options)?;
         self.start_new_map_mesh(title, kind, replace, template, Some(mesh))
             .map_err(Refused)
+    }
+
+    /// Reads the mesh `file`, timing it as the import's `read`
+    /// ([`Self::structure_read_seconds`]).
+    fn read_mesh(&mut self, file: &Path, options: Options) -> Result<starter_map::Mesh, StructureError> {
+        let started = std::time::Instant::now();
+        let mesh = starter_map::Mesh::read(file, options).map_err(|e| Invalid(format!("file: {e}")))?;
+        self.structure_read = started.elapsed().as_secs_f32();
+        Ok(mesh)
+    }
+
+    /// Seconds the last import took to read its file.
+    pub fn structure_read_seconds(&self) -> f32 {
+        self.structure_read
     }
 
     /// Write structure BSP `bsp` of the open map to `file` as a GLB. The
@@ -254,14 +416,21 @@ impl App {
             }
             _ => {}
         }
+        let started = std::time::Instant::now();
+        let mut rows: Vec<Timing> = Vec::new();
         let source = self.session.source().cloned().ok_or_else(|| {
             NoDocument("no map is open: source.open a map, or doc.open {\"map\": ...}".into())
         })?;
-        let mut map = source.open().map_err(|e| Failed(format!("reading the map: {e}")))?;
-        let mut raw = scenario_edit::geometry::RawFiles::open(&source)
-            .map_err(|e| Failed(format!("reading the map's resources: {e}")))?;
-        let mut files = scenario_edit::scene::resource_files(&source);
-        let out = structure_import::level::export(&mut map, &mut raw, &mut files, bsp, opts).map_err(|e| {
+        let (mut map, mut raw, mut files) = timing::timed(&mut rows, "read", || {
+            let map = source.open().map_err(|e| Failed(format!("reading the map: {e}")))?;
+            let raw = scenario_edit::geometry::RawFiles::open(&source)
+                .map_err(|e| Failed(format!("reading the map's resources: {e}")))?;
+            Ok::<_, StructureError>((map, raw, scenario_edit::scene::resource_files(&source)))
+        })?;
+        let exported = timing::timed(&mut rows, "export", || {
+            structure_import::level::export(&mut map, &mut raw, &mut files, bsp, opts)
+        });
+        let out = exported.map_err(|e| {
             let msg = e.to_string();
             if msg.contains("structure") && msg.contains(" of the scenario's ") {
                 Invalid(format!("bsp: {msg}"))
@@ -269,8 +438,12 @@ impl App {
                 Failed(msg)
             }
         })?;
-        let bytes = structure_import::glb::write(&out.scene).map_err(|e| Failed(e.to_string()))?;
-        std::fs::write(file, &bytes).map_err(|e| Failed(format!("{}: {e}", file.display())))?;
+        let bytes = timing::timed(&mut rows, "write", || {
+            let bytes = structure_import::glb::write(&out.scene).map_err(|e| Failed(e.to_string()))?;
+            std::fs::write(file, &bytes).map_err(|e| Failed(format!("{}: {e}", file.display())))?;
+            Ok::<_, StructureError>(bytes)
+        })?;
+        timing::add(&mut rows, "total", started.elapsed().as_secs_f32(), 1);
         Ok(ExportSummary {
             file: file.to_path_buf(),
             bsp: out.bsp,
@@ -283,13 +456,9 @@ impl App {
             pictures: out.scene.materials.iter().filter(|m| m.picture.is_some()).count(),
             bytes: bytes.len(),
             notes: out.notes,
+            timings: rows,
         })
     }
-}
-
-fn read_mesh(file: &Path, options: Options) -> Result<starter_map::Mesh, StructureError> {
-    let scene = structure_import::read(file).map_err(|e| Invalid(format!("file: {e}")))?;
-    Ok(starter_map::Mesh { scene, options, origin: file.display().to_string() })
 }
 
 #[cfg(test)]
@@ -310,6 +479,49 @@ mod tests {
         assert!(App::new().structure_problem_rows().is_empty());
     }
 
+    /// An import of a map the gate takes starts the Bake button's bake of
+    /// BSP 0; a second while it runs is skipped with why.
+    #[cfg(unix)]
+    #[test]
+    fn an_imported_map_starts_the_gpu_bake_of_bsp_0() {
+        use std::os::unix::fs::PermissionsExt;
+        use super::super::light_bake::gate;
+        let t = tempfile::tempdir().unwrap();
+        let script = t.path().join("h2");
+        std::fs::write(&script, "#!/bin/sh\nsleep 2\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let data = t.path().join("data");
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        app.jobs.set_program(script);
+        let dir = gate::studio_map(&data, "yard");
+        let w = super::super::new_map::Written {
+            name: "yard".into(),
+            kind: starter_map::Kind::Multiplayer,
+            dir,
+            map_id: "yard".into(),
+            scenario: r"levels\yard\yard".into(),
+            timings: Vec::new(),
+        };
+        let ImportBake::Job(job) = app.bake_imported(&w) else { panic!("no bake started") };
+        let run = app.light_bake.run(job).unwrap();
+        assert_eq!(
+            run.ask,
+            BakeAsk {
+                map: "yard".into(),
+                bsps: Bsps::One(0),
+                tier: DEFAULT_TIER.into(),
+                pages: Vec::new(),
+                background: false,
+                memory: None,
+                resume: false,
+            }
+        );
+        let ImportBake::Skipped(why) = app.bake_imported(&w) else { panic!("a second bake started") };
+        assert!(why.contains("is running"), "{why}");
+        app.light_bake_stop(job).unwrap();
+    }
+
     #[test]
     fn a_package_name_is_not_a_path() {
         let app = App::new();
@@ -328,5 +540,13 @@ mod tests {
             Err(Invalid(_))
         ));
         assert!(matches!(app.export_structure(Path::new("level.glb"), 0, &ExportOptions::default()), Err(NoDocument(_))));
+    }
+}
+
+#[cfg(test)]
+impl App {
+    /// Show `name` as the open package, as opening it does.
+    pub(crate) fn open_package_for_test(&mut self, name: &str) {
+        self.opened_package = Some(name.to_owned());
     }
 }

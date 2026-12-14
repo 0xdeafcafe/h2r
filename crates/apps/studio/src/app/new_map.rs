@@ -1,4 +1,4 @@
-//! File > New map (docs/apps/studio/editor.md, "New maps"): a starter map built
+//! File > New scenario (docs/apps/studio/editor.md, "New maps"): a starter map built
 //! by `starter_map` from its template over the open Halo 2 source's tags,
 //! off the UI thread, and written as a derived package in the data
 //! directory. The window's dialog and `map.new` start the same build;
@@ -19,6 +19,9 @@ pub struct Running {
     pub title: String,
     pub kind: Kind,
     pub started: Instant,
+    /// Start the GPU bake of the structure when the build is done (the
+    /// window's import, `App::bake_when_built`).
+    pub bake: bool,
     rx: mpsc::Receiver<Result<Written, String>>,
 }
 
@@ -132,6 +135,7 @@ impl App {
             title: title.trim().to_owned(),
             kind,
             started: Instant::now(),
+            bake: false,
             rx,
         });
         Ok(())
@@ -184,6 +188,7 @@ impl App {
             title: name.to_owned(),
             kind,
             started: Instant::now(),
+            bake: false,
             rx,
         });
         Ok(())
@@ -280,6 +285,18 @@ impl App {
                 self.dispatch(Action::OpenPackageEntry(key));
                 if std::mem::take(&mut self.dialogs.land) {
                     self.land_new_map(&w.name);
+                }
+                // The window's import: the level is lit flat until the GPU
+                // bake lights it (docs/apps/studio/structure-import.md, "Lighting").
+                if r.bake {
+                    match self.bake_imported(&w) {
+                        super::structure::ImportBake::Job(job) => {
+                            self.info(format!("baking the lighting of {} on the GPU (job {job})", w.name))
+                        }
+                        super::structure::ImportBake::Skipped(why) => {
+                            self.info(format!("{} is lit flat; its lighting is not baked: {why}", w.name))
+                        }
+                    }
                 }
                 self.new_map_written = Some(w);
                 self.game_maps_stale = true;

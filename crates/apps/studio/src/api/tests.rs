@@ -48,6 +48,7 @@ mod world_tests;
 mod encounters_tests;
 mod light_tools_tests;
 mod env_tests;
+mod sky_tests;
 mod view_pick_tests;
 mod inspect_tests;
 mod disc_tests;
@@ -239,6 +240,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::VARIANTS_SET
         | m::VARIANTS_SAVE
         | m::VARIANTS_USE => game_setup_tests::setup(api, app, t, name),
+        // A sky package of the test's own and a local root (api/tests/sky_tests.rs).
+        m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
         // A level to nudge over and drop onto, a spawn point selected and

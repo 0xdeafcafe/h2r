@@ -682,7 +682,7 @@ Maps: each package under `maps/` whose manifest says Studio made it
 map_id, derived}]}`. The game lists the same packages under Custom Maps
 in Select Map, and its `maps.list` names the same `map_id`s under
 `custom` ([map-select.md](../../../extensions/game/map-select.md#custom-maps)).
-After each map package Studio writes (File > New map, `blockout.build`,
+After each map package Studio writes (File > New scenario, `blockout.build`,
 an opened package saved again) it calls `maps.rescan` on the paired game,
 so the map is listed at once; a game without a pairing finds it with its
 watcher.
@@ -693,7 +693,7 @@ positions). Every starter holds its spawns, so a new map is playable as
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New scenario
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -724,7 +724,7 @@ h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 
 The block-out document is saved as `sources/<map>/blockout.yaml`.
 
-The dialog behind File > New map opens with `shell.dialog {id: "new-map",
+The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
 fields: {name?, kind?, starter?}}` and closes with `open: false`
 ([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
 built from the dialog opens in block-out with the Plan tool on and the status
@@ -755,9 +755,9 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 
 | Method | What it does |
 |---|---|
-| `structure.import {file, title?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); waits, and answers `{map, dir, map_id, scenario, opened, imported}` |
+| `structure.import {file, title?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); the structure and the edits made to the level in Studio are overwritten (the window asks first, the call does not); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
 | `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
-| `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes}`, `triangles` the scene's total and the three counts what the export carried |
+| `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
 
 `structure.import` is `REFUSED` when no source is open, the package was not made by `map.new`, the open package has unsaved edits, a build is running or a package of that name exists; `INVALID_PARAMS` for a file that cannot be read or a bad param; `FAILED` when the build fails. `structure.get` and `structure.export` are `NO_DOCUMENT` with no `structure.yaml` or no open map.
 

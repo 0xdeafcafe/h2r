@@ -191,7 +191,7 @@ fn frame_about(n: [f32; 3]) -> ([f32; 3], [f32; 3]) {
 /// One Halo 3 part of a model, as its load gives it.
 pub struct PartInput {
     /// A solar layer of an imported sky model.
-    pub solar_layer: bool,
+    pub solar_layer: crate::sky_sun::Layer,
     pub section: u16,
     pub part: u8,
     pub look: H3Look,
@@ -430,6 +430,7 @@ pub fn probe_of(centre: [f32; 3], radius: f32) -> Probe {
 #[derive(Clone)]
 struct Part {
     solar_layer: bool,
+    disc: Option<crate::sky_sun::Centre>,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
@@ -563,7 +564,10 @@ impl H3Objects {
                 buffer
             };
             let part = Part {
-                solar_layer: p.solar_layer,
+                solar_layer: p.solar_layer != crate::sky_sun::Layer::Static,
+                disc: if p.solar_layer == crate::sky_sun::Layer::Disc {
+                    crate::sky_sun::Centre::of(&p.vertices, &p.indices)
+                } else { None },
                 vertices: make("h3 object vertices", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&p.vertices)),
                 indices: make("h3 object indices", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&p.indices)),
                 index_count: p.indices.len() as u32,
@@ -803,7 +807,11 @@ impl H3Objects {
         let slot = crate::camera_atmosphere::slot();
         let setting = crate::camera_atmosphere::setting(slot);
         let fog = level.map_or(world::LevelFog::Halo2, |l| l.fog);
-        let solar_motion = if sky { crate::sky_sun::motion() } else { None };
+        let solar_motion = if sky {
+            crate::sky_sun::motion([eye[0], eye[1], eye[2]], || {
+                draws.iter().find_map(|d| self.parts.get(&d.key)?.part.disc?.world(&d.palette))
+            })
+        } else { None };
         for d in draws {
             let Some(resident) = self.parts.get_mut(&d.key) else {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);

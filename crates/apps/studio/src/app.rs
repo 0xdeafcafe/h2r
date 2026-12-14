@@ -84,6 +84,7 @@ pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
 pub mod sky_presets;
+pub mod sky_library;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
@@ -348,10 +349,10 @@ pub enum Action {
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
     OpenSky,
-    /// Content > Water: the Water tool in hand on the open level
+    /// Environment > World > Place water: the Water tool in hand on the open level
     /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
-    /// File > New map: build a starter map of the kind, called `title`,
+    /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
         title: String,
@@ -960,7 +961,9 @@ pub struct App {
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
-    /// A map package was written under `<data>/maps` (File > New map, a
+    /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
+    structure_read: f32,
+    /// A map package was written under `<data>/maps` (File > New scenario, a
     /// block-out build, a package saved again): the paired game reads its
     /// map list again (`maps.rescan`, `play::send_maps_rescan`), so the
     /// map is in Custom Maps at once.
@@ -1004,6 +1007,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
+    pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
     pub imports: imports::Imports,
     /// The playtest result the layers draw and the Playtest panel lists
@@ -1061,6 +1066,9 @@ pub struct App {
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The Environment tool's section (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
+    /// The 3D sky's preset library: the drafts `sky.*` edits and the root
+    /// its local packages live under (`app::sky_library`).
+    pub sky_library: sky_library::SkyLibrary,
     /// The New map dialog and the popups agents open (`app::dialogs`).
     pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
@@ -1159,6 +1167,7 @@ impl App {
             new_asset: Default::default(),
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
+            sky_library: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -1172,6 +1181,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            mesh_ask: None,
             imports: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
@@ -1237,6 +1247,7 @@ impl App {
             new_map: None,
             new_map_error: None,
             new_map_written: None,
+            structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: UiScreens::default(),
             hud: HudTool::default(),

@@ -215,7 +215,7 @@ flowchart LR
 | Rule | Where |
 |---|---|
 | A stored Halo 3 part is left out of the layer-15 walk and drawn by the family | `sky::load`, `sky::draw_h3` |
-| In a 3D sky the sun disc, halves, ring and lines follow the true sun together. Night hides these layers when the dome fades out. Terrain, the installation and any planetoid keep their model transforms. | `h3_render::sky_sun`, `H3Objects::encode`, `content/sky/tags/h3_ark.skyp.yaml` |
+| In a 3D sky the sun disc, halves, ring and lines follow the true sun together. The indexed disc vertices locate the painted centre, which can differ from the light direction. All four layers rotate about the view’s eye, including a reflected eye. Night hides these layers when the dome fades out. Terrain, the installation and any planetoid keep their model transforms. | `h3_render::sky_sun`, `H3Objects::encode`, `content/sky/tags/h3_ark.skyp.yaml` |
 | Depth clamped to the far plane (`w_clip` clamp on), as Halo 2's sky (`0x0004c690`) | `h3::objects::sky_view` |
 | Blend by the material's mode (`world::blend_state`); an opaque part writes depth, a blended one does not; opaque parts first | `h3::objects::sky_states`, `H3Objects::encode` |
 | Opaque sky surfaces below the fullscreen sky depth use the live low-sky colour after exposure, keeping their depth for occlusion | `h3::objects::object_frame`, `standard.wgsl` |

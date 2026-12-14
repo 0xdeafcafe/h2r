@@ -19,7 +19,7 @@ pub enum Row {
     Games,
     /// Content > All: every tag of every kind, with no filter.
     All,
-    /// Content > Tags: the tags of every map.
+    /// Content > Tag repo: the tags of every map.
     Tags,
     /// Content > Scenario tags: the open scenario's tags.
     MapTags,

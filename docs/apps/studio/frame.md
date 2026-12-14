@@ -176,9 +176,9 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-**Content → Scenario tags** shows the tags of the current map: the Scenario tags
-column beside a tag on the Bench, else the Scenario home's **Scenario tags** tool
-([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tags**
+The Scenario home's **Scenario tags** tool shows the tags of the current map, and
+the Scenario tags column beside a tag on the Bench
+([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tag repo**
 or the **Tags** tab opens the Tags home while the map stays open; the
 **Scenario** tab or **Workspace → Return to scenario** goes back to the scenario.
 In a map Cmd+L shows or hides the Scenario tags column beside a tag, and
@@ -447,7 +447,7 @@ the path filter, the row of type chips and the groups, sharing the Scenario tags
 filters. The tag in front is its selected row. The column narrows, down to
 180 points, to keep 420 points for the tag beside it, and shows while the
 Bench has room for both; its close button or Cmd+L hides it, and
-Cmd+L or **Content → Scenario tags** shows it again.
+Cmd+L shows it again.
 
 ### Tag hover card
 
