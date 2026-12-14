@@ -587,7 +587,9 @@ player's boot make the pictures. An editor boot does not set
 ### The game at rest
 
 Opening a map starts its game in the background, once per map, with the
-simulation unmounted (`Play::drive_rest`, `Request::StartAtRest`,
+simulation unmounted. Direct disc and store opens can overlap renderer
+startup with [the scenario read](loading.md#the-world-while-a-level-loads).
+Studio pairs the game after installing the document (`Play::drive_rest`, `Request::StartAtRest`,
 `--editor-hold`). The game draws the World through the editor camera.
 `Play::live_pump` sends Environment and Lighting changes as they happen.
 

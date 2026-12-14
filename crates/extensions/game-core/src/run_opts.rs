@@ -206,6 +206,8 @@ pub struct Host {
     #[cfg(feature = "gpu")]
     #[doc(hidden)]
     pub world_line_sources: Vec<Arc<dyn crate::world_lines::WorldLineSource>>,
+    /// Finish publishing the editor preview before boot first reads map overrides.
+    pub before_map: Option<Box<dyn FnOnce() -> Result<(), String> + Send>>,
     /// Called once with the kernel's VFS when it is attached, before the
     /// game runs: `h2 play` watches U: through it for cloud saves
     /// (`vfs::Vfs::set_change_observer`, docs/live/cloud-saves/live-cloud-saves.md).

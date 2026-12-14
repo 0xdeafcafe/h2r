@@ -662,7 +662,20 @@ impl Launch {
     }
 
     pub fn spawn(&self, log: &Path) -> std::io::Result<OwnedChild> {
-        let (prog, args, env) = self.command();
+        self.spawn_inner(log, false)
+    }
+
+    /// Start the renderer while the editor still owns the unpublished map.
+    pub(super) fn spawn_opening(&self, log: &Path) -> std::io::Result<OwnedChild> {
+        debug_assert!(self.editor && self.hold && self.editor_view.is_none());
+        self.spawn_inner(log, true)
+    }
+
+    fn spawn_inner(&self, log: &Path, opening: bool) -> std::io::Result<OwnedChild> {
+        let (prog, mut args, env) = self.command();
+        if opening {
+            args.extend(["--editor-view".into(), "-".into()]);
+        }
         let out = std::fs::File::create(log)?;
         let err = out.try_clone()?;
         std::process::Command::new(prog)
@@ -671,11 +684,11 @@ impl Launch {
             // the parent inherited an override. Explicit copies follow.
             .env_remove("H2_MAP_DIR")
             .envs(env)
-            .stdin(std::process::Stdio::null())
+            .stdin(if opening { std::process::Stdio::piped() } else { std::process::Stdio::null() })
             .stdout(out)
             .stderr(err)
             .spawn()
-            .map(OwnedChild)
+            .map(OwnedChild::from)
     }
 }
 
@@ -684,11 +697,11 @@ impl Launch {
 /// game watches for Studio's own end ([`agent_proto::editor::PARENT_ENV`])
 /// for a quit that never drops it.
 #[derive(Debug)]
-pub struct OwnedChild(pub std::process::Child);
+pub struct OwnedChild(pub std::process::Child, pub(super) Option<tempfile::TempDir>);
 
 impl From<std::process::Child> for OwnedChild {
     fn from(child: std::process::Child) -> Self {
-        OwnedChild(child)
+        OwnedChild(child, None)
     }
 }
 
@@ -1391,6 +1404,12 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         assert!(!plain.command().1.iter().any(|a| a == "--editor-hold"));
         let pose = super::super::camera::Pose { eye: [1.0, -2.0, 3.5], yaw: 0.5, pitch: -0.25, fov: 70.0 };
         let seen = Launch { editor_view: Some(pose), ..l.clone() };
+        use super::super::warm_copy::same_launch;
+        assert!(same_launch(&l, &Launch { size: None, ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { level: "other".into(), ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { audio: true, ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { map_dir: Some("/other".into()), ..seen.clone() }));
+        assert!(!same_launch(&l, &plain));
         assert!(seen.command().1.ends_with(&["--editor-hold".into(), "--editor-view".into(), pose.params().to_string()]));
         for without in [Launch { editor: false, ..seen.clone() }, Launch { hold: false, ..seen }] {
             assert!(!without.command().1.iter().any(|a| a == "--editor-view"));

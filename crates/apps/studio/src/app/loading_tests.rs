@@ -62,7 +62,12 @@ fn a_level_read_on_the_worker_lands_between_frames() {
     assert_eq!(app.loaded_map(), None);
     assert!(!app.session.is_open());
     assert_eq!(app.tool, ToolKind::Scenario);
-    let p = app.loading().expect("an open in flight");
+    assert_eq!(app.loads.opening_target(), Some(("alpha".into(), false)));
+    let mut p = app.loading().expect("an open in flight");
+    p.elapsed = std::time::Duration::from_millis(749);
+    assert!(!p.show_notice());
+    p.elapsed = std::time::Duration::from_millis(750);
+    assert!(p.show_notice());
     assert_eq!(p.label, "alpha");
     assert!(p.step <= p.of);
     assert!(p.step_text().starts_with("Opening alpha"), "{}", p.step_text());
@@ -108,6 +113,7 @@ fn a_newer_open_supersedes_one_in_flight_and_its_result_is_dropped() {
     app.dispatch(Action::SelectMap("beta".into()));
     assert!(app.loads.generation() > first);
     assert_eq!(app.loading().map(|p| p.label), Some("beta".into()));
+    assert_eq!(app.loads.opening_target(), Some(("beta".into(), false)));
 
     app.wait_loads();
     assert_eq!(app.loaded_map(), Some("beta"));

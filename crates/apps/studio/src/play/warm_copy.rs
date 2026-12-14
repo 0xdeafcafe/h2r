@@ -13,7 +13,7 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
     mpsc,
 };
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 type Stamp = Option<(u64, SystemTime)>;
 
@@ -128,7 +128,114 @@ impl Pending {
     }
 }
 
+/// The game may initialize its renderer, but cannot read the override until
+/// the validated copy and camera arrive. Dropping this kills the unpaired
+/// child before removing its private directory.
+pub(super) struct Opening {
+    generation: u64,
+    launch: launch::Launch,
+    child: launch::OwnedChild,
+    dir: tempfile::TempDir,
+    started: Instant,
+}
+
+pub(super) fn same_launch(early: &launch::Launch, ready: &launch::Launch) -> bool {
+    // The camera arrives on the pipe. The picture follows pane resizes.
+    let mut expected = ready.clone();
+    expected.editor_view = None;
+    expected.size = early.size;
+    *early == expected
+}
+
+pub(super) fn launch_or_resume(
+    opening: Option<Opening>,
+    ready: &launch::Launch,
+    log: &Path,
+) -> std::io::Result<(launch::OwnedChild, Instant)> {
+    use std::io::Write;
+    let Some(Opening { launch, mut child, dir, started, .. }) = opening else {
+        return ready.spawn(log).map(|child| (child, Instant::now()));
+    };
+    if same_launch(&launch, ready)
+        && matches!(child.try_wait(), Ok(None))
+        && let Some(mut pipe) = child.stdin.take()
+    {
+        let pose = ready.editor_view.map(|p| p.params().to_string()).unwrap_or_else(|| "null".into());
+        if pipe.write_all(pose.as_bytes()).is_ok() {
+            drop(pipe);
+            child.1 = Some(dir);
+            return Ok((child, started));
+        }
+    }
+    // The launch settings changed, the executable lacks pipe support or
+    // the child failed. Use the exact same prepared map on a fresh boot.
+    drop(child);
+    let mut child = ready.spawn(log)?;
+    child.1 = Some(dir);
+    Ok((child, Instant::now()))
+}
+
 impl Play {
+    pub(super) fn prepare_opening(&mut self, app: &mut App) {
+        let generation = app.loads.generation();
+        let available = app.pairing.live_world && app.pairing.play_state == PlayState::Idle
+            && self.child.is_none() && !self.link_open() && !self.is_paired();
+        if self.opening.as_ref().is_some_and(|o| {
+            !available || o.generation != generation
+                || (!app.loads.busy() && app.session.map_name() != Some(o.launch.level.as_str()))
+        }) {
+            self.opening = None;
+        }
+        if !available || self.opening_attempt == Some(generation) {
+            return;
+        }
+        let Some((level, store)) = app.loads.opening_target() else { return };
+        self.opening_attempt = Some(generation);
+        if !Pending::wanted(app, &level) || self.bots.is_some()
+            || app.pairing.modes.setups.get(&level).is_some_and(|s| *s != setup::Setup::default())
+            || !app.pairing.modes.get(&level).variant_text().is_ok_and(|v| v.is_none())
+        {
+            return;
+        }
+        match self.try_opening(app, level, store) {
+            Ok(Some(o)) => {
+                app.log_debug(format!("starting the renderer beside the scenario read for {}", o.launch.level));
+                self.opening = Some(o);
+            }
+            Ok(None) => {}
+            Err(why) => app.log_debug(format!("starting the renderer after the read: {why}")),
+        }
+    }
+
+    fn try_opening(&self, app: &App, level: String, store: bool) -> std::io::Result<Option<Opening>> {
+        let source_disc = app.source().and_then(launch::source_disc);
+        let disc_level = source_disc.is_some() && app.source().is_some_and(|s| s.location(&level).is_ok());
+        if !store && !disc_level {
+            return Ok(None);
+        }
+        let Some(disc) = source_disc.or_else(|| editor_core::default_disc(None)) else { return Ok(None) };
+        let Some(h2) = launch::find_h2(Some(Path::new(self.h2_path.trim()))) else { return Ok(None) };
+        let n = self.launches + 1;
+        let socket = launch::socket_for_launch(n);
+        if app.pairing.resolver.check(super::session::Origin::Launched, &super::Endpoint::Unix(socket.clone()), None).is_err() {
+            return Ok(None);
+        }
+        let root = launch::scratch();
+        std::fs::create_dir_all(&root)?;
+        let dir = tempfile::Builder::new().prefix("opening-").tempdir_in(&root)?;
+        let launch = launch::Launch {
+            disc_level, h2, disc, data: app.data_root(), level, socket,
+            map_dir: Some(dir.path().to_owned()), editor: true, variant_file: None,
+            sandbox: Some(setup::Sandbox::Native), bots: None, sim_speed: 1,
+            forge: false, map_variant_file: None, size: self.world_size,
+            hold: true, editor_view: None, walkthrough: false,
+            audio: app.pairing.game_audio, film: None,
+        };
+        let started = Instant::now();
+        let child = launch.spawn_opening(&root.join(format!("play-{n}.log")))?;
+        Ok(Some(Opening { generation: app.loads.generation(), launch, child, dir, started }))
+    }
+
     /// Only an unchanged native image has the exact layout Studio read.
     /// Variants may install extra tags, and saved edits still differ from
     /// the source even after the dirty flag clears.
@@ -214,9 +321,11 @@ impl Play {
     }
 
     fn start_prepared(&mut self, app: &mut App, copy: Result<Option<Ready>, String>) {
+        let opening = self.opening.take();
         let result = copy.and_then(|ready| {
             let variant = Self::chosen_variant(app)?;
-            let mut launch = self.prepare_with_copy(app, variant.as_deref(), None, ready)?;
+            let dir = opening.as_ref().map(|o| o.dir.path());
+            let mut launch = self.prepare_with_copy(app, variant.as_deref(), None, ready, dir)?;
             launch.hold = true;
             // The held game's first frame is drawn before any `render.view`.
             let aspect = launch
@@ -225,7 +334,7 @@ impl Play {
                 .map_or(super::camera::DEFAULT_ASPECT, |[w, h]| w as f32 / h as f32);
             launch.editor_view = super::camera::Pose::of(app.session.camera(), aspect);
             app.pairing.view.choose(super::camera::Mode::Editor, None);
-            self.run_launch(app, launch)
+            self.run_prepared(app, launch, None, opening)
         });
         match result {
             Ok(()) => app.pairing.start_failure = None,
@@ -399,10 +508,15 @@ mod tests {
         app.pairing.modes.setups.clear();
         assert!(!Pending::wanted(&app, "example"));
 
-        // Taken by no one: the next open drops it.
+        // Re-selecting the current document keeps its edits and pending
+        // copy. Only a different open should discard the unused copy.
+        t.map("other");
         let mut app = opened_in_background(&t);
         app.loads.background = false;
         app.dispatch(Action::SelectMap("example".into()));
+        assert!(app.loads.has_play_copy());
+        app.dispatch(Action::SelectMap("other".into()));
+        assert_eq!(app.loaded_map(), Some("other"));
         assert!(app.loads.take_play_copy().is_none());
     }
 }
