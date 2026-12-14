@@ -13,6 +13,16 @@
 #define CARD_W (604 * UI_U)
 #define CARD_H (314 * UI_U)
 
+// The words, in their own case: the bitmap font draws them in capitals, the
+// disc's font as written (quest_game.c passes the same strings to it).
+#define CARD_TITLE_FAILED "Cannot start game"
+#define CARD_TITLE_LOADING "Loading game"
+#define CARD_BODY_LOADING "Playing from local storage.\nNo computer or stream needed."
+#define CARD_RETRY "Retry"
+#define CARD_QUIT "Quit"
+#define CARD_START "Start"
+#define CARD_RECENTER "Hold to recenter"
+
 static inline void game_card(struct ui_canvas *c, const char *error, bool retry) {
     const int ox = 273, oy = 153; // the panel's corner in game units
 #define GX(x) (((x) + ox) * UI_U)
@@ -21,7 +31,7 @@ static inline void game_card(struct ui_canvas *c, const char *error, bool retry)
     ui_h2_dialog(c, 0, 0, CARD_W, CARD_H);
     bool failed = *error != 0;
     ui_text_shadow(c, GX(-243), GY(93), 4, failed ? UI_H2_ALERT : UI_H2_HINT,
-                   failed ? "CANNOT START GAME" : "LOADING GAME");
+                   failed ? CARD_TITLE_FAILED : CARD_TITLE_LOADING);
     int y = GY(72);
     if (failed) {
         // Keep long system paths inside the card. Logcat retains the full error.
@@ -41,15 +51,15 @@ static inline void game_card(struct ui_canvas *c, const char *error, bool retry)
             error += strspn(error, " \n");
         }
     } else {
-        ui_text_shadow(c, GX(-243), y, 3, UI_H2_PALE, "PLAYING FROM LOCAL STORAGE.");
-        ui_text_shadow(c, GX(-243), y + 19 * UI_U, 3, UI_H2_PALE, "NO COMPUTER OR STREAM NEEDED.");
+        ui_text_shadow(c, GX(-243), y, 3, UI_H2_PALE, "Playing from local storage.");
+        ui_text_shadow(c, GX(-243), y + 19 * UI_U, 3, UI_H2_PALE, "No computer or stream needed.");
     }
     if (failed && retry)
-        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{'A', "RETRY"}, {'B', "QUIT"}}, 2);
+        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{'A', CARD_RETRY}, {'B', CARD_QUIT}}, 2);
     else if (failed)
-        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{'B', "QUIT"}}, 1);
+        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{'B', CARD_QUIT}}, 1);
     else
-        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{0, "MENU START"}, {0, "HOLD MENU RECENTER"}}, 2);
+        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{'S', CARD_START}, {'S', CARD_RECENTER}}, 2);
 #undef GX
 #undef GY
 }

@@ -189,20 +189,20 @@ static inline enum ui_action ui_step(struct ui_menu *m, const struct ui_in *in) 
 /// A row's text, upper case (the font has no lower case).
 static inline void ui_row_label(const struct ui_menu *m, int row, char *out, size_t cap) {
     switch ((enum ui_row)row) {
-    case UI_ROW_PAUSE: snprintf(out, cap, "%s", m->game_paused ? "RESUME GAME" : "PAUSE GAME"); break;
-    case UI_ROW_RECENTER: snprintf(out, cap, "RECENTER"); break;
+    case UI_ROW_PAUSE: snprintf(out, cap, "%s", m->game_paused ? "Resume game" : "Pause game"); break;
+    case UI_ROW_RECENTER: snprintf(out, cap, "Recenter"); break;
     case UI_ROW_RECONNECT:
-        snprintf(out, cap, "%s", m->offline ? "ASK TO SWITCH TO VR" : "RECONNECT");
+        snprintf(out, cap, "%s", m->offline ? "Ask to switch to VR" : "Reconnect");
         break;
-    case UI_ROW_STATS: snprintf(out, cap, "STATS: %s", m->stats_on ? "ON" : "OFF"); break;
+    case UI_ROW_STATS: snprintf(out, cap, "Stats: %s", m->stats_on ? "On" : "Off"); break;
     case UI_ROW_QUALITY: {
-        static const char *const names[UI_Q_COUNT] = {"AUTO", "SHARP", "FAST"};
-        snprintf(out, cap, "QUALITY: %s", names[m->quality % UI_Q_COUNT]);
+        static const char *const names[UI_Q_COUNT] = {"Auto", "Sharp", "Fast"};
+        snprintf(out, cap, "Quality: %s", names[m->quality % UI_Q_COUNT]);
         break;
     }
-    case UI_ROW_GAME_MENU: snprintf(out, cap, "GAME MENU"); break;
-    case UI_ROW_FLAT: snprintf(out, cap, "BACK TO FLAT SCREEN"); break;
-    case UI_ROW_QUIT: snprintf(out, cap, "QUIT APP"); break;
+    case UI_ROW_GAME_MENU: snprintf(out, cap, "Game menu"); break;
+    case UI_ROW_FLAT: snprintf(out, cap, "Back to flat screen"); break;
+    case UI_ROW_QUIT: snprintf(out, cap, "Quit app"); break;
     default: if (cap) out[0] = 0; break;
     }
 }

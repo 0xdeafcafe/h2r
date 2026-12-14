@@ -76,8 +76,12 @@ are", "Quick Options inside"); colours are `content/ui/design.yaml`; the
 legend is `<glyph> SELECT  <glyph> BACK` ([ui-screens.md](ui-screens.md)).
 In the menu A selects the hovered row and B closes it.
 
-The text the C side passes is upper case, for its bitmap font;
-`quest_screens::fold` sets it in the words' own case for the disc's font.
+The C side passes its words in their own case (`game_card.h`'s `CARD_*`,
+`ui_state.h`'s row labels); the bitmap font draws them in capitals, the disc's
+font as written. A row that cannot be used is an ordinary unlit row, label
+alone, as the kit's `row.disabled` is (`content/ui/design.yaml`); the app
+keeps the selection off it (`ui_row_enabled`), and a focus past the last row
+lights none.
 
 `quest_screens::tests::the_screens_draw_from_the_disc` draws every screen
 from the disc (`disc/halo2.iso`, or `H2_DISC`) and, with `H2_QUEST_UI_OUT`
@@ -87,7 +91,6 @@ set, writes a PNG of each to that folder; nothing is kept in the repository.
 Procedural: the C fallback; the dialog's frame is the disc's `dialog1` and
 `dialog2` art only on the disc path. The disc path draws at the game's 640 by
 480 units and scales two to one, so its type is as sharp as the game's.
-Disabled menu rows are drawn at 40 % by the host, not by a disabled skin.
 The streaming viewer keeps the C fallback; it has no disc, and sending the
 panel art from the Mac over the app link is not built.
 

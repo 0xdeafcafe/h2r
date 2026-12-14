@@ -10,12 +10,11 @@
 
 struct h2q_screen {
     uint32_t kind;          // 0 the menu (Quick Options), 1 a dialog (the large dialog)
-    uint32_t focus;         // the lit row
-    uint32_t disabled;      // bit i: row i is drawn at 40 %
+    uint32_t focus;         // the lit row; past the last row, none
     uint32_t row_count;     // up to 8
     uint32_t prompt_count;  // up to 3
     const char *title, *body, *status, *name, *about; // UTF-8, may be NULL
-    const char *rows[8];    // "Label" or "Label: Value"
+    const char *rows[8];    // "Label" or "Label: Value", in the words' own case
     const char *values[8];  // unused, for growth
     uint8_t prompt_glyphs[3]; // 'A' 'B' 'X' 'Y' or 'S' for the Menu button
     const char *prompt_words[3];

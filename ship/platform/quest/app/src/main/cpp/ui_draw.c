@@ -77,12 +77,12 @@ void ui_draw_menu(struct ui_canvas *c, const struct ui_menu *m, const struct ui_
                   bool cursor, float u, float v) {
     clear(c);
     ui_h2_dialog(c, 0, 0, c->w, c->h);
-    ui_text_shadow(c, MX(-253), MY(190), TITLE, UI_H2_HINT, "H2 QUEST");
+    ui_text_shadow(c, MX(-253), MY(190), TITLE, UI_H2_HINT, "H2 Quest");
     // the variant-name line: the link, white
-    const char *link = s->card == UI_CARD_WAITING ? "H2 OFFLINE"
-                     : s->card == UI_CARD_STARTING ? "H2 CONNECTED, WAITING FOR VIDEO"
-                     : s->card == UI_CARD_STALLED ? "NO NEW PICTURE, CHECK THE GAME"
-                     : "H2 CONNECTED";
+    const char *link = s->card == UI_CARD_WAITING ? "H2 offline"
+                     : s->card == UI_CARD_STARTING ? "H2 connected, waiting for video"
+                     : s->card == UI_CARD_STALLED ? "No new picture, check the game"
+                     : "H2 connected";
     ui_text_shadow(c, MX(-224), MY(163), BODY, s->card == UI_CARD_NONE ? UI_H2_WHITE : UI_H2_ALERT, link);
     // the help line: a refusal, or what the menu is
     char err[64];
@@ -91,8 +91,8 @@ void ui_draw_menu(struct ui_canvas *c, const struct ui_menu *m, const struct ui_
         ui_text_shadow(c, MX(-224), MY(143), BODY, UI_H2_ALERT, err);
     } else {
         ui_text_shadow(c, MX(-224), MY(143), BODY, UI_H2_PALE,
-                       m->offline ? "GAME CONTROLS ARE OFF WITHOUT H2." :
-                       m->game_paused ? "THE GAME IS PAUSED." : "CHOOSE AN OPTION.");
+                       m->offline ? "Game controls are off without H2." :
+                       m->game_paused ? "The game is paused." : "Choose an option.");
     }
     for (int i = 0; i < UI_ROW_COUNT; i++) {
         int y = UI_ROW_TOP + i * UI_ROW_STEP;
@@ -107,7 +107,7 @@ void ui_draw_menu(struct ui_canvas *c, const struct ui_menu *m, const struct ui_
         ui_text_shadow(c, MX(-254 + 10), y + (UI_ROW_STEP - ui_text_height(BODY)) / 2 - 2 * U, BODY, col, label);
     }
     ui_h2_legend(c, MENU_LEGEND_X, MENU_LEGEND_Y, BODY,
-                 (struct ui_h2_prompt[]){{'A', "SELECT"}, {'B', "BACK"}}, 2);
+                 (struct ui_h2_prompt[]){{'A', "Select"}, {'B', "Back"}}, 2);
     if (cursor)
         ui_disc(c, (int)(u * UI_PANEL_W), (int)(v * UI_PANEL_H), 7, UI_H2_WHITE);
 }
@@ -117,55 +117,55 @@ void ui_draw_card(struct ui_canvas *c, const struct ui_status *s) {
     char elapsed[64] = "", retry[48];
     bool warn = false;
     if (s->card == UI_CARD_STALLED) {
-        headline = "NO NEW PICTURE";
-        first = "CHECK H2 ON YOUR MAC.";
-        second = "IF A LEVEL IS LOADING, WAIT.";
-        action = "LEFT MENU > RECONNECT";
-        snprintf(elapsed, sizeof elapsed, "WAITING FOR VIDEO FOR %u S", s->age_s);
+        headline = "No new picture";
+        first = "Check H2 on your Mac.";
+        second = "If a level is loading, wait.";
+        action = "Left Menu > Reconnect";
+        snprintf(elapsed, sizeof elapsed, "Waiting for video for %u s", s->age_s);
         warn = true;
     } else if (s->card == UI_CARD_STARTING) {
-        headline = "CONNECTED TO H2";
-        first = "WAITING FOR THE FIRST PICTURE.";
+        headline = "Connected to H2";
+        first = "Waiting for the first picture.";
         second = "";
-        action = "STARTING VIDEO...";
+        action = "Starting video...";
     } else {
         switch (s->knock) {
         case UI_KNOCK_SENDING:
-            headline = "CONTACTING H2";
-            first = "KEEP THE USB CABLE CONNECTED.";
+            headline = "Contacting H2";
+            first = "Keep the USB cable connected.";
             second = "";
-            action = "WAITING FOR A REPLY...";
+            action = "Waiting for a reply...";
             break;
         case UI_KNOCK_ACK:
-            headline = "H2 RECEIVED YOUR REQUEST";
-            first = "ON YOUR MAC, CHOOSE SWITCH TO VR";
-            second = "IF H2 ASKS. CHECK VR HEADSET IN";
-            action = "WAITING FOR VIDEO...";
-            snprintf(elapsed, sizeof elapsed, "REQUEST RECEIVED %u S AGO", s->age_s);
+            headline = "H2 received your request";
+            first = "On your Mac, choose Switch to VR";
+            second = "if H2 asks. Check VR headset in";
+            action = "Waiting for video...";
+            snprintf(elapsed, sizeof elapsed, "Request received %u s ago", s->age_s);
             break;
         case UI_KNOCK_UNREACHABLE:
         case UI_KNOCK_UNCONFIRMED:
-            headline = s->knock == UI_KNOCK_UNREACHABLE ? "CANNOT REACH H2" : "NO CONFIRMATION FROM H2";
-            first = "CHECK H2 IS OPEN ON YOUR MAC.";
-            second = "ALLOW USB DEBUGGING IF ASKED.";
+            headline = s->knock == UI_KNOCK_UNREACHABLE ? "Cannot reach H2" : "No confirmation from H2";
+            first = "Check H2 is open on your Mac.";
+            second = "Allow USB debugging if asked.";
             unsigned gap = UI_KNOCK_GAP_MS / 1000;
             if (s->age_s < gap) {
-                snprintf(retry, sizeof retry, "TRY AGAIN IN %u S", gap - s->age_s);
+                snprintf(retry, sizeof retry, "Try again in %u s", gap - s->age_s);
                 action = retry;
             } else {
-                action = "PRESS A TO TRY AGAIN";
+                action = "Press A to try again";
             }
             warn = true;
             break;
         default:
-            headline = "PLAY FROM YOUR MAC";
-            first = "1. OPEN H2 ON YOUR MAC.";
-            second = "2. CONNECT QUEST BY USB.";
-            action = "PRESS A TO ASK FOR VR";
+            headline = "Play from your Mac";
+            first = "1. Open H2 on your Mac.";
+            second = "2. Connect Quest by USB.";
+            action = "Press A to ask for VR";
             break;
         }
     }
-    bool press_a = strncmp(action, "PRESS A", 7) == 0;
+    bool press_a = strncmp(action, "Press A", 7) == 0;
     clear(c);
     ui_h2_dialog(c, 0, CARD_TOP * U, 604 * U, 314 * U);
     ui_text_shadow(c, CX(-243), CY(93), TITLE, warn ? UI_H2_ALERT : UI_H2_HINT, headline);
@@ -174,7 +174,7 @@ void ui_draw_card(struct ui_canvas *c, const struct ui_status *s) {
     ui_text_shadow(c, CX(-243), y, BODY, UI_H2_PALE, first);
     ui_text_shadow(c, CX(-243), y + 19 * U, BODY, UI_H2_PALE, second);
     if (s->card == UI_CARD_WAITING && s->knock == UI_KNOCK_ACK)
-        ui_text_shadow(c, CX(-243), y + 38 * U, BODY, UI_H2_PALE, "DISPLAY SETTINGS IF IT DOESN'T.");
+        ui_text_shadow(c, CX(-243), y + 38 * U, BODY, UI_H2_PALE, "display settings if it doesn't.");
     // the status line, above the legend
     int sy = CY(-83) - 38 * U;
     if (!press_a)
@@ -189,11 +189,11 @@ void ui_draw_card(struct ui_canvas *c, const struct ui_status *s) {
     }
     if (press_a)
         ui_h2_legend(c, CARD_LEGEND_X, CARD_LEGEND_Y, BODY,
-                     (struct ui_h2_prompt[]){{'A', s->knock == UI_KNOCK_NONE ? "ASK FOR VR" : "TRY AGAIN"},
-                                             {0, "MENU OPTIONS"}}, 2);
+                     (struct ui_h2_prompt[]){{'A', s->knock == UI_KNOCK_NONE ? "Ask for VR" : "Try again"},
+                                             {0, "Options"}}, 2);
     else
         ui_h2_legend(c, CARD_LEGEND_X, CARD_LEGEND_Y, BODY,
-                     (struct ui_h2_prompt[]){{0, "MENU OPTIONS"}}, 1);
+                     (struct ui_h2_prompt[]){{0, "Options"}}, 1);
 }
 
 void ui_draw_stats(struct ui_canvas *c, const struct ui_stats *s) {
@@ -201,15 +201,15 @@ void ui_draw_stats(struct ui_canvas *c, const struct ui_stats *s) {
     ui_h2_dialog(c, 0, 0, c->w, c->h);
     char line[48];
     if (!s->valid) {
-        ui_text_shadow(c, 20, 60, 3, UI_H2_PALE, "STATS...");
+        ui_text_shadow(c, 20, 60, 3, UI_H2_PALE, "Stats...");
         return;
     }
     snprintf(line, sizeof line, "FPS %.0f", (double)s->fps);
     ui_text_shadow(c, 20, 12, 3, UI_H2_HINT, line);
-    snprintf(line, sizeof line, "LATENCY %.0f MS", (double)s->latency_ms);
+    snprintf(line, sizeof line, "Latency %.0f ms", (double)s->latency_ms);
     ui_text_shadow(c, 20, 44, 3, UI_H2_HINT, line);
-    snprintf(line, sizeof line, "DECODE %.1f MS", (double)s->decode_ms);
+    snprintf(line, sizeof line, "Decode %.1f ms", (double)s->decode_ms);
     ui_text_shadow(c, 20, 76, 3, UI_H2_HINT, line);
-    snprintf(line, sizeof line, "BITRATE %.0f MBPS", (double)s->mbps);
+    snprintf(line, sizeof line, "Bitrate %.0f Mbps", (double)s->mbps);
     ui_text_shadow(c, 20, 108, 3, UI_H2_HINT, line);
 }

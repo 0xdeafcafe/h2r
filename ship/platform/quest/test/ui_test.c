@@ -103,11 +103,11 @@ static void the_rows_do_their_work(void) {
     // Pause then Resume: the label follows
     char label[48];
     ui_row_label(&m, UI_ROW_PAUSE, label, sizeof label);
-    CHECK(!strcmp(label, "PAUSE GAME"));
+    CHECK(!strcmp(label, "Pause game"));
     CHECK(press_row(&m, UI_ROW_PAUSE) == UI_DO_PAUSE);
     CHECK(m.game_paused && m.open);
     ui_row_label(&m, UI_ROW_PAUSE, label, sizeof label);
-    CHECK(!strcmp(label, "RESUME GAME"));
+    CHECK(!strcmp(label, "Resume game"));
     CHECK(press_row(&m, UI_ROW_PAUSE) == UI_DO_RESUME);
     CHECK(!m.game_paused);
     // Stats toggles
@@ -115,14 +115,14 @@ static void the_rows_do_their_work(void) {
     CHECK(press_row(&m, UI_ROW_STATS) == UI_DO_STATS);
     CHECK(m.stats_on);
     ui_row_label(&m, UI_ROW_STATS, label, sizeof label);
-    CHECK(!strcmp(label, "STATS: ON"));
+    CHECK(!strcmp(label, "Stats: On"));
     CHECK(press_row(&m, UI_ROW_STATS) == UI_DO_STATS);
     CHECK(!m.stats_on);
     // Quality cycles Auto, Sharp, Fast, Auto
     CHECK(m.quality == UI_Q_AUTO);
     CHECK(press_row(&m, UI_ROW_QUALITY) == UI_DO_QUALITY && m.quality == UI_Q_SHARP);
     ui_row_label(&m, UI_ROW_QUALITY, label, sizeof label);
-    CHECK(!strcmp(label, "QUALITY: SHARP"));
+    CHECK(!strcmp(label, "Quality: Sharp"));
     CHECK(press_row(&m, UI_ROW_QUALITY) == UI_DO_QUALITY && m.quality == UI_Q_FAST);
     CHECK(press_row(&m, UI_ROW_QUALITY) == UI_DO_QUALITY && m.quality == UI_Q_AUTO);
     CHECK(m.open);
@@ -195,7 +195,7 @@ static void offline_menu(void) {
     CHECK(press_row(&m, UI_ROW_STATS) == UI_DO_STATS && m.stats_on);
     char label[48];
     ui_row_label(&m, UI_ROW_RECONNECT, label, sizeof label);
-    CHECK(!strcmp(label, "ASK TO SWITCH TO VR"));
+    CHECK(!strcmp(label, "Ask to switch to VR"));
     CHECK(press_row(&m, UI_ROW_RECONNECT) == UI_DO_KNOCK && !m.open);
 }
 

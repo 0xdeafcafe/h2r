@@ -44,12 +44,12 @@ pub enum Kind {
 pub struct Row {
     pub label: String,
     pub value: Option<String>,
-    /// Drawn at 40 % as the game draws what cannot be pressed.
-    pub disabled: bool,
 }
 
-/// What a screen says. Text is as the app has it (the bitmap font's capitals
-/// are folded to the words' own case here).
+/// What a screen says, in the words' own case as the app writes them. A row
+/// that cannot be used is an ordinary row: the kit has no disabled look
+/// (`row.disabled` in `content/ui/design.yaml` is a focusable row, its label
+/// alone), and the app keeps the selection off it.
 #[derive(Clone, Debug)]
 pub struct Screen {
     pub kind: Kind,
@@ -67,39 +67,6 @@ pub struct Screen {
     pub prompts: Vec<(char, String)>,
 }
 
-/// Capitals folded to words: the app writes everything in upper case for its
-/// own font. Title case for a title or row, sentence case for text; the
-/// product's own names stay as written.
-pub fn fold(text: &str, title: bool) -> String {
-    const KEEP: [&str; 9] = ["H2", "VR", "USB", "A", "B", "FPS", "MS", "MBPS", "CPU"];
-    let mut out = String::with_capacity(text.len());
-    let mut start = true;
-    for (i, word) in text.split(' ').enumerate() {
-        if i > 0 {
-            out.push(' ');
-        }
-        let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
-        let upper = bare.chars().filter(|c| c.is_alphabetic()).all(char::is_uppercase)
-            && bare.chars().any(char::is_alphabetic);
-        if !upper || KEEP.contains(&bare) {
-            out.push_str(word);
-        } else if bare == "MAC" {
-            out.push_str(&word.replace("MAC", "Mac"));
-        } else {
-            let lower = word.to_lowercase();
-            if title || start {
-                let mut c = lower.chars();
-                out.extend(c.next().into_iter().flat_map(char::to_uppercase));
-                out.push_str(c.as_str());
-            } else {
-                out.push_str(&lower);
-            }
-        }
-        start = word.ends_with(['.', '!', '?', ':']);
-    }
-    out
-}
-
 fn glyph(c: char) -> Glyph {
     match c {
         'B' => Glyph::B,
@@ -115,21 +82,23 @@ fn spec(s: &Screen) -> (ScreenSpec, DialogSpec) {
         Kind::Menu => DialogBase::QuickOptions,
         Kind::Dialog => DialogBase::Large,
     };
-    let mut sp = ScreenSpec::new("quest", &fold(&s.title, true));
+    let mut sp = ScreenSpec::new("quest", &&s.title);
     sp.style = base.style();
     sp.prompts = s
         .prompts
         .iter()
-        .map(|(g, w)| Prompt::new(&[glyph(*g)], &fold(w, true)))
+        .map(|(g, w)| Prompt::new(&[glyph(*g)], w))
         .collect();
-    sp.focus = s.focus;
+    // A focus past the rows is none lit; the kit always lights one, so the
+    // first is drawn lit and then given its neighbour's unlit alphas (`draw`).
+    sp.focus = if s.focus < s.rows.len() { s.focus } else { 0 };
     if s.kind == Kind::Menu {
         sp.rows = s
             .rows
             .iter()
             .map(|r| match &r.value {
-                Some(v) => RowSpec::info(&fold(&r.label, true), &fold(v, true)),
-                None => RowSpec::action(&fold(&r.label, true)),
+                Some(v) => RowSpec::info(&r.label, v),
+                None => RowSpec::action(&r.label),
             })
             .collect();
         for (id, block, text) in [
@@ -143,15 +112,15 @@ fn spec(s: &Screen) -> (ScreenSpec, DialogSpec) {
                     font: b.font,
                     colour: b.colour,
                     right: false,
-                    text: fold(text, false),
+                    text: text.clone(),
                 });
             }
         }
     }
-    let mut d = DialogSpec::new(&fold(&s.body, false), Opener::MAIN_MENU);
+    let mut d = DialogSpec::new(&s.body, Opener::MAIN_MENU);
     d.base = base;
     d.rows = sp.rows.clone();
-    d.status = (!s.status.is_empty()).then(|| fold(&s.status, false));
+    d.status = (!s.status.is_empty()).then(|| s.status.clone());
     sp.dialog = Some(d.clone());
     (sp, d)
 }
@@ -173,7 +142,7 @@ fn over(under: [u8; 4], over: [u8; 4]) -> [u8; 4] {
 
 /// The screen as the game draws it: straight-alpha RGBA, `units[0] * SCALE`
 /// by `units[1] * SCALE`, the dim under the panel's units and transparent
-/// outside them. A disabled row is drawn at 40 %.
+/// outside them. 
 pub fn draw(disc: &Disc, s: &Screen) -> Result<(Vec<u8>, [usize; 2])> {
     let units = match s.kind {
         Kind::Menu => MENU_UNITS,
@@ -186,10 +155,25 @@ pub fn draw(disc: &Disc, s: &Screen) -> Result<(Vec<u8>, [usize; 2])> {
     let (sp, d) = spec(s);
     let g = disc.dialog_geometry_for(base)?;
     let mut v = dialog_view(&sp, &d, &g, disc, "quest");
+    if s.kind == Kind::Menu && s.focus >= s.rows.len() && s.rows.len() > 1 {
+        let unlit: Vec<(String, u8)> = v
+            .widgets
+            .iter()
+            .filter_map(|w| Some((w.id.strip_prefix("row.1.")?.to_string(), w.alpha)))
+            .collect();
+        for w in v.widgets.iter_mut() {
+            if let Some(rest) = w.id.strip_prefix("row.0.")
+                && let Some((_, a)) = unlit.iter().find(|(id, _)| id == rest)
+            {
+                w.alpha = *a;
+            }
+        }
+        v.focus = None;
+    }
     // The dim is drawn here, over the panel's rectangle only, not over the
     // whole screen: a panel in the world has no screen to dim.
     v.backing = Backing::None;
-    let mut canvas: Canvas = render_overlay(&v, disc);
+    let canvas: Canvas = render_overlay(&v, disc);
     let (cw, ch) = (canvas.width as usize, canvas.height as usize);
     // The panel in canvas pixels: x from -273, y from the top (205 or 153).
     let top = match s.kind {
@@ -202,18 +186,6 @@ pub fn draw(disc: &Disc, s: &Screen) -> Result<(Vec<u8>, [usize; 2])> {
     // they are the dim alone. Its height must be on the canvas.
     if y0 + units[1] > ch || x0 >= cw {
         bail!("the panel's rows are off the canvas ({cw}x{ch}, panel at {x0},{y0})");
-    }
-    if s.kind == Kind::Menu {
-        // Row i's bar starts 4 units over its item: from y 87 down, 26 a row.
-        for (i, r) in s.rows.iter().enumerate().filter(|(_, r)| r.disabled) {
-            let band = (ch as i32 / 2 - 87 + 26 * i as i32 - 4) as usize;
-            for y in band..(band + 26).min(ch) {
-                for x in 0..cw {
-                    let p = &mut canvas.rgba[(y * cw + x) * 4 + 3];
-                    *p = (u32::from(*p) * 40 / 255) as u8;
-                }
-            }
-        }
     }
     // Crop, dim, and scale by bilinear taps to SCALE pixels a unit.
     let mut crop = Vec::with_capacity(units[0] * units[1]);
@@ -263,41 +235,48 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    #[test]
-    fn capitals_fold_to_the_words_own_case() {
-        assert_eq!(fold("RESUME GAME", true), "Resume Game");
-        assert_eq!(fold("CHECK H2 IS OPEN ON YOUR MAC.", false), "Check H2 is open on your Mac.");
-        assert_eq!(fold("PRESS A TO ASK FOR VR", false), "Press A to ask for VR");
-        assert_eq!(fold("Missing disc.", false), "Missing disc.");
+    fn disc() -> Option<Disc> {
+        let iso = std::env::var_os("H2_DISC")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+        if !iso.is_file() {
+            eprintln!("skipped: no disc at {}", iso.display());
+            return None;
+        }
+        Some(Disc::open(&iso).expect("the disc opens"))
     }
 
-    fn screens() -> Vec<(&'static str, Screen)> {
-        let row = |l: &str, v: Option<&str>, d: bool| Row {
-            label: l.into(),
-            value: v.map(String::from),
-            disabled: d,
-        };
-        let menu = |offline: bool, focus: usize| Screen {
+    fn row(l: &str, v: Option<&str>) -> Row {
+        Row { label: l.into(), value: v.map(String::from) }
+    }
+
+    /// The app menu as `ui_draw.c` lays it out, online or offline, with row
+    /// `focus` lit (or none).
+    fn menu(offline: bool, focus: usize) -> Screen {
+        Screen {
             kind: Kind::Menu,
-            title: "H2 QUEST".into(),
+            title: "H2 Quest".into(),
             body: String::new(),
             status: String::new(),
-            name: if offline { "H2 OFFLINE" } else { "H2 CONNECTED" }.into(),
-            about: if offline { "GAME CONTROLS ARE OFF WITHOUT H2." } else { "THE GAME IS PAUSED." }.into(),
+            name: if offline { "H2 offline" } else { "H2 connected" }.into(),
+            about: if offline { "Game controls are off without H2." } else { "The game is paused." }.into(),
             rows: vec![
-                row("RESUME GAME", None, offline),
-                row("RECENTER", None, false),
-                row(if offline { "ASK TO SWITCH TO VR" } else { "RECONNECT" }, None, false),
-                row("STATS", Some("ON"), false),
-                row("QUALITY", Some("AUTO"), offline),
-                row("GAME MENU", None, offline),
-                row("BACK TO FLAT SCREEN", None, offline),
-                row("QUIT APP", None, false),
+                row("Resume game", None),
+                row("Recenter", None),
+                row(if offline { "Ask to switch to VR" } else { "Reconnect" }, None),
+                row("Stats", Some("On")),
+                row("Quality", Some("Auto")),
+                row("Game menu", None),
+                row("Back to flat screen", None),
+                row("Quit app", None),
             ],
             focus,
-            prompts: vec![('A', "SELECT".into()), ('B', "BACK".into())],
-        };
-        let card = |title: &str, body: &str, status: &str, prompts: Vec<(char, String)>| Screen {
+            prompts: vec![('A', "Select".into()), ('B', "Back".into())],
+        }
+    }
+
+    fn card(title: &str, body: &str, status: &str, prompts: &[(char, &str)]) -> Screen {
+        Screen {
             kind: Kind::Dialog,
             title: title.into(),
             body: body.into(),
@@ -306,19 +285,62 @@ mod tests {
             about: String::new(),
             rows: Vec::new(),
             focus: 0,
-            prompts,
-        };
-        let a = |w: &str| vec![('A', w.to_string()), ('S', "OPTIONS".to_string())];
+            prompts: prompts.iter().map(|(g, w)| (*g, w.to_string())).collect(),
+        }
+    }
+
+    fn screens() -> Vec<(&'static str, Screen)> {
+        let options = ('S', "Options");
         vec![
             ("menu", menu(false, 3)),
             ("menu-offline", menu(true, 2)),
-            ("card-first-launch", card("PLAY FROM YOUR MAC", "1. OPEN H2 ON YOUR MAC. 2. CONNECT QUEST BY USB.", "", a("ASK FOR VR"))),
-            ("card-received", card("H2 RECEIVED YOUR REQUEST", "ON YOUR MAC, CHOOSE SWITCH TO VR IF H2 ASKS. CHECK VR HEADSET IN DISPLAY SETTINGS IF IT DOESN'T.", "WAITING FOR VIDEO...", vec![('S', "OPTIONS".into())])),
-            ("card-unreachable", card("CANNOT REACH H2", "CHECK H2 IS OPEN ON YOUR MAC. ALLOW USB DEBUGGING IF ASKED.", "TRY AGAIN IN 12 S", vec![('S', "OPTIONS".into())])),
-            ("card-stalled", card("NO NEW PICTURE", "CHECK H2 ON YOUR MAC. IF A LEVEL IS LOADING, WAIT.", "WAITING FOR VIDEO FOR 12 S", vec![('S', "OPTIONS".into())])),
-            ("game-loading", card("LOADING GAME", "PLAYING FROM LOCAL STORAGE. NO COMPUTER OR STREAM NEEDED.", "", vec![('S', "START".into())])),
-            ("game-error", card("CANNOT START GAME", "Game files missing. Run push-game.sh and press A.", "", vec![('A', "RETRY".into()), ('B', "QUIT".into())])),
+            ("card-first-launch", card("Play from your Mac", "1. Open H2 on your Mac.\n2. Connect Quest by USB.", "Cannot reach the video port", &[('A', "Ask for VR"), options])),
+            ("card-received", card("H2 received your request", "On your Mac, choose Switch to VR if H2 asks.\nCheck VR headset in Display Settings if it doesn't.", "Waiting for video...", &[options])),
+            ("card-unreachable", card("Cannot reach H2", "Check H2 is open on your Mac.\nAllow USB debugging if asked.", "Try again in 12 s", &[options])),
+            ("card-stalled", card("No new picture", "Check H2 on your Mac.\nIf a level is loading, wait.", "Waiting for video for 12 s", &[options])),
+            ("game-loading", card("Loading game", "Playing from local storage.\nNo computer or stream needed.", "", &[('S', "Start"), ('S', "Hold to recenter")])),
+            ("game-error", card("Cannot start game", "Game files missing. Run push-game.sh and press A.", "", &[('A', "Retry"), ('B', "Quit")])),
         ]
+    }
+
+    fn px(buf: &[u8], w: usize, x: usize, y: usize) -> [u8; 4] {
+        let i = (y * w + x) * 4;
+        [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+    }
+
+    /// A row that cannot be used is drawn as any other: its bar is the
+    /// unlit row's, and nothing outside the panel or on its frame changes
+    /// between the online and the offline menu.
+    #[test]
+    fn a_row_that_cannot_be_used_is_an_ordinary_row() {
+        let Some(disc) = disc() else { return };
+        let (on, [w, h]) = draw(&disc, &menu(false, 3)).unwrap();
+        let (off, [w2, h2]) = draw(&disc, &menu(true, 3)).unwrap();
+        assert_eq!([w, h], [w2, h2]);
+        assert_eq!([w, h], [MENU_UNITS[0] * SCALE, MENU_UNITS[1] * SCALE]);
+        // the frame: a ring 6 units wide round the panel is the same in both
+        let ring = 6 * SCALE;
+        for y in 0..h {
+            for x in 0..w {
+                if x < ring || y < ring || x >= w - ring || y >= h - ring {
+                    assert_eq!(px(&on, w, x, y), px(&off, w, x, y), "frame at {x},{y}");
+                }
+            }
+        }
+        // the rows stay where they are: row i's bar is 26 units from row i-1's
+        // (the bar's left edge, a column of pixels left of the label)
+        let bar = |buf: &[u8], i: usize, y: usize| px(buf, w, 20, (118 - 4 + 26 * i) * SCALE + y);
+        for y in 0..(22 * SCALE) {
+            // the offline menu's disabled Resume row (0) against its enabled,
+            // unlit Recenter (1): the same bar
+            assert_eq!(bar(&off, 0, y), bar(&off, 1, y), "bar row {y}");
+            assert_eq!(bar(&on, 0, y), bar(&off, 0, y), "online and offline bars row {y}");
+        }
+        // no row is lit when none is focused
+        let (none, _) = draw(&disc, &menu(true, usize::MAX)).unwrap(); // focus past the rows: none lit
+        for i in 0..8 {
+            assert_eq!(bar(&none, i, 2), bar(&none, 0, 2), "an unlit bar, row {i}");
+        }
     }
 
     /// The screens drawn from the owner's disc, to the folder named by
@@ -326,14 +348,7 @@ mod tests {
     /// disc at `disc/halo2.iso` in the checkout or the one `H2_DISC` names.
     #[test]
     fn the_screens_draw_from_the_disc() {
-        let iso = std::env::var_os("H2_DISC")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
-        if !iso.is_file() {
-            eprintln!("skipped: no disc at {}", iso.display());
-            return;
-        }
-        let disc = Disc::open(&iso).expect("the disc opens");
+        let Some(disc) = disc() else { return };
         let out = std::env::var_os("H2_QUEST_UI_OUT").map(std::path::PathBuf::from);
         let mut failures = Vec::new();
         for (name, s) in screens() {

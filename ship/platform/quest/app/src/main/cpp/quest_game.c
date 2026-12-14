@@ -158,18 +158,18 @@ const XrCompositionLayerBaseHeader *game_layer(
     }
     if (!game.ready && game.dirty) {
         // The disc's own dialog when the pack is there; the plain card before it is.
-        struct h2q_screen sc = {.kind = 1, .title = game.error[0] ? "CANNOT START GAME" : "LOADING GAME",
-            .body = game.error[0] ? game.error : "PLAYING FROM LOCAL STORAGE. NO COMPUTER OR STREAM NEEDED.",
+        struct h2q_screen sc = {.kind = 1, .title = game.error[0] ? CARD_TITLE_FAILED : CARD_TITLE_LOADING,
+            .body = game.error[0] ? game.error : CARD_BODY_LOADING,
             .prompt_count = game.error[0] ? (game.retry ? 2 : 1) : 2};
         if (game.error[0]) {
             sc.prompt_glyphs[0] = game.retry ? 'A' : 'B';
-            sc.prompt_words[0] = game.retry ? "RETRY" : "QUIT";
+            sc.prompt_words[0] = game.retry ? CARD_RETRY : CARD_QUIT;
             sc.prompt_glyphs[1] = 'B';
-            sc.prompt_words[1] = "QUIT";
+            sc.prompt_words[1] = CARD_QUIT;
         } else {
             sc.prompt_glyphs[0] = sc.prompt_glyphs[1] = 'S';
-            sc.prompt_words[0] = "START";
-            sc.prompt_words[1] = "HOLD TO RECENTER";
+            sc.prompt_words[0] = CARD_START;
+            sc.prompt_words[1] = CARD_RECENTER;
         }
         if (h2quest_ui_draw(files, &sc, game.card.px, CARD_W, CARD_H) != 0)
             game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.error, game.retry);

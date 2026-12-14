@@ -164,8 +164,8 @@ void ui_h2_row_bar(struct ui_canvas *c, int x, int y, int w, int h, bool focused
 static void glyph_colour(char g, uint8_t out[4]) {
     // The Xbox face buttons, as the font's own glyph colours draw them.
     static const uint8_t a[4] = {106, 190, 60, 255}, b[4] = {220, 60, 50, 255},
-        x[4] = {60, 120, 220, 255}, y[4] = {240, 200, 50, 255};
-    memcpy(out, g == 'A' ? a : g == 'B' ? b : g == 'X' ? x : y, 4);
+        x[4] = {60, 120, 220, 255}, y[4] = {240, 200, 50, 255}, start[4] = {120, 140, 170, 255};
+    memcpy(out, g == 'A' ? a : g == 'B' ? b : g == 'X' ? x : g == 'S' ? start : y, 4);
 }
 
 void ui_h2_legend(struct ui_canvas *c, int right, int y, int scale, const struct ui_h2_prompt *p, int n) {
