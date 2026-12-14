@@ -187,9 +187,11 @@ player entry restriction. It reports other unit flags as losses.
 
 For campaign placements, `scenario/campaign_objects.rs` keeps bits 0 to 3, 6 and 8.
 The report names the omitted bits from the source scenario definition, keeps their
-hex mask and identifies the destination group. The environment locks (bits 4, 5, 7),
+hex mask and identifies the destination group.
+
+The environment locks (bits 4, 5, 7),
 `store_orientations` (9) and `pvs_bound` (10) are a separate, by-design loss
-(`BY_DESIGN_BITS`); any other omitted bit is an error. A source `bloc` can appear here
+(`BY_DESIGN_BITS`). Any other omitted bit is an error. A source `bloc` can appear here
 as a `scen` when its collision has no solid cell. The placement keeps its
 position, rotation and scale.
 

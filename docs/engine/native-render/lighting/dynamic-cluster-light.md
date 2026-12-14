@@ -30,12 +30,14 @@ primaries. The direct term, room fill and probe bounce share this input.
 `program::split_lighting_clusters` splits each material and page run
 where the lighting cluster changes, before reflection bindings and
 shader levels copy its draw ranges. Each surface samples its own
-cluster's probe volume. Placements share one visibility survey
+cluster's probe volume.
+
+Placements share one visibility survey
 (`program::placement_clusters`, one BVH over the world's opaque triangles).
 From a placement's centre, over half the sky-view directions open means it
 is in the open (the outdoor record, `OUTDOOR`, 511). Otherwise it takes the
-first cluster surface straight down, else straight up: a broken wall or a
-pillar in a shut room is lit as the room.
+first cluster surface straight down, then checks straight up if that misses.
+This gives a broken wall or pillar the lighting of the surrounding room.
 
 When lighting or texture filtering changes,
 `ProgramSet` reuses the cluster's draw block and keys each binding by
