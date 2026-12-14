@@ -1,9 +1,9 @@
 //! The UI quality gate (docs/apps/studio/ui-quality-gate.md): every panel
 //! declares what it shows in four fixtures (empty, loaded, error, lost
 //! session), every workspace is drawn with each fixture at a compact and a
-//! normal size, at 1x and 2x, and the geometry checks of
+//! normal size, at 1x and 2x, and the geometry and item checks of
 //! [`layout_check`] must find nothing but what [`KNOWN`] lists with its
-//! reason.
+//! reason. A gate that cannot draw fails ([`renderer`]).
 use std::collections::BTreeMap;
 
 use super::*;
@@ -292,6 +292,27 @@ fn check_level_tabs(h: &Headless, at: &str) {
     }
 }
 
+/// The width (points) of each shown label text among `items`, in the
+/// frame's body font: measured in a frame of its own, drawn after the
+/// frames checked so it disturbs none of them.
+fn text_widths<'a>(
+    h: &mut Headless,
+    items: impl Iterator<Item = &'a crate::probe::Item>,
+) -> BTreeMap<String, f32> {
+    let texts: std::collections::BTreeSet<String> = items
+        .filter_map(|i| layout_check::visible_text(&i.label))
+        .map(str::to_owned)
+        .collect();
+    let mut widths = BTreeMap::new();
+    h.draw(|ui| {
+        for t in &texts {
+            widths.insert(t.clone(), ui.calc_text_size(t)[0]);
+        }
+    })
+    .unwrap();
+    widths
+}
+
 #[test]
 fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
     let tmp = Temp::new("ui-gate");
@@ -304,6 +325,8 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
             let Some(mut h) = renderer(size, scale) else {
                 return;
             };
+            // Each frame's widgets, for the text check after them.
+            let mut seen: Vec<(String, Vec<crate::probe::Item>)> = Vec::new();
             for scenario in SCENARIOS {
                 let (mut app, _game) = build(&mut h, &tmp, scenario);
                 for (name, tool, scope) in workspaces() {
@@ -347,6 +370,25 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     for k in unreachable_fixes(&app, &h) {
                         found.entry(k).or_default().push(at.clone());
                     }
+                    // Widgets a panel around their child cuts, and widgets
+                    // squeezed under the minimum width.
+                    for f in layout_check::check_items(&h.scene.items, &h.scene.windows) {
+                        found
+                            .entry(key(&f))
+                            .or_default()
+                            .push(format!("{at} {}", f.line()));
+                    }
+                    seen.push((at.clone(), h.scene.items.clone()));
+                }
+            }
+            // Labels whose text is wider than their widget.
+            let widths = text_widths(&mut h, seen.iter().flat_map(|(_, items)| items));
+            for (at, items) in &seen {
+                for f in layout_check::check_text(items, |t| widths.get(t).copied()) {
+                    found
+                        .entry(key(&f))
+                        .or_default()
+                        .push(format!("{at} {}", f.line()));
                 }
             }
             drop(turn);
@@ -415,6 +457,57 @@ fn the_geometry_checks_find_what_a_broken_frame_draws() {
         got.contains(&("unreachable", "(content past the window's edge)")),
         "{got:?}"
     );
+}
+
+/// The item checks reject what a broken panel draws, through the same
+/// probe and text measure the workspaces go through: a label wider than its
+/// button, a field squeezed under the minimum width, and a child wider than
+/// its panel with a button past the panel's edge. A tidy panel beside it
+/// has no findings, so the checks are not merely noisy.
+#[test]
+fn the_item_checks_reject_a_broken_panel() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let Some((_turn, mut h)) = headless() else {
+        return;
+    };
+    let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_SAVED_SETTINGS;
+    let frame = |ui: &dear_imgui_rs::Ui| {
+        ui.window("Broken panel###broken-panel")
+            .size([240.0, 160.0], Condition::Always)
+            .position([20.0, 20.0], Condition::Always)
+            .flags(flags)
+            .build(|| {
+                ui.button_with_size("A label far too long for its button##cut-text", [60.0, 24.0]);
+                ui.button_with_size("##squeezed", [6.0, 24.0]);
+                ui.child_window("rows").size([400.0, 60.0]).build(ui, || {
+                    ui.set_cursor_pos([300.0, 10.0]);
+                    ui.button_with_size("Apply##past-the-panel", [80.0, 24.0]);
+                });
+            });
+        ui.window("Tidy panel###tidy-panel")
+            .size([240.0, 160.0], Condition::Always)
+            .position([300.0, 20.0], Condition::Always)
+            .flags(flags)
+            .build(|| {
+                ui.button_with_size("Save##tidy-save", [80.0, 24.0]);
+                ui.child_window("rows").size([180.0, 60.0]).build(ui, || {
+                    ui.button_with_size("Apply##tidy-apply", [80.0, 24.0]);
+                });
+            });
+    };
+    // Content size is known from the frame before: draw it twice.
+    h.draw(frame).unwrap();
+    h.draw(frame).unwrap();
+    let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
+    let widths = text_widths(&mut h, items.iter());
+    let mut found = layout_check::check_items(&items, &windows);
+    found.extend(layout_check::check_text(&items, |t| widths.get(t).copied()));
+    let got: Vec<(&str, &str)> = found.iter().map(|f| (f.kind.id(), f.item.as_str())).collect();
+    assert!(got.contains(&("text-cut", "A label far too long for its button##cut-text")), "{got:?}");
+    assert!(got.contains(&("narrow", "##squeezed")), "{got:?}");
+    assert!(got.contains(&("outside", "Apply##past-the-panel")), "{got:?}");
+    let tidy: Vec<_> = found.iter().filter(|f| f.window.contains("tidy-panel")).collect();
+    assert!(tidy.is_empty(), "{tidy:?}");
 }
 
 /// docs/apps/studio/frame.md, "Controls": in every fixture and workspace,
