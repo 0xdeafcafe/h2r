@@ -46,6 +46,7 @@ workspace_library(
         "//build/third-party/rust:zstd",
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
+        "//crates/formats/hostfs:hostfs",
     ],
 )
 
@@ -67,5 +68,6 @@ workspace_test(
         "//build/third-party/rust:zstd",
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
+        "//crates/formats/hostfs:hostfs",
     ],
 )

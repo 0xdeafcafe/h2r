@@ -60,7 +60,7 @@ pub fn level_own(key: &TagKey) -> bool {
 pub type Index = BTreeMap<TagKey, Vec<IndexEntry>>;
 
 fn read_opt(path: &Path) -> Result<Option<String>, Error> {
-    match std::fs::read_to_string(path) {
+    match hostfs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(Error::Corrupt {
@@ -95,7 +95,7 @@ pub fn read(game: Game, root: &Path) -> Result<(Index, BTreeMap<String, LevelEnt
             });
         }
     }
-    if let Ok(rd) = std::fs::read_dir(dir.join("levels")) {
+    if let Ok(rd) = hostfs::read_dir(dir.join("levels")) {
         let mut names: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
         names.sort();
         for p in names {
@@ -109,7 +109,7 @@ pub fn read(game: Game, root: &Path) -> Result<(Index, BTreeMap<String, LevelEnt
             );
             let e = LevelEntry::from_toml(
                 &file,
-                &std::fs::read_to_string(&p).map_err(|e| Error::Corrupt {
+                &hostfs::read_to_string(&p).map_err(|e| Error::Corrupt {
                     file: file.clone(),
                     why: e.to_string(),
                 })?,

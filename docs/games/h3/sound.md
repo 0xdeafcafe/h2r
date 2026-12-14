@@ -1,14 +1,14 @@
 # Halo 3 ambient sound in the Halo 2 engine
 
 Status: Partly built (slice 9 of [import.md](import.md)). The acoustics palette (background loops, inside cluster loops, sound environments) and every sound scenery (Valhalla's 77) convert and are placed. Not yet heard in game.
-Code: `crates/games/h3-map/src/sound.rs` (`snd!` through `ugh!`), `crates/games/h3-assets/src/sounds.rs` (decode, encode, store), `crates/games/h3-convert/src/acoustics.rs` (palettes, clusters), `crates/games/h3-convert/src/sound_scenery.rs` (`ssce`), `sound_placement` in `crates/games/h3-convert/src/scenario.rs`, `sounds()` in `crates/apps/cmd-h1/src/h3_store_import.rs`, `sound_scenery_step` in `crates/apps/cmd-h1/src/h3_store_level.rs`. Tests: `h3-map/src/sound_tests.rs`, `h3-assets/src/sounds_tests.rs`, `h3-convert/src/{acoustics_tests,sound_scenery_tests,scenario_tests}.rs`.
+Code: `crates/games/h3-map/src/sound.rs` (`snd!` through `ugh!`), `crates/games/h3-assets/src/sounds.rs` (decode, encode, store), `crates/games/h3-convert/src/acoustics.rs` (palettes, clusters), `crates/games/h3-convert/src/sound_scenery.rs` (`ssce`), `sound_placement` in `crates/games/h3-convert/src/scenario.rs`, `sounds()` in `crates/games/h3-import/src/h3_store_import.rs`, `sound_scenery_step` in `crates/games/h3-import/src/h3_store_level.rs`. Tests: `h3-map/src/sound_tests.rs`, `h3-assets/src/sounds_tests.rs`, `h3-convert/src/{acoustics_tests,sound_scenery_tests,scenario_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-sound-evidence.md) (Guardian's sounds), [notes/2026-12-06-sound-scenery-evidence.md](notes/2026-12-06-sound-scenery-evidence.md) (sound scenery, Halo 2's cluster ambience).
 
 `h2 import halo3` visits every `snd!`, `lsnd` and `snde` in each source. It exports a loop's tracks once and visits the remaining standalone sounds independently of the scenario. Each failed conversion is recorded by key.
 
 The importer schedules each sound once per source. A loop’s tracks and details precede the first loop that uses them. Remaining sounds follow in tag order.
 
-The importer reads compressed samples on the calling thread and uses `import_workers::ordered` for up to four concurrent conversions. Each worker decodes, mixes, resamples, encodes and packs one sound. The caller writes tags and records variants and errors in source order, so each loop can reference only the sounds already written successfully.
+The importer reads compressed samples on the calling thread and uses `h1_import::workers::ordered` for up to four concurrent conversions. Each worker decodes, mixes, resamples, encodes and packs one sound. The caller writes tags and records variants and errors in source order, so each loop can reference only the sounds already written successfully.
 
 The run keeps up to 8,192 successful conversions as hashes and report totals, without retaining any audio. A SHA-256 digest covers the converter version, tag path, flags, class, codec, playback and scale, ranges, permutations, chunk metadata and resolved sample bytes. The digest excludes the resource datum because each map assigns its own.
 

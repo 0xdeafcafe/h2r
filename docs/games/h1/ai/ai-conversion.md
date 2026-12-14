@@ -167,7 +167,7 @@ and variant order.
 Skinning uses the two strongest influences per vertex, normalized
 to sum to one. Empty armour slots stay hidden.
 
-`crates/apps/cmd-h1/src/h1_store_import/cast/surfaces.rs` feeds the
+`crates/games/h1-import/src/import/cast/surfaces.rs` feeds the
 installed textures through the CE shader converter. Body textures use
 the 256 × 256 mip level. The Drone's wings keep their 256 × 64 alpha
 texture.

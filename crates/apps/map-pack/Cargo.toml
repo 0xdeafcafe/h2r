@@ -8,7 +8,7 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 cli-common = { path = "../cli-common" }
-content.workspace = true
+mappack-layout = { path = "../../formats/mappack-layout" }
 kernel = { path = "../../runtime/kernel", default-features = false }
 vfs.workspace = true
 xiso.workspace = true

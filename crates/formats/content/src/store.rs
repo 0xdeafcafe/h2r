@@ -33,7 +33,7 @@ pub fn default_data_root() -> PathBuf {
     }
     // The browser has no app data directory and no `$TMPDIR` (std's
     // `temp_dir` panics there): its data root is a fixed path in the page's
-    // file system.
+    // file system (docs/formats/hostfs/hostfs.md).
     #[cfg(target_arch = "wasm32")]
     return host_dirs::data().map_or_else(|| PathBuf::from("/data"), |b| b.join("data"));
     #[cfg(not(target_arch = "wasm32"))]
@@ -215,17 +215,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .to_string_lossy()
         .into_owned();
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+        hostfs::create_dir_all(parent)?;
     }
     static NEXT_FILE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = path.with_file_name(format!(".{name}.{}.{n}.tmp", timeline::process_id()));
-    let mut file = File::create_new(&tmp)?;
+    let mut file = hostfs::File::create_new(&tmp)?;
     let result = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    let result = result.and_then(|()| std::fs::rename(&tmp, path));
+    let result = result.and_then(|()| hostfs::rename(&tmp, path));
     if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = hostfs::remove_file(&tmp);
     }
     result
 }

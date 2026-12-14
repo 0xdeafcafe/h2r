@@ -27,7 +27,7 @@ installation, then stores references by key. Race flags are race checkpoints
 
 **Multiplayer-only imports.** With the Halo 1 Xbox disc supplied, even
 `--only bloodgulch` takes the biped and arms from the first campaign map
-in disc order that contains the Elite. `h1_store_import::elite_hands`
+in disc order that contains the Elite. `h1_import::import::elite_hands`
 converts the biped through `h1_objects::to_store` and follows its loose
 references to convert the assets it needs. This includes the shield's
 generated `shad` alongside its `stem` and `spas`. The importer fits the

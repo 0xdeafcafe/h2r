@@ -49,13 +49,13 @@ pub fn parse_marker(stem: &str, text: &str) -> Option<Marked> {
 pub fn marked(store: &Path, stem: &str) -> Option<Marked> {
     parse_marker(
         stem,
-        &std::fs::read_to_string(marker_path(store, stem)).ok()?,
+        &hostfs::read_to_string(marker_path(store, stem)).ok()?,
     )
 }
 
 /// Every converted level of the store, by stem.
 pub fn levels(store: &Path) -> Vec<Marked> {
-    let Ok(dir) = std::fs::read_dir(store.join("maps")) else {
+    let Ok(dir) = hostfs::read_dir(store.join("maps")) else {
         return Vec::new();
     };
     let mut out: Vec<Marked> = dir

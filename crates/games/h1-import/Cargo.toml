@@ -1,0 +1,39 @@
+[package]
+name = "h1-import"
+description = "The Halo 1 import into the tag store, for the h2 CLI and the browser (docs/games/h1/asset-store.md, \"Import CLI\")"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+assets.workspace = true
+anyhow.workspace = true
+# The data root's file system: std::fs natively, the page's in the browser.
+hostfs.workspace = true
+# The host clock (`timeline::host_clock::Instant`): std's panics in the browser.
+timeline = { path = "../../runtime/timeline" }
+# A disc read in place through the page's shared reader (`disc::DiscRef`).
+vfs.workspace = true
+xiso.workspace = true
+thiserror.workspace = true
+sha2.workspace = true
+# The data root's layout (`content::store`) and the campaign manifest.
+content.workspace = true
+# The map file's SHA-256 a source is recorded under.
+content-hash.workspace = true
+map.workspace = true
+tags.workspace = true
+h1-map = { path = "../h1-map" }
+h1-convert = { path = "../h1-convert" }
+h1-campaign = { path = "../h1-campaign" }
+h1-assets = { path = "../h1-assets" }
+h1-objects = { path = "../h1-objects" }
+h1-store = { path = "../h1-store" }
+
+[dev-dependencies]
+tag-defs-data.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

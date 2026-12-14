@@ -82,6 +82,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [web-content.md](apps/web-runtime/web-content.md): files, content and saves in the browser: the disc reader, the baked content set, and the saves and settings kept between visits
 - [web-input.md](apps/web-runtime/web-input.md): input in the browser: pads, keyboard, mouse, focus and button icons from the page
 - [wasm32-port.md](apps/web-runtime/wasm32-port.md): the game crates on `wasm32-unknown-unknown`: per crate, what stops the build and what fails at run time, and the wasm32 check that keeps the clean ones clean
+- [hostfs.md](formats/hostfs/hostfs.md): the data root's file system: `std::fs` natively, memory in the browser, one `hostfs::` call for both
 - [agent-api-render-checks.md](extensions/agent/agent-api-render-checks.md): the agent API, FrameScene checks and residual D3D work
 - [agent-api-render-passes.md](extensions/agent/agent-api-render-passes.md): the agent API, the executed frame graph as a tree (`render.passes`) and its private Off/Solo switches
 - [agent-api-host.md](extensions/agent/agent-api-host.md): the agent API, load timeline, `host.*`, lobby and `ui.*`

@@ -9,6 +9,7 @@ The `h2` binary's the Halo 1 commands: `h2 h1` and the Halo 1 import with its pa
 ## Layout
 
 - `src/h1_cmd.rs`: `h2 h1`
+- `src/h1_store_import.rs`: the CLI over `h1-import` (`crates/games/h1-import`, the import itself, shared with the browser): `h2 h1 store`, and `import` with the disc recorded as read-only
 - `src/h1_import.rs`, `src/h1_import_package.rs`: the import and its `convert` package item; `src/h1_import_tests.rs` reads what an import installed through `boot` (a dev-dependency)
 
 ## Features

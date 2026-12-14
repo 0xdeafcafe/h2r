@@ -22,6 +22,16 @@ export function agentUrl(at: { protocol: string; hostname: string; host: string 
   return `${at.protocol === "https:" ? "wss:" : "ws:"}//${at.host}${AGENT_PATH}`;
 }
 
+/** The local relay may request one installed level. The page cannot add
+ * arbitrary runtime options through the query string. */
+export function bootOptions(options: string, connected: boolean, level?: string): string {
+  if (!connected) return options;
+  if (level !== undefined && !/^halo[123]\/[a-z0-9_-]+$/i.test(level)) {
+    throw new Error("Expected a qualified level such as halo1/a10");
+  }
+  return [options, "agent=1", level && `level=${level}`].filter(Boolean).join(" ");
+}
+
 /** The runtime's agent exports, through the worker's copies in and out. */
 export interface AgentRuntime {
   open(id: number): void;

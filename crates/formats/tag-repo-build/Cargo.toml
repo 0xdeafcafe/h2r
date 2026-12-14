@@ -6,13 +6,15 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+hostfs.workspace = true
 map.workspace = true
 tags.workspace = true
 sha2 = { workspace = true }
+# A disc image's map files (`drive::disc_entries`).
+xiso.workspace = true
 
 [dev-dependencies]
 tag-defs-data.workspace = true
-xiso.workspace = true
 
 [[test]]
 name = "it"

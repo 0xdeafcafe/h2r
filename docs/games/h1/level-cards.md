@@ -13,7 +13,7 @@ render error if it has no GPU adapter.
 The Xbox disc also supplies the names, descriptions and campaign thumbnails
 for automatic imports. `h1_convert::ui::campaign_preview` reads the visible
 139×113 corner of each mission image in `ui.map`'s `sp_levels` sequence.
-The last image is the lock icon. `h1_store_import::menu_cards` fills missing
+The last image is the lock icon. `h1_import::import::menu_cards` fills missing
 `<data>/tags/halo1/levels/<map>/preview.png` files without replacing existing
 previews. A Studio campaign card takes precedence. A PC-only map with no
 disc name uses its stem.

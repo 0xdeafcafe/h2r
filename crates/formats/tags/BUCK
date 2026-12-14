@@ -55,6 +55,7 @@ workspace_library(
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:thiserror",
         "//crates/formats/content-hash:content-hash",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
     ],
 )
@@ -75,6 +76,7 @@ workspace_test(
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:thiserror",
         "//crates/formats/content-hash:content-hash",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/xiso:xiso",
@@ -97,6 +99,7 @@ workspace_test(
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:thiserror",
         "//crates/formats/content-hash:content-hash",
+        "//crates/formats/hostfs:hostfs",
         "//crates/formats/map:map",
         "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/xiso:xiso",

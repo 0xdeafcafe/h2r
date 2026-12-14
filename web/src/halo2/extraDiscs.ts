@@ -1,0 +1,59 @@
+// The visitor's other discs, beside Halo 2's: the Multiplayer Map Pack,
+// Halo 1 and Halo 3 (docs/apps/web-runtime/web-content.md, "Other discs").
+// Each is the visitor's own file, never served; the worker holds each under
+// its own read handle and the runtime reads it through its own SharedDisc
+// (crates/apps/web-runtime/src/extra.rs). Pure, so test/halo2/extraDiscs.test.ts
+// covers it without a browser.
+
+/** The discs. The order is the runtime's `extra::Kind` code. */
+export const EXTRA_KINDS = ["mappack", "halo1", "halo3"] as const;
+export type ExtraKind = (typeof EXTRA_KINDS)[number];
+
+/** What the page says about each. */
+export const EXTRA_INFO: Record<ExtraKind, { label: string; hint: string }> = {
+  mappack: { label: "Multiplayer Map Pack", hint: "Your own Halo 2 Multiplayer Map Pack disc" },
+  halo1: { label: "Halo: Combat Evolved", hint: "Your own Halo 1 disc" },
+  halo3: { label: "Halo 3", hint: "Your own Halo 3 disc" },
+};
+
+/** The runtime's `h2rt_extra_disc` code for a disc. */
+export const extraCode = (k: ExtraKind) => EXTRA_KINDS.indexOf(k);
+
+/** The worker's read handle for a disc: Halo 2's is 1 (gameWorker.ts, `DISC`). */
+export const extraHandle = (k: ExtraKind) => 2 + extraCode(k);
+
+/** The discs added, by kind. */
+export type ExtraFiles = Partial<Record<ExtraKind, File>>;
+
+/** The file the worker holds under `handle`, among Halo 2's `disc` and the extras'. */
+export function fileOf(handle: number, disc: File | null, extras: ExtraFiles | undefined): File | null {
+  if (handle === 1) return disc;
+  const kind = EXTRA_KINDS.find((k) => extraHandle(k) === handle);
+  return (kind && extras?.[kind]) || null;
+}
+
+/** An extra disc must be one image: a folder or several files are refused with why. */
+export function extraImage(files: readonly { name: string }[]): { ok: true; file: (typeof files)[number] } | { ok: false; why: string } {
+  const images = files.filter((f) => /\.(iso|xiso)$/i.test(f.name));
+  if (images.length !== 1) return { ok: false, why: "Pick one disc image (.iso or .xiso)." };
+  return { ok: true, file: images[0]! };
+}
+
+/** The discs added this visit, shared by the page's menu and the game that starts. */
+const added: ExtraFiles = {};
+const listeners = new Set<() => void>();
+
+export const addedDiscs = (): Readonly<ExtraFiles> => ({ ...added });
+export function addDisc(kind: ExtraKind, file: File) {
+  added[kind] = file;
+  listeners.forEach((f) => f());
+}
+export function removeDisc(kind: ExtraKind) {
+  delete added[kind];
+  listeners.forEach((f) => f());
+}
+/** Hear of each change; the returned function stops it. */
+export function onDiscs(f: () => void): () => void {
+  listeners.add(f);
+  return () => listeners.delete(f);
+}

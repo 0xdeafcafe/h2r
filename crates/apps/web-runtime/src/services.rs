@@ -170,14 +170,21 @@ mod enabled {
         game::plan::browser_switches(game::registration::profile_switches(hooks::Switches::defaults(), false))
     }
 
+    /// One selection for map assembly and the DVD rewrite.
+    pub fn content_set() -> crate::content::Packages {
+        let switches = page_switches();
+        crate::content::Packages::from_set(crate::content::set(&|name| switches.feature(name, true)))
+    }
+
     /// The disc as the game reads it: through the content set's rewrite,
     /// its kits on the page's button icons (`crate::content::mount`), as
     /// boot's `packages::at_boot` serves it.
     pub fn content_disc<B: vfs::Backend + 'static>(
         disc: B,
+        packages: crate::content::Packages,
+        menu: Option<&crate::levels::Menu>,
     ) -> vfs::RewriteBackend<B, workspace::PackageRewrite> {
-        let switches = page_switches();
-        crate::content::mount(disc, &|name| switches.feature(name, true), page_icons())
+        crate::content::mount(disc, packages, page_icons(), menu)
     }
 
     /// The machine whose swaps [`swapped`] raises: `frame_wait::on_swap`
@@ -212,7 +219,16 @@ mod enabled {
     /// it). `live` signs the game in to the page's Live server
     /// ([`install_live`]). A later call replaces the services kept for
     /// [`service`].
-    pub fn attach(web: &WebMachine, xbe: &[u8], live: Option<&crate::options::Live>) -> Result<(), String> {
+    pub fn attach(
+        web: &WebMachine,
+        xbe: &[u8],
+        options: &crate::options::Options,
+        menu: Option<crate::levels::Menu>,
+    ) -> Result<(), String> {
+        let live = options.live.as_ref();
+        let level = options.level.as_deref()
+            .map(|name| menu.as_ref().ok_or_else(|| format!("level {name:?}: no installed levels"))?.request(name))
+            .transpose()?;
         let runtime = Arc::clone(web.runtime());
         let kernel = Arc::clone(web.kernel());
         // The network every Live client sends through: the worker's
@@ -249,7 +265,7 @@ mod enabled {
         let view = None;
         let live = live.map(|l| install_live(&runtime, &kernel, l)).transpose()?.flatten();
         let agent = AGENT_WANTED.with(std::cell::Cell::get);
-        let (plan, game) = install_plan(&runtime, &kernel, &xapi, settings, presents, view, live.clone(), agent)?;
+        let (plan, game) = install_plan(web, &xapi, settings, presents, view, live.clone(), agent, menu, level)?;
         let agent = game.late.agent.as_ref().map(|glue| agent::relay::Relay::new(glue.agent.clone()));
         // The localized-string lookup's providers and the variant list's
         // additions, as boot installs them after its plan: our strings
@@ -723,15 +739,15 @@ mod enabled {
     /// `game::registration`'s `register_core` and `register_late`, the
     /// render stream, Forge and the simulation), with the page's services:
     /// the kernel's VFS for files, XAPI with the page's pads, settings
-    /// from the page's kept text (`crate::page_settings`), no data root, the Live HLE when the page gives `live`
+    /// from the page's kept text (`crate::page_settings`), the data root
+    /// when serving installed levels, the Live HLE when the page gives `live`
     /// ([`install_live`]; its worker and the plan's Live features run
     /// between steps: docs/apps/web-runtime/web-runtime.md, "The
     /// network"), no telemetry transport and the canvas as the presenter
     /// (`presents`). The sim's clock is the page's
     /// (`PageClock::install_host_clock`, before the machine).
     fn install_plan(
-        rt: &Arc<Runtime>,
-        k: &kernel::Kernel,
+        web: &WebMachine,
         xapi: &SharedXapi,
         settings: game::plan::Settings,
         presents: bool,
@@ -739,9 +755,18 @@ mod enabled {
         #[cfg(not(feature = "draw"))] view: Option<std::convert::Infallible>,
         live: Option<Arc<live_hle::Hle>>,
         agent: bool,
+        menu: Option<crate::levels::Menu>,
+        level: Option<game::level_boot::Request>,
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
+        let rt = web.runtime();
+        let k = web.kernel();
         let mut features = hooks::Registry::new(page_switches());
+        if let Some(menu) = &menu {
+            let extra = menu.configure_cache(&mut features, rt)?;
+            web.grow_caches(extra);
+        }
         let nowhere = std::path::Path::new("");
+        let served = menu.as_ref().map(|m| m.data.as_path()).unwrap_or(nowhere);
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {
@@ -749,7 +774,9 @@ mod enabled {
                 rt,
                 vfs: k.vfs(),
                 settings: Some(settings.clone()),
-                data_root: nowhere,
+                data_root: served,
+                campaigns: menu.as_ref().map(|m| Arc::clone(&m.campaigns)),
+                level,
                 packages: nowhere,
                 disc: nowhere,
                 live,
@@ -1317,6 +1344,8 @@ mod enabled {
                     rt: &rt,
                     vfs: None,
                     settings: Some(memory_settings()),
+                    campaigns: None,
+                    level: None,
                     data_root: nowhere,
                     packages: nowhere,
                     disc: nowhere,
@@ -1346,6 +1375,8 @@ mod enabled {
                     rt: &rt,
                     vfs: None,
                     settings: Some(memory_settings()),
+                    campaigns: None,
+                    level: None,
                     data_root: nowhere,
                     packages: nowhere,
                     disc: nowhere,
