@@ -895,7 +895,12 @@ impl Collider {
     /// polygons the build still refuses loses its smaller one, with a
     /// problem, up to [`OVERLAP_RETRIES`] times in all.
     fn compile(&mut self, portals: &[Vec<[f32; 3]>]) -> Result<Zoned> {
-        let opts = collision_build::Options::default();
+        // A structure's leaves hold 23-bit first references
+        // (`Limits::STRUCTURE`), past retail's 16.
+        let opts = collision_build::Options {
+            limits: collision_build::Limits::STRUCTURE,
+            ..Default::default()
+        };
         loop {
             match collision_build::build_zoned(&self.polys, portals, &opts) {
                 Ok(z) => return Ok(z),
