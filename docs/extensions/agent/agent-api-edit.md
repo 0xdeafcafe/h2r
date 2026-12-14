@@ -510,7 +510,8 @@ counts every change. `slot` is the patch's collision slot, `null` while it
 is not solid. `world.patch.at` reads the patch's own grid, solid or not:
 `z` and `normal` are those of the triangle under the point, and the point on
 a patch's far edge belongs to the next patch. `body` is as in
-`world.instances`.
+`world.instances`, with `patch_keys` (the keys of patch triangles among
+`keys`) and `clipped` (patch keys a query left out at its cap).
 
 Waking works as for instances. After each change publishes, the agent
 queues `Call::WakeNear` with the boxes of the solid patches the call changed,

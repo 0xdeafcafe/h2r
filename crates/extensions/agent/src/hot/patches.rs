@@ -808,6 +808,8 @@ where
             "stale": b.stale,
             "dropped": b.dropped,
             "declined": b.declined,
+            "patch_keys": b.patch_keys,
+            "clipped": b.clipped,
         });
         match id {
             None => out["patches"] = json!(set.iter().map(json_of).collect::<Vec<_>>()),

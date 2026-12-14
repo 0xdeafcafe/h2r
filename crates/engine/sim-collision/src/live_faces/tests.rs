@@ -358,11 +358,11 @@ mod patch_keys {
         s.query(Some(&set), [0.5, 0.5, 0.0], [1.5, 1.5, 2.0], &mut out);
         let hulls = out.iter().filter(|k| !is_patch(**k)).count();
         let patch = out.iter().filter(|k| is_patch(**k)).count();
-        assert_eq!(hulls, 6);
+        assert_eq!(hulls, 2, "the box is inside the cube in x and y: its z = 0 and z = 2 faces");
         assert_eq!(patch, 9, "a 1 wu box meets 3 x 3 planar cells, a key each");
         assert!(out[..hulls].iter().all(|k| !is_patch(*k)), "hull keys first");
         assert!(out[hulls..].windows(2).all(|w| w[0] < w[1]), "patch keys ascending");
-        assert_eq!((s.stats.queries, s.stats.keys, s.stats.patch_keys), (1, 15, 9));
+        assert_eq!((s.stats.queries, s.stats.keys, s.stats.patch_keys), (1, 11, 9));
     }
 
     #[test]
