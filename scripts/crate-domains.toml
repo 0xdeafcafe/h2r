@@ -2,7 +2,7 @@
 #
 # A domain is a directory: crates/<domain>/<crate>. `uses` is the full list
 # of other domains its crates may depend on; a domain always may use itself.
-# `scripts/crate-graph.py layers --check` enforces it on normal and build
+# `cargo xtask crate-graph layers --check` enforces it on normal and build
 # dependencies (dev-dependencies are free).
 #
 # `crates` places every crate, including ones that have not landed yet.

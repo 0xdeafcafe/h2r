@@ -7157,6 +7157,7 @@ dependencies = [
  "quick-xml 0.41.0",
  "quote",
  "ratatui",
+ "regex",
  "reqwest",
  "resvg",
  "rfd",

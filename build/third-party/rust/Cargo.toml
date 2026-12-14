@@ -79,6 +79,7 @@ proc-macro2 = { version = "=1.0.107", default-features = false, features = ["def
 quick-xml = { version = "=0.41.0", default-features = false, features = ["default", "overlapped-lists", "serde", "serialize"] }
 quote = { version = "=1.0.47", default-features = false, features = ["default", "proc-macro"] }
 ratatui = { version = "=0.30.2", default-features = false, features = ["all-widgets", "crossterm", "default", "layout-cache", "macros", "std", "underline-color", "widget-calendar"] }
+regex = { version = "=1.13.1", default-features = false, features = ["default", "perf", "perf-backtrack", "perf-cache", "perf-dfa", "perf-inline", "perf-literal", "perf-onepass", "std", "unicode", "unicode-age", "unicode-bool", "unicode-case", "unicode-gencat", "unicode-perl", "unicode-script", "unicode-segment"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["__rustls", "__tls", "http2", "rustls-no-provider", "stream"] }
 resvg = { version = "=0.45.1", default-features = false }
 rfd = { version = "=0.18.0", default-features = false, features = ["default", "pollster", "wayland", "wayland-backend", "wayland-client", "wayland-protocols", "xdg-portal"] }

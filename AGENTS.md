@@ -134,7 +134,7 @@ path that a doc names, update that doc in the same branch.
   lost gets a row in the area's `notes/not-adopted.md`.
 - A page lives at `docs/<group>/<crate>/` for the crate that owns it, with
   topic folders below a crate that has many pages. Move one only with
-  `scripts/docs-move.py` (dry run, then `--apply`), which repoints every
+  `cargo xtask docs-move` (dry run, then `--apply`), which repoints every
   citation. Don't rename a heading that code comments cite. For a new
   page, copy the template in `docs/meta/docs-style.md` and add one line
   to `docs/README.md`.
@@ -142,5 +142,5 @@ path that a doc names, update that doc in the same branch.
   `docs/runtime/switches.md`.
 - A lane's contract, handoff or checklist for the coordinator goes in
   your report, not in `docs/`.
-- Run `python3 scripts/docs-check.py <the docs you touched>`. Clear what
+- Run `cargo xtask docs-check <the docs you touched>`. Clear what
   it prints, or say in your report why a finding stands.

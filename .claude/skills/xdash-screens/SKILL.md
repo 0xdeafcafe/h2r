@@ -167,6 +167,6 @@ in `$RUSH_KEEP` and expire 30 days after the last touch.
 - **Stills:** chrome-devtools `resize_page` to the capture's aspect, then
   `take_screenshot` into `$RUSH_KEEP`.
 - **Docs:** keep `docs/live/web/xdash.md` and `dash-concepts.md` current, and
-  run `python3 scripts/docs-check.py <docs touched>`.
+  run `cargo xtask docs-check <docs touched>`.
 - **Off limits:** never `cargo test` (use `cargo xtask test -p`). Never
   commit `ship/deploy/live/.env` or `web/public/_ref`.

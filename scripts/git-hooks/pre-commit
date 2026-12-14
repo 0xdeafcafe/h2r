@@ -7,7 +7,7 @@
 #     (BUCK files, build/buck, build/third-party/rust) and stages them;
 #   - checks the domain layers and the game split, which need a hand edit
 #     (an exception in scripts/crate-domains.toml, a module in the split
-#     table of scripts/crate-graph.py), and refuses the commit on a finding.
+#     table of crates/tools/xtask/src/crate_graph.rs), and refuses the commit on a finding.
 #
 # Installed per clone with scripts/git-hooks/install.
 set -eu
@@ -21,7 +21,7 @@ echo "$staged" | grep -Eq '(^|/)Cargo\.(toml|lock)$|^crates/extensions/game[^/]*
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 run() { "$@" >"$log" 2>&1 || { cat "$log" >&2; echo "pre-commit: $* failed" >&2; exit 1; }; }
-run python3 scripts/crate-table.py
+run cargo xtask crate-table
 if command -v reindeer >/dev/null 2>&1; then
 	run go -C scripts/buck run . update
 else
@@ -31,12 +31,12 @@ fi
 git add -A -- docs/ARCHITECTURE.md ':(glob)**/BUCK' build/buck build/third-party/rust
 
 fail=0
-python3 scripts/crate-graph.py layers --check >/dev/null 2>&1 || {
-	python3 scripts/crate-graph.py layers --check 2>&1 | grep -vE '^(excused|formats|recompiler|runtime|platform|hooking|engine|live|extensions|tools|games|apps) ' >&2
+cargo xtask crate-graph layers --check >/dev/null 2>&1 || {
+	cargo xtask crate-graph layers --check 2>&1 | grep -vE '^(excused|formats|recompiler|runtime|platform|hooking|engine|live|extensions|tools|games|apps) ' >&2
 	fail=1
 }
-python3 scripts/crate-graph.py game-split --check >/dev/null 2>&1 || {
-	python3 scripts/crate-graph.py game-split --check 2>&1 | grep -E 'unexplained|outside|is in|->|gone' >&2
+cargo xtask crate-graph game-split --check >/dev/null 2>&1 || {
+	cargo xtask crate-graph game-split --check 2>&1 | grep -E 'unexplained|outside|is in|->|gone' >&2
 	fail=1
 }
 [ "$fail" = 0 ] || echo "pre-commit: fix the findings above (docs/dev/crate-structure.md), then commit again" >&2

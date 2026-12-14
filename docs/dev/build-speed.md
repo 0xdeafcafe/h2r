@@ -740,8 +740,8 @@ is `FAIL`: nextest missing, a build error, no disc for the disc tier.
 
 `--dry-run` prints the affected packages and the exact commands; no
 cargo runs. `cargo xtask check` runs the two `cli` checks,
-`scripts/crate-graph.py layers --check`, `scripts/crate-table.py
---check` and `scripts/docs-check.py` on the docs the branch changed.
+`cargo xtask crate-graph layers --check`, `cargo xtask crate-table
+--check` and `cargo xtask docs-check` on the docs the branch changed.
 
 What is left to the machine: a pool of build slots (section 2) is not
 part of xtask, which builds in the checkout it runs in, into that
