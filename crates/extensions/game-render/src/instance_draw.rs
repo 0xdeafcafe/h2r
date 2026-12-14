@@ -314,7 +314,7 @@ pub fn frame() {
         request(&materials_of(&all), running.as_deref());
         *held = Some(((rev, loads), groups(group_rev(rev, loads), &all, to_sun, ambient, &|m| image_of(m, running.as_deref()))));
     }
-    let mut out: Vec<(&'static str, InstanceGroup)> = held
+    let out: Vec<(&'static str, InstanceGroup)> = held
         .as_ref()
         .map(|(_, g)| {
             g.iter()
