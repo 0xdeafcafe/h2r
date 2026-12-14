@@ -6,7 +6,6 @@
 use super::{Studio, frame, hud, interact, palette, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
-use crate::app::dock::Preset;
 use crate::app::{Action, App, Doc, Surface};
 use crate::play::pair::Request;
 use crate::viewport::GizmoOp;
@@ -55,13 +54,13 @@ impl Studio {
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
             // The layout is the panels' of the page in front: Home and the
             // full-width editors have none.
-            LockLayout | DockSide | ResetLayout | LayoutDefault | LayoutMapping | LayoutContent
+            LockLayout | SidePanel | DockSide | ResetLayout
                 if app.frame.home || frame::full_width_editor(app) =>
             {
                 Some("The page in front has no panels to lay out")
             }
             LockLayout => None,
-            DockSide | ResetLayout | LayoutDefault | LayoutMapping | LayoutContent => app.frame.panels
+            SidePanel | DockSide | ResetLayout => app.frame.panels
                 [frame::panel_index(app)]
             .locked
             .then_some("The layout is locked: unlock it first"),
@@ -86,6 +85,7 @@ impl Studio {
             Review => self.show_review,
             Chat => self.console.chat_open(),
             LockLayout => !app.frame.home && app.frame.panels[frame::panel_index(app)].locked,
+            SidePanel => !app.frame.home && app.frame.docks[frame::panel_index(app)].side_open(),
             _ => false,
         }
     }
@@ -153,13 +153,18 @@ impl Studio {
                 let index = frame::panel_index(app);
                 app.frame.panels[index].locked = !app.frame.panels[index].locked;
             }
+            // The fixed regions (`app::dock::Dock`), as `layout.set` sets
+            // them: `side_open`, `side`, and back to the start.
+            SidePanel => {
+                let index = frame::panel_index(app);
+                let dock = &mut app.frame.docks[index];
+                dock.side_hidden = !dock.side_hidden;
+            }
             DockSide => {
                 let index = frame::panel_index(app);
                 app.frame.docks[index].mirror_main();
             }
-            ResetLayout | LayoutDefault => app.reset_layout(Preset::Default),
-            LayoutMapping => app.reset_layout(Preset::Mapping),
-            LayoutContent => app.reset_layout(Preset::Content),
+            ResetLayout => app.reset_layout(),
         }
     }
 

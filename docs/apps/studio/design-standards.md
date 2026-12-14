@@ -42,9 +42,9 @@ Use `controls::action_off` for a disabled command with a reason.
 | `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
 | `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
 | `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
-| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Browse rules, sky presets, restore changes |
+| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | sky presets, restore changes |
 | `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic | Edit target, new map, field pickers, lightmaps |
-| `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
+| `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](#data-views)) | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
 | `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
@@ -85,8 +85,8 @@ keep Cancel and Escape and omit the title bar close button. While a new
 map builds, the dialog disables Cancel and stays open until the job ends.
 Closing the lightmap queue leaves its jobs running.
 
-`ui/controls/actions.rs`, `form.rs` and `list.rs` test wrapping, label
-widths, pane edges and row pitch. Use `shell.capture` at 1024 × 700 and
+`ui/controls/actions.rs`, `form.rs`, `list.rs`, `pane.rs` and `page.rs` test
+wrapping, label widths, pane edges, row pitch and the data-view layouts. Use `shell.capture` at 1024 × 700 and
 at a wider size to check the whole editor, including its layout findings.
 
 ### Inspect the native kit
@@ -94,17 +94,115 @@ at a wider size to check the whole editor, including its layout findings.
 The headless [Studio API](agent-api/agent-api.md) renders the real widgets
 with sample values in `ui/controls/catalogue.rs`. Capture both densities
 when changing shared controls. The catalogue exercises selection, list
-rows, switches, form columns, wrapping commands, disabled actions and
-status colours without starting a game or changing a document.
+rows, switches, form columns, wrapping commands, disabled actions,
+status colours and the data-view kit at 260, 440 and 900 pt, with what it
+replaces, without starting a game or changing a document. The kit runs
+below the first fold, so capture it tall.
 
 ```sh
-h2 studio shell.capture '{"components":"comfortable","size":[900,640]}'
-h2 studio shell.capture '{"components":"compact","size":[900,640]}'
+h2 studio shell.capture '{"components":"comfortable","size":[1000,2400]}'
+h2 studio shell.capture '{"components":"compact","size":[1000,2400]}'
 ```
 
 Check the same controls in a working editor. The catalogue tests the
 shared styles. The enclosing editor owns its available width, overflow
 and what happens after a command.
+
+## Data views
+
+Every data view (level details, sky, environment, the tag editor and the
+rest) is built from one kit, laid out as the transform editor lays out a
+placement: a header, folds, one measured label column per section, and
+the section's commands under its values. The kit lives in
+`ui/controls/page.rs` (header, section, states), `ui/controls/form.rs`
+(rows) and `ui/controls/pane.rs` (value bars).
+
+```
+wide (900 pt)
+◆ ivory_tower_dusk_overcast_sky      ● ivory_tower · This map  3 unsaved  [Save] [Revert]
+[sky] scenarios\skies\ivory_tower\ivory_tower_dusk_overcast_sky
+──────────────────────────────────────────────────────────────────────────────────────
+▾ Identity
+  Name         Ivory Tower, dusk
+  Size  bytes  1,234,567,890,123
+▾ Lighting and fog 3
+  Exposure     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  0.50 EV
+  Fog start  m [ -5.0 ]
+               Fog start must be 0 m or more.
+               Reset section   Copy values   Paste values
+
+narrow (260 pt)
+◆ ivory_tower_dusk_ov…
+[sky] scenarios\…\dusk_sky
+● ivory_tower · … 3 unsaved
+[Save] [Revert]
+────────────────────────
+▾ Identity
+  Name    Ivory Tower, dusk
+  Render model used at
+  a distance
+  A sentence long enough
+  to wrap.
+```
+
+| Part | Call | How it holds at any width |
+|---|---|---|
+| Header | `controls::page_header`, `PageHead` | Type glyph and title in the title font, the write chip and commands at the right, the type chip and path under them, then a rule. Where the title would keep less than 160 pt, the chip and commands take a wrapping row under the path. The title is cut at its end and the path in its middle; both are whole on hover |
+| Write chip | `PageHead::write`, `WriteChip` | See below |
+| Section | `controls::page_section` | The transform editor's fold with a faint count. A long title is cut, count kept, whole on hover. The open state follows the section's id, not its title |
+| Label column | `controls::section_column` | The widest label and unit of the section, held to 45 % of the width. A longer label stacks its own value under it instead of pushing every value aside |
+| Editable field | `controls::field_row` | Value beside its label, or under it where the value would be narrower than 120 pt |
+| Read-only field | `controls::fact_row` | The value wraps in its column. A word, path or number wider than the column breaks after `,` `.` `/` `\` `_` or `-`, so nothing is cut |
+| Value bar | `controls::value_row` | The name goes above the bar when it is wider than the column or leaves less than 60 pt of bar. Numbers group their thousands past 9999 (`125,000.0 lx`) |
+| Field note | `controls::field_note` | Under the value, from the value column: why a value is invalid in `theme::ERROR`, where it came from in dim |
+| Commands | `controls::action_row` | From the value column, wrapping back to it; from the left edge where the value column has no room |
+| State | `controls::view_state`, `ViewState` | See below |
+
+### The write chip
+
+A page that writes has one write chip in its header, first among its
+commands. It is the only place a view says where an edit goes and
+whether it is written: no view draws its own **Saved** or save wording
+beside it.
+
+| Chip | Says | When |
+|---|---|---|
+| `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope`, **3 unsaved** | Changes not yet written |
+| `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` | The document matches its file |
+| `WriteChip::ReadOnly(why)` | Eye glyph, **Read only**; `why` on hover | Nothing here can change. The page turns Save off with the same reason |
+
+`unsaved` comes from comparing the document with its file, never from a
+flag that can go stale. The scope names who the write reaches (**This
+map**, **All scenarios**), so two views that write to different places
+never show the same chip.
+
+### States
+
+A view that is not simply ready says which state it is in and offers the
+next valid step. No view is a blank pane or a button greyed without a
+reason.
+
+| State | Look |
+|---|---|
+| `Loading`, `Empty`, `NoMatches`, `NoSource` | In place of the content: glyph, bold title, dim hint and one action, centred |
+| `Failed` | A band above what still shows: red rail and glyph on the soft red fill, the cause and an action |
+| `Offline`, `Stale` | The same band in amber |
+| `ReadOnly` | The same band in blue |
+
+A band's action sits at its right while its text keeps 180 pt, else under
+the text.
+
+### What the kit replaces
+
+The catalogue draws each of these beside the kit so the difference is
+visible.
+
+| Don't | Do |
+|---|---|
+| A fixed label width that cuts the label (`row_label` with a constant) | `section_column` and a row that stacks |
+| A value cut with an ellipsis | `fact_row`, which wraps |
+| **Error** in red with no cause or next step | `view_state` with the cause and an action, or `field_note` under the field |
+| A **Saved** word or badge of the view's own | The header's write chip |
 
 ## Toolbar controls
 

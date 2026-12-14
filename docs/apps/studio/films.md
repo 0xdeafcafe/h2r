@@ -1,12 +1,14 @@
 # Films & Screenshots
 
 Status: Partly built. The browser, viewer and API are built and tested on invented films. The film player has not been run against a real `h2 theater play` session, and Finder can't open a `.h2film` in Studio because Studio has no app bundle.
-Code: `crates/apps/studio/src/app/films.rs` (`Films`, `scan`, `read_film`, `read_shot`, `Player`, `FilmOp`, `opens`), `crates/apps/studio/src/app/films/png_meta.rs`, `crates/apps/studio/src/ui/films.rs` (`draw`), `crates/apps/studio/src/play/film.rs`, `crates/apps/studio/src/api/films.rs`. Tests: `crates/apps/studio/src/app/films/tests.rs`, `crates/apps/studio/src/api/films.rs` (`tests`), `crates/apps/studio/src/headless/frame_shots.rs` (`films_and_screenshots_render_the_browser_player_and_viewer`).
+Code: `crates/apps/studio/src/app/films.rs` (`Films`, `scan`, `read_film`, `read_shot`, `ClipRow`, `resolve_clips`, `add_clip`, `Player`, `ClipPlay`, `FilmOp`, `opens`), `crates/apps/studio/src/app/films/png_meta.rs`, `crates/apps/studio/src/ui/films.rs` (`draw`), `crates/apps/studio/src/play/film.rs`, `crates/apps/studio/src/api/films.rs`. Tests: `crates/apps/studio/src/app/films/tests.rs`, `crates/apps/studio/src/api/films.rs` (`tests`), `crates/apps/studio/src/headless/frame_shots.rs` (`films_and_screenshots_render_the_browser_player_and_viewer`).
 Switch: none.
 
 **Content → Films & Screenshots** (also in the command bar) lists the
 owner's recorded games and screenshots from every data root, plays a film
-in Studio's one game session, and shows a screenshot large. Each page has
+in Studio's one game session, and shows a screenshot large. It also lists
+Theater's saved clips of each film, plays a clip's range, and makes, renames
+and deletes clips. Each page has
 one large picture or grid with an inspector at the right.
 
 ```text
@@ -85,6 +87,38 @@ picture has no map or camera.
 PNG in a `screenshots` folder) opens the viewer (`films::opens`). Dropping
 either kind of file on the window does the same.
 
+### Clips
+
+A clip is a saved in and out range on a film, with a title. Studio
+keeps no clip store of its own. It reads and writes Theater's list:
+one per data root, `<root>/films/theater-clips.json`
+(`theater_ui::adapter::{Clip, load_clips, update_clips, clips_path}`).
+The list Theater's Clips tab shows is the list Studio shows. A film's id
+and its tick range identify a clip. The title is only its name.
+
+```text
+<root>/films/theater-clips.json        (Theater's list, locked on write)
+   [{film, from_tick, to_tick, title}]
+          │ load_clips                         ▲ update_clips
+          ▼                                    │
+ resolve_clips(root, clips, films) ──► ClipRow { film_path, map, tps, problem }
+          │                                    │
+          ├── inspector: Clips (browser and player)
+          └── films.clips.list / .open / .add / .rename / .delete
+```
+
+| Piece | What it does |
+|---|---|
+| Scan | `scan` reads each root's list after its films and resolves each clip to the film of the same id on the same root (`resolve_clips`). A clip lists with `problem` when its film is gone, unreadable or retired, or when its out is past the film's end (`range_problem`). A list that can't be read is in `clip_problems` |
+| Find | the browser's search matches a film by its clips' titles, and a film card counts its clips. `Films::find_clips` matches title, map and film id |
+| Open | a click on a clip (`App::open_clip`) opens its film as **Watch film** does, with the same confirmation before a running game stops. The range waits in `Films::pending_clip` through that question and goes into `Player::clip` when the film starts. A clip of the film already playing seeks at once |
+| Play | after each `theater.state`, `Player::clip_step` sends `theater.seek` to the in on the film's first state, and `theater.pause` once the film reaches the out. A seek back inside the range arms the stop again. **Replay clip** seeks to the in and plays. **Whole film** drops the range. The timeline shades the clip |
+| Make | in the player, **Mark in** takes the current tick, and **Save clip** saves in to the current tick (`Films::add_clip`). A clip with no title takes Theater's "Clip N". A range already saved is refused, as Theater does |
+| Rename, delete | in place on the clip's row. Delete asks first and leaves the film. A film's own Delete leaves its clips, which then list with the missing film as their problem |
+
+A clip in the player is tied to the session. After a restart, the clip
+is still in the list, and a click plays it again.
+
 ## Interfaces
 
 | Method | Params | Result |
@@ -93,6 +127,20 @@ either kind of file on the window does the same.
 | `screenshots.list` | `search?`, `sort?`, `root?` | `{roots, screenshots: [row]}` |
 | `film.open` | `path`, `replace?` | the player (`Player::json`) |
 | `film.control` | `op`: play, pause, seek `{tick \| seconds}`, speed `{speed}`, step `{ticks?}`, camera `{mode, player?, look?, movement?}`, screenshot, state, close | the player |
+| `films.clips.list` | `search?`, `path?` (one film's), `root?` | `{roots, clips: [clip], problems: [{file, why}]}` |
+| `films.clips.open` | `path`, `from_tick`, `to_tick`, `replace?` | the player, with `clip {root, film, title, from_tick, to_tick, ended}` |
+| `films.clips.add` | `path`, `from_tick` or `from_s`, `to_tick` or `to_s`, `title?` | `{clip}` |
+| `films.clips.rename` | `path` (or `root` and `film`), `from_tick`, `to_tick`, `title` | `{clip}` |
+| `films.clips.delete` | `path` (or `root` and `film`), `from_tick`, `to_tick` | `{deleted, clips}` (the film's clips left) |
+
+A clip row has `root`, `film` (the id), `film_path`, `title`,
+`saved_title`, `from_tick`, `to_tick`, `from_s`, `to_s`, `length_s`,
+`map` and `problem`. A clip is found by its film and range, so `root`
+and `film` name one whose film file is gone. `films.clips.open` refuses a
+clip with a problem and, like `film.open`, needs a window or `--serve`
+and `replace: true` to stop a running Studio game. Edits and opens of a
+film that is not there are `INVALID_PARAMS`. A refused edit (a range
+already saved, out of the film, or no such clip) is `REFUSED`.
 
 The fields are in [agent-api-extensions.md](agent-api/agent-api-extensions.md).
 `film.open` requires a window or `--serve`. It refuses a retired film
@@ -103,12 +151,13 @@ require a playing film.
 ## Rules and limits
 
 - Only Studio-captured film screenshots carry map and camera. The game's own `h2-<ns>.png` files have no text, so they can't use **Open level here**.
-- Delete removes a film's `.h2stats` and `.h2film.saved` too. It refuses a film while that film is playing.
+- Delete removes a film's `.h2stats` and `.h2film.saved` too. It refuses a film while that film is playing. Its clips stay in the list, with the missing film as their problem.
 - Studio has no `.app` bundle or Info.plist, so the `.h2film` document type is not registered. Opening from Finder works only through the command line or by dropping the file on the window.
 
 ## Not verified
 
 - A real `h2 theater play --editor` session: picture size, the 200 ms state poll, free-fly speed and seek progress on a long film.
+- A clip's stop on a real session: the pause lands up to one 200 ms poll after the out, so the film shows a few ticks past it.
 
 ## Related
 

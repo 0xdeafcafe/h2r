@@ -1,22 +1,26 @@
 # Game setup in Studio: skulls, campaigns, game variants, Firefight and Siege
 
 Status: Partly built. Studio edits and saves all four; the game does not yet read a skull set, honour a campaign's per-mission settings or list a campaign saved in a package.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page; `MapMode` and the modes' availability), `ui/game_setup.rs` (pages, the Rules browser and the map editors), `app/commands/catalogue.rs` (the Content rows and command bar rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page; `MapMode` and the modes' availability), `app/game_setup/game_content.rs` and `game_type.rs` (Game content and the game type page), `ui/game_setup.rs` (pages, Game content, the lenses and the map editors), `ui/game_script.rs` (the game type page and the script editor), `app/commands/catalogue.rs` (the Content rows and command bar rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
-**Content > Game content** opens game variants and their rules,
-playlists, skulls and campaigns. The command bar's **Rules script
-editor**, **Firefight** and **Siege** rows open the current script and the
-map editors; when the map cannot take one, Firefight and Siege open
-**Browse rules**, which searches the same alphabetical list as Launch.
-Select a rule to edit its script.
-**Content > Forge** edits the objects placed on a map.
+**Content > Game content** opens one searchable list of every game type,
+rules script, game variant, Forge map variant and film. A row shows its
+source, settings, checks and usage, and its actions: **Edit script**,
+**Edit variants**, **Map setup**, **Playtest**, or **Open** for a map
+variant or film. The editing actions open the row's game type page, where
+the script, the variants and the map setup are three lenses that each
+save on their own. The rest of **Content > Game content** opens game
+variants, playlists, skulls and campaigns; the command bar's **Rules
+script editor**, **Firefight** and **Siege** rows open the current script
+and the map editors, or Game content on the mode when the map cannot take
+one. **Content > Forge** edits the objects placed on a map.
 
 Three editors are pages of the Game setup document (`Doc::GameSetup`),
 which draws over the Engine bench as the game type script does:
 **Skulls** (skull sets), **Campaigns** (ordered missions of any game) and
 **Game variants** (a game type's settings as a form). Content > Skulls,
-Content > Campaigns and Content > Game variants and rules open it on that
+Content > Campaigns and Content > Game variants open it on that
 page.
 Two are editors of the Map home, next to Encounters: **Firefight** and
 **Siege**. Each one saves to the edit target as content. A skull set and
@@ -26,15 +30,18 @@ and the agent API's methods make the same edits through the same
 functions.
 
 ```
-Content > Game content             Browse rules
-+------------------------------+   +----------------------------------+
-| Game variants and rules      |   | Search rules                     |
-| Map variants                 |   | Capture the Flag | Firefight     |
-| Theater films, Clips         |   | Firefight        | Edit script   |
-| Playlists                    |   | Infection        | Map setup     |
-| Skulls                       |   | Siege            | Edit layout   |
-| Campaigns                    |   | Slayer           | Test my waves |
-+------------------------------+   +----------------------------------+
+Game content                                     Game type page: Firefight
++------------------------------------------+     +--------------------------------+
+| Search  [All|Game types|Scripts|...]     |     | [Script | Variants | Map setup] |
+| Firefight   built-in  12 settings  ok    |     |  Script: the rules editor      |
+| Slayer Pro  saved     uses: 2 playlists  |     |  Variants: this type's saved   |
+| Ascension   Forge map variant            |     |   variants, form, Save         |
+| Lockout 2   film                         |     |  Map setup: Firefight / Siege  |
+|------------------------------------------|     |  each lens: own Save, own dirty|
+| source, settings, checks, usage          |     +--------------------------------+
+| Edit script  Edit variants  Map setup    |
+| Playtest                                 |
++------------------------------------------+
 
 Firefight editor (Map home)          Siege editor (Map home)
 +--------------------------------+   +--------------------------------+
@@ -108,6 +115,20 @@ record. It refuses a name that is empty and a setting the game's clean-up
 rejects. A new variant of a type carries that engine's built-in script; a
 script's options are edited in the Game type script editor, not here.
 
+The inspector shows where Save writes (`App::variants_destination`).
+The file name comes from the variant's name, so two names can share one
+(`A:B` and `A?B` both give `A_B.h2variant`). When that file exists and is
+not the open one, the inspector warns, and **Save** (and **Save and
+launch**, which saves first) writes a copy under a free name instead
+(`Slayer Pro 2`, renaming the variant to match). **Replace it** is the
+only way to overwrite the other file (`SaveAs::Replace`).
+
+New, Open, a built-in, a saved row, another game type or Close never
+drops a changed variant. Each asks **Save**, **Discard** or **Cancel**
+first (`VariantsPage::pending`, `variants_apply`); a save that fails
+keeps the changed variant open. Closing the Game setup tab only hides
+it, so the draft stays.
+
 ### Campaigns
 
 A campaign lists its missions in play order. Each mission is a level of
@@ -133,6 +154,44 @@ optional `[[level]]` fields (`LevelInfo::check_setup`):
 | `start` | a starting location index |
 | `end` | a trigger volume name, up to 31 bytes |
 
+### Game content
+
+**Content > Game content** (`SetupAction::Hub`) shows the list in the Game
+setup document's panes until a page is picked (`App::game_content_rows`,
+cached until a save or a films rescan).
+
+| Row | From | Actions |
+|---|---|---|
+| Game type | a retail type's script (`Mode::catalogue`) | Edit script, Edit variants, Map setup (Firefight, Siege), Playtest |
+| Script | a built-in, an example or a package's `rules` item, compiled for its prefix | Edit script, Edit variants |
+| Game variant | the `game-variants` folder, under its game type (scriptless for a retail type) | Edit variants (opens that file), Playtest |
+| Map variant | Forge's packaged and saved map variants | Open (in Forge) |
+| Film | the films folder | Open (in the player) |
+
+Search matches every column; the kind filter narrows to one kind. The
+detail pane shows source, settings, checks and usage (playlist entries,
+the open variant), and each action greyed with its reason
+(`App::game_content_refusal`). Film clips are not listed.
+
+### Game type page
+
+**Edit script**, **Edit variants** and **Map setup** open one game type
+(`App::game_type_open`) in the rules editor's document (`Doc::Rules`),
+seen through three lenses:
+
+| Lens | Shows | Save writes |
+|---|---|---|
+| Script | the rules script editor | the script, to the edit target |
+| Variants | the variants that play this type, and the form | the variant, to `game-variants` |
+| Map setup | the open map's Firefight or Siege editor | the map variant of the open map |
+
+Each lens has its own dirty mark and its own Save (`App::game_type_save`).
+There is no save of all three. Opening another game type, or a new or
+opened script (New, Open, a starter), over a changed script asks
+**Save**, **Discard** or **Cancel** first (`App::rules_replace`,
+`RulesEditor::pending`); the changed script stays open until the next
+one loads, and a failed save keeps it.
+
 ### Game types & modes
 
 Firefight uses the director in `content/modes/rules/firefight.rules`.
@@ -141,7 +200,7 @@ of its module import (`firefight::script::editable_source`). The built-in
 launch uses the wave-set record so the game can supply the AI host.
 
 Firefight and Siege have extra placement tools (`app::game_setup::MapMode`).
-Selecting either script reveals **Map setup**, where you can edit and test
+Their Game content rows have **Map setup**, where you can edit and test
 placements on an open multiplayer map. **Open multiplayer map** opens the
 scenario picker. You can edit the script with no map open.
 
@@ -263,7 +322,7 @@ While the Firefight or Siege tool is open and its Overlay is on,
 
 ## Interfaces
 
-The `skulls.*`, `campaign.*`, `variants.*`, `firefight.*` and `siege.*` methods
+The `game_content.*`, `game_type.*`, `skulls.*`, `campaign.*`, `variants.*`, `firefight.*` and `siege.*` methods
 ([agent-api-extensions.md](agent-api/agent-api-extensions.md#game-setup)).
 A save goes to `package`, or else to the edit target (`NO_TARGET` when
 there is neither). Map variants are built by `variant_doc::compose`. It

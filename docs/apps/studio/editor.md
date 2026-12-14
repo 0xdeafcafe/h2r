@@ -102,7 +102,7 @@ no menu bar of its own: the menus are the system's
   them), packages, items, voices, maps, placements and commands.
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Workspace → Home** opens the start page. The strip below the global bar
+- **Go → Get Started** (Cmd+1) opens the start page. The strip below the global bar
   switches between the open level, tags and other documents. The level menu on
   the bar, named for the open level, opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.
@@ -200,7 +200,11 @@ no menu bar of its own: the menus are the system's
   changes (`App::dirty_names`): another source or map (scenario), another
   or new playlist file (playlists). Save (Save as...
   for an untitled playlist file), Discard or Cancel.
-  Quitting asks about each tool with unsaved edits in turn.
+  Quit, Restart, another map, Close scenario and Open ask one list of
+  every edit they would drop: dirty tools, string drafts, the
+  environment, a typed water height, variants, scripts and other drafts,
+  with Save all, Review per row, Discard and Cancel
+  ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit").
 
 Shortcuts include Cmd/Ctrl+O to open, Cmd/Ctrl+S to save, Shift+Cmd/Ctrl+S
 to export a map or save a playlist to a chosen path, Cmd/Ctrl+P to open Go to

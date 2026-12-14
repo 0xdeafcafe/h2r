@@ -144,8 +144,6 @@ pub(crate) enum Run {
     System(System),
     /// Agent methods (`shell.menu` answers with the first).
     Methods(&'static [&'static str]),
-    /// Listed where it goes, not built yet: off with this reason.
-    Later(&'static str),
 }
 
 /// One command.
@@ -244,8 +242,16 @@ fn lightmaps(_: &App) -> Action {
     Action::OpenLightmaps
 }
 
+fn game_content(_: &App) -> Action {
+    Action::GameSetup(SetupAction::Hub(true))
+}
+
 fn variants(_: &App) -> Action {
     Action::GameSetup(SetupAction::Page(SetupPage::Variants))
+}
+
+fn clips(_: &App) -> Action {
+    Action::OpenPage("films".to_owned())
 }
 
 fn skulls(_: &App) -> Action {
@@ -297,8 +303,6 @@ fn next_tab(app: &App) -> Action {
 fn previous_tab(app: &App) -> Action {
     step_tab(app, -1)
 }
-
-const GAME_CONTENT_LATER: &str = "Arrives with the Game content page";
 
 use Menu as M;
 use Run as R;
@@ -362,12 +366,11 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("light-lens", M::View, "Show", i::SPARKLES, "Environment", "The level's sky, water, lighting and Bake", R::Window(W::LightLens)).key(K::LightLens),
     def("review", M::View, "Show", i::CHECK, "Review", "The review queue beside the window", R::Window(W::Review)),
     def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
-    def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep the panels where they are", R::Window(W::LockLayout)),
-    def("dock-side", M::View, "Layout", i::MOVE, "Dock on the other side", "Move the side panels to the other edge", R::Window(W::DockSide)),
-    def("reset-layout", M::View, "Layout", i::UNDO, "Reset layout", "Put every panel back where it starts", R::Window(W::ResetLayout)),
-    def("layout-default", M::View, "Layout", i::LAYERS, "Default layout", "The viewport beside the Inspector and the tools", R::Window(W::LayoutDefault)),
-    def("layout-mapping", M::View, "Layout", i::LAYERS, "Mapping layout", "The viewport large, the Outliner at its right", R::Window(W::LayoutMapping)),
-    def("layout-content", M::View, "Layout", i::LAYERS, "Content layout", "The tag tree large, the Inspector beside it", R::Window(W::LayoutContent)),
+    // The three fixed regions (`app::dock::Dock`): `layout.set` sets the same.
+    def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep the side panel and the drawer as they are", R::Window(W::LockLayout)),
+    def("side-panel", M::View, "Layout", i::SLIDERS, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
+    def("dock-side", M::View, "Layout", i::MOVE, "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
+    def("reset-layout", M::View, "Layout", i::UNDO, "Reset layout", "Put the side panel and the drawer back as they start", R::Window(W::ResetLayout)),
     // Go: Get Started, the history and the tabs.
     def("command-bar", M::Go, "Find", i::COMMAND, "Command bar...", "Go to anything, run any command", R::Window(W::CommandBar)).key(K::CommandBar),
     def("quick-open", M::Go, "Find", i::SEARCH, "Quick open...", "Open a level, tag, package or voice by name", R::Window(W::QuickOpen)).key(K::Palette),
@@ -404,10 +407,9 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("text", M::Content, "Library", i::SCROLL, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Content, "Library", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
     def("films", M::Content, "Library", i::PLAY, "Captures", "Watch recorded games and browse your screenshots", R::Page("films")),
-    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants and rules", "Pick a game type, set its rules, save a variant", R::Act(variants)),
-    def("map-variants", M::Content, "Game content", i::MAP, "Map variants", "Saved Forge map variants, to open and edit", R::Later(GAME_CONTENT_LATER)),
-    def("theater-films", M::Content, "Game content", i::PLAY, "Theater films", "The game's saved films and their ranges", R::Later(GAME_CONTENT_LATER)),
-    def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Saved ranges of films, to watch again", R::Later(GAME_CONTENT_LATER)),
+    def("game-content", M::Content, "Game content", i::SWORDS, "Game content", "Game types, scripts, variants, map variants and films", R::Act(game_content)),
+    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants", "Pick a game type, set its rules, save a variant", R::Act(variants)),
+    def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Theater's saved ranges of films, in Captures", R::Act(clips)),
     def("playlists", M::Content, "Game content", i::LOG, "Playlists", "Which maps and variants a playlist rotates", R::Row(Row::Playlists)),
     def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which skulls are on and their effects", R::Act(skulls)),
     def("campaigns", M::Content, "Game content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Act(campaigns)),
@@ -438,8 +440,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
 
 /// Ids the menus had before, and the command each is now.
 pub(crate) const RENAMED: &[(&str, &str)] = &[
-    // The Browse rules dialog's place: the game variants and their rules.
-    ("game-modes", "game-variants"),
+    // The cut Rules menu's Game content (the Browse rules dialog before it).
+    ("game-modes", "game-content"),
 ];
 
 /// The command `id` names: its id or an id it had before.
@@ -499,7 +501,6 @@ pub(crate) fn off(app: &App, d: &Def) -> Option<String> {
             }
         }
         Run::Row(row) => row.needs_scenario().filter(|_| !app.session.is_open()).map(str::to_owned),
-        Run::Later(why) => Some(why.to_owned()),
         Run::Page(_) | Run::Act(_) | Run::Clip(_) | Run::System(_) | Run::Methods(_) => None,
     }
 }
@@ -515,7 +516,7 @@ pub(crate) fn action(app: &App, d: &Def) -> Option<Action> {
         Run::Page(key) => Some(Action::OpenPage(key.to_owned())),
         Run::Row(row) => Some(Action::Row(row)),
         Run::Act(f) => Some(f(app)),
-        Run::Window(_) | Run::Clip(_) | Run::System(_) | Run::Methods(_) | Run::Later(_) => None,
+        Run::Window(_) | Run::Clip(_) | Run::System(_) | Run::Methods(_) => None,
     }
 }
 
@@ -527,8 +528,9 @@ pub(crate) fn current(app: &App, d: &Def) -> bool {
         (_, "games") => front == "home",
         (_, "maps") => front == "world",
         (_, "playlists" | "forge") => front == d.id,
+        (_, "game-content") => app.game_setup.hub && app.front_doc() == Some(crate::app::Doc::GameSetup),
         (_, id @ ("skulls" | "campaigns" | "game-variants")) => {
-            front == "game-setup" && app.game_setup.page.slug() == id
+            front == "game-setup" && !app.game_setup.hub && app.game_setup.page.slug() == id
         }
         _ => false,
     }
@@ -561,7 +563,7 @@ mod tests {
             let found: Vec<&Def> = CATALOGUE.iter().filter(|d| Some(d.id) == find(old).map(|f| f.id)).collect();
             assert_eq!(found.len(), 1, "{old}");
         }
-        assert_eq!(find("game-modes").map(|d| d.id), Some("game-variants"));
+        assert_eq!(find("game-modes").map(|d| d.id), Some("game-content"));
         for (old, new) in RENAMED {
             assert!(CATALOGUE.iter().all(|d| d.id != *old), "{old} is renamed, not kept");
             assert!(find(new).is_some(), "{old} names {new}");
@@ -635,7 +637,7 @@ mod tests {
         let labels = |ids: &[&str]| ids.iter().map(|id| get(id).label).collect::<Vec<_>>();
         assert_eq!(labels(&content[0].1), ["Scenarios", "New scenario...", "Forge", "Lightmaps"]);
         assert_eq!(labels(&content[1].1), ["Tag repo", "Strings", "Fonts", "Captures"]);
-        assert_eq!(content[2].1.len(), 7);
+        assert_eq!(labels(&content[2].1), ["Game content", "Game variants", "Clips", "Playlists", "Skulls", "Campaigns"]);
         assert_eq!(labels(&content[3].1), ["Games", "Imports..."]);
         let engine = groups(Menu::Engine);
         assert_eq!(labels(&engine[0].1), ["UI", "HUD", "VR"]);
@@ -670,8 +672,8 @@ mod tests {
         assert_eq!(off(&app, get("forge")).as_deref(), Some("Open a scenario first"));
         assert_eq!(off(&app, get("games")), None);
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
-        assert_eq!(action(&app, get("map-variants")), None);
-        assert_eq!(off(&app, get("clips")).as_deref(), Some(GAME_CONTENT_LATER));
+        assert_eq!(action(&app, get("game-content")), Some(Action::GameSetup(SetupAction::Hub(true))));
+        assert_eq!(action(&app, get("clips")), Some(Action::OpenPage("films".into())));
         // A window item with no window is off and says so.
         assert!(off(&app, get("open-source")).is_some());
     }

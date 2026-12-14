@@ -18,7 +18,7 @@ Snapping, Layout). Each item is an `Entry`:
 | Entry | Is | Runs |
 |---|---|---|
 | `Def(&Def)` | a catalogue row | by its `Run`: a `WindowItem` through `run_window_item` (enabled and checked by `item_off`, `item_checked`); a `MenuCommand`'s `Action`; Cut, Copy, Paste through `clip_command` for the panel that had the keys; a page by its key; AppKit's own actions (About, Hide, Minimize, Zoom ...) down the responder chain |
-| `Panel(Panel)` | a row of View → Panels | `App::toggle_panel`, checked while the panel is open |
+| `Panel(Panel)` | a row of View → Panels: a side or drawer panel (`Panel::closable`) | `App::toggle_panel`, checked while the panel is open |
 | `RulesFind`, `RulesSelectAll` | Edit's Find and Select All while the Rules editor has the keys | its Monaco model |
 
 Agent-only rows (Codex, Account) are not in the menu bar. An off item's
@@ -30,7 +30,7 @@ command bar and `shell.menus`.
 | Studio | About, Hide, Hide Others, Show All, Quit |
 | File | New ▸, Open ▸, Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules |
-| View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸, Panels ▸ |
+| View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |
 | Go | Command bar, Quick open, Get Started, World, Back, Forward, Next and Previous tab |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits |
 | Window | Minimize, Zoom, Bring All to Front |

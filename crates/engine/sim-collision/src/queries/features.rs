@@ -13,6 +13,7 @@
 //! an `f64` local in the executable's operation order, rounded to `f32`
 //! only where the routine stores a dword. The SSE sum in `0x86f50` is
 //! `f32` throughout, as the executable's `addss` is.
+use crate::bsp::boundary::{self, SURFACE};
 use crate::bsp::{Bsp, LEAF, MAX_RING, NONE, block};
 use crate::{Bail, GuestRead};
 
@@ -47,12 +48,13 @@ pub struct Gathered {
     pub leaves: Vec<u32>,
 }
 
-/// A surface record: the plane word (bit 15 flips), the ring's first edge,
-/// the flags byte, the breakable index and the material index.
+/// A surface record: the guest's plane word (bit 15 flips,
+/// [`boundary::plane_half`]), the ring's first edge, the flags byte, the
+/// breakable index and the material index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceRow {
     pub plane: u16,
-    pub first_edge: u16,
+    pub first_edge: u32,
     pub flags: u8,
     pub breakable: u8,
     pub material: u16,
@@ -87,8 +89,8 @@ fn f(bits: u32) -> f32 {
 
 impl<G: GuestRead> Geometry<'_, G> {
     /// Plane `index` (no flip): `nx, ny, nz, d`.
-    pub fn plane(&self, index: u16) -> Result<[f32; 4], Bail> {
-        let p = self.bsp.planes.get(usize::from(index)).ok_or(Bail::Data)?;
+    pub fn plane(&self, index: impl Into<u32>) -> Result<[f32; 4], Bail> {
+        let p = self.bsp.planes.get(index.into() as usize).ok_or(Bail::Data)?;
         Ok(p.map(f))
     }
 
@@ -102,7 +104,7 @@ impl<G: GuestRead> Geometry<'_, G> {
     pub fn surface(&self, index: u32) -> Result<SurfaceRow, Bail> {
         let s = self.bsp.surfaces.get(index as usize).ok_or(Bail::Data)?;
         Ok(SurfaceRow {
-            plane: s.plane,
+            plane: boundary::plane_half(s.plane, s.flipped())?,
             first_edge: s.first_edge,
             flags: s.flags,
             breakable: s.breakable,
@@ -134,7 +136,7 @@ impl<G: GuestRead> Geometry<'_, G> {
     /// the side's vertex, then the forward (side 0) or reverse (side 1)
     /// edge, until the first edge comes round. `(edge, side)` pairs.
     pub fn ring(&self, surface: u32) -> Result<Vec<(u32, usize)>, Bail> {
-        let first = u32::from(self.surface(surface)?.first_edge);
+        let first = self.surface(surface)?.first_edge;
         let mut out = Vec::new();
         let mut e = first;
         loop {
@@ -182,7 +184,7 @@ struct Walk<'a, 'g, G> {
     radius: f32,
     /// The breakable mask: bit `i` set while breakable surface `i` stands.
     intact: Option<&'a [u32]>,
-    stack: Vec<(u16, bool)>,
+    stack: Vec<(u32, bool)>,
     /// The projection of the current reference: row and `u`, `v`.
     row: usize,
     uv: [f32; 2],
@@ -289,8 +291,8 @@ impl<G: GuestRead> Walk<'_, '_, G> {
         let l = *self.geo.bsp.leaves.get(leaf as usize).ok_or(Bail::Data)?;
         for i in 0..u32::from(l.ref_count) {
             let r = *self.geo.bsp.refs.get((l.first() + i) as usize).ok_or(Bail::Data)?;
-            let index = r.plane & !FLIP;
-            let flip = r.plane & FLIP != 0;
+            let index = r.plane;
+            let flip = r.flipped();
             if !self.stack.iter().any(|&(p, back)| p == index && back == flip) {
                 continue;
             }
@@ -317,17 +319,17 @@ impl<G: GuestRead> Walk<'_, '_, G> {
 
     /// `0x87e10`: `dist = (b*v + u*a) - d`; the back child when
     /// `dist <= r`, then the front when `dist >= -r`.
-    fn node_2d(&mut self, mut child: u16) -> Result<(), Bail> {
+    fn node_2d(&mut self, mut child: u32) -> Result<(), Bail> {
         loop {
             self.step()?;
-            if child == u16::MAX {
+            if child == NONE {
                 // Halo 2's "no surface" child: nothing to pick here.
                 return Ok(());
             }
-            if child & 0x8000 != 0 {
-                return self.pick(u32::from(child & 0x7fff));
+            if child & SURFACE != 0 {
+                return self.pick(child & !SURFACE);
             }
-            let n = *self.geo.bsp.nodes_2d.get(usize::from(child)).ok_or(Bail::Data)?;
+            let n = *self.geo.bsp.nodes_2d.get(child as usize).ok_or(Bail::Data)?;
             let [a, b, d] = [n.a, n.b, n.d].map(|x| f64::from(f(x)));
             let [u, v] = self.uv.map(f64::from);
             let dist = (b * v + u * a) - d;

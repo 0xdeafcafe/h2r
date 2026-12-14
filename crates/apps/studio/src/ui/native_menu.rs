@@ -257,7 +257,9 @@ pub(super) fn menus(_app: &App) -> Vec<Menu> {
                 }
             }
             if menu == Place::View {
-                let panels = Panel::ALL.into_iter().map(|p| item(Entry::Panel(p))).collect();
+                // The panels that can hide (`Panel::closable`); the main
+                // region's page is always there.
+                let panels = Panel::ALL.into_iter().filter(|p| p.closable()).map(|p| item(Entry::Panel(p))).collect();
                 add(&mut rows, true, vec![Row::Submenu("Panels", panels)]);
             }
             Menu { title: menu.title(), rows }
@@ -330,7 +332,7 @@ impl Studio {
                 _ => (catalogue::off(app, d).is_none(), catalogue::current(app, d)),
             },
             Entry::RulesFind | Entry::RulesSelectAll => (false, false),
-            Entry::Panel(p) => (p.closable(), app.frame.docks[super::frame::panel_index(app)].is_open(p)),
+            Entry::Panel(p) => (p.closable(), app.panel_open(p)),
         };
         State { enabled, checked }
     }
@@ -412,8 +414,14 @@ impl Studio {
                 }
                 Row::Item(item) => {
                     let state = self.native_state(app, item.entry);
+                    // Undo and Redo name the editor they act on while they
+                    // can run; the id stays the row's title.
+                    let shown = match item.entry.run() {
+                        Some(Run::Command(c)) => c.item(app).title(),
+                        _ => item.title.clone(),
+                    };
                     if ui.menu_item_enabled_selected_with_shortcut(
-                        &item.title,
+                        format!("{shown}###{}", item.title),
                         key_text(item.entry),
                         state.checked,
                         state.enabled,
@@ -548,7 +556,7 @@ mod tests {
             assert_eq!(menu_of(id), Some("Go"), "{id}");
         }
         // The layout moved from the cut Workspace menu to View.
-        for id in ["lock-layout", "reset-layout", "layout-mapping"] {
+        for id in ["lock-layout", "side-panel", "dock-side", "reset-layout"] {
             assert_eq!(menu_of(id), Some("View"), "{id}");
         }
         let clip: Vec<_> = all
@@ -562,7 +570,7 @@ mod tests {
         assert_eq!(window.len(), 3);
         assert!(window.iter().all(|(_, i)| matches!(i.entry.run(), Some(Run::System(_)))));
         let panels = all.iter().filter(|(m, i)| *m == "View" && matches!(i.entry, Entry::Panel(_))).count();
-        assert_eq!(panels, Panel::ALL.len());
+        assert_eq!(panels, Panel::ALL.iter().filter(|p| p.closable()).count());
         // The submenus of File and View.
         let file = menus.iter().find(|m| m.title == "File").unwrap();
         let subs: Vec<&str> = file

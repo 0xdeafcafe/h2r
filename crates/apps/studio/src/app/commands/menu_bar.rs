@@ -57,11 +57,9 @@ pub(crate) enum WindowItem {
     Back,
     Forward,
     LockLayout,
+    SidePanel,
     DockSide,
     ResetLayout,
-    LayoutDefault,
-    LayoutMapping,
-    LayoutContent,
 }
 
 impl WindowItem {
@@ -107,11 +105,9 @@ impl WindowItem {
         Self::Back,
         Self::Forward,
         Self::LockLayout,
+        Self::SidePanel,
         Self::DockSide,
         Self::ResetLayout,
-        Self::LayoutDefault,
-        Self::LayoutMapping,
-        Self::LayoutContent,
     ];
 
     /// Its catalogue row.
@@ -374,13 +370,14 @@ mod tests {
         assert_eq!(account_method("codex-test"), Some("codex.test"));
         assert_eq!(account_method(CODEX), None);
         // The old ids still name their command; a label in any case does too.
-        assert_eq!(resolve("game-modes").as_deref(), Some("game-variants"));
+        assert_eq!(resolve("game-modes").as_deref(), Some("game-content"));
         assert_eq!(resolve("NEW SCENARIO...").as_deref(), Some("new-map"));
         assert_eq!(resolve("copy"), None);
     }
 
     /// Firefight and Siege are the command bar's, on without a map: they
-    /// open the map mode, or say how to get one.
+    /// open the map mode, or Game content on the mode, which says how to
+    /// get one.
     #[test]
     fn firefight_and_siege_are_listed_and_on_without_a_map() {
         let mut app = App::new();

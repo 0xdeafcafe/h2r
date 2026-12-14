@@ -248,7 +248,7 @@ pub fn dialogs(app: &App) -> Reply {
 }
 
 /// `shell.dialog`: opens (`open` true, the default) or closes a dialog, as
-/// its menu item and its Cancel do. `fields` presets the New map dialog.
+/// its menu item and its Cancel do. `fields` presets the New scenario dialog.
 pub fn dialog(app: &mut App, window: bool, p: &P) -> Reply {
     use crate::app::dialogs::DialogError;
     let id = p.str("id")?;

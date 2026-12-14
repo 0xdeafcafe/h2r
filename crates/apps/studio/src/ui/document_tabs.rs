@@ -166,7 +166,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 id: "document-scripts".to_owned(),
                 glyph: theme::type_glyph::level_tab(LevelTab::Scripts),
                 on: in_scripts,
-                tip: "Scripts: HaloScript for this scenario \u{b7} Rules > Script editor for .rules".to_owned(),
+                tip: "Scripts: HaloScript for this scenario \u{b7} the command bar's Rules script editor for .rules".to_owned(),
             });
             switches.push(Switch {
                 go: Go::Cinematics,

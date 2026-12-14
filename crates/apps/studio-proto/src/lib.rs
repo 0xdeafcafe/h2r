@@ -84,6 +84,11 @@ pub mod method {
     /// Take or decline the safe start offered after a run that did not end
     /// (docs/apps/studio/frame.md, "The session and a safe start").
     pub const SESSION_SAFE_START: &str = "session.safe_start";
+    /// Get Started: the install state and what Continue would reopen, and
+    /// whether it checks out (docs/apps/studio/home.md, "Get Started").
+    pub const GET_STARTED_READ: &str = "get_started.read";
+    /// Get Started's Continue: check the held session, then reopen it.
+    pub const GET_STARTED_CONTINUE: &str = "get_started.continue";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
@@ -98,6 +103,8 @@ pub mod method {
     pub const JOB_LOG: &str = "job.log";
     /// Preview, run, inspect or cancel a local device recipe.
     pub const DEVICE_BUILD: &str = "device.build";
+    /// The devices and game content Device builds can pick from.
+    pub const DEVICES_LIST: &str = "devices.list";
 
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";
@@ -119,8 +126,8 @@ pub mod method {
     /// Each BSP's lightmap on disk, the bake's state and the World's
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
-    /// The Lightmaps window (Content > Lightmaps): open, close, its Bake
-    /// confirm and the World's shading.
+    /// The lightmaps in the World (Content > Lightmaps): show the
+    /// Environment tool's Bake section, and the World's shading.
     pub const LIGHTING_VIEW: &str = "lighting.view";
 
     pub const DOC_LIST: &str = "doc.list";
@@ -221,7 +228,7 @@ pub mod method {
     pub const CHAIN_FORWARD: &str = "chain.forward";
     pub const CHAIN_CLOSE: &str = "chain.close";
     pub const CHAIN_LAYOUT: &str = "chain.layout";
-    // Where each panel sits: read the dock, set a preset, move a panel
+    // The fixed regions: the side panel, its width, the drawer, the World tool
     // (api/layout.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
     pub const LAYOUT_GET: &str = "layout.get";
     pub const LAYOUT_SET: &str = "layout.set";
@@ -562,6 +569,13 @@ pub mod method {
     pub const VARIANTS_USE: &str = "variants.use";
     pub const VARIANTS_TARGET: &str = "variants.target";
     pub const VARIANTS_PICKER: &str = "variants.picker";
+    // Game content and the game type page (docs/apps/studio/game-setup.md;
+    // api/game_setup.rs).
+    pub const GAME_CONTENT_LIST: &str = "game_content.list";
+    pub const GAME_CONTENT_OPEN: &str = "game_content.open";
+    pub const GAME_TYPE_STATUS: &str = "game_type.status";
+    pub const GAME_TYPE_LENS: &str = "game_type.lens";
+    pub const GAME_TYPE_SAVE: &str = "game_type.save";
     pub const MAP_NEW: &str = "map.new";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
@@ -974,6 +988,18 @@ pub mod method {
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";
     pub const CINE_SET: &str = "cine.set";
+    // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
+    // editor's selection and pitch, and the paired game's preview
+    // (docs/apps/studio/camera-tracks.md).
+    pub const CAMERA_TRACK_READ: &str = "camera_track.read";
+    pub const CAMERA_TRACK_SET: &str = "camera_track.set";
+    pub const CAMERA_TRACK_NEW: &str = "camera_track.new";
+    pub const CAMERA_TRACK_IMPORT: &str = "camera_track.import";
+    pub const CAMERA_TRACK_CHECK: &str = "camera_track.check";
+    pub const CAMERA_TRACK_ASSIGN: &str = "camera_track.assign";
+    pub const CAMERA_TRACK_SELECT: &str = "camera_track.select";
+    pub const CAMERA_TRACK_SCRUB: &str = "camera_track.scrub";
+    pub const CAMERA_TRACK_PREVIEW: &str = "camera_track.preview";
     // The main menu's screens as elements (docs/apps/studio/main-menu.md).
     pub const MENU_READ: &str = "menu.read";
     pub const MENU_SET: &str = "menu.set";
@@ -982,6 +1008,12 @@ pub mod method {
     pub const FILM_OPEN: &str = "film.open";
     pub const FILM_CONTROL: &str = "film.control";
     pub const SCREENSHOTS_LIST: &str = "screenshots.list";
+    // Theater's saved clips of a film (docs/apps/studio/films.md, "Clips").
+    pub const FILMS_CLIPS_LIST: &str = "films.clips.list";
+    pub const FILMS_CLIPS_OPEN: &str = "films.clips.open";
+    pub const FILMS_CLIPS_ADD: &str = "films.clips.add";
+    pub const FILMS_CLIPS_RENAME: &str = "films.clips.rename";
+    pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";

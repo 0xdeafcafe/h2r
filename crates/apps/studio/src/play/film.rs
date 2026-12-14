@@ -9,7 +9,9 @@
 //! [`POLL`] into `app.films.player`, and the browser's and the API's
 //! [`FilmOp`]s become `theater.play`, `.pause`, `.seek`, `.speed`, `.step`,
 //! `.camera` and `.screenshot`. A screenshot gets the map, the tick, the
-//! camera and the film written into it (`films::png_meta`).
+//! camera and the film written into it (`films::png_meta`). A clip (Theater's saved
+//! range, `films::ClipPlay`) seeks to its in on the first state and is
+//! paused at its out (`Player::clip_step`).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -137,7 +139,14 @@ impl Play {
         let now = Instant::now();
         match (what, result) {
             ("state", Ok(v)) => match serde_json::from_value::<State>(v) {
-                Ok(state) => app.films.player.take_state(state, now),
+                Ok(state) => {
+                    app.films.player.take_state(state, now);
+                    // A clip seeks to its in once the film answers, and
+                    // pauses at its out.
+                    if let Some(op) = app.films.player.clip_step() {
+                        self.film_request(app, op);
+                    }
+                }
                 Err(e) => app.films.player.note = Some(format!("The film's state was unreadable: {e}")),
             },
             // The player answers state only once the film's first update has

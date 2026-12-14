@@ -57,6 +57,7 @@ pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
 pub mod string_drafts;
+pub mod pending_edits;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -344,8 +345,9 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Content > Lightmaps: the glance at the open level's lightmaps
-    /// (`ui::lightmaps_window`, `lighting.view`).
+    /// Content > Lightmaps: the World's Environment tool on its Bake
+    /// section, each BSP's lightmap and the shading views
+    /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
     /// Content > Sky: the open level's Environment tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
@@ -800,11 +802,11 @@ impl Action {
     }
 }
 
-/// Tool saves have a shared command. Independent drafts are saved by
-/// their own editors and can only be discarded together on exit.
+/// Tool saves have a shared command; an exit or a map change asks about
+/// every unsaved edit it drops in one list (`app/pending_edits.rs`).
 enum Unsaved {
     Tool(ToolKind),
-    Drafts(Vec<String>),
+    List(pending_edits::PendingList),
 }
 
 /// The answer to the unsaved-changes prompt.
@@ -1069,7 +1071,7 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
-    /// The Lightmaps window (`ui::lightmaps_window`).
+    /// The BSPs' atlas thumbnails in the Bake section (`app::lightmaps_view`).
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The Environment tool's section (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
@@ -1435,13 +1437,6 @@ impl App {
         }
     }
 
-    pub(crate) fn pending_drafts(&self) -> Option<&[String]> {
-        match &self.pending {
-            Some((_, Unsaved::Drafts(names))) => Some(names),
-            _ => None,
-        }
-    }
-
     /// Drafts can outlive their tabs. Ask about all of them, including
     /// documents outside the current map or the selected editor.
     fn unsaved_drafts(&self) -> Vec<String> {
@@ -1644,16 +1639,14 @@ impl App {
     /// Run an action. One that would drop unsaved edits is held instead,
     /// and [`Self::pending`] asks the user ([`Self::resolve`]).
     pub fn dispatch(&mut self, action: Action) {
+        // Every edit an exit or a map change drops, in one list.
+        if let Some(list) = self.pending_list_for(&action) {
+            self.pending = Some((action, Unsaved::List(list)));
+            return;
+        }
         if let Some(tool) = action.discards(self) {
             self.pending = Some((action, Unsaved::Tool(tool)));
             return;
-        }
-        if matches!(action, Action::Quit | Action::RestartStudio) {
-            let names = self.unsaved_drafts();
-            if !names.is_empty() {
-                self.pending = Some((action, Unsaved::Drafts(names)));
-                return;
-            }
         }
         self.run(action);
     }
@@ -1667,14 +1660,7 @@ impl App {
         };
         let tool = match owner {
             Unsaved::Tool(tool) => tool,
-            Unsaved::Drafts(names) => {
-                if answer == Answer::Discard && action.discards(self).is_none() && names == self.unsaved_drafts() {
-                    self.run(action);
-                } else if answer != Answer::Cancel {
-                    self.dispatch(action);
-                }
-                return;
-            }
+            Unsaved::List(list) => return self.resolve_list(action, list, answer),
         };
         if matches!(answer, Answer::Save)
             && self.edits.uses_target()
@@ -1858,9 +1844,9 @@ impl App {
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::OpenLightmaps => {
-                // The window shades the World: show the World with it.
-                self.bring_world_forward();
-                self.lightmaps_view.open = true;
+                if let Err(why) = self.show_lightmaps() {
+                    self.error(why);
+                }
             }
             Action::OpenSky => {
                 if self.choose_level_tab(level_tab::LevelTab::Environment) {

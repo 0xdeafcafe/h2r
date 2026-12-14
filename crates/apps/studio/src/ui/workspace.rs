@@ -1,6 +1,8 @@
-//! Studio Home and the tag repository's first-run setup
-//! (docs/tools/workspace/tag-workspace.md, "First start").
+//! Get Started (Home) and the tag repository's first-run setup
+//! (docs/apps/studio/home.md, "Get Started";
+//! docs/tools/workspace/tag-workspace.md, "First start").
 mod devices;
+mod get_started;
 
 use std::path::PathBuf;
 
@@ -10,7 +12,7 @@ use super::controls;
 use crate::app::{Action, App};
 use crate::theme::{self, Fonts};
 
-/// The view in Home, until the user enters an editor.
+/// The view in Get Started, until the user enters an editor.
 #[derive(Clone, Copy, Default)]
 enum Page {
     #[default]
@@ -44,6 +46,8 @@ pub struct WorkspaceUi {
     note: Option<String>,
     map_filter: String,
     source_path: String,
+    /// Why the last Continue was refused, until the next one.
+    continue_note: Option<String>,
     /// A loose map opens as part of opening its source.
     opening_map: Option<PathBuf>,
 }
@@ -109,9 +113,8 @@ pub(super) fn first_start(
     let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
-        crash_offer(ui, app);
         let title = match st.page {
-            Page::Home => "Home",
+            Page::Home => "Get Started",
             Page::Extract => "Set up Tags",
             Page::Maps => "Maps",
         };
@@ -121,23 +124,14 @@ pub(super) fn first_start(
         }
         if !matches!(st.page, Page::Home) {
             ui.same_line();
-            if controls::breadcrumb(ui, "Home", "workspace-home-back", false) {
+            if controls::breadcrumb(ui, "Get Started", "workspace-home-back", false) {
                 st.home();
                 return;
             }
         }
         ui.spacing();
         exit = match st.page {
-            Page::Home => {
-                let target = destinations(ui, app, st, fonts, can_resume);
-                if target.is_none() && matches!(st.page, Page::Home)
-                    && super::tags_side::recent_levels(ui, app, gpu, actions, pictures, fonts)
-                {
-                    Some(HomeExit::Editor)
-                } else {
-                    target
-                }
-            }
+            Page::Home => get_started::draw(ui, app, st, fonts, actions, can_resume, pictures, gpu),
             Page::Extract => extract(ui, app, st, dialogs),
             Page::Maps => maps(ui, app, st, dialogs, actions),
         };
@@ -163,87 +157,6 @@ pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: 
         }
         st.devices.draw(ui, app, fonts, dialogs);
     });
-}
-
-/// The safe start offered after a run that did not end
-/// (`App::begin_run`): the default layout and no game, or the last session.
-fn crash_offer(ui: &Ui, app: &mut App) {
-    if app.frame.safe_start.is_none() {
-        return;
-    }
-    ui.text_wrapped(
-        "Studio did not close properly last time. Start safe with the default layout and no game, or restore the last session.",
-    );
-    if controls::action(ui, "Start safe", "workspace-safe-start") {
-        app.keep_safe_start();
-        return;
-    }
-    controls::same_line_if_fits(ui, "Restore last session");
-    if controls::action(ui, "Restore last session", "workspace-safe-restore") {
-        app.restore_after_crash();
-    }
-    ui.spacing();
-}
-
-fn destinations(
-    ui: &Ui,
-    app: &mut App,
-    st: &mut WorkspaceUi,
-    fonts: &Fonts,
-    can_resume: bool,
-) -> Option<HomeExit> {
-    let ready = app.tags_root().join("repo.txt").is_file() || app.workspace.progress().is_some();
-    let repo_detail = if ready {
-        "Browse tags and inspect their references."
-    } else {
-        "Extract tags from a Halo 2 source to browse and inspect them."
-    };
-    if destination(ui, fonts, "Tags###home-repository", repo_detail) {
-        if ready {
-            return Some(HomeExit::Repository);
-        }
-        st.page = Page::Extract;
-    }
-    if destination(
-        ui,
-        fonts,
-        "Content Packages###home-packages",
-        "Manage packages, patches, and their load order.",
-    ) {
-        return Some(HomeExit::Packages);
-    }
-    if destination(
-        ui,
-        fonts,
-        "Rules###home-game-types",
-        "Browse rule scripts and set up their maps.",
-    ) {
-        return Some(HomeExit::GameTypes);
-    }
-    if destination(
-        ui,
-        fonts,
-        "Maps###home-maps",
-        "Browse maps or start a new map.",
-    ) {
-        st.page = Page::Maps;
-    }
-    if destination(
-        ui,
-        fonts,
-        "Device builds###home-devices",
-        if app.device_build.busy() {
-            "A device job is running. View its output or cancel it."
-        } else {
-            "Build, install and debug on iPhone, iPad, Apple TV, Quest or Xbox."
-        },
-    ) {
-        st.device_builds(app);
-    }
-    if can_resume && controls::action(ui, "Return to editor", "workspace-resume") {
-        return Some(HomeExit::Editor);
-    }
-    None
 }
 
 fn destination(ui: &Ui, fonts: &Fonts, label: &str, description: &str) -> bool {
@@ -363,7 +276,7 @@ fn maps(
         st.opening_map = None;
         return Some(HomeExit::Editor);
     }
-    if controls::picker(ui, "New map", "workspace-new-map") {
+    if controls::picker(ui, "New scenario", "workspace-new-map") {
         return Some(HomeExit::NewScenario);
     }
     if dialogs {
@@ -538,7 +451,7 @@ mod tests {
         assert_eq!(app.front_page(), Page::Doc(kit));
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        assert!(h.scene.find("Device builds###home-devices").is_ok());
+        assert!(h.scene.find("Devices###home-devices").is_ok());
     }
 
     /// Devices opens with nothing open at all, and a target request opens
@@ -574,7 +487,7 @@ mod tests {
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.front_page(), Page::Home);
-        assert!(h.scene.find("Device builds###home-devices").is_ok());
+        assert!(h.scene.find("Devices###home-devices").is_ok());
     }
 
     /// Home's Maps page shows the disc folder by game: a source's header
@@ -606,7 +519,7 @@ mod tests {
         app.set_content_folder(disc.clone());
         assert!(app.content_wait(std::time::Duration::from_secs(10)));
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &Step::Click("Maps###home-maps".into(), Button::Left))
+        h.step(&mut app, &Step::Click("###home-maps".into(), Button::Left))
             .unwrap();
         h.capture(&mut app, 2).unwrap();
         assert!(h.scene.find("###content-0-alpha").is_ok(), "the Custom Edition map's card");
@@ -636,23 +549,25 @@ mod tests {
             h.scene.windows
         );
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        assert!(h.scene.find("Tags").is_ok());
-        assert!(h.scene.find("Content Packages").is_ok());
-        assert!(h.scene.find("Maps###home-maps").is_ok());
-        h.step(&mut app, &click("Content Packages###home-packages"))
+        assert!(h.scene.find("Tag repo###home-repository").is_ok());
+        assert!(h.scene.find("Game content###home-packages").is_ok());
+        assert!(h.scene.find("###get-started-new").is_ok());
+        assert!(h.scene.find("###get-started-continue").is_err(), "no session, no Continue");
+        assert!(h.scene.find("###home-maps").is_ok());
+        h.step(&mut app, &click("Game content###home-packages"))
             .unwrap();
         assert!(h.scene.find("win:bench-packages").is_ok());
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tags###home-repository"))
+        h.step(&mut app, &click("Tag repo###home-repository"))
             .unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
-        h.step(&mut app, &click("Home###workspace-home-back"))
+        h.step(&mut app, &click("Get Started###workspace-home-back"))
             .unwrap();
-        h.step(&mut app, &click("Maps###home-maps")).unwrap();
+        h.step(&mut app, &click("###home-maps")).unwrap();
         assert!(
             h.scene
-                .find("New map…###workspace-new-map")
+                .find("New scenario…###workspace-new-map")
                 .is_ok()
         );
         let source = t.0.join("source");
@@ -671,9 +586,111 @@ mod tests {
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tags###home-repository"))
+        h.step(&mut app, &click("Tag repo###home-repository"))
             .unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
         assert!(app.frame.repository);
+    }
+
+    /// A saved session under `data`, as the last run wrote it.
+    fn session(data: &std::path::Path, snap: serde_json::Value) {
+        let dir = data.join("studio");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("session.json"), snap.to_string()).unwrap();
+    }
+
+    /// Every ordinary start opens on Get Started. Continue says what it
+    /// reopens, stays off while what it needs is gone, and applies only
+    /// on the click.
+    #[test]
+    fn get_started_continues_only_a_session_that_checks_out() {
+        use crate::app::ToolKind;
+
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        let t = crate::app::map_cards_tests::Temp::new("ws-continue");
+
+        // Its source is gone: Continue is off and applies nothing.
+        let gone = t.0.join("gone");
+        session(&gone, serde_json::json!({"tool": ToolKind::Hud.title(), "source": t.0.join("gone.iso")}));
+        let mut app = crate::App::new();
+        app.set_data_root(gone);
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        assert!(app.frame.home);
+        assert!(h.scene.find("###get-started-continue").is_ok());
+        h.step(&mut app, &click("###get-started-continue")).unwrap();
+        assert_ne!(app.tool, ToolKind::Hud);
+        assert!(app.continue_check().is_some_and(|plan| !plan.ok()));
+
+        // A session that checks out: nothing applies until Continue.
+        let kept = t.0.join("kept");
+        session(&kept, serde_json::json!({"tool": ToolKind::Hud.title()}));
+        let mut app = crate::App::new();
+        app.set_data_root(kept);
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        assert_ne!(app.tool, ToolKind::Hud, "an ordinary start applies nothing");
+        h.step(&mut app, &click("###get-started-continue")).unwrap();
+        assert_eq!(app.tool, ToolKind::Hud);
+        assert!(app.continue_check().is_none());
+    }
+
+    /// After a run that did not end, Get Started offers Start safe beside a
+    /// checked Continue; Continue restores the held session.
+    #[test]
+    fn get_started_after_an_interrupted_run_offers_start_safe_and_continue() {
+        use crate::app::ToolKind;
+
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("ws-interrupted");
+        let data = t.0.join("data");
+        session(&data, serde_json::json!({"tool": ToolKind::Hud.title()}));
+        std::fs::write(data.join("studio").join("running.marker"), "not a process").unwrap();
+        let mut app = crate::App::new();
+        app.set_data_root(data);
+        app.begin_run(true);
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        assert!(h.scene.find("Start safe###workspace-safe-start").is_ok());
+        assert!(h.scene.find("###get-started-forget").is_err(), "Start safe stands for Forget");
+        h.step(&mut app, &Step::Click("###get-started-continue".into(), Button::Left)).unwrap();
+        assert_eq!(app.tool, ToolKind::Hud);
+        assert!(app.frame.safe_start.is_none());
+        app.end_run();
+    }
+
+    /// Open level is the one level picker; with nothing to list, its empty
+    /// state opens a source, so a first start reaches a level without tags,
+    /// packages or the Maps page.
+    #[test]
+    fn open_level_is_the_level_picker_and_its_empty_state_opens_a_source() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        let t = crate::app::map_cards_tests::Temp::new("ws-open-level");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        h.step(&mut app, &click("Open level###get-started-open")).unwrap();
+        h.capture(&mut app, 3).unwrap();
+        assert!(h.scene.find("##here-source-path").is_ok(), "the picker's empty state");
+        let source = t.0.join("source");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("loose.map"), scenario_edit::fixture::fixture()).unwrap();
+        h.step(&mut app, &click("##here-source-path")).unwrap();
+        h.step(&mut app, &Step::Type(source.display().to_string())).unwrap();
+        h.step(&mut app, &click("Open###here-source-open")).unwrap();
+        app.wait_loads();
+        assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
     }
 }

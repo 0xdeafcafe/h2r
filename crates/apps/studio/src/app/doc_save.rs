@@ -12,7 +12,11 @@ impl App {
     pub(crate) fn doc_save_action(&self, doc: Doc) -> Option<Action> {
         Some(match doc {
             Doc::Rules if self.rules_view.enabled && !self.rules_view.model_ready() => return None,
-            Doc::Rules => Action::SaveRules,
+            // The game type page saves the lens in front, and only it.
+            Doc::Rules => match self.game_setup.game_type.lens {
+                super::game_setup::game_type::Lens::Script => Action::SaveRules,
+                lens => Action::GameSetup(super::game_setup::SetupAction::SaveLens(lens)),
+            },
             Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
             Doc::Playlists => Action::SaveHopper,
             Doc::Map => Action::Save,

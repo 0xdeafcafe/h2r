@@ -1814,7 +1814,7 @@ fn load_ready(
     // (native-shadows.md, "Cutout casters"), read for a BSP with no bundle
     // of ours (a level whose family names its sun); a bundle's sun map
     // keeps the parts solid.
-    let sun_cutouts = if bundle.is_none() {
+    let mut sun_cutouts = if bundle.is_none() {
         native_render::cutouts::world_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
     } else {
         HashMap::new()
@@ -1860,6 +1860,9 @@ fn load_ready(
         logging::info!(target: "native_world", "{} BSP {}: no halo 3 lightmap bundle for structure {checksum:#010x}; halo 3 materials draw in white light", key.map, key.index);
     }
     let h3_pack = if h3_looks.is_empty() { None } else { halo3_textures(key, checksum).map(Arc::new) };
+    if let Some(pack) = h3_pack.as_deref() {
+        sun_cutouts.extend(h3_render::world::sun_cutouts(&h3_looks, pack));
+    }
     if !h1_looks.is_empty() && hooks::native_verbose() {
         let mut by_group = BTreeMap::<&str, usize>::new();
         for look in h1_looks.values() {

@@ -4,6 +4,8 @@
 //! "Game setup").
 
 use super::*;
+use crate::app::game_setup::SetupAction;
+use crate::app::game_setup::game_content::RowAction;
 
 /// What a game setup method's example needs (the `setup` of
 /// `every_method_in_methods_has_a_test`).
@@ -43,7 +45,7 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             package(api, app, "siege-example");
         }
         // A variant to edit, and for the playlist route a playlist file.
-        m::VARIANTS_SET | m::VARIANTS_SAVE | m::VARIANTS_USE => {
+        m::VARIANTS_SET | m::VARIANTS_SAVE | m::VARIANTS_USE | m::GAME_TYPE_SAVE => {
             call(api, app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
             if name == m::VARIANTS_USE {
                 call(api, app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
@@ -326,9 +328,9 @@ fn content_forge_turns_the_mode_on_with_the_variant_in_front() {
 }
 
 #[test]
-fn the_content_menu_lists_forge_and_game_variants() {
+fn the_content_menu_lists_forge_and_game_content() {
     let rows = crate::app::commands::menu_bar::entries(&App::new());
-    for (id, label, place) in [("menu:forge", "Forge", "Content › Scenario · "), ("menu:game-variants", "Game variants and rules", "Content › Game content · ")] {
+    for (id, label, place) in [("menu:forge", "Forge", "Content › Scenario · "), ("menu:game-content", "Game content", "Content › Game content · ")] {
         let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is in the command bar"));
         assert_eq!(row.label, label);
         assert!(row.detail.starts_with(place), "{id}: {}", row.detail);
@@ -348,4 +350,178 @@ fn variants_open_brief_leaves_out_help_and_choices() {
     let full = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
     assert!(full["open"]["pages"][0]["settings"][0].get("choices").is_some());
     assert!(brief.to_string().len() < full.to_string().len());
+}
+
+/// The open variant's name, as the page holds it.
+fn open_name(app: &mut App) -> Option<String> {
+    app.variants_editor().current().map(|v| v.name())
+}
+
+/// Game content lists a custom script, a scriptless variant and the
+/// playlist entry a variant was copied into, and the game type page saves
+/// each lens to its own place: the script's save leaves the variants, the
+/// variant's save leaves the script file and the playlist file.
+#[test]
+fn game_content_lists_a_scriptless_variant_a_custom_script_and_a_copied_entry() {
+    let t = Temp::new("game-content");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "rules-example", "name": "rules-example"}));
+    call(&mut api, &mut app, m::RULES_OPEN, json!({"source": "rules \"Invented\" 1\ntype slayer\nuses slayer\n"}));
+    let saved = call(&mut api, &mut app, m::GAME_TYPE_SAVE, json!({"lens": "script", "package": "rules-example"}));
+    assert_eq!(saved["lens"], "script");
+    let script_file = PathBuf::from(saved["path"].as_str().unwrap());
+    let script_before = std::fs::read_to_string(&script_file).unwrap();
+
+    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "Copied"}));
+    let variant = call(&mut api, &mut app, m::GAME_TYPE_SAVE, json!({"lens": "variants"}));
+    assert_eq!(variant["lens"], "variants");
+    assert!(variant["path"].as_str().unwrap().ends_with("Copied.h2variant"), "{variant}");
+    assert_eq!(std::fs::read_to_string(&script_file).unwrap(), script_before, "the variant's save wrote the script");
+
+    let playlist = t.path("multiplayer_hopper.dat");
+    let playlist_before = std::fs::read(&playlist).unwrap();
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": playlist.display().to_string()}));
+    let entries = call(&mut api, &mut app, m::VARIANTS_TARGET, json!({}));
+    let first = entries["entries"][0].clone();
+    call(&mut api, &mut app, m::VARIANTS_USE, json!({"playlist": first["playlist"], "entry": first["entry"]}));
+    assert_eq!(std::fs::read(&playlist).unwrap(), playlist_before, "giving an entry the variant wrote the playlist file");
+
+    let list = call(&mut api, &mut app, m::GAME_CONTENT_LIST, json!({}));
+    let rows = list["rows"].as_array().unwrap();
+    let copied = rows.iter().find(|r| r["kind"] == "variant" && r["title"] == "Copied").expect("the saved variant is listed");
+    assert!(copied["settings"].as_str().unwrap().contains("no script"), "{copied}");
+    assert_eq!(copied["usage"], "in 1 playlist entry");
+    assert!(copied["actions"].as_array().unwrap().contains(&json!("edit-variants")));
+    let script = rows
+        .iter()
+        .find(|r| r["kind"] == "script" && r["source"] == "Package rules-example")
+        .expect("the package's script is listed");
+    assert_eq!(script["ok"], true, "{script}");
+    assert_eq!(script["game_type"], script["id"]);
+    let only_variants = call(&mut api, &mut app, m::GAME_CONTENT_LIST, json!({"kind": "variant", "search": "copied"}));
+    assert!(only_variants["rows"].as_array().unwrap().iter().all(|r| r["kind"] == "variant"));
+    assert_eq!(code_of(api.call(&mut app, m::GAME_CONTENT_LIST, json!({"kind": "clip"}))), code::INVALID_PARAMS);
+
+    // The script's own game type opens on its Variants lens with no question.
+    let opened = call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"id": script["id"], "action": "edit-variants"}));
+    assert_eq!(opened["lens"], "variants");
+    assert_eq!(opened["game_type"], script["id"]);
+    let status = call(&mut api, &mut app, m::GAME_TYPE_STATUS, json!({}));
+    assert_eq!(status["key"], script["id"]);
+    assert!(status["lenses"][2]["save_refused"].is_string(), "an invented script has no map setup: {status}");
+    assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_SAVE, json!({"lens": "map-setup"}))), code::REFUSED);
+}
+
+/// Opening another game type over a changed script, or a saved variant
+/// over a changed one, is UNSAVED unless `discard`; the page's own route
+/// waits on Save, Discard or Cancel instead.
+#[test]
+fn game_content_never_drops_a_changed_script_or_variant() {
+    let t = Temp::new("game-content-unsaved");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"id": "firefight", "action": "edit-script"}));
+    assert_eq!(app.game_type_key().as_deref(), Some("Firefight (built in)"));
+    app.rules.set_text(format!("{}\n// mine\n", app.rules.text));
+    let other = crate::play::mode::Mode::catalogue()
+        .into_iter()
+        .find(|e| e.mode != crate::play::mode::Mode::Default && e.mode != crate::play::mode::Mode::Firefight && e.mode.starter().is_some())
+        .unwrap()
+        .mode
+        .id();
+    let r = api.call(&mut app, m::GAME_CONTENT_OPEN, json!({"id": other, "action": "edit-script"}));
+    assert_eq!(code_of(r), code::UNSAVED);
+    assert!(app.rules.text.ends_with("// mine\n"));
+    // The page asks instead.
+    app.dispatch(Action::GameSetup(SetupAction::ContentOpen { id: other.clone(), act: RowAction::EditScript }));
+    assert!(app.rules.replacing.is_some());
+    assert!(app.rules.text.ends_with("// mine\n"));
+    app.rules_resolve(crate::app::rules_edit::Resolve::Cancel).unwrap();
+    assert!(app.rules.text.ends_with("// mine\n"));
+    call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"id": other, "action": "edit-script", "discard": true}));
+    assert!(!app.rules.text.ends_with("// mine\n"));
+}
+
+/// Save never overwrites a different variant saved under the same file
+/// name (`A:B` and `A?B` both give `A_B.h2variant`): it saves a copy under
+/// a free name, and only `replace` overwrites.
+#[test]
+fn a_variant_save_keeps_a_different_variant_under_the_same_file_name() {
+    let t = Temp::new("variant-names");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "A:B"}));
+    let first = call(&mut api, &mut app, m::VARIANTS_SAVE, json!({}));
+    let taken = PathBuf::from(first["path"].as_str().unwrap());
+    assert!(taken.ends_with("A_B.h2variant"), "{first}");
+    let kept = std::fs::read_to_string(&taken).unwrap();
+    // Saving the same variant again writes its own file.
+    let again = call(&mut api, &mut app, m::VARIANTS_SAVE, json!({}));
+    assert_eq!(again["path"], first["path"]);
+
+    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "A?B"}));
+    let list = call(&mut api, &mut app, m::VARIANTS_LIST, json!({}));
+    assert_eq!(list["destination"]["taken"], true, "{}", list["destination"]);
+    let copy = call(&mut api, &mut app, m::VARIANTS_SAVE, json!({}));
+    assert_ne!(copy["path"], first["path"]);
+    assert_eq!(copy["name"], "A?B 2");
+    assert_eq!(std::fs::read_to_string(&taken).unwrap(), kept, "Save overwrote a different variant");
+
+    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "A*B"}));
+    let replaced = call(&mut api, &mut app, m::VARIANTS_SAVE, json!({"replace": true}));
+    assert_eq!(replaced["path"], first["path"]);
+    assert!(std::fs::read_to_string(&taken).unwrap().contains("A*B"));
+}
+
+/// New, a file, a built-in and Close never drop a changed variant: the
+/// API refuses without `discard`, and the page's controls wait on Save,
+/// Discard or Cancel, keeping the draft when the save fails.
+#[test]
+fn a_changed_variant_is_never_replaced_or_closed_without_a_choice() {
+    use crate::app::game_setup::game_variants::{Resolve, VariantsEdit};
+    let t = Temp::new("variant-draft");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "Draft"}));
+    for params in [json!({"new": "oddball"}), json!({"close": true}), json!({"builtin": 0})] {
+        assert_eq!(code_of(api.call(&mut app, m::VARIANTS_OPEN, params.clone())), code::UNSAVED, "{params}");
+        assert_eq!(open_name(&mut app).as_deref(), Some("Draft"), "{params}");
+    }
+    let edit = |app: &mut App, e: VariantsEdit| app.dispatch(Action::GameSetup(SetupAction::Variants(e)));
+    edit(&mut app, VariantsEdit::Close);
+    assert!(app.game_setup.variants.pending.is_some());
+    assert_eq!(open_name(&mut app).as_deref(), Some("Draft"));
+    edit(&mut app, VariantsEdit::Resolve(Resolve::Cancel));
+    assert!(app.game_setup.variants.pending.is_none());
+    assert!(app.game_setup.variants.dirty());
+    // A save that fails (the folder cannot be made) keeps the draft and
+    // the question.
+    let dir = app.data_root().join("game-variants");
+    let aside = dir.with_extension("aside");
+    if dir.exists() {
+        std::fs::rename(&dir, &aside).unwrap();
+    }
+    std::fs::write(&dir, "not a folder").unwrap();
+    edit(&mut app, VariantsEdit::New(variants::GameType::Oddball));
+    edit(&mut app, VariantsEdit::Resolve(Resolve::Save));
+    assert!(app.game_setup.variants.pending.is_some());
+    assert!(app.game_setup.variants.dirty());
+    assert_eq!(open_name(&mut app).as_deref(), Some("Draft"));
+    std::fs::remove_file(&dir).unwrap();
+    if aside.exists() {
+        std::fs::rename(&aside, &dir).unwrap();
+    }
+    edit(&mut app, VariantsEdit::Resolve(Resolve::Save));
+    assert!(dir.join("Draft.h2variant").exists());
+    assert_eq!(app.variants_editor().current().map(|v| v.game_type()), Some(variants::GameType::Oddball));
+    // Discard, by the API.
+    call(&mut api, &mut app, m::VARIANTS_SET, json!({"name": "Second"}));
+    let closed = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"close": true, "discard": true}));
+    assert!(closed["open"].is_null(), "{closed}");
 }

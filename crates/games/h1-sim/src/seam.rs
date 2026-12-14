@@ -84,6 +84,7 @@ fn structure_gap(e: Error) -> &'static str {
             Bail::Alias => "a Halo 1 structure query encountered overlapping guest records",
             Bail::Trap => "a Halo 1 structure query requires traced guest memory accesses",
             Bail::Grow => "a Halo 1 structure query requires guest array growth",
+            Bail::Narrow => "a Halo 1 structure query met an id too wide for its guest field",
         },
     }
 }

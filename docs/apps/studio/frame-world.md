@@ -55,23 +55,20 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 | Live World off | **Enable Live World** starts the open level at rest |
 | Starting | the start's steps and time; after 8 s what it waits on |
 | Restarting or reconnecting | why, the restart count and backoff, or how long the link is retried |
-| Crashed, lost, failed or stopped | why, the code or signal, the log's last lines, the crash report's top frames; **Retry**, **Reconnect**, **Stop**, **Copy details** and **Open log** on every screen, each on only where it fits |
+| Crashed, lost, failed, level not loaded or stopped | why, the code or signal; one primary action for the state (**Reconnect now**, **Reload level**, **Restart game**, **Start live view**), **Stop** while something runs, and **More** with the other way out, **Copy details**, **Open log** and **Open crash report**; the log's last lines and the crash report's frames under **Technical details**. The screen scrolls inside the World at any size |
 | Connected on another level | **Open in Studio** opens the running game's level in the editor |
 | Game window open | **Snap back** returns the picture to the dock |
 
 ### World never closes
 
 The World is the level's picture and the game's loading and recovery
-screen, so it has no close button and no **Close** in its tab menu or its
-floating title, and the Workspace menu's World row (and, in the map
-workspace, the Viewport row) is off (`Panel::closable`,
-`ui/frame/docking.rs`, `ui/bar.rs`, `ui/native_menu.rs`). `Dock::close`
-leaves it open, `Dock::is_open` reads it open whatever `closed` holds,
-`Dock::restore` drops a kept `"closed": ["world"]`, and `layout.set
-{close: "world"}` is refused. It can still move, float and dock
-elsewhere. Tests: `studio::app::dock::tests::the_world_never_closes`,
-`a_stale_closed_world_in_a_kept_layout_reopens`,
-`studio::api::tests::layout_tests::the_world_cannot_be_closed`.
+screen. It sits in the main region, which never hides: View → Panels
+lists no World row, and no layout, reset, restore or
+`layout.set` hides it (`Panel::closable`, `app::dock::Region::Main`,
+`ui/native_menu.rs`). It does not float and does not move to
+another region ([frame.md](frame.md#docking)). Tests:
+`studio::app::dock::tests::the_main_region_never_hides`,
+`studio::api::tests::layout_tests::the_side_panel_moves_hides_and_comes_back`.
 
 A window built in a dock place ends on an item (`theme::settle_cursor`):
 Dear ImGui's `End()` checks that a window does not end on a cursor set

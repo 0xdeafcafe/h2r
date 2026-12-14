@@ -878,6 +878,25 @@ mod tests {
         assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
     }
 
+    /// Content > Game content (`game-content`) opens a page of the Game setup
+    /// document, not the Browse rules dialog it replaced
+    /// (docs/apps/studio/game-setup.md, "Game content").
+    #[test]
+    fn game_content_opens_as_a_page_not_a_dialog() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        let rows = crate::app::commands::menu_bar::entries(&app);
+        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game content"), "the Content menu names Game content");
+        app.dispatch(crate::app::Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
+        h.frames(&mut app, 4).unwrap();
+        assert!(app.game_setup.hub);
+        assert_eq!(app.front_doc(), Some(crate::app::Doc::GameSetup));
+        let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
+        assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
+        assert!(h.scene.windows.iter().any(|w| w.name.ends_with("###game-setup-list")), "the page's list is not drawn");
+    }
+
     /// Dedicated editor workspaces use the same three regions.
     #[test]
     fn the_default_layout_places_every_window() {
@@ -909,7 +928,7 @@ mod tests {
     }
 
     #[test]
-    fn map_panels_dock_on_either_side_and_the_repository_keeps_the_map() {
+    fn the_side_panel_moves_and_hides_the_main_region_stays_and_no_region_has_a_strip() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("workspace-panels");
         let path = source.0.join("invented.map");
@@ -918,24 +937,39 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         h.frames(&mut app, 4).unwrap();
+        // No region draws a tab strip of its own (docs/apps/studio/frame.md, "Docking").
+        let no_strips = |h: &Headless| {
+            let strips: Vec<&str> = h.scene.windows.iter().map(|w| w.name.as_str()).filter(|n| n.contains("##dock-strip")).collect();
+            assert!(strips.is_empty(), "{strips:?}");
+        };
+        no_strips(&h);
         let before = h.scene.find("win:viewport").unwrap().0;
         // The map's tags are the Map home's own tool, its scenario among them.
         assert!(app.choose_level_tab(crate::app::level_tab::LevelTab::Tags));
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:level-map-tags").is_ok());
+        no_strips(&h);
         app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
         app.frame.docks[1].mirror_main();
         h.frames(&mut app, 2).unwrap();
         let after = h.scene.find("win:viewport").unwrap().0;
-        assert!(after[0] > before[0]);
-        app.frame.docks[1].close(crate::app::dock::Panel::World);
-        app.frame.docks[1].close(crate::app::dock::Panel::Library);
+        assert!(after[0] > before[0], "the side panel at the left pushes the World right");
+        // Hidden, the side panel gives the World its width; the World stays.
+        app.frame.docks[1].side_hidden = true;
         h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("win:viewport").is_err());
-        app.frame.docks[1].open(crate::app::dock::Panel::Library);
+        let wide = h.scene.find("win:viewport").unwrap().0;
+        assert!(wide[2] - wide[0] > after[2] - after[0]);
+        assert!(h.scene.find("win:side-rail").is_err());
+        // Choosing a tool shows it again.
+        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+        h.frames(&mut app, 2).unwrap();
+        assert!(app.frame.docks[1].side_open());
+        assert!(h.scene.find("win:side-rail").is_ok());
+        // The Tags home has no Inspector strip over it.
         app.frame.repository = true;
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:here-library").is_ok());
+        no_strips(&h);
         assert_eq!(app.loaded_map(), Some("invented"));
     }
 
@@ -1412,8 +1446,12 @@ mod tests {
         call(&mut agent, m::SHELL_OPEN, serde_json::json!({ "tag": "itmc" }));
         call(&mut agent, m::SHELL_FOCUS, serde_json::json!({ "doc": weap_id }));
         call(&mut agent, m::SHELL_CLOSE, serde_json::json!({ "doc": weap_id }));
-        let a = call(&mut window, m::SHELL_TABS, serde_json::Value::Null);
-        let b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
+        let mut a = call(&mut window, m::SHELL_TABS, serde_json::Value::Null);
+        let mut b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
+        // `body` is what the last frame drew: only the window draws one.
+        assert_eq!(a["body"], "dock");
+        a.as_object_mut().unwrap().remove("body");
+        b.as_object_mut().unwrap().remove("body");
         assert_eq!(a, b);
         assert_eq!(window.tool, agent.tool);
     }

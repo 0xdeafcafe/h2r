@@ -1,8 +1,8 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Rules**, **Maps** or [**Device builds**](home.md#device-builds).
+Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Game content**, **Rules**, **Tag repo** and **Disc and maps**.
 
-Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Go → Get Started** (Cmd+1) brings the page forward while the map and its edits remain open.
+**Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -47,11 +47,11 @@ The words, one each across the window and the guide:
  +---------------------------------------------------------------------------+
 ```
 
-**View → Layout** and **View → Panels** control the layout ([Docking](#docking)): the
-panels sit where the user puts them, a layout is kept per workspace, and the
-lock keeps the arrangement as it is. While the layout is editable, drag a
-divider to size the two places it parts; the Scenario tags column beside a tag
-has a grip of its own.
+**View → Layout** and **View → Panels** control the layout ([Docking](#docking)): three
+fixed regions (the page, the side panel at its left or right, the drawer),
+a layout kept per workspace, and the lock that keeps it as it is. While the
+layout is editable, drag a divider to size the side panel or the drawer; the
+Scenario tags column beside a tag has a grip of its own.
 
 ### Where each kind of item goes
 
@@ -63,12 +63,13 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 |---|---|
 | Menus (Content, Engine, Live, Package, the game's session) | the global bar, and nothing else; the menu bar's menus are the system's ([Menus](#menus)) |
 | Device builds and job status | **Devices** in the global bar opens the Devices page; its job status stays on the button |
-| The two homes, **World** and **Tags** | the switch at the left of the document row; the default dock omits both tabs even when only Tags is available |
+| The two homes, **World** and **Tags** | the switch at the left of the document row; the main region shows the one in front and draws no tab of its own |
 | Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
 | Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
 | Chain links | the right end of the document row, when the row is 640 points or wider |
-| A Map home tool | its icon on the place's rail, or a tab where the place has no rail ([Docking](#docking)) |
-| Drawer panels, the Inspector | tabs of the dock's places |
+| A Map home tool | its icon on the side panel's rail ([Docking](#docking)) |
+| Drawer panels | the drawer row's tabs |
+| The Inspector | the side panel, while no World tool is in front |
 | The viewport's own controls | the World toolbar, inside the World panel |
 
 ### Menus
@@ -92,17 +93,16 @@ catalogue ──► menu bar (macOS NSMenu, or drawn in the window)
 | Studio | About, Hide, Hide Others, Show All, Quit |
 | File | New ▸ (picture, scenario from mesh, playlist files), Open ▸ (disc or scenario, maps folder, package, playlist file), Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules. Edit follows the panel with the keys |
-| View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸, Panels ▸ |
+| View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout: the fixed regions, as `layout.set` sets them), Panels ▸ (the side and drawer panels) |
 | Go | Command bar, Quick open, Get Started (Cmd+1), World, Back, Forward, Next and Previous tab |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts |
-| Content (bar) | Scenario: Scenarios, New scenario, Forge, Lightmaps. Library: Tag repo, Strings, Fonts, Captures. Game content: Game variants and rules, Map variants, Theater films, Clips, Playlists, Skulls, Campaigns. Sources: Games, Imports |
+| Content (bar) | Scenario: Scenarios, New scenario, Forge, Lightmaps. Library: Tag repo, Strings, Fonts, Captures. Game content: Game content (game types, scripts, variants, map variants and films), Game variants, Clips, Playlists, Skulls, Campaigns. Sources: Games, Imports |
 | Engine (bar) | Interface: UI, HUD, VR. Live game: Session, Rendering, Objects |
 
 Rules scripts, Firefight, Siege, cinematics and Place water are command
-bar rows only. Map variants, Theater films and Clips are listed off until
-the Game content page arrives. Tests in `catalogue.rs` hold that no id
+bar rows only. Tests in `catalogue.rs` hold that no id
 sits in two menus, no key is bound twice, and every id the menus had
 before resolves to one place.
 
@@ -223,64 +223,53 @@ answers its `key`.
 
 ### Docking
 
-A tag document with only Inspector above it and a tool rail uses the
-whole panel. The rail menu keeps Float, Dock and Close available.
+The window under the page strip is three fixed regions (`app::dock`, drawn
+by `ui/frame/docking.rs`). A panel's region never changes: nothing floats,
+nothing is dragged from one region to another, and there are no layout
+presets.
 
-Every panel is a tab of a place in the window's dock (`app::dock`, drawn by
-`ui/frame/docking.rs`): World, Tags (the tag tree), Inspector (the Bench),
-the Map home's tools (Outliner, Scenario tags, Environment, Geometry,
-Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics) and the drawer's
-Console, Problems, Jobs, Pending edits and Imports. Imports stays at the foot of the workspace, including when restoring layouts that place it beside Inspector or in a floating window. A place is a strip of tabs over the front panel;
-places are split side by side or one over the other.
+```text
++-----------------------------+-+--+---------------------+
+| main: the page in front     ||| R | the tool's name     |
+| World (the viewport) or     ||| A +---------------------+
+| Tags (the tag tree)         ||| I | side: the Inspector |
+|                             ||| L | or a World tool     |
++-----------------------------+-+--+---------------------+
+| drawer: Console, Problems, Jobs, Pending edits, Imports |
++---------------------------------------------------------+
+| drawer row: the five tabs, the status                   |
++---------------------------------------------------------+
+```
 
-| Do | Result |
-|---|---|
-| Drag a tab over the middle of a place, or its strip | The panel becomes a tab of that place |
-| Drag a tab over a side of a place | The panel splits beside it, on that side |
-| Drag a tab along the window's left, right or bottom edge | The panel takes a place along the whole edge |
-| Drag a tab outside the dock (the bar, the drawer row) | The panel floats there |
-| Right-click a tab | **Float**, **Close**, **Dock left**, **Dock right**, **Dock at the bottom** |
-| Close a tab (the cross at the strip's right) | The panel hides and keeps its place |
-| A floating panel's title | Drag to move, the corner to size, the layers button to dock it back, the cross to close it |
+| Region | Holds | Chosen by |
+|---|---|---|
+| Main | World or Tags | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
+| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Scenario tags, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
+| Drawer | one of Console, Problems, Jobs, Pending edits and Imports, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
 
-A place with two or more of the Map home's tools shows them as a **rail**
-(`rail_tools`, `rail_rect` in `ui/frame/docking.rs`):
+No region draws a tab strip of its own: no `##dock-strip-*` window exists,
+over the World or over the Tags home. A region with nothing to show now (no
+level open, the Inspector while the tools are in front) takes no room.
+
+The World's tools sit on the side panel's **rail** (`rail_tools`,
+`rail_rect` in `ui/frame/docking.rs`):
 
 | Rail | Rule |
 |---|---|
-| Look | A strip of icon buttons, one a tool, along the place's outer edge; the front tool's icon is lit and a tooltip names the tool |
-| Click | Brings the tool to the front of its place and picks it for the map (`choose_level_tab`, so the shortcuts and `chain.layout {level_tab}` agree) |
-| Drag, right-click | Move the tool like a tab; the tab menu |
-| Side | The edge of the place nearer the window's edge, so the rail follows the place to the left or the right |
-| Strip | None where a rail is: the tool's name heads its body; another panel of the place (the Inspector) is a tab in a strip over it |
-| Moving | A tool dragged to another place leaves this rail and joins that place's rail, or is a tab there while it is the only tool |
-
-A drag shows where the panel would land: the place or the half of it is
-filled, and let go at once. A place with more tabs than fit shows the
-rest under `+n`. A divider drags the share of the two places it parts; a
-double-click gives the share back to the window. A place with no panel that
-can show now (no level open, the Inspector hidden by the tools) takes no room.
-
-The layout starts as one of three presets (View → Layout →
-Default, Mapping, Content layout): **Default** keeps the viewport at the left, the
-Inspector and the tools in one place at the right and the drawer under them;
-**Mapping** makes the viewport large with the Outliner and Scenario tags in two
-places at its right; **Content** puts the tag tree large with the Inspector
-beside it. **Reset layout** is Default. Every panel is a row of View → Panels,
-checked while open; a row shows or
-closes it, a tool's row also picks the tool.
+| Look | A strip of icon buttons, one a tool, along the side panel's outer edge; the front tool's icon is lit and a tooltip names the tool. The tool's name heads its body (`##side-head`) |
+| Click | Picks the tool for the map (`choose_level_tab`, so the shortcuts and `chain.layout {level_tab}` agree) |
+| Edge | The side panel's edge nearer the window's edge, so the rail follows the panel to the left or the right |
 
 | Part | Rule |
 |---|---|
-| Two homes | The [workspace switch](studio-redesign.md#the-document-strip) groups **World**, **Tags**, **Scripts** and **Cinematics** ahead of documents. The viewport and tag tree share a place by default. In separate places both show |
-| HUD tab | The HUD tab includes the HUD label before the source name to distinguish it from the open map |
-| The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
-| Width | The main divider follows the window until a drag pins it: the active tool’s width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
-| Drawer | The row's tabs open and close Console, Problems, Jobs, Pending edits and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
-| Kept | One dock for the repository and one for the map, with the floats and the closed panels, in the session (`Frame::docks`, `app/restore.rs`); a panel a session did not know sits beside the Inspector |
-| Lock | **Lock layout** stops the drags, the menu rows and `layout.set` |
+| Side panel | At the right by default; **View → Layout → Side panel on the other edge** moves it (`layout.set {side}`). **View → Layout → Side panel** hides it (`layout.set {side_open}`) and shows it again; a hidden side panel gives the main region its width. Choosing a World tool (the rail, a menu, `chain.layout {level_tab}`, Content → Lightmaps) shows it again |
+| Width | The divider between main and side follows the window until a drag pins it: the active tool's width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned width); a double-click lets go too (`Dock::side_width`) |
+| Drawer | The row's tabs open and close the five panels; a drag of the divider over the drawer sets its height, a double-click gives it back (`Widths::drawer`). The row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
+| Menus | View → Panels lists the side and drawer panels, checked while open: a side panel's row shows the side panel (a tool's row also picks the tool) or hides it when it already shows; a drawer panel's row opens or closes the drawer on it (`App::toggle_panel`). **View → Layout → Reset layout** puts both workspaces back to the default |
+| Kept | One layout for the repository and one for the map (the side's edge, whether it shows, its pinned width) in the session (`Frame::docks`, `app/restore.rs`). A session kept before the regions were fixed (a tree of places and floating panels) loads with the default layout and the rest of the session (`Dock::restore`) |
+| Lock | **Lock layout** stops the divider drags, the side panel's rows and `layout.set`'s side and size keys |
 
-`layout.get` and `layout.set` read and move the dock
+`layout.get` and `layout.set` read and set the regions
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
 
 While a tag of an open level is on the Bench, the World and the tag tree take
@@ -290,8 +279,7 @@ and the selection are untouched, so going back to the level finds them as they
 were, and a parked World releases captured input.
 
 The tag head's **World
-beside** switch shows it next to the tag to compare. A floating World or tag
-tree stays. A share set for the class in front (below) also shows the World.
+beside** switch shows it next to the tag to compare. A share set for the class in front (below) also shows the World.
 
 The viewport's share follows what is in front of the Bench
 (`app::bench_share`); a share the user sets beats it, per class.
@@ -321,7 +309,7 @@ stack use the full work area. The Drawer uses the space above its row when it is
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tools, each a panel of the dock beside the viewport (Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
@@ -355,11 +343,12 @@ The window keeps what a restart and the next start show in
 | Last good copy | Each write first copies the readable `session.json` it replaces to `session.last-good.json` |
 | Damaged file | A `session.json` that is not JSON is logged and the last good copy is read in its place |
 | Run marker | `running.marker` (the process id) is written when a window run starts (`App::begin_run`) and removed at its clean close (`App::end_run`). A marker left by a process that is gone means the run did not end; one whose process is alive belongs to another Studio and is left alone |
-| Safe start | After a run that did not end, a start that would restore the session applies nothing: Home shows over the default layout, no game window is reopened and no game starts. Home offers **Start safe** (keep the defaults) or **Restore last session** (apply the held session, `App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
-| While offered | The session on disk is not rewritten, so quitting without choosing keeps it |
+| Ordinary start | The session is read and held, not applied: Get Started shows over the default layout and no game starts. **Continue** names what it reopens and checks it first (`App::continue_check`, `App::continue_session`); see [Get Started](home.md#get-started) |
+| Safe start | After a run that did not end, Get Started also warns that the run did not end and offers **Start safe** (keep the defaults, drop the held session). **Continue** is the restore: it shows what it brings back and is checked like any Continue (`App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
+| While held | The session on disk is not rewritten while it is held and the user has opened nothing else, so quitting from Get Started keeps it. Saving is never off otherwise: once the user opens a level, a package, the repository or a document, that is the session saved, and a safe start with nothing held or one the user moved on from is withdrawn (`App::settle_continue`) |
 
-A start that names a document or a `--restore` file never offers it: it does
-not read the session.
+A start that names a document (`--map`, `--tool`, ...) skips Get Started and
+does not read the session; a `--restore` file (a restart) applies at once.
 
 ## Controls
 
@@ -540,21 +529,22 @@ a BSP row or a surface to enter geometry editing.
 map. **New screen tag…** in UI Screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
 open the same type and path picker (`ui/new_tag.rs`). Studio writes a tag source
-with schema defaults into the selected package and opens its source tab.
+with schema defaults into the selected package and opens its source tab (a
+camera track starts from the default unit track: [camera-tracks.md](camera-tracks.md)).
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
 The Scenario home keeps the viewport beside the map's tools
 (`ui/frame/level_panel.rs`, `app::level_tab::LevelTab`): each tool is a
-panel of the dock, tabs of one place at the viewport's right until the user
-drags them elsewhere ([Docking](#docking)). Studio saves the last tool for
+panel of the side panel, on its rail at the viewport's right or left
+([Docking](#docking)). Studio saves the last tool for
 each level in the session.
 
 | Part | Rule |
 |---|---|
 | Width | Tools take a quarter of the room, bounded to 340–420 points. On narrower windows the Outliner can shrink to 256 points including the tool rail. The viewport keeps 260 where space permits (`level_panel::width`) |
 | Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
-| Kept | The session keeps the dock, with the Scenario tags column's width and the tag sheet's aside (`Frame::widths`, `app/restore.rs`) |
+| Kept | The session keeps the layout, with the Scenario tags column's width and the tag sheet's aside (`Frame::widths`, `app/restore.rs`) |
 
 | Tool | In the column |
 |---|---|

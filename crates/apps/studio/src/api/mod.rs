@@ -133,6 +133,7 @@ mod director;
 mod playlists;
 mod playtest;
 mod scenario;
+pub(crate) mod camera_track;
 pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
 pub(crate) mod encounters;
@@ -327,6 +328,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"choice":"safe|restore"}"#,
         r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
         r#"{"choice":"safe"}"#,
+    ),
+    def(
+        m::GET_STARTED_READ,
+        "Get Started as the window shows it: whether it is showing (home), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off and the parts left out. continue is null when no session is held",
+        "{}",
+        r#"{"home":"boolean","content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string]}","continue_failed":"string|null"}"#,
+        "{}",
+    ),
+    def(
+        m::GET_STARTED_CONTINUE,
+        "Get Started's Continue: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "{}",
+        r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
+        "{}",
     ),
     def(
         m::SOURCE_OPEN,
@@ -701,17 +716,17 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LAYOUT_GET,
-        "Where each panel of the window sits (the workspace in front: map or repository). The tree of places and splits (`tree`: `tabs` with the `active` one, or `split` across or down with its `ratio` and whether it `follows_window`), the panels that `floating` with their rects, those `closed`, and each panel's `state` (docked or floating), `open`, the panels it shares a place `with`, whether it was `shown` in the last frame and its `rect` there. Every panel of the Window menu is listed: world, library (the Tags home), inspector, outliner, tags (the scenario's), environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics, console, problems, jobs, patches, imports",
+        "The window's three fixed regions for the workspace in front (map or repository): the main region (world or library, the Tags home), the side panel (the inspector or a World tool: outliner, tags, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window), and the drawer under both (`drawer`: console, problems, jobs, patches or imports, null when closed; `drawer_height`, null for the default share). `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null follows the share). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`. Nothing floats and nothing moves between regions",
         "{}",
-        r#"{"workspace":"map|repository","locked":"boolean","presets":"[string]","tree":"node","floating":"[{panel,rect}]","closed":"[string]","panels":"[{id,label,state,open,shown,with,rect}]"}"#,
+        r#"{"workspace":"map|repository","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
         "null",
     ),
     def(
         m::LAYOUT_SET,
-        "Set the layout, as the Workspace and Window menus and a drag of a tab do. `preset` puts both workspaces back to default, mapping (the viewport large, the Outliner and the scenario's tags at its right) or content; then `move` puts a panel as a tab beside another (`tab`), split beside it (`left_of`, `right_of`, `above`, `below`), along the window's edge (`window`: left, right, top, bottom) or floating (`float`: true or [x, y, w, h] in points); `close` hides a panel in its place and `open` shows it again there. REFUSED while the layout is locked, or for a move beside the panel itself or a panel that floats; a refused request changes nothing. Answers layout.get",
-        r#"{"preset?":"default|mapping|content","move?":{"panel":"string","tab?":"panel","left_of?":"panel","right_of?":"panel","above?":"panel","below?":"panel","window?":"left|right|top|bottom","float?":"true|[x, y, w, h]"},"open?":"panel","close?":"panel"}"#,
-        r#"{"workspace":"map|repository","locked":"boolean","presets":"[string]","tree":"node","floating":"[{panel,rect}]","closed":"[string]","panels":"[{id,label,state,open,shown,with,rect}]"}"#,
-        r#"{"preset":"mapping","move":{"panel":"tags","right_of":"outliner"}}"#,
+        "Set the layout, as View → Layout, View → Panels and the dividers do: `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` opens the drawer on one of its five panels (null closes it), `drawer_height` pins the drawer's height (null for the default share), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null follows the share). Any other key, the old preset, move, open and close among them, is INVALID_PARAMS naming these; REFUSED for a side or size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
+        r#"{"side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|patches|imports|null","drawer_height?":"number|null","world_mode?":"string","world_beside?":"boolean|null"}"#,
+        r#"{"workspace":"map|repository","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
+        r#"{"side":"left","drawer":"problems","world_mode":"environment"}"#,
     ),
     def(
         m::DOC_LIST,
@@ -1107,7 +1122,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state Studio holds switches at once; the window's own popups (Scenarios, Open package) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New map dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state Studio holds switches at once; the window's own popups (Scenarios, Open package) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
         r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios or open-package)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
@@ -1481,6 +1496,7 @@ impl Api {
         let p = P(&params);
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
+            "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods),
@@ -1909,28 +1925,47 @@ impl Api {
     }
 }
 
-/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
+/// `get_started.read` and `get_started.continue`: Get Started's state and
+/// its Continue (`ui/workspace/get_started.rs`, `app/restore.rs`).
+fn get_started(app: &mut App, method: &str) -> Reply {
+    match method {
+        m::GET_STARTED_READ => Ok(json!({
+            "home": app.frame.home,
+            "content": app.content_summary().json(),
+            "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
+            "continue": app.continue_check().map(|plan| plan.json()),
+            "continue_failed": app.continue_failed(),
+        })),
+        m::GET_STARTED_CONTINUE => {
+            let plan = app.continue_session().map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({"continue": plan.json(), "home": app.frame.home, "tool": tool_name(app.tool)}))
+        }
+        _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
+    }
+}
+
+/// `session.safe_start`: Get Started's Start safe ([`App::keep_safe_start`]) or
 /// Restore last session ([`App::restore_after_crash`]).
 fn safe_start(app: &mut App, p: &P) -> Reply {
     let choice = p.str("choice")?;
     if !matches!(choice, "safe" | "restore") {
         return Err(err(code::INVALID_PARAMS, "choice is safe or restore"));
     }
-    let Some(offer) = app.frame.safe_start.as_ref() else {
+    if app.frame.safe_start.is_none() {
         return Err(err(
             code::REFUSED,
             "no safe start is on offer: Studio offers one only after a run that did not end",
         ));
-    };
-    let held = offer.json()["held"].as_bool().unwrap_or_default();
-    if choice == "safe" {
-        app.keep_safe_start();
-    } else {
-        app.restore_after_crash();
     }
+    let restored = if choice == "safe" {
+        app.keep_safe_start();
+        false
+    } else {
+        app.restore_after_crash().map_err(|why| err(code::REFUSED, why))?
+    };
     Ok(json!({
         "choice": choice,
-        "restored": choice == "restore" && held,
+        "restored": restored,
         "tool": tool_name(app.tool),
         "home": app.frame.home,
     }))

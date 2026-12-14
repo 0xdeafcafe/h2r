@@ -4,7 +4,10 @@
 # root) and h1-objects tests/vehicle_camera_disc.rs (Halo 2's
 # globals\default_unit_camera_track holds Halo 1's default unit camera track's
 # nine points, position and orientation, value for value).
-group trak 0xc align 4
+# applies=frame: the following camera (E `0x0023cbb0`) bisects the track in guest
+# memory each time it places the camera (`0x0023c980`, sampling `0x0023c300`);
+# no host copy holds it (docs/games/h1/objects/notes/2026-12-05-rebuild-vehicles-reference.md).
+group trak 0xc align 4 applies=frame
   0x0 u32 flags -- V zero on every retail track
   0x4 block control_points 0x1c align 4 -- V nine to thirteen per track, the first looking straight down, the last straight up (orientation pitch -90 to +90 degrees)
     0x0 f32[3] position -- V the camera's offset in the unit's look frame (forward, left, up): the retail warthog driver's first point 2.05 up, its middle 3.05 back; equal to Halo 1's control point +0

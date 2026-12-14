@@ -112,6 +112,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [3D sky survey and renderer review](engine/native-render/notes/2026-12-07-3d-sky-review.md) lists level coverage, costs, defaults and regression tests.
 - [2026-12-01-browser-title-profile.md](engine/notes/2026-12-01-browser-title-profile.md): browser title screen: where the game thread goes
 - [2026-12-10-halo-2-phmo-densities.md](engine/notes/2026-12-10-halo-2-phmo-densities.md): the density and box each retail Halo 2 physics model gives, behind a Halo 2 definition's water floater
+- [2026-12-14-geometry-id-sinks.md](engine/notes/2026-12-14-geometry-id-sinks.md): which lifted functions still turn a geometry id into geometry, and what each does with a hit that has no surface word
 - [parity-scoreboard.md](engine/notes/parity-scoreboard.md): parity scoreboard
 - [2026-12-01-menu-trips.md](runtime/notes/2026-12-01-menu-trips.md): the runner's trips on the main menu
 - [2026-12-05-load-cpu-waits.md](runtime/notes/2026-12-05-load-cpu-waits.md): 05a menu to gameplay, launch to menu and the gameplay frame wait, ranked
@@ -270,6 +271,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [cache-targets.md](formats/map/cache-targets.md): exporting a map as a cache file for retail Xbox, this engine or MCC (`h2 cache export`): what this engine adds to a map, what the export takes out, each target's bounds
 - [pc-container.md](formats/map/pc-container.md): the Halo 2 Vista and MCC cache containers (`map-pc`): both headers, the index and its addresses, the shared map's slots, MCC's compression, the checksum
 - [pc-layouts.md](formats/tags/pc-layouts.md): Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts (`pc-tags`): the PC schemas, element conversion either way, the evidence per edit
+- [pc-geometry.md](formats/tags/pc-geometry.md): geometry vertex streams between the Xbox and Halo 2 Vista forms (`tags::pc_geometry`): the type table both ways, the compression box, what is refused
 - [tag-schema.md](formats/tags/tag-schema.md): tag layouts inferred from every retail map; relocating any retail tag (`tags::schema`), shuffle proof, coverage
 - [tag-definitions.md](formats/tags/tag-definitions.md): typed tag definitions (`tags::defs`): every field named or an explicit unknown span; decode, encode, defaults, diff; disc round trip and coverage per group; scenery rebuilt with no template bytes
 - [source-formats.md](formats/tags/source-formats.md): a converted tag's source format marker (`TagFormat`: `bipd·h1`, `bipd·h3`): the tag file's flags, the store, the image's format table, the simulation's lookup
@@ -293,7 +295,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [xma.md](formats/xma/xma.md): the pure-Rust XMA2 decoder (`crates/formats/xma`) and where Halo 3 keeps its sounds
 - [structure-bsp.md](formats/tags/structure-bsp.md): render model and structure BSP geometry, lightmaps, and the viewer
 - [ui.md](formats/tags/ui.md): user-interface tags (`wgit`, `wgtz`, `wigl`, `skin`) Also [ui-validation.md](formats/tags/ui-validation.md), [ui-classes.md](formats/tags/ui-classes.md).
-- Notes: [2026-11-24-facial-sequences.md](formats/tags/notes/2026-11-24-facial-sequences.md) (the engine read of a sound's facial sequence), [asset-variants.md](formats/tags/notes/asset-variants.md) (a store's variants by group as files and as assets), [2026-11-29-mcc-tag-names.md](formats/tags/notes/2026-11-29-mcc-tag-names.md) (MCC tag names adopted into the definitions)
+- Notes: [2026-11-24-facial-sequences.md](formats/tags/notes/2026-11-24-facial-sequences.md) (the engine read of a sound's facial sequence), [asset-variants.md](formats/tags/notes/asset-variants.md) (a store's variants by group as files and as assets), [2026-11-29-mcc-tag-names.md](formats/tags/notes/2026-11-29-mcc-tag-names.md) (MCC tag names adopted into the definitions), [2026-12-14-jmad-pc-form.md](formats/tags/notes/2026-12-14-jmad-pc-form.md) (the `jmad` PC form checked on Vista and Xbox files), [2026-12-14-vista-vertex-streams.md](formats/tags/notes/2026-12-14-vista-vertex-streams.md) (Vista's vertex stream types and strides checked on file)
 
 ## Engine (`engine/`)
 
@@ -525,14 +527,14 @@ Each guide gives its implementation status. Dated notes record tests and measure
 
 | Topic | Guides and notes |
 |---|---|
-| Get started | [Find an editor](apps/studio/guide/editors.md) · [Editor guide](apps/studio/guide/editor-guide.md) · [Home](apps/studio/home.md) · [Imports](apps/studio/imports.md) · [Loading](apps/studio/loading.md) · [Project history](apps/studio/project-history.md) · [Troubleshooting](apps/studio/guide/editor-guide-troubleshooting.md) |
+| Get started | [Find an editor](apps/studio/guide/editors.md) · [Editor guide](apps/studio/guide/editor-guide.md) · [Get Started](apps/studio/home.md) · [Imports](apps/studio/imports.md) · [Loading](apps/studio/loading.md) · [Project history](apps/studio/project-history.md) · [Troubleshooting](apps/studio/guide/editor-guide-troubleshooting.md) |
 | Create a map | [Map guide](apps/studio/guide/editor-guide-maps.md) · [Concepts](apps/studio/concepts.md) · [Visual references](apps/studio/visual-bible.md) · [Block-out](apps/studio/blockout.md) · [Structure import](apps/studio/structure-import.md) · [BSP editing](apps/studio/bsp-editing.md) · [BSP surgery](apps/studio/bsp-surgery.md) |
 | Edit a level | [Scenario](apps/studio/editor-scenario.md) · [Encounters](apps/studio/encounters.md) · [Paths](tools/path-array/studio-path-tool.md) · [Gameplay objects](apps/studio/view-gameplay-objects.md) · [Game setup](apps/studio/game-setup.md) |
 | Light the level | [Environment](apps/studio/environment-state.md) · [Light](apps/studio/light-lens.md) · [Cluster light](apps/studio/cluster-light.md) · [Time of day](apps/studio/time-of-day.md) · [Clouds](apps/studio/clouds-editor.md) · [Sky library](apps/studio/sky-library.md) · [Water](apps/studio/water.md) · [Background baking](apps/studio/light-bake-background.md) |
 | Play and inspect | [Play](apps/studio/editor-play.md) · [Physics](apps/studio/physics-lab.md) · [World](apps/studio/game-view.md) · [Playtests](apps/studio/playtest.md) · [Live mirror](apps/live-mirror/live-mirror.md) · [Click to edit](apps/studio/click-to-edit.md) · [VR](apps/studio/vr-editor.md) · [Director](apps/studio/director.md) |
 | Find and edit tags | [Tag browser](apps/studio/editor-tags.md) · [String IDs](apps/studio/string-ids.md) · [Workspace](tools/workspace/tag-workspace.md) · [Editing](apps/studio/tag-editing.md) · [Specialised editors](apps/studio/rich-editors.md) · [Bytes](apps/studio/bytes-lens.md) · [Inspector](apps/studio/inspect.md) |
 | Make content | [Content guide](apps/studio/guide/editor-guide-content.md) · [New asset](apps/studio/new-asset.md) · [Asset makers](apps/studio/asset-makers.md) · [Stage](apps/studio/content-stage.md) · [Live previews](apps/studio/live-editors.md) · [Real-time edits](apps/studio/realtime-edits.md) |
-| Models and animation | [Model tab](apps/studio/model-tab.md) · [Animation and rigging](apps/studio/animation-editor.md) · [Modeling](tools/mesh-edit/modeling.md) · [Mesh editor](apps/studio/model-editor.md) · [Targets](tools/mesh-edit/modeling-targets.md) · [Cinematics](apps/studio/cinematics.md) · [Films](apps/studio/films.md) |
+| Models and animation | [Model tab](apps/studio/model-tab.md) · [Animation and rigging](apps/studio/animation-editor.md) · [Modeling](tools/mesh-edit/modeling.md) · [Mesh editor](apps/studio/model-editor.md) · [Targets](tools/mesh-edit/modeling-targets.md) · [Cinematics](apps/studio/cinematics.md) · [Camera tracks](apps/studio/camera-tracks.md) · [Films](apps/studio/films.md) |
 | Textures and menus | [Texture editor](apps/studio/texture-editor.md) · [Pixels](apps/studio/pixels.md) · [Fonts](apps/studio/fonts.md) · [Main menu](apps/studio/main-menu.md) · [HUD tools](tools/hud-edit/hud-editor.md) |
 | Game types | [Variant guide](apps/studio/guide/editor-guide-variants.md) · [Variants](formats/variants/variants.md) · [Rules tools](formats/rules/rules-editors.md) · [Script editor](apps/studio/rules-editor.md) |
 | Sound | [Announcer](apps/studio/announcer.md) · [Voice cloning](apps/studio/voice-cloning.md) |

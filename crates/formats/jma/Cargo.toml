@@ -1,0 +1,14 @@
+[package]
+name = "jma"
+description = "JMA, the Halo animation source text: per-frame node transforms, and a camera's frames as trak control points"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["apps/studio/camera-tracks.md"]
+
+[dependencies]
+
+[lints]
+workspace = true

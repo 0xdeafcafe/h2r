@@ -1261,7 +1261,7 @@ fn a_closed_menu_page_gives_the_front_back() {
     assert!(bare.open_page("world").is_err(), "World needs a level");
 }
 
-/// Home is `frame.home`. Workspace > Home shows Home; a jump from Home to
+/// Home is `frame.home`. Go > Get Started shows Home; a jump from Home to
 /// the editor that leaves Home's layout behind draws the front tab's page,
 /// and the description says so.
 #[test]

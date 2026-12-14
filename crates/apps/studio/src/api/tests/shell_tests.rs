@@ -553,10 +553,11 @@ fn shell_dialogs_open_and_close_each_dialog() {
     let mut api = Api::new();
     let listed = call(&mut api, &mut app, m::SHELL_DIALOGS, json!({}));
     let ids: Vec<&str> = listed["dialogs"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap()).collect();
-    for id in ["play-setup", "command-bar", "new-map", "new-asset", "lightmaps", "imports", "new-tag", "scenarios", "open-package"] {
+    for id in ["play-setup", "command-bar", "new-map", "new-asset", "imports", "new-tag", "scenarios", "open-package"] {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
-    for id in ["new-map", "new-asset", "lightmaps", "imports", "new-tag"] {
+    assert!(!ids.contains(&"lightmaps"), "Lightmaps is the World's Bake section, not a dialog");
+    for id in ["new-map", "new-asset", "imports", "new-tag"] {
         let opened = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": id}));
         assert_eq!(opened["open"], true, "{id}");
         assert!(app.dialog_open(id), "{id}");
@@ -646,10 +647,12 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let t = Temp::new("shell-menu-content");
     let mut app = app(&t);
     let mut api = Api::new();
-    for id in ["lightmaps", "imports"] {
-        call(&mut api, &mut app, m::SHELL_MENU, json!({"item": id}));
-        assert!(app.dialog_open(id), "{id}");
-    }
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "imports"}));
+    assert!(app.dialog_open("imports"));
+    // Lightmaps brings the World's Environment tool on its Bake section.
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "lightmaps"}));
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
+    assert_eq!(app.env_tab.now, "bake");
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "games"}));
     assert!(app.frame.home);
     let mut blank = App::new();

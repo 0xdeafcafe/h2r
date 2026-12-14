@@ -175,7 +175,6 @@ pub(super) fn draw(
             // The Maps row opens its picker under the Content button.
             let content_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
             catalogue_menu(ui, app, actions, Menu::Content, "Scenarios, the library, game content and sources");
-            super::game_setup::modes_hub(ui, app, actions);
             if app.dialogs.take_want_if("scenarios", true) {
                 ui.open_popup(super::chain_row::MAPS_POPUP);
             }
