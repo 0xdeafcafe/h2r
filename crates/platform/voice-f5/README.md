@@ -95,3 +95,15 @@ the feed-forward down projection of blocks 18–21, and the final mel
 projection. The 34 float32 tensors use `.lora_A.weight` [rank, input] and
 `.lora_B.weight` [output, rank]. The base and Vocos stay frozen. Checkpoints
 contain the adapter only. Training starts fresh and does not resume Adam state.
+
+## Re-export a loud take
+
+The default WAV matches the Swift PCM16 export, which saturates over-range
+samples. To preserve the peaks, decode the original floating-point mel with
+a fixed linear gain before quantization. Only Vocos is loaded. Gain is
+relative to the raw decoder output before reference RMS compensation.
+The command rejects gains that would reach full scale.
+
+```sh
+nice -n 15 target/debug/voice-f5 wgpu "$BUNDLE" vocode out.mel.f32 quieter.wav 0.25
+```

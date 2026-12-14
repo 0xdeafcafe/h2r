@@ -15,6 +15,27 @@ use safetensors::SafeTensors;
 use std::{collections::HashMap, fs, path::Path};
 use vocos::Vocos;
 
+/// Re-decode saved frame-major mels directly through Vocos. This returns
+/// floating-point audio before prompt gain compensation or PCM quantization.
+pub fn vocode<B: Backend>(dir: &Path, device: B::Device, mel: Vec<f32>) -> Result<Vec<f32>> {
+    ensure!(
+        (100..=307200).contains(&mel.len())
+            && mel.len().is_multiple_of(100)
+            && mel.iter().all(|v| v.is_finite()),
+        "expected 1..3072 finite frames of 100 bins"
+    );
+    let bytes = fs::read(dir.join("vocos.safetensors"))?;
+    let vocos = Vocos::load(&Weights::<B> {
+        file: SafeTensors::deserialize(&bytes)?,
+        device: &device,
+    })?;
+    let n = mel.len() / 100;
+    vocos.decode(Tensor::from_data(
+        TensorData::new(mel, [1, n, 100]),
+        &device,
+    ))
+}
+
 struct Vocab(HashMap<char, i32>);
 impl Vocab {
     fn parse(s: &str) -> Self {

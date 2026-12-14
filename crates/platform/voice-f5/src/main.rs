@@ -31,6 +31,24 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
         bail!("expected BUNDLE say REF.wav PROMPT TEXT OUT.wav [STEPS SEED NOISE.f32]")
     };
     let device = B::Device::default();
+    if cmd == "vocode" {
+        let [mel, out, scale] = tail else {
+            bail!("expected vocode MEL.f32 OUT.wav SCALE")
+        };
+        let scale: f32 = scale.parse()?;
+        ensure!(scale > 0. && scale <= 1., "expected linear gain in (0,1]");
+        let mut samples = voice_f5::vocode::<B>(Path::new(dir), device, floats(mel)?)?;
+        let peak = samples.iter().fold(0.0_f32, |a, s| a.max(s.abs()));
+        ensure!(peak * scale < 1., "peak {peak} would clip, reduce the gain");
+        for sample in &mut samples {
+            *sample *= scale;
+        }
+        eprintln!(
+            "{mel}: peak={peak:.6} scale={scale} frames={}",
+            samples.len() / 256
+        );
+        return audio::write(Path::new(out), &samples);
+    }
     let start = Instant::now();
     if cmd == "train" {
         let [manifest, steps, lr, seed, out] = tail else {
@@ -67,7 +85,7 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("expected say, batch, train or adapted"),
+        _ => bail!("expected say, batch, train, adapted or vocode"),
     }
 }
 fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {
