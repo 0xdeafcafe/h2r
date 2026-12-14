@@ -288,6 +288,14 @@ pub mod method {
     pub const ENV_SUN: &str = "env.sun";
     pub const ENV_SKY: &str = "env.sky";
     pub const ENV_TAB: &str = "env.tab";
+    // The 3D sky's preset library (api/sky.rs; docs/apps/studio/sky-library.md):
+    // every preset, its draft, live on the worn sky, saved into a local package.
+    pub const SKY_LIST: &str = "sky.list";
+    pub const SKY_GET: &str = "sky.get";
+    pub const SKY_SET: &str = "sky.set";
+    pub const SKY_REVERT: &str = "sky.revert";
+    pub const SKY_SAVE: &str = "sky.save";
+    pub const SKY_NEW: &str = "sky.new";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";

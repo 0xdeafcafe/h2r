@@ -84,6 +84,7 @@ pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
 pub mod sky_presets;
+pub mod sky_library;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
@@ -1065,6 +1066,9 @@ pub struct App {
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The Environment tool's section (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
+    /// The 3D sky's preset library: the drafts `sky.*` edits and the root
+    /// its local packages live under (`app::sky_library`).
+    pub sky_library: sky_library::SkyLibrary,
     /// The New map dialog and the popups agents open (`app::dialogs`).
     pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
@@ -1163,6 +1167,7 @@ impl App {
             new_asset: Default::default(),
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
+            sky_library: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
