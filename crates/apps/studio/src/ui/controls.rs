@@ -1400,7 +1400,6 @@ mod tests {
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
             d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Workspace \u{25be}###bar-workspace", "##studio-bar"),
             d(Kind::Menu, "Content \u{25be}###bar-content", "##studio-bar"),
             d(Kind::Menu, "Engine \u{25be}###bar-engine", "##studio-bar"),
             d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),

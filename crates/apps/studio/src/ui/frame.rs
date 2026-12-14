@@ -1603,10 +1603,11 @@ mod page_tests {
         assert_eq!(app.front_page(), Page::World);
         agrees(&app, "dock");
 
-        // Workspace > Home shows Home, and again leaves it there.
+        // Go > Get Started shows Home, and again leaves it there.
         for _ in 0..2 {
-            h.step(&mut app, &Step::Click("##studio-bar>###bar-workspace".into(), Button::Left)).unwrap();
-            h.step(&mut app, &Step::Click("###workspace-home".into(), Button::Left)).unwrap();
+            let home = crate::app::commands::catalogue::get("home");
+            let go = crate::app::commands::catalogue::action(&app, home).expect("Get Started runs");
+            app.dispatch(go);
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Home);
             agrees(&app, "first_start");

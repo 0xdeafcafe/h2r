@@ -450,7 +450,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     }
     let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
     let file = file["items"].as_array().unwrap();
-    assert!(file.iter().all(|r| r["menu"] == "File") && file.iter().any(|r| r["id"] == "new-map"));
+    assert!(file.iter().all(|r| r["menu"] == "File") && file.iter().any(|r| r["id"] == "open-source"));
     let found = call(&mut api, &mut app, m::SHELL_MENUS, json!({"match": "grid"}));
     assert!(found["items"].as_array().unwrap().iter().any(|r| r["id"] == "snap-grid"));
     let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "Nonsense"})).unwrap_err();
@@ -460,7 +460,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "Account"}));
     assert!(acct["result"].is_object(), "{acct}");
     // A window item needs the window.
-    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New map..."})).unwrap_err();
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New scenario..."})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
 
