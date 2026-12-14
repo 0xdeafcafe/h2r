@@ -17,6 +17,16 @@ struct Frame {
     // x: the depth offset's units, y its slope's scale, in world units
     // (view distance); negative draws nearer.
     offset: vec4<f32>,
+    // Built ground's light (`model_gpu::BuiltLight`), in the lightmap
+    // page's units. rgb: the open sky's upper colour; w: 1 where the pass
+    // reads the live sun (`model_gpu::receive_source`).
+    sky_up: vec4<f32>,
+    // rgb: the open sky's lower colour.
+    sky_down: vec4<f32>,
+    // rgb: the warm bounce.
+    bounce: vec4<f32>,
+    // rgb: the sun's colour times power; w: 1 where there is a built light.
+    sun: vec4<f32>,
 };
 
 struct Instance {
@@ -82,9 +92,12 @@ struct V {
     @location(2) @interpolate(flat) highlight: vec4<f32>,
     // One corner of the triangle by its index (see world.wgsl).
     @location(3) bary: vec3<f32>,
-    // The vertex's own light: rgb at half range, a 1 where it has one
-    // (`GpuModels::set_vertex_light`), 0 where the frame's light lights it.
+    // The vertex's own light (`model_gpu::vertex_light`): r the share of
+    // the sky it sees, g the share of the sun, a 1 where it has one and 0
+    // where the frame's light lights it.
     @location(4) light: vec4<f32>,
+    // The world position.
+    @location(5) world: vec3<f32>,
 };
 
 @vertex
@@ -121,6 +134,7 @@ fn vs_main(
     out.normal = n;
     out.highlight = unpack4x8unorm(inst.highlight);
     out.light = light;
+    out.world = p;
     let corner = vertex % 3u;
     out.bary = vec3<f32>(f32(corner == 0u), f32(corner == 1u), f32(corner == 2u));
     return out;
@@ -163,21 +177,51 @@ fn debug_color(mode: f32, v: V, lit: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(0.5);
 }
 
+// The live sun's stand-ins: a pass that reads the sun's block and maps has
+// `model_gpu::LIVE_WGSL` in their place (`model_gpu::receive_source`).
+// live-sun-begin
+// rgb: the live sun's tint times its strength; a: the maps' lit fraction at
+// world point `at` (clip w `w`, unit normal `n`).
+fn live_sun(w: f32, at: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    return vec4<f32>(1.0);
+}
+
+// How much of `at` the moving sun map covers, 0 to 1.
+fn live_cover(w: f32, at: vec3<f32>) -> f32 {
+    return 0.0;
+}
+
+// The light `e` under the live exposure.
+fn live_expose(e: vec3<f32>) -> vec3<f32> {
+    return e;
+}
+// live-sun-end
+
 @fragment
 fn fs_main(v: V) -> Out {
     let base = textureSample(base_map, linear, v.uv);
     let len = length(v.normal);
-    var lit = frame.ambient.rgb;
+    var n = vec3<f32>(0.0, 0.0, 1.0);
+    var facing = 0.0;
     if (len > 1e-6) {
-        let facing = max(dot(v.normal / len, frame.light.xyz), 0.0);
-        // A vertex with its own light (a terrain patch's, the level's
-        // lightmap under it) takes the facing term relative to level ground
-        // under the same light, so level ground draws its light whole
-        // (`model_gpu::lit`).
-        let relative = min(facing / max(frame.light.z, 0.25), 2.0);
-        lit = lit + frame.light.w * mix(facing, relative, v.light.a);
+        n = v.normal / len;
+        facing = max(dot(n, frame.light.xyz), 0.0);
     }
-    lit = lit * mix(vec3<f32>(1.0), v.light.rgb * 2.0, v.light.a);
+    var lit = frame.ambient.rgb + frame.light.w * facing;
+    if (v.light.a > 0.5 && frame.sun.w > 0.5) {
+        // Built ground (`model_gpu::lit`): the open sky by the normal and
+        // the vertex's sky share, the sun by its facing and the vertex's
+        // sun share, as the cluster stage lights the level. Where the
+        // moving sun map covers the fragment the maps shadow it in the
+        // baked share's place.
+        let w = 1.0 / v.position.w;
+        let live = live_sun(w, v.world, n);
+        let seen = mix(v.light.g, 1.0, live_cover(w, v.world)) * live.a;
+        var e = mix(frame.sky_down.rgb, frame.sky_up.rgb, 0.5 + 0.5 * n.z);
+        e = e + frame.bounce.rgb * max(0.5 - 0.5 * n.z, 0.0);
+        e = e * v.light.r + frame.sun.rgb * live.rgb * facing * seen;
+        lit = live_expose(e) * 2.0;
+    }
     var c = mix(base.rgb * lit, v.highlight.rgb, v.highlight.a);
     let mode = frame.depth.w;
     if (mode > 6.5) {

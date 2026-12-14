@@ -373,7 +373,7 @@ the methods, tested there).
 | `world.instance.set` | act | `{instances: [{id, light?, hulls: [{faces: [{ring, material}], planes?}]}], epoch?, confirm_peers?}` | `{set, live, drawn, collides, bodies}` |
 | `world.instance.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides, bodies}` |
 | `world.instance.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
-| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes}], drawn, collides, bodies, body: {faces, queries, keys, children, stale, dropped}}` |
+| `world.instances` | read | none | `{rev, instances: [{id, light, hulls, faces, planes, lit}], drawn, collides, bodies, body: {faces, queries, keys, children, stale, dropped}}` |
 
 `id` is 1 to 64 printable ASCII characters; the same id replaces. `light`
 is `quick` (the sun and sky fill, the default) or `draft` (flat). A hull
@@ -517,25 +517,28 @@ a patch's far edge belongs to the next patch. `body` is as in
 
 `light` is the light the renderer draws the patch with
 ([terrain-patches.md](../../engine/sim-collision/terrain-patches.md),
-"Draw"), `null` until the patch has been drawn:
+"Draw"), `null` until the patch has been drawn. Built ground is lit by the
+sun and the sky, each vertex at its baked share of them; `world.instances`
+gives the same object as `lit` for each `quick` instance (its light
+model's instances are baked as one), `null` for `draft`.
 
 | Field | Holds |
 |---|---|
-| `source` | `sample`: at least one of the patch's five points (corners, then centre) has the level's lightmap under it. `default`: none has, and the patch draws its picture whole |
-| `samples` | how many of the five are the level's own, 0 to 5; the rest take the mean of those |
-| `light` | the mean lightmap texel of the five, `[r, g, b]` at half range: 0.5 draws the picture whole |
-| `albedo` | the mean base map texel of the level's ground under them, the tint of a detail picture |
-| `ambient` | the share of `light` every slope takes (half) |
-| `primary` | the share that follows the slope, times the live light's strength under Lighting Dynamic; level ground under the sun draws `ambient + primary` |
-| `direction` | the way the primary light travels, a unit vector (the negative of the world's sun) |
+| `source` | `rebake`: the shares are baked against the ground as it stands. `pending`: the first bake has not come back and the patch draws open to the whole sky and sun |
+| `sun` | the unit vector towards the sun (the light that casts) the shares were baked for |
+| `sun_colour` | the sun's colour times power, `[r, g, b]` in the lightmap page's units (0.5 draws the picture whole), before the live sun's tint and strength |
+| `sky` | the open sky's upper colour, the same units |
+| `vertices` | the vertices lit: 4,225 for a patch |
+| `sky_seen`, `sun_seen` | the mean share of the sky and of the sun the vertices see, 0 to 1: 1 and 1 on open flat ground |
+| `ms` | how long the last bake took, on its background thread |
+| `relit` | how many patches and instance groups the change that last relit it relit |
+| `live` | `true` under Lighting Dynamic while the sun's maps are drawn: the patch casts into them and reads them, so moving things shadow it |
 
 The colours are in the units of an object's lighting record, so they
 compare with `render.object`'s `lighting` stage
 ([agent-api-render-checks.md](agent-api-render-checks.md)) for an object
-on the level's ground beside the patch: `light` and `albedo` against the
-`light` and `albedo` its `ray` sampled (the same sampler, a point apart),
-and `direction` against its `primary_direction`. A patch on a level's open
-lightmapped ground reads `source: "sample"`, `samples: 5`.
+standing on the patch in the open: its `primary_colour` is `sun_colour`
+and its `primary_direction` the negative of `sun`.
 
 `world.ground` samples the level's ground on a grid, for a builder that
 blends a patch into it. Sample `(c, r)` is at `(x + c * step, y + r * step)`;

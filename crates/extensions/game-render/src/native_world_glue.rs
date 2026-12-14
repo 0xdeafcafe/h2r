@@ -1432,7 +1432,10 @@ impl WorldPass {
         // The casters are skinned only for a frame that draws the
         // cascades: a level with no sun of ours skins and uploads none.
         let casters = |writes: &mut Vec<native_render::sun_tiles_gpu::BufferWrite>| {
-            native_render::sun_world::caster_meshes(&t.device, self.map_epoch, self.view, &self.casters, writes)
+            let mut meshes = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, self.view, &self.casters, writes);
+            // Built ground near the view casts too (`built_light::casters`).
+            meshes.extend(crate::built_light::casters(&t.device, self.cull_camera.position));
+            meshes
         };
         // The world stage's sun, shared with a host with no game
         // (`native_render::level_world::sun_frame`).
@@ -2047,6 +2050,11 @@ fn load_ready(
                 }
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: Dynamic cannot draw the live sky term ({why}); it draws retail's lightmaps here", key.map, key.index),
             }
+        }
+        // The level's drawn triangles shade ground built on it
+        // (`built_light`: the live terrain patches and instances).
+        if key.current() {
+            crate::built_light::set_level(native_render::level_world::sky_view::occluders(&world));
         }
         // Lighting Dynamic's per-cluster constants (dynamic-cluster-light.md),
         // from the level's clusters, sky and baked light placements by the

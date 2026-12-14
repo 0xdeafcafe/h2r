@@ -292,30 +292,57 @@ fn edge_diff(lo: &Grid, hi: &Grid, east: bool) -> (usize, f64) {
     (n, max as f64 / f64::from(Z_UNITS))
 }
 
-/// The light a patch draws with, as the renderer says it
-/// ([`Consumers::set_lights`]): `world.patches` gives it as `light`, to set
-/// beside `render.object`'s `lighting` of an object standing on the patch.
-/// Colours are at half range, as an object's lighting record is (0.5 draws
-/// the base map whole).
+/// The light built ground draws with, as the renderer says it
+/// ([`Consumers::set_lights`]; docs/engine/sim-collision/terrain-patches.md,
+/// "Draw"): `world.patches` gives a patch's as `light` and
+/// `world.instances` an instance's as `lit`. Colours are in the lightmap
+/// page's units, as an object's lighting record is (0.5 draws the base map
+/// whole).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Light {
-    /// `sample`: the level's lightmap under the patch; `default`: no point
-    /// of the patch has a sample (none answered yet, or no lit ground of
-    /// the level lies under it).
+    /// `rebake`: the sky and sun shares of its vertices are baked against
+    /// the ground as it stands. `pending`: its first bake has not come
+    /// back, and it draws open to the whole sky and sun.
     pub source: &'static str,
-    /// How many of the patch's five points (corners and centre) have one.
-    pub samples: usize,
-    /// The lightmap texel, the mean of the points: level ground of the
-    /// patch draws its base map times this, times two.
-    pub light: [f32; 3],
-    /// The level's base map texel under the points, their mean.
-    pub albedo: [f32; 3],
-    /// The share of `light` every slope takes.
-    pub ambient: [f32; 3],
-    /// The share level ground adds under the light that casts.
-    pub primary: [f32; 3],
-    /// The way that light travels (from the light to the ground).
-    pub direction: [f32; 3],
+    /// Towards the sun (the light that casts) the shares were baked for;
+    /// for `pending`, towards the sun it draws with.
+    pub sun: [f32; 3],
+    /// The sun's colour times power, before the live sun's tint and
+    /// strength.
+    pub sun_colour: [f32; 3],
+    /// The open sky's upper colour.
+    pub sky: [f32; 3],
+    /// The vertices lit.
+    pub vertices: usize,
+    /// The mean share of the sky its vertices see, 0 to 1.
+    pub sky_seen: f32,
+    /// The mean share of the sun its vertices see, 0 to 1.
+    pub sun_seen: f32,
+    /// How long its last bake took, in milliseconds.
+    pub ms: f32,
+    /// How many patches and instance groups the change that last relit it
+    /// relit.
+    pub relit: usize,
+    /// Whether it also takes the live sun's maps (Lighting Dynamic): moving
+    /// things shadow it.
+    pub live: bool,
+}
+
+impl Light {
+    pub fn json(&self) -> Value {
+        json!({
+            "source": self.source,
+            "sun": self.sun,
+            "sun_colour": self.sun_colour,
+            "sky": self.sky,
+            "vertices": self.vertices,
+            "sky_seen": self.sky_seen,
+            "sun_seen": self.sun_seen,
+            "ms": self.ms,
+            "relit": self.relit,
+            "live": self.live,
+        })
+    }
 }
 
 /// What reads the set: set by the renderer and the collision world once
@@ -727,16 +754,7 @@ fn json_of(p: &Patch) -> Value {
 
 /// A patch's `light`: null until the renderer has drawn the patch.
 fn light_json(light: Option<&Light>) -> Value {
-    let Some(l) = light else { return Value::Null };
-    json!({
-        "source": l.source,
-        "samples": l.samples,
-        "light": l.light,
-        "albedo": l.albedo,
-        "ambient": l.ambient,
-        "primary": l.primary,
-        "direction": l.direction,
-    })
+    light.map_or(Value::Null, Light::json)
 }
 
 fn flags() -> Value {
@@ -1260,21 +1278,24 @@ mod tests {
         put(&mut set, "light:a", [40, 40], 0.0);
         put(&mut set, "light:b", [41, 40], 0.0);
         let light = Light {
-            source: "sample",
-            samples: 5,
-            light: [0.5, 0.25, 0.125],
-            albedo: [0.75, 0.5, 0.25],
-            ambient: [0.25, 0.125, 0.0625],
-            primary: [0.25, 0.125, 0.0625],
-            direction: [0.0, -0.5, -0.75],
+            source: "rebake",
+            sun: [0.0, 0.5, 0.75],
+            sun_colour: [0.5, 0.25, 0.125],
+            sky: [0.25, 0.125, 0.0625],
+            vertices: 4225,
+            sky_seen: 0.75,
+            sun_seen: 0.5,
+            ms: 12.5,
+            relit: 3,
+            live: true,
         };
         consumers().set_lights([("light:a".to_owned(), light.clone())]);
         let a = json_of(set.get("light:a").unwrap());
         assert_eq!(a["light"], json!({
-            "source": "sample", "samples": 5,
-            "light": [0.5, 0.25, 0.125], "albedo": [0.75, 0.5, 0.25],
-            "ambient": [0.25, 0.125, 0.0625], "primary": [0.25, 0.125, 0.0625],
-            "direction": [0.0, -0.5, -0.75],
+            "source": "rebake", "sun": [0.0, 0.5, 0.75],
+            "sun_colour": [0.5, 0.25, 0.125], "sky": [0.25, 0.125, 0.0625],
+            "vertices": 4225, "sky_seen": 0.75, "sun_seen": 0.5,
+            "ms": 12.5, "relit": 3, "live": true,
         }));
         assert_eq!(json_of(set.get("light:b").unwrap())["light"], Value::Null, "not drawn yet: no light");
         assert_eq!(consumers().light("light:a"), Some(light));

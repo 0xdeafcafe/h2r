@@ -126,10 +126,11 @@ by `sun.scale`. The weight follows the sun's disc fade or the moon's
 share of sunlight. `SunBlock::tinted` carries the light's colour.
 `day_cycle::night_light` supplies the night hemisphere and moonlight
 to [cluster lighting](dynamic-cluster-light.md).
-The live terrain patches take the same strength on their slope term
-(`game-render` `terrain_light::live_strength`,
-[terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw");
-the share every slope takes stays the retail lightmap's.
+Built ground (the live terrain patches and instances) takes the same
+strength, tint and exposure from the sun block where it reads the live sun
+(`model_gpu::receive_source`), and bakes its sun shares again when the
+light that casts has moved 2 degrees (`game-render` `built_light`,
+[terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw").
 
 | Time on Coagulation (ring) | Strength on the arm |
 |---|---|

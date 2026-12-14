@@ -46,10 +46,6 @@ pub mod live_cubes;
 /// crates' sources (docs/dev/multi-game.md, "Seams").
 pub mod level_light;
 
-/// The level's lightmap sample under points the game asks about, for
-/// ground it draws itself (live terrain patches).
-pub mod ground_light;
-
 /// An object's two LOD fades by camera distance (`0x0004baf0`).
 pub mod object_fade;
 
