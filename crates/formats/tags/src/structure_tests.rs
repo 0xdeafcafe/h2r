@@ -932,6 +932,11 @@ fn an_instance_definitions_collision_reads_back() {
     let placed = InstancedGeometryInstance::placements(&view, defs.len()).unwrap();
     assert_eq!(placed[0].definition, 0);
     assert_eq!(placed[0].transform([1.0, 1.0, 0.0]), [11.0, 21.0, 30.0]);
+    let rings = crate::structure::instance_collision_rings(&view).unwrap();
+    assert_eq!(rings.len(), 1);
+    let want: Vec<[f32; 3]> = (0..4).map(|v| placed[0].transform(quad.vertices[v].point)).collect();
+    assert_eq!(rings[0], want);
+    assert_eq!(rings[0][0], [10.0 + quad.vertices[0].point[0], 20.0 + quad.vertices[0].point[1], 30.0]);
     // A slice from another buffer is refused, not misread.
     let other = vec![0u8; InstancedGeometryDefinition::SIZE];
     assert!(InstancedGeometryDefinition::collision(&view, &other).is_err());
