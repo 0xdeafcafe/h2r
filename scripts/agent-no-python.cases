@@ -5,7 +5,13 @@
 2 {"tool_name":"Bash","tool_input":{"command":"python3 - <<EOF"}}
 2 {"tool_name":"Bash","tool_input":{"command":"cat > /t/x.py <<EOF"}}
 0 {"tool_name":"Bash","tool_input":{"command":"git commit -m \"blocks python -c\""}}
-0 {"tool_name":"Bash","tool_input":{"command":"python3 scripts/check-live-mirror.py a.md"}}
+2 {"tool_name":"Bash","tool_input":{"command":"python3 scripts/hs-gen.py"}}
+2 {"tool_name":"Bash","tool_input":{"command":"cd x && python3 -"}}
+2 {"tool_name":"Bash","tool_input":{"command":"H2_X=1 python3 -I a.py"}}
+2 {"tool_name":"Bash","tool_input":{"command":"x=$(python3 -V)"}}
+2 {"tool_name":"Bash","tool_input":{"command":"pip install numpy"}}
+0 {"tool_name":"Bash","tool_input":{"command":"rg -n python3 scripts"}}
+0 {"tool_name":"Bash","tool_input":{"command":"git grep -n 'python3 ' -- docs"}}
 0 {"tool_name":"Bash","tool_input":{"command":"git ls-files '*.py' | wc -l"}}
 0 {"tool_name":"Bash","tool_input":{"command":"git rm -q a 2>/dev/null; git rm b.py"}}
 2 {"tool_name":"Bash","tool_input":{"command":"echo x >> /t/y.py"}}
