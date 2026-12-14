@@ -8,10 +8,10 @@ Measured 2026-12-14 on the development Mac. Base `35d90039e7`. The design is
 ```sh
 H2_DISC=disc/halo2.iso H2_STRUCTURE_OUT=/some/folder \
   cargo xtask test -p starter-map -p content-kit -p collision-build -p structure-import \
-  --disc -E 'binary(structure_disc)'
+  --disc -E 'package(starter-map) & binary(disc)'
 ```
 
-`crates/tools/starter-map/tests/structure_disc.rs` holds the tests. The four
+`crates/tools/starter-map/tests/disc.rs` holds the tests. The four
 `-p` are needed: `starter-map` alone builds the `engine` crate without the
 feature it needs. `H2_STRUCTURE_LEVEL` names another level of the disc for
 the level tests.
