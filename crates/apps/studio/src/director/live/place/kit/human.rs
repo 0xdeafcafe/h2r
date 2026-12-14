@@ -36,42 +36,52 @@ fn raised(
 
 // Two open end doors and a pair of firing windows. The standing route
 // runs the full length of the room. The desk is against the rear wall.
-fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32) -> Result<(), String> {
+fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) -> Result<(), String> {
     let front = if s > 0. { S } else { N };
+    // Extend only the yard face to the lip of the deck. The rear stays
+    // fixed and both end doors still line up with the centre of the ramp.
+    let reach = if kind.is_some() { 6.8 } else { 3.5 };
+    let depth = reach + 3.5;
+    let shift = s * (reach - 3.5) * 0.5;
+    let height = match kind {
+        Some(Kind::Freight) => 3.4,
+        Some(Kind::Landing) => 2.9,
+        Some(Kind::Shore) | None => 2.4,
+    };
     kit.add(
         "watch",
         STEEL,
         vec![Part::Room {
-            at: [x, y],
-            size: [12., 7.],
-            height: 2.4,
+            at: [x, y - shift],
+            size: [12., depth],
+            height,
             wall: 0.36,
             yaw_deg: 0.,
             floor: false,
             roof: true,
             doors: vec![
-                opening(W, 0., 3.2, 1.9),
-                opening(E, 0., 3.2, 1.9),
+                opening(W, shift / depth, 3.2, 1.9),
+                opening(E, shift / depth, 3.2, 1.9),
                 opening(front, -0.25, 4.2, 1.55),
                 opening(front, 0.25, 4.2, 1.55),
             ],
         }],
     )?;
-    let face = y - s * 3.32;
+    let face = y - s * (reach - 0.18);
     kit.add(
         "watch_sill",
         CONCRETE,
         vec![
-            slab([x - 3., face], [4.2, 0.65], 0.48, 0.48),
-            slab([x + 3., face], [4.2, 0.65], 0.48, 0.48),
+            slab([x - 3., face], [4.2, 0.5], 0.32, 0.32),
+            slab([x + 3., face], [4.2, 0.5], 0.32, 0.32),
         ],
     )?;
     kit.add(
         "watch_frame",
         TRIM,
         vec![
-            slab([x, y - s * 4.], [13.2, 1.1], 1.88, 0.2),
-            slab([x, y], [13., 7.7], 2.74, 0.24),
+            slab([x, y - s * (reach + 0.5)], [13.2, 1.1], 1.88, 0.2),
+            slab([x, y - shift], [13., depth + 0.7], height + 0.34, 0.24),
             slab([x + 1., y + s * 2.42], [3.2, 1.2], 0.42, 0.42),
             slab([x + 1., y + s * 2.72], [2., 0.5], 1.14, 0.72),
         ],
@@ -81,17 +91,65 @@ fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32) -> Result<(), String> {
         LAMP,
         vec![
             slab([x + 1., y + s * 2.415], [1.55, 0.5], 0.99, 0.42),
-            slab([x - 4., y], [0.6, 3.2], 2.4, 0.1),
+            slab([x - 4., y], [0.6, 3.2], height, 0.1),
             slab([x - 6.26, y], [0.53, 2.4], 2.19, 0.14),
         ],
     )?;
+    // The centre aisle and both window recesses stay open.
+    match kind {
+        Some(Kind::Freight) => {
+            // A stores counter returns along the left jamb. A high shelf
+            // holds a second row of freight cases under the raised roof.
+            kit.add(
+                "dispatch",
+                METAL,
+                vec![
+                    slab([x - 3., y + s * 2.4], [4.5, 1.2], 0.52, 0.52),
+                    slab([x - 4.8, y + s * 1.4], [0.9, 0.8], 0.52, 0.52),
+                    slab([x - 3., y + s * 2.7], [4.7, 1.1], 1.8, 0.14),
+                    slab([x - 3.6, y + s * 2.7], [2.3, 0.85], 2.6, 0.8),
+                ],
+            )?;
+        }
+        Some(Kind::Shore) => {
+            // A chart table between the windows splits the approach to
+            // the water's edge while leaving a route around each end.
+            kit.add(
+                "chart",
+                TRIM,
+                vec![
+                    slab([x, y - s * 3.2], [1.2, 2.1], 0.38, 0.38),
+                    slab([x, y - s * 3.2], [1.9, 3.], 0.48, 0.1),
+                ],
+            )?;
+            kit.add(
+                "chart_lamp",
+                LAMP,
+                vec![slab([x, y - s * 3.2], [0.65, 2.3], height, 0.1)],
+            )?;
+        }
+        Some(Kind::Landing) => {
+            // Operations has two flight consoles looking out across the
+            // strip and a service aisle between the windows and the desks.
+            kit.add(
+                "flight",
+                PLATE,
+                vec![
+                    slab([x, y - s * 3.], [7.8, 1.35], 0.4, 0.4),
+                    slab([x - 2., y - s * 3.], [2.6, 0.55], 0.91, 0.51),
+                    slab([x + 2., y - s * 3.], [2.6, 0.55], 0.91, 0.51),
+                ],
+            )?;
+        }
+        None => {}
+    }
     // Mount the aerial above the rear wall. Its crossbars make the
     // occupied building recognisable from the far side of the yard.
     kit.add(
         "radio",
         METAL,
         vec![
-            slab([x + 4., y + s * 2.], [2.5, 2.], 3.55, 0.81),
+            slab([x + 4., y + s * 2.], [2.5, 2.], height + 1.15, 0.81),
             wall([x + 4., y + s * 3.16], [x + 4., y + s * 3.46], 8.4, 0.28),
             slab([x + 4., y + s * 3.31], [3.4, 0.5], 6.15, 0.18),
             slab([x + 4., y + s * 3.31], [2.1, 0.5], 7.35, 0.18),
@@ -111,7 +169,7 @@ impl Layout {
                     slab([98., 31.], [2.5, 1.6], 0.79, 0.76),
                 ],
             )?;
-            watch_room(upper, 90., 34., 1.)
+            watch_room(upper, 90., 34., 1., None)
         })
     }
 
@@ -179,14 +237,25 @@ impl Layout {
                 to: [104., edge, h + 0.4],
                 width: 0.6,
             });
-            rails.push(slab([114., y + side * 6.63], [19., 0.6], h + 0.46, 0.46));
+        }
+        // The station's window sills replace the rail across its frontage.
+        rails.push(slab([116., y + s * 6.63], [23., 0.6], h + 0.46, 0.46));
+        for x in [107.25, 124.75] {
+            rails.push(slab([x, y - s * 6.63], [5.5, 0.6], h + 0.46, 0.46));
         }
         kit.add("rails", TRIM, rails)?;
-        // Two covered stretches break up the exposed walk. Leave a gap
-        // between them so the yard remains visible from the ascent.
+        // At the pier a lone high shelter leaves the inlet visible. The
+        // hangar covers the lower run, giving pilots a clear view of the
+        // pad at the top. The depot shelters alternate with open stretches.
         let mut ribs = Vec::new();
         let mut lamps = Vec::new();
-        for (x, roof) in [(78., 4.), (95., 5.7)] {
+        let shelters: &[f32] = match self.design.kind {
+            Kind::Freight => &[78., 95.],
+            Kind::Shore => &[98.],
+            Kind::Landing => &[73., 82.],
+        };
+        for &x in shelters {
+            let roof = h * (x + 3.5 - 68.) / 36. + 2.7;
             for v in [y - 3.8, y + 3.8] {
                 ribs.push(wall([x - 2., v], [x + 2., v], roof, 0.55));
             }
@@ -195,7 +264,9 @@ impl Layout {
         }
         kit.add("shelters", METAL, ribs)?;
         kit.add("shelter_lamps", LAMP, lamps)?;
-        raised(kit, h, |upper| watch_room(upper, 116., y, s))?;
+        raised(kit, h, |upper| {
+            watch_room(upper, 116., y, s, Some(self.design.kind))
+        })?;
         // Recessed bays give cover at the approach to the ramp, but
         // neither they nor the cargo islands enter the vehicle line.
         kit.add(
@@ -490,6 +561,19 @@ mod tests {
                     }
                     for i in 0..=15 {
                         clear(111.4, y - s * (i as f32 * 0.5), BED + 1.);
+                    }
+                    // Sight from a standing observer at either sill to a
+                    // player in the yard. A rail in front of the window
+                    // or too much balcony can hide the target entirely.
+                    for x in [113., 119.] {
+                        for i in 0..=512 {
+                            let t = i as f32 / 512.;
+                            clear(
+                                x + (96. - x) * t,
+                                (y - s * 5.86) * (1. - t),
+                                DECK + 0.6 + (BED - DECK) * t,
+                            );
+                        }
                     }
                 }
             }
