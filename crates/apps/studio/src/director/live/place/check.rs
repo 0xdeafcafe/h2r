@@ -116,6 +116,38 @@ impl World<'_> {
             .map_err(|e| format!("{back}: {e}"))?;
         Ok(forward.max(backward))
     }
+
+    fn crown_walk(&self, high: &[Point], low: &[Point]) -> Result<Vec<Point>, String> {
+        use super::ground::{HIGH_TURN, LOW_TURN};
+        let road_y = |line: &[Point], x| {
+            line.iter()
+                .find(|p| p[0] == x)
+                .map(|p| p[1])
+                .ok_or_else(|| format!("missing crown turn at {x}"))
+        };
+        let start = road_y(high, HIGH_TURN)?;
+        let end = road_y(low, LOW_TURN)?;
+        // Stay on grid edges and include every vertex, even on the seam.
+        // Only the two short links to the road centres end inside an edge.
+        // This makes path measure the actual terrain grade on every step.
+        let mut walk = vec![];
+        let mut mark = |x, y| -> Result<(), String> {
+            walk.push([x, y, self.z(x, y)?]);
+            Ok(())
+        };
+        mark(HIGH_TURN, start)?;
+        for j in (1..(start * 2.).ceil() as i32).rev() {
+            mark(HIGH_TURN, j as f32 * 0.5)?;
+        }
+        for i in (HIGH_TURN * 2.) as i32..=(LOW_TURN * 2.) as i32 {
+            mark(i as f32 * 0.5, 0.)?;
+        }
+        for j in 1..(-end * 2.).ceil() as i32 {
+            mark(LOW_TURN, j as f32 * -0.5)?;
+        }
+        mark(LOW_TURN, end)?;
+        Ok(walk)
+    }
 }
 
 // Stay on the dispatch side of the lane all the way back to the dismount.
@@ -246,12 +278,15 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             }
         }
     }
+    // All walks must work before the exit opens.
+    world.solids.extend_from_slice(&world.gate);
+    let mut crown = None;
     let (escape, max_walk_grade_deg) = if place.arrivals.is_empty() {
+        let walk = world.crown_walk(&place.waypoints, alternative)?;
+        let grade = world.walk_both_ways(&walk, ["crown to wash", "crown to ridge"])?;
+        crown = Some(json!({"waypoints": walk, "max_grade_deg": grade}));
         (None, None)
     } else {
-        // The encounter can start before the gate opens. Include its
-        // collision on foot, unlike the through-drive above.
-        world.solids.extend_from_slice(&world.gate);
         let front = world.walk_both_ways(&place.to_deck, ["front ascent", "front descent"])?;
         let route = east_return(place);
         let east = world.walk_both_ways(&route, ["east descent", "east ascent"])?;
@@ -276,6 +311,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "max_walk_grade_deg": max_walk_grade_deg,
         "arrival_sites": place.arrivals.len(),
         "walking_markers": place.to_deck.len(),
+        "crown_walk": crown,
         "east_return": escape,
         "exit_sealed": !world.gate.is_empty(),
     }))
@@ -419,11 +455,88 @@ mod tests {
     use super::*;
 
     #[test]
-    fn canyon_reports_only_a_driving_grade() {
-        let place = canyon().unwrap();
+    fn crown_walk_follows_the_mesh_from_ridge_to_wash() {
+        let mut place = canyon().unwrap();
+        let alt: Vec<Point> = serde_json::from_value(place.report["alternative"].clone()).unwrap();
         let checks = &place.report["checks"];
         assert!(checks["max_grade_deg"].as_f64().unwrap() > 0.);
         assert_eq!(checks.get("max_walk_grade_deg"), Some(&Value::Null));
+        let crown = &checks["crown_walk"];
+        let walk: Vec<Point> = serde_json::from_value(crown["waypoints"].clone()).unwrap();
+        assert_eq!(walk[0][..2], place.waypoints[17][..2]);
+        assert_eq!(walk.last().unwrap()[..2], alt[26][..2]);
+        assert!(walk.contains(&[73.5, 0., 5.5]));
+        assert!(walk.contains(&[89., 0., 5.5]));
+        let grade = crown["max_grade_deg"].as_f64().unwrap();
+        assert!((13.0..14.0).contains(&grade));
+
+        // Restore a step on both sides of the patch seam. The middle of
+        // the cleft and both drives still clear, but the approach fails.
+        let step = |place: &mut Place, delta: i16| {
+            for (j, row) in [(-1, 64), (0, 0)] {
+                let patch = place.patches.iter_mut().find(|p| p.at == [2, j]).unwrap();
+                let sample = &mut patch.heights[row * 65 + 19]; // x = 73.5
+                *sample = sample.checked_add_signed(delta).unwrap();
+            }
+        };
+        step(&mut place, -256);
+        let error = verify(&place, &alt).unwrap_err();
+        assert!(error.contains("crown to wash: route grade"), "{error}");
+        step(&mut place, 256);
+
+        let foot = place
+            .instances
+            .iter_mut()
+            .find(|i| i.id == "live.0.plinth:0")
+            .unwrap();
+        crate::director::expedition::crossing::place_on_chord(
+            std::slice::from_mut(foot),
+            [0., -5., 0.],
+            [0.; 2],
+        );
+        let error = verify(&place, &alt).unwrap_err();
+        assert!(error.contains("crown to wash: blocked route"), "{error}");
+    }
+
+    #[test]
+    fn high_road_frames_then_hides_then_reveals_the_cleft() {
+        let place = canyon().unwrap();
+        let world = World {
+            cells: place.patches.iter().map(|p| (p.at, p)).collect(),
+            solids: place.instances.iter().flat_map(|i| &i.hulls).collect(),
+            gate: vec![],
+        };
+        let visible = |station: f32, offset: f32, far: f32| {
+            let &[x, y, _] = place.waypoints.iter().find(|p| p[0] == station).unwrap();
+            let eye = world.z(x, y).unwrap() + 0.64;
+            let centre = world.z(89., 0.).unwrap() + 11.7;
+            // Continue past the far face, with overlapping probes along
+            // the ray. Bound terrain by the highest corner of each cell.
+            let end = (far - x) / (89. - x);
+            let steps =
+                ((89. - x).hypot(offset - y).hypot(centre - eye) * end * 8.).ceil() as usize;
+            (0..=steps).all(|i| {
+                let t = end * i as f32 / steps as f32;
+                let u = x + t * (89. - x);
+                let v = y + t * (offset - y);
+                let z = eye + t * (centre - eye);
+                let a = (u * 2.).floor() * 0.5;
+                let b = (v * 2.).floor() * 0.5;
+                [a, a + 0.5]
+                    .into_iter()
+                    .all(|p| [b, b + 0.5].into_iter().all(|q| world.z(p, q).unwrap() < z))
+                    && !world
+                        .solids
+                        .iter()
+                        .any(|h| intersects(h, [u, v, z - 0.125], 0.125, 0.25))
+            })
+        };
+        for offset in [-1., 0., 1.] {
+            assert!(visible(56., offset, 100.));
+            assert!(visible(116., offset, 76.));
+        }
+        // At the dismount the near stone hides even the centre.
+        assert!(!visible(68., 0., 89.));
     }
 
     #[test]

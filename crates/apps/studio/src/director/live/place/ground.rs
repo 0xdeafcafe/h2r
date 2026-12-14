@@ -18,6 +18,34 @@ fn window(x: f32, start: f32, rise: f32, fall: f32, end: f32) -> f32 {
     ease((x - start) / (rise - start)) * ease((end - x) / (end - fall))
 }
 
+// Road stations on opposite sides of the crown, both on the waypoint grid.
+pub(super) const HIGH_TURN: f32 = 68.;
+pub(super) const LOW_TURN: f32 = 104.;
+
+// Cut a level path through the stepped shelf. Each end turns out onto a
+// different road and reaches its elevation before the wheel tracks.
+fn crown_walk(u: f32, y: f32, floor: f32, high: f32, low: f32) -> f32 {
+    let saddle = BED + 1.5;
+    let path = window(
+        u,
+        HIGH_TURN - 8.,
+        HIGH_TURN - 2.,
+        LOW_TURN + 2.,
+        LOW_TURN + 8.,
+    ) * (1. - ease((y.abs() - 1.5) / 4.));
+    let floor = floor + (saddle - floor) * path;
+    let (turn, road, run) = if y > 0. {
+        (HIGH_TURN, high, 15.)
+    } else {
+        (LOW_TURN, low, 19.)
+    };
+    let rise = (y.abs() - 1.5) / run;
+    let ramp = saddle + (road - saddle) * rise.clamp(0., 1.);
+    let blend =
+        (1. - ease(((u - turn).abs() - 2.) / 4.)) * window(y.abs(), 0., 1.5, run + 6., run + 9.);
+    floor + (ramp - floor) * blend
+}
+
 impl Layout {
     /// Local horizontal coordinates, world elevation. A footing built from
     /// this sample still needs a small sink for the quantised mesh.
@@ -222,6 +250,7 @@ impl Layout {
         };
         floor += (lane - floor) * (1. - ease((dist - width) / 6.));
         if self.index == 0 {
+            floor = crown_walk(u, y, floor, za, zb);
             // Backstop behind the pad, with no lip under the spawn.
             floor += ease((-u - 10.) / 16.) * (23. + stone * 6.);
             let lookout = window(u, 67., 78., 102., 115.) * window(y, 25., 29., 39., 46.);
