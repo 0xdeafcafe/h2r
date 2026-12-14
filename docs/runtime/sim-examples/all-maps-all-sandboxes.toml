@@ -1,0 +1,23 @@
+# A sim batch (docs/live/sim-bench/sim-parallel.md, "Every map, every
+# sandbox"): `h2 sim batch` this file after `h2 bots nav all --sandboxes all`.
+# Every multiplayer map, the disc's and the imported store's (`maps =
+# "all-mp"`), is played under each of the four sandboxes, in Slayer and in
+# Capture the Flag, with three seeds: maps x 4 sandboxes x 3 seeds x 2 game
+# types runs, four bots free for all (or split into two teams for CTF) for
+# two minutes each. `acceptance = true` judges every run by the acceptance
+# verdict (docs/live/sim-bench/sim-parallel.md, "Verdict") and fails the
+# batch for a flagged or missing report.
+#
+# The store's levels come from `h2 import halo1` and `h2 import halo3`; with
+# none imported only the disc's maps are played. A level whose map the sim
+# cannot host fails its run with the map named.
+out = "results/all-maps-all-sandboxes"
+match = "ffa-4-bots.toml"
+maps = "all-mp"
+seeds = [1, 2, 3]
+game_types = ["slayer", "ctf"]
+sandboxes = ["native", "halo1", "halo2", "halo3"]
+acceptance = true
+
+[a]
+name = "clankers"

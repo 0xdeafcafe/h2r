@@ -93,6 +93,9 @@ pub const TRIGGER_DEF_STRIDE: u32 = 0x40;
 /// In a trigger definition: its behaviour (`u16`; 0 fires while held, 1, 4
 /// and 5 once per pull, 2 and 3 charge).
 pub const TRIGGER_DEF_BEHAVIOUR: u32 = 6;
+/// In a trigger definition: seconds held to charge (`f32`; the plasma
+/// pistol's 0.6, the Halo 3 Spartan Laser's, carried by the converters).
+pub const TRIGGER_DEF_CHARGING_TIME: u32 = 0x1c;
 /// In a barrel definition: the most rounds a second (`f32`).
 pub const BARREL_DEF_RATE: u32 = 8;
 /// In a barrel definition: projectiles per shot (`i16`).
@@ -258,10 +261,15 @@ pub struct Profile {
     pub shot_speed: f32,
     /// The first barrel's effective projectile range, 0 if unspecified.
     pub damage_reach: f32,
+    /// A charging trigger's seconds held to charge, 0 unknown or none.
+    pub charge_time: f32,
 }
 
-/// Retail multiplayer weapon-list entries with a preferred off-hand pairing.
-/// Both definitions must also pass the engine's dual-wield flag test.
+/// A dual-wieldable weapon's family, read from the weapon's own tag: the
+/// engine's dual-wield flag (`weap` `+0x12c`, bits 22 and 23), then what
+/// the gun does (trigger, ammunition, projectile speed). No table of
+/// retail weapon indices: converted Halo 1 and Halo 3 weapons pair by what
+/// they are, and a weapon without the flag never pairs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DualGun {
     Smg,
@@ -271,47 +279,30 @@ pub enum DualGun {
 }
 
 impl DualGun {
-    fn read(m: &dyn GuestMemory, weap: u32, datum: DatumHandle) -> R<Option<Self>> {
-        if m.u32(weap + 0x12c)? & (3 << 22) == 0 {
+    /// `weap` `+0x12c`: the flags; bits 22 and 23 mark a dual-wieldable gun.
+    const FLAGS: u32 = 0x12c;
+
+    fn read(m: &dyn GuestMemory, weap: u32, ammo: Ammo, profile: &Profile) -> R<Option<Self>> {
+        if m.u32(weap + Self::FLAGS)? & (3 << 22) == 0 {
             return Ok(None);
         }
-        let matg = m.u32(guest_layout::points::GLOBALS_TAG.base)?;
-        if matg == 0 {
-            return Ok(None);
-        }
-        let Some(h) = DatumHandle::from_raw(m.u32(matg + 0x16c)?) else {
-            return Ok(None);
-        };
-        let Some(tag) = Tags.entry(m, h)? else {
-            return Ok(None);
-        };
-        if tag.group(m)? != GroupTag::from_chars(*b"mulg") {
-            return Ok(None);
-        }
-        let meta = tag.address(m)?;
-        if meta == 0 || m.i32(meta + 8)? <= 0 {
-            return Ok(None);
-        }
-        let universal = m.u32(meta + 0xc)?;
-        if universal == 0 {
-            return Ok(None);
-        }
-        let n = m.i32(universal + 0x68)?;
-        let list = m.u32(universal + 0x6c)?;
-        if list != 0 {
-            for (i, kind) in [
-                (1, Self::Smg),
-                (6, Self::PlasmaPistol),
-                (7, Self::PlasmaRifle),
-                (8, Self::PlasmaRifle),
-                (9, Self::Needler),
-            ] {
-                if (i as i32) < n && m.u32(list + 8 * i + 4)? == datum.raw() {
-                    return Ok(Some(kind));
-                }
+        Ok(Self::classify(ammo, profile))
+    }
+
+    /// The family of a dual-wieldable gun from its handling.
+    pub fn classify(ammo: Ammo, p: &Profile) -> Option<Self> {
+        match (ammo, p.trigger) {
+            (Ammo::Battery(_), Trigger::Charge) => Some(Self::PlasmaPistol),
+            (Ammo::Battery(_), Trigger::Automatic) => Some(Self::PlasmaRifle),
+            // A magazine gun whose rounds are slow darts: the needler.
+            (Ammo::Rounds { .. }, Trigger::Automatic)
+                if p.shot_speed > 0.0 && p.shot_speed < BLAST_SPEED =>
+            {
+                Some(Self::Needler)
             }
+            (Ammo::Rounds { .. }, Trigger::Automatic | Trigger::Single) => Some(Self::Smg),
+            _ => None,
         }
-        Ok(None)
     }
 
     fn pairs(self, other: Self) -> bool {
@@ -367,7 +358,8 @@ impl Profile {
             }
             t => {
                 let single = t == Trigger::Single;
-                if self.zoom >= 2 {
+                if self.zoom >= 2 || (t == Trigger::Charge && self.zoom >= 1) {
+                    // Also the Halo 3 Spartan Laser: a charged, zoomed beam.
                     Role::Sniper
                 } else if single && self.shot_speed > 0.0 && self.shot_speed < BLAST_SPEED {
                     Role::Blast
@@ -977,8 +969,15 @@ impl WeaponDef {
             let first = m.u32(weap + WEAP_TRIGGERS + 4)?;
             Trigger::from_behaviour(m.u16(first + TRIGGER_DEF_BEHAVIOUR)?)
         };
+        let charge_time = if trigger == Trigger::Charge {
+            let first = m.u32(weap + WEAP_TRIGGERS + 4)?;
+            finite(m.f32(first + TRIGGER_DEF_CHARGING_TIME)?)
+        } else {
+            0.0
+        };
         let mut p = Profile {
             trigger,
+            charge_time,
             zoom: m.u16(weap + WEAP_ZOOM_LEVELS)? as i16,
             cone_range: finite(m.f32(weap + WEAP_CONE_RANGE)?),
             pull_range: finite(m.f32(weap + WEAP_PULL_RANGE)?),
@@ -1051,7 +1050,7 @@ pub fn gun(m: &dyn GuestMemory, weapon: DatumHandle) -> R<Option<(Gun, objects::
     // The handling is a refinement: a fault reading it leaves the gun
     // weapon-blind, not unread.
     let mut profile = WeaponDef::profile(m, weap).unwrap_or_default();
-    profile.dual = DualGun::read(m, weap, def).ok().flatten();
+    profile.dual = DualGun::read(m, weap, ammo, &profile).ok().flatten();
     Ok(Some((
         Gun {
             def: def.raw(),

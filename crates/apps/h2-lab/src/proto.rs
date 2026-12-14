@@ -186,6 +186,17 @@ pub struct RunReq {
     /// Driven through the agent API (`h2 lab agent`) until `stop`: the game
     /// never stops by itself, so `frames` can't be set (docs/apps/cli/lab.md).
     pub serve: bool,
+    /// The game type a `--level` run plays (`h2 play --variant`): one of the
+    /// stock names `h2 sim` takes. Absent plays the level's default. Absent
+    /// when unset, so a request without it is the same bytes an older host
+    /// expects.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    /// The variant's time limit in seconds, 0 for none and no score to win
+    /// either (`h2 play --endless`). A `--serve` run with none given is
+    /// endless ([`variant_args`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_limit: Option<u32>,
     /// A benchmark (`h2 lab bench`): its numbers need a quiet machine, so
     /// the player's consent doesn't offer Start alongside. Absent when
     /// false, so an older host still reads the request.
@@ -317,9 +328,12 @@ pub struct SimReq {
     /// Human-readable job label. Never used as a path.
     pub name: String,
     /// The entry file's key in `files`: a match file, or a batch file when
-    /// `batch`.
+    /// `batch`, or a sweep file when `sweep`.
     pub file: String,
     pub batch: bool,
+    /// The entry file is a sweep file: `h2 sim sweep` of it, once (one arm,
+    /// one repeat). Not with `batch`.
+    pub sweep: bool,
     /// The entry file and the tuning files it names, by path relative to
     /// their common directory.
     pub files: BTreeMap<String, String>,
@@ -977,6 +991,13 @@ pub fn validate_run(r: &RunReq) -> Result<()> {
         !(r.own_data && r.fresh_data),
         "--own-data plays on the host's own data; --fresh-data asks for an empty one"
     );
+    if let Some(v) = &r.variant {
+        check_game_variant(v)?;
+    }
+    ensure!(
+        (r.variant.is_none() && r.time_limit.is_none()) || r.level.is_some(),
+        "--variant and --time-limit set the game a --level run plays"
+    );
     if let Some(l) = &r.level {
         check_run_level(l)?;
     }
@@ -1031,6 +1052,37 @@ pub fn validate_run(r: &RunReq) -> Result<()> {
     validate_build(&r.build)
 }
 
+/// A game type name for `--variant`: printable text of at most 64
+/// characters. Which names exist is `h2 play`'s to say.
+fn check_game_variant(v: &str) -> Result<()> {
+    ensure!(
+        !v.trim().is_empty() && v.chars().count() <= 64 && !v.chars().any(char::is_control),
+        "--variant must be a game variant name of at most 64 characters"
+    );
+    Ok(())
+}
+
+/// The `h2 play` flags a `--level` run's `--variant` and `--time-limit`
+/// become. A time limit of 0, and a `--serve` run with none, is
+/// `--endless`: no time limit and no score to win, so a live tuning session
+/// does not end by itself. None for a run with no level.
+pub fn variant_args(r: &RunReq) -> Vec<String> {
+    let mut out = Vec::new();
+    if r.level.is_none() {
+        return out;
+    }
+    if let Some(v) = &r.variant {
+        out.extend(["--variant".to_string(), v.clone()]);
+    }
+    match r.time_limit {
+        Some(0) => out.push("--endless".into()),
+        Some(n) => out.extend(["--time-limit".to_string(), n.to_string()]),
+        None if r.serve => out.push("--endless".into()),
+        None => {}
+    }
+    out
+}
+
 /// A bot game is `h2 bots test` on the host: it picks its own map and
 /// level, so the options that choose or script a level don't apply.
 fn validate_bots(r: &RunReq, b: &Bots) -> Result<()> {
@@ -1046,6 +1098,8 @@ fn validate_bots(r: &RunReq, b: &Bots) -> Result<()> {
         (r.replay.is_some(), "--replay"),
         (r.record.is_some(), "--record"),
         (r.film.is_some(), "--film"),
+        (r.variant.is_some(), "--variant"),
+        (r.time_limit.is_some(), "--time-limit"),
     ] {
         ensure!(
             !set,
@@ -1067,6 +1121,7 @@ fn validate_dedicated(r: &RunReq, d: &Dedicated) -> Result<()> {
         (r.replay.is_some(), "--replay"),
         (r.record.is_some(), "--record"),
         (r.film.is_some(), "--film"),
+        (r.time_limit.is_some(), "--time-limit"),
         (r.perf, "--perf"),
         (r.serve, "--serve"),
         (r.fresh_data, "--fresh-data"),
@@ -1187,8 +1242,16 @@ pub fn validate_sim(s: &SimReq) -> Result<()> {
         "--repeat is 1 to {SIM_REPEAT_MAX}"
     );
     if let Some(p) = s.parallel {
-        ensure!(s.batch, "--parallel applies to a batch file");
+        ensure!(s.batch || s.sweep, "--parallel applies to a batch or sweep file");
         ensure!((1..=64).contains(&p), "--parallel is 1 to 64");
+    }
+    if s.sweep {
+        ensure!(!s.batch, "a sim job is a batch or a sweep, not both");
+        ensure!(
+            s.arms.len() == 1,
+            "a sweep takes one arm (it plays its own arms); --arm twice is refused"
+        );
+        ensure!(s.repeat == 1, "a sweep runs once; --repeat is refused");
     }
     for (k, v) in &s.env {
         ensure!(
@@ -1890,6 +1953,35 @@ mod tests {
     }
 
     #[test]
+    fn variant_and_time_limit_round_trip_and_become_play_flags() {
+        let r = |extra: &str| {
+            serde_json::from_str::<RunReq>(&format!(r#"{{"name":"Fixture","level":"x"{extra}}}"#)).unwrap()
+        };
+        let req = r(r#","variant":"ctf","time_limit":600"#);
+        let back: RunReq = serde_json::from_str(&serde_json::to_string(&req).unwrap()).unwrap();
+        assert_eq!(back, req);
+        assert_eq!((back.variant.as_deref(), back.time_limit), (Some("ctf"), Some(600)));
+        // Unset fields are never sent.
+        let plain = serde_json::to_string(&r("")).unwrap();
+        assert!(!plain.contains("variant") && !plain.contains("time_limit"), "{plain}");
+
+        assert_eq!(variant_args(&req), ["--variant", "ctf", "--time-limit", "600"]);
+        assert!(variant_args(&r("")).is_empty());
+        assert_eq!(variant_args(&r(r#","time_limit":0"#)), ["--endless"]);
+        // A serve run with no time limit never ends; one that names its limit keeps it.
+        assert_eq!(variant_args(&r(r#","serve":true"#)), ["--endless"]);
+        assert_eq!(variant_args(&r(r#","serve":true,"time_limit":90"#)), ["--time-limit", "90"]);
+        let no_level: RunReq = serde_json::from_str(r#"{"name":"F","serve":true}"#).unwrap();
+        assert!(variant_args(&no_level).is_empty());
+
+        assert!(validate_run(&req).is_ok());
+        assert!(validate_run(&r(r#","variant":" ""#)).is_err());
+        let no_level: RunReq = serde_json::from_str(r#"{"name":"F","variant":"ctf"}"#).unwrap();
+        assert!(validate_run(&no_level).is_err());
+        assert!(run(r#"{"cmd":"run","name":"F","bots":{"count":2,"map":"lockout"},"variant":"ctf"}"#).is_err());
+    }
+
+    #[test]
     fn a_film_name_is_a_plain_file_stem() {
         let film = |n: &str| run(&format!(r#"{{"cmd":"run","name":"Fixture","level":"x","film":"{n}"}}"#));
         assert!(film("coldstart-1").is_ok());
@@ -2240,6 +2332,33 @@ mod tests {
         s.data.insert("bots/a.0.bots".into(), "00".repeat(SIM_DATA_MAX + 1));
         let e = validate_sim(&s).unwrap_err().to_string();
         assert!(e.contains("sim data over 60 MiB"), "{e}");
+    }
+
+    #[test]
+    fn a_sweep_takes_one_arm_no_repeat_and_allows_parallel() {
+        use serde_json::json;
+        let sweep = |v: &mut serde_json::Value| {
+            v["sweep"] = json!(true);
+            v["arms"] = json!([{"name": "default"}]);
+            v["repeat"] = json!(1);
+        };
+        let Request::Sim(s) = sim_with(|v| {
+            sweep(v);
+            v["parallel"] = json!(3);
+        })
+        .unwrap() else {
+            panic!()
+        };
+        assert!(s.sweep && !s.batch && s.parallel == Some(3));
+        assert!(sim_error(|v| { sweep(v); v["repeat"] = json!(2); }).contains("--repeat"));
+        assert!(sim_error(|v| {
+            sweep(v);
+            v["arms"] = json!([{"name": "a"}, {"name": "b"}]);
+        })
+        .contains("one arm"));
+        assert!(sim_error(|v| { sweep(v); v["batch"] = json!(true); }).contains("not both"));
+        // A match still refuses --parallel.
+        assert!(sim_error(|v| v["parallel"] = json!(2)).contains("--parallel"));
     }
 
     fn bake_with(edit: impl FnOnce(&mut serde_json::Value)) -> Result<Request> {

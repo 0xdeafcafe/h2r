@@ -45,6 +45,7 @@ pub struct VrTuning {
     pub own_body: OwnBody,
     pub cull: Cull,
     pub grunt_throw: GruntThrow,
+    pub middle_finger: MiddleFinger,
     pub menu: Menu,
     pub stream: Stream,
 }
@@ -69,6 +70,7 @@ impl Default for VrTuning {
             own_body: OwnBody::default(),
             cull: Cull::default(),
             grunt_throw: GruntThrow::default(),
+            middle_finger: MiddleFinger::default(),
             menu: Menu::default(),
             stream: Stream::default(),
         }
@@ -224,6 +226,30 @@ impl VrTuning {
         }
         if g.assist_cone_deg >= 90.0 {
             return Err(format!("grunt_throw.assist_cone_deg must be under 90, not {}", g.assist_cone_deg));
+        }
+        let f = &self.middle_finger;
+        for (name, v) in [
+            ("middle_finger.hold_s", f.hold_s),
+            ("middle_finger.blend_in_s", f.blend_in_s),
+            ("middle_finger.blend_out_s", f.blend_out_s),
+            ("middle_finger.range_wu", f.range_wu),
+            ("middle_finger.view_deg", f.view_deg),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{name} must be above 0, not {v}"));
+            }
+        }
+        for (name, v) in [
+            ("middle_finger.grip_max", f.grip_max),
+            ("middle_finger.trigger_min", f.trigger_min),
+            ("middle_finger.stick_min", f.stick_min),
+        ] {
+            if !(v.is_finite() && v > 0.0 && v <= 1.0) {
+                return Err(format!("{name} must be in 0..1, not {v}"));
+            }
+        }
+        if f.view_deg > 180.0 {
+            return Err(format!("middle_finger.view_deg must be at most 180, not {}", f.view_deg));
         }
         if !self.menu.drop_m.is_finite() {
             return Err(format!("menu.drop_m must be a number, not {}", self.menu.drop_m));
@@ -1085,6 +1111,50 @@ impl Default for GruntThrow {
     }
 }
 
+/// The middle-finger gesture (`game_vr::middle_finger`,
+/// docs/extensions/game/vr-head-look.md, "The middle finger"): the left
+/// controller's grip let go, the index finger on its trigger and the thumb
+/// on a face button or the stick, held for `hold_s`. The numbers read the
+/// controller and the camera; the reaction they start is one the sim makes
+/// only in a solo campaign.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MiddleFinger {
+    /// How long the three finger states hold before the gesture starts, seconds.
+    pub hold_s: f32,
+    /// The left grip reads released at or under this (0 to 1).
+    pub grip_max: f32,
+    /// A trigger pulled to this counts as the index finger on it, with or
+    /// without the capacitive touch (0 to 1).
+    pub trigger_min: f32,
+    /// A stick pushed this far counts as the thumb on it, with or without
+    /// the capacitive touch (0 to 1).
+    pub stick_min: f32,
+    /// The hand's finger pose blends in and out over these, seconds.
+    pub blend_in_s: f32,
+    pub blend_out_s: f32,
+    /// A Covenant actor reacts within this many world units of the player's
+    /// eye (a world unit is 3.048 m) and inside `view_deg` of where the head
+    /// faces.
+    pub range_wu: f32,
+    pub view_deg: f32,
+}
+
+impl Default for MiddleFinger {
+    fn default() -> Self {
+        Self {
+            hold_s: 0.25,
+            grip_max: 0.35,
+            trigger_min: 0.2,
+            stick_min: 0.25,
+            blend_in_s: 0.12,
+            blend_out_s: 0.15,
+            range_wu: 20.0,
+            view_deg: 50.0,
+        }
+    }
+}
+
 /// The controller's haptics (`input::haptics`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -1391,6 +1461,10 @@ mod tests {
         assert!(VrTuning::parse("grunt_throw:\n  cap_mps: 0\n").unwrap_err().contains("grunt_throw.cap_mps"));
         assert!(VrTuning::parse("grunt_throw:\n  assist_strength: 1.5\n").is_err());
         assert!(VrTuning::parse("grunt_throw:\n  assist_cone_deg: 90\n").is_err());
+        assert!(VrTuning::parse("middle_finger:\n  hold_s: 0\n").unwrap_err().contains("middle_finger.hold_s"));
+        assert!(VrTuning::parse("middle_finger:\n  grip_max: 1.5\n").is_err());
+        assert!(VrTuning::parse("middle_finger:\n  view_deg: 200\n").is_err());
+        assert_eq!(VrTuning::parse("middle_finger:\n  hold_s: 0.4\n").unwrap().middle_finger.hold_s, 0.4);
     }
 
     /// A value `set` puts in force is the one `get` reads, and `reset` undoes it.

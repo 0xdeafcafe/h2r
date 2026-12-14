@@ -25,6 +25,8 @@ static ALLOCATOR: mem_watch::TaggedAllocator = mem_watch::TaggedAllocator;
 
 use cmd_dev::agent_cmd;
 mod sim_cmd;
+#[cfg(feature = "desktop")]
+mod store_nav;
 use cmd_dev::sim_store_cmd;
 use cmd_dev::film_cmd;
 mod theater_cmd;
@@ -302,7 +304,8 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         if matches!(args.first().map(String::as_str), Some("test" | "verdict")) {
             return bots_test_cmd::run(args);
         }
-        return bots_nav::run(args, bots_nav_store::source);
+        store_nav::register();
+        return bots_nav::run(args);
     }
     if cmd == "play" {
         return play_cmd::run(args.collect());
@@ -759,6 +762,7 @@ fn run_fpstats(path: &Path, roots: &[String]) -> Result<()> {
     let x = xbe::Xbe::parse(&data)?;
     let a = analyze::analyze(&x)?;
     print!("{}", analyze::fpstats::fpstats(&x, &a, &roots)?);
+    print!("{}", analyze::fpfacts::fp_facts(&x, &a)?);
     Ok(())
 }
 
@@ -1043,6 +1047,9 @@ fn run_emit(path: &Path, opts: &LiftOpts) -> Result<()> {
         if let (Some(p), Some(table)) = (&prune, &table) {
             println!("{}", p.summary(table));
         }
+        // Which fast paths skip unread FP flags is the image's, under the
+        // switch the key already holds.
+        let codegen = boot::image_codegen(&x, &a)?;
         let t = Instant::now();
         let w = emit::write_module_with(&owners, &src, codegen)?;
         emit::pruned::write_c(&src, table.as_ref())?;

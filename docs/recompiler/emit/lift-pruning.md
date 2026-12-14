@@ -24,6 +24,8 @@ that finishes then removes its guest subtree from both tiers' builds. The
 one rule: **a dropped function can never run quietly**. Either the build
 proves nothing kept reaches it, or the run stops and names it.
 
+[Device packages](../../apps/cli/building.md#device-packaging) select the complete image through `recomp::prune::register_full_image`.
+
 ## How it works
 
 | Step | Where | What it does |
@@ -130,9 +132,7 @@ decal pool's callbacks, `render_bridge::front_end::GUEST_CALLS`). When the
 replaced entry was their only holder, an undeclared one is dropped and the
 call lands in pruned code (`pruned code hit ... interpreting the original`).
 
-The installing feature declares the list
-with `Builder::calls_guest_slice`. For the Rust tick phases, the tick
-driver declares the lists in `declare_guest`. The registration test
+Features declare these calls with `Builder::calls_guest_slice` and the Rust tick driver uses `declare_guest`. The registration test
 `every_guest_call_list_is_declared_in_a_boot_plan` checks the inventories
 against the plans without a disc.
 

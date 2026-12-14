@@ -100,7 +100,7 @@ h2 agent render.parity '{"arm": true}'
 - **`render.view`.** Places the same private camera at an explicit eye
   in world units. `yaw` is the heading about +z in radians, from +x
   towards +y; `pitch` is up from level, within ±1.55. `fov` is the
-  horizontal lens in degrees, 1 to 150; without it the view keeps the
+  horizontal lens in degrees, 5 to 150 (a lens under 5, as radians would be, is refused); without it the view keeps the
   drawn view's own lens and the reply gives `fov: null`. The reply
   echoes the pose drawn, with `yaw` wrapped into 0 to 2π. It answers,
   as `render.spawn_view` does, after a frame drew the view with no stage

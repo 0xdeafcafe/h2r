@@ -645,6 +645,32 @@ struct Store {
     /// [`commit_model_in`] puts the whole of it in force at once, or
     /// [`abort_model_in`] drops it. Nothing here is surveyed or worn.
     staging: Vec<Staged>,
+    /// What the loader made of each sky part it looked at ([`note_part`]),
+    /// for the agent's `render.environment {parts: true}`. Bounded by
+    /// [`TRAIL_MAX`]; cleared with the map ([`begin_map`]).
+    trail: Vec<TrailPart>,
+    /// Parts looked at beyond [`TRAIL_MAX`], not kept.
+    trail_dropped: u32,
+}
+
+/// The most parts the trail keeps.
+pub const TRAIL_MAX: usize = 1024;
+
+/// What became of one sky part the loader looked at
+/// (`native_objects_glue::sky::offer_paints`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TrailPart {
+    pub origin: Origin,
+    /// The part's shader tag name; empty when it has none.
+    pub shader: String,
+    /// `ring`, `planet`, `moon`, `far` (a part a far item replaces) or `none`.
+    pub kind: &'static str,
+    /// Whether the sky draws it (a layer-15 pass).
+    pub drawn: bool,
+    /// `body`, `far_survey` or `skipped`.
+    pub offered: &'static str,
+    /// Why it was skipped; empty otherwise.
+    pub why: String,
 }
 
 /// One sky model's load, offered to and not yet in force.
@@ -658,13 +684,33 @@ struct Staged {
 
 impl Store {
     const fn new() -> Self {
-        Self { map: 0, slots: Vec::new(), begun: Vec::new(), selected: None, key: 1, far: Vec::new(), donors: Vec::new(), staging: Vec::new() }
+        Self { map: 0, slots: Vec::new(), begun: Vec::new(), selected: None, key: 1, far: Vec::new(), donors: Vec::new(), staging: Vec::new(), trail: Vec::new(), trail_dropped: 0 }
     }
 
     /// The sky model whose parts count: the camera's, else the last loaded
     /// that is not a donor (a map whose only sky is a donor uses it).
     fn active(&self) -> Option<u32> {
         self.selected.or_else(|| self.begun.iter().rev().copied().find(|m| !self.donors.contains(m))).or_else(|| self.begun.last().copied())
+    }
+
+    /// What the survey reads of sky model `model`: its parts, its far
+    /// parts, then the donor skies' parts.
+    fn surveyed_of(&self, model: u32) -> Vec<SurveyPart> {
+        let parts = self.slots.iter().filter(|slot| slot.origin.model == model).map(|slot| slot.survey.clone());
+        let far = self.far.iter().filter(|(origin, _)| origin.model == model).map(|(_, survey)| survey.clone());
+        // The donor skies' parts follow: a preset's body whose art only a donor
+        // holds is placed by where the donor paints it.
+        let donors = self.slots.iter().filter(|slot| slot.origin.model != model && self.donors.contains(&slot.origin.model)).map(|slot| slot.survey.clone());
+        parts.chain(far).chain(donors).collect()
+    }
+
+    /// Every sky model of the level whose far items resolve: each loaded
+    /// sky, donors included. A preset's seed sky is loaded as a donor, and on
+    /// a level whose own sky it is (05a's temple sky) it is also the sky in
+    /// force; a donor that is never in force has items that never draw (the
+    /// draw takes the sky of the frame, `sky_far::items_for`).
+    fn far_models(&self) -> Vec<u32> {
+        if self.begun.is_empty() { vec![0] } else { self.begun.clone() }
     }
 
     /// The slot of the donor skies' parts named exactly `want` (normalised),
@@ -775,6 +821,8 @@ pub fn begin_map(map: u64) {
             s.begun.clear();
             s.donors.clear();
             s.staging.clear();
+            s.trail.clear();
+            s.trail_dropped = 0;
             s.selected = None;
             s.key = s.key.wrapping_add(1);
         }
@@ -806,10 +854,29 @@ pub fn begin_model(model: u32) {
         s.far.retain(|(origin, _)| origin.model != model);
         s.begun.retain(|m| *m != model);
         s.donors.retain(|m| *m != model);
+        s.trail.retain(|t| t.origin.model != model);
         s.begun.push(model);
         s.key = s.key.wrapping_add(1);
     }
     refresh();
+}
+
+/// Records what the loader made of one sky part ([`TrailPart`]). `generation`
+/// is the map load the part belongs to: a stale one is dropped (`false`).
+/// A part looked at again (same origin) replaces its entry.
+pub fn note_part(generation: Option<u64>, part: TrailPart) -> bool {
+    let mut s = store();
+    if generation.is_some_and(|g| g != s.map) {
+        return false;
+    }
+    if let Some(old) = s.trail.iter_mut().find(|t| t.origin == part.origin) {
+        *old = part;
+    } else if s.trail.len() < TRAIL_MAX {
+        s.trail.push(part);
+    } else {
+        s.trail_dropped += 1;
+    }
+    true
 }
 
 /// Starts sky model `model`'s load for map load `map`, as a stage of its own
@@ -825,6 +892,7 @@ pub fn begin_model_in(map: u64, model: u32) -> bool {
         return false;
     }
     s.staging.retain(|g| g.model != model);
+    s.trail.retain(|t| t.origin.model != model);
     s.staging.push(Staged { map, model, slots: Vec::new(), far: Vec::new() });
     true
 }
@@ -931,12 +999,7 @@ pub fn select(model: u32) -> bool {
 pub fn surveyed() -> Vec<SurveyPart> {
     let s = store();
     let Some(model) = s.active() else { return Vec::new() };
-    let parts = s.slots.iter().filter(|slot| slot.origin.model == model).map(|slot| slot.survey.clone());
-    let far = s.far.iter().filter(|(origin, _)| origin.model == model).map(|(_, survey)| survey.clone());
-    // The donor skies' parts follow: a preset's body whose art only a donor
-    // holds is placed by where the donor paints it.
-    let donors = s.slots.iter().filter(|slot| slot.origin.model != model && s.donors.contains(&slot.origin.model)).map(|slot| slot.survey.clone());
-    parts.chain(far).chain(donors).collect()
+    s.surveyed_of(model)
 }
 
 /// Marks sky model `model` (loaded, its parts offered) a donor: a `sky `
@@ -1129,20 +1192,28 @@ fn resolve_preset() {
     }
     let parts = surveyed();
     // A far item placed by survey waits for the sky's parts; fixed ones
-    // need none.
-    let far_ready = if p.preset.far_needs_survey() { !parts.is_empty() } else { !p.preset.far.is_empty() };
-    if far_ready {
-        let (far, said) = p.preset.resolve_far(&parts);
-        if !said.is_empty() {
-            logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, said.join(", "));
+    // need none. Each sky of the level resolves its own items from its own
+    // parts, not only the sky in force: a level that opens in a cinematic
+    // sky and plays under another still has the second's items, and the
+    // draw takes the sky of the frame (`sky_far::items_for`).
+    let (epoch, per_model) = {
+        let s = store();
+        let per: Vec<(u32, Vec<SurveyPart>)> = s.far_models().into_iter().map(|m| (m, s.surveyed_of(m))).collect();
+        (s.map, per)
+    };
+    for (model, mparts) in &per_model {
+        let far_ready = if p.preset.far_needs_survey() { !mparts.is_empty() } else { !p.preset.far.is_empty() };
+        if !far_ready {
+            continue;
         }
-        // For the camera's sky model of this map load: another sky's items
-        // are its own, and a load's never stand in a later map's.
-        let (epoch, model) = {
-            let s = store();
-            (s.map, s.active().unwrap_or(0))
-        };
-        crate::sky_far::set_wanted(epoch, model, far);
+        let (far, said) = p.preset.resolve_far(mparts);
+        // A load's refusals wait for every sky ([`far_refusals`]): one sky
+        // that paints none of an item's parts is no refusal of the item.
+        let said: Vec<String> = said.into_iter().filter(|l| p.generation.is_none() || !l.contains(PAINTS_NONE)).collect();
+        if !said.is_empty() {
+            logging::info!(target: "native_render", "3D sky preset {:?}: sky model {model}: {}", p.preset.label, said.join(", "));
+        }
+        crate::sky_far::set_wanted(epoch, *model, far);
     }
     if p.preset.needs_survey() && parts.is_empty() {
         sky_bodies::set_bodies_resolved(&[]);
@@ -1156,6 +1227,101 @@ fn resolve_preset() {
     }
     logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, r.notes.join(", "));
     sky_bodies::set_bodies_resolved(&r.bodies);
+}
+
+/// The sky models the map load began, each with what the loader made of its
+/// parts ([`note_part`]) and the far items wanted for it
+/// (`render.environment {parts: true}`), and the level's far refusals
+/// ([`far_refusals`]): `{sky_parts: [...], far: {models, refusals}}`.
+pub fn parts_report() -> serde_json::Value {
+    use serde_json::json;
+    let preset = PRESET.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (map, active, models, trail, dropped) = {
+        let s = store();
+        let mut all: Vec<u32> = s.begun.clone();
+        for m in s.staging.iter().map(|g| g.model).chain(s.trail.iter().map(|t| t.origin.model)) {
+            if !all.contains(&m) {
+                all.push(m);
+            }
+        }
+        let rows: Vec<(u32, bool, bool, bool)> =
+            all.iter().map(|m| (*m, s.donors.contains(m), s.begun.contains(m), Some(*m) == s.active())).collect();
+        (s.map, s.active(), rows, s.trail.clone(), s.trail_dropped)
+    };
+    let sky_parts: Vec<_> = models
+        .iter()
+        .map(|(model, donor, committed, is_active)| {
+            let parts: Vec<_> = trail
+                .iter()
+                .filter(|t| t.origin.model == *model)
+                .map(|t| {
+                    json!({
+                        "section": t.origin.section, "part": t.origin.part, "shader": t.shader, "kind": t.kind,
+                        "drawn": t.drawn, "offered": t.offered, "why": t.why,
+                    })
+                })
+                .collect();
+            json!({ "model": model, "donor": donor, "active": is_active, "committed": committed, "parts": parts })
+        })
+        .collect();
+    let far: Vec<_> = models
+        .iter()
+        .map(|(model, ..)| {
+            let placed = crate::sky_far::items_of(map, *model);
+            let items: Vec<_> = preset
+                .iter()
+                .flat_map(|p| p.preset.far.iter().enumerate())
+                .map(|(index, f)| {
+                    let name = match f.kind() {
+                        Ok(sky_light::far::FarKind::Model { path, .. }) => path,
+                        Ok(sky_light::far::FarKind::Structure { bsp, .. }) => bsp,
+                        Err(why) => format!("({why})"),
+                    };
+                    json!({ "name": name, "replaces": f.replaces, "placed": placed.iter().any(|i| i.index == index) })
+                })
+                .collect();
+            json!({ "model": model, "items": items })
+        })
+        .collect();
+    json!({
+        "sky_parts": sky_parts, "active": active, "trail_dropped": dropped,
+        "far": { "models": far, "refusals": far_refusals() },
+    })
+}
+
+/// The words `sky_light::far::resolve` says of an item no part of the
+/// loaded sky is painted for.
+const PAINTS_NONE: &str = "paints none of the parts it replaces";
+
+/// The far items of the preset in force that no sky of the level paints,
+/// one line each naming the level's skies: what the map's objects load
+/// says once every sky is in force. A level whose skies have not all been
+/// offered says nothing yet.
+pub fn far_refusals() -> Vec<String> {
+    let Some(p) = PRESET.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return Vec::new() };
+    let per_model: Vec<(u32, Vec<String>)> = {
+        let s = store();
+        if p.generation.is_some_and(|g| g != s.map) {
+            return Vec::new();
+        }
+        s.far_models()
+            .into_iter()
+            .map(|m| (m, p.preset.resolve_far(&s.surveyed_of(m)).1.into_iter().filter(|l| l.contains(PAINTS_NONE)).collect()))
+            .collect()
+    };
+    unpainted(&per_model)
+}
+
+/// The refusal lines every sky of `per_model` (its id, and what it said of
+/// the items it paints none of) shares, each naming the skies.
+fn unpainted(per_model: &[(u32, Vec<String>)]) -> Vec<String> {
+    let Some((_, first)) = per_model.first() else { return Vec::new() };
+    let skies = per_model.iter().map(|(m, _)| m.to_string()).collect::<Vec<_>>().join(", ");
+    first
+        .iter()
+        .filter(|line| per_model.iter().all(|(_, said)| said.contains(line)))
+        .map(|line| format!("{line} (the level's skies, sky models {skies}, paint none of them)"))
+        .collect()
 }
 
 /// The part the camera's sky offered for `shader`, by its whole name (a
@@ -1853,5 +2019,127 @@ mod tests {
         let blank = [0u8; 16];
         let none = Picture { corners: &corners, rgba: &blank, width: 0, height: 2 };
         assert!(far_survey("x", &none).is_err());
+    }
+
+    /// A preset with the carrier item replacing `CARRIER_PART`.
+    const CARRIER_PART: &str = r"scenarios\skies\solo\deltatemple\shaders\capital_ship";
+
+    fn carrier_preset() -> Pending {
+        let yaml = format!(
+            "format: 1\nlabel: t\nfar:\n  - source: {{model: 'ship\\capital_ship'}}\n    from_map: 05a\n    replaces: ['{CARRIER_PART}']\n    place: survey\n"
+        );
+        Pending { preset: SkyPreset::parse(&yaml).expect("a preset"), own: true, edits: Vec::new(), generation: Some(60) }
+    }
+
+    fn offer_carrier(model: u32) {
+        let c = dir(120.0, 25.0);
+        let corners = card(c, 8f32.to_radians().tan());
+        let rgba = disc(64, 64, 0.25);
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        assert!(offer_far_survey_in(60, origin(model, 1), CARRIER_PART, &picture, None));
+    }
+
+    /// A level of two skies, the carrier painted only by the second: the
+    /// far item resolves at load for the second sky whichever sky is in
+    /// force, is hidden-for and drawn by that sky only, and the first sky
+    /// (a cinematic's) has none.
+    #[test]
+    fn a_far_item_resolves_for_the_sky_that_paints_it_not_only_the_one_in_force() {
+        let _one = alone();
+        sky_bodies::set_bodies(&[]);
+        begin_map(60);
+        set_preset(Some(carrier_preset()));
+        // Sky 1 (the intro's) paints none; sky 2 paints the carrier.
+        assert!(begin_model_in(60, 1) && commit_model_in(60, 1, false));
+        assert!(begin_model_in(60, 2));
+        offer_carrier(2);
+        assert!(commit_model_in(60, 2, false));
+        // Sky 1 is the one in force, as at the map's load.
+        select(1);
+        let epoch = map_loaded();
+        assert!(crate::sky_far::wanted_for(epoch).iter().any(|(m, _)| *m == 2), "resolved at load for sky 2");
+        assert!(crate::sky_far::items_of(epoch, 1).is_empty(), "sky 1 draws none");
+        assert_eq!(crate::sky_far::items_of(epoch, 2).len(), 1, "sky 2 draws it");
+        assert!(!crate::sky_far::hides_in(epoch, 1, CARRIER_PART), "sky 1 hides nothing");
+        assert!(crate::sky_far::hides_in(epoch, 2, CARRIER_PART), "sky 2's painted carrier is hidden");
+        assert!(far_refusals().is_empty(), "a sky of the level paints it");
+        begin_map(61);
+    }
+
+    /// A preset's seed sky loaded as a donor that is also the level's sky in
+    /// force (05a's temple sky, which paints the carrier) resolves its far
+    /// items: the carrier draws there and its painted part is hidden.
+    #[test]
+    fn a_donor_sky_in_force_resolves_the_far_item_it_paints() {
+        let _one = alone();
+        sky_bodies::set_bodies(&[]);
+        begin_map(60);
+        set_preset(Some(carrier_preset()));
+        assert!(begin_model_in(60, 1) && commit_model_in(60, 1, false));
+        assert!(begin_model_in(60, 2));
+        offer_carrier(2);
+        assert!(commit_model_in(60, 2, true));
+        select(2);
+        let epoch = map_loaded();
+        assert_eq!(crate::sky_far::items_of(epoch, 2).len(), 1, "the donor in force draws it");
+        assert!(crate::sky_far::hides_in(epoch, 2, CARRIER_PART));
+        assert!(crate::sky_far::items_of(epoch, 1).is_empty());
+        assert!(far_refusals().is_empty(), "{:?}", far_refusals());
+        begin_map(61);
+    }
+
+    /// An item no sky of the level paints is refused, naming the skies.
+    #[test]
+    fn a_far_item_no_sky_paints_is_refused_naming_the_skies() {
+        let _one = alone();
+        sky_bodies::set_bodies(&[]);
+        begin_map(60);
+        set_preset(Some(carrier_preset()));
+        assert!(begin_model_in(60, 1) && commit_model_in(60, 1, false));
+        assert!(begin_model_in(60, 2) && commit_model_in(60, 2, false));
+        let said = far_refusals();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("paints none") && said[0].contains("1, 2"), "{said:?}");
+        assert!(crate::sky_far::wanted_for(map_loaded()).is_empty());
+        begin_map(61);
+    }
+
+    /// The trail keeps a skipped undrawn part with its reason and an offered
+    /// far part, per sky model, and the report carries both; a map begun
+    /// clears it.
+    #[test]
+    fn the_trail_records_a_skipped_part_with_its_reason_and_an_offered_far_part() {
+        let _one = alone();
+        sky_bodies::set_bodies(&[]);
+        begin_map(60);
+        set_preset(Some(carrier_preset()));
+        assert!(begin_model_in(60, 2));
+        let part = |part: u8, kind, drawn, offered, why: &str| TrailPart {
+            origin: origin(2, part),
+            shader: CARRIER_PART.into(),
+            kind,
+            drawn,
+            offered,
+            why: why.into(),
+        };
+        assert!(note_part(Some(60), part(0, "ring", false, "skipped", "not drawn")));
+        assert!(note_part(Some(60), part(1, "far", true, "far_survey", "")));
+        assert!(!note_part(Some(59), part(2, "none", true, "skipped", "stale load")), "a stale load is dropped");
+        offer_carrier(2);
+        assert!(commit_model_in(60, 2, false));
+        let report = parts_report();
+        let sky = &report["sky_parts"][0];
+        assert_eq!(sky["model"], 2);
+        assert_eq!(sky["committed"], true);
+        assert_eq!(sky["parts"].as_array().map(Vec::len), Some(2));
+        assert_eq!(sky["parts"][0]["offered"], "skipped");
+        assert_eq!(sky["parts"][0]["why"], "not drawn");
+        assert_eq!(sky["parts"][1]["offered"], "far_survey");
+        assert_eq!(sky["parts"][1]["kind"], "far");
+        let item = &report["far"]["models"][0]["items"][0];
+        assert_eq!(item["name"], "ship\\capital_ship");
+        assert_eq!(item["placed"], true);
+        begin_map(61);
+        assert!(parts_report()["sky_parts"].as_array().is_some_and(Vec::is_empty), "a new map clears the trail");
     }
 }

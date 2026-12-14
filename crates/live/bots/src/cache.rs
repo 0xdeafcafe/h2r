@@ -116,7 +116,15 @@ pub fn dir(data_root: &std::path::Path) -> std::path::PathBuf {
 /// The file name for `map` (the cache's map name) and structure BSP
 /// `bsp`.
 pub fn file_name(map: &str, bsp: usize) -> String {
-    let safe: String = map
+    file_name_for(map, bsp, &crate::movement::active())
+}
+
+/// [`file_name`] for the files of the movement model `profile`: Halo 2's
+/// is the plain name, another's carries its hash
+/// ([`crate::movement::MovementProfile::keyed`]).
+pub fn file_name_for(map: &str, bsp: usize, profile: &crate::movement::MovementProfile) -> String {
+    let safe: String = profile
+        .keyed(map)
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
@@ -165,7 +173,12 @@ fn build_geometry(
     )
     .map_err(|e| e.to_string())?;
     let walls = Walls::new(tris).with_glass(crate::glass::panes(bsp));
-    let nav = NavMesh::from_collision(&pf, &Build::default(), &walls, threads);
+    let nav = NavMesh::from_collision(
+        &pf,
+        &Build::for_profile(&crate::movement::active()),
+        &walls,
+        threads,
+    );
     let data = MapData {
         nav,
         walls,

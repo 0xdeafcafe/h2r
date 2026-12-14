@@ -1251,9 +1251,15 @@ pub(crate) fn walk_eyes(
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     crate::immersive::set_layered(crate::immersive::Layered::NONE);
     let Some((view, camera)) = cameras.views.first().copied() else {
+        crate::immersive::clear_gameplay_overlays();
         let [left, right] = eyes;
         walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private, false);
-        return walk_with(gpu, right, frame, cameras, options, source, true);
+        let report = walk_with(gpu, right, frame, cameras, options, source, true);
+        // UI-only and movie frames must not reuse the previous game's insets.
+        if let (Some((targets, fovs)), Some(pose)) = (insets, immersive) {
+            panel_insets(gpu, eyes, targets, scope.blitter, pose, fovs);
+        }
+        return report;
     };
     // On a Halo 1 level both eyes read one probe cube per view, which the
     // first eye's walk draws (`probe::Schedules::plan`); a Halo 2 level's
@@ -1280,17 +1286,13 @@ pub(crate) fn walk_eyes(
     // A flat draw (a menu's panel, a cutscene's theatre screen) is the game's
     // own picture: no head-placed HUD, reticle, markers, scope, pickup
     // bracket or HUD layer over it, as in the main menu's world.
-    let main_menu = crate::immersive::drawn_main_menu()
-        || crate::immersive::drawn_cinematic()
-        || immersive.is_some_and(|pose| crate::wide_face::hides_hud(pose.id));
+    let screen_content = crate::immersive::drawn_main_menu() || crate::immersive::drawn_cinematic();
+    let hide_gameplay_hud = screen_content || immersive.is_some_and(|pose| crate::wide_face::hides_hud(pose.id));
     let mut scopes = [None; 2];
-    if main_menu {
-        crate::immersive::set_hud([None; 2]);
+    if immersive.is_none() || hide_gameplay_hud {
+        crate::immersive::clear_gameplay_overlays();
     }
-    if immersive.is_none() || main_menu {
-        crate::immersive::set_scopes(scopes);
-    }
-    if let Some(pose) = immersive.filter(|_| !main_menu) {
+    if let Some(pose) = immersive.filter(|_| !hide_gameplay_hud) {
         // Reticle, markers and scope are seen along the retail camera.
         let base = crate::immersive::sight_camera(&camera);
         crate::immersive::set_hud(crate::immersive::hud_placements_dual(
@@ -1336,7 +1338,7 @@ pub(crate) fn walk_eyes(
         fade: facts.fade,
         zoom: scopes.iter().any(Option::is_some) || crate::immersive::zoomed(),
     };
-    if immersive.is_some() && !main_menu {
+    if immersive.is_some() && !hide_gameplay_hud {
         // The pickup's bracket stands in each eye unless a UI screen, a
         // fade or a zoom draws (`immersive::cue_hidden`).
         crate::immersive::place_pickup(&pair, cue_facts);
@@ -1388,8 +1390,12 @@ pub(crate) fn walk_eyes(
         }
     }
     if let (Some((targets, fovs)), Some(pose)) = (insets, immersive) {
-        let walk = InsetWalk { view, camera, pose, fovs, main_menu, cue_facts };
-        walk_insets(gpu, eyes, targets, scope, frame, cameras, options, &walk);
+        if screen_content && !crate::wide_face::is_face_id(pose.id) {
+            panel_insets(gpu, eyes, targets, scope.blitter, pose, fovs);
+        } else {
+            let walk = InsetWalk { view, camera, pose, fovs, hide_gameplay_hud, cue_facts };
+            walk_insets(gpu, eyes, targets, scope, frame, cameras, options, &walk);
+        }
     }
     crate::immersive::set_walk_camera(None);
     crate::immersive::set_eye(None);
@@ -1397,6 +1403,32 @@ pub(crate) fn walk_eyes(
     crate::immersive::end_eye_draw();
     crate::immersive::end_layered();
     report.unwrap()
+}
+
+/// A second camera walk would put the entire screen-space UI, subtitles
+/// and fades inside the centre patch. Sample the completed eye instead.
+/// This keeps the codec atlas and the viewer's feathered window unchanged.
+fn panel_insets(
+    gpu: &Gpu<'_>,
+    eyes: &mut [Targets; 2],
+    targets: &mut [Targets; 2],
+    blitter: &mut gfx::blit::Blitter,
+    pose: &crate::immersive::ImmersivePose,
+    fovs: [[f32; 4]; 2],
+) {
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    for n in 0..2 {
+        let src = eyes[n].get(gpu.device, TargetRef::SceneColour).expect("eye colour");
+        let dst = targets[n].get(gpu.device, TargetRef::SceneColour).expect("inset colour");
+        let opts = gfx::blit::BlitOptions {
+            src_rect: crate::immersive::panel_inset_rect(pose.eyes[n].2, fovs[n]),
+            linear: true,
+            ..Default::default()
+        };
+        blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, opts);
+        targets[n].end_draw();
+    }
+    gpu.queue.submit([encoder.finish()]);
 }
 
 /// The camera table eye `n`'s walk draws with: `camera` for the game view
@@ -1423,7 +1455,7 @@ struct InsetWalk<'a> {
     camera: RenderCamera,
     pose: &'a crate::immersive::ImmersivePose,
     fovs: [[f32; 4]; 2],
-    main_menu: bool,
+    hide_gameplay_hud: bool,
     cue_facts: crate::immersive::CueFacts,
 }
 
@@ -1454,7 +1486,7 @@ fn walk_insets(
     crate::immersive::narrow_eye_cull(&pair);
     crate::immersive::set_inset_walk(true);
     let mut scopes = [None; 2];
-    if !walk.main_menu {
+    if !walk.hide_gameplay_hud {
         let base = crate::immersive::sight_camera(&walk.camera);
         crate::immersive::set_hud(crate::immersive::hud_placements_dual(
             &pose,

@@ -252,7 +252,17 @@ on the host frame rate
 ([vr-head-look.md](../../extensions/game/vr-head-look.md#hand-aim)); the
 game itself reads a centred right stick.
 
-The Touch buttons map onto the Xbox pad through `headset::state_with`, from the one list `headset::BINDINGS`. This table is `headset::bindings_table()`, and a unit test fails if they differ. The grips are the game's analog triggers (fire, grenade; their 0 to 1 value passes through); the index triggers are buttons (melee, switch weapons) pressed at 0.6 and released at 0.4. A grip is never the flashlight. Each row is a game action, pressed on the button the player's [button layout](controller-layouts.md) gives it (`Layout::button`; `Headset::set_layout`, set from the profile when the game builds its action table), so on Bumper Jumper A presses White (jump) and the flashlight is X; the Xbox column is the Default layout. `headset::WIRE` pins each input to its OpenXR binding in `xr.c`, the line in `pose.c` and the `PAD_*` bit in `pose.h`; a unit test reads those files. Right stick click is zoom.
+While a menu owns the pad, `headset::menu_state` maps Touch A, B, X and Y
+to the matching Xbox labels for every layout. Both sticks keep their
+screen axes. The index triggers are reserved for pointer clicks and
+grips send no analog pressure. A button held across a menu transition
+must be released before it can take its new meaning.
+
+During gameplay the Touch buttons map onto the Xbox pad through `headset::state_with`, from the one list `headset::BINDINGS`. This table is `headset::bindings_table()`, and a unit test fails if they differ. The grips are the game's analog triggers (fire, grenade; their 0 to 1 value passes through); the index triggers are buttons (melee, switch weapons) pressed at 0.6 and released at 0.4.
+
+A grip is never the flashlight. Each row is a game action, pressed on the button the player's [button layout](controller-layouts.md) gives it (`Layout::button`; `Headset::set_layout`, set from the profile when the game builds its action table), so on Bumper Jumper A presses White (jump) and the flashlight is X; the Xbox column is the Default layout.
+
+`headset::WIRE` pins each input to its OpenXR binding in `xr.c`, the line in `pose.c` and the `PAD_*` bit in `pose.h`; a unit test reads those files. Right stick click is zoom.
 
 | Touch | Xbox (Default layout) | Halo 2 default |
 |---|---|---|

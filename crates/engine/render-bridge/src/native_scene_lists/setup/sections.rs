@@ -411,6 +411,7 @@ fn prepare_model(
                 definition,
                 hlmt,
                 &selected.sections,
+                scene.published,
             )?
         };
         palette::fill(m, model, chosen, &selected.sections, pose, offset, count, node_maps)?;
@@ -534,11 +535,13 @@ fn effects(
             // export evaluator `0x000ba8c0`. The Rust evaluator
             // (`functions::value`) answers all three from the guest's
             // object tables; a false answer is a value of 0. Only a name
-            // or state it declines is a named gap.
+            // or state it declines is a named gap. The frame path takes
+            // the answer the sim published for the object.
             let function = m.u32(at(hlmt, 0xf8)?)?;
             let flags = m.u16(at(body, 0xc0)?)?;
-            let value = overlay_value(function, flags, m.f32(ONE)?, |name| {
-                super::functions::value(m, handle, name)
+            let value = overlay_value(function, flags, m.f32(ONE)?, |name| match scene.published {
+                Some(published) => super::functions::published_value(published, handle, name),
+                None => super::functions::value(m, handle, name),
             })
             .map_err(|_| {
                 Refusal::ObjectModel(ObjectModelRefusal::FunctionOverlay {

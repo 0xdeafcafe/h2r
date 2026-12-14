@@ -4,6 +4,8 @@ pub struct Halo1;
 
 impl game_core::GameFeatures for Halo1 {
     fn before_layout(&self, features: &mut hooks::Registry) -> anyhow::Result<()> {
+        // The co-op roster seam: every seat the cyborg, in its own colour.
+        crate::h1_coop_roster::register();
         features
             .add(&crate::h1_recordings::Playback)
             .map_err(|e| anyhow::anyhow!("recorded animation playback: {e}"))?;

@@ -778,19 +778,21 @@ pub struct SunDepth {
 }
 
 /// What the static map was drawn from: the world (its vertices, ranges,
-/// cutouts and the edits made to it so far). The same again holds the
-/// same depth.
+/// cutouts and the edits made to it so far) and the cascade array it was
+/// drawn into ([`cascade_generation`]: a switch to Retail and back makes a
+/// new, empty array). The same again holds the same depth.
 #[derive(Clone)]
 pub(crate) struct WorldKey {
     world: wgpu::Buffer,
     ranges: Arc<Vec<Range<u32>>>,
     cutouts: Arc<Vec<(Range<u32>, wgpu::BindGroup)>>,
     edits: u64,
+    cascades: u64,
 }
 
 impl PartialEq for WorldKey {
     fn eq(&self, o: &Self) -> bool {
-        self.world == o.world && Arc::ptr_eq(&self.ranges, &o.ranges) && Arc::ptr_eq(&self.cutouts, &o.cutouts) && self.edits == o.edits
+        self.world == o.world && Arc::ptr_eq(&self.ranges, &o.ranges) && Arc::ptr_eq(&self.cutouts, &o.cutouts) && self.edits == o.edits && self.cascades == o.cascades
     }
 }
 
@@ -1279,6 +1281,7 @@ impl SunDepth {
             ranges: Arc::clone(&world.ranges),
             cutouts: Arc::clone(&world.cutouts),
             edits: WORLD_EDITS.load(std::sync::atomic::Ordering::Relaxed),
+            cascades: cascade_generation(),
         };
         let end = shadow_end(camera);
         let plan = kept.plan(PlanInput { camera: camera.position, end, to_light, reach, key, lost: lost_count(), casting, advance });

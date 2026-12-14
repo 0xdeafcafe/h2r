@@ -52,6 +52,8 @@ pub struct VrPad {
     pub rt: f32,
     pub lg: f32,
     pub rg: f32,
+    /// Fingers resting on controls, the `input_hands::headset::touch` bits.
+    pub touch: u8,
 }
 
 /// `vr.hands.set`: inject hands and a pad as if the headset had posted

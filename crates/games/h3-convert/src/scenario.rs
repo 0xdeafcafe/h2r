@@ -96,6 +96,25 @@ mod start {
     pub const INITIAL_ONLY: u16 = 1;
 }
 
+/// The co-op binding a converted campaign start carries, read by the
+/// runtime's roster provider (`h3-sim`'s `coop_roster`). The 16-bit word at
+/// [`PROFILE`] of each start is a field of the converter's own: the public
+/// layout leaves the bytes after `player_type` unnamed and no engine reader
+/// of them was found. It holds the index of the scenario starting profile
+/// (`scnr +0xf8`) the seat's spawn applies, or [`NO_PROFILE`].
+pub mod coop_start {
+    /// The scenario's starting location block.
+    pub const STARTS: u32 = 0x100;
+    /// One starting location.
+    pub const STRIDE: u32 = 0x34;
+    /// The scenario's starting profile block.
+    pub const PROFILES: u32 = 0xf8;
+    /// The seat's starting profile index, a signed 16-bit word.
+    pub const PROFILE: usize = 0x2e;
+    /// The seat takes no profile of its own.
+    pub const NO_PROFILE: i16 = -1;
+}
+
 /// Netgame flag fields (`map::scenario_layout`).
 mod flag {
     pub const FACING: usize = 0x0c;

@@ -138,6 +138,22 @@ pub fn wanted() -> Vec<(u32, FarItem)> {
     with(|r| r.wanted(epoch))
 }
 
+/// [`Registry::wanted`] of map load `epoch` (tests read it for a load that
+/// is not the one in force).
+pub fn wanted_for(epoch: u64) -> Vec<(u32, FarItem)> {
+    with(|r| r.wanted(epoch))
+}
+
+/// [`Registry::items`], whether the 3D sky is on or not.
+pub fn items_of(epoch: u64, model: u32) -> Vec<FarItem> {
+    with(|r| r.items(epoch, model))
+}
+
+/// [`Registry::hides`], whether the 3D sky is on or not.
+pub fn hides_in(epoch: u64, model: u32, shader: &str) -> bool {
+    with(|r| r.hides(epoch, model, shader))
+}
+
 /// The items sky model `model` draws under the 3D sky: with the original
 /// sky nothing stands in the painted parts' place.
 pub fn items_for(model: u32) -> Vec<FarItem> {

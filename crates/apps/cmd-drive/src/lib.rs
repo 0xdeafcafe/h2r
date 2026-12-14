@@ -27,6 +27,8 @@ pub mod bots_verdict;
 #[cfg(feature = "desktop")]
 pub mod coop_drive;
 #[cfg(feature = "desktop")]
+pub mod coop_level;
+#[cfg(feature = "desktop")]
 pub mod coop_probe_cmd;
 #[cfg(feature = "desktop")]
 pub mod coop_test_cmd;

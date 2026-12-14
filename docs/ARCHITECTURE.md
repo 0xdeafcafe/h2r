@@ -348,12 +348,14 @@ the workspace checks are in
 | `cmd-host` | apps | H2's dedicated-host commands: the host supervisor and the server's map (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-import` | apps | H2's import picker: finds what the disc folder holds and shows it, to import it (docs/apps/cli/import.md) | [import.md](apps/cli/import.md) |  |
 | `cmd-live` | apps | H2's Live commands: accounts, admin, art, maps, mods and their captures, the Map Pack and lighting (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
+| `device-pack` (bin `device-pack`) | apps | Device bundle layout, disc selection and cross-platform clang module packer |  |  |
 | `h2-lab` (bin `h2-lab`) | apps | The lab: a remote job host and its client, over the LAN or a private socket (docs/apps/cli/lab.md) | [lab.md](apps/cli/lab.md) |  |
 | `h2-tools` (bin `h2-tools`) | apps | Offline map, tag and script commands forwarded by h2 (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
 | `h2-web` (cdylib `h2_web`) | apps | The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/apps/h2-web/web-play.md) | [web-play.md](apps/h2-web/web-play.md), [web-intro.md](apps/h2-web/web-intro.md), [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `h2host` (staticlib `h2host`) | apps | The tvOS and iOS apps' Rust half: a static library the UIKit hosts (ship/platform/tvos, ship/platform/ios) call to boot the game into their CAMetalLayer | [tvos.md](apps/h2host/tvos.md), [ios.md](apps/h2host/ios.md) | in progress |
 | `lift-web` (cdylib `lift_web`) | apps | The browser's lifter: wasmgen's whole pipeline for wasm32, so the page lifts the visitor's own default.xbe into the module the web runtime runs (docs/apps/web-runtime/web-runtime.md) | [web-runtime.md](apps/web-runtime/web-runtime.md), [wasm-tier.md](recompiler/wasmgen/wasm-tier.md) | in progress |
 | `live-mirror` | apps | The editor's live object and player stream, sample store and interpolation |  |  |
+| `map-pack` (bin `device-mappack`) | apps | Convert the Multiplayer Map Pack disc into individual content offers for desktop and device installs |  |  |
 | `quest-host` (cdylib `quest_host`) | apps | Quest NativeActivity bridge to the embedded game and Touch controllers |  |  |
 | `studio` (bin `h2-editor`) | apps | h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
 | `studio-proto` | apps | The studio agent API's names, short forms and client: JSON-RPC 2.0 over a local Unix socket, as the game's agent API (docs/apps/studio/agent-api/agent-api.md) | [agent-api.md](apps/studio/agent-api/agent-api.md) |  |

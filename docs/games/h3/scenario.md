@@ -25,6 +25,12 @@ flowchart LR
 
 The [campaign converter](campaign.md) builds a type-0 scenario from the selected insertion and its active structures. It links the source triggers, placements and script actions against the exported tags. The [mission descriptions](campaign.md#campaign-insertions) list which encounters and transitions are available.
 
+Co-op keeps the four player starts (types 0, 1, 4, 4: Chief, Arbiter, two Elites). `campaign::write_starts` refuses an opening with fewer. Each start carries the converter's own co-op binding (`scenario::coop_start`): the signed word at `+0x2e`, after `player_type`, is the index of the scenario starting profile its seat applies (seat 0 the `chief_coop_initial` row, the others `-1`). One scripting point per seat in the `set_chief_crater` set names its role (`coop0_chief`, `coop1_arbiter`, `coop2_elite`, `coop3_elite`). `characters::h3_coop_seat_key` gives each seat's biped (Chief, the player Arbiter `dervish`, `mp_elite`).
+
+At run time `h3_sim::coop_roster` registers a roster provider with the engine's co-op roster seam (`game_core::coop_roster`): a seat of a campaign level whose map holds those bipeds spawns as that biped, and the spawn and every respawn replace the profile passed to `UNIT_PROFILE_APPLY` with the start's bound one, read from the loaded scenario's starting locations (`+0x100`) and checked against its profile count (`+0xf8`). A map without the Halo 3 bipeds is left to the stock roster.
+
+`squads::placed` checks the player count. The AI Arbiter squad appears only in solo play because seat 1 plays him in co-op. The Marines appear for at most two players. The encounter script checks difficulty separately.
+
 ## What a placement becomes
 
 `scenario::read` takes each placement with its palette tag and multiplayer fields (`game_engine_flags`, team, spawn order and time, abandonment time, boundary shape, teleporter channel) and each `player_starting_profile`. `convert` writes a fresh root (`scenario::fresh_root`, type 1) and:

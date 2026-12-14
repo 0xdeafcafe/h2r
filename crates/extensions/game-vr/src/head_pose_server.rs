@@ -260,6 +260,14 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
     }
     if took {
         state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
+        // Use the same aspect for ray hits, the panel and the image. The
+        // periphery and asymmetric overscan can change the nominal eye shape.
+        #[cfg(feature = "gpu")]
+        let sample = draw_sample(&next, projection.eyes, projection.generation, projection.degrees, now);
+        #[cfg(feature = "gpu")]
+        let extent = [sample.extent.0, sample.extent.1];
+        #[cfg(not(feature = "gpu"))]
+        let extent = next.extent;
         // A menu is a panel in the world: the dominant controller's ray
         // against it is the pointer, the trigger its click
         // (`crate::menu_panel`). The panel is placed from this sample's head
@@ -268,9 +276,9 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
             crate::menu_panel::screen_now(),
             next.epoch,
             (next.head.p, next.head.q),
-            next.extent,
+            extent,
             next.hands.as_ref(),
-            next.pad.map_or([0.0; 2], |p| [p.lt, p.rt]),
+            next.pad.map_or([f32::NAN; 2], |p| [p.lt, p.rt]),
         ));
         // Hands, head and right stick go to the sim as one admitted sample
         // (`input_hands::hand_admit`); the hands latch below is the renderer's
@@ -308,7 +316,6 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
         #[cfg(feature = "gpu")]
         {
             projection.accept();
-            let sample = draw_sample(&next, projection.eyes, projection.generation, projection.degrees, now);
             native_render::immersive::set_sample(Some(sample));
             drive_look(&sample.draw_pose);
         }
@@ -1355,6 +1362,9 @@ pub mod tests {
         // The panel is placed 2 m ahead of the head (1.6 m up) on the first
         // sample; the right hand's ray straight ahead lands on its centre,
         // 0.4 m left of centre lands left of the middle.
+        assert!(apply_immersive_sample(with(0, 0, 0.9, [0.0, 1.6, 0.0]), &[]));
+        assert!(!pointer::take_edges(PointerId::Hand(1)).primary_pressed, "a held trigger cannot open a menu item");
+        assert!(apply_immersive_sample(with(1, 0, 0.0, [0.0, 1.6, 0.0]), &[]));
         assert!(apply_immersive_sample(with(2, 0, 0.9, [0.0, 1.6, 0.0]), &[]));
         assert_eq!(pointer::pos(PointerId::Hand(1)), Some([0.5, 0.5]));
         assert!(pointer::take_edges(PointerId::Hand(1)).primary_pressed);
@@ -1392,6 +1402,11 @@ pub mod tests {
         assert_eq!(hands[1].ok, 3);
         let pad = pose.pad.expect("pad");
         assert_eq!((pad.b, pad.edge, pad.rt), (1, 2, 1.0));
+        assert_eq!(pad.touch, 0, "a headset app that sends no touch reads none");
+        // The capacitive touch rides the pad (the middle-finger gesture's).
+        let touched = body.replace(r#""rg":0.9}"#, r#""rg":0.9,"touch":3}"#);
+        let pad = parse_immersive(touched.as_bytes()).expect("parses with touch").pad.expect("pad");
+        assert_eq!(pad.touch, input_hands::headset::touch::LEFT_TRIGGER | input_hands::headset::touch::LEFT_THUMB);
         // Old headsets post neither.
         let plain = parse_immersive(BODY.as_bytes()).unwrap();
         assert_eq!((plain.hands, plain.pad), (None, None));

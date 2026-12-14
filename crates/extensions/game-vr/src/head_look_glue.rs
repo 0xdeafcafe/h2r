@@ -91,13 +91,16 @@ impl Feature for HeadLookGlue {
         .optional();
         #[cfg(feature = "gpu")]
         b.render_row(
-            hooks::render_rows::At::View,
+            // The intro and credits can run without a world view or a sim tick.
+            hooks::render_rows::At::FrameStart,
             hooks::Kind::ObserveBefore,
-            "read the headset's menu mode",
+            "read the headset's menu and movie modes",
             |rt, _| {
                 if native_render::immersive::present() {
+                    let m = rt.memory();
+                    native_render::immersive::set_movie(crate::movies_glue::playing(&*m).unwrap_or(false));
                     native_render::immersive::set_menu(
-                        crate::level_boot::active_mode(&crate::layout_glue::ReadGm(&*rt.memory()))
+                        crate::level_boot::active_mode(&crate::layout_glue::ReadGm(&*m))
                             == Some(crate::level_boot::MODE_MAINMENU),
                     );
                 }
@@ -290,7 +293,7 @@ fn from_wire(h: VrHand) -> input_hands::hands::Hand {
 }
 
 fn pad_to_wire(p: input_hands::headset::PadSample) -> VrPad {
-    VrPad { b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg }
+    VrPad { b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg, touch: p.touch }
 }
 
 /// `vr.hands`: what the game holds of the headset's controllers now.
@@ -358,7 +361,7 @@ fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(),
 
 fn pad_from_wire(p: VrPad) -> input_hands::headset::PadSample {
     input_hands::headset::PadSample {
-        b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg,
+        b: p.b, edge: p.edge, lx: p.lx, ly: p.ly, rx: p.rx, ry: p.ry, lt: p.lt, rt: p.rt, lg: p.lg, rg: p.rg, touch: p.touch,
     }
 }
 
@@ -772,6 +775,10 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
         // The left hand's Grunt carry reads what hand aim admitted
         // (`H2_FEATURES=-grunt-carry`), on by default.
         crate::grunt_carry_glue::install(registry)?;
+        // The free left hand's middle finger (`H2_FEATURES=-middle-finger`),
+        // on by default.
+        #[cfg(feature = "gpu")]
+        crate::middle_finger::install(registry)?;
     }
     Ok(added)
 }

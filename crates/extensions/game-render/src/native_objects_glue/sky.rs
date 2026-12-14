@@ -118,22 +118,44 @@ const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section, mode: TagId, section: u16, drawn: &[(u8, u32, u8)], generation: Option<u64>) -> bool {
     let vertices = &loaded.vertices;
     for (index, part) in loaded.geometry.parts.iter().enumerate().filter(|(_, p)| sky_part(p)) {
+        let origin = native_render::sky_paint::Origin { model: mode.0, section, part: u8::try_from(index).unwrap_or(u8::MAX) };
+        let is_drawn = drawn.iter().any(|(drawn, _, _)| usize::from(*drawn) == index);
+        // What became of each part looked at, kept for `render.environment
+        // {parts: true}` (`sky_paint::note_part`).
+        let note = |shader: &str, kind: &'static str, offered: &'static str, why: &str| {
+            native_render::sky_paint::note_part(
+                generation,
+                native_render::sky_paint::TrailPart { origin, shader: shader.to_owned(), kind, drawn: is_drawn, offered, why: why.to_owned() },
+            )
+        };
+        let material = geo.materials.get(usize::from(part.material));
+        let shader = material.map(|m| m.shader.id);
+        let name = shader.and_then(|id| opened.map.tags().iter().find(|t| t.id == id).and_then(|t| t.name.clone()));
         // Only a part the sky draws (a layer-15 pass, not a stored Halo 3
         // family's) has an original to replace: a body read from any other
         // would stand over a sky that never drew its part.
-        if !drawn.iter().any(|(drawn, _, _)| usize::from(*drawn) == index) {
+        if !is_drawn {
+            let kind = name.as_deref().map_or("none", |n| trail_kind(n, native_render::sky_paint::names_far_part(n)));
+            note(name.as_deref().unwrap_or(""), kind, "skipped", "not drawn (no layer-15 pass draws this part)");
             continue;
         }
-        let Some(material) = geo.materials.get(usize::from(part.material)) else { continue };
-        let shader = material.shader.id;
-        let Some(name) = opened.map.tags().iter().find(|t| t.id == shader).and_then(|t| t.name.clone()) else { continue };
+        let (Some(_), Some(shader)) = (material, shader) else {
+            note("", "none", "skipped", "the part's material is missing");
+            continue;
+        };
+        let Some(name) = name else {
+            note("", "none", "skipped", "the part's shader has no tag name");
+            continue;
+        };
         // A painted part a far item replaces (a carrier, a skyline) is
         // surveyed too, so the item stands where it was painted
         // ([`native_render::sky_paint::offer_far_survey`]); it is no body.
         let far = native_render::sky_paint::names_far_part(&name);
         if sky_light::sky3d::part_kind(&name).is_none() && !far {
+            note(&name, "none", "skipped", "not named for a ring, planet or moon and no far item replaces it");
             continue;
         }
+        let kind = trail_kind(&name, far);
         let at = |i: u16| vertices.positions.get(usize::from(i)).copied();
         let uv = |i: u16| vertices.texcoords.get(usize::from(i)).copied().unwrap_or([0.0; 2]);
         let mut corners = Vec::new();
@@ -150,18 +172,22 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
         let image = picked.and_then(|bitmap| native_render::load::decode_first(&mut opened.map, &mut opened.raw.0, bitmap));
         let Some(image) = image else {
             logging::warn!(target: "native_objects", "3D sky: {name}'s picture does not decode; its body is not drawn and the sky keeps the part");
+            note(&name, kind, "skipped", "the part's picture is missing or does not decode");
             continue;
         };
         let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &image.rgba, width: image.width, height: image.height };
-        let origin = native_render::sky_paint::Origin { model: mode.0, section, part: u8::try_from(index).unwrap_or(u8::MAX) };
         if far {
             match generation {
                 Some(g) => {
                     if !native_render::sky_paint::offer_far_survey_in(g, origin, &name, &picture, bitmap_name.clone()) {
                         return false;
                     }
+                    note(&name, kind, "far_survey", "");
                 }
-                None => native_render::sky_paint::offer_far_survey(origin, &name, &picture, bitmap_name.clone()),
+                None => {
+                    native_render::sky_paint::offer_far_survey(origin, &name, &picture, bitmap_name.clone());
+                    note(&name, kind, "far_survey", "");
+                }
             }
         }
         if sky_light::sky3d::part_kind(&name).is_none() {
@@ -175,14 +201,27 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
                         if !native_render::sky_paint::offer_prepared_in(g, origin, &name, read) {
                             return false;
                         }
+                        note(&name, kind, "body", "");
                     }
-                    None => native_render::sky_paint::offer_prepared(origin, &name, read),
+                    None => {
+                        native_render::sky_paint::offer_prepared(origin, &name, read);
+                        note(&name, kind, "body", "");
+                    }
                 }
             }
-            Err(why) => logging::warn!(target: "native_objects", "3D sky: no paint for its body, the sky keeps the part: {why}"),
+            Err(why) => {
+                logging::warn!(target: "native_objects", "3D sky: no paint for its body, the sky keeps the part: {why}");
+                note(&name, kind, "skipped", &format!("no paint for its body: {why}"));
+            }
         }
     }
     true
+}
+
+/// The kind the trail names a part: its body kind, else `far` for a part a
+/// far item replaces, else `none`.
+fn trail_kind(name: &str, far: bool) -> &'static str {
+    sky_light::sky3d::part_kind(name).map_or(if far { "far" } else { "none" }, |k| k.name())
 }
 
 /// Which of a sky part's four texture stages holds its picture, and that

@@ -325,6 +325,64 @@ pub struct ObjectRecord {
     pub functions: crate::FunctionValues,
 }
 
+/// What the object function evaluator (`0x000bab40`, scripted override
+/// first) answered for one name of an object at publish.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub enum FunctionAnswer {
+    /// The value the lighting callback `0x000be8b0` hands a property: the
+    /// evaluator's value, or 0 when it answers false.
+    Value(f32),
+    /// The evaluator declined the name, and why.
+    Declined(&'static str),
+}
+
+/// An object's function values at publish, by name: name 0 and every
+/// function input a shader its records can draw with names (its render
+/// model's materials, its camouflage, variant and function overlays), and
+/// the function overlay's own name. The walk takes the names its parts'
+/// shaders read from here, never from the evaluator.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct ObjectFunctions {
+    answers: Vec<(u32, FunctionAnswer)>,
+}
+
+impl ObjectFunctions {
+    /// The answers; a name given twice keeps its first.
+    pub fn new(mut answers: Vec<(u32, FunctionAnswer)>) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        answers.retain(|(name, _)| seen.insert(*name));
+        answers.sort_by_key(|(name, _)| *name);
+        Self { answers }
+    }
+
+    /// `name`'s answer, when it was evaluated.
+    pub fn get(&self, name: u32) -> Option<FunctionAnswer> {
+        let at = self.answers.binary_search_by_key(&name, |(n, _)| *n).ok()?;
+        Some(self.answers[at].1)
+    }
+
+    pub fn len(&self) -> usize {
+        self.answers.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.answers.is_empty()
+    }
+}
+
+/// The pose a unit draws when it is not the sim's: a speaking unit's
+/// blended copy (`0x000bd7ca`..`0x000bd907`) and the look adjust's turned
+/// nodes (`0x000bd934`), made at publish from the arena's animation cache
+/// and the observers, and drawn by the walk in place of the sim's pose.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum DrawnPose {
+    /// The model's node matrices (`0x34` bytes each), as the setup draws
+    /// them.
+    Matrices(Vec<u8>),
+    /// The pose did not build, and why: the object draws nothing.
+    Refused(String),
+}
+
 /// A view's records: its globals and each visible object's and
 /// attachment's record, by handle.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -333,6 +391,23 @@ pub struct ObjectRecords {
     /// The active structure's lightmap group.
     pub lightmap: StructureLightmap,
     objects: Vec<ObjectRecord>,
+    /// Each object's function values, by handle.
+    functions: Vec<(u32, ObjectFunctions)>,
+    /// The drawn pose of each unit that does not draw the sim's, by handle.
+    poses: Vec<(u32, DrawnPose)>,
+}
+
+/// Sorted by handle, the first of a repeat kept.
+fn by_handle<T>(mut entries: Vec<(u32, T)>) -> Vec<(u32, T)> {
+    let mut seen = std::collections::HashSet::new();
+    entries.retain(|(handle, _)| seen.insert(*handle));
+    entries.sort_by_key(|(handle, _)| *handle);
+    entries
+}
+
+fn find<T>(entries: &[(u32, T)], handle: u32) -> Option<&T> {
+    let at = entries.binary_search_by_key(&handle, |(h, _)| *h).ok()?;
+    Some(&entries[at].1)
 }
 
 impl ObjectRecords {
@@ -340,13 +415,37 @@ impl ObjectRecords {
     pub fn new(view: ViewRecord, mut objects: Vec<ObjectRecord>) -> Self {
         objects.sort_by_key(|o| o.handle);
         objects.dedup_by_key(|o| o.handle);
-        Self { view, lightmap: StructureLightmap::default(), objects }
+        Self { view, lightmap: StructureLightmap::default(), objects, functions: Vec::new(), poses: Vec::new() }
     }
 
     /// The records with the active structure's lightmap group.
     pub fn with_lightmap(mut self, lightmap: StructureLightmap) -> Self {
         self.lightmap = lightmap;
         self
+    }
+
+    /// The records with each object's function values; a handle given
+    /// twice keeps its first.
+    pub fn with_functions(mut self, functions: Vec<(u32, ObjectFunctions)>) -> Self {
+        self.functions = by_handle(functions);
+        self
+    }
+
+    /// The records with the drawn poses; a handle given twice keeps its
+    /// first.
+    pub fn with_poses(mut self, poses: Vec<(u32, DrawnPose)>) -> Self {
+        self.poses = by_handle(poses);
+        self
+    }
+
+    /// `handle`'s function values, when it was published.
+    pub fn functions(&self, handle: u32) -> Option<&ObjectFunctions> {
+        find(&self.functions, handle)
+    }
+
+    /// `handle`'s drawn pose: `None` when it draws the sim's.
+    pub fn pose(&self, handle: u32) -> Option<&DrawnPose> {
+        find(&self.poses, handle)
     }
 
     /// `handle`'s record, when it was published.
@@ -441,6 +540,40 @@ mod tests {
         let records = ObjectRecords::new(ViewRecord::default(), Vec::new()).with_lightmap(lightmap.clone());
         assert_eq!(records.lightmap, lightmap);
         assert!(!ObjectRecords::new(ViewRecord::default(), Vec::new()).lightmap.active);
+    }
+
+    #[test]
+    fn function_values_answer_by_handle_and_name_and_keep_the_first_of_a_repeat() {
+        let one = ObjectFunctions::new(vec![
+            (9, FunctionAnswer::Value(0.5)),
+            (0, FunctionAnswer::Value(1.0)),
+            (9, FunctionAnswer::Value(0.25)),
+            (7, FunctionAnswer::Declined("script")),
+        ]);
+        assert_eq!(one.len(), 3);
+        assert_eq!(one.get(9), Some(FunctionAnswer::Value(0.5)));
+        assert_eq!(one.get(7), Some(FunctionAnswer::Declined("script")));
+        assert_eq!(one.get(8), None);
+        let records = ObjectRecords::new(ViewRecord::default(), Vec::new()).with_functions(vec![
+            (0x7100_0002, one.clone()),
+            (0x7100_0001, ObjectFunctions::default()),
+            (0x7100_0002, ObjectFunctions::default()),
+        ]);
+        assert_eq!(records.functions(0x7100_0002), Some(&one));
+        assert!(records.functions(0x7100_0001).is_some_and(ObjectFunctions::is_empty));
+        assert!(records.functions(0x7100_0003).is_none());
+    }
+
+    #[test]
+    fn a_drawn_pose_answers_by_handle_and_none_draws_the_sims() {
+        let records = ObjectRecords::new(ViewRecord::default(), Vec::new()).with_poses(vec![
+            (0x7100_0004, DrawnPose::Matrices(vec![1; 0x34])),
+            (0x7100_0001, DrawnPose::Refused("clip".to_owned())),
+            (0x7100_0004, DrawnPose::Refused("repeat".to_owned())),
+        ]);
+        assert_eq!(records.pose(0x7100_0004), Some(&DrawnPose::Matrices(vec![1; 0x34])));
+        assert_eq!(records.pose(0x7100_0001), Some(&DrawnPose::Refused("clip".to_owned())));
+        assert_eq!(records.pose(0x7100_0002), None);
     }
 
     #[test]

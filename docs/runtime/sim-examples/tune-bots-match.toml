@@ -1,0 +1,31 @@
+# The match the Clanker tuning sweep plays (tune-bots.toml): two against
+# two on four local pads. The batch sets the map, the seed and which
+# parameters each team has.
+map = "midship"
+game_type = "slayer"
+team_play = true
+time_limit_s = 180
+max_ticks = 5400
+max_wall_s = 600
+render_every = 0
+pace = "unpaced"
+
+[[bot]]
+name = "Red 1"
+skill = "heroic"
+team = 0
+
+[[bot]]
+name = "Blue 1"
+skill = "heroic"
+team = 1
+
+[[bot]]
+name = "Red 2"
+skill = "heroic"
+team = 0
+
+[[bot]]
+name = "Blue 2"
+skill = "heroic"
+team = 1
