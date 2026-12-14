@@ -1,0 +1,58 @@
+{
+  "id": "open-field-5",
+  "note": "The last stand: hard from the first wave, with brutes at the end.",
+  "pace_target": [
+    0.4,
+    0.5,
+    0.55,
+    0.6,
+    0.7
+  ],
+  "threat_points": 40,
+  "verbs": [
+    "spawn_squad",
+    "send_squad",
+    "withdraw_squad",
+    "set_skull",
+    "give_lives",
+    "bring_back",
+    "bonus_round",
+    "set_sun"
+  ],
+  "skulls": [
+    "thunderstorm",
+    "angry",
+    "low_gravity"
+  ],
+  "sun": null,
+  "rules": [
+    {
+      "when": {
+        "phase": "fighting",
+        "for_s": 6,
+        "pace_under": 0.25
+      },
+      "then": {
+        "verb": "spawn_squad",
+        "class": "brute",
+        "count": 2,
+        "zone": "far",
+        "arrival": "foot",
+        "weapon_tier": 1
+      },
+      "cooldown_s": 45
+    },
+    {
+      "when": {
+        "phase": "fighting",
+        "for_s": 3,
+        "pace_over": 0.9
+      },
+      "then": {
+        "verb": "give_lives",
+        "add": 2
+      },
+      "cooldown_s": 120
+    }
+  ]
+}

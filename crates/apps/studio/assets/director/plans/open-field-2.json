@@ -1,0 +1,57 @@
+{
+  "id": "open-field-2",
+  "note": "Hold the line: steady pressure from the far side, never a rush.",
+  "pace_target": [
+    0.3,
+    0.35,
+    0.4,
+    0.45,
+    0.5
+  ],
+  "threat_points": 26,
+  "verbs": [
+    "spawn_squad",
+    "send_squad",
+    "withdraw_squad",
+    "set_skull",
+    "give_lives",
+    "bring_back",
+    "bonus_round",
+    "set_sun"
+  ],
+  "skulls": [
+    "famine",
+    "low_gravity"
+  ],
+  "sun": null,
+  "rules": [
+    {
+      "when": {
+        "phase": "fighting",
+        "for_s": 10,
+        "pace_under": 0.15
+      },
+      "then": {
+        "verb": "spawn_squad",
+        "class": "jackal",
+        "count": 2,
+        "zone": "far",
+        "arrival": "foot",
+        "weapon_tier": 0
+      },
+      "cooldown_s": 35
+    },
+    {
+      "when": {
+        "phase": "fighting",
+        "for_s": 3,
+        "pace_over": 0.85
+      },
+      "then": {
+        "verb": "give_lives",
+        "add": 1
+      },
+      "cooldown_s": 90
+    }
+  ]
+}

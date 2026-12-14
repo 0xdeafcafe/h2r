@@ -358,3 +358,62 @@ fn the_obs_is_never_longer_than_its_limits() {
     assert_eq!(o.last[3].verb, "act5");
     assert!(o.events.len() <= 8 && o.events.iter().all(|e| e.len() <= 60));
 }
+
+/// An invented game whose `world.object` has no vitals, but whose
+/// `sim.objects` does.
+struct Bipeds {
+    inner: Fake,
+    listed: bool,
+}
+
+impl GameLink for Bipeds {
+    fn has(&self, method: &str) -> bool {
+        (self.listed && method == "sim.objects") || self.inner.has(method)
+    }
+
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        match method {
+            "world.object" => Ok(json!({"at": 900, "object": {
+                "pos": [0.0, 0.0, 0.0], "unit": "e2920023", "alive": true,
+            }})),
+            "sim.objects" => {
+                assert_eq!(params, json!({"kinds": ["bipd"]}));
+                Ok(json!({"objects": [
+                    {"id": "0xe2920099", "kind": "bipd",
+                     "vitality": {"body": 0.1, "depleted": false, "shield": 0.2}},
+                    {"id": "0xe2920023", "kind": "bipd",
+                     "vitality": {"body": 0.75, "depleted": false, "shield": 0.5},
+                     "unit": {"player": "0xec700000"}},
+                ]}))
+            }
+            other => self.inner.call(other, params),
+        }
+    }
+}
+
+#[test]
+fn vitals_come_from_the_players_biped_in_sim_objects() {
+    let mut g = Fake::new();
+    let mut b = builder(&mut g);
+    let mut game = Bipeds {
+        inner: Fake::new(),
+        listed: true,
+    };
+    let o = b.sample(&mut game, 0).unwrap();
+    assert_eq!(o.players[0].hp, Some(0.75));
+    assert_eq!(o.players[0].shield, Some(0.5));
+    assert!(!o.gaps.iter().any(|g| g == "vitals"));
+}
+
+#[test]
+fn vitals_stay_a_gap_without_sim_objects() {
+    let mut g = Fake::new();
+    let mut b = builder(&mut g);
+    let mut game = Bipeds {
+        inner: Fake::new(),
+        listed: false,
+    };
+    let o = b.sample(&mut game, 0).unwrap();
+    assert_eq!((o.players[0].hp, o.players[0].shield), (None, None));
+    assert!(o.gaps.iter().any(|g| g == "vitals"));
+}

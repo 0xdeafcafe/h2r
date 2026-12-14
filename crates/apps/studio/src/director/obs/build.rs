@@ -198,6 +198,8 @@ struct Raw {
     shield: Option<f32>,
     vehicle: Option<String>,
     weapon: Option<String>,
+    /// The player's biped object id, hex without a prefix.
+    unit: Option<String>,
 }
 
 struct Actor {
@@ -211,6 +213,8 @@ pub struct Builder {
     pub catalogue: Catalogue,
     pub gate: GateTuning,
     pub inputs: Inputs,
+    /// Scenario squads with a live actor in the latest sample.
+    pub live_squads: BTreeSet<u16>,
     pace: PaceTracker,
     start_ms: Option<u64>,
     tracks: BTreeMap<u8, Track>,
@@ -233,6 +237,7 @@ impl Builder {
             catalogue,
             gate: GateTuning::default(),
             inputs: Inputs::default(),
+            live_squads: BTreeSet::new(),
             pace: PaceTracker::new(tuning),
             start_ms: None,
             tracks: BTreeMap::new(),
@@ -282,6 +287,7 @@ impl Builder {
                 .map_or(Vec::new(), |a| a.iter().map(read_actor).collect()),
             None => Vec::new(),
         };
+        self.live_squads = actors.iter().filter_map(|a| a.squad).collect();
         if ai.is_none() || (!actors.is_empty() && actors.iter().all(|a| a.pos.is_none())) {
             gaps.insert("ai");
         }
@@ -317,6 +323,29 @@ impl Builder {
                 Err(_) => Raw::default(),
             };
             raws.push((id, raw));
+        }
+
+        // Vitals: `world.object` has none, so read them from `sim.objects`.
+        if raws
+            .iter()
+            .any(|(_, r)| r.unit.is_some() && r.hp.is_none() && r.shield.is_none())
+            && let Some(v) = ask(link, &mut used, "sim.objects", json!({"kinds": ["bipd"]}))
+        {
+            let rows = v["objects"].as_array().or_else(|| v.as_array());
+            for (_, raw) in raws.iter_mut() {
+                let (Some(unit), Some(rows)) = (raw.unit.as_deref(), rows) else {
+                    continue;
+                };
+                let want = format!("0x{unit}");
+                if let Some(row) = rows
+                    .iter()
+                    .find(|r| r["id"].as_str() == Some(want.as_str()))
+                {
+                    let vit = &row["vitality"];
+                    raw.hp = vit["body"].as_f64().map(|v| v as f32);
+                    raw.shield = vit["shield"].as_f64().map(|v| v as f32);
+                }
+            }
         }
 
         // The squads, for classes.
@@ -778,6 +807,9 @@ fn read_object(reply: &Value) -> Raw {
         shield,
         vehicle: name_of(&o["vehicle"]),
         weapon: name_of(&o["weapon"]),
+        unit: o["unit"]
+            .as_str()
+            .map(|u| u.trim_start_matches("0x").to_owned()),
     }
 }
 

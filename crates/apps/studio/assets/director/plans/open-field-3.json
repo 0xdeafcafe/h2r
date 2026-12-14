@@ -1,0 +1,45 @@
+{
+  "id": "open-field-3",
+  "note": "A convoy of trouble: the fight follows the player across the open.",
+  "pace_target": [
+    0.3,
+    0.4,
+    0.45,
+    0.5,
+    0.55
+  ],
+  "threat_points": 30,
+  "verbs": [
+    "spawn_squad",
+    "send_squad",
+    "withdraw_squad",
+    "set_skull",
+    "give_lives",
+    "bring_back",
+    "bonus_round",
+    "set_sun"
+  ],
+  "skulls": [
+    "famine",
+    "thunderstorm"
+  ],
+  "sun": null,
+  "rules": [
+    {
+      "when": {
+        "phase": "fighting",
+        "for_s": 8,
+        "pace_under": 0.2
+      },
+      "then": {
+        "verb": "spawn_squad",
+        "class": "elite",
+        "count": 1,
+        "zone": "far",
+        "arrival": "foot",
+        "weapon_tier": 1
+      },
+      "cooldown_s": 45
+    }
+  ]
+}

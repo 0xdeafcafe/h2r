@@ -1,0 +1,58 @@
+{
+  "id": "open-field-4",
+  "note": "A night push: tense and close, with the lights low.",
+  "pace_target": [
+    0.35,
+    0.4,
+    0.5,
+    0.55,
+    0.6
+  ],
+  "threat_points": 34,
+  "verbs": [
+    "spawn_squad",
+    "send_squad",
+    "withdraw_squad",
+    "set_skull",
+    "give_lives",
+    "bring_back",
+    "bonus_round",
+    "set_sun"
+  ],
+  "skulls": [
+    "famine",
+    "black_eye",
+    "low_gravity"
+  ],
+  "sun": null,
+  "rules": [
+    {
+      "when": {
+        "phase": "fighting",
+        "for_s": 8,
+        "pace_under": 0.2
+      },
+      "then": {
+        "verb": "spawn_squad",
+        "class": "drone",
+        "count": 3,
+        "zone": "unseen",
+        "arrival": "ship",
+        "weapon_tier": 0
+      },
+      "cooldown_s": 40
+    },
+    {
+      "when": {
+        "phase": "fighting",
+        "for_s": 3,
+        "pace_over": 0.9
+      },
+      "then": {
+        "verb": "give_lives",
+        "add": 1
+      },
+      "cooldown_s": 90
+    }
+  ]
+}

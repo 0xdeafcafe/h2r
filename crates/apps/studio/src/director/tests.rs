@@ -347,25 +347,44 @@ fn status_on_a_fresh_app_is_idle() {
     assert!(v["key_present"].is_boolean());
     assert_eq!(app.director.snapshot(), Handle::default().snapshot());
     let v = api.call(&mut app, m::DIRECTOR_PLANS, Value::Null).unwrap();
-    assert_eq!(v["plans"], json!([]));
+    assert_eq!(v["plans"].as_array().unwrap().len(), 6);
+    assert_eq!(v["plans"][0]["rules"][0]["then"]["zone"], "unseen");
 }
 
 #[test]
-fn the_rest_are_not_built_yet() {
+fn the_methods_answer_for_an_idle_director() {
     let mut app = App::new();
     let mut api = Api::new();
-    for method in [
-        m::DIRECTOR_START,
-        m::DIRECTOR_STOP,
-        m::DIRECTOR_OBS,
-        m::DIRECTOR_DECISIONS,
-        m::DIRECTOR_ACT,
-        m::DIRECTOR_RATE,
-        m::DIRECTOR_RUNS,
+    for (method, params) in [
+        (m::DIRECTOR_STOP, json!({})),
+        (m::DIRECTOR_OBS, json!({})),
+        (m::DIRECTOR_ACT, json!({"actions": []})),
     ] {
-        let e = api.call(&mut app, method, json!({})).unwrap_err();
-        assert_eq!(e.code, code::NOT_YET, "{method}");
+        let e = api.call(&mut app, method, params).unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{method}");
     }
+    let e = api
+        .call(&mut app, m::DIRECTOR_START, json!({"source": "haiku"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    let e = api
+        .call(&mut app, m::DIRECTOR_START, json!({}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    // Unpaired: the start is refused before it reaches a game.
+    let e = api
+        .call(&mut app, m::DIRECTOR_START, json!({"source": "off"}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    let v = api
+        .call(&mut app, m::DIRECTOR_DECISIONS, json!({}))
+        .unwrap();
+    assert_eq!(v["rows"], json!([]));
+    let e = api
+        .call(&mut app, m::DIRECTOR_RATE, json!({"good": true}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    api.call(&mut app, m::DIRECTOR_RUNS, json!({})).unwrap();
 }
 
 #[test]

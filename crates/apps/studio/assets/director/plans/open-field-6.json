@@ -1,0 +1,44 @@
+{
+  "id": "open-field-6",
+  "note": "A breather: easy waves, room to look around, and a moment to heal.",
+  "pace_target": [
+    0.15,
+    0.2,
+    0.25,
+    0.3,
+    0.35
+  ],
+  "threat_points": 14,
+  "verbs": [
+    "spawn_squad",
+    "send_squad",
+    "withdraw_squad",
+    "set_skull",
+    "give_lives",
+    "bring_back",
+    "bonus_round",
+    "set_sun"
+  ],
+  "skulls": [
+    "low_gravity"
+  ],
+  "sun": null,
+  "rules": [
+    {
+      "when": {
+        "phase": "fighting",
+        "for_s": 15,
+        "pace_under": 0.08
+      },
+      "then": {
+        "verb": "spawn_squad",
+        "class": "grunt",
+        "count": 2,
+        "zone": "unseen",
+        "arrival": "pod",
+        "weapon_tier": 0
+      },
+      "cooldown_s": 50
+    }
+  ]
+}
