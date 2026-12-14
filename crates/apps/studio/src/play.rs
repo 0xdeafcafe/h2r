@@ -921,6 +921,7 @@ impl Play {
         self.status_activation = None;
         // A new game: the World keeps Studio's frame until it is in its level.
         self.world_cut.reset();
+        self.camera_refused = None;
         self.next_live_status = Instant::now();
         self.scenario_tag = None;
 

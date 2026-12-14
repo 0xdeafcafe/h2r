@@ -417,6 +417,21 @@ fn at_rest_with_views(tag: &str) -> (super::testing::Temp, Game, App, Play, View
     (t, game, app, play, views)
 }
 
+#[test]
+fn a_held_camera_waits_for_activation_even_when_the_map_is_named() {
+    let (_t, _game, mut app, mut play, views) = at_rest_with_views("held-eye");
+    let at = play.status.as_ref().unwrap().at.clone();
+    assert!(world_cut::in_level(&at));
+    assert!(play.map().is_some() && play.game_load().is_none());
+    play.world_cut.reset();
+    app.pairing.view.choose(camera::Mode::Editor, None);
+    play.drive_camera(&mut app);
+    assert!(app.pairing.view.drawn().is_none());
+    play.world_cut.observe(&at, false);
+    moves_the_game(&mut play, &mut app, &views, [3., 2., 1.]);
+    assert_eq!(views.lock().unwrap().len(), 1);
+}
+
 /// Moves the viewport's camera to `to` and waits for the game to be sent
 /// the moved eye with the editor's lens.
 fn moves_the_game(play: &mut Play, app: &mut App, views: &Views, to: [f32; 3]) {

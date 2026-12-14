@@ -322,15 +322,16 @@ impl Play {
         {
             return;
         }
-        // A view needs the game's level: it is sent once the game names its
-        // map and no load runs (a game inside one refuses it with
-        // `code::LOADING`), and at most once a RETRY after a refusal.
+        // A held boot can name the map before activation clears private
+        // views. The launch pose covers the first draw. Wait for in-level
+        // status before placing the latest eye over the link.
         let up = self.is_paired()
             && self.child_endpoint.is_some()
             && self.endpoint() == self.child_endpoint.as_ref()
             && self.has_method(method::RENDER_VIEW)
             && self.map().is_some()
             && self.game_load().is_none()
+            && !(app.pairing.held && self.world_cut.waiting())
             && self.camera_refused.is_none_or(|t| t.elapsed() >= RETRY);
         if !up {
             app.pairing.view.forget();
