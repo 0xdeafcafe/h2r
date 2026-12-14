@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::controls::{self, ViewState};
 use crate::app::App;
-use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, check_code_name, made_word, recipe_dir};
+use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, SOURCE, check_code_name, made_word, recipe_dir};
 use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
@@ -51,6 +51,13 @@ fn text(ui: &Ui, id: &str, hint: &str, buf: &mut String) {
 }
 
 fn body(ui: &Ui, app: &mut App) {
+    // Make asks Codex who is signed in as it opens, on a thread of its own:
+    // the table and the AI makers read that answer, not an empty or stale
+    // cache another surface may have left.
+    if app.imagegen.source_name() == "codex" {
+        app.codex_settings();
+        app.codex.refresh_if_stale();
+    }
     let cells = app.make_capabilities(false);
     table(ui, app, &cells);
     let Some((kind, route)) = app.maker.ui.chosen else {
@@ -68,16 +75,21 @@ fn body(ui: &Ui, app: &mut App) {
     };
     theme::section(ui, &format!("{} by {}", kind.label(), route.label()));
     let missing = cell.missing();
-    if !missing.is_empty() {
-        controls::view_state(ui, ViewState::NoSource, "It cannot run yet", &format!("It needs {}.", missing.join(", ")), None);
+    // The image source says its own state (checking, signed out, the check
+    // failed) with its way on; the rest are listed.
+    let source_off = cell.source_missing().then(|| codex_state(ui, app));
+    let others: Vec<&str> = missing.iter().copied().filter(|m| *m != SOURCE).collect();
+    if !others.is_empty() {
+        controls::view_state(ui, ViewState::NoSource, "It cannot run yet", &format!("It needs {}.", others.join(", ")), None);
     }
+    let off = source_off.or((!others.is_empty()).then_some("It cannot run yet"));
     if let Some(source) = cell.source {
         controls::note(ui, &format!("Generates with {source}. Words and measured traits only: no retail picture is sent."), None);
     }
     let like = app.maker.ui.like.clone();
     match (kind, route) {
         (MakeKind::Bitmap, MakeRoute::Ai) => {
-            like_this(ui, app, like.as_ref(), !missing.is_empty());
+            like_this(ui, app, like.as_ref(), off);
             target(ui, app);
             like_set(ui, app);
         }
@@ -152,20 +164,56 @@ fn cell_tip(cell: &MakerCell) -> String {
     lines.join("\n")
 }
 
+/// Codex's state where an AI maker needs it and it is not ready: still
+/// checking, signed out (with **Sign in**) or the check failed (with
+/// **Check again**). Why the maker is off.
+fn codex_state(ui: &Ui, app: &mut App) -> &'static str {
+    let Some((st, _)) = app.codex.status_cached() else {
+        crate::ui::states::loading_step(ui, "Checking the Codex sign-in");
+        return "Checking the Codex sign-in";
+    };
+    if app.codex.checking() {
+        crate::ui::states::loading_step(ui, "Checking the Codex sign-in again");
+        return "Checking the Codex sign-in";
+    }
+    let off = if st.problem.is_some() || !st.installed {
+        let what = if st.problem.is_some() { "The Codex check failed" } else { "Codex is not installed" };
+        crate::ui::states::failed(ui, what, st.fix().unwrap_or_default());
+        what
+    } else if app.codex.signing_in() {
+        controls::readout(ui, "Finish signing in to Codex, in your browser", Some(theme::WARN));
+        "Codex is signing in"
+    } else {
+        controls::readout(ui, "Codex is signed out", Some(theme::WARN));
+        if let Some(note) = app.codex.login_note() {
+            controls::note(ui, &note, None);
+        }
+        if controls::primary_action_off(ui, "Sign in", "make-codex-sign-in", None) {
+            app.maker.ui.line = match app.codex.sign_in() {
+                Ok(line) => line,
+                Err(e) => e.message,
+            };
+        }
+        ui.set_item_tooltip("Runs `codex login`: your browser opens for ChatGPT's sign-in");
+        controls::same_line_if_fits(ui, "Check again");
+        "Codex is signed out: Sign in"
+    };
+    if controls::action(ui, "Check again", "make-codex-check") {
+        app.codex.refresh();
+    }
+    off
+}
+
 /// "Make one like this" for the image the Image editor has open: the
-/// explicit ask that starts the candidates. `blocked`: a prerequisite is
-/// unmet.
-fn like_this(ui: &Ui, app: &mut App, like: Option<&(String, usize)>, blocked: bool) {
+/// explicit ask that starts the candidates. `off`: why it cannot run (an
+/// unmet prerequisite).
+fn like_this(ui: &Ui, app: &mut App, like: Option<&(String, usize)>, off: Option<&str>) {
     match like {
         None => ui.text_disabled("Open an image in the Image editor, then Make one like this. New picture makes one from words alone."),
         Some((bitmap, image)) => {
             controls::readout(ui, &format!("Like {bitmap} image {image}"), None);
             text(ui, "##make-notes", "what it shows (optional)", &mut app.maker.ui.notes);
-            let off = if blocked {
-                Some("It cannot run yet")
-            } else {
-                app.imagegen.busy().then_some("A picture is being made")
-            };
+            let off = off.or_else(|| app.imagegen.busy().then_some("A picture is being made"));
             if controls::action_off(ui, "Make three like it", "make-like-go", off) {
                 let notes = Some(app.maker.ui.notes.clone()).filter(|n| !n.trim().is_empty());
                 app.maker.ui.line = match app.make_like_quick(bitmap, *image, notes) {

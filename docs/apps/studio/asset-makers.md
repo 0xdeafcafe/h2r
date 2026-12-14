@@ -47,8 +47,17 @@ Each cell's prerequisites are checked when the table is drawn or asked:
 
 A cell's `state` is `ready`, `needs` (with `missing`) or `none` (with why).
 `make.kinds` asks Codex for its sign-in when the last answer is a minute
-old; the window reads the last answer only, so drawing it starts no
-process.
+old. The window never blocks on it: as Make opens, and while the last
+answer is a minute old, it starts the same read on a thread
+(`CodexLink::refresh_if_stale`) and draws from the cache. Where an AI
+maker needs Codex and it is not ready, the panel says which:
+
+| Codex | The panel shows | Way on |
+|---|---|---|
+| No answer yet, or a read running (`CodexLink::checking`) | Checking the Codex sign-in | waits |
+| Signed out | Codex is signed out | **Sign in** (`codex login`), **Check again** |
+| Signing in | Finish signing in, in your browser | **Check again** |
+| Not installed, or the check failed (`Status::problem`) | the failure and its fix | **Check again** (`CodexLink::refresh`) |
 
 **Choice, then preview, then Keep.** Nothing generates until a maker is
 chosen and asked: the window shows only the table until a cell is picked

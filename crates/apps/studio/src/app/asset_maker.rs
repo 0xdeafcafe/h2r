@@ -773,6 +773,13 @@ impl MakerCell {
         self.needs.iter().filter(|n| n.required && !n.met).map(|n| n.what).collect()
     }
 
+    /// Whether the image source not being ready is one of [`Self::missing`]:
+    /// the window says the source's own state for it (checking, signed out,
+    /// the check failed) with its fix.
+    pub fn source_missing(&self) -> bool {
+        self.needs.iter().any(|n| n.what == SOURCE && n.required && !n.met)
+    }
+
     pub fn json(&self) -> Value {
         json!({
             "kind": self.kind.id(),
@@ -803,7 +810,7 @@ struct Facts {
 
 const PACKAGE: &str = "a local package to keep into";
 const SANDBOX: &str = "the macOS sandbox (sandbox-exec) and python3, for Make with code";
-const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
+pub const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
 const BLOCKOUT: &str = "a block-out map open";
 /// The text of why no AI maker makes a kind.
 const NO_GENERATOR: &str = "Studio has no generator for it";
