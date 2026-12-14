@@ -184,7 +184,6 @@ tags from many maps, the per-map couplings (below, "Open") decide which
 variant is right.
 
 ## Extraction (`h2 tags extract`)
-
 `tag_repo_build::drive::extract` is the driver: it takes the maps of a disc as readers (`MapInfo`, an `open` closure), puts the shared caches first, plans against the store (`plan_sets`) and runs `update`. `h2 tags extract` feeds it the files of an image opened by path; the browser feeds it the maps of the page's Halo 2 disc ([web-content.md](../../apps/web-runtime/web-content.md), "Halo 2's tags").
 
 ```sh
