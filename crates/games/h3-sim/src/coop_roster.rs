@@ -1,6 +1,6 @@
 //! Halo 3's co-op roster: each seat of a converted campaign level plays the
 //! body Halo 3 gives it, and starts with the scenario's co-op profile
-//! (docs/games/h3/scenario.md, "Sierra 117 campaign opening").
+//! (docs/games/h3/scenario.md, "Campaign insertions").
 //!
 //! The engine's roster (`game_core::coop_roster`) knows Halo 2's heroes by
 //! datum; a converted Halo 3 level is none of them, so this provider

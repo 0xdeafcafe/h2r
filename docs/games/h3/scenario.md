@@ -29,7 +29,7 @@ Co-op keeps the four player starts (types 0, 1, 4, 4: Chief, Arbiter, two Elites
 
 At run time `h3_sim::coop_roster` registers a roster provider with the engine's co-op roster seam (`game_core::coop_roster`): a seat of a campaign level whose map holds those bipeds spawns as that biped, and the spawn and every respawn replace the profile passed to `UNIT_PROFILE_APPLY` with the start's bound one, read from the loaded scenario's starting locations (`+0x100`) and checked against its profile count (`+0xf8`). A map without the Halo 3 bipeds is left to the stock roster.
 
-`squads::placed` evaluates a placement's condition: the AI Arbiter squad is solo only, since seat 1 plays him in co-op, and the Marines place for at most two players.
+`squads::placed` checks the player count. The AI Arbiter squad appears only in solo play because seat 1 plays him in co-op. The Marines appear for at most two players. The encounter script checks difficulty separately.
 
 ## What a placement becomes
 
