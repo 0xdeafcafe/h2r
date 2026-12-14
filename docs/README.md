@@ -270,6 +270,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [map-builder.md](formats/map/map-builder.md): writing whole maps from a tag set (`map::build`): layout, fixups, retail round trips
 - [cache-targets.md](formats/map/cache-targets.md): exporting a map as a cache file for retail Xbox, this engine or MCC (`h2 cache export`): what this engine adds to a map, what the export takes out, each target's bounds
 - [pc-container.md](formats/map/pc-container.md): the Halo 2 Vista and MCC cache containers (`map-pc`): both headers, the index and its addresses, the shared map's slots, MCC's compression, the checksum
+- [vista-import.md](formats/map/vista-import.md): a Halo 2 Vista map as an Xbox-layout map (`pc-tags::import`): own tags converted, the rest from the Xbox tag store, every refusal listed
 - [pc-layouts.md](formats/tags/pc-layouts.md): Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts (`pc-tags`): the PC schemas, element conversion either way, the evidence per edit
 - [pc-geometry.md](formats/tags/pc-geometry.md): geometry vertex streams between the Xbox and Halo 2 Vista forms (`tags::pc_geometry`): the type table both ways, the compression box, what is refused
 - [tag-schema.md](formats/tags/tag-schema.md): tag layouts inferred from every retail map; relocating any retail tag (`tags::schema`), shuffle proof, coverage

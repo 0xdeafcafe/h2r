@@ -19,7 +19,7 @@ const CACHES: [(&str, ResourceFile); 3] = [
 ];
 
 /// Every `.map` of `H2_PC_MAPS`, and the shared caches among them.
-fn maps() -> (Vec<PathBuf>, Vec<(ResourceFile, PcMap)>) {
+pub(crate) fn maps() -> (Vec<PathBuf>, Vec<(ResourceFile, PcMap)>) {
     let dir = PathBuf::from(
         std::env::var_os("H2_PC_MAPS").expect("H2_PC_MAPS: a folder of Halo 2 Vista maps"),
     );
@@ -37,7 +37,7 @@ fn maps() -> (Vec<PathBuf>, Vec<(ResourceFile, PcMap)>) {
     (paths, caches)
 }
 
-fn source<'m>(map: &'m PcMap, caches: &'m [(ResourceFile, PcMap)]) -> PcSource<'m> {
+pub(crate) fn source<'m>(map: &'m PcMap, caches: &'m [(ResourceFile, PcMap)]) -> PcSource<'m> {
     let mut src = PcSource::new(map).unwrap();
     for (file, cache) in caches {
         src.set_cache(*file, cache);

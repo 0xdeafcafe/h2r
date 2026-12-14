@@ -24,6 +24,11 @@ pub mod convert;
 mod convert_tests;
 #[cfg(test)]
 mod disc_tests;
+/// A Vista map as an Xbox-layout map ([`import::VistaImport`],
+/// [`import::to_xbox_map`]).
+pub mod import;
+#[cfg(test)]
+mod import_tests;
 /// A tag's raw resources between the Xbox and PC forms ([`raws::to_xbox`],
 /// [`raws::to_pc`]).
 pub mod raws;
