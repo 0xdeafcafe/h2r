@@ -181,7 +181,8 @@ pub(crate) fn prepare<R: Read + Seek>(
         let collision = Bsp::decode_structure(&bytes, loc.address, at)?;
         let checksum = u32::from_le_bytes(root[8..12].try_into().unwrap());
         let instances = v.block(root, 0x140, InstancedGeometryInstance::SIZE)?.len();
-        let (pf, data) = build_with_pathfinding(&collision, instances, checksum)
+        let obstacles = tags::structure::instance_collision_rings(&v)?;
+        let (pf, data) = build_with_pathfinding(&collision, &obstacles, instances, checksum)
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("generating sectors for BSP {index}"))?;
         let leaves = v.block(root, 0x2c, 8)?;

@@ -12,7 +12,7 @@ fn grid() -> Bsp {
 
 #[test]
 fn every_drop_zone_has_a_path_to_the_middle() {
-    let (pf, data) = build_with_pathfinding(&grid(), 0, 7).unwrap();
+    let (pf, data) = build_with_pathfinding(&grid(), &[], 0, 7).unwrap();
     let middle = [14., 14., 0.];
     let starts = [middle, [2., 2., 0.]];
     let arena = choose_zones(
@@ -78,7 +78,7 @@ const BASES: [V3; 2] = [[2., 14., 0.], [26., 14., 0.]];
 const BASE_STARTS: [V3; 2] = [[3., 13., 0.], [25., 15., 0.]];
 
 fn based_arena() -> (PathfindingData, MapData, Arena) {
-    let (pf, data) = build_with_pathfinding(&grid(), 0, 7).unwrap();
+    let (pf, data) = build_with_pathfinding(&grid(), &[], 0, 7).unwrap();
     let arena = choose_zones(
         &pf,
         &data,
@@ -203,7 +203,7 @@ fn firing_positions_face_the_nearer_base() {
 
 #[test]
 fn only_the_arenas_walkable_area_keeps_sectors() {
-    let (pf, mut data) = build_with_pathfinding(&grid_with_far_floor(), 0, 7).unwrap();
+    let (pf, mut data) = build_with_pathfinding(&grid_with_far_floor(), &[], 0, 7).unwrap();
     assert_eq!(pf.sectors.len(), 51);
     let mut arena = choose_zones(
         &pf,
@@ -272,7 +272,7 @@ fn layout_of(drops: Vec<crate::builtin::ResolvedDrop>) -> Resolved {
 }
 
 fn authored_arena(layout: &Resolved) -> Arena {
-    let (pf, data) = build_with_pathfinding(&grid_with_far_floor(), 0, 7).unwrap();
+    let (pf, data) = build_with_pathfinding(&grid_with_far_floor(), &[], 0, 7).unwrap();
     choose_zones_with(
         Some(layout),
         &pf,
@@ -315,7 +315,7 @@ fn an_authored_drop_snaps_to_the_nearest_usable_sector() {
     assert_eq!(arena.zones[0].flags & 0xff, 1);
     // The zone is on the nearest sector, its first position the sector's
     // centre, and the snap says how far it moved.
-    let (_, data) = build_with_pathfinding(&grid_with_far_floor(), 0, 7).unwrap();
+    let (_, data) = build_with_pathfinding(&grid_with_far_floor(), &[], 0, 7).unwrap();
     let nearest = data.nav.poly_near([14.0, 10.0, 0.0]).unwrap();
     assert_eq!(arena.zones[0].firing_positions[0].sector, nearest);
     assert!(
@@ -364,7 +364,7 @@ fn a_drop_with_no_sector_is_refused_by_name() {
 #[test]
 fn an_area_with_room_for_five_drop_zones_builds_with_five() {
     let zones = |bsp: &Bsp, far: V3| {
-        let (pf, data) = build_with_pathfinding(bsp, 0, 7).unwrap();
+        let (pf, data) = build_with_pathfinding(bsp, &[], 0, 7).unwrap();
         let starts = [[2., 2., 0.], far];
         choose_zones(
             &pf,
