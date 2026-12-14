@@ -1530,3 +1530,57 @@ mod place_tests {
         assert!(place_facts("not in the tree", "unknown").is_empty());
     }
 }
+
+/// The body drawn is the one the frame's description names, and the strip
+/// lights that page (docs/apps/studio/frame.md, "Pages and focus").
+/// Skipped without a wgpu adapter.
+#[cfg(test)]
+mod page_tests {
+    use crate::app::shell::{LinkPage, Page};
+    use crate::app::{Action, App};
+    use crate::headless::Headless;
+    use crate::script::{Button, Step};
+
+    #[test]
+    fn the_body_drawn_is_the_front_pages_and_workspace_home_shows_home() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 800.0], 1.0) else {
+            return;
+        };
+        let source = crate::app::map_cards_tests::Temp::new("frame-pages");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        h.capture(&mut app, 4).unwrap();
+        let agrees = |app: &App, body: &str| {
+            let view = app.frame_view();
+            assert_eq!((view["body"].as_str(), view["agrees"].as_bool()), (Some(body), Some(true)), "{view}");
+        };
+        assert_eq!(app.front_page(), Page::World);
+        agrees(&app, "dock");
+
+        // VR over World: its own tab, lit, drawing the full-width bench.
+        app.dispatch(Action::OpenEngineVr);
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
+        assert!(h.scene.find("##document-tabs>###page-vr").is_ok());
+        agrees(&app, "bench");
+        h.step(&mut app, &Step::Click("##document-tabs>###document-Map".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::World);
+        assert!(h.scene.find("##document-tabs>###page-vr").is_ok(), "VR stays in the strip");
+        agrees(&app, "dock");
+
+        // Workspace > Home shows Home, and again leaves it there.
+        for _ in 0..2 {
+            h.step(&mut app, &Step::Click("##studio-bar>###bar-workspace".into(), Button::Left)).unwrap();
+            h.step(&mut app, &Step::Click("###workspace-home".into(), Button::Left)).unwrap();
+            h.capture(&mut app, 2).unwrap();
+            assert_eq!(app.front_page(), Page::Home);
+            agrees(&app, "first_start");
+        }
+        assert_eq!(app.frame_view()["mismatches"]["count"], 0);
+    }
+}
