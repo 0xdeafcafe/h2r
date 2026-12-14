@@ -202,6 +202,15 @@ fn templates_resolve_on_the_hud_editors_fixture_map() {
     assert!(t.art(&nope).unwrap_err().contains("no bitmap widget nope"));
 }
 
+#[test]
+fn pogo_guidance_clears_the_theater_transport() {
+    use crate::views::{superbounce_readout::Readout, theater::Theater};
+    let mut src = synthetic();
+    let r = check::all(&mut src, &[&Readout, &Theater], &Mode::ALL).unwrap();
+    let overlaps = r.of(Check::Own).collect::<Vec<_>>();
+    assert!(overlaps.is_empty(), "{overlaps:#?}");
+}
+
 /// The readout beside the superbounce HUD: every check passes for both
 /// in every mode but the glyphs (no fonts), no element of one meets one
 /// of the other, and the readout draws fullscreen only, bottom left.
