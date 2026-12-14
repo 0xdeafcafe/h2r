@@ -1239,7 +1239,7 @@ impl Stage for SkyStage {
     }
 }
 
-/// The alpha test a stored Halo 3 material's object caster pass draws
+/// The alpha test a stored Halo 3 material's shadow caster pass draws
 /// with (docs/engine/native-render/lighting/native-shadows.md, "Cutout
 /// casters"): the standard family's `alpha_test=simple`, which discards a
 /// texel whose map alpha is below one half (`standard.wgsl`,
