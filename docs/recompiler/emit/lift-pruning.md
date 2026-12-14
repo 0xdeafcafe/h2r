@@ -311,9 +311,9 @@ flowchart TD
   entry into it is answered when it is a replaced entry (a Rust hook stands
   in) or is named in the `declared` set. Calls to answered entries stop at
   the cut as they do for any replaced function.
-- Boot puts individual [DirectSound](../../platform/dsound/dsound.md) and [WMA](../../platform/wma/wma.md#runtime-boundary) overrides into `Replaced::entries` from
-  `dsound::overrides::ENTRIES` and `dsound::xwma::ENTRIES`. The `host:dsound` roots
-  require both handlers even on clock-only hosts. The Rust `DirectSoundDoWork`
+- Boot puts individual [DirectSound](../../platform/dsound/dsound.md), [WMA](../../platform/wma/wma.md#runtime-boundary) and XHV FFT overrides into `Replaced::entries` from
+  `dsound::overrides::ENTRIES`, `dsound::xwma::ENTRIES` and `engine::voice_transform::KERNELS`.
+  The `host:dsound` roots require all three even on clock-only hosts. The Rust `DirectSoundDoWork`
   still runs the guest stream callbacks. Boot refuses `--no-dsound` on an
   image that omits these entries.
 - The `declared` set is `Replaced::declared`, which boot fills from the remaining host answers

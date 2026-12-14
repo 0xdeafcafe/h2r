@@ -142,6 +142,8 @@ pub mod tick_poses;
 pub mod native_cache_flush;
 #[cfg(feature = "runtime-glue")]
 pub mod sim_physics;
+#[cfg(feature = "runtime-glue")]
+pub mod voice_transform;
 
 // The guest boundary and the named points live in guest-layout
 // (docs/dev/crate-structure.md, S2); other crates name them there.

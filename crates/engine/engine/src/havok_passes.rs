@@ -37,6 +37,7 @@ use crate::havok_array::{ArrayOp, sort_pairs};
 use crate::havok_shell::{Callee, Want, X87_CONTROL, stream_off};
 
 mod collide;
+mod substep;
 use collide::Dispatch;
 
 type R<T> = Result<T, MemFault>;
@@ -667,10 +668,10 @@ enum P {
     NearCollided,
     /// The adaptive pass's far collide returned.
     FarCollided,
-    /// The near pass queues a sub-step.
+    /// The near pass begins a sub-step.
     Substep,
-    /// The sub-step returned.
-    Substepped,
+    /// The current time sample's agent dispatch has completed.
+    Retry(substep::Search),
     /// The earliest-point scan returned.
     Earliest,
     Process,
@@ -876,10 +877,7 @@ impl Pairs {
                     let step = m.u32(world.wrapping_add(W_TOI_STEP))?;
                     let mut x = X87::new(X87_CONTROL);
                     self.toi = narrow(op(x.add(wide(self.toi), wide(step)), "the sub-step's time of impact"));
-                    self.stage = P::Substepped;
-                    return Ok(PairStep::Call(
-                        Want::new(Callee::Substep).ecx(island).args(&[self.input, self.pair, self.handle, self.toi]),
-                    ));
+                    self.start_search(m)?;
                 }
                 P::FarCollided => {
                     // A state of -2 with no point under the limit settles at 0.
@@ -899,7 +897,7 @@ impl Pairs {
                     }
                     m.set_u32(self.pair.wrapping_add(0xc), 0)?;
                 }
-                P::Substepped => self.stage = P::Process,
+                P::Retry(search) => self.resume_search(m, search)?,
                 P::Earliest => {
                     // `0x3163c0(&points)`, then `fcomp [toi]` of its result: above it, the state steps down.
                     let earliest = earliest(m, self.handle)?;
@@ -976,7 +974,7 @@ impl Pairs {
 
     /// Whether any collected point's time (`+0x0c` of the 48-byte point) is
     /// below `bound`, ordered.
-    fn any_below(&self, m: &mut dyn GuestMemory, bound: u32) -> R<bool> {
+    fn any_below(&self, m: &dyn GuestMemory, bound: u32) -> R<bool> {
         let array = m.u32(self.handle)?;
         let count = m.u32(array.wrapping_add(4))?;
         if (count as i32) <= 0 {

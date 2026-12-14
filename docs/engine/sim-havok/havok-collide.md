@@ -1,6 +1,6 @@
 # The Havok collide phase
 
-Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. The pair manager's update, substeps, new sphere contact commits and several agent classes still call the guest. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
+Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. The pair manager's update, new sphere contact commits and several agent classes still call the guest. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
 Code: `crates/engine/engine/src/havok_passes.rs` (the four island passes), `crates/engine/engine/src/sim_physics/world_passes.rs`, `crates/engine/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_world_passes` (`crates/engine/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
@@ -156,10 +156,28 @@ of the state). After the collide, with `+0x0c` still set:
 | ≥ 0 | none nearer | when state > 0 and the earliest point (`0x003163c0`, inline, `havok_passes::earliest`: the least time from `[0x00414fb4]`, a point replacing it only when it is above that point's, ordered) is above `(state - 1) * W+0x248 + W+0x244`: state - 1 |
 | < 0 | | time of impact -1000; when the state is -2 and no point is below `[0x0045dbd8]`, state 0 |
 
-A collide that clears `+0x0c` goes straight to the queue call. The x87
-work runs under the caller's control word with retail's last-instruction
-and data pointers. Registers at each resume and at the return are
-retail's.
+Clearing `+0x0c` also starts a substep. `havok_passes::substep` owns
+`0x00316460`. If the motion fractions differ, it moves the later body back
+to the earlier time and collides again. Separation starts a binary search
+between the two times. Penetration or equal starting times start a search
+over the shared sweep.
+
+Each sample clears the points and runs the same
+agent dispatcher as the initial collide. A contact inside tolerance ends
+the search. The manager processes the final points once.
+
+The search stops at the interval width in `W+0x24c`. Persistent penetration
+sets the pair state to −3 and retries with time of impact −1000. The
+single-body exit puts that motion at the earlier time and sets mode 2.
+The shared exit restores both original times and keeps the agent's mode.
+
+`sim_havok::motion_solve::retime` implements motion slot `+0x74`.
+`0x0031a2b0` and `0x0031b700` undo the previous fraction and integrate the
+new fraction with the saved velocities. Each pass computes the swept radius
+with the x87 time product and advances the pose with its binary32 value.
+The fixed and keyframed slot `0x0024dc50` returns immediately.
+`adaptive_substeps_match_lifted` compares sample order, motion writes and
+the final contact data against the lifted pass.
 
 ## The world passes
 

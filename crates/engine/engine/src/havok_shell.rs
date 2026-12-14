@@ -165,8 +165,6 @@ pub enum Callee {
     /// `0x3728c0`: the pair manager's update, which makes and frees agents
     /// (thiscall manager, `(added, n, removed, m, filter)`).
     PairUpdate,
-    /// `0x316460`: a pair's sub-step (thiscall island, `(input, pair, &points, toi)`).
-    Substep,
     /// An agent's collide, `vt[+0x10]` (thiscall agent, `(a, b, input, &points)`).
     AgentCollide,
     /// A sphere pair's new point, manager slot 1 (a, b, input, point).
@@ -212,7 +210,7 @@ const fn declared(entry: u32, name: &'static str, reads: StoreSet, writes: Store
 /// The callees the row declares, indexed by [`Callee`]. The step, the
 /// overflow handling and the destructor may run any Halo callback, so they
 /// read and write both stores; the sync writes the object it names.
-pub const CALLEES: [Declared; 31] = [
+pub const CALLEES: [Declared; 30] = [
     declared(0x0032_12d6, "controlfp", StoreSet::EMPTY, StoreSet::EMPTY),
     // Not a function: the target is the listener's table's, read at the call.
     declared(0, "havok_listener", BOTH, BOTH),
@@ -233,7 +231,6 @@ pub const CALLEES: [Declared; 31] = [
     declared(0, "havok_shape_aabb", BOTH, BOTH),
     declared(0, "havok_broadphase_update", BOTH, BOTH),
     declared(0x0037_28c0, "havok_pair_update", BOTH, BOTH),
-    declared(0x0031_6460, "havok_pair_substep", BOTH, BOTH),
     declared(0, "havok_agent_collide", BOTH, BOTH),
     declared(0, "havok_contact_add", BOTH, BOTH),
     // Not functions: the targets are the bodies' tables', read at the call.
@@ -270,7 +267,6 @@ pub const GUEST_CALLS: &[u32] = &[
     0x0027_97a0,
     0x001c_4a20,
     0x0037_28c0,
-    0x0031_6460,
     0x001c_4040,
     0x001c_27a0,
     0x001c_2690,

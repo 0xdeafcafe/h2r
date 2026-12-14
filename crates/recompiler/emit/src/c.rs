@@ -56,7 +56,9 @@
 //! one through its epilogue and the router enters the other at the block
 //! (`H2_PART_GOTO`, "Handler parts" in `h2gen.h`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write as _;
+use std::sync::Arc;
 
 
 use ir::{
@@ -327,9 +329,28 @@ impl Emitted {
 
 /// [`function_with`], with the formula functions apart.
 pub fn function_emitted(f: &IrFunction, shape: &OwnerShape<'_>, split: Split) -> Emitted {
+    emit_handler(f, shape, split, |fm| formula_fn(fm))
+}
+
+/// Many owners use identical flag arithmetic. Cache the rendered function
+/// per worker, keeping the file-level name and collision checks unchanged.
+pub(crate) type FormulaCache = HashMap<Arc<FlagFormula>, (String, String)>;
+
+pub(crate) fn function_cached(f: &IrFunction, shape: &OwnerShape<'_>, split: Split, cache: &mut FormulaCache) -> Emitted {
+    emit_handler(f, shape, split, |fm| {
+        cache.entry(fm.clone()).or_insert_with(|| formula_fn(fm)).clone()
+    })
+}
+
+fn emit_handler(
+    f: &IrFunction,
+    shape: &OwnerShape<'_>,
+    split: Split,
+    mut render: impl FnMut(&Arc<FlagFormula>) -> (String, String),
+) -> Emitted {
     let mut e = Emitter::new(f, shape);
     if let Some(l) = &e.lazy {
-        e.formulas = l.formulas.iter().map(|fm| formula_fn(fm)).collect();
+        e.formulas = l.formulas.iter().map(&mut render).collect();
         e.settle_fn(f.entry);
     }
     let body = e.out.len();
@@ -529,6 +550,9 @@ impl<'a> Emitter<'a> {
     /// The C: prototypes of the handlers this one may invoke directly,
     /// then what was emitted.
     fn finish(self) -> String {
+        if self.direct.is_empty() {
+            return self.out;
+        }
         let mut out: String = self
             .direct
             .iter()
@@ -990,7 +1014,7 @@ impl Emitter<'_> {
 
     fn insn(&mut self, insn: &IrInsn, last: bool) {
         let pc = insn.pc;
-        self.line(1, format!("/* {pc:#010x} */ {{"));
+        writeln!(self.out, "/* {pc:#010x} */ {{").unwrap();
         match &insn.atomic {
             Some(a) => {
                 // The runtime reads the spilled flags.
@@ -1081,7 +1105,7 @@ impl Emitter<'_> {
                 self.fp_ready = false;
             }
             // A flag read from known formulas is computed in place.
-            let inline = matches!(s, Stmt::ReadFlag { .. }) && self.pend.known().is_some();
+            let inline = matches!(s, Stmt::ReadFlag { .. }) && self.pend.can_inline();
             self.settle(if inline { 0 } else { lazy::reads(s) }, d);
             // An eager write takes a pending flag back from the formula.
             let taken = self.pend.mask
@@ -1097,23 +1121,19 @@ impl Emitter<'_> {
             match s {
                 Stmt::Assign { dst, expr } => {
                     let rhs = self.expr(*dst, expr);
-                    self.line(d, format!("{} t{} = {rhs};", ty(dst.width), dst.id));
+                    writeln!(self.out, "{} t{} = {rhs};", ty(dst.width), dst.id).unwrap();
                 }
                 Stmt::ReadReg { dst, reg, slice } => {
                     // A register the handler never writes is current in
                     // CpuAbi (`homes`).
-                    let r = if self.home & 1 << reg.index() != 0 {
-                        reg_name(*reg).to_string()
-                    } else {
-                        format!("cpu->{}", reg_name(*reg))
+                    let base = if self.home & 1 << reg.index() != 0 { "" } else { "cpu->" };
+                    let (cast, tail) = match slice {
+                        Slice::Full => ("", ""),
+                        Slice::Low16 => ("(uint16_t)", ""),
+                        Slice::Low8 => ("(uint8_t)", ""),
+                        Slice::High8 => ("(uint8_t)(", " >> 8)"),
                     };
-                    let rhs = match slice {
-                        Slice::Full => r.clone(),
-                        Slice::Low16 => format!("(uint16_t){r}"),
-                        Slice::Low8 => format!("(uint8_t){r}"),
-                        Slice::High8 => format!("(uint8_t)({r} >> 8)"),
-                    };
-                    self.line(d, format!("{} t{} = {rhs};", ty(dst.width), dst.id));
+                    writeln!(self.out, "{} t{} = {cast}{base}{}{tail};", ty(dst.width), dst.id, reg_name(*reg)).unwrap();
                 }
                 Stmt::WriteReg { reg, slice, value } => {
                     let r = reg_name(*reg);

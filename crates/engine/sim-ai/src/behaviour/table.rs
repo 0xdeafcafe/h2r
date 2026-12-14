@@ -431,14 +431,19 @@ pub async fn f1a80e0(
         r[0] = r[0] & 0xffff0000 | u32::from(id as u16);
     }
     let enter = cx.mem_u32(at + 0x18);
-    if !matches!(enter, 0 | ALWAYS_TRUE)
-        && !super::callbacks::initialise(enter, cx, actor, request.as_deref_mut())
-    {
-        let accepted = match request.as_deref_mut() {
-            Some(r) => request_callback(cx, enter, &[actor.raw(), 0], r).await,
-            None => x::call(cx, enter, &[], &[actor.raw(), 0]).await.eax,
+    if !matches!(enter, 0 | ALWAYS_TRUE) {
+        let accepted = match super::callbacks::initialise(enter, cx, actor, request.as_deref_mut())
+        {
+            Some(accepted) => accepted,
+            None => {
+                let value = match request.as_deref_mut() {
+                    Some(r) => request_callback(cx, enter, &[actor.raw(), 0], r).await,
+                    None => x::call(cx, enter, &[], &[actor.raw(), 0]).await.eax,
+                };
+                value as u8 != 0
+            }
         };
-        if accepted as u8 == 0 {
+        if !accepted {
             return false;
         }
     }

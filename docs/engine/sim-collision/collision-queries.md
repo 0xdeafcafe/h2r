@@ -191,7 +191,7 @@ runs inline from its two callers with the return address pushed and popped.
 
 | Entry | Point | ABI | Body |
 |---|---|---|---|
-| `0x1de220` | `COLLISION_VOLUME_WALK` | stack: context, node; `ret 8`; calls itself and `0x1de2c0` | `volume_walk` |
+| `0x1de220` | `COLLISION_VOLUME_WALK` | stack: context, node, `ret 8`. Calls itself and owns surface `0x1de2c0` | `volume_walk` |
 | `0x1ded00` | `COLLISION_LIST_INIT` | none; allocates through the manager's vtable | `lists::init` |
 | `0x1ded60` | `COLLISION_LIST_RESET` | none; calls `0x16b840`, `0x1deed0` | `lists::reset` |
 | `0x1dedb0` | `COLLISION_LIST_PUSH` | `eax` head; stack: value; `ret 4` | `lists::push_front` |
@@ -229,9 +229,12 @@ CPU state, stack bytes and all three result lists.
 `volume_tree::Batch::advance_native` keeps recursive 3D calls and matched
 2D walks on the guest stack. Each leaf scan reads the recorded planes
 once, discarding its copy before any callback. Trapped reads use the
-scalar scan. The runner handles front-child recursion in the 2D walk,
+scalar scan.
+
+The runner handles front-child recursion in the 2D walk,
 3D recursion beyond 128 local calls or frames, and calls beyond 128
-local plane walks or segment tests in a batch.
+local plane walks or segment tests in a batch. The randomized plane-tree
+differential exercises recursive calls with real oriented edge rings.
 
 For a matched reference, `volume_tree::matched` keeps the plane normal,
 centre and x87 spill values in locals when their physical inputs are
@@ -245,9 +248,14 @@ sphere using the same `0x11e5e0` pretest as the object queries. If neither
 pass hits, it tests the projected centre against the polygon.
 
 All three lists keep the first 256 unique IDs. A duplicate or a full list still
-counts as a hit. Memory traps keep the original surface call visible.
-A segment test that declines keeps its arguments and return site for
-the runner.
+counts as a hit. The surface runs inside the native walk.
+
+Under a memory trap its checked loads include repeated ring and list
+reads. A trapped segment
+test yields to the registered sphere pretest at `0x11e5e0` and resumes
+at `0x1de478` with the surface frame intact. The plane walk, surface and
+pretest use `Fp::for_guest`, which selects the software SSE model when
+host controls, rounding or exception masks preclude hardware arithmetic.
 
 | Entry | Point | ABI | Body |
 |---|---|---|---|

@@ -1735,6 +1735,7 @@ fn audio_overrides_replace_individual_entries_in_every_profile() {
     let lift = super::lift_replaced();
     for (entry, name) in dsound::overrides::ENTRIES.iter().map(|e| (e.va, e.name))
         .chain(dsound::xwma::ENTRIES.map(|(entry, name, _)| (entry, name)))
+        .chain(engine::voice_transform::KERNELS.map(|k| (k.entry, k.name)))
     {
         let root = &lift.entries[&entry];
         assert_eq!(root.feature, "host:dsound");

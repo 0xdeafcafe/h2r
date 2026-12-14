@@ -64,6 +64,8 @@ pub struct Fp {
     guest: Option<u32>,
     /// [`Fp::tracked`]: an operand off the fast path declines.
     strict: bool,
+    /// Avoid host arithmetic even for ordinary operands with PE sticky.
+    modeled: bool,
 }
 
 impl Default for Fp {
@@ -74,12 +76,28 @@ impl Default for Fp {
 
 impl Fp {
     pub const fn new() -> Self {
-        Self { ok: true, guest: None, strict: false }
+        Self { ok: true, guest: None, strict: false, modeled: false }
     }
 
     /// Arithmetic under the guest's `mxcsr`, as the instructions would run.
     pub const fn guest(mxcsr: u32) -> Self {
-        Self { ok: true, guest: Some(mxcsr), strict: false }
+        Self { ok: true, guest: Some(mxcsr), strict: false, modeled: false }
+    }
+
+    /// Run every operation in the SSE model, including ordinary operands
+    /// when the host thread's rounding or exception controls are unsuitable.
+    pub const fn modeled(mxcsr: u32) -> Self {
+        Self { modeled: true, ..Self::guest(mxcsr) }
+    }
+
+    /// Use the host fast path only where it is bit-exact. Directed
+    /// rounding and unmasked exceptions always stay in the SSE model.
+    pub fn for_guest(mxcsr: u32) -> Self {
+        if guest_env(mxcsr) && host_fast_env() {
+            Self::guest(mxcsr)
+        } else {
+            Self::modeled(mxcsr)
+        }
     }
 
     /// [`Fp::new`]'s fast path under the guest's `mxcsr`, which needs only
@@ -88,7 +106,7 @@ impl Fp {
     /// raise. Operations run through the SSE model until PE is sticky,
     /// then on the host.
     pub const fn tracked(mxcsr: u32) -> Self {
-        Self { ok: true, guest: Some(mxcsr), strict: true }
+        Self { ok: true, guest: Some(mxcsr), strict: true, modeled: false }
     }
 
     /// The guest's MXCSR after the operations so far, for [`Fp::guest`].
@@ -111,6 +129,9 @@ impl Fp {
 
     /// One modelled instruction: its result, or a refusal on `#XM`.
     fn model<T: Copy>(&mut self, mxcsr: u32, fallback: T, run: impl FnOnce(&mut u32) -> Result<T, simd::Xm>) -> T {
+        if self.modeled && !self.ok {
+            return fallback;
+        }
         let mut m = mxcsr;
         match run(&mut m) {
             Ok(r) => {
@@ -118,6 +139,9 @@ impl Fp {
                 r
             }
             Err(simd::Xm) => {
+                if self.modeled {
+                    self.guest = Some(m);
+                }
                 self.ok = false;
                 fallback
             }
@@ -136,6 +160,10 @@ impl Fp {
     /// IE and a subnormal DE (unless DAZ), as the compare would.
     #[inline]
     pub fn check(&mut self, x: u32) {
+        if self.modeled {
+            let _ = self.modeled_compare(x, 0, simd::comiss);
+            return;
+        }
         let Some(m) = self.guest.filter(|_| !self.strict) else {
             // An ordinary operand raises nothing in a compare.
             self.ok &= lanes::ordinary1(x);
@@ -173,6 +201,9 @@ impl Fp {
     /// ([`Fp::check`]); otherwise they must pass [`Fp::check_compared`].
     #[inline]
     pub fn comiss(&mut self, a: u32, b: u32) -> Option<std::cmp::Ordering> {
+        if self.modeled {
+            return self.modeled_compare(a, b, simd::comiss);
+        }
         if self.guest.is_some() && !self.strict {
             self.check(a);
             self.check(b);
@@ -187,6 +218,9 @@ impl Fp {
     /// signalling NaN raises IE (a subnormal still raises DE).
     #[inline]
     pub fn ucomiss(&mut self, a: u32, b: u32) -> Option<std::cmp::Ordering> {
+        if self.modeled {
+            return self.modeled_compare(a, b, simd::ucomiss);
+        }
         if self.guest.is_some() && !self.strict {
             for x in [a, b] {
                 let bits = x & 0x7fff_ffff;
@@ -202,14 +236,29 @@ impl Fp {
         comiss(a, b)
     }
 
+    fn modeled_compare(
+        &mut self,
+        a: u32,
+        b: u32,
+        compare: fn(&mut u32, u32, u32) -> Result<u32, simd::Xm>,
+    ) -> Option<std::cmp::Ordering> {
+        use std::cmp::Ordering;
+        match self.model(self.guest.unwrap(), 0x45, |m| compare(m, a, b)) {
+            0 => Some(Ordering::Greater),
+            1 => Some(Ordering::Less),
+            0x40 => Some(Ordering::Equal),
+            _ => None,
+        }
+    }
+
     #[inline]
     fn scalar(&mut self, op: Op, a: u32, b: u32) -> u32 {
         let fast = lanes::ordinary1(a) & lanes::ordinary1(b);
         if let Some(m) = self.guest
-            && !(fast && fast_env(m))
+            && (self.modeled || !(fast && fast_env(m)))
             && (fast || !self.strict)
         {
-            let host = lanes::binary1(op, a, b);
+            let host = if self.modeled { a } else { lanes::binary1(op, a, b) };
             return self.model(m, host, |m| {
                 let a = u128::from(a);
                 match op {
@@ -249,9 +298,9 @@ impl Fp {
     #[inline]
     pub fn div(&mut self, a: u32, b: u32) -> u32 {
         let fast = lanes::ordinary1(a) & lanes::ordinary1(b) & (b & 0x7fff_ffff != 0);
-        let host = (f32::from_bits(a) / f32::from_bits(b)).to_bits();
+        let host = if self.modeled { a } else { (f32::from_bits(a) / f32::from_bits(b)).to_bits() };
         if let Some(m) = self.guest
-            && !(fast && fast_env(m))
+            && (self.modeled || !(fast && fast_env(m)))
             && (fast || !self.strict)
         {
             return self.model(m, host, |m| simd::divss(m, u128::from(a), b).map(|r| r as u32));
@@ -264,10 +313,10 @@ impl Fp {
     fn packed(&mut self, op: Op, a: Vec4, b: Vec4) -> Vec4 {
         let fast = lanes::scalar::ordinary(a, b);
         if let Some(m) = self.guest
-            && !(fast && fast_env(m))
+            && (self.modeled || !(fast && fast_env(m)))
             && (fast || !self.strict)
         {
-            let host = lanes::scalar::binary32(op, a, b);
+            let host = if self.modeled { a } else { lanes::scalar::binary32(op, a, b) };
             let pack = |v: Vec4| v.iter().rev().fold(0u128, |bits, &x| (bits << 32) | u128::from(x));
             let (a, b) = (pack(a), pack(b));
             return self.model(m, host, |m| {
@@ -309,9 +358,9 @@ impl Fp {
     #[inline]
     pub fn sqrt(&mut self, a: u32) -> u32 {
         let fast = lanes::ordinary1(a) && a >> 31 == 0;
-        let host = f32::from_bits(a).sqrt().to_bits();
+        let host = if self.modeled { a } else { f32::from_bits(a).sqrt().to_bits() };
         if let Some(m) = self.guest
-            && !(fast && fast_env(m))
+            && (self.modeled || !(fast && fast_env(m)))
             && (fast || !self.strict)
         {
             return self.model(m, host, |m| simd::sqrtss(m, 0, a).map(|r| r as u32));
@@ -326,7 +375,11 @@ impl Fp {
     /// [`Fp::check_compared`].
     #[inline]
     pub fn cmple4(&mut self, a: Vec4, b: Vec4) -> Vec4 {
-        let host = std::array::from_fn(|i| if f32::from_bits(a[i]) <= f32::from_bits(b[i]) { u32::MAX } else { 0 });
+        let host = if self.modeled {
+            a
+        } else {
+            std::array::from_fn(|i| if f32::from_bits(a[i]) <= f32::from_bits(b[i]) { u32::MAX } else { 0 })
+        };
         if let Some(m) = self.guest
             && !self.strict
         {
@@ -484,6 +537,25 @@ pub struct X87Guest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modeled_sse_preserves_directed_rounding_and_the_first_exception() {
+        let one = 1.0f32.to_bits();
+        let half_ulp = (1.0f32 / 16_777_216.0).to_bits();
+        for (mode, expected) in [(0x1fa0, one), (0x3f80, one), (0x5f80, one + 1), (0x7f80, one)] {
+            let mut fp = Fp::modeled(mode);
+            assert_eq!(fp.add(one, half_ulp), expected);
+            assert_eq!(fp.add4([one; 4], [half_ulp; 4]), [expected; 4]);
+            assert_eq!(fp.comiss(0x8000_0000, 0), Some(std::cmp::Ordering::Equal));
+            assert_eq!(fp.mxcsr(), Some(mode | simd::PE));
+            assert!(fp.exact());
+        }
+        let mut fp = Fp::for_guest(0x0f80);
+        fp.add(one, half_ulp);
+        assert!(!fp.exact());
+        fp.sqrt(0xbf80_0000);
+        assert_eq!(fp.mxcsr(), Some(0x0f80 | simd::PE));
+    }
 
     #[test]
     fn guest_arithmetic_runs_under_any_masked_mxcsr() {

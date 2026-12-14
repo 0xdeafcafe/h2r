@@ -971,3 +971,60 @@ fn commands_override_squad_bits_and_intersect_the_targets_style() {
     w.ai.actors.get_mut(actor).unwrap().set_o269(1);
     assert_eq!(f1a7b30(&mut w.cx(), actor), [4; 5]);
 }
+
+#[test]
+fn a_joint_releases_only_the_references_owned_by_its_layer() {
+    use crate::records::Joint;
+    let (mut w, actor) = behaviour_world();
+    let mut j = Joint::default();
+    j.set_o80(7);
+    j.set_o84(8);
+    j.set_o88(9);
+    let joint = w.ai.joints.alloc(j).unwrap();
+    let a = w.ai.actors.get_mut(actor).unwrap();
+    let layer = a.layer_mut(0);
+    layer[0x10..0x14].copy_from_slice(&joint.raw().to_le_bytes());
+    layer[0x1c..0x1e].copy_from_slice(&0x33u16.to_le_bytes());
+    layer[0x20..0x24].copy_from_slice(&6u32.to_le_bytes());
+    layer[0x24..0x28].copy_from_slice(&9u32.to_le_bytes());
+
+    // A removal on either side clears the pair and only bits 0 and 4.
+    w.put32(0x202c, 0x1bdfd0);
+    run(crate::actor_helpers::f1e17d0(&mut w.cx(), actor, 5));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o80(), 7);
+    run(crate::actor_helpers::f1e17d0(&mut w.cx(), actor, 6));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o80(), NONE);
+    let layer = w.ai.actors.get(actor).unwrap().layer(0);
+    assert_eq!((le16(layer, 0x1c), le32(layer, 0x20)), (0x22, NONE));
+
+    w.put32(0x2028, 0x1b4f10);
+    run(crate::actors::f1e2150(&mut w.cx(), 9, actor));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o88(), NONE);
+    assert_eq!(le32(w.ai.actors.get(actor).unwrap().layer(0), 0x24), NONE);
+
+    w.put32(0x2024, 0x257cb0);
+    w.ai.joints.get_mut(joint).unwrap().set_o80(7);
+    run(crate::actors::f1e1740(&mut w.cx(), actor, 8));
+    let j = w.ai.joints.get(joint).unwrap();
+    assert_eq!((j.o80(), j.o84()), (NONE, NONE));
+    assert!(w.addrs().is_empty());
+}
+
+#[test]
+fn the_second_joint_reference_clears_on_reset_only_in_state_one() {
+    use crate::records::Joint;
+    let (mut w, actor) = behaviour_world();
+    let mut j = Joint::default();
+    j.set_o84(8);
+    let joint = w.ai.joints.alloc(j).unwrap();
+    let a = w.ai.actors.get_mut(actor).unwrap();
+    a.set_prop_refs(NONE);
+    a.layer_mut(0)[0x10..0x14].copy_from_slice(&joint.raw().to_le_bytes());
+    w.put32(0x2030, 0x1b68f0);
+    run(crate::actors::f1e23c0(&mut w.cx(), actor));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o84(), 8);
+    w.ai.joints.get_mut(joint).unwrap().set_o94(1);
+    run(crate::actors::f1e23c0(&mut w.cx(), actor));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o84(), NONE);
+    assert!(w.addrs().is_empty());
+}

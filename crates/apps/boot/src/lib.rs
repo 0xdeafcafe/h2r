@@ -1436,6 +1436,8 @@ fn run_configured(
         });
     }
     if let Some(audio) = &ds {
+        loaded.runtime.edit_dispatch(engine::voice_transform::register)
+            .map_err(anyhow::Error::msg)?;
         let mixer = audio.mixer();
         if clock_only_audio {
             mixer

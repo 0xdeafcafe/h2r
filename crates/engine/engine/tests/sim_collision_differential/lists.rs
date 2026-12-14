@@ -5,12 +5,12 @@
 //!
 //! The callees the bodies reach through the pool and array (`0x16b840`,
 //! `0x16bc00`, `0x16ba40`, `0x16b5f0`, `0x296270`, `0x296370`, `0x296330`,
-//! `0x2963b0`), the list manager's vtable function and the walk's leaf
-//! handler (`0x1de2c0`) are replaced in both arms by one deterministic
+//! `0x2963b0`) and the list manager's vtable function are replaced in
+//! both arms by one deterministic
 //! stand-in each: they preserve ESI, EDI, EBX and EBP, clobber the rest, set
 //! flags from their result and clean their own arguments, as retail's do.
 //! What is compared is the bodies' own register, flag and stack effect; the
-//! walk's recursion, `0x1dee80` and the list walks run as lifted guest.
+//! plane walk runs real surfaces, including its front-child recursions.
 use super::*;
 use sim_collision_bridge::clusters::{lists, volume_walk};
 
@@ -114,11 +114,6 @@ fn stand_in(pc: u32, cpu: &mut Cpu, m: &mut Ram<'_>) -> Option<u32> {
         }
         VTABLE_FN => {
             clobber(cpu, word_at(m, VTABLE_RESULT), 0x81, 0x82);
-            4
-        }
-        0x001d_e2c0 => {
-            let arg = word_at(m, cpu.gpr[4] + 4);
-            clobber(cpu, arg.wrapping_mul(3).wrapping_add(1), 0x55, arg);
             4
         }
         _ => return None,
@@ -331,7 +326,27 @@ fn reference_lists_match_the_guest() {
 /// The plane tree: plane `i`'s children are a leaf or a plane above it.
 fn planes(m: &mut Ram<'_>, rng: &mut Rng) {
     const NICE: [f32; 8] = [0.0, 0.5, -0.5, 1.0, -1.0, 2.0, 0.25, -3.0];
+    // Every 15-bit surface index has first edge zero. All share a
+    // triangle, so revisiting a surface also exercises deduplication.
+    const SURFACES: u32 = 0x0068_0000;
+    const EDGES: u32 = 0x006c_0000;
+    const VERTICES: u32 = EDGES + 0x100;
     m.word(PLANE_CONTEXT, PLANE_BSP);
+    m.word(PLANE_CONTEXT + 0xc, PLANE_CONTEXT + 0x220);
+    m.word(PLANE_CONTEXT + 0x14, 0x006d_0000);
+    m.word(PLANE_CONTEXT + 0x21c, 2);
+    m.word(sim_collision::layout::PROJECTION + 6 * 4, 1 << 16);
+    m.word(PLANE_BSP + 0x2c, SURFACES);
+    m.word(PLANE_BSP + 0x34, EDGES);
+    m.word(PLANE_BSP + 0x3c, VERTICES);
+    for i in 0..3 {
+        let next = (i + 1) % 3;
+        m.word(EDGES + 12 * i, i | (next << 16));
+        m.word(EDGES + 12 * i + 4, next);
+        m.word(EDGES + 12 * i + 8, 0xffff_0000);
+    }
+    m.float(VERTICES + 16, 1.25);
+    m.float(VERTICES + 36, 1.1);
     m.word(PLANE_BSP + 0x24, PLANE_ARRAY);
     m.float(PLANE_CONTEXT + 0x10, NICE[rng.below(8) as usize].abs());
     m.float(PLANE_CONTEXT + 0x220, NICE[rng.below(8) as usize]);
@@ -365,8 +380,15 @@ fn volume_walk_matches_the_guest() {
             m.word(STACK + 4, PLANE_CONTEXT);
             m.word(STACK + 8, (rng.next() & 0xffff_0000) | node);
             let mut c = start(&mut rng, volume_walk::ENTRY);
-            c.mxcsr = [0x1f80, 0x1fa0][rng.below(2) as usize];
-            case!(oracle, &c, &m, &format!("volume walk #{n} node {node:#x}"), volume_walk);
+            c.mxcsr = [0x1f80, 0x1fa0, 0x3f80, 0x5f80, 0x7f80][rng.below(5) as usize];
+            let name = format!("volume walk #{n} node {node:#x}");
+            compare(oracle, &c, &m, &name, volume_walk::ENTRY, volume_walk::SITES, &|c, m, pc| {
+                let t = volume_walk::advance(c, m, pc)?;
+                if t.kind == runtime::abi::CALL {
+                    assert_eq!(t.target_pc, volume_walk::ENTRY, "{name}: only front recursion can escape");
+                }
+                Ok(t)
+            });
         }
     });
 }
