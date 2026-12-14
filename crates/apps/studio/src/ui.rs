@@ -41,6 +41,7 @@ pub mod library;
 pub mod tag_tree;
 mod tags_side;
 mod source_view;
+mod camera_track;
 mod new_tag;
 mod new_map_dialog;
 mod dialog_sync;
