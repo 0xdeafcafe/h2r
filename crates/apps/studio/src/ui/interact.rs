@@ -28,6 +28,8 @@ const DRAG: &str = "h2studio";
 /// Cmd+F goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Panel {
+    /// The window the World's viewport is drawn in ([`viewport`]).
+    Viewport,
     Outliner,
     Browser,
     Fields,
@@ -163,6 +165,15 @@ pub(crate) fn begin_frame(popup: bool) {
 pub(crate) fn panel(ui: &Ui, panel: Panel) {
     if ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) {
         with(|s| s.focus = Some(panel));
+    }
+}
+
+/// Say the window being drawn holds the World's viewport: it has the
+/// keys' context while that window itself has the focus (a child of it
+/// is a panel of its own).
+pub(crate) fn viewport(ui: &Ui) {
+    if ui.is_window_focused() {
+        with(|s| s.focus = Some(Panel::Viewport));
     }
 }
 

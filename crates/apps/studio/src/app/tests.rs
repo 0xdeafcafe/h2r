@@ -221,6 +221,54 @@ fn delete_duplicate_and_add_act_on_the_selection() {
     assert!(!app.is_dirty());
 }
 
+/// The keys' and the Edit menu's placement edits need World in front with
+/// its viewport or Outliner holding the keys: behind a link page they are
+/// off and the selection, one placement or several, waits for the return
+/// to World.
+#[test]
+fn placement_edits_need_world_in_front_and_keep_the_selection_behind_a_page() {
+    use super::commands::MenuCommand;
+    use super::shell::{LinkPage, Page};
+    let t = Temp::new("hidden-delete");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert_eq!(app.front_page(), Page::World);
+    let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+    let n = weapons(&app);
+    let one = vec![(BlockKind::Weapons, 0)];
+    let many = vec![(BlockKind::Weapons, 0), (BlockKind::NetgameFlags, 0)];
+    for picked in [one, many] {
+        app.dispatch(Action::SelectMany(picked.clone()));
+        assert_eq!(app.session.selection(), picked);
+        app.frame.placement_keys = true;
+        for c in [MenuCommand::Delete, MenuCommand::Duplicate, MenuCommand::SnapToGround] {
+            assert!(c.item(&app).action.is_some(), "{c:?} runs in World with the keys");
+        }
+        // No viewport or Outliner focus: off, with the reason.
+        app.frame.placement_keys = false;
+        assert_eq!(MenuCommand::Delete.item(&app).off, Some("Click the viewport or the Outliner first"));
+        app.frame.placement_keys = true;
+
+        app.dispatch(Action::OpenFonts);
+        app.sync_pages();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+        assert_eq!(app.placement_edit_refusal(true), Some("Switch to World"));
+        for c in [MenuCommand::Delete, MenuCommand::Duplicate, MenuCommand::SnapToGround] {
+            let item = c.item(&app);
+            assert!(item.action.is_none(), "{c:?} is off behind Fonts");
+            assert_eq!(item.off, Some("Switch to World"));
+        }
+        assert_eq!(app.session.selection(), picked, "the selection waits behind the page");
+        assert_eq!(weapons(&app), n);
+
+        app.dispatch(Action::OpenPage("world".into()));
+        assert_eq!(app.front_page(), Page::World);
+        assert_eq!(app.session.selection(), picked, "World comes back with its selection");
+        assert!(MenuCommand::Delete.item(&app).action.is_some());
+    }
+}
+
 /// The add menu places through the placing tool's own path
 /// (`ViewportView::place_at_hit`): the new entry is where the cursor met
 /// the level, selected, and one undo step takes it away.
