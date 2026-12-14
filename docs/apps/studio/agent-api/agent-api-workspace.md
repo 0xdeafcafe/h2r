@@ -342,7 +342,7 @@ absent (another level, an index past the list, no game) answers
 
 `layout.get` answers where each panel of the window sits, for the workspace
 in front (`workspace`: `map` or `repository`). `layout.set` moves them, as
-a drag of a tab and the Workspace and Window menus do ([frame.md](../frame.md#docking)).
+a drag of a tab and View → Layout and View → Panels do ([frame.md](../frame.md#docking)).
 Both are `api/layout.rs`.
 
 `layout.get {}` answers `{workspace, locked, presets, tree, floating, closed, panels}`:

@@ -1,19 +1,23 @@
 # Game setup in Studio: skulls, campaigns, game variants, Firefight and Siege
 
 Status: Partly built. Studio edits and saves all four; the game does not yet read a skull set, honour a campaign's per-mission settings or list a campaign saved in a package.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page; `MapMode` and the modes' availability), `ui/game_setup.rs` (pages, the Rules browser and the map editors), `ui/bar.rs` and `app/commands/menu_bar.rs` (the Rules menu), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page; `MapMode` and the modes' availability), `ui/game_setup.rs` (pages, the Rules browser and the map editors), `app/commands/catalogue.rs` (the Content rows and command bar rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
-**Rules > Browse rules** searches the same alphabetical list as Launch.
-Select a rule to edit its script. The **Rules** menu also opens the
-current script, game variants, playlists, skulls and campaigns.
+**Content > Game content** opens game variants and their rules,
+playlists, skulls and campaigns. The command bar's **Rules script
+editor**, **Firefight** and **Siege** rows open the current script and the
+map editors; when the map cannot take one, Firefight and Siege open
+**Browse rules**, which searches the same alphabetical list as Launch.
+Select a rule to edit its script.
 **Content > Forge** edits the objects placed on a map.
 
 Three editors are pages of the Game setup document (`Doc::GameSetup`),
 which draws over the Engine bench as the game type script does:
 **Skulls** (skull sets), **Campaigns** (ordered missions of any game) and
-**Game variants** (a game type's settings as a form). Rules > Skulls,
-Rules > Campaigns and Rules > Game variants open it on that page.
+**Game variants** (a game type's settings as a form). Content > Skulls,
+Content > Campaigns and Content > Game variants and rules open it on that
+page.
 Two are editors of the Map home, next to Encounters: **Firefight** and
 **Siege**. Each one saves to the edit target as content. A skull set and
 a campaign are `data` items. A Firefight or Siege setup is a map variant
@@ -22,11 +26,11 @@ and the agent API's methods make the same edits through the same
 functions.
 
 ```
-Rules menu                         Browse rules
+Content > Game content             Browse rules
 +------------------------------+   +----------------------------------+
-| Browse rules...              |   | Search rules                     |
-| Script editor                |   | Capture the Flag | Firefight     |
-| Game variants                |   | Firefight        | Edit script   |
+| Game variants and rules      |   | Search rules                     |
+| Map variants                 |   | Capture the Flag | Firefight     |
+| Theater films, Clips         |   | Firefight        | Edit script   |
 | Playlists                    |   | Infection        | Map setup     |
 | Skulls                       |   | Siege            | Edit layout   |
 | Campaigns                    |   | Slayer           | Test my waves |
