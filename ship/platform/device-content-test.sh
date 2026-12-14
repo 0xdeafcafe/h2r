@@ -117,4 +117,72 @@ seed=$repo/Incoming/h2data
 pack '' "$h1" ''
 grep -Eq '^v1 [0-9a-f]{32} halo1$' "$seed/device-imports"
 [ "$(cat "$PLAYER/settings.toml")" = private ]
+
+# Custom maps: Studio's packages under <data>/maps, carried as they are.
+custom_data="$scratch/studio data"
+map="$custom_data/maps/courtyard"
+mkdir -p "$map/sources" "$custom_data/lightmaps/courtyard-bsp0" "$custom_data/lightmaps/courtyard-bspx"
+echo 'a whole map' > "$map/courtyard.map"
+printf '\211PNG' > "$map/preview.png"
+echo receipt > "$map/report.json"
+echo source > "$map/sources/blockout.yaml"
+sha=$(shasum -a 256 "$map/courtyard.map" | cut -d ' ' -f 1)
+cat > "$map/manifest.toml" <<MANIFEST
+[package]
+format = 1
+name = "Courtyard"
+image = "preview.png"
+tool = "studio"
+
+[base]
+map = "Courtyard"
+derived = true
+
+[[patch]]
+file = "courtyard.map"
+sha256 = "$sha"
+MANIFEST
+old=$(printf 'a%.0s' $(seq 64)).h2lm
+new=$(printf 'b%.0s' $(seq 64)).h2lm
+echo old > "$custom_data/lightmaps/courtyard-bsp0/$old"
+touch -t 202001010000 "$custom_data/lightmaps/courtyard-bsp0/$old"
+echo new > "$custom_data/lightmaps/courtyard-bsp0/$new"
+echo stray > "$custom_data/lightmaps/courtyard-bspx/$new"
+# shellcheck disable=SC2016 # These expressions run in the target shell.
+for shell in sh zsh; do
+  "$shell" -ec '. "$1"; device_build_args ios --custom-data "$2" --custom courtyard,arena; [ "$custom" = courtyard,arena ] && [ "$customdata" = "$2" ]' \
+    test "$here/device-content.sh" "$custom_data"
+  if "$shell" -ec '. "$1"; device_build_args ios --maps external --custom-data "$2" --custom courtyard' test "$here/device-content.sh" "$custom_data" 2>/dev/null; then exit 1; fi
+  if "$shell" -ec '. "$1"; device_build_args ios --custom courtyard' test "$here/device-content.sh" 2>/dev/null; then exit 1; fi
+done
+# A custom map alone builds nothing: no converter, no Map Pack tool.
+: > "$LOG"
+pack '' '' '' "$custom_data" courtyard
+[ ! -s "$LOG" ]
+grep -Eq '^v1 [0-9a-f]{32} maps$' "$seed/device-imports"
+for name in maps/courtyard/manifest.toml maps/courtyard/courtyard.map maps/courtyard/preview.png \
+    "lightmaps/courtyard-bsp0/$new"; do
+  [ -f "$seed/$name" ] || { echo "Missing $name" >&2; exit 1; }
+done
+for name in maps/courtyard/report.json maps/courtyard/sources "lightmaps/courtyard-bsp0/$old" lightmaps/courtyard-bspx tags; do
+  [ ! -e "$seed/$name" ] || { echo "Unexpected $name" >&2; exit 1; }
+done
+# With retail content: one receipt names both.
+pack "$mp" "$h1" '' "$custom_data" courtyard
+grep -Eq '^v1 [0-9a-f]{32} halo1 maps$' "$seed/device-imports"
+[ -f "$seed/tags/halo1/index" ] && [ -f "$seed/maps/courtyard/courtyard.map" ] &&
+  [ -f "$seed/disk/Partition1/TDATA/4D530064/\$c/offer/example.map" ]
+receipt=$(cat "$seed/device-imports")
+# A stale map (changed since its manifest), a missing one, an unsafe name or
+# a relative data root fails and leaves the last seed alone.
+echo 'edited after the manifest' >> "$map/courtyard.map"
+if pack '' '' '' "$custom_data" courtyard 2>/dev/null; then exit 1; fi
+printf 'a whole map\n' > "$map/courtyard.map"
+for names in gone 'courtyard,gone' '../courtyard' cache '*'; do
+  if pack '' '' '' "$custom_data" "$names" 2>/dev/null; then echo "Packed $names" >&2; exit 1; fi
+done
+if pack '' '' '' 'studio data' courtyard 2>/dev/null; then exit 1; fi
+rm "$map/preview.png"
+if pack '' '' '' "$custom_data" courtyard 2>/dev/null; then exit 1; fi
+[ "$receipt" = "$(cat "$seed/device-imports")" ]
 echo 'Device import packaging passed'

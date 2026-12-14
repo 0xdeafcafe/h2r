@@ -1,6 +1,6 @@
 //! `layout.*` (docs/apps/studio/agent-api/agent-api-workspace.md, "Layout"):
 //! the window's three fixed regions (main, side panel, drawer), read and
-//! set. The Workspace menu, a drag of a divider and these calls all change
+//! set. View → Layout and Panels, a drag of a divider and these calls all change
 //! the same `app::dock::Dock` and frame widths, so a layout an agent sets
 //! is the one the window draws.
 use serde_json::{Value, json};
@@ -130,7 +130,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     let index = app.dock_index();
     let moves = side.is_some() || side_open == Some(false) || side_width.is_some() || drawer_height.is_some();
     if app.frame.panels[index].locked && moves {
-        return Err(err(code::REFUSED, "the layout is locked: unlock it in the Workspace menu first"));
+        return Err(err(code::REFUSED, "the layout is locked: unlock it in View → Layout first"));
     }
     if world_mode.is_some() && app.level_tab().is_none() {
         return Err(err(code::REFUSED, "world_mode: open a level first; its tools are the World's"));

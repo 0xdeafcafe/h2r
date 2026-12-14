@@ -169,9 +169,15 @@ fn content_detection_finds_discs_store_levels_and_custom_maps() {
     assert_eq!(store[1].levels, ["construct", "guardian"]);
     assert_eq!(store[1].carry, Some(Carry { game: CarryGame::Halo3, iso: h3.clone(), levels: 2 }));
     assert_eq!(store[1].json()["carried_as"], "halo3");
-    let custom: Vec<_> = found.iter().filter(|c| c.origin == "package").collect();
-    assert_eq!(custom.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["loose.map", "my_arena", "mine"]);
-    assert!(custom.iter().all(|c| c.unavailable.is_some() && c.carry.is_none()));
+    // A loose map file and a folder with no manifest are no map packages;
+    // content packages stay on this Mac. Each says why.
+    let maps: Vec<_> = found.iter().filter(|c| c.origin == "map").collect();
+    assert_eq!(maps.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["loose.map", "my_arena"]);
+    assert!(maps[0].unavailable.as_deref().unwrap().contains("loose map file"));
+    assert!(maps[1].unavailable.as_deref().unwrap().contains("No manifest.toml"));
+    let packages: Vec<_> = found.iter().filter(|c| c.origin == "package").collect();
+    assert_eq!(packages.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["mine"]);
+    assert!(found.iter().filter(|c| c.origin != "disc" && c.origin != "store").all(|c| c.unavailable.is_some() && c.custom.is_none()));
 
     // The carry step fills halo3= and leaves halo1 blank.
     let look = Found { content: found, ..Default::default() };
@@ -182,4 +188,95 @@ fn content_detection_finds_discs_store_levels_and_custom_maps() {
 
     assert!(detect_content(&root.join("missing"), &[]).is_empty());
     let _ = fs::remove_dir_all(&root);
+}
+
+/// Writes a map package as File > New scenario does: the manifest names
+/// the whole map and its hash, and a preview.
+fn package(data: &Path, name: &str, map: &[u8], recorded: &[u8]) {
+    let dir = data.join("maps").join(name);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(format!("{name}.map")), map).unwrap();
+    fs::write(dir.join("preview.png"), b"\x89PNG\r\n\x1a\nimage").unwrap();
+    fs::write(dir.join("report.json"), "{}").unwrap();
+    let sha = content_hash::Sha256::of(recorded);
+    fs::write(
+        dir.join("manifest.toml"),
+        format!(
+            "[package]\nformat = 1\nname = \"Courtyard\"\nimage = \"preview.png\"\ntool = \"studio\"\n\n[base]\nmap = \"{name}\"\nderived = true\n\n[[patch]]\nfile = \"{name}.map\"\nsha256 = \"{sha}\"\n"
+        ),
+    )
+    .unwrap();
+}
+
+fn bundle(data: &Path, folder: &str, hex: char, secs: u64) {
+    let dir = data.join("lightmaps").join(folder);
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{}.h2lm", hex.to_string().repeat(64)));
+    fs::write(&path, vec![0u8; 1000]).unwrap();
+    let at = std::time::UNIX_EPOCH + Duration::from_secs(secs);
+    fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
+}
+
+#[test]
+fn a_custom_map_says_what_goes_with_it_and_stale_or_missing_picks_are_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let data = root.path().join("data");
+    package(&data, "courtyard", b"a whole map", b"a whole map");
+    bundle(&data, "courtyard-bsp0", 'a', 1_000);
+    bundle(&data, "courtyard-bsp0", 'b', 2_000);
+    bundle(&data, "courtyard-bsp1", 'c', 1_000);
+    bundle(&data, "courtyard-bspx", 'd', 1_000);
+    bundle(&data, "other-bsp0", 'e', 1_000);
+    package(&data, "stale", b"edited since", b"the map as saved");
+    package(&data, "hollow", b"gone soon", b"gone soon");
+    fs::remove_file(data.join("maps/hollow/hollow.map")).unwrap();
+
+    let look = Found { content: detect_content(&data, &[]), data: data.clone(), ..Default::default() };
+    let rows: Vec<_> = look.content.iter().filter(|c| c.origin == "map").collect();
+    assert_eq!(rows.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(), ["Courtyard (courtyard)", "hollow", "stale"]);
+    let courtyard = rows[0].custom.as_ref().unwrap();
+    let files: Vec<_> = courtyard.files.iter().map(|(f, _)| f.as_str()).collect();
+    assert_eq!(files, ["manifest.toml", "courtyard.map", "preview.png"], "no receipt or report");
+    let lightmaps: Vec<_> = courtyard.lightmaps.iter().map(|(f, _)| f.as_str()).collect();
+    assert_eq!(
+        lightmaps,
+        [format!("courtyard-bsp0/{}.h2lm", "b".repeat(64)), format!("courtyard-bsp1/{}.h2lm", "c".repeat(64))],
+        "the newest bundle of each BSP"
+    );
+    assert_eq!(courtyard.bytes(), courtyard.files.iter().map(|(_, b)| b).sum::<u64>() + 2000);
+    let summary = courtyard.summary();
+    assert!(summary.contains("courtyard.map") && summary.contains("2 lightmap bundles") && summary.contains("KB"), "{summary}");
+    assert_eq!(rows[0].json()["carried_as"], "custom");
+    assert_eq!(rows[0].json()["custom"]["bytes"], courtyard.bytes());
+    assert!(rows[1].unavailable.as_deref().unwrap().starts_with("Missing hollow.map"));
+    assert!(rows[2].unavailable.as_deref().unwrap().starts_with("Stale: stale.map"));
+    assert_eq!(look.custom_maps().count(), 1);
+
+    // Picks: one carried map; a missing or stale one is refused with why.
+    let picks = |names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+        custom_picks(Some(&look), &names)
+    };
+    assert_eq!(picks(&["courtyard"]), Ok(Some(data.clone())));
+    assert_eq!(picks(&[]), Ok(None));
+    assert_eq!(custom_picks(None, &[]), Ok(None));
+    assert!(custom_picks(None, &["courtyard".into()]).unwrap_err().contains("Refresh"));
+    assert!(picks(&["courtyard", "gone"]).unwrap_err().contains("gone is not among the custom maps"));
+    assert!(picks(&["stale"]).unwrap_err().contains("Stale"));
+    assert!(picks(&["hollow"]).unwrap_err().contains("Missing hollow.map"));
+
+    // The picks with retail content make the recipe's arguments.
+    let mut opts = crate::device_build::Options {
+        target: Target::Quest,
+        halo3: "/discs/halo3.iso".into(),
+        custom: vec!["courtyard".into()],
+        custom_data: picks(&["courtyard"]).unwrap().unwrap().display().to_string(),
+        ..Default::default()
+    };
+    let command = opts.preview(Action::Install).unwrap();
+    assert!(command.starts_with("just quest-install halo3=/discs/halo3.iso custom=courtyard "), "{command}");
+    assert!(command.contains(&format!("customdata={}", data.display())), "{command}");
+    opts.target = Target::Ios;
+    opts.external = true;
+    assert!(!opts.preview(Action::Build).unwrap().contains("custom"), "a Separate ISO build carries none");
 }

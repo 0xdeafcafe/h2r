@@ -590,6 +590,9 @@ impl DraftPlacement {
 #[derive(Default)]
 pub struct Anim {
     pub(crate) save_selection: Option<(TagId, u64, Option<DraftPlacement>)>,
+    /// The document Review in the unsaved-edits list asked the editor to
+    /// show, until its graph's editor takes it ([`App::anim_take_review`]).
+    pub(crate) review: Option<u64>,
     loaded: Option<Loaded>,
     docs: Vec<document::AnimationDocument>,
     graph_rests: HashMap<GraphKey, GraphRest>,

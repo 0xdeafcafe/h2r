@@ -53,27 +53,38 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
    `position` and `orientation` (`source_text`, `parse_source`, `build`).
 3. **Edit.** `App::camera_track_edit` applies a `PointEdit` (all, one,
    insert, remove, swap, flip), pushes the points before it on the undo
-   stack, writes the source, refreshes the open tab and, with live preview
-   on, follows on the paired game (`camera_track_follow`).
+   stack, writes the source, refreshes the open tab and, when it is the
+   open track and live preview is on, follows on the paired game
+   (`camera_track_follow`). An edit of a track that is not open previews
+   nothing.
 4. **Drag.** `camera_track_gesture` moves one point's offset each frame
    and keeps the points from before the drag; `camera_track_end_gesture`
    writes once and pushes one undo step. The side view and the World
-   gizmo both drag this way.
-5. **New.** `camera_track_new` copies `globals\default_unit_camera_track`
+   gizmo both drag this way. A side view press (`side_press`) selects the
+   handle under the pointer and holds that point, the pointer's offset
+   from it and the view's fit; only past 4 points of travel
+   (`DRAG_START`, `side_hold`) does the held point follow, in that fit
+   until release (`side_release`). A click alone writes nothing.
+5. **Undo.** The editor's **Undo** and **Redo** buttons and the Edit
+   menu's (Cmd+Z, Shift+Cmd+Z, `doc.undo`) while the track's tab is in
+   front take the same step (`App::camera_track_step`; the tab's
+   `doc_can` is the open track's history), and the menu names the track
+   ("Undo in camera\test").
+6. **New.** `camera_track_new` copies `globals\default_unit_camera_track`
    (or `from`) and conjugates every orientation when its pitch falls
    (`jma::camera_track::falls`, `flip`). New tag seeds a `trak` the same
    way (`creation.rs`, `new_tag_text`) and says so when no default is
    found.
-6. **Check.** `jma::camera_track::check`: errors for non-finite values,
+7. **Check.** `jma::camera_track::check`: errors for non-finite values,
    non-unit quaternions and a pitch that does not rise; warnings outside
    9 to 13 points, a quaternion with more than pitch in it, ends short of
    -90 or +90, and a first point that does not look down from above.
-7. **Assign.** `camera_track_assign` refuses a track with check errors,
+8. **Assign.** `camera_track_assign` refuses a track with check errors,
    then writes an edit line (`mods::fork`'s `edits/<map>.yaml`) setting
    `unit.camera_tracks[slot].track` (bipd, vehi) or
    `seats[seat].camera_tracks[slot].track` (a vehicle seat). With the map
    open, a missing slot is refused.
-8. **Preview.** `api::camera_track::preview_track` checks the paired
+9. **Preview.** `api::camera_track::preview_track` checks the paired
    game's loaded track has as many points (`tune.plan` probes `n-1` and
    `n`), then writes every point in one `tune.apply` (`edit.batch`).
 
@@ -128,7 +139,7 @@ it to `ui/camera_track::draw`); the YAML stays under **Source**.
 | wheel | Pitch bar, side view, a World handle, the inset | scrub 5 degrees a notch |
 | click a handle | side view, World | select the point (and its row) |
 | click a row | Points | select the point (and its handles) |
-| drag a handle | side view | forward and up offset, one undo step |
+| drag a handle past 4 points | side view | that point's forward and up offset, one undo step (a click only selects) |
 | type a value, leave the field | Points | that point's pitch or offset, one undo step |
 | right-click a handle or row | anywhere | add before, add after, remove, trade offsets with a neighbour |
 
@@ -174,7 +185,13 @@ track's gizmo takes precedence over the placement gizmo, as a picked
 cinematic camera point's does. **Hide in World** drops the anchor. With
 live preview on, each committed edit (a drag's end, a typed value, a menu
 edit, undo and redo) is written onto the paired game's loaded track, so
-its third-person camera follows.
+its third-person camera follows. Live preview and the anchor belong to
+the open track: opening another (another tab, `camera_track.select
+{track}`) keeps them for the first and starts the other with its own
+(none until set for it), and drops what the editor last said
+(`App::camera_track_open`, `Edit::kept`). Previewing onto a game track
+other than the open track's own path takes `camera_track.select {live}`
+naming it.
 
 ## Interfaces
 
