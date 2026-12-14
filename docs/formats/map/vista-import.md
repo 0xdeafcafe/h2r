@@ -1,7 +1,7 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
 Status: Partly built. Tags convert and the map builds on invented tags. On the owner's two multiplayer maps the closure reaches about 3900 tags and four do not import (the BSP, the lightmap and two or three tags of Vista's shared map), so no real map builds yet; no imported map has been loaded by the game.
-Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
+Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`, `Usual`, `Learned`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
 `to_xbox_map` turns a Vista map into an Xbox-layout map. Each tag the Vista
@@ -51,15 +51,18 @@ A shader's compiled part (`shad +0x20`) indexes its bitmaps, colours and
 vectors through its template's bindings (`stem +0x58`), and Vista's
 templates bind other slots than the Xbox ones of the same name.
 `import_shaders::to_xbox_shader` takes the own `shad` (Xbox layout), the
-Vista map's template it names and the base's template of that key (else
-the one `nearest_template` names), and tries the rules in order:
+Vista template it names (from the map, else a Vista cache at hand; none
+when only Vista's `shared.map` holds it), the base's template of that key
+(else the one `nearest_template` names) and what the base's shaders on a
+template usually hold (`Usual`), and tries the rules in order:
 
 | `How` | When | The shader |
 |---|---|---|
 | `Copied` | the two templates' postprocesses are equal | as Vista has it, naming the Xbox template |
 | `Recoloured` | equal but for the colour bindings' target and lane | colours permuted; each colour animation's target, first and second parameter become the paired Xbox binding's target low byte, high byte and lane |
 | `Reslotted { dropped_animations }` | every slot the Xbox template binds is fed by one Vista slot | bitmaps, colours and vectors re-slotted (a slot no binding reads: null bitmap, zero); LODs, layers, passes, implementations, properties and animations empty; parameter bitmaps re-indexed; predicted bitmaps rebuilt |
-| refused | otherwise | an error naming the Xbox slots no Vista binding feeds, the slots two Vista slots feed, or Vista slots past the shader's arrays |
+| `Approximated { resolved, by_role, defaulted, dropped_animations }` | some slots no Vista slot feeds (rule 4b), or no Vista template (rule 5: every slot unfed) | as `Reslotted` for the fed slots; an unfed bitmap slot takes the shader's runtime map of the slot's role when it has one, else the usual bitmap; an unfed colour or vector the usual value |
+| refused | otherwise | an error naming the slots two Vista slots feed, Vista slots past the shader's arrays, unfed slots of a template no base shader names, or slots no base shader holds |
 
 Bindings pair within the k-th implementation of passes with the same
 `spas`:
@@ -74,14 +77,24 @@ Bindings pair within the k-th implementation of passes with the same
 | `opaque\tex_bump_env_dbl_spec` | `opaque\tex_bump_env` |
 | `opaque\tex_bump_no_alpha` | `opaque\tex_bump` |
 
-A template the Vista map does not own (Vista's `shared.map`) refuses the
-shader. A bitmap slot keeps its Vista LOD offset, which is the PC
+`Usual` reads every `shad` of the base once, on the first approximated
+shader, and groups them by template:
+
+| Per slot | Learned |
+|---|---|
+| bitmap | the commonest bitmap, with its commonest image and LOD offset; a role when the slot holds that runtime map (`shad +0x0c`: base `+0x00`, self-illumination `+0x08`, alpha test `+0x2c`, specular `+0x34`) in most base shaders that have the map, the highest share first |
+| colour, vector | the commonest value |
+
+A role-filled bitmap slot has image 0 and LOD offset 0. Every approximated
+shader is listed by `h2 cache import` with its counts. A fed bitmap slot keeps its Vista LOD offset, which is the PC
 bitmap's size.
 
 The ignored `the_owners_shaders_refit` refits every own `shad` of each map
 of `H2_PC_MAPS` onto the template of the store at `H2_TAGS`
 ([switches](../../runtime/switches.md)). It prints per map the shaders
-each rule fits and each refusal reason, and, for the shaders the store
+each rule fits (approximated with and without a Vista template apart),
+the slots approximated by role and by the usual value, each refusal
+reason, and, for the shaders the store
 holds by name, how many refits equal the store's tag, whole and in the
 postprocess. It fails on a panic only.
 
@@ -178,8 +191,8 @@ h2 cache import ~/halo2-vista/maps/riverworld.map --out /tmp/port/riverworld.map
 | `--json` | the report as JSON |
 
 The report gives the own tags converted, the tags taken from the store,
-the sounds merged, the shaders refitted by `How`, the cursors dropped and
-each tag left out with the tag naming it.
+the sounds merged, the shaders refitted by `How` with a line per
+approximated shader, the cursors dropped and each tag left out with the tag naming it.
 
 ## Rules and limits
 
@@ -215,7 +228,7 @@ closure grows when they convert.
 
 - Whether a built map loads and plays in the game.
 - Whether the Xbox store holds every `spas` and `stem` the maps' own shaders name: the closure does not reach them until the BSP converts.
-- Whether a refitted `shad` renders right on the Xbox engine, and the counts of `the_owners_shaders_refit` (not run yet).
+- Whether a refitted or approximated `shad` renders right on the Xbox engine.
 - Whether a settled own sound plays in the game.
 
 ## Related

@@ -9,6 +9,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use map::ResourceFile;
 use map_pc::{PcKind, PcMap};
 use pc_tags::import::{ImportReport, to_xbox_map_over_store};
+use pc_tags::import_shaders::How;
 use serde_json::{Value, json};
 use tags::repo::TagKey;
 
@@ -111,13 +112,27 @@ pub(crate) fn report_text(r: &ImportReport) -> String {
     if !r.vista_shaders.is_empty() {
         let mut how: BTreeMap<String, usize> = BTreeMap::new();
         for (_, h) in &r.vista_shaders {
-            *how.entry(format!("{h:?}")).or_insert(0) += 1;
+            *how.entry(h.word().to_string()).or_insert(0) += 1;
         }
         out.push_str(&format!(
             "  refitted {} shaders onto the Xbox templates ({})\n",
             r.vista_shaders.len(),
             counts(&how)
         ));
+        // Every approximated shader, by name: its look is a guess.
+        for (k, h) in &r.vista_shaders {
+            if let How::Approximated {
+                resolved,
+                by_role,
+                defaulted,
+                dropped_animations,
+            } = h
+            {
+                out.push_str(&format!(
+                    "    approximated {k}: {resolved} slots from Vista, {by_role} from its own maps, {defaulted} from the store's usual, {dropped_animations} animations dropped\n"
+                ));
+            }
+        }
     }
     if !r.dropped.is_empty() {
         out.push_str(&format!("  dropped {} mouse cursor tags\n", r.dropped.len()));
@@ -175,7 +190,6 @@ pub(crate) fn run(args: &[String]) -> Result<()> {
 mod tests {
     use super::*;
     use map::FourCC;
-    use pc_tags::import_shaders::How;
 
     #[test]
     fn help_documents_every_import_flag() {
@@ -215,7 +229,18 @@ mod tests {
             converted: 5,
             from_base: vec![key(b"stem", "invented\\template")],
             dropped: vec![key(b"mcsr", "invented\\cursor")],
-            vista_shaders: vec![(key(b"shad", "invented\\shader"), How::Copied)],
+            vista_shaders: vec![
+                (key(b"shad", "invented\\shader"), How::Copied),
+                (
+                    key(b"shad", "invented\\guess"),
+                    How::Approximated {
+                        resolved: 2,
+                        by_role: 1,
+                        defaulted: 3,
+                        dropped_animations: 0,
+                    },
+                ),
+            ],
             refused: Vec::new(),
             absent: vec![(key(b"scen", "invented\\rock"), key(b"scnr", "invented\\level"))],
             sounds: 2,
@@ -223,7 +248,8 @@ mod tests {
         let t = report_text(&r);
         assert!(t.starts_with("  converted 5 of the map's own tags\n  took 1 tags from the Xbox tag store\n"), "{t}");
         assert!(t.contains("merged 2 of the map's own sounds"), "{t}");
-        assert!(t.contains("refitted 1 shaders onto the Xbox templates (Copied 1)"), "{t}");
+        assert!(t.contains("refitted 2 shaders onto the Xbox templates (Approximated 1, Copied 1)"), "{t}");
+        assert!(t.contains("approximated invented\\guess.shad: 2 slots from Vista, 1 from its own maps, 3 from the store's usual"), "{t}");
         assert!(t.contains("left out 1 tags only Vista's shared map holds (scen 1)"), "{t}");
         assert!(t.contains("invented\\rock") && t.contains("named by"), "{t}");
         let v = report_json(&r);

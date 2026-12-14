@@ -100,6 +100,9 @@ pub struct VistaImport<'a> {
     absent: BTreeMap<TagKey, TagKey>,
     /// Own shaders refitted, and how.
     shaders: BTreeMap<TagKey, How>,
+    /// What the base's shaders usually hold, learned on the first
+    /// approximated shader.
+    usual: import_shaders::Usual,
     /// The Vista shared caches given to the source, read for a shader
     /// template the map leaves to Vista's shared map; opened on first use.
     donors: Option<Vec<PcSource<'a>>>,
@@ -126,6 +129,7 @@ impl<'a> VistaImport<'a> {
             refused: BTreeMap::new(),
             absent: BTreeMap::new(),
             shaders: BTreeMap::new(),
+            usual: import_shaders::Usual::new(),
             donors: None,
         }
     }
@@ -209,14 +213,11 @@ impl<'a> VistaImport<'a> {
     /// names for a template the base lacks.
     fn refit(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let named = import_shaders::template(&tag)?;
+        // None: the template is in Vista's shared map and no map at hand
+        // holds it; the shader is approximated.
         let vista = match self.src.read(&named)? {
-            Some(stem) => stem,
-            None => self.donor_template(&named)?.ok_or_else(|| {
-                Error::Invalid(format!(
-                    "{}: its template {named} is in Vista's shared map, and no Vista map given holds it",
-                    tag.key
-                ))
-            })?,
+            Some(stem) => Some(stem),
+            None => self.donor_template(&named)?,
         };
         let xbox = match self.base.read(&named)? {
             Some(s) => s,
@@ -235,7 +236,10 @@ impl<'a> VistaImport<'a> {
                 })?
             }
         };
-        let refit = import_shaders::to_xbox_shader(&tag, &vista, &xbox)?;
+        let (base, usual) = (&mut *self.base, &mut self.usual);
+        let refit = import_shaders::to_xbox_shader(&tag, vista.as_ref(), &xbox, &mut |k| {
+            Ok(usual.of(&mut *base, k)?.cloned())
+        })?;
         self.shaders.insert(tag.key.clone(), refit.how);
         Ok(refit.tag)
     }

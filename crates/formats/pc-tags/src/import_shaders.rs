@@ -11,6 +11,7 @@
 //! | `Copied` | the two templates' postprocesses are equal | the template reference |
 //! | `Recoloured` | equal but for the colour bindings' target and lane | colours permuted, colour animations re-targeted |
 //! | `Reslotted` | every slot the Xbox template binds is fed by one Vista slot | bitmaps, colours, vectors re-slotted; animations dropped |
+//! | `Approximated` | some slots no Vista slot feeds, or no Vista template | as `Reslotted` for the fed slots; the others from what the store's shaders on the template usually hold ([`Usual`]) |
 //!
 //! A shader none of them fits is an error naming the slots that do not
 //! resolve. Bindings pair within the implementations of passes with the
@@ -24,14 +25,19 @@ use map::FourCC;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::ops::Range;
-use tags::repo::{Body, Error, LooseTag, Node, Result, TagKey, Tree, Value};
+use tags::repo::{Body, Error, LooseTag, Node, Result, TagKey, TagSource, Tree, Value};
 
 /// The shader template group.
 pub const STEM: FourCC = FourCC(*b"stem");
+/// The shader group.
+const SHAD: FourCC = FourCC(*b"shad");
 
 // `shad` root (shad.txt).
 const SHAD_TEMPLATE: u32 = 0;
 const SHAD_POSTPROCESS: u32 = 0x20;
+/// The runtime properties: one element whose maps [`Role`] names.
+const SHAD_RUNTIME: u32 = 0xc;
+const RUNTIME: u32 = 0x50;
 const SHAD_BITMAP_IMAGES: u32 = 0x2c;
 const BITMAP_IMAGE: u32 = 8;
 // `shad` postprocess element.
@@ -78,6 +84,32 @@ pub enum How {
         /// Animation entries the Vista shader had.
         dropped_animations: usize,
     },
+    /// Some slots the Xbox template binds no Vista slot feeds, or the
+    /// Vista template is not at hand: the fed slots as `Reslotted`, the
+    /// others from what the store's shaders on the template usually
+    /// hold ([`Usual`]). An approximation, reported as one.
+    Approximated {
+        /// Slots a Vista slot feeds.
+        resolved: usize,
+        /// Bitmap slots given the shader's runtime map of their role.
+        by_role: usize,
+        /// Slots given the store's usual bitmap or value.
+        defaulted: usize,
+        /// Animation entries the Vista shader had.
+        dropped_animations: usize,
+    },
+}
+
+impl How {
+    /// The rule's name: `Copied`, `Recoloured`, `Reslotted`, `Approximated`.
+    pub fn word(&self) -> &'static str {
+        match self {
+            How::Copied => "Copied",
+            How::Recoloured => "Recoloured",
+            How::Reslotted { .. } => "Reslotted",
+            How::Approximated { .. } => "Approximated",
+        }
+    }
 }
 
 /// A Vista shader in the Xbox form, and how it was fitted.
@@ -131,36 +163,67 @@ pub fn template(shad: &LooseTag) -> Result<TagKey> {
 }
 
 /// `shad`, a Vista shader in the Xbox layout (`convert::to_xbox`), on
-/// `xbox_stem`: copied, recoloured or re-slotted ([`How`]) from what it
-/// was compiled against, `vista_stem` (the template it names, as the
-/// Vista map has it). A shader none of the rules fits is an error saying
-/// which of the Xbox template's slots do not resolve.
-pub fn to_xbox_shader(shad: &LooseTag, vista_stem: &LooseTag, xbox_stem: &LooseTag) -> Result<Refit> {
+/// `xbox_stem`: copied, recoloured, re-slotted or approximated ([`How`])
+/// from what it was compiled against, `vista_stem` (the template it
+/// names, as a Vista map has it; `None` when no map at hand holds it).
+/// `usual` gives what the store's shaders on a template usually hold
+/// ([`Usual::of`]), asked only for an approximation. A shader none of the
+/// rules fits is an error saying which of the Xbox template's slots do
+/// not resolve.
+pub fn to_xbox_shader(
+    shad: &LooseTag,
+    vista_stem: Option<&LooseTag>,
+    xbox_stem: &LooseTag,
+    usual: &mut dyn FnMut(&TagKey) -> Result<Option<Learned>>,
+) -> Result<Refit> {
     let key = &shad.key;
     let named = template(shad)?;
-    if named != vista_stem.key {
-        return Err(bad(key, format!("names template {named}, not {}", vista_stem.key)));
+    if let Some(vs) = vista_stem
+        && named != vs.key
+    {
+        return Err(bad(key, format!("names template {named}, not {}", vs.key)));
     }
     if xbox_stem.key.group != STEM {
         return Err(bad(key, format!("{} is not a template", xbox_stem.key)));
     }
-    let v = Template::read(vista_stem)?;
+    let v = vista_stem.map(Template::read).transpose()?;
     let x = Template::read(xbox_stem)?;
     let mut tree = tree_of(shad)?.clone();
     let pp = shad_postprocess(key, &tree)?;
     let refused = |why: String| bad(key, format!("does not refit onto {}: {why}", xbox_stem.key));
-    let how = if same_subtree(v.tree, v.pp, x.tree, x.pp, 0) {
-        How::Copied
-    } else if let Some((colours, animations)) = recolour(&tree, pp, &v, &x) {
-        set_block(&mut tree, pp, PP_COLOURS, Some(colours));
-        if let Some(a) = animations {
-            set_block(&mut tree, pp, PP_ANIMATIONS, Some(a));
+    let mut how = None;
+    if let Some(v) = &v {
+        if same_subtree(v.tree, v.pp, x.tree, x.pp, 0) {
+            how = Some(How::Copied);
+        } else if let Some((colours, animations)) = recolour(&tree, pp, v, &x) {
+            set_block(&mut tree, pp, PP_COLOURS, Some(colours));
+            if let Some(a) = animations {
+                set_block(&mut tree, pp, PP_ANIMATIONS, Some(a));
+            }
+            how = Some(How::Recoloured);
         }
-        How::Recoloured
-    } else {
-        let dropped = reslot(&mut tree, pp, &v, &x).map_err(refused)?;
-        How::Reslotted {
-            dropped_animations: dropped,
+    }
+    let how = match how {
+        Some(h) => h,
+        None => {
+            let map = slot_map(v.as_ref(), &x);
+            if !map.twice.is_empty() {
+                return Err(refused(unresolved(&map)));
+            }
+            if map.unfed.is_empty() && v.is_some() {
+                How::Reslotted {
+                    dropped_animations: reslot(&mut tree, pp, &map, &x).map_err(refused)?,
+                }
+            } else {
+                let why = if v.is_some() {
+                    unresolved(&map)
+                } else {
+                    "no Vista template at hand".to_string()
+                };
+                let learned = usual(&xbox_stem.key)?
+                    .ok_or_else(|| refused(format!("{why}, and no store shader on the template to learn from")))?;
+                approximate(&mut tree, pp, &map, &x, &learned).map_err(|e| refused(format!("{why}; {e}")))?
+            }
         }
     };
     retarget(&mut tree, pp, &xbox_stem.key);
@@ -174,6 +237,223 @@ pub fn to_xbox_shader(shad: &LooseTag, vista_stem: &LooseTag, xbox_stem: &LooseT
         },
         how,
     })
+}
+
+/// A runtime-properties map (`shad +0x0c`, shad.txt): the role an
+/// approximated bitmap slot takes the shader's own map for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Role {
+    /// The base map (`+0x00`).
+    Base,
+    /// The self-illumination map (`+0x08`).
+    SelfIllum,
+    /// The alpha-test map (`+0x2c`).
+    AlphaTest,
+    /// The specular map (`+0x34`).
+    Specular,
+}
+
+impl Role {
+    /// Every role, in field order.
+    pub const ALL: [Role; 4] = [Role::Base, Role::SelfIllum, Role::AlphaTest, Role::Specular];
+
+    /// Where the map's datum sits in the runtime-properties element.
+    fn datum(self) -> u32 {
+        match self {
+            Role::Base => 0x4,
+            Role::SelfIllum => 0xc,
+            Role::AlphaTest => 0x30,
+            Role::Specular => 0x38,
+        }
+    }
+}
+
+/// The usual content of one bitmap slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UsualBitmap {
+    /// The most common bitmap (`None`: null).
+    pub bitmap: Option<TagKey>,
+    /// The most common image and LOD offset bytes with that bitmap.
+    pub rest: [u8; 8],
+    /// The runtime map the slot equals in most store shaders that have
+    /// that map, if any.
+    pub role: Option<Role>,
+}
+
+/// What the store's shaders on one template usually hold, per slot.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Learned {
+    /// Store shaders on the template.
+    pub shaders: usize,
+    /// Per bitmap slot.
+    pub bitmaps: Vec<UsualBitmap>,
+    /// Per colour slot, the most common colour.
+    pub colours: Vec<[u8; 4]>,
+    /// Per vector slot, the most common vector.
+    pub vectors: Vec<[u8; 16]>,
+}
+
+/// [`Learned`] per template, from a tag store: each `shad` read once, on
+/// the first [`Usual::of`], and kept.
+#[derive(Debug, Default)]
+pub struct Usual {
+    learned: Option<HashMap<TagKey, Learned>>,
+}
+
+impl Usual {
+    /// Nothing learned yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// What `base`'s shaders on `template` usually hold; `None` when no
+    /// shader of `base` names it. Reads every `shad` of `base` on the first
+    /// call.
+    pub fn of(&mut self, base: &mut dyn TagSource, template: &TagKey) -> Result<Option<&Learned>> {
+        if self.learned.is_none() {
+            let mut t = Tallies::default();
+            for k in base.keys().into_iter().filter(|k| k.group == SHAD) {
+                if let Some(tag) = base.read(&k)? {
+                    t.add(&tag);
+                }
+            }
+            self.learned = Some(t.finish());
+        }
+        Ok(self.learned.as_ref().and_then(|m| m.get(template)))
+    }
+
+    /// Learned from `shaders` alone.
+    /// What was learned for `template`, without reading a store; `None`
+    /// before the first [`Usual::of`] or when no shader names it.
+    pub fn learned(&self, template: &TagKey) -> Option<&Learned> {
+        self.learned.as_ref().and_then(|m| m.get(template))
+    }
+
+    pub fn from_shaders<'t>(shaders: impl IntoIterator<Item = &'t LooseTag>) -> Self {
+        let mut t = Tallies::default();
+        for s in shaders {
+            t.add(s);
+        }
+        Usual {
+            learned: Some(t.finish()),
+        }
+    }
+}
+
+/// Counts toward [`Learned`], per template.
+#[derive(Default)]
+struct Tallies(HashMap<TagKey, Tally>);
+
+#[derive(Default)]
+struct Tally {
+    shaders: usize,
+    bitmaps: Vec<BitmapTally>,
+    colours: Vec<BTreeMap<[u8; 4], usize>>,
+    vectors: Vec<BTreeMap<[u8; 16], usize>>,
+}
+
+#[derive(Default)]
+struct BitmapTally {
+    values: BTreeMap<Option<TagKey>, BTreeMap<[u8; 8], usize>>,
+    /// Per role: shaders with that runtime map, of them the slot equal to it.
+    have: [usize; 4],
+    equal: [usize; 4],
+}
+
+/// The first key of the highest count.
+fn most<K: Clone>(m: &BTreeMap<K, usize>) -> Option<K> {
+    let mut best: Option<(&K, usize)> = None;
+    for (k, n) in m {
+        if best.is_none_or(|(_, b)| *n > b) {
+            best = Some((k, *n));
+        }
+    }
+    best.map(|(k, _)| k.clone())
+}
+
+impl Tallies {
+    /// One store shader; a tag with no template or compiled part counts
+    /// for nothing.
+    fn add(&mut self, tag: &LooseTag) {
+        let (Ok(stem), Ok(tree)) = (template(tag), tree_of(tag)) else { return };
+        let Ok(pp) = shad_postprocess(&tag.key, tree) else { return };
+        let runtime = runtime_maps(tree);
+        let t = self.0.entry(stem).or_default();
+        t.shaders += 1;
+        if let Ok(Some(n)) = array(tree, pp, PP_BITMAPS, 0xc) {
+            let keys = bitmap_keys(Some(n));
+            if t.bitmaps.len() < keys.len() {
+                t.bitmaps.resize_with(keys.len(), Default::default);
+            }
+            for (s, k) in keys.into_iter().enumerate() {
+                let b = &mut t.bitmaps[s];
+                let rest: [u8; 8] = n.bytes[s * 0xc + 4..s * 0xc + 0xc].try_into().expect("8 bytes");
+                for r in Role::ALL {
+                    if let Some(m) = &runtime[r as usize] {
+                        b.have[r as usize] += 1;
+                        b.equal[r as usize] += usize::from(k.as_ref() == Some(m));
+                    }
+                }
+                *b.values.entry(k).or_default().entry(rest).or_insert(0) += 1;
+            }
+        }
+        if let Ok(Some(n)) = array(tree, pp, PP_COLOURS, 4) {
+            tally_values(&mut t.colours, &n.bytes);
+        }
+        if let Ok(Some(n)) = array(tree, pp, PP_VECTORS, 0x10) {
+            tally_values(&mut t.vectors, &n.bytes);
+        }
+    }
+
+    fn finish(self) -> HashMap<TagKey, Learned> {
+        self.0
+            .into_iter()
+            .map(|(k, t)| {
+                let bitmaps = t
+                    .bitmaps
+                    .iter()
+                    .map(|b| {
+                        let counts: BTreeMap<Option<TagKey>, usize> =
+                            b.values.iter().map(|(k, r)| (k.clone(), r.values().sum())).collect();
+                        let bitmap = most(&counts).flatten();
+                        let rest = b.values.get(&bitmap).and_then(most).unwrap_or([0; 8]);
+                        // The role whose map the slot holds in most shaders
+                        // having it, the highest share first.
+                        let mut role: Option<(Role, usize, usize)> = None;
+                        for r in Role::ALL {
+                            let (h, e) = (b.have[r as usize], b.equal[r as usize]);
+                            if h > 0 && e * 2 > h && role.is_none_or(|(_, bh, be)| e * bh > be * h) {
+                                role = Some((r, h, e));
+                            }
+                        }
+                        UsualBitmap {
+                            bitmap,
+                            rest,
+                            role: role.map(|(r, _, _)| r),
+                        }
+                    })
+                    .collect();
+                let learned = Learned {
+                    shaders: t.shaders,
+                    bitmaps,
+                    colours: t.colours.iter().map(|m| most(m).unwrap_or_default()).collect(),
+                    vectors: t.vectors.iter().map(|m| most(m).unwrap_or_default()).collect(),
+                };
+                (k, learned)
+            })
+            .collect()
+    }
+}
+
+/// Counts each element of `bytes` (elements of `N` bytes) in its slot.
+fn tally_values<const N: usize>(slots: &mut Vec<BTreeMap<[u8; N], usize>>, bytes: &[u8]) {
+    let n = bytes.len() / N;
+    if slots.len() < n {
+        slots.resize_with(n, Default::default);
+    }
+    for (s, e) in bytes.chunks_exact(N).enumerate() {
+        *slots[s].entry(e.try_into().expect("N bytes")).or_insert(0) += 1;
+    }
 }
 
 /// One template binding: `stem` postprocess bindings element.
@@ -478,13 +758,36 @@ fn recolour(tree: &Tree, pp: u32, v: &Template, x: &Template) -> Option<(Node, O
     Some((colours, Some(out)))
 }
 
-/// Rank 4: each slot the Xbox template binds takes the Vista slot feeding
-/// the same input of a pass both templates have; the animation tree is
-/// left empty. The animation entries dropped, or why the rule does not
-/// fit.
-fn reslot(tree: &mut Tree, pp: u32, v: &Template, x: &Template) -> std::result::Result<usize, String> {
+/// What fills one slot of a rebuilt array.
+#[derive(Clone, Debug, PartialEq)]
+enum Fill {
+    /// The Vista shader's slot of this index.
+    Vista(u8),
+    /// A bitmap, and the element's image and LOD offset bytes.
+    Bitmap(Option<TagKey>, [u8; 8]),
+    /// A colour's or vector's bytes.
+    Bytes(Vec<u8>),
+}
+
+/// Which Vista slot feeds each slot the Xbox template binds, through the
+/// passes both templates have: the fed slots, the slots none feeds (with
+/// a pass binding each), and the slots two Vista slots feed.
+struct SlotMap {
+    fed: BTreeMap<(Kind, u8), u8>,
+    unfed: Vec<((Kind, u8), Option<TagKey>)>,
+    twice: Vec<String>,
+}
+
+fn by(pass: &Option<TagKey>) -> String {
+    pass.as_ref().map(|p| format!(" ({})", p.path)).unwrap_or_default()
+}
+
+/// The [`SlotMap`] of `x` from `v`; with no Vista template every bound
+/// slot is unfed.
+fn slot_map(v: Option<&Template>, x: &Template) -> SlotMap {
     let mut votes: BTreeMap<(Kind, u8), BTreeSet<u8>> = BTreeMap::new();
     for xp in &x.passes {
+        let Some(v) = v else { break };
         for vp in v.passes.iter().filter(|vp| xp.spas.is_some() && vp.spas == xp.spas) {
             for (xk, vk) in xp.implementations.clone().zip(vp.implementations.clone()) {
                 let (xi, vi) = (&x.implementations[xk], &v.implementations[vk]);
@@ -500,34 +803,127 @@ fn reslot(tree: &mut Tree, pp: u32, v: &Template, x: &Template) -> std::result::
             }
         }
     }
-    let bound = x.bound();
-    let mut unfed = Vec::new();
-    let mut twice = Vec::new();
-    let mut slots: BTreeMap<(Kind, u8), u8> = BTreeMap::new();
-    for ((kind, xs), pass) in &bound {
-        let by = pass.as_ref().map(|p| format!(" ({})", p.path)).unwrap_or_default();
-        match votes.get(&(*kind, *xs)).map(|s| s.iter().copied().collect::<Vec<_>>()) {
+    let mut out = SlotMap {
+        fed: BTreeMap::new(),
+        unfed: Vec::new(),
+        twice: Vec::new(),
+    };
+    for ((kind, xs), pass) in x.bound() {
+        match votes.get(&(kind, xs)).map(|s| s.iter().copied().collect::<Vec<_>>()) {
             Some(s) if s.len() == 1 => {
-                slots.insert((*kind, *xs), s[0]);
+                out.fed.insert((kind, xs), s[0]);
             }
-            Some(s) if s.len() > 1 => twice.push(format!("{} {xs} from {s:?}{by}", kind.word())),
-            _ => unfed.push(format!("{} {xs}{by}", kind.word())),
+            Some(s) if s.len() > 1 => out.twice.push(format!("{} {xs} from {s:?}{}", kind.word(), by(&pass))),
+            _ => out.unfed.push(((kind, xs), pass)),
         }
     }
-    if !unfed.is_empty() || !twice.is_empty() {
-        let mut why = String::new();
-        if !unfed.is_empty() {
-            let _ = write!(why, "Xbox slots no Vista binding feeds: {}", unfed.join(", "));
-        }
-        if !twice.is_empty() {
-            if !why.is_empty() {
-                why.push_str("; ");
-            }
-            let _ = write!(why, "Xbox slots fed by two Vista slots: {}", twice.join(", "));
-        }
-        return Err(why);
+    out
+}
+
+/// Rank 4: each slot the Xbox template binds takes the Vista slot feeding
+/// the same input of a pass both templates have. The animation entries
+/// dropped, or why the rule does not fit (the unfed slots when every
+/// other slot resolves).
+fn reslot(tree: &mut Tree, pp: u32, map: &SlotMap, x: &Template) -> std::result::Result<usize, String> {
+    let fills: BTreeMap<(Kind, u8), Fill> = map.fed.iter().map(|(k, vs)| (*k, Fill::Vista(*vs))).collect();
+    rebuild(tree, pp, x, &fills)
+}
+
+/// The reason a [`SlotMap`] does not resolve.
+fn unresolved(map: &SlotMap) -> String {
+    let mut why = String::new();
+    if !map.unfed.is_empty() {
+        let list: Vec<String> = map
+            .unfed
+            .iter()
+            .map(|((kind, xs), pass)| format!("{} {xs}{}", kind.word(), by(pass)))
+            .collect();
+        let _ = write!(why, "Xbox slots no Vista binding feeds: {}", list.join(", "));
     }
-    // The arrays, re-slotted.
+    if !map.twice.is_empty() {
+        if !why.is_empty() {
+            why.push_str("; ");
+        }
+        let _ = write!(why, "Xbox slots fed by two Vista slots: {}", map.twice.join(", "));
+    }
+    why
+}
+
+/// Rules 4b and 5: every slot the [`SlotMap`] resolves as [`reslot`]
+/// takes it; each unfed bitmap slot takes the shader's runtime map of the
+/// slot's role ([`Learned`]) when it has one, else the usual bitmap; each
+/// unfed colour or vector the usual value. The [`How::Approximated`].
+fn approximate(
+    tree: &mut Tree,
+    pp: u32,
+    map: &SlotMap,
+    x: &Template,
+    learned: &Learned,
+) -> std::result::Result<How, String> {
+    let runtime = runtime_maps(tree);
+    let mut fills: BTreeMap<(Kind, u8), Fill> = map.fed.iter().map(|(k, vs)| (*k, Fill::Vista(*vs))).collect();
+    let (mut by_role, mut defaulted) = (0, 0);
+    let mut none = Vec::new();
+    for ((kind, xs), _) in &map.unfed {
+        let s = usize::from(*xs);
+        let fill = match kind {
+            Kind::Bitmap => learned.bitmaps.get(s).map(|b| {
+                match b.role.and_then(|r| runtime[r as usize].clone()) {
+                    Some(k) => {
+                        by_role += 1;
+                        Fill::Bitmap(Some(k), [0; 8])
+                    }
+                    None => {
+                        defaulted += 1;
+                        Fill::Bitmap(b.bitmap.clone(), b.rest)
+                    }
+                }
+            }),
+            Kind::Colour => learned.colours.get(s).map(|c| {
+                defaulted += 1;
+                Fill::Bytes(c.to_vec())
+            }),
+            Kind::Vector => learned.vectors.get(s).map(|c| {
+                defaulted += 1;
+                Fill::Bytes(c.to_vec())
+            }),
+        };
+        match fill {
+            Some(f) => {
+                fills.insert((*kind, *xs), f);
+            }
+            None => none.push(format!("{} {xs}", kind.word())),
+        }
+    }
+    if !none.is_empty() {
+        return Err(format!("slots no store shader on the template holds: {}", none.join(", ")));
+    }
+    let dropped = rebuild(tree, pp, x, &fills)?;
+    Ok(How::Approximated {
+        resolved: map.fed.len(),
+        by_role,
+        defaulted,
+        dropped_animations: dropped,
+    })
+}
+
+/// The shader's runtime-properties maps by [`Role`].
+fn runtime_maps(tree: &Tree) -> [Option<TagKey>; 4] {
+    let mut out: [Option<TagKey>; 4] = Default::default();
+    if let Ok(Some(n)) = array(tree, 0, SHAD_RUNTIME, RUNTIME) {
+        for r in Role::ALL {
+            out[r as usize] = ref_at(n, r.datum()).cloned();
+        }
+    }
+    out
+}
+
+/// The shader's arrays rebuilt from `fills` for the slots `x` binds (a
+/// slot no binding reads: null bitmap, zero values); the animation tree
+/// left empty, the parameter bitmaps re-indexed, the predicted bitmaps
+/// rebuilt. The animation entries dropped.
+fn rebuild(tree: &mut Tree, pp: u32, x: &Template, fills: &BTreeMap<(Kind, u8), Fill>) -> std::result::Result<usize, String> {
+    let bound = x.bound();
     let mut past = Vec::new();
     let mut new: Vec<(Kind, Node)> = Vec::new();
     for kind in Kind::ALL {
@@ -549,21 +945,28 @@ fn reslot(tree: &mut Tree, pp: u32, v: &Template, x: &Template) -> std::result::
         };
         for xs in 0..need {
             let to = xs * size;
-            match slots.get(&(kind, xs as u8)) {
-                Some(&vs) if u32::from(vs) < have => {
+            let slot = &mut node.bytes[to as usize..(to + size) as usize];
+            match fills.get(&(kind, xs as u8)) {
+                Some(Fill::Vista(vs)) if u32::from(*vs) < have => {
                     let old = old.expect("a slot of a held array");
-                    let from = u32::from(vs) * size;
-                    node.bytes[to as usize..(to + size) as usize]
-                        .copy_from_slice(&old.bytes[from as usize..(from + size) as usize]);
+                    let from = u32::from(*vs) * size;
+                    slot.copy_from_slice(&old.bytes[from as usize..(from + size) as usize]);
                     for (o, val) in &old.fields {
                         if (from..from + size).contains(o) {
                             node.fields.push((to + (o - from), val.clone()));
                         }
                     }
                 }
-                Some(&vs) => past.push(format!("{} {vs} of {have}", kind.word())),
-                // A slot no binding reads: a null bitmap, zero values.
-                None if kind == Kind::Bitmap => node.bytes[to as usize..to as usize + 4].fill(0xff),
+                Some(Fill::Vista(vs)) => past.push(format!("{} {vs} of {have}", kind.word())),
+                Some(Fill::Bitmap(k, rest)) => {
+                    slot[4..12].copy_from_slice(rest);
+                    match k {
+                        Some(k) => node.fields.push((to, Value::Ref(k.clone()))),
+                        None => slot[..4].fill(0xff),
+                    }
+                }
+                Some(Fill::Bytes(b)) => slot.copy_from_slice(b),
+                None if kind == Kind::Bitmap => slot[..4].fill(0xff),
                 None => {}
             }
         }
