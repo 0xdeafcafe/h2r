@@ -14,13 +14,18 @@ save on their own. The **Rules** menu also opens the current script, game
 variants, playlists, skulls and campaigns. **Content > Forge** edits the
 objects placed on a map.
 
-Three editors are pages of the Game setup document (`Doc::GameSetup`),
-which draws over the Engine bench as the game type script does:
-**Skulls** (skull sets), **Campaigns** (ordered missions of any game) and
-**Game variants** (a game type's settings as a form). Rules > Skulls,
-Rules > Campaigns and Rules > Game variants open it on that page.
-Two are editors of the Map home, next to Encounters: **Firefight** and
-**Siege**. Each one saves to the edit target as content. A skull set and
+Every Rules entry is a tab of its own, drawn over the Engine bench as
+the game type script is ([frame.md](frame.md#pages-and-focus)): **Game
+content** (`Doc::GameContent`, key `game-content`), the game type page
+(`Doc::Rules`, key `game-type:<game type>`), **Skulls** (skull sets,
+`Doc::Skulls`), **Campaigns** (ordered missions of any game,
+`Doc::Campaigns`) and **Playlists**. Rules > Game variants opens Game
+content showing its variants (`game-content:variant`); the **Game
+variants** form (`Doc::GameVariants`, key `game-variants`) is the
+Variants lens's, and opens on its own for a variant with no script. A
+tab that holds unsaved edits asks Save all, Discard or Cancel in the
+pending-edits list before it closes. **Firefight** and **Siege** are
+editors of the Map home, next to Encounters. Each one saves to the edit target as content. A skull set and
 a campaign are `data` items. A Firefight or Siege setup is a map variant
 of the open map. Every control sends one `Action::GameSetup(SetupAction)`,
 and the agent API's methods make the same edits through the same
@@ -123,7 +128,7 @@ only way to overwrite the other file (`SaveAs::Replace`).
 New, Open, a built-in, a saved row, another game type or Close never
 drops a changed variant. Each asks **Save**, **Discard** or **Cancel**
 first (`VariantsPage::pending`, `variants_apply`); a save that fails
-keeps the changed variant open. Closing the Game setup tab only hides
+keeps the changed variant open. Closing the Game content tab only hides
 it, so the draft stays.
 
 ### Campaigns

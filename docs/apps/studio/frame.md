@@ -106,12 +106,16 @@ toggle.
 | Home | `home` | Home's page (`first_start`) |
 | World | `world` | the dock. Pinned: first in the strip while a level is open; the strip never closes it. The map's tab is this page |
 | Tags | `tags` | the dock, with the tag tree |
-| Scripts, Cinematics | `scripts`, `cinematics` | their own body |
+| Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
 | UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
-| A document | its tab's key | `bench` for playlists, a script, game setup, a screen, a HUD or a package, and for a voice, a Forge variant or a package item with no level open; the dock for the map, a tag, and a tool's document its tag's link brought |
+| Playlists, Skulls, Campaigns, Game variants | `playlists`, `skulls`, `campaigns`, `game-variants` | `bench`: a tab of its own, open with nothing in it until it is closed |
+| Game content | `game-content`, or `game-content:<kind>` for one kind of row (`variant`, `clip`, ...) | `bench`: the Game setup document's list (`game_setup.hub`). Closing it hides it, with no prompt |
+| The game type page | `rules`, or `game-type:<game type>` (`game-type:Slayer (built in)`) | `bench`: the script editor and its Script, Variants and Map setup lenses. One tab; another game type replaces the script through Save, Discard or Cancel (`App::rules_replace`) |
+| An item | `tag:<group>:<path>`, `package:`, `item:`, `voice:`, `forge:`, `film:<path>`, `shot:<path>`, `clip:<in>-<out>:<film>` | the tab or page the item opens in: a tag's tab, a Forge variant's, Captures for a film, a shot or a clip |
+| A document | its tab's key | `bench` for playlists, a script, the setup pages, a screen, a HUD or a package, and for a voice, a Forge variant or a package item with no level open; the dock for the map, a tag, and a tool's document its tag's link brought |
 
 **Link pages.** A link page is a page a chain link opens with no document
 tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
@@ -137,22 +141,53 @@ of each page; opening one that is open brings it forward.
 | Devices (the bar) | `devices` | no device: the Devices panel says what is missing |
 | Content > Tag repo | `tags` | the Tags home, indexing or empty |
 | Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
+| Rules > Script editor, Skulls, Campaigns, Playlists | `rules`, `skulls`, `campaigns`, `playlists` | the tab opens empty and stays until it is closed |
+| Rules > Game content, Game variants | `game-content`, `game-content:variant` | Game content, every row or only the variants |
 
 `home`, `world`, `scripts` and `cinematics` open the same way; World,
 Scripts and Cinematics need a level (refused without one). The old open
 actions are the same opens: `OpenEngineVr` is `vr`, `OpenText` `strings`,
 `OpenFonts` `fonts`.
 
-The strip, in order: World (while a level is open), Tags, the level's
-Scripts and Cinematics, the link pages in the order they opened, then the
-other tabs (`App::strip_pages`).
+The strip, in order: World and the level's Scripts and Cinematics (while a
+level is open), Tags, the link pages in the order they opened, then the
+other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
+one name are told apart by the nearest part of their key that differs
+(`kit · test` beside `kit · other`, `told_apart` in
+`ui/document_tabs/words.rs`).
+
+**Deep links.** Every link to a page or an item resolves in one place,
+`App::go` (`Dest` in `app/shell/view.rs`; `Action::Go` queues one), so the
+same asset opens the same tab from any of them:
+
+| Route | `Dest` |
+|---|---|
+| A Problems row (`App::open_problem`) | the script (`Key("rules")`), a tag's field (`Field`), a package (`Key`), the browser's reveal (`Level`), a tool (`Tool`) |
+| A review (`App::review_open`) | a bitmap's tag (`Doc`), a screen (`Key("ui")`), a tag (`Key`), a plan's read (`Level`) |
+| A pick in the viewport over Tags (`ui::dispatch_actions`), a field's placement reference | `Tool(Scenario)` |
+| A reference followed in a tag, a row of a tag list (`ui::frame::hop`) | `Hop` (`App::hop_to`) |
+| A row of Game content | `Key(row id)`: a map variant opens Forge, a film or a clip Captures |
+
+A route that edits the level brings World forward (`App::open_world`): a
+level tool, a placement revealed, a plan's read, block-out turned on, a
+viewport pick. World keeps the level tool it was left on; Scripts and
+Cinematics give way to it. With no level open the Tags home shows. No
+other code writes the focus: `deep_links_write_no_focus_of_their_own`
+(`app/shell_tests.rs`) holds the old writers (a tool switch, a direct tool
+write) at zero in the deep-link files.
+
+**Keys.** Shift+Cmd+] and Shift+Cmd+[ step to the next and the previous
+page of the strip, wrapping, those its width hides included
+(`App::step_page`); Cmd+W closes the page in front as **Close page** does
+(`App::close_front_page`).
 
 A tab's key stays the same for the tab's whole life (`App::doc_key`):
 
 | Tab | Key |
 |---|---|
 | The map | `world` |
-| A tool's document | its tool id: `playlists`, `ui`, `hud`, `rules`, `voice`, `game-setup`, `forge`, `package` |
+| A tool's document | its tool id: `playlists`, `ui`, `hud`, `voice`, `skulls`, `campaigns`, `game-variants`, `game-content`, `forge`, `package` |
+| The game type page | `game-type:<game type>` while a game type is open, else `rules` |
 | A tag | `tag:<map>:<group>:<path>`, the map it was opened on |
 | A package item shown from its source | `source:<item id>`, so two packages' items of one name are two keys |
 
@@ -173,7 +208,10 @@ middle-click or **Close page** (`close_from_strip` in
 `ui/document_tabs.rs`). World has neither: the scenario closes from **File >
 Close scenario** (`close-scenario`), which asks about its unsaved edits
 first. `shell.close {doc: "world"}` is refused; the scenario closes as
-`shell.close {doc: "map"}`.
+`shell.close {doc: "map"}`. A setup tab that holds unsaved edits (a skull
+set, a campaign, a game variant, the game type page's script or
+variants) asks first in the pending-edits list (Save all, Discard,
+Cancel; `PendingEdit::Doc`). Game content's tab only hides.
 
 **The check.** Each frame records the body it drew (`Frame::body_drawn`) and
 compares it with the description (`App::check_body`). A frame that draws
