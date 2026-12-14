@@ -7,6 +7,7 @@ use site::{Face, Hull};
 
 mod approach;
 mod cliff;
+mod fold;
 
 const FORK: f32 = 43.;
 
@@ -103,6 +104,10 @@ impl Section {
     }
 
     fn place(self, kit: &mut Kit, name: &str, at: [f32; 3], slope: f32) {
+        self.on_grade(kit, name, at, [slope, 0.]);
+    }
+
+    fn on_grade(self, kit: &mut Kit, name: &str, at: [f32; 3], slope: [f32; 2]) {
         let start = kit.items.len();
         let mut hulls = self.0.into_iter();
         while hulls.len() != 0 {
@@ -112,7 +117,7 @@ impl Section {
             });
         }
         let origin = std::array::from_fn(|i| kit.origin[i] + at[i]);
-        place_on_chord(&mut kit.items[start..], origin, [slope, 0.]);
+        place_on_chord(&mut kit.items[start..], origin, slope);
     }
 }
 
@@ -120,6 +125,8 @@ impl Layout {
     pub(super) fn monuments(&self, kit: &mut Kit) -> Result<Vec<String>, String> {
         if self.index == 0 {
             self.approach(kit);
+        } else if let Some(shape) = self.design.shape {
+            self.buried_fork(kit, shape);
         } else {
             let (a, b) = (self.line(FORK, false), self.line(FORK, true));
             let y = (a[1] + b[1]) * 0.5;
