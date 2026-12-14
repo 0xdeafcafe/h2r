@@ -1,9 +1,4 @@
-                window.build(|| {
-                    super::super::library::draw(ui, app, &mut self.library, "here", true, gpu, &mut self.map_list, actions);
-                    // A window here must end on an item (the abort in
-                    // `ImGui::End()` under `dock_panel`).
-                    theme::settle_cursor(ui);
-                });//! The frame's dock (docs/apps/studio/frame.md, "Docking"): the panels of
+//! The frame's dock (docs/apps/studio/frame.md, "Docking"): the panels of
 //! the window laid out from the tree of `app::dock`, each place with a
 //! strip of tabs, the dividers between places, the panels that float, and
 //! the drag that moves a panel by its tab.

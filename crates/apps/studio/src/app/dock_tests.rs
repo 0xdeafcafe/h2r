@@ -1,6 +1,4 @@
-use su    let only_world = |p: Panel| p == Panel::World;
-    let placed = dock.place(AREA, &only_world, &follow);
-    assert_eq!(placed.leaves.len(), 1);er::*;
+use super::*;
 
 const AREA: Area = Area::new(0.0, 0.0, 1600.0, 900.0);
 

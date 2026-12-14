@@ -1,15 +1,4 @@
-{
-        return Recovery::Crashed(Box::new(Crashed {
-            code: e.code,
-            signal: e.signal,
-            why: i.start_failure.map_or_else(|| e.why.clone(), str::to_owned),
-            tail: e.tail.clone(),
-            log: e.log.clone(),
-            report: e.report.clone(),
-            restarts: i.restarts,
-            gave_up: true,
-        }));
-    }//! The World's loading and recovery screen: what is drawn over the World
+//! The World's loading and recovery screen: what is drawn over the World
 //! while the game is starting, lost, restarting or gone
 //! (docs/apps/studio/game-view.md, "The World's loading and recovery
 //! screen").
