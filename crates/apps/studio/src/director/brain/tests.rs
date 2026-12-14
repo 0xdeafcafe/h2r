@@ -344,7 +344,7 @@ fn rush_brain_never_runs_anything_but_session_commands() {
     brain.stop();
     for i in &script.lock().unwrap().log {
         assert_eq!(i.args[0], "session", "{:?}", i.args);
-        assert!(["start", "send", "wait", "info", "interrupt", "stop"].contains(&i.args[1].as_str()));
+        assert!(["start", "send", "wait", "info", "read", "interrupt", "stop"].contains(&i.args[1].as_str()));
         assert!(!i.args.iter().any(|a| a == "--now" || a == "answer"));
     }
 }

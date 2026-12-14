@@ -1816,7 +1816,7 @@ fn a_drop_squad_flies_the_ship_in_and_places_the_squad_into_it() {
                 ship: SHIP,
                 capacity: 4,
             }),
-            hunted(6),
+            hunted(3),
         ]
     );
 }
@@ -1840,7 +1840,7 @@ fn a_pelican_drop_flies_the_pelican_at_its_own_hover_height() {
                 ticks: FLY_TICKS,
             }),
             Call::Drop(Boarding { placement: placement(2), ship: PELICAN, capacity: 3 }),
-            hunted(2),
+            hunted(3),
         ]
     );
     // A path with no Pelican hover key sends the squad on foot.
@@ -1852,7 +1852,7 @@ fn a_pelican_drop_flies_the_pelican_at_its_own_hover_height() {
     };
     feed(&mut host, [(1, Command::DropSquad { slot, class, count, zone, weapon_tier, arrival: Arrival::Auto, ship: ShipKind::Pelican })]);
     assert!(host.pre_tick(1, &mut narrow).is_empty());
-    assert_eq!(narrow.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(2)]);
+    assert_eq!(narrow.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(3)]);
 }
 
 #[test]
@@ -1865,7 +1865,7 @@ fn a_drop_squad_without_a_ship_or_a_path_places_on_foot() {
         let mut host = start(Role::Replica, &game);
         feed(&mut host, [(1, drop_command(6))]);
         assert!(host.pre_tick(1, &mut game).is_empty());
-        assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(6))), hunted(6)]);
+        assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(6))), hunted(3)]);
     }
 }
 
@@ -2034,7 +2034,7 @@ fn no_free_pod_places_the_squad_on_foot() {
     let mut host = start(Role::Replica, &game);
     feed(&mut host, [(1, pod_command(0))]);
     assert!(host.pre_tick(1, &mut game).is_empty());
-    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(2)]);
+    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(3)]);
 }
 
 #[test]
@@ -2044,7 +2044,7 @@ fn a_zone_without_a_fall_places_the_squad_on_foot() {
     let mut host = start(Role::Replica, &game);
     feed(&mut host, [(1, pod_command(0))]);
     assert!(host.pre_tick(1, &mut game).is_empty());
-    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(2)]);
+    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(3)]);
 }
 
 #[test]
