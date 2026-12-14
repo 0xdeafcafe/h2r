@@ -45,6 +45,9 @@ Each action is an object with a "verb" and that verb's fields:
   moves; do not flip any skull more than once in a while.
 - give_lives: add (1 to 3). When the pool is nearly empty and the player has earned it.
 - bring_back: player. Returns a dead player now.
+- open_place: place. Opens one of the places listed after the plan, as new ground in the
+  paired game. Use it when the fight needs new ground to move onto, never near a player: it
+  is refused while a player stands within 12 wu of the place, and a place opens once.
 
 The command answers with a verdict for each action: ok, clipped (applied smaller), refused
 or stale, with the reason, and the match as it is now. Read it. If an action was refused, do

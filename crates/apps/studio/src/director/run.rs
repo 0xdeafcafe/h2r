@@ -31,12 +31,14 @@ use super::gate::{Applied, Catalogue as GateCatalogue, Gate, GateTuning, Verdict
 use super::obs::{
     Builder, Catalogue as KitCatalogue, ClientLink, GameLink, Inputs, LastAction, Obs, PaceTuning,
 };
+use super::places;
 use super::plan::{self, Plan};
 use super::policy::{Policy, Triggers};
+use super::terrain::{self, Fail};
 use crate::app::rush_run::{Probe, Runner};
 
 use super::trace::{
-    ApplyRow, DecisionRow, FallbackRow, GateRow, PlanRow, PushRow, Row, RunRow, SessionRow, TurnRow,
+    ApplyRow, DecisionRow, FallbackRow, GateRow, PlanRow, PlaceRow, PushRow, Row, RunRow, SessionRow, TurnRow,
     WindowRow, Windows, WordItem, WordsRow, Writer, run_id, score_of,
 };
 
@@ -173,6 +175,13 @@ pub enum Cmd {
         source: Source,
         reply: Sender<Result<Value, String>>,
     },
+    /// `director.terrain` with `apply` from the Director's socket: judged by
+    /// the gate's clear and cell checks, then built and sent on the run's link.
+    Terrain {
+        spec: terrain::Spec,
+        prefix: String,
+        reply: Sender<Result<Value, Fail>>,
+    },
 }
 
 /// What a run has used and how it went (`director.status`, `meter`).
@@ -279,6 +288,9 @@ struct Shared {
     agent: Option<String>,
     model: Option<String>,
     session: Option<String>,
+    /// The paired game's map name, and the ids of the places open in it.
+    map: Option<String>,
+    open: Vec<String>,
 }
 
 /// What the loop sends the brain's thread.
@@ -296,6 +308,8 @@ pub struct BrainCtx {
     pub catalogue: Value,
     /// The first plan, as `director.plans` lists it.
     pub plan: Value,
+    /// The places of the map, one line each, all closed.
+    pub places: Vec<String>,
     /// Where a scripted brain sends its calls, as the Director's socket
     /// would; set once the run's worker exists.
     pub acts: Option<ActPort>,
@@ -470,6 +484,13 @@ impl Handle {
             return None;
         }
         s.obs.clone()
+    }
+
+    /// The map the run's game has loaded and the ids of the places open in
+    /// it; `None` with no run on.
+    pub fn places_open(&self) -> Option<(Option<String>, Vec<String>)> {
+        let s = lock(&self.shared);
+        (s.snapshot.state != State::Idle).then(|| (s.map.clone(), s.open.clone()))
     }
 
     /// The run's agent, model and session, once it has them.
@@ -710,6 +731,26 @@ impl Handle {
         out
     }
 
+    /// `director.terrain` with `apply` from the Director's session: the
+    /// same clear and cell-budget checks as `open_place`, against the
+    /// latest observation, then the terrain is sent on the run's link.
+    pub fn terrain(&self, spec: terrain::Spec, prefix: String) -> Result<Value, Fail> {
+        let w = self
+            .worker
+            .as_ref()
+            .ok_or_else(|| Fail::Game("no run is on".to_owned()))?;
+        let (tx, rx) = mpsc::channel();
+        w.cmds
+            .send(Cmd::Terrain {
+                spec,
+                prefix,
+                reply: tx,
+            })
+            .map_err(|_| Fail::Game("the run has ended".to_owned()))?;
+        rx.recv_timeout(Duration::from_secs(60))
+            .map_err(|_| Fail::Game("the run did not answer in time".to_owned()))?
+    }
+
     /// Sends actions through the gate: `Manual` from the owner, `Rush` from
     /// the Director's socket, whose `run` must be the run on.
     pub fn act(
@@ -816,12 +857,33 @@ fn prepare(
         ),
         None => None,
     };
+    // The map's name is `edit.map`'s; a game that does not answer it has
+    // no places.
+    let map_name = if link.has("edit.map") {
+        link.call("edit.map", json!({}))
+            .ok()
+            .and_then(|v| v["name"].as_str().map(str::to_owned))
+    } else {
+        None
+    };
+    let map_places = map_name.as_deref().map(places::for_map).unwrap_or_default();
+    {
+        let mut s = lock(&shared);
+        s.map = map_name.clone();
+        s.open.clear();
+    }
     let gate_catalogue = GateCatalogue {
         classes: catalogue.classes.values().cloned().collect(),
         zones: catalogue.zones.iter().map(|(id, _)| *id).collect(),
         max_count: MAX_COUNT,
         max_tier: MAX_TIER,
+        places: map_places,
     };
+    let place_lines: Vec<String> = gate_catalogue
+        .places
+        .iter()
+        .map(|p| places::line(p, false))
+        .collect();
     let (unix, salt) = unix_now();
     let run = run_id(unix, salt);
     let catalogue_json = json!({
@@ -830,7 +892,7 @@ fn prepare(
     });
     let first_plan = plans[named.unwrap_or(0)].to_json();
     let first_sha256 = (opts.mode == Mode::Rush).then(|| {
-        crate::ai::cache::sha256_hex(first_message(&catalogue_json, &first_plan, &run).as_bytes())
+        crate::ai::cache::sha256_hex(first_message(&catalogue_json, &first_plan, &place_lines, &run).as_bytes())
     });
     let row = RunRow {
         v: 1,
@@ -877,6 +939,7 @@ fn prepare(
         run_id: run.clone(),
         catalogue: catalogue_json,
         plan: first_plan,
+        places: place_lines,
         acts: None,
     };
     let builder = Builder::new(catalogue, PaceTuning::default());
@@ -1280,7 +1343,7 @@ impl Core {
             (PushKind::Obs, text)
         };
         if std::mem::take(&mut self.pending_plan) {
-            text = format!("{}\n{text}", plan_text(&self.plan().plan));
+            text = format!("{}\n{text}", plan_text(&self.plan().plan, &self.gate.place_lines()));
         }
         let row = PushRow {
             id,
@@ -1521,6 +1584,30 @@ impl Core {
             decision: id,
             verdicts: verdicts.clone(),
         }));
+        for v in &verdicts {
+            let Some(Action::OpenPlace { place }) = reply.actions.get(usize::from(v.index)) else {
+                continue;
+            };
+            let cells = self
+                .gate
+                .catalogue
+                .places
+                .iter()
+                .find(|p| p.id == *place)
+                .map_or(0, |p| p.cells());
+            let failed = v.applied.as_ref().and_then(|a| a.engine_error.clone());
+            let (verdict, reason) = match failed {
+                Some(e) => (VerdictKind::Refused, e),
+                None => (v.kind, v.reason.clone()),
+            };
+            self.put(Row::Place(PlaceRow {
+                id: place.clone(),
+                cells,
+                source,
+                verdict,
+                reason: clip(&reason, 120),
+            }));
+        }
         let mut applies = Vec::new();
         for v in &verdicts {
             match v.kind {
@@ -1574,6 +1661,7 @@ impl Core {
         {
             self.pending_confirm.push((id, verdicts.clone()));
         }
+        self.share_open();
         let mut s = lock(&self.shared);
         s.entries.push_back(Entry {
             decision: row,
@@ -1711,6 +1799,57 @@ impl Core {
         Ok(json!({ "decision": decision, "verdicts": verdicts, "now": now }))
     }
 
+    /// Tells the API thread which places are open.
+    fn share_open(&self) {
+        lock(&self.shared).open = self.gate.open_ids().map(str::to_owned).collect();
+    }
+
+    /// The Director's own `director.terrain` with `apply`: the gate's clear
+    /// and cell checks against the latest observation, then the build. One
+    /// `place` row says how it went.
+    fn terrain(&mut self, spec: terrain::Spec, prefix: String) -> Result<Value, Fail> {
+        if self.mode == Mode::Off {
+            return Err(Fail::Game(
+                "this run only watches (source off): start one with policy".to_owned(),
+            ));
+        }
+        let obs = self
+            .obs
+            .clone()
+            .ok_or_else(|| Fail::Game("the run has no observation yet".to_owned()))?;
+        let cells = spec.cells.len();
+        let row = |verdict, reason: &str| {
+            Row::Place(PlaceRow {
+                id: prefix.clone(),
+                cells,
+                source: Source::Rush,
+                verdict,
+                reason: clip(reason, 120),
+            })
+        };
+        if let Err((_, why)) = self.gate.terrain_check(&obs, &spec) {
+            self.put(row(VerdictKind::Refused, &why));
+            return Err(Fail::Game(clip(&why, 120)));
+        }
+        let out = if self.dry_run {
+            terrain::run(None, &spec, &prefix)
+        } else {
+            terrain::run(Some(&mut *self.link), &spec, &prefix)
+        };
+        match out {
+            Ok(v) => {
+                self.gate.note_open(&prefix, cells);
+                self.share_open();
+                self.put(row(VerdictKind::Ok, ""));
+                Ok(v)
+            }
+            Err(Fail::Invalid(e) | Fail::Game(e)) => {
+                self.put(row(VerdictKind::Refused, &e));
+                Err(Fail::Game(e))
+            }
+        }
+    }
+
     /// Writes the `Score` row and answers `director.stop`.
     fn finish(&mut self) -> Value {
         lock(&self.shared).snapshot.state = State::Stopping;
@@ -1768,6 +1907,13 @@ fn work(mut core: Core, cmds: Receiver<Cmd>, period: Duration) {
                     .clamp(0.0, 0.999);
                 core.clock_ms = step_ms + (frac * 1000.0) as u64;
                 let _ = reply.send(core.act(run, actions, why, source));
+            }
+            Ok(Cmd::Terrain {
+                spec,
+                prefix,
+                reply,
+            }) => {
+                let _ = reply.send(core.terrain(spec, prefix));
             }
             Err(RecvTimeoutError::Timeout) => {
                 next += period;

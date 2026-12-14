@@ -74,6 +74,7 @@ fn obs(t: u32) -> Obs {
             idle: 0,
             look_zone: None,
             look_at: Look::Sky,
+            pos: None,
         }],
         zones: vec![ZoneObs {
             id: 3,

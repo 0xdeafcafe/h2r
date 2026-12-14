@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::actions::{Action, Reply, Source};
 use super::obs::{Obs, Phase};
 use super::plan::RoomPlan;
+use super::places::Place;
 
 pub mod apply;
 mod checks;
@@ -77,6 +78,13 @@ pub struct GateTuning {
     pub vehicle_wu_s: f32,
     /// Over it, no spawn.
     pub frame_ms_p99: f32,
+    /// Seconds between two `open_place` actions.
+    pub place_gap_s: u32,
+    /// The most cells open at once, over every place.
+    pub place_cells: usize,
+    /// An `open_place` is refused while a live player is within this many
+    /// wu of the place's cells.
+    pub place_clear_wu: f32,
     pub class_cost: BTreeMap<String, u16>,
 }
 
@@ -91,6 +99,9 @@ impl Default for GateTuning {
             foot_wu_s: 2.5,
             vehicle_wu_s: 12.0,
             frame_ms_p99: 20.0,
+            place_gap_s: 60,
+            place_cells: 64,
+            place_clear_wu: 12.0,
             class_cost: [
                 ("grunt", 1),
                 ("jackal", 2),
@@ -115,6 +126,8 @@ pub struct Catalogue {
     pub max_count: u8,
     /// `weapon_tier` runs `0..=max_tier`.
     pub max_tier: u8,
+    /// The map's bank (`places::for_map`); empty on an unknown map.
+    pub places: Vec<Place>,
 }
 
 /// One action's verdict, with the action as it will be sent (`count`
@@ -138,6 +151,10 @@ pub struct Gate {
     skulls: Vec<(agent_proto::firefight::Skull, u64)>,
     /// `(set, round)` of the last accepted `give_lives`.
     lives_round: Option<(u8, u8)>,
+    /// The places opened this run, each with its cells.
+    opened: Vec<(String, usize)>,
+    /// Tick of the last accepted `open_place`.
+    last_place: Option<u64>,
 }
 
 impl Gate {
@@ -150,7 +167,58 @@ impl Gate {
             recent: VecDeque::new(),
             skulls: Vec::new(),
             lives_round: None,
+            opened: Vec::new(),
+            last_place: None,
         }
+    }
+
+    /// Cells open now, over every place and every terrain the Director built.
+    pub fn open_cells(&self) -> usize {
+        self.opened.iter().map(|(_, n)| n).sum()
+    }
+
+    /// The ids of the places open.
+    pub fn open_ids(&self) -> impl Iterator<Item = &str> {
+        self.opened.iter().map(|(id, _)| id.as_str())
+    }
+
+    /// One line for each place of the catalogue, as the model reads it.
+    pub fn place_lines(&self) -> Vec<String> {
+        self.catalogue
+            .places
+            .iter()
+            .map(|p| super::places::line(p, self.opened.iter().any(|(id, _)| *id == p.id)))
+            .collect()
+    }
+
+    /// The cell budget and the clear check for terrain of `cells` cells over
+    /// `spec`, as an `open_place` and the Director's `director.terrain` meet
+    /// them: the check that refused and why.
+    pub fn terrain_check(
+        &self,
+        obs: &Obs,
+        spec: &super::terrain::Spec,
+    ) -> Result<(), (Check, String)> {
+        if self.open_cells() + spec.cells.len() > self.tuning.place_cells {
+            return Err((
+                Check::DirectorBudget,
+                format!("over the {} cells that may be open at once", self.tuning.place_cells),
+            ));
+        }
+        super::places::clear(&obs.players, spec, self.tuning.place_clear_wu)
+            .map_err(|e| (Check::Reach, e))
+    }
+
+    /// Records terrain the Director built, so its cells count.
+    pub fn note_open(&mut self, id: &str, cells: usize) {
+        self.opened.retain(|(o, _)| o != id);
+        self.opened.push((id.to_owned(), cells));
+    }
+
+    /// Forgets a place whose apply failed.
+    pub fn forget(&mut self, id: &str) {
+        self.opened.retain(|(o, _)| o != id);
+        self.last_place = None;
     }
 
     /// Check a reply against the observation it was made for. One verdict
@@ -199,7 +267,22 @@ impl Gate {
             if let Some(action) = action
                 && !matches!(action, Action::Wait { .. })
             {
-                verdict.applied = Some(apply::send(link, &action, &mut self.slots));
+                let applied = match &action {
+                    Action::OpenPlace { place } => {
+                        let found = self.catalogue.places.iter().find(|p| p.id == *place);
+                        match found {
+                            Some(p) => apply::send_place(link, p),
+                            None => apply::failed_place("no such place"),
+                        }
+                    }
+                    _ => apply::send(link, &action, &mut self.slots),
+                };
+                if let Action::OpenPlace { place } = &action
+                    && applied.engine_error.is_some()
+                {
+                    self.forget(place);
+                }
+                verdict.applied = Some(applied);
             }
             out.push(verdict);
         }

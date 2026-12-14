@@ -590,6 +590,7 @@ impl Builder {
                 idle: tr.idle,
                 look_zone,
                 look_at,
+                pos,
             });
         }
         for z in looked_now {

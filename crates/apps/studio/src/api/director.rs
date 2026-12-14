@@ -25,6 +25,7 @@ use crate::director::actions::{Action, Reply as ModelReply, Source};
 use crate::director::brain::rush::{RushBrain, StartSpec};
 use crate::director::brain::{BrainError, BrainEvent, Scripted};
 use crate::director::obs::ClientLink;
+use crate::director::places;
 use crate::director::plan::{self, Plan};
 use crate::director::replay;
 use crate::director::run::{BrainCtx, Made, Mode, Seat, StartOpts, State};
@@ -75,6 +76,13 @@ const METHODS: &[MethodDef] = &[
         "The room plans a run may name: id, mood note, pace target a wave, threat points, the verbs the model may use, the skulls and the local rules",
         "{}",
         r#"{"plans":"[{id,note,pace_target,threat_points,verbs,skulls,rules}]"}"#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_PLACES,
+        "The places `open_place` may open on a map, by id: {map?} (default the paired game's map in a run; the name is matched without case). Each is `{id, note, cells, open}`; the spec is never listed. Open to the Director's session. INVALID_PARAMS with no map named and no run on",
+        r#"{"map?":"string"}"#,
+        r#"{"map":"string","places":"[{id,note,cells,open}]"}"#,
         "null",
     ),
     def(
@@ -135,7 +143,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DIRECTOR_TERRAIN,
-        "Owner and the Director's session. Build live terrain patches from a small spec: {spec, prefix? (default terrain), apply?}. The spec is {seed?, cells: [[i, j]] (1 to 64 lattice cells of 32 wu), base?, relief?: {amplitude, scale, octaves}, features?: [hill {at, radius, height} | pad {at, radius, z} | ramp {from: [x, y, z], to: [x, y, z], width} | hole {at, radius}] applied in order, blend? (wu, default 6), materials?: {flat, steep, steep_deg}}; one noise and the features give every sample, so patches that meet agree. Without apply it only builds and answers; with it the paired game gets the patches (`world.patch.set`, in chunks of 16) after `edit.map` gives the epoch and, when the game lists `world.ground`, the level's ground is read so the outer band of `blend` wu meets it. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses",
+        "Owner and the Director's session. Build live terrain patches from a small spec: {spec, prefix? (default terrain), apply?}. The spec is {seed?, cells: [[i, j]] (1 to 64 lattice cells of 32 wu), base?, relief?: {amplitude, scale, octaves}, features?: [hill {at, radius, height} | pad {at, radius, z} | ramp {from: [x, y, z], to: [x, y, z], width} | hole {at, radius}] applied in order, blend? (wu, default 6), materials?: {flat, steep, steep_deg}}; one noise and the features give every sample, so patches that meet agree. Without apply it only builds and answers; with it the paired game gets the patches (`world.patch.set`, in chunks of 16) after `edit.map` gives the epoch and, when the game lists `world.ground`, the level's ground is read so the outer band of `blend` wu meets it. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses. With apply from the Director's session a run must be on, and the call is refused as an `open_place` is: while a live player is within 12 wu of the cells, or over 64 cells open (a `place` row in the trace says which)",
         r#"{"spec":"Spec","prefix?":"string","apply?":"boolean"}"#,
         r#"{"report":"{min,max,steepest_deg,steep_cells,cells,seams_ok}","patches":"[{id,at,z0,min,max}]","applied?":"integer","ground?":"boolean","game?":"[world.patch.set replies]"}"#,
         r#"{"spec":{"seed":7,"cells":[[0,0],[1,0]],"base":2,"features":[{"kind":"hill","at":[32,16],"radius":10,"height":4}]},"prefix":"den"}"#,
@@ -156,6 +164,7 @@ impl Provider for DirectorApi {
             m::DIRECTOR_PLANS => Ok(json!({
                 "plans": plan::load().iter().map(Plan::to_json).collect::<Vec<_>>(),
             })),
+            m::DIRECTOR_PLACES => place_list(app, params),
             m::DIRECTOR_START => start(app, params),
             m::DIRECTOR_STOP => app.director.stop().map_err(|e| err(code::REFUSED, e)),
             m::DIRECTOR_OBS => app
@@ -248,6 +257,36 @@ fn replay(p: &Value) -> Reply {
     }))
 }
 
+/// `director.places`: the bank of a map, with which of its places are open.
+fn place_list(app: &App, p: &Value) -> Reply {
+    let run = app.director.places_open();
+    let named = match p.get("map") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(_) => return Err(invalid("map: a map name")),
+    };
+    let map = named
+        .clone()
+        .or_else(|| run.as_ref().and_then(|(m, _)| m.clone()))
+        .ok_or_else(|| invalid("map: name a map (no run is on, or its game gave no map name)"))?;
+    let open: Vec<String> = match &run {
+        Some((Some(m), open)) if m.eq_ignore_ascii_case(&map) => open.clone(),
+        _ => Vec::new(),
+    };
+    let list: Vec<Value> = places::for_map(&map)
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "note": p.note,
+                "cells": p.cells(),
+                "open": open.contains(&p.id),
+            })
+        })
+        .collect();
+    Ok(json!({ "map": map, "places": list }))
+}
+
 /// `director.terrain`: builds the spec; with `apply` it asks the paired
 /// game for its epoch and ground and sends the patches
 /// (`director/terrain.rs`).
@@ -276,6 +315,11 @@ fn build_terrain(app: &App, p: &Value) -> Reply {
     }
     // A spec that cannot be built is refused before any game is asked.
     terrain::validate(&spec, &prefix).map_err(invalid)?;
+    // The Director's session meets the gate's clear and cell checks, on the
+    // run's own link (`director/run.rs`, `Core::terrain`).
+    if from_director() {
+        return app.director.terrain(spec, prefix).map_err(fail);
+    }
     let (endpoint, _paused) = super::preview::paired(app)?;
     let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
     terrain::run(Some(&mut link), &spec, &prefix).map_err(fail)
@@ -497,6 +541,7 @@ fn rush_maker(
             dir,
             catalogue: ctx.catalogue.clone(),
             plan: ctx.plan.clone(),
+            places: ctx.places.clone(),
         };
         let brain = RushBrain::start(rush, run, spec)?;
         let session = brain.session();

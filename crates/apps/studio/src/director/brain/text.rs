@@ -53,18 +53,32 @@ pub fn canonical(value: &Value) -> String {
 
 /// The session's first message: the instructions, the catalogue, the first
 /// plan and the run id. Byte-stable for one catalogue and plan.
-pub fn first_message(catalogue: &Value, plan: &Value, run_id: &str) -> String {
+pub fn first_message(catalogue: &Value, plan: &Value, places: &[String], run_id: &str) -> String {
     format!(
-        "{}\n\nCatalogue:\n{}\n\nPlan:\n{}\n\nRun: {run_id}\n",
+        "{}\n\nCatalogue:\n{}\n\nPlan:\n{}\n{}\nRun: {run_id}\n",
         FIRST.trim_end(),
         canonical(catalogue),
         canonical(plan),
+        places_block(places),
     )
+}
+
+/// `places:` and one line for each place (`id: note (N cells, open|closed)`),
+/// with a newline after; empty when the map has none. The spec is never shown.
+pub fn places_block(places: &[String]) -> String {
+    if places.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from("\nplaces:\n");
+    for p in places {
+        let _ = writeln!(out, "  {p}");
+    }
+    out
 }
 
 /// A `[plan ...]` push: the plan's `id`, `note`, `pace_target`, `skulls`,
 /// `threat_points` and `verbs` as JSON.
-pub fn plan_text(plan: &RoomPlan) -> String {
+pub fn plan_text(plan: &RoomPlan, places: &[String]) -> String {
     let body = serde_json::json!({
         "id": plan.id,
         "note": plan.note,
@@ -73,7 +87,11 @@ pub fn plan_text(plan: &RoomPlan) -> String {
         "threat_points": plan.threat_points,
         "verbs": plan.verbs,
     });
-    format!("[plan {}] {}", plan.id, canonical(&body))
+    let mut out = format!("[plan {}] {}", plan.id, canonical(&body));
+    if !places.is_empty() {
+        out.push_str(places_block(places).trim_end());
+    }
+    out
 }
 
 /// An `[event ...]` push: one line into a turn under way.

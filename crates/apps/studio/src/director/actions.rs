@@ -61,6 +61,11 @@ pub enum Action {
         scale: Option<f32>,
         seconds: u16,
     },
+    /// Opens a place of the map's bank (`director/places.rs`) in the paired
+    /// game: live terrain, never near a player.
+    OpenPlace {
+        place: String,
+    },
 }
 
 impl Action {
@@ -77,6 +82,7 @@ impl Action {
             Action::BonusRound { .. } => "bonus_round",
             Action::Jump { .. } => "jump",
             Action::SetSun { .. } => "set_sun",
+            Action::OpenPlace { .. } => "open_place",
         }
     }
 }

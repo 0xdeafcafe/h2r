@@ -79,6 +79,7 @@ fn spec(agent: Harness, name: &str) -> StartSpec {
         dir,
         catalogue: json!({"zones": {"2": {"base_wu": 40}}, "classes": {"jackal": 3}}),
         plan: json!({"id": "calm", "verbs": ["spawn_squad"]}),
+        places: Vec::new(),
     }
 }
 
@@ -357,8 +358,8 @@ fn text_first_message_is_byte_stable_and_complete() {
     m.insert("zones".into(), json!({"1": {"base_wu": 10}, "2": {"base_wu": 40}}));
     let b = Value::Object(m);
     let plan = json!({"id": "calm"});
-    let one = first_message(&a, &plan, "r1");
-    assert_eq!(one, first_message(&b, &plan, "r1"));
+    let one = first_message(&a, &plan, &[], "r1");
+    assert_eq!(one, first_message(&b, &plan, &[], "r1"));
     assert!(one.contains("Catalogue:\n{\"classes\":{\"a\":2,\"b\":1},\"zones\":{\"1\":"));
     assert!(one.contains("\n\nPlan:\n{\"id\":\"calm\"}\n\nRun: r1\n"));
     assert!(one.contains("The command only talks to Studio."));
@@ -386,6 +387,7 @@ fn player() -> PlayerObs {
         idle: 0,
         look_zone: Some(5),
         look_at: Look::Enemy,
+        pos: None,
     }
 }
 
@@ -528,7 +530,7 @@ fn text_plan_push_carries_the_plans_fields() {
         "sun": null, "rules": []
     }))
     .unwrap();
-    let text = plan_text(&plan);
+    let text = plan_text(&plan, &[]);
     assert!(text.starts_with("[plan calm] {"));
     let body: Value = serde_json::from_str(text.split_once("] ").unwrap().1).unwrap();
     assert_eq!(
@@ -602,4 +604,35 @@ fn iso_times_become_unix_milliseconds() {
     assert_eq!(iso_unix_ms("1970-01-01T00:00:01.5Z"), Some(1500));
     assert_eq!(iso_unix_ms("2000-03-01T00:00:00Z"), Some(951_868_800_000));
     assert_eq!(iso_unix_ms("nonsense"), None);
+}
+
+#[test]
+fn text_lists_the_places_in_the_first_message_and_each_plan_push() {
+    let places = vec![
+        "knoll: a raised knoll (2 cells, closed)".to_owned(),
+        "gully: a dry gully (1 cells, open)".to_owned(),
+    ];
+    let a = json!({"zones": {}, "classes": {}});
+    let one = first_message(&a, &json!({"id": "calm"}), &places, "r1");
+    assert!(
+        one.contains(
+            "\n\nPlan:\n{\"id\":\"calm\"}\n\nplaces:\n  knoll: a raised knoll (2 cells, closed)\n  gully: a dry gully (1 cells, open)\n\nRun: r1\n"
+        ),
+        "{one}"
+    );
+    assert!(one.contains("open_place"));
+    let plan: RoomPlan = serde_json::from_value(json!({
+        "id": "calm", "note": "quiet", "pace_target": [0.2, 0.3, 0.4, 0.5, 0.6],
+        "threat_points": 40, "verbs": ["open_place"], "skulls": [],
+        "sun": null, "rules": []
+    }))
+    .unwrap();
+    let text = plan_text(&plan, &places);
+    let (head, tail) = text.split_once("\nplaces:\n").unwrap();
+    assert!(head.starts_with("[plan calm] {"));
+    assert_eq!(
+        tail,
+        "  knoll: a raised knoll (2 cells, closed)\n  gully: a dry gully (1 cells, open)"
+    );
+    assert!(!text.contains("seed"), "the spec is never shown");
 }
