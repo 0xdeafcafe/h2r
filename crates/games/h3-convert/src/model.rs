@@ -148,21 +148,6 @@ pub(crate) mod instances;
 mod sky_attachment;
 pub(crate) use sky_attachment::attach_sky_child;
 
-// Only an unused resource-table slot is eligible. A mismatched owner,
-// partial record, or out-of-range datum must still fail resource_of.
-fn vacant_geometry(e: &h3_map::resource::ResourceEntry) -> bool {
-    e.is_empty()
-        && e.parent.is_none()
-        && e.salt == u16::MAX
-        && e.flags == 0
-        && e.words == [0; 3]
-        && e.bits == 0
-        && e.segment == -1
-        && e.root == 0
-        && e.fixups == (0, 0)
-        && e.definition_fixups == (0, 0)
-}
-
 fn indexed_buffers(
     path: &str,
     index: usize,
@@ -311,7 +296,7 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
     let zone = set.main.zone()?;
     let datum = int(r, "zone_asset_datum")? as u32;
     let index = (datum & 0xffff) as usize;
-    let buffers = if datum != u32::MAX && zone.resources.get(index).is_some_and(vacant_geometry)
+    let buffers = if datum != u32::MAX && zone.resources.get(index).is_some_and(h3_map::resource::ResourceEntry::is_vacant)
         && let Some(resources) = &set.resources
     {
         let rows = resources.model_geometry(&path, &tag)?;

@@ -1,4 +1,4 @@
-//! A stripped render model keeps its own meshes. Only the buffer resource
+//! A stripped model or graph keeps its own tag. Only the buffer resource
 //! may come from the disc index, and only for a genuinely vacant slot.
 use super::{ResourceIndex, SourceSpan};
 use crate::bitmap::Span;
@@ -10,7 +10,8 @@ use std::io::{Read, Seek};
 use std::sync::{Arc, OnceLock};
 
 // zone.types GUID of the Xbox 360 render_geometry resources.
-const GEOMETRY: [u8; 16] = 0x8aeb8021_f60a4164_970c7091_23365545u128.to_be_bytes();
+pub(super) const GEOMETRY: [u8; 16] = 0x8aeb8021_f60a4164_970c7091_23365545u128.to_be_bytes();
+pub(super) const ANIMATION: [u8; 16] = 0x09439be6_3bda48b1_9947ad2e_a1280611u128.to_be_bytes();
 
 type Cached<T> = OnceLock<std::result::Result<T, String>>;
 
@@ -32,7 +33,7 @@ struct Row {
     definitions: Option<(u32, u32)>,
     source: SourceSpan,
     end: usize,
-    layout: Cached<(Layout, ResourceData)>,
+    layout: Cached<(Identity, ResourceData)>,
 }
 
 // A large page can hold several missing parts of one model. Inflate once
@@ -44,14 +45,23 @@ struct Slices {
 }
 
 #[derive(Default)]
-pub(super) struct Models {
+pub(super) struct Streams {
     missing: HashSet<String>,
     rows: HashMap<String, Vec<Row>>,
     pages: HashMap<PageKey, Slices>,
 }
 
-impl Models {
-    pub(super) fn index<R: Read + Seek>(&mut self, file: &str, map: &H3Map<R>, modes: &[TagId], zone: &Zone, play: &Play) {
+impl Streams {
+    pub(super) fn index<R: Read + Seek>(
+        &mut self,
+        file: &str,
+        map: &H3Map<R>,
+        tags: &[TagId],
+        zone: &Zone,
+        play: &Play,
+        guid: [u8; 16],
+    ) {
+        let code = FourCc::new(if guid == GEOMETRY { "mode" } else { "jmad" });
         let mut owners = HashSet::new();
         let mut starts: Vec<_> = play
             .segments
@@ -61,8 +71,8 @@ impl Models {
             .collect();
         starts.sort_unstable();
         for (index, e) in zone.resources.iter().enumerate() {
-            if zone.types.get(e.type_index as usize).map(|t| t.guid) != Some(GEOMETRY)
-                || map.tag_group(e.parent).ok() != FourCc::new("mode")
+            if zone.types.get(e.type_index as usize).map(|t| t.guid) != Some(guid)
+                || map.tag_group(e.parent).ok() != code
             {
                 continue;
             }
@@ -72,7 +82,7 @@ impl Models {
                 continue;
             };
             let Some((page, offset)) = seg.required() else { continue };
-            // Retail geometry has one primary span, with no size index.
+            // Both kinds use one primary span, with no size index.
             if seg.secondary_page != -1 || seg.secondary_offset != -1 || seg.size_indices != [-1; 2] {
                 continue;
             }
@@ -99,7 +109,7 @@ impl Models {
                 layout: OnceLock::new(),
             });
         }
-        for &id in modes {
+        for &id in tags {
             if !owners.contains(&id)
                 && let Some(name) = map.tag_name(id)
             {
@@ -160,9 +170,9 @@ fn layout(r: &Struct) -> Option<Layout> {
     })
 }
 
-impl<R: Read + Seek> ResourceIndex<R> {
-    pub(crate) fn finish_models(&mut self) {
-        let Models { missing, rows, pages } = &mut self.models;
+impl Streams {
+    fn finish(&mut self) {
+        let Streams { missing, rows, pages } = self;
         rows.retain(|name, _| missing.contains(name));
         missing.clear();
         rows.shrink_to_fit();
@@ -175,11 +185,17 @@ impl<R: Read + Seek> ResourceIndex<R> {
             page.ranges.dedup();
         }
     }
+}
 
-    fn model_slice(&self, row: &Row) -> Result<Arc<Vec<u8>>> {
+impl<R: Read + Seek> ResourceIndex<R> {
+    pub(crate) fn finish_models(&mut self) {
+        self.models.finish();
+        self.graphs.finish();
+    }
+
+    fn model_slice(&self, streams: &Streams, row: &Row) -> Result<Arc<Vec<u8>>> {
         let key = row.page_key();
-        let page = self
-            .models
+        let page = streams
             .pages
             .get(&key)
             .ok_or_else(|| Error::Page("unindexed model page".into()))?;
@@ -207,14 +223,26 @@ impl<R: Read + Seek> ResourceIndex<R> {
     /// Raw render_geometry candidates for an empty mode slot. The converter
     /// must compare the complete decoded buffers of all returned candidates.
     pub fn model_geometry(&self, name: &str, tag: &Tag) -> Result<Vec<(String, ResourceData)>> {
-        let mut matches = Vec::new();
-        let Some(rows) = self.models.rows.get(name) else {
-            return Ok(matches);
-        };
-        let Some(want) = layout(&tag.root) else { return Ok(matches) };
         if Some(tag.def.code) != FourCc::new("mode") {
             return Err(Error::Invalid(format!("{name}: expected a render model")));
         }
+        let Some(want) = layout(&tag.root) else { return Ok(Vec::new()) };
+        self.candidates(&self.models, name, tag, Identity::Mesh(want))
+    }
+
+    /// Groups from copies of the same graph with matching clip, skeleton
+    /// and resource membership. The caller checks the actual member bytes.
+    pub fn animation_group(&self, name: &str, tag: &Tag, group: usize) -> Result<Vec<(String, ResourceData)>> {
+        if Some(tag.def.code) != FourCc::new("jmad") {
+            return Err(Error::Invalid(format!("{name}: expected an animation graph")));
+        }
+        let Some(want) = graph_layout(&tag.root, group) else { return Ok(Vec::new()) };
+        self.candidates(&self.graphs, name, tag, want)
+    }
+
+    fn candidates(&self, streams: &Streams, name: &str, tag: &Tag, want: Identity) -> Result<Vec<(String, ResourceData)>> {
+        let mut matches = Vec::new();
+        let Some(rows) = streams.rows.get(name) else { return Ok(matches) };
         for row in rows {
             let origin = format!("{} resource {}", row.file, row.index);
             let (key, data) = row
@@ -223,11 +251,21 @@ impl<R: Read + Seek> ResourceIndex<R> {
                     let file = self.files.get(&row.file).ok_or("missing model source")?;
                     let mut mem = file.lock().map_err(|_| "resource stream poisoned")?;
                     let model = read_root(&mut *mem, row.entry.parent, row.address, tag.def).map_err(|e| e.to_string())?;
-                    let datum = model.root.int("zone_asset_datum").ok_or("no geometry datum")?;
-                    if (datum & 0xffff) as usize != row.index || (datum >> 16) as u16 != row.entry.salt {
-                        return Err("model does not reference its indexed geometry".into());
-                    }
-                    let key = layout(&model.root).ok_or("missing source model layout")?;
+                    let datum = ((row.entry.salt as u32) << 16) | row.index as u32;
+                    let key = match &want {
+                        Identity::Mesh(_) => {
+                            if model.root.int("zone_asset_datum").map(|d| d as u32) != Some(datum) {
+                                return Err("model does not reference its indexed geometry".into());
+                            }
+                            Identity::Mesh(layout(&model.root).ok_or("missing source model layout")?)
+                        }
+                        Identity::Clips { .. } => {
+                            let groups = model.root.block("tag_resource_groups").ok_or("no resource groups")?;
+                            let i = groups.iter().position(|g| g.int("zone_asset_datum").map(|d| d as u32) == Some(datum))
+                                .ok_or("graph does not reference its indexed group")?;
+                            graph_layout(&model.root, i).ok_or("missing animation group layout")?
+                        }
+                    };
                     let data = ResourceData::read_definition(&mut *mem, row.definitions, row.index, &row.entry)
                         .map_err(|e| e.to_string())?;
                     Ok((key, data))
@@ -237,7 +275,7 @@ impl<R: Read + Seek> ResourceIndex<R> {
             if *key == want {
                 let mut data = (*data).clone();
                 let payload = self
-                    .model_slice(row)
+                    .model_slice(streams, row)
                     .map_err(|e| Error::Page(format!("{name}: {origin}: {e}")))?;
                 data.primary = Some((payload, 0));
                 matches.push((origin, data));
@@ -245,4 +283,37 @@ impl<R: Read + Seek> ResourceIndex<R> {
         }
         Ok(matches)
     }
+}
+
+#[derive(PartialEq)]
+enum Identity {
+    Mesh(Layout),
+    Clips { group: usize, references: i64, nodes: Vec<Struct>, clips: Vec<Vec<Value>> },
+}
+
+// String IDs relocate. The binding is the ordered hierarchy, node and
+// production checksums, and ordered member descriptors up to frame_events.
+// Events and named references stay on the requesting map.
+fn graph_layout(root: &Struct, group: usize) -> Option<Identity> {
+    let references = root.block("tag_resource_groups")?.get(group)?.int("reference_count")?;
+    let mut nodes = root.block("skeleton_nodes")?.to_vec();
+    for node in &mut nodes {
+        node.values[node.def.index("name")?] = Value::StringId(0);
+    }
+    let animations = root.block("animations")?;
+    if references <= 0 || nodes.is_empty() || animations.is_empty() {
+        return None;
+    }
+    let mut clips = Vec::with_capacity(animations.len());
+    for clip in animations {
+        if matches!(clip.int("production_checksum")?, 0 | -1)
+            || matches!(clip.int("node_list_checksum")?, 0 | -1)
+        {
+            return None;
+        }
+        let start = clip.def.index("weight")?;
+        let end = clip.def.index("frame_events")?;
+        clips.push(clip.values.get(start..end)?.to_vec());
+    }
+    Some(Identity::Clips { group, references, nodes, clips })
 }

@@ -384,6 +384,7 @@ The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 
 | Step | How |
 |---|---|
 | tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
+| vacant animation groups | The [graph reader](animation.md#the-graph) accepts matching members from the disc index for a wholly stripped graph. Missing or conflicting copies remain errors. |
 | vacant model geometry | The disc index keeps [buffer records](objects.md#render-models) for paths with missing geometry. Workers share the requested page slices and read each matching layout once. |
 | placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |
 | structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |

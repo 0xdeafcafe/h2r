@@ -163,11 +163,11 @@ fn only_a_vacant_slot_can_use_indexed_geometry() {
         parent: H3Id(u32::MAX), salt: u16::MAX, type_index: 0xff, flags: 0, words: [0; 3], bits: 0,
         segment: -1, root: 0, fixups: (0, 0), definition_fixups: (0, 0),
     };
-    assert!(vacant_geometry(&empty));
-    assert!(!vacant_geometry(&ResourceEntry { parent: H3Id(0x1234), ..empty }));
-    assert!(!vacant_geometry(&ResourceEntry { type_index: 1, ..empty }));
-    assert!(!vacant_geometry(&ResourceEntry { segment: 0, ..empty }));
-    assert!(!vacant_geometry(&ResourceEntry { fixups: (1, 8), ..empty }));
+    assert!(ResourceEntry::is_vacant(&empty));
+    assert!(!ResourceEntry::is_vacant(&ResourceEntry { parent: H3Id(0x1234), ..empty }));
+    assert!(!ResourceEntry::is_vacant(&ResourceEntry { type_index: 1, ..empty }));
+    assert!(!ResourceEntry::is_vacant(&ResourceEntry { segment: 0, ..empty }));
+    assert!(!ResourceEntry::is_vacant(&ResourceEntry { fixups: (1, 8), ..empty }));
 }
 
 #[test]

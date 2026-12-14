@@ -138,7 +138,7 @@ pub fn open_set<R: Read + Seek>(
     Ok(set)
 }
 
-/// Scan the source disc once for bitmap, sound and model buffer definitions with populated
+/// Scan the source disc once for bitmap, sound, model buffer and animation group definitions with populated
 /// rows. Page data stays on disc until the exporter requests a specific
 /// asset. An unreadable source is reported without blocking other exports.
 pub fn resource_index<R: Read + Seek>(

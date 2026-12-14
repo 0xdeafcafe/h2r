@@ -69,7 +69,8 @@ use crate::h3_store_losses::{self, Loss};
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
 /// Bind named sky children at node zero, link Warehouse cleanup and the Hangar return, and convert diffuse halograms.
-pub const CONVERTER: u32 = 237;
+/// Recover missing graph members only when the disc copies agree.
+pub const CONVERTER: u32 = 239;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the

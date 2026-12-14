@@ -94,6 +94,21 @@ impl ResourceEntry {
     pub fn is_empty(&self) -> bool {
         self.type_index == 0xff
     }
+
+    /// A wholly unused resource slot. An empty type alone does not allow
+    /// reading a different map's payload for a damaged or partial entry.
+    pub fn is_vacant(&self) -> bool {
+        self.is_empty()
+            && self.parent.is_none()
+            && self.salt == u16::MAX
+            && self.flags == 0
+            && self.words == [0; 3]
+            && self.bits == 0
+            && self.segment == -1
+            && self.root == 0
+            && self.fixups == (0, 0)
+            && self.definition_fixups == (0, 0)
+    }
 }
 
 /// The `zone` tag's resource types and resource table.
@@ -517,7 +532,7 @@ pub struct MapSet<R> {
     /// Pages [`MapSet::cached_page`] has inflated, by page index: a level's
     /// geometry and collision share one large page.
     pub cache: HashMap<usize, Arc<Vec<u8>>>,
-    /// Source bitmap, sound and model buffer records from the same export, shared across levels.
+    /// Source bitmap, sound, model buffer and animation group records from the same export, shared across levels.
     pub resources: Option<Arc<crate::resource_index::ResourceIndex<R>>>,
 }
 
