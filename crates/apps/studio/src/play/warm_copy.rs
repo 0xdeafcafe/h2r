@@ -243,7 +243,10 @@ impl Play {
             return;
         }
         let Some((level, store)) = app.loads.opening_target() else {
-            if app.loads.keep_renderer_warm && !app.loads.busy() && app.session.map_name().is_none()
+            // The first window frame precedes Startup::run. Wait for its
+            // selected disc so a custom source never boots the default ISO.
+            if app.loads.keep_renderer_warm && app.source().and_then(launch::source_disc).is_some()
+                && !app.loads.busy() && app.session.map_name().is_none()
                 && self.opening.is_none()
             {
                 self.opening_attempt = Some(generation);
