@@ -2030,7 +2030,7 @@ impl Cx<'_, '_> {
         if self.st.open_alone && self.trail.is_none() {
             texts.insert(0, "Open alone".to_owned());
         }
-        texts.iter().map(|t| ghost(t) + gap).sum()
+        texts.iter().map(|t| ghost(t.as_str()) + gap).sum()
     }
 
     /// An element's commands: **Open alone** (in the Tags tool), Duplicate,
