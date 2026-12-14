@@ -2257,9 +2257,14 @@ impl Play {
                     self.controller = s.controller;
                     self.status = Some(s);
                     // The tag index is asked for once the level has loaded.
+                    // A held launch can already name its map and return
+                    // no load progress before activation finishes. Do not
+                    // settle its edit lease on that provisional index.
                     if self.has_method(agent_proto::hot::method::EDIT_MAP)
                         && !self.edits.map_requested
                         && self.game_load().is_none()
+                        && !(app.pairing.held && self.edits.own_start
+                            && self.reload_copy.is_none() && self.world_cut.waiting())
                     {
                         self.edits.map_requested = true;
                         self.call(
