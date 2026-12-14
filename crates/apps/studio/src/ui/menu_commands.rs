@@ -225,21 +225,12 @@ fn structure_command(app: &mut App, dialogs: bool, item: WindowItem) {
             else {
                 return;
             };
-            let options = structure_import::Options::default();
-            let done = if item == ImportMesh {
-                app.import_mesh(&file, None, starter_map::Kind::Multiplayer, "empty", options, false)
+            if item == ImportMesh {
+                app.run_import_mesh(&file);
             } else {
-                match app.structure_package() {
-                    Some(name) => app.replace_structure(&name, &file, options),
-                    None => return,
-                }
-            };
-            match done {
-                Ok(()) => {
-                    app.bake_when_built();
-                    app.info(format!("building a map from {}", file.display()))
-                }
-                Err(why) => app.error(why.to_string()),
+                // Replace overwrites the level's edits: ask first
+                // (ui/mesh_ask.rs).
+                app.mesh_ask = Some(crate::app::structure::MeshAsk { file, new_map: false });
             }
         }
         ExportStructure => {

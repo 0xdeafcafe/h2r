@@ -346,6 +346,9 @@ pub enum FileDrop {
     Item(DropKind),
     /// A map, a disc image or a folder: it opens as the source.
     Source,
+    /// A .glb, .gltf or .obj: a new map from it, or a replacement of the
+    /// open New map package's structure (`App::mesh_drop`).
+    Mesh,
     /// Not imported: why.
     Refused(String),
 }
@@ -365,16 +368,7 @@ impl FileDrop {
                     .into(),
             ),
             Some("map" | "iso") | None => FileDrop::Source,
-            Some("obj") => FileDrop::Refused(
-                "Studio has no .obj importer: a model item is a YAML description beside its atlas \
-                 PNG (import.model)"
-                    .into(),
-            ),
-            Some("glb" | "gltf") => FileDrop::Refused(
-                "a .glb or .gltf is read for its animation only (anim.transfer, from the Animation \
-                 window); a model item is a YAML description beside its atlas PNG (import.model)"
-                    .into(),
-            ),
+            Some("glb" | "gltf" | "obj") => FileDrop::Mesh,
             Some(other) => FileDrop::Refused(format!(
                 "Studio does not import .{other} files: it takes a .wav, a .png, a model .yaml, a \
                  .map, a disc image or a folder of maps"
@@ -388,6 +382,7 @@ impl FileDrop {
         match self {
             FileDrop::Item(kind) => Ok(format!("import {name} as a {} item", kind.id())),
             FileDrop::Source => Ok(format!("open {name} as the source")),
+            FileDrop::Mesh => Ok(format!("import {name} as a mesh")),
             FileDrop::Refused(why) => Err(why.clone()),
         }
     }
@@ -1552,9 +1547,16 @@ impl App {
                 if files.is_empty() {
                     return Err("no file was dropped".into());
                 }
+                // A mesh starts or replaces a map: it is dropped alone.
+                if files.len() > 1 && files.iter().any(|f| FileDrop::of(f) == FileDrop::Mesh) {
+                    return Err("a mesh is dropped on its own, one at a time".into());
+                }
                 let mut does = Vec::new();
                 for file in files {
-                    does.push(FileDrop::of(file).does(file)?);
+                    does.push(match FileDrop::of(file) {
+                        FileDrop::Mesh => self.mesh_drop_does(file)?,
+                        other => other.does(file)?,
+                    });
                 }
                 Ok(does.join("; "))
             }
@@ -1655,6 +1657,7 @@ impl App {
                             file: file.clone(),
                             package: package.clone(),
                         }),
+                        FileDrop::Mesh => self.mesh_drop(file.clone()),
                         FileDrop::Refused(why) => return Err(why),
                     }
                 }
@@ -1765,7 +1768,7 @@ impl App {
             FileDrop::Source => [ToolKind::Scenario, ToolKind::Textures]
                 .into_iter()
                 .find(|t| self.tool_dirty(*t)),
-            FileDrop::Item(_) | FileDrop::Refused(_) => None,
+            FileDrop::Item(_) | FileDrop::Mesh | FileDrop::Refused(_) => None,
         })
     }
 
@@ -2003,15 +2006,16 @@ mod tests {
         assert_eq!(of("lockout.map"), FileDrop::Source);
         assert_eq!(of("halo2.iso"), FileDrop::Source);
         assert_eq!(of("/games/maps"), FileDrop::Source);
-        for (file, word) in [("crate.obj", ".obj"), ("walk.glb", "animation"), ("notes.docx", ".docx")] {
-            match of(file) {
-                FileDrop::Refused(why) => assert!(why.contains(word), "{why}"),
-                other => panic!("{file}: {other:?}"),
-            }
+        for file in ["crate.obj", "walk.glb", "yard.GLTF"] {
+            assert_eq!(of(file), FileDrop::Mesh, "{file}");
+        }
+        match of("notes.docx") {
+            FileDrop::Refused(why) => assert!(why.contains(".docx"), "{why}"),
+            other => panic!("notes.docx: {other:?}"),
         }
         let wav = Path::new("/tmp/boing.wav");
         assert_eq!(FileDrop::of(wav).does(wav), Ok("import boing.wav as a sound item".into()));
-        assert!(FileDrop::of(Path::new("a.obj")).does(Path::new("a.obj")).is_err());
+        assert_eq!(FileDrop::of(Path::new("a.obj")).does(Path::new("a.obj")), Ok("import a.obj as a mesh".into()));
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod inspect;
 mod layout;
 mod light;
 mod light_bake;
+mod mesh_ask;
 mod imports_panel;
 mod light_dialog;
 mod lightmaps_window;
@@ -1991,6 +1992,7 @@ impl Studio {
     }
 
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        mesh_ask::draw(ui, app);
         // Unsaved changes.
         if app.pending().is_some() && app.edits.picker.is_none() && !ui.is_popup_open(UNSAVED) {
             ui.open_popup(UNSAVED);

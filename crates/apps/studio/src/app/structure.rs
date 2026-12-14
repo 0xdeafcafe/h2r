@@ -106,6 +106,23 @@ pub fn read_report(dir: &Path) -> serde_json::Value {
         .unwrap_or(serde_json::Value::Null)
 }
 
+/// What a replace says before it runs: the structure and the level's edits
+/// made in Studio are overwritten.
+pub fn overwrite_warning(package: &str) -> String {
+    format!(
+        "Replacing the structure of {package} overwrites the level: every edit made to it in Studio is lost."
+    )
+}
+
+/// A mesh the window asks about before it runs: the file, and whether a new
+/// map is a choice (a dropped mesh) or only Replace (File > Replace
+/// structure from mesh).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MeshAsk {
+    pub file: PathBuf,
+    pub new_map: bool,
+}
+
 impl App {
     /// The directory of package `name`; a name that is a path is refused.
     pub fn structure_package_dir(&self, name: &str) -> Result<PathBuf, StructureError> {
@@ -211,6 +228,65 @@ impl App {
             return Some("Open a map made by New map first");
         }
         self.session.is_dirty().then_some("Save the map first")
+    }
+
+    /// What dropping the mesh `file` on the window would do, or why it
+    /// cannot: a new map, or, with a New map package open, a question
+    /// ([`MeshAsk`]).
+    pub fn mesh_drop_does(&self, file: &Path) -> Result<String, String> {
+        if let Some(why) = self.import_mesh_off() {
+            return Err(why.to_owned());
+        }
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("the file");
+        let Some(package) = self.structure_package() else {
+            return Ok(format!("start a new map from {name}"));
+        };
+        Ok(match self.replace_structure_off() {
+            None => format!(
+                "ask: a new map from {name}, or replace the structure of {package}. {}",
+                overwrite_warning(&package)
+            ),
+            Some(why) => format!(
+                "ask: a new map from {name} (replacing the structure of {package} is off: {why})"
+            ),
+        })
+    }
+
+    /// Run a dropped mesh: a new map from it, or with a New map package
+    /// open the question ([`MeshAsk`]).
+    pub fn mesh_drop(&mut self, file: PathBuf) {
+        if self.structure_package().is_some() {
+            self.mesh_ask = Some(MeshAsk { file, new_map: true });
+        } else {
+            self.run_import_mesh(&file);
+        }
+    }
+
+    /// Start a new map from the mesh `file`, titled from its stem, as File >
+    /// New map from mesh does.
+    pub fn run_import_mesh(&mut self, file: &Path) {
+        let done = self.import_mesh(file, None, starter_map::Kind::Multiplayer, "empty", Options::default(), false);
+        self.mesh_started(file, done);
+    }
+
+    /// Replace the structure of the open New map package with the mesh
+    /// `file`, as File > Replace structure from mesh does.
+    pub fn run_replace_structure(&mut self, file: &Path) {
+        let Some(name) = self.structure_package() else {
+            return;
+        };
+        let done = self.replace_structure(&name, file, Options::default());
+        self.mesh_started(file, done);
+    }
+
+    fn mesh_started(&mut self, file: &Path, done: Result<(), StructureError>) {
+        match done {
+            Ok(()) => {
+                self.bake_when_built();
+                self.info(format!("building a map from {}", file.display()))
+            }
+            Err(why) => self.error(why.to_string()),
+        }
     }
 
     /// Why File > Export structure as GLB can't run, if it can't.
@@ -464,5 +540,13 @@ mod tests {
             Err(Invalid(_))
         ));
         assert!(matches!(app.export_structure(Path::new("level.glb"), 0, &ExportOptions::default()), Err(NoDocument(_))));
+    }
+}
+
+#[cfg(test)]
+impl App {
+    /// Show `name` as the open package, as opening it does.
+    pub(crate) fn open_package_for_test(&mut self, name: &str) {
+        self.opened_package = Some(name.to_owned());
     }
 }

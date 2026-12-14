@@ -1006,6 +1006,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
+    pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
     pub imports: imports::Imports,
     /// The playtest result the layers draw and the Playtest panel lists
@@ -1174,6 +1176,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            mesh_ask: None,
             imports: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
