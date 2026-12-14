@@ -742,6 +742,9 @@ mod enabled {
     ) -> Result<(hooks::Installed, game::plan::Game), String> {
         let mut features = hooks::Registry::new(page_switches());
         let nowhere = std::path::Path::new("");
+        // The data root when the page serves the store's levels from it
+        // (`crate::levels::serving`), else none.
+        let served = crate::levels::root();
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {
@@ -749,7 +752,7 @@ mod enabled {
                 rt,
                 vfs: k.vfs(),
                 settings: Some(settings.clone()),
-                data_root: nowhere,
+                data_root: served.as_deref().unwrap_or(nowhere),
                 packages: nowhere,
                 disc: nowhere,
                 live,

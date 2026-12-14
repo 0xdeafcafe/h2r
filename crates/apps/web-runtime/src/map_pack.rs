@@ -39,7 +39,7 @@ impl Installed {
     }
 }
 
-fn make_dirs(v: &mut MemoryBackend, path: &str) -> Result<(), String> {
+pub(crate) fn make_dirs(v: &mut MemoryBackend, path: &str) -> Result<(), String> {
     let mut at = String::new();
     for part in path.split('\\') {
         if !at.is_empty() {
@@ -56,7 +56,7 @@ fn make_dirs(v: &mut MemoryBackend, path: &str) -> Result<(), String> {
 
 /// `bytes` as the file at `path`, replacing one a kept disk has from
 /// the last visit.
-fn put(v: &mut MemoryBackend, path: &str, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn put(v: &mut MemoryBackend, path: &str, bytes: &[u8]) -> Result<(), String> {
     let e = |e: vfs::Error| format!("{path}: {e:?}");
     match v.create(path, false, 0) {
         Ok(()) => {}

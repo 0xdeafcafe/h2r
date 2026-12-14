@@ -137,6 +137,12 @@ mod page {
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 pub use page::{open, sync};
 
+/// A host build keeps nothing: its data root is the machine's own files.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+pub fn sync() -> Result<Option<Synced>, String> {
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

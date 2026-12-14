@@ -228,12 +228,36 @@ impl Storage {
     /// A VFS with `disc` ([`open_disc`]) on `\Device\CdRom0` and these
     /// partitions mounted.
     pub fn vfs(&self, disc: impl Backend + 'static) -> std::result::Result<Vfs, String> {
+        self.vfs_with(disc, None)
+    }
+
+    /// [`Storage::vfs`] with the store's levels served on Partition1, at the
+    /// content paths the map list install registered
+    /// (`vfs::level_map::LevelMapBackend::on_paths`), as `vfs::Vfs::with_storage` does.
+    pub fn vfs_with(
+        &self,
+        disc: impl Backend + 'static,
+        levels: Option<vfs::level_map::LevelServe>,
+    ) -> std::result::Result<Vfs, String> {
         let mut v = Vfs::new();
         v.mount(vfs::CDROM_DEVICE, disc).map_err(|e| format!("disc: mount: {e:?}"))?;
         for (i, p) in self.partitions.iter().enumerate() {
             let device = partition_device(i as u8 + 1);
-            v.mount(&device, p.clone())
-                .map_err(|e| format!("{device}: mount: {e:?}"))?;
+            let mounted = match (&levels, i) {
+                (Some(l), 0) => v.mount(
+                    &device,
+                    vfs::level_map::LevelMapBackend::on_paths(
+                        p.clone(),
+                        l.root.clone(),
+                        l.builds.clone(),
+                        l.active.clone(),
+                        l.paths.clone(),
+                    )
+                    .with_preview(l.preview.clone()),
+                ),
+                _ => v.mount(&device, p.clone()),
+            };
+            mounted.map_err(|e| format!("{device}: mount: {e:?}"))?;
         }
         Ok(v)
     }

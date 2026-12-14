@@ -115,6 +115,95 @@ pub fn convert(
     }))
 }
 
+/// What the boot's conversion said, for the page: `Ok` the notice line, `Err`
+/// the named error. `None` before it ran and when there was nothing to say.
+static OUTCOME: std::sync::Mutex<Option<Result<String, String>>> = std::sync::Mutex::new(None);
+
+/// The outcome of [`at_boot`], once.
+pub fn take_outcome() -> Option<Result<String, String>> {
+    OUTCOME.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
+fn say_outcome(o: Result<String, String>) {
+    let mut slot = OUTCOME.lock().unwrap_or_else(|e| e.into_inner());
+    // The first stop is the one the visitor needs: later ones follow from it.
+    if !matches!(*slot, Some(Err(_))) {
+        *slot = Some(o);
+    }
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn log(line: &str) {
+    crate::host::log_line(line);
+}
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn log(line: &str) {
+    eprintln!("{line}");
+}
+
+/// Everything Halo 1 needs of the machine's boot, before its VFS is made
+/// (the native boot's order: the store is read, the map list installed
+/// and the levels served, then the VFS mounts, `boot::run`): the Halo 1
+/// disc converted when the page gave one ([`convert`], the outcome in
+/// [`take_outcome`]), the kept data root written
+/// (`crate::data_root::sync`), and with services the levels the store
+/// lists installed in the map list and served on Partition1
+/// (`crate::levels`). Nothing here stops the boot: Halo 2 runs without
+/// them, and the page says why.
+///
+/// Returns the level backend's inputs, `None` with no level in the store.
+pub fn at_boot(
+    extras: &ExtraDiscs,
+    halo2: std::sync::Arc<dyn vfs::ReadAt + Send + Sync>,
+    store: &crate::storage::Storage,
+) -> Option<vfs::level_map::LevelServe> {
+    let data = content::store::default_data_root();
+    let halo2 = halo2_disc(halo2);
+    let done = convert(extras, &halo2, &data, &mut |l| log(&l));
+    // What the import wrote is kept whether it finished or stopped.
+    let synced = crate::data_root::sync();
+    match (done, synced) {
+        (Ok(Some(c)), Ok(_)) => {
+            let line = c.line();
+            log(&line);
+            say_outcome(Ok(line));
+        }
+        (Ok(None), Ok(_)) => {}
+        (Err(e), _) => say_outcome(Err(e)),
+        (Ok(_), Err(e)) => say_outcome(Err(e)),
+    }
+    #[cfg(feature = "services")]
+    {
+        let level_serve = match crate::levels::prepare(&data, halo2) {
+            Ok(serve) => serve,
+            Err(e) => {
+                say_outcome(Err(format!("Halo 1: levels not listed: {e:#}")));
+                return None;
+            }
+        };
+        let serve = level_serve?;
+        match crate::levels::mirror_content(&data, store) {
+            // The install's files are made again each boot: not a change to keep.
+            Ok(n) => {
+                log(&format!("Halo 1: {n} map list files put on the data partition"));
+                let _ = store.take_changed();
+            }
+            Err(e) => {
+                say_outcome(Err(format!("Halo 1: levels not listed: {e}")));
+                return None;
+            }
+        }
+        crate::levels::serving(&data);
+        Some(serve)
+    }
+    #[cfg(not(feature = "services"))]
+    {
+        let _ = (halo2, store);
+        None
+    }
+}
+
 /// Halo 2's disc as the import reads it: the machine's shared reader.
 pub fn halo2_disc(reader: std::sync::Arc<dyn vfs::ReadAt + Send + Sync>) -> DiscRef {
     DiscRef::Reader { label: "Halo 2 disc".into(), reader }
@@ -151,5 +240,18 @@ mod tests {
         assert!(Converted { entered: 2, refused: 1, ..Default::default() }.line().contains("1 not listed"));
         let k = Converted { entered: 3, kept: 3, halo2_kept: true, ..Default::default() }.line();
         assert!(k.contains("3 already converted by an earlier visit and kept") && k.contains("Halo 2's tags kept too"), "{k}");
+    }
+}
+
+#[cfg(all(test, feature = "services"))]
+mod boot_tests {
+    use super::*;
+
+    #[test]
+    fn a_boot_with_no_halo_1_disc_and_no_kept_levels_says_nothing_and_serves_nothing() {
+        let halo2 = std::sync::Arc::new(crate::storage::SharedDisc::new(crate::disc::BytesDisc(vec![0; 16])));
+        let store = crate::storage::Storage::new(mappack_layout::HALO2_TITLE).unwrap();
+        assert!(at_boot(&ExtraDiscs::none(), halo2, &store).is_none());
+        assert!(take_outcome().is_none());
     }
 }

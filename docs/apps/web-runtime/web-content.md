@@ -100,8 +100,11 @@ into the tag store of the data root (`content::store::default_data_root`,
 `/data` here; its `tags` folder) with the converter `h2 import halo1`
 runs: `h1_import::import::import_discs`, the one implementation, which
 `cmd-h1`'s `h1_store_import::import` also calls. The page's worker
-calls `h2rt_halo1_import` once after `h2rt_init` when the Halo 1 disc is
-held (`gameWorker.ts`); nothing from the disc is served or baked.
+reads what the boot did with the disc through `h2rt_halo1_import` after
+`h2rt_init` (`gameWorker.ts`). The conversion runs inside the machine's
+boot, before its VFS is made (`halo1::at_boot`, called by `WebMachine::init`),
+as the native boot reads the store before the VFS mounts. Nothing from the
+disc is served or baked.
 
 | Input | Read as |
 |---|---|
@@ -133,6 +136,22 @@ extracted from this disc is recorded in `<tags>/web-extract.stamp` (the disc's
 size, the three maps' places, the extractor and tag file versions); a visit
 that finds the same stamp reads no map and says so.
 
+### Listing and loading the levels
+
+With levels in the store (`levels::has_levels`: `game::sandbox::store_levels`),
+`halo1::at_boot` does what the native boot does with them, in the same order and
+with the same functions, before the VFS is made:
+
+| Step | Native | Browser |
+|---|---|---|
+| Map list install | `new_maps::install_at_boot(data_root, disc)` over the disc's path | `new_maps::install_on` over `levels::ReaderDisc`: the map names and `mainmenu.map`'s level list (`new_maps::mainmenu_slots`) read from Halo 2's disc reader; the pictures of the disc's own entries are not read (`Disc::preview` says so) |
+| The install's files | the host folder that is Partition1 | `<data>/disk/Partition1/TDATA/<title>/$c`, put on the machine's Partition1 (`levels::mirror_content`) |
+| The levels | `store_status::level_serve` into `vfs::Config::levels` | `levels::serve` (the same call with no package set) into `Storage::vfs_with`, which mounts `vfs::level_map::LevelMapBackend` on Partition1 |
+| Data root of the feature plan | `opts.data_root` | `/data` when levels are served (`levels::serving`), none otherwise |
+
+A level the install or the store refuses is a named line on the console, and a
+failure of either stops the listing with a notice, not the boot.
+
 ### The data root
 
 The data root (`/data`) is `hostfs`'s file system. When the worker can open
@@ -141,8 +160,10 @@ handles (`openDataFiles` in `gameWorker.ts`), it calls `h2rt_data_open` and
 the runtime installs a `hostfs::PackFs` over them (`src/data_root.rs`,
 [hostfs.md](../../formats/hostfs/hostfs.md), "The pack").
 
-The import's work is then kept between visits: `h2rt_halo1_import` syncs the pack and index
-when it ends, even when it stopped on an error. A visit says on the hint line
+The worker opens the files and calls `h2rt_data_open` before `h2rt_init`, with
+or without a Halo 1 disc, so a visit without the disc still lists the levels
+an earlier one kept. The import's work is kept between visits: `halo1::at_boot` syncs the pack and index
+when the import ends, even when it stopped on an error. A visit says on the hint line
 what it found (`describe_opened`: files and MB kept, MB unused, or a damaged
 index it started again from) and what it skipped: Halo 2's tags kept (the
 stamp), each Halo 1 level kept (`already converted by an earlier visit`).
@@ -239,12 +260,15 @@ with an empty hard disk and every setting at its default.
 
 ## Not verified
 
-- Halo 1's conversion in a browser: that Halo 2's shared tags extract into
-  the data root's file system there and that this file system holds the
-  store, and that the
-  game's map list finds the converted levels under it (`game-core`'s
-  `new_maps` and `vfs::level_map` read the data root through `hostfs`).
-  The import has run natively only.
+- Halo 1 in a browser, none of it run there: that Halo 2's shared tags extract
+  into the data root's file system and that this file system holds the store;
+  that the map list shows the converted levels and that choosing one loads it
+  (`game-core`'s `new_maps` and `vfs::level_map` read the data root through
+  `hostfs`); that the feature plan runs with a data root (`/data`) in a
+  browser. Not done: the map select's categories (`map_select::prepare_at_boot`
+  wants the disc's path), the list pictures of the disc's own entries, and the
+  sandbox setting's agreement with the served levels beyond the plan's own
+  install. The import has run natively only.
 
 - The content set in a browser: that `workspace` and the rewrite run for
   `wasm32-unknown-unknown`, that our screens and the `glyphs` kit's marks
