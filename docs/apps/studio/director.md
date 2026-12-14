@@ -271,7 +271,7 @@ h2 studio director.terrain '{"prefix":"den","apply":true,"spec":{
     {"kind":"pad","at":[32,32],"radius":8,"z":3},
     {"kind":"ramp","from":[32,40,3],"to":[32,60,9],"width":6},
     {"kind":"hole","at":[10,50],"radius":2}],
-  "materials":{"flat":"starter/grass","steep":"starter/rock"}}}'
+  "materials":{"flat":"starter/human_floor","steep":"starter/covenant_rock"}}}'
 ```
 
 ## Not verified

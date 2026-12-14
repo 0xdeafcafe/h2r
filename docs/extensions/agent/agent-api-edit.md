@@ -379,7 +379,8 @@ the methods, tested there).
 is `quick` (the sun and sky fill, the default) or `draft` (flat). A hull
 has 1 to 64 faces, each a `ring` of 3 to 32 `[x, y, z]` corners wound
 counter-clockwise seen from outside, in world units, and a `material` (a
-starter material `starter/<name>`, `dev`, or a shader's tag path); its
+starter material `starter/<name>`, `dev`, or `shad:<tag path>` for a shader of
+the running map); its
 `planes` (up to 64 `[nx, ny, nz, d]`, unit normal, outward, `n . p = d`)
 are its collision. An instance has up to 16 hulls and the set up to 1024
 instances. A bad request names the field (`instances[3].hulls[0].faces[2].ring[1]`)
@@ -459,7 +460,7 @@ One patch of a `set`:
 | `z0` | world units, rounded to 1/512 | 0 |
 | `heights` or `flat` | `heights`: base64 of 4,225 little-endian `u16`, index `r * 65 + c` (`c` along +x, `r` along +y), each 1/512 wu above `z0`. `flat`: one number of world units above `z0` (0 to 127.998) for every sample. Exactly one | required |
 | `holes` | base64 of 512 bytes; bit `r * 64 + c`, bit 0 of byte 0 first; 1 is no ground in that cell | none |
-| `materials` | 1 to 4 names: `starter/<name>`, `dev` or a shader's tag path, 128 characters each | `["dev"]` |
+| `materials` | 1 to 4 names: `starter/<name>`, `dev` or `shad:<tag path>` (a shader of the running map), 128 characters each | `["dev"]` |
 | `weights` | base64 of 16,384 bytes, byte `(r * 64 + c) * 4 + k` for grid cell `(c, r)` and material `k`; weight on a material the patch does not name is refused | all on material 0 |
 | `solid` | bool: published to collision and Havok | `true` |
 | `reveal` | 0 to 1; below 1 with `solid` true is refused | 1 |
