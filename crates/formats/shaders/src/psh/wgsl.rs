@@ -831,15 +831,17 @@ fn xps_dl_normal(geo: vec3f, to_eye: vec3f) -> vec3f {
 // derivatives of the world position and of the bump stage's coordinates
 // `buv`. A fragment shader only.
 fn xps_dl_bump(n: vec3f, wpos: vec3f, buv: vec2f, tn: vec3f) -> vec3f {
+    // The derivatives come first: WebGPU takes them only in uniform control
+    // flow, and the return below depends on a texel.
+    let dp1 = dpdx(wpos);
+    let dp2 = dpdy(wpos);
+    let duv1 = dpdx(buv);
+    let duv2 = dpdy(buv);
     let l = length(tn);
     if l < 1e-6 {
         return n;
     }
     let b = tn / l;
-    let dp1 = dpdx(wpos);
-    let dp2 = dpdy(wpos);
-    let duv1 = dpdx(buv);
-    let duv2 = dpdy(buv);
     let dp2perp = cross(dp2, n);
     let dp1perp = cross(n, dp1);
     let t = dp2perp * duv1.x + dp1perp * duv2.x;
