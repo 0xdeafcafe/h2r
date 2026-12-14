@@ -23,6 +23,8 @@ forge-shapes = { path = "../../formats/forge-shapes" }
 # The structure: brushes built to faces, materials and collision.
 blockout-build = { path = "../blockout-build" }
 forge-build = { path = "../forge-build" }
+# A structure imported from a mesh file (`build_with`, `restructure`).
+structure-import = { path = "../structure-import" }
 # The placements and the derived package.
 scenario-edit = { path = "../scenario-edit", default-features = false }
 map.workspace = true
