@@ -332,58 +332,9 @@ impl UnitCalls {
     /// root it rides in down through every child (the seats' occupants, the
     /// held weapons, the siblings the team walk visits).
     fn reload(&mut self) {
-        let agrees = self
-            .cx
-            .read(|m| self.table.agrees_with(m))
-            .unwrap_or_else(|e| panic!("units: the objects array is unreadable after a callout: {e:?}"));
-        if !agrees {
-            self.table = self
-                .cx
-                .read(|m| ObjectTable::import(m))
-                .unwrap_or_else(|e| panic!("units: the objects array does not import after a callout: {e:?}"))
-                .unwrap_or_else(|| panic!("units: a callout removed the objects array"));
-            return;
-        }
-        let cap = self.table.capacity();
-        let mut root = self.unit.raw();
-        for _ in 0..cap {
-            self.refresh_one(root);
-            let parent = self.link(root, ObjectCore::PARENT);
-            if parent == NONE {
-                break;
-            }
-            root = parent;
-        }
-        let mut stack = vec![root];
-        let mut seen = 0;
-        while let Some(o) = stack.pop() {
-            seen += 1;
-            assert!(seen <= cap, "units: the object tree of {:?} loops", self.unit);
-            let mut child = self.link(o, ObjectCore::FIRST_CHILD);
-            while child != NONE {
-                self.refresh_one(child);
-                stack.push(child);
-                child = self.link(child, ObjectCore::NEXT_SIBLING);
-                seen += 1;
-                assert!(seen <= cap, "units: the siblings of {:?} loop", self.unit);
-            }
-        }
-        // A read again is not a change to write back.
-        self.table.clear_dirty();
-    }
-
-    /// Object `raw`'s slot read again from the arena; nothing when the
-    /// table holds no live object in it.
-    fn refresh_one(&mut self, raw: u32) {
-        let Some(h) = self.table.handle_at(raw as u16) else { return };
         self.cx
-            .read(|m| self.table.refresh(m, h))
-            .unwrap_or_else(|e| panic!("units: the slot of {raw:08x} is unreadable after a callout: {e:?}"));
-    }
-
-    /// A link of object `raw`, none when the table holds no such object.
-    fn link(&self, raw: u32, field: guest_layout::Off<Datum>) -> u32 {
-        self.table.at_slot_of(raw).map_or(NONE, |(_, r)| r.field(field).raw())
+            .read(|m| self.table.reload_after_call(m, self.unit.raw()))
+            .unwrap_or_else(|e| panic!("units: object reload after a callout failed: {e:?}"));
     }
 
     /// The guest body of `point` for the unit, through its hook chain, when a

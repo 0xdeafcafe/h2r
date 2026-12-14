@@ -278,6 +278,50 @@ fn counted() -> Synth {
     p
 }
 
+#[test]
+fn callout_reload_reuses_storage_and_tracks_allocations() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let raw = 0xef66_0004;
+    t.reload_after_call(&p.ram, raw).unwrap();
+    let buffers = |t: &ObjectTable| {
+        let mut ptrs = [0, 4].map(|slot| t.at_slot_of(slot).unwrap().1.body.as_ptr()).to_vec();
+        ptrs.push(t.bufs.body.as_ptr());
+        ptrs.sort_unstable();
+        ptrs
+    };
+    let initial = buffers(&t);
+    for slot in [0, 1, 4] {
+        p.body(slot).set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
+    }
+    t.reload_after_call(&p.ram, raw).unwrap();
+    assert_eq!(buffers(&t), initial);
+    for slot in [0, 4] {
+        assert_eq!(t.at_slot_of(slot).unwrap().1.body, guest_body(&p, slot as u16));
+    }
+    assert_ne!(t.at_slot_of(1).unwrap().1.body, guest_body(&p, 1));
+    assert!(t.dirty_slots().is_empty());
+    p.ram.write_bytes(synth::POOL + 0x40, &0xef68u16.to_le_bytes()).unwrap();
+    t.reload_after_call(&p.ram, raw).unwrap();
+    assert_eq!(t.next_salt(), 0xef68);
+    assert_eq!(t.at_slot_of(1).unwrap().1.body, guest_body(&p, 1));
+}
+
+#[test]
+fn failed_refresh_keeps_record_baseline_and_dirty_set() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let h = t.handle_at(1).unwrap();
+    let before = t.get(h).unwrap().clone();
+    let baseline = t.imported.get(1).cloned();
+    let dirty = t.dirty_slots();
+    p.header(1).set(&mut p.ram, ObjectHeader::BODY, 0xffff_0000).unwrap();
+    assert!(t.refresh(&p.ram, h).is_err());
+    assert_eq!(t.get(h).unwrap(), &before);
+    assert_eq!(t.imported.get(1), baseline.as_ref());
+    assert_eq!(t.dirty_slots(), dirty);
+}
+
 /// A table read earlier follows the guest for one object's tree (slot 4
 /// rides in slot 0) and leaves the slots outside it as they were read.
 #[test]

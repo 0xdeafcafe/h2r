@@ -205,6 +205,7 @@ mod tests {
         let l = h1::Light {
             flags: h1::Light::DYNAMIC,
             lens_flare_radius: 0.0,
+            radius_modifier: [1.0, 1.0],
             radius: 2.0,
             falloff_angle: std::f32::consts::PI,
             cutoff_angle: std::f32::consts::PI,

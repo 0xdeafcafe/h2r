@@ -4,11 +4,11 @@ Status: The Windows desktop host targets x86-64 MSVC. Playing a disc through to 
 Code: `crates/apps/app/src/shell.rs`, `crates/recompiler/emit/src/compile.rs`, `ship/platform/windows/env.sh`.
 Switch: [switches.md](../../runtime/switches.md).
 
-## Download and play on Windows
+## The packaged build
 
-Download `h2recomp-windows-x64.zip` from the rolling
-[`windows-latest` release](https://github.com/0xdeafcafe/h2r/releases/tag/windows-latest)
-(built from `master` by `windows.yml`) and unzip it. It holds:
+Nothing is published: a PC builds its own (below). `windows.yml`'s
+`package` job assembles the release build as a zip, kept as that run's
+artifact, to check that it starts on a machine with no LLVM. It holds:
 
 | File | What |
 | --- | --- |

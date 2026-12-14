@@ -186,7 +186,9 @@ pub fn load(source: &MapSource, dir: &Path, bsps: usize) -> Result<BotNav, Strin
         .read_file_range(0, bots::autonav::MAP_HEADER_LEN as u64)
         .map_err(|e| format!("reading the map's header: {e}"))?;
     let header = bots::autonav::MapHeader::parse(&header)?;
-    let name = header.name.clone();
+    // A store level of another game is keyed with its game, beside no
+    // Halo 2 map of its stem (`bots::cache::nav_key`).
+    let name = bots::cache::source_key(source.store_name().unwrap_or_default(), &header.name);
     let mut nav = BotNav {
         map: name.clone(),
         ..BotNav::default()

@@ -98,6 +98,7 @@ fn serve_levels(
             halo1_hud: e.hud == "halo1",
             halo3_hud: e.hud == "halo3",
             movement: e.movement.clone(),
+            game: game::sandbox::store_game_of(name),
             formats: e.format_table().unwrap_or_else(|why| {
                 // Never quietly Halo 2's: a tag the table cannot name
                 // keeps its format out of the native simulation, said here.
@@ -133,7 +134,7 @@ fn serve_levels(
 /// Open an imported level for the foreground nav worker using the sim's
 /// package selection, saved sandbox and level index. The worker retains
 /// the image through the loader's ordinary VFS source.
-pub fn nav_source(data: &Path, map: &str, stem: &str) -> anyhow::Result<Box<dyn bots::autonav::Source>> {
+pub fn nav_source(data: &Path, map: &str) -> anyhow::Result<Box<dyn bots::autonav::Source>> {
     use anyhow::Context;
     use std::sync::{Arc, Mutex};
 
@@ -154,10 +155,11 @@ pub fn nav_source(data: &Path, map: &str, stem: &str) -> anyhow::Result<Box<dyn 
     let mut vfs = vfs::Vfs::new();
     vfs.mount(vfs::CDROM_DEVICE, backend)?;
     let path = format!("{}\\maps\\{map}.map", vfs::CDROM_DEVICE);
-    // The path is qualified, but the worker and bot_glue both read the
-    // cache name from the rebuilt header. The fingerprint distinguishes
-    // same-name maps from different sources in that cache.
-    crate::bots_nav_auto::vfs_source(&Arc::new(Mutex::new(vfs)), stem, &path)
+    // The header names the level by its stem, so the source is keyed by
+    // the qualified map name (`halo1_beavercreek`): the worker files the
+    // mesh under that nav key (`bots::cache::nav_key`), as the game
+    // looks it up, never beside another game's level of the same stem.
+    crate::bots_nav_auto::vfs_source(&Arc::new(Mutex::new(vfs)), map, &path)
         .with_context(|| format!("opening rebuilt level {map} for bot navigation"))
 }
 

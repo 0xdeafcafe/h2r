@@ -59,6 +59,21 @@ sphere), `+0x38` and `+0x48` two colours as alpha, red, green, blue, `+0xac`
 a lens flare, `+0xf4` a duration on 59 lights in multiples of three (3 to
 180, ticks). Names D.
 
+Radius modifier (`+8`, `+0xc`; E, Halo 1 Xbox, 2026-12-14 at `b5afe71a`
+with `h2 disasm disc/halo1.iso`): the light update `0x00092a70` sets a
+scale to 1.0 (`0x00092b2e`) when the attachment's scale index (instance
+`+0x5e`) is -1, else reads the object's output of that index (`0x00092b50`).
+A dynamic light's radius is then the definition radius times
+`(1 - scale) * lower + scale * upper` (`0x00092cde` to `0x00092cfb`); the
+same scale blends the colour bounds (`0x00092b8f`). A static light stores its
+radius as is (`0x00092e84`).
+
+V on six maps (`h2 disasm` plus a read of every
+`ligh`): bounds 1 and 1 on 227 lights, 0 and 1 on six (the plasma rifle's
+`overcharge`, which the pistol attaches), 1 and 2 on six (the plasma
+grenade's), 0.1 and 0.3 on one (a static a50 light). Halo 2's retail `effects\generic_lights\overcharge`
+has intensity bounds 0 and 1 and a fixed radius of 0.7 (V, derelict).
+
 ### Dialogue (`udlg`)
 
 `crates/formats/tag-defs-data/defs/udlg.txt`: all 42 retail `udlg` round-trip. A Halo 2
@@ -100,6 +115,31 @@ both discs, read from the cache files):
 | 6, 7, 11, 12 | nothing | none | a kind that holds one is reported |
 
 ### Lens flares, debris and light fixtures (`lens`, `garb`, `lifi`)
+
+Reflection bounds, brightness source and rotation (E, Halo 1 Xbox, same
+method). The flare draw `0x000606b0` blends a reflection's radius (`+0x28`,
+`+0x2c`) and brightness (`+0x34`, `+0x38`) bounds by the entry's strength
+byte (`0x00060aa3`); a light's flare submit sets that byte from a value that
+starts at 1.0 (`0x00092ab4`, `0x00092ec1`), so an attached light's reflection
+shows its upper bounds, and its tint is the light's colour blended by the
+scale.
+
+Nothing in the loop reads `+0x30`. `+0x3c` indexes an array whose
+entry 0 is 1.0 and entries 1 to 3 are clamped angle terms (`0x00060947` to
+`0x00060a75`). The lens root's `+0x80` and `+0x84` are the turn function
+(`0x00060000`, modes 1 to 4) and its scale, added to the first reflection's
+angle (`0x00060c67`); Halo 2's `flare_pass::spin` has the same four modes,
+and retail Halo 2's `overcharge` lens holds function 3 and pi, as three Halo 1 lenses do.
+
+Halo 1's `weapons\plasma rifle\overcharge` lens, which the pistol attaches,
+has one reflection: radius 0 to 0.175, brightness 0 to 1, flags `0xc`, no
+sources. Retail Halo 2's has radius 0 to 0.25, brightness 0 to 1, flags 4.
+Over the 101 reflections of the six maps' lenses, brightness source 0 is on
+87, 2 on 10 and 3 on 4.
+
+Open: which Halo 2 value reaches `lens +0x13` (the strength byte of
+`0x0002e230`) for an attached light, its scale or 1 (`0x000c3340` pushes
+both as arguments to `0x0002dba0`).
 
 **Lens flares.** `crates/formats/tag-defs-data/defs/lens.txt` is the Halo 2 `lens` of
 [effects.md](../../../../formats/tags/effects.md); all 160 retail flares (and the one `garb`)
