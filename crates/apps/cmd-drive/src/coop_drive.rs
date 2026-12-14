@@ -309,6 +309,8 @@ pub struct Driver {
     /// screen after A on the players' screen.
     live_screen: Option<u32>,
     learn_live: bool,
+    /// The main menu's cursor row, from its list value's low 16 bits.
+    main_row: Option<u32>,
 }
 
 /// The main menu's lobby mode (-1).
@@ -354,6 +356,7 @@ impl Driver {
             lobby_mode: None,
             live_screen: None,
             learn_live: false,
+            main_row: None,
         }
     }
 
@@ -419,6 +422,16 @@ impl Driver {
                 }
             }
             if let Some((mut screen, mut row, mode)) = parse_screen(text) {
+                if screen.is_none()
+                    && self.menu_seen
+                    && let Some(n) = crate::bots_drive::none_line(text)
+                    && n.window == 5
+                    && n.mask == Some(1)
+                    && n.active.is_some()
+                    && n.active != self.live_screen
+                {
+                    self.main_row = n.value.map(|v| v & 0xffff).filter(|r| *r <= 5);
+                }
                 // The Live menu reads as no screen (run 20261214-153656):
                 // the window 5 screen learnt after A on the players' screen,
                 // under the main menu's lobby mode (the lobby reuses its
@@ -915,9 +928,20 @@ impl Driver {
     }
 
     /// On the main menu with an imported campaign to pick: A on Campaign.
+    /// The main menu remembers its row (runs 20261214-160933 and later
+    /// came back on Xbox Live): the presses from the row its list value
+    /// shows (row 0 when unknown) to `row`.
+    fn main_to(&self, row: u32, what: &str) -> Vec<Press> {
+        let from = self.main_row.unwrap_or(0);
+        let (button, n) = if from <= row { ("down", row - from) } else { ("up", from - row) };
+        (0..n).map(|_| press(button, what)).collect()
+    }
+
     fn start_pick(&mut self, now: u64) {
         self.picked = Picked::Doing;
-        self.queue = vec![press("a", "Campaign: the game picker")];
+        let mut q = self.main_to(0, "to Campaign");
+        q.push(press("a", "Campaign: the game picker"));
+        self.queue = q;
         self.step = Step::PickGame {
             at: now,
             tries: self.pick_tries,
@@ -1105,9 +1129,7 @@ impl Driver {
 
     /// On the main menu: DOWN to Xbox Live, A.
     fn go_live(&mut self, now: u64, tries: u32) {
-        let mut q: Vec<Press> = (0..MAIN_LIVE_ROW)
-            .map(|_| press("down", "to Xbox Live"))
-            .collect();
+        let mut q = self.main_to(MAIN_LIVE_ROW, "to Xbox Live");
         q.push(press("a", "Xbox Live (signs in)"));
         self.queue = q;
         self.step = Step::ToLive { at: now, tries };

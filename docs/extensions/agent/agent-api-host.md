@@ -595,6 +595,8 @@ or the game's UI state without UI watch. All are read-only except
   A Halo 2-only installation also reports `page`
   (`home`, `picker`, `options`, `levels`, `rally`, `difficulty`, `skulls`, `sandbox`, `review`, `dialog` or `other`),
   `game` (the selected campaign key on the game-specific pages),
+  `selected` (the campaign key the level lists follow, on every page, the
+  co-op lobby's Select Level dialog included),
   `rows`, `focused_row` (zero-based) and `focused`; unknown selection or
   focus is null. Home rows are `resume.<game>` for each available save,
   `new_campaign` and `co_op`. A focused save reports `card.save` with
