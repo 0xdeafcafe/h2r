@@ -3,7 +3,8 @@
 //! level (stage 3). The listener ([`sim_havok::halo::contact_filter`])
 //! refuses that contact only while the step drives a vehicle with a
 //! `phys`. A fixed seat with no `phys` keeps host collision. The match
-//! uses the same movement selection as the vehicle update. Two such vehicles
+//! uses the same movement selection as the vehicle update: the vehicle's
+//! game, and the `h1mv` entry its definition names (native or made). Two such vehicles
 //! with positive `phys` radii also pass each other ([`single`]).
 //!
 //! Without this the body, which has no gravity of its own (factor 0) and
@@ -63,16 +64,14 @@ impl Halo1Vehicles {
         b: Body,
         format: impl Fn(u32) -> TagFormat,
         gameplay: impl Fn() -> (MovementModel, bool),
-        steps: impl Fn() -> Arc<sim_objects::steps::MovementSteps>,
         j: &Journal,
     ) -> bool {
+        // The vehicle's game is Halo 1's; whether its definition names an
+        // entry (native or made) is [`single`]'s read, as the step's claim.
         let drives = |definition, address| {
-            let format = format(definition);
-            if format != TagFormat::Halo1 {
-                return false;
-            }
             let (model, own_game) = gameplay();
-            steps().vehicle_model(model, own_game || scripted(j, address) == Some(true), format) == MovementModel::Halo1
+            movement::vehicle_game(model, own_game || scripted(j, address) == Some(true), format(definition))
+                == MovementModel::Halo1
         };
         match (a, b) {
             (Body::Structure, Body::Object { kind: VEHICLE, definition, address })
@@ -98,7 +97,7 @@ impl ContactFilter for Halo1Vehicles {
     }
 
     fn rejects(&self, a: Body, b: Body, j: &Journal) -> bool {
-        Self::rejects_by(a, b, formats::of, || (movement::model(), movement::own_game()), sim_objects::steps::registered, j)
+        Self::rejects_by(a, b, formats::of, || (movement::model(), movement::own_game()), j)
     }
 }
 
@@ -120,10 +119,7 @@ mod tests {
         gameplay: impl Fn() -> (MovementModel, bool),
         j: &Journal,
     ) -> bool {
-        let mut steps = sim_objects::steps::MovementSteps::default();
-        crate::seam::register_in(&mut steps);
-        let steps = Arc::new(steps);
-        Halo1Vehicles::rejects_by(a, b, format, gameplay, || Arc::clone(&steps), j)
+        Halo1Vehicles::rejects_by(a, b, format, gameplay, j)
     }
 
     #[derive(Default)]
@@ -180,7 +176,7 @@ mod tests {
     }
 
     #[test]
-    fn halo1_physics_owns_structure_contacts_under_every_gameplay() {
+    fn halo1_physics_owns_structure_contacts_while_halo_1s_step_drives_the_vehicle() {
         let tags = vehicle_tags();
         let mut j = Journal::new(&tags);
         let a = object(VEHICLE, H1);
@@ -190,11 +186,15 @@ mod tests {
         };
         assert!(pair(MovementModel::Halo2, true, &j));
         assert!(pair(MovementModel::Halo1, false, &j));
+        // A Halo 2 vehicle with a made record, under Halo 1's gameplay.
+        assert!(rejects_by(a, wall, |_| TagFormat::Halo2, halo1, &j));
+        // Under Halo 2's or Halo 3's gameplay a Halo 1 vehicle runs Halo
+        // 2's update on its refit drive, but for recorded control or hover.
         for model in [MovementModel::Halo2, MovementModel::Halo3] {
-            for (flags, state) in [(0, 0), (1 << 22, 0), (0, 4), (1 << 23, 2)] {
+            for (flags, state, native) in [(0, 0, false), (1 << 22, 0, true), (0, 4, true), (1 << 23, 2, false)] {
                 j.put(0x9000 + 0x134, flags).unwrap();
                 j.put(0x9000 + 0x348, state).unwrap();
-                assert!(pair(model, false, &j));
+                assert_eq!(pair(model, false, &j), native, "{model} flags {flags:#x} state {state}");
                 assert!(!rejects_by(a, wall, |_| TagFormat::Halo2, || (model, false), &j));
             }
         }
@@ -237,16 +237,19 @@ mod tests {
         assert!(pair(a, a, &j));
         assert!(pair(a, b, &j) && pair(b, a, &j));
         assert!(!pair(a, object(0, OTHER), &j));
-        assert!(!rejects_by(a, b, |_| TagFormat::Halo2, halo1, &j));
-        // Two vehicles sharing a definition keep their native physics even
-        // when only one is under recorded control.
+        // Made records in Halo 2 vehicles, under Halo 1's gameplay.
+        assert!(rejects_by(a, b, |_| TagFormat::Halo2, halo1, &j));
+        // Under Halo 2's gameplay two vehicles sharing a definition pass
+        // through each other only while both are under recorded control
+        // or hover (each runs Halo 1's step); one on Halo 2's update
+        // collides.
         let second = Body::Object { kind: VEHICLE, definition: H1, address: 0xa000 };
         let swapped = || (MovementModel::Halo2, false);
         j.put(0x9134, 1 << 22).unwrap();
         j.put(0x9348, 0).unwrap();
         j.put(0xa134, 0).unwrap();
         j.put(0xa348, 0).unwrap();
-        assert!(rejects_by(a, second, format, swapped, &j));
+        assert!(!rejects_by(a, second, format, swapped, &j));
         j.put(0xa348, 4).unwrap();
         assert!(rejects_by(a, second, format, swapped, &j));
 
@@ -269,8 +272,8 @@ mod tests {
     }
 
     #[test]
-    fn a_vehicle_of_a_halo_2_tag_is_havoks_against_the_structure() {
-        // No format table installed: every tag is Halo 2's.
+    fn a_vehicle_naming_no_entry_is_havoks_against_the_structure() {
+        // No format table installed and no tags: no entry, whatever the gameplay.
         let tags = Tags::default();
         let j = Journal::new(&tags);
         assert!(!Halo1Vehicles.rejects(Body::Structure, object(VEHICLE, 0xe000_0001), &j));

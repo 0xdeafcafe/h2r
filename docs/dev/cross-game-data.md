@@ -287,6 +287,16 @@ The record sits at the vehicle's path in group `h1mv`; the source serves
 it with the level's tags. The reader's source (Halo 1's `h1mv`) is not
 changed. A wheeled vehicle with no donor of its type is a build error
 naming it, as is a friction point whose marker its render model lacks.
+
+At play the drive follows the gameplay model, by the data each
+definition carries ([physics.md](../games/h1/physics.md#which-objects)):
+
+| Gameplay | Vehicle | Runs |
+|---|---|---|
+| `halo1` | names an `h1mv` entry, native or made | Halo 1's step |
+| `halo1` | names none (a type the maker leaves alone) | a named gap, then Halo 2's update |
+| `halo2`, `halo3` | any | Halo 2's update; a converted one on its refit drive |
+| `halo2`, `halo3` | converted, no friction or hover points (not refit) | a named gap, then Halo 2's update |
 Two vehicles that share a model and need different markers or masses are
 an error too. Known limits: a Halo 3 donor's friction material index is
 copied as stored, not remapped to the level's globals; which step runs a
