@@ -565,6 +565,11 @@ impl Studio {
             )
             .filled(true)
             .build();
+        // The page in front and the body it draws, read before this frame
+        // picks its body; the two are compared once it has
+        // (docs/apps/studio/frame.md, "Pages and focus").
+        let page = app.front_page();
+        let expected = app.page_body(page);
         if app.frame.home || self.first_start(app) {
             let _t = crate::perf::span("ui.first_start");
             app.frame.body_drawn = Some("first_start");
@@ -623,6 +628,7 @@ impl Studio {
             app.frame.body_drawn = Some("dock");
             self.dock_body(ui, app, gpu, r.above, actions);
         }
+        app.check_body(page, expected);
         if app.frame.home && app.loads.busy() {
             // Returning Home during an open must leave Cancel reachable.
             self.footer(ui, app, r.drawer_row);
