@@ -443,7 +443,12 @@ impl OwnedPassInputs {
     }
 }
 
-type MemoEntries = std::collections::HashMap<u64, Vec<(OwnedPassInputs, Result<ObjectPass, String>)>>;
+#[derive(Default)]
+struct MemoEntries {
+    buckets: std::collections::HashMap<u64, Vec<(OwnedPassInputs, Result<ObjectPass, String>)>>,
+    // Distinct inputs, including hash collisions and cached refusals.
+    len: usize,
+}
 
 /// The compiled object passes of this process's loads, by input. The load
 /// that made them empties it ([`clear_pass_memo`]), so a map's results do
@@ -476,7 +481,7 @@ impl PassMemo {
         let hash = key.hash();
         {
             let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-            let found = guard.as_ref().and_then(|m| m.get(&hash)).and_then(|b| b.iter().find(|(k, _)| k.is(key)));
+            let found = guard.as_ref().and_then(|m| m.buckets.get(&hash)).and_then(|b| b.iter().find(|(k, _)| k.is(key)));
             if let Some((_, result)) = found {
                 self.hits.fetch_add(1, Relaxed);
                 return result.clone();
@@ -488,10 +493,11 @@ impl PassMemo {
         let result = compile();
         let mut guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let map = guard.get_or_insert_with(Default::default);
-        if map.values().map(Vec::len).sum::<usize>() >= PASS_MEMO_LIMIT {
-            map.clear();
+        if map.len >= PASS_MEMO_LIMIT {
+            map.buckets.clear();
+            map.len = 0;
         }
-        let bucket = map.entry(hash).or_default();
+        let bucket = map.buckets.entry(hash).or_default();
         if !bucket.iter().any(|(k, _)| k.is(key)) {
             let owned = OwnedPassInputs {
                 pass: key.pass,
@@ -509,6 +515,7 @@ impl PassMemo {
                 shine: key.shine,
             };
             bucket.push((owned, result.clone()));
+            map.len += 1;
         }
         result
     }
@@ -2832,8 +2839,10 @@ pub(crate) mod tests {
         assert_eq!(refused(&memo, &mut n).unwrap_err(), "refused");
         assert_eq!(refused(&memo, &mut n).unwrap_err(), "refused");
         assert_eq!(n, 1);
+        assert_eq!(memo.entries.lock().unwrap().as_ref().unwrap().len, 3);
         memo.clear();
         let _ = compile(WORLD);
         assert_eq!(made.get(), 3, "a cleared memo compiles again");
+        assert_eq!(memo.entries.lock().unwrap().as_ref().unwrap().len, 1);
     }
 }

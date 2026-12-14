@@ -134,6 +134,30 @@ fn files(checkout: &Path) -> Vec<File> {
     out
 }
 
+/// Read the same layouts as the draft preview in one checkout scan.
+/// As in `find`, the first file declaring a name wins.
+pub(super) fn check_layouts(app: &App, target: Option<&str>) -> (std::collections::HashMap<&'static str, Hud>, Vec<(String, String)>) {
+    let mut layouts = std::collections::HashMap::new();
+    let mut invalid = Vec::new();
+    if let Some(root) = app.ui_screens.edit.ours.package_checkout() {
+        for f in files(&root) {
+            match data::parse(&f.text) {
+                Ok(hud) => {
+                    layouts.entry(hud.name).or_insert(hud);
+                }
+                Err(e) => {
+                    let stem = f.path.file_name().and_then(|n| n.to_str())
+                        .and_then(|n| n.strip_suffix(".hud.yaml")).unwrap_or_default();
+                    if target.is_none_or(|t| t == stem) {
+                        invalid.push((stem.to_owned(), format!("{}: {e}", f.path.display())));
+                    }
+                }
+            }
+        }
+    }
+    (layouts, invalid)
+}
+
 /// The file of the HUD `name`: by its `name:`, else by its file stem.
 fn find(checkout: &Path, name: &str) -> Result<File, RpcError> {
     let all = files(checkout);

@@ -320,6 +320,57 @@ fn a_kit_built_from_a_tag_repository_has_the_bytes_of_the_invented_rows() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A fresh multiplayer build can hold separate player and AI bipeds.
+/// The native and selected kits share every character field except unit.
+#[test]
+fn builtin_cast_changes_only_the_authored_unit_on_a_fresh_map() {
+    use h1_campaign::ai::h2::Character;
+    use tags::geometry::TagView;
+
+    const PLAYER: &str = r"objects\characters\elite\elite_mp";
+    const CAST: &str = r"invented\cast\elite";
+    let mut set = testkit::court_set(false);
+    set.name = "lockout".into();
+    let player = set.find(FourCC(*b"bipd"), PLAYER).unwrap();
+    let cast = set
+        .add_tag(FourCC(*b"bipd"), CAST, TagPayload::Built(Block::zeroed(32)))
+        .unwrap();
+    let base = set.build().unwrap().0;
+    let tree = testkit::Tree::new();
+    testkit::write_elite_tree(tree.path());
+
+    let inspect = |path: &str, expected: TagId| {
+        let bytes = build_builtin_with_unit(&base, "lockout", tree.path(), path).unwrap();
+        let mut map = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
+        map.validate_checksum().unwrap();
+        assert_eq!(map.tag(PLAYER).unwrap().id, player);
+        assert_eq!(map.tag(CAST).unwrap().id, cast);
+        let scenario = ScenarioAi::read_map(&mut map).unwrap();
+        let tag = map.tag(ai::ELITE_PATH).unwrap();
+        let (id, address) = (tag.id, tag.location.unwrap().address);
+        assert_eq!(scenario.character_palette, [id]);
+        let mut payload = map.read_tag_bytes(id).unwrap();
+        let character = Character::read(&TagView::new(&payload, address)).unwrap();
+        assert_eq!(character.unit, expected);
+        // Mask the datum in the unit reference at +0x0c.
+        payload[0x10..0x14].fill(0);
+        (payload, scenario.squads, scenario.zones)
+    };
+    assert_eq!(inspect(PLAYER, player), inspect(CAST, cast));
+}
+
+#[test]
+fn builtin_cast_refuses_a_missing_biped_even_with_a_player_elite() {
+    let mut set = testkit::court_set(false);
+    set.name = "lockout".into();
+    let base = set.build().unwrap().0;
+    let tree = testkit::Tree::new();
+    testkit::write_elite_tree(tree.path());
+    let missing = r"invented\cast\missing";
+    let error = build_builtin_with_unit(&base, "lockout", tree.path(), missing).unwrap_err();
+    assert!(error.to_string().contains(missing), "{error:#}");
+}
+
 /// A source with no campaign Elite is refused, naming the Elite and the
 /// source; a missing row is refused by its property.
 #[test]
@@ -401,7 +452,7 @@ fn roomy(base: &[u8], fit: &[Fit]) -> Built {
         &Config::default(),
         &Labels::default(),
         None,
-        &ai::character::invented_rows(),
+        (&ai::character::invented_rows()).into(),
         0,
         0,
         false,
@@ -460,7 +511,7 @@ fn a_map_short_of_headroom_takes_the_fit_steps_in_order() {
     let labels = Labels::default();
     let elite = ai::character::invented_rows();
     let within = |available: u32| {
-        fit_within(&base, "court", Mode::Kit, &config, &labels, None, &elite, available)
+        fit_within(&base, "court", Mode::Kit, &config, &labels, None, (&elite).into(), available)
     };
     let full = roomy(&base, &[]);
     let merged = roomy(&base, &[Fit::MergeSectors]);

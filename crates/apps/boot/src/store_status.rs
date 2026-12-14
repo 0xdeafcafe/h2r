@@ -1,6 +1,9 @@
 //! `store.status` on the agent: the tag store at `<data>/tags`, the maps it
 //! can serve and whether this boot serves them (`store-maps`;
 //! docs/tools/workspace/asset-store.md, docs/extensions/agent/agent-api.md "The tag store").
+#[cfg(feature = "test-maps")]
+mod kits;
+
 use std::path::Path;
 
 use agent::{Access, Agent};
@@ -108,12 +111,14 @@ fn serve_levels(
         }
         game::sandbox::record(name, built);
     }));
+    #[cfg(feature = "test-maps")]
+    let builds = kits::shared(levels, store.clone());
+    #[cfg(not(feature = "test-maps"))]
     let builds = levels.shared();
     // A co-op host and guest compare the store's build identity of an
     // imported level (`game::coop_live`): never waiting on a build.
     let ids = builds.clone();
     game::sandbox::set_fingerprints(std::sync::Arc::new(move |map: &str| {
-        use vfs::level_map::LevelBuilds as _;
         let mut b = ids.0.try_lock().ok()?;
         b.id(map, vfs::level_map::NATIVE).ok().flatten()
     }));

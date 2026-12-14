@@ -75,6 +75,17 @@ lessons at `HUD_TRAINING_DRAW` (`0x1e6fe0`) unless the box has an explicit
 scripted message. This applies across HUD and sandbox choices and to resumed
 checkpoints. CE help and objectives keep their own visibility controls.
 
+On solo Normal, the Pillar of Autumn shows health before the pod opens.
+The shield and its warning mask stay hidden through target calibration.
+The shield appears and blinks at the start of the charge test. The tracker
+stays hidden until its lesson after the bridge.
+
+`h1_assets::text::hud` maps the unit HUD names from each game to the
+mission's component controls. `h1_runtime::h1_hud_text::controls` hides
+the extra empty inventory panels while both shield and tracker are hidden.
+Weapon widgets with the same names keep their own visibility rules.
+Co-op and other difficulties skip the calibration controls.
+
 Across all HUD styles, `h1_hud_text::mission_ink` gives scripted help and objectives a black one-pixel shadow. Help takes the mission's flash colour and opacity. Objectives keep their own colour and fade. Contextual prompts such as a vehicle exit use Halo 2's own prompt colours.
 
 At `HUD_TEXT_SETUP` the fourth stack argument points to the face colour
