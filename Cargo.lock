@@ -6058,6 +6058,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-geo"
+version = "0.1.0"
+dependencies = [
+ "tags",
+]
+
+[[package]]
 name = "level-light"
 version = "0.1.0"
 dependencies = [
