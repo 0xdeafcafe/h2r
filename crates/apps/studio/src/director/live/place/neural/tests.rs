@@ -50,6 +50,21 @@ fn measured_features_follow_the_solved_routes_and_roof() {
     assert_eq!(a[1], 0.);
     assert_eq!(a[2], 23. / 48.);
     assert!(a[4] > 0. && a[5] > 0.);
+    let shore = Layout::destination(
+        1,
+        Design {
+            kind: Kind::Shore,
+            ..Design::default()
+        },
+    )
+    .solve()
+    .unwrap();
+    let shore_relief = features(&shore).unwrap()[4];
+    assert!(a[4] < 1. && shore_relief < 1.);
+    assert_ne!(
+        a[4], shore_relief,
+        "freight and shore need distinct rim relief"
+    );
     let wide = Layout::destination(
         1,
         Design {
@@ -140,6 +155,7 @@ fn training_replays_and_the_held_out_family_cannot_change_weights() {
         let x = serde_json::from_value(row["features"].clone()).unwrap();
         assert_eq!(json!(model.score(x)), row["score"]);
     }
-    exported["normalization"]["max"][0] = json!(50);
+    assert_eq!(exported["normalization"]["max"][4], 96.);
+    exported["normalization"]["max"][4] = json!(48.);
     assert!(Model::parse(&exported).is_err());
 }

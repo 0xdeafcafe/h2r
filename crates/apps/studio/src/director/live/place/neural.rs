@@ -48,7 +48,7 @@ const NORMALIZATION: Normalization = Normalization {
         Feature::Overhead,
     ],
     min: [0., 0., 0., 1., 0., 0., 0.],
-    max: [48., 48., 48., 4., 48., 48., 1.],
+    max: [48., 48., 48., 4., 96., 48., 1.],
 };
 
 #[derive(Deserialize, Serialize)]
