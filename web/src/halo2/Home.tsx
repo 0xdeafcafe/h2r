@@ -24,6 +24,7 @@ import { IDLE_SECONDS, inRoom, leaveBy, phaseOf, viewSeat, wheelStep, type Phase
 import { BACK_KEYS, listNav } from "./nav";
 import { open, type Opened, type Progress } from "./disc";
 import { canBoot, check } from "./report";
+import { roomLaunch } from "./liftedRun";
 import { LiftedGame, type GameStage, type InstallReport } from "./LiftedGame";
 import { INSTALL_STEPS, createInstall, detailOf, stepOf, type InstallSnapshot, type InstallStepKey } from "./installState";
 import { mountMessageDialog } from "../dash/messageDialog";
@@ -102,6 +103,7 @@ export interface Where { root: RoomRoot; at: RoomAt }
 
 export function Home(props: { where: Accessor<Where> }) {
   const navigate = useNavigate();
+  const launch = roomLaunch(location.search);
   /** The game's address was added by `play` this visit, so Back can take it off. */
   let pushed = false;
   /** Come in from the dashboard: the camera starts inside the TV (RoomDoor.tsx). */
@@ -1257,7 +1259,8 @@ export function Home(props: { where: Accessor<Where> }) {
       <Show when={lifted() && opened()}>
         {(o) => (
           <div class="land-game" classList={{ "land-game-on": shown() !== "off", "land-game-glass": shown() === "glass", "land-game-full": shown() === "full", "land-game-tube": onTube() }} style={placed()}>
-            <LiftedGame opened={o()} onNote={setNote} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={gameFailed}              tube={() => feeding(shown(), warming())} small={() => drawsSmall(shown(), warming())}
+            <LiftedGame opened={o()} launch={launch} onNote={setNote} onQuit={quit} onStage={onStage} onInstall={onInstall} onError={gameFailed}
+              tube={() => feeding(shown(), warming())} small={() => drawsSmall(shown(), warming())}
               onPicture={(frame) => { const r = room(); if (r) r.feed(frame); else frame.close(); if (warming() === "tube") warm?.ready(); }}
               onSized={() => { if (warming() === "full") warm?.ready(); }}
               viewTaken bind={(api) => { game = api; }} />
