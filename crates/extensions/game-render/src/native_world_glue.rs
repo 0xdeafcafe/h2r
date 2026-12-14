@@ -1551,6 +1551,7 @@ impl WorldPass {
         let Some(mut selection) = gpu.select_unculled(parts) else {
             return logging::gap!(None, "world mirror: a part chosen for the mirror has no resident draw; the reflection has no world");
         };
+        selection.replay = true;
         let size = native_render::frame_graph::targets::game(1).expect("world mirror: accumulation target").size;
         gpu.select_accumulation_size(&mut selection, Some(size));
         gpu.animate_selection(&mut selection, self.time).expect("world mirror: BSP material animation");

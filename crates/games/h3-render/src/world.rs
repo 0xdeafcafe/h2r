@@ -1585,6 +1585,13 @@ impl ShaderFamily for H3World {
         writes
     }
 
+    /// The opaque pass has already set the exposure, animation time and
+    /// light list. Running frame_write again would clear the live sun and
+    /// shadow slots for both the reflection and the later transparent pass.
+    fn replay_write(&self, view: &ViewInputs) -> Vec<Write> {
+        vec![self.view_write(view)]
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }

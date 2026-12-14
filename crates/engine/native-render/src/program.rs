@@ -5576,7 +5576,9 @@ impl ProgramSet {
         let (prefix, rest) = bytes.split_at(VIEW_PREFIX);
         let (viewport, pixel) = rest.split_at(32);
         let mut writes = self.sampled_writes(view, selection);
-        writes.extend(self.families.iter().flat_map(|f| f.frame_write(view)));
+        writes.extend(self.families.iter().flat_map(|f| {
+            if selection.replay { f.replay_write(view) } else { f.frame_write(view) }
+        }));
         writes.extend(self.stipple_writes(view, selection, pixel));
         for material in selection.materials.keys() {
             if selection.constants.contains_key(material) || self.materials[material].program.needs_texaccum() {

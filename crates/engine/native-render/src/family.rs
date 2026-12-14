@@ -110,6 +110,13 @@ pub trait ShaderFamily: Send + Sync + 'static {
     /// `view`, made each frame ahead of the world's packets.
     fn frame_write(&self, view: &ViewInputs) -> Vec<Write>;
 
+    /// A mirror or probe replays the view after its opaque pass. Families
+    /// that keep lighting or exposure in separate buffers can leave those
+    /// untouched and write just the replay's projection and eye.
+    fn replay_write(&self, view: &ViewInputs) -> Vec<Write> {
+        self.frame_write(view)
+    }
+
     /// The unit vector towards the sun the family's level names, when it
     /// names one: the sun the Dynamic lighting row casts on the level.
     fn to_sun(&self) -> Option<[f32; 3]> {

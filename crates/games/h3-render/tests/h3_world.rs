@@ -1118,6 +1118,20 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
     let got: [u8; 4] = pixels[at..at + 4].try_into().unwrap();
     close(got, [want[0], want[1], want[2]], "culled packets");
+
+    // A mirror replays the same batch with its own eye. Any camera or
+    // light-list write here would overwrite the main pass's live state.
+    let mut mirror = view;
+    mirror.constants[7] = [1.0, 2.0, -5.0, 1.0];
+    let mut selection = selection;
+    selection.replay = true;
+    let replay = gpu.selection_draws_lit(F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE),
+        &selection, &mirror, native_render::lighting::Lighting::Dynamic).expect("mirror packets");
+    assert_eq!(replay.packets.len(), 1);
+    assert_eq!(replay.writes.len(), 1, "only the view block changes");
+    let (_, offset, bytes) = &replay.writes[0];
+    assert_eq!(*offset, 0);
+    assert!(bytes.ends_with(bytemuck::bytes_of(&mirror.constants[7])), "mirror eye");
 }
 
 /// The family's maps read through a sampler whose anisotropy follows the

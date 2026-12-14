@@ -389,6 +389,9 @@ impl PassStencil {
 #[derive(Default)]
 pub struct WorldSelection {
     pub texaccum: Option<(u32, u32)>,
+    /// A mirror or probe sharing the view's lighting and exposure
+    /// ([`crate::family::ShaderFamily::replay_write`]).
+    pub replay: bool,
     spans: Vec<(usize, usize, usize)>,
     pub(crate) materials: HashMap<u16, MaterialUse>,
     pub(crate) vertices: HashSet<(u16, Option<u32>)>,
