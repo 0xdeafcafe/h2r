@@ -26,6 +26,10 @@
 //! 3. **Portals.** Each input portal gives one [`ZonePortal`] per distinct
 //!    pair (cluster behind the node's plane, cluster in front) its portal
 //!    links join with two different clusters; one that joins none is idle.
+//! 4. **Leaks.** [`Zoned::idle_why`] says why an idle portal joins
+//!    nothing: it has no portal link ([`Idle::Solid`]), or the space
+//!    meets round it, and the fewest open links from the leaf in front of
+//!    one of its links to the leaf behind it is the route ([`Leak`]).
 //!
 //! With no portals every leaf is in cluster 0. Everything is in input
 //! order, so the result depends only on the input.
@@ -77,9 +81,92 @@ pub struct Zoned {
     /// Per cluster, the area of one-sided surfaces its leaves see the back
     /// of: open space seen from behind, inside a solid.
     pub behind: Vec<f64>,
+    /// Every open link, in the order `links` finds them (empty with no
+    /// portals).
+    pub open_links: Vec<OpenLink>,
+    /// Every portal link, in the order `links` finds them.
+    pub portal_links: Vec<PortalCross>,
+}
+
+/// Open space between two leaves across one node's plane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenLink {
+    /// The leaf in front of the node's plane, then the one behind.
+    pub leaves: [usize; 2],
+    /// The middle of its widest part.
+    pub centre: [f32; 3],
+    /// Its widest part's area over perimeter: about half the gap's width,
+    /// the measure [`MIN_WIDTH`] uses.
+    pub width: f32,
+}
+
+/// Part of an input portal between two leaves across one node's plane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PortalCross {
+    /// The input portal.
+    pub source: usize,
+    /// The leaf in front of the node's plane.
+    pub front: usize,
+    /// The leaf behind it.
+    pub back: usize,
+    /// The middle of the part, its wide pieces weighted by area.
+    pub centre: [f32; 3],
+}
+
+/// Why an input portal joins no two clusters.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Idle {
+    /// It has no portal link: it lies in solid, or every part of it
+    /// between two open leaves is under [`MIN_AREA`] or [`MIN_WIDTH`].
+    Solid,
+    /// The space meets round it.
+    Leak(Leak),
+}
+
+/// The fewest-links route through open space from one side of an idle
+/// portal to the other.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Leak {
+    /// The portal link's centre, each open link's centre in order, then
+    /// the portal link's centre again.
+    pub path: Vec<[f32; 3]>,
+    /// Open links on the route.
+    pub links: usize,
+    /// The least [`OpenLink::width`] on the route.
+    pub narrowest: f32,
+    /// The centre of that link (the first on a tie).
+    pub at: [f32; 3],
 }
 
 impl Zoned {
+    /// Why input portal `source` joins no two clusters; `None` when it
+    /// joins two (or is not an input portal).
+    ///
+    /// For each of its portal links in turn, a breadth-first search over
+    /// the open links from the leaf in front to the leaf behind, each
+    /// leaf's neighbours taken by lower leaf then lower link index; the
+    /// route with the fewest links is kept, the first on a tie. The result
+    /// depends only on the input.
+    pub fn idle_why(&self, source: usize) -> Option<Idle> {
+        if !self.idle.contains(&source) {
+            return None;
+        }
+        Tracer::new(self).why(self, source)
+    }
+
+    /// [`Zoned::idle_why`] for every idle portal, in `idle` order, with
+    /// one neighbour table for all of them.
+    pub fn idle_whys(&self) -> Vec<(usize, Idle)> {
+        if self.idle.is_empty() {
+            return Vec::new();
+        }
+        let tracer = Tracer::new(self);
+        self.idle
+            .iter()
+            .filter_map(|&s| tracer.why(self, s).map(|w| (s, w)))
+            .collect()
+    }
+
     /// The cluster of the leaf `p` is in; `None` in solid.
     pub fn cluster_at(&self, p: [f32; 3]) -> Option<u16> {
         query::locate(&self.compiled.bsp, p).and_then(|l| self.leaf_cluster.get(l).copied())
@@ -138,6 +225,106 @@ impl Zoned {
     }
 }
 
+/// Each leaf's neighbours across open links, for the leak search.
+struct Tracer {
+    /// Per leaf, (neighbour leaf, open link index), in that order.
+    next: Vec<Vec<(usize, usize)>>,
+}
+
+impl Tracer {
+    fn new(z: &Zoned) -> Self {
+        let leaves = z.leaf_cluster.len();
+        let mut next = vec![Vec::new(); leaves];
+        for (i, l) in z.open_links.iter().enumerate() {
+            let [a, b] = l.leaves;
+            if a == b || a >= leaves || b >= leaves {
+                continue;
+            }
+            next[a].push((b, i));
+            next[b].push((a, i));
+        }
+        for n in &mut next {
+            n.sort_unstable();
+        }
+        Self { next }
+    }
+
+    /// Why `source` joins nothing; `None` when some portal link of it has
+    /// no route (it then joins two clusters).
+    fn why(&self, z: &Zoned, source: usize) -> Option<Idle> {
+        let mut best: Option<Leak> = None;
+        let mut any = false;
+        for p in z.portal_links.iter().filter(|p| p.source == source) {
+            any = true;
+            let fewer_than = best.as_ref().map(|b| b.links);
+            let Some(route) = self.route(p.front, p.back, fewer_than) else { continue };
+            let mut path = Vec::with_capacity(route.len() + 2);
+            path.push(p.centre);
+            let (mut narrowest, mut at) = (f32::INFINITY, p.centre);
+            for &i in &route {
+                let l = &z.open_links[i];
+                path.push(l.centre);
+                if l.width < narrowest {
+                    narrowest = l.width;
+                    at = l.centre;
+                }
+            }
+            path.push(p.centre);
+            best = Some(Leak {
+                path,
+                links: route.len(),
+                narrowest,
+                at,
+            });
+        }
+        match best {
+            Some(leak) => Some(Idle::Leak(leak)),
+            None if !any => Some(Idle::Solid),
+            None => None,
+        }
+    }
+
+    /// The open links of the fewest-links route from leaf `from` to leaf
+    /// `to`, breadth first with each leaf's neighbours in order; `None`
+    /// with no route of at least one link and under `fewer_than` links.
+    fn route(&self, from: usize, to: usize, fewer_than: Option<usize>) -> Option<Vec<usize>> {
+        use std::collections::{HashMap, VecDeque};
+        if from == to || from >= self.next.len() || to >= self.next.len() {
+            return None;
+        }
+        // Per leaf reached: the leaf it was reached from, the link, and
+        // its depth in links.
+        let mut came: HashMap<usize, (usize, usize, usize)> = HashMap::new();
+        came.insert(from, (from, usize::MAX, 0));
+        let mut queue = VecDeque::from([from]);
+        while let Some(leaf) = queue.pop_front() {
+            let depth = came[&leaf].2 + 1;
+            if fewer_than.is_some_and(|f| depth >= f) {
+                return None;
+            }
+            for &(n, i) in &self.next[leaf] {
+                if came.contains_key(&n) {
+                    continue;
+                }
+                came.insert(n, (leaf, i, depth));
+                if n == to {
+                    let mut out = Vec::with_capacity(depth);
+                    let mut at = to;
+                    while at != from {
+                        let (prev, link, _) = came[&at];
+                        out.push(link);
+                        at = prev;
+                    }
+                    out.reverse();
+                    return Some(out);
+                }
+                queue.push_back(n);
+            }
+        }
+        None
+    }
+}
+
 /// Compiles `polygons` with `portals` as splitters and finds each leaf's
 /// cluster and the clusters each portal joins.
 pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Options) -> Result<Zoned> {
@@ -152,6 +339,8 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
             idle: Vec::new(),
             facing: Vec::new(),
             behind: Vec::new(),
+            open_links: Vec::new(),
+            portal_links: Vec::new(),
         });
     }
 
@@ -214,6 +403,28 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
             });
         }
     }
+    let narrow = |p: V3| p.map(|c| c as f32);
+    let open_links = found
+        .open
+        .iter()
+        .zip(&found.open_at)
+        .map(|(&(front, back), &(centre, width))| OpenLink {
+            leaves: [front, back],
+            centre: narrow(centre),
+            width: width as f32,
+        })
+        .collect();
+    let portal_links = found
+        .portal
+        .iter()
+        .zip(&found.portal_at)
+        .map(|(l, &centre)| PortalCross {
+            source: l.source,
+            front: l.front,
+            back: l.back,
+            centre: narrow(centre),
+        })
+        .collect();
     Ok(Zoned {
         compiled,
         leaf_cluster,
@@ -222,6 +433,8 @@ pub fn build_zoned(polygons: &[Polygon], portals: &[Vec<[f32; 3]>], opts: &Optio
         idle,
         facing,
         behind,
+        open_links,
+        portal_links,
     })
 }
 
@@ -235,7 +448,12 @@ struct PortalLink {
 struct Links {
     /// Leaves joined by open space.
     open: Vec<(usize, usize)>,
+    /// Per open link, its widest part's centre and area over perimeter
+    /// (`links` only; the reference leaves it empty).
+    open_at: Vec<(V3, f64)>,
     portal: Vec<PortalLink>,
+    /// Per portal link, the area-weighted centre of its wide parts.
+    portal_at: Vec<V3>,
     /// Per leaf, the area of one-sided surfaces it sees the front of.
     facing: Vec<f64>,
     /// Per leaf, the area of one-sided surfaces it sees the back of.
@@ -248,7 +466,9 @@ fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
     let leaves = bsp.leaves.len();
     let mut out = Links {
         open: Vec::new(),
+        open_at: Vec::new(),
         portal: Vec::new(),
+        portal_at: Vec::new(),
         facing: vec![0.0; leaves],
         behind: vec![0.0; leaves],
     };
@@ -343,23 +563,66 @@ fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
                     if rest.is_empty() {
                         break;
                     }
-                    if rest.iter().any(|r| wide(&inside(r, k))) {
+                    let under: Vec<Vec<V3>> = rest.iter().map(|r| inside(r, k)).filter(|p| wide(p)).collect();
+                    if !under.is_empty() {
                         out.portal.push(PortalLink {
                             plane: u32::from(rec.plane),
                             front,
                             back,
                             source: *source,
                         });
+                        out.portal_at.push(weighted_centre(&under));
                     }
                     rest = rest.iter().flat_map(|r| disjoint::cut(r, k)).collect();
                 }
-                if rest.iter().any(|r| wide(r)) {
+                if let Some(at) = widest(&rest) {
                     out.open.push((front, back));
+                    out.open_at.push(at);
                 }
             }
         }
     }
     out
+}
+
+/// The centre and area over perimeter of the widest wide part of
+/// `parts`, the first on a tie; `None` when none is wide.
+fn widest(parts: &[Vec<V3>]) -> Option<(V3, f64)> {
+    let mut best: Option<(V3, f64)> = None;
+    for p in parts.iter().filter(|p| wide(p)) {
+        let w = width(p);
+        if best.is_none_or(|(_, b)| w > b) {
+            best = Some((geom::centroid(p), w));
+        }
+    }
+    best
+}
+
+/// The centre of `parts`, each part's centroid weighted by its area.
+fn weighted_centre(parts: &[Vec<V3>]) -> V3 {
+    let mut sum = [0.0; 3];
+    let mut total = 0.0;
+    for p in parts {
+        let a = geom::area(p);
+        let c = geom::centroid(p);
+        for k in 0..3 {
+            sum[k] += c[k] * a;
+        }
+        total += a;
+    }
+    if total > 0.0 {
+        sum.map(|s| s / total)
+    } else {
+        parts.first().map_or([0.0; 3], |p| geom::centroid(p))
+    }
+}
+
+/// A part's area over perimeter: about half its width.
+fn width(p: &[V3]) -> f64 {
+    let perimeter: f64 = (0..p.len())
+        .map(|i| geom::len(geom::sub(p[(i + 1) % p.len()], p[i])))
+        .sum();
+    if perimeter > 0.0 { geom::area(p) / perimeter } else { 0.0 }
 }
 
 /// `w` clipped by each node of `path` to its side, root first, stopping
@@ -561,7 +824,9 @@ mod reference {
         let leaves = bsp.leaves.len();
         let mut out = Links {
             open: Vec::new(),
+            open_at: Vec::new(),
             portal: Vec::new(),
+            portal_at: Vec::new(),
             facing: vec![0.0; leaves],
             behind: vec![0.0; leaves],
         };
@@ -744,6 +1009,8 @@ pub(crate) fn assert_links_match_reference(polygons: &[Polygon], portals: &[Vec<
     let got = links(&compiled.bsp, &prep, &kept);
     let want = reference::links(&compiled.bsp, &prep, &kept);
     assert_eq!(got.open, want.open);
+    assert_eq!(got.open_at.len(), got.open.len());
+    assert_eq!(got.portal_at.len(), got.portal.len());
     let portal = |l: &Links| -> Vec<(u32, usize, usize, usize)> {
         l.portal.iter().map(|p| (p.plane, p.front, p.back, p.source)).collect()
     };
