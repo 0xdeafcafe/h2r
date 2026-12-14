@@ -221,10 +221,13 @@ page; `catalogue::keyed`), so the key and the menu row are one command.
 the visible page's document (`App::visible_doc`, `App::save_action`):
 the tab in front, the map for World, Scripts and Cinematics. Strings
 saves the drafts of the map, language and package it lists
-(`Action::SaveStrings`; its **Save all** writes the rest); Home, Tags
-and the other link pages have no Save, and the menu says so. Undo and Redo on Home or a
-link page take no step from the editor hidden behind it in place: the
-editor comes forward first, then the step runs (`App::edit_run`).
+(`Action::SaveStrings`; its **Save all** writes the rest), and Fonts
+saves the open font as its header's Save does (`Action::SaveFont`);
+Home, Tags and the other link pages have no Save, and the menu says so.
+With a font open, Undo and Redo on Fonts step the font alone
+(`EditOwner::Font`). Undo and Redo on Home or another link page take no
+step from the editor hidden behind it in place: the editor comes
+forward first, then the step runs (`App::edit_run`).
 
 A tab's key stays the same for the tab's whole life (`App::doc_key`):
 

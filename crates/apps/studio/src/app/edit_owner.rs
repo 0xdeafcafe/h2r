@@ -8,7 +8,10 @@
 //! the active tool) that has a step to take. When none has and the map is
 //! dirty, the stacks the map's unsaved mark counts (the scenario session,
 //! tags, bitmaps, scripts) and the other dirty tools follow
-//! ([`App::edit_fallback`]). Whether a direction can run, what runs and
+//! ([`App::edit_fallback`]). The Fonts page with a font open is the one
+//! link page with a stack of its own: the font is the whole chain, and a
+//! step it lacks is off rather than taken from an editor behind the page.
+//! Whether a direction can run, what runs and
 //! what the menu says are all this one lookup, so they cannot disagree. A
 //! dirty editor that has no step still shows in [`App::dirty_names`], and
 //! Undo's message names it.
@@ -25,6 +28,10 @@ pub enum EditOwner {
     Water,
     /// The Environment tab's history.
     Environment,
+    /// The open font's own stack, while the Fonts page is in front: the
+    /// header's Undo and Redo and the keys take the same step
+    /// (`App::font_step`).
+    Font,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or session in that order (the one
     /// `App::undo_redo` runs).
@@ -34,6 +41,10 @@ pub enum EditOwner {
 impl App {
     /// The owners Undo and Redo try, front first.
     fn edit_chain(&self) -> Vec<EditOwner> {
+        // The Fonts page with a font open claims the keys for the font.
+        if self.fonts_in_front() {
+            return vec![EditOwner::Font];
+        }
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
         // from it reveals it first ([`Self::edit_run`]).
@@ -86,6 +97,7 @@ impl App {
             EditOwner::Doc(doc) => self.doc_can(doc),
             EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
+            EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -122,7 +134,19 @@ impl App {
             let (u, r) = self.edit_can(*o);
             if undo { u } else { r }
         };
-        self.edit_chain().into_iter().find(can).or_else(|| self.edit_fallback(undo).into_iter().find(can))
+        let front = self.edit_chain().into_iter().find(can);
+        // With a font open on the Fonts page a step it lacks is off: it
+        // never falls through to an editor behind the page.
+        if front.is_some() || self.fonts_in_front() {
+            return front;
+        }
+        self.edit_fallback(undo).into_iter().find(can)
+    }
+
+    /// The Fonts page is in front with a font open: Undo and Redo are the
+    /// font's alone.
+    fn fonts_in_front(&self) -> bool {
+        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Fonts)) && self.font_edit.open.is_some()
     }
 
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs
@@ -141,6 +165,7 @@ impl App {
             EditOwner::Doc(doc) => self.doc_title(doc),
             EditOwner::Water => "Water".into(),
             EditOwner::Environment => "Environment".into(),
+            EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             EditOwner::Tool(tool) => tool.title().to_owned(),
         }
@@ -164,6 +189,7 @@ impl App {
             Some(EditOwner::Environment) => {
                 self.environment_undo_redo(undo);
             }
+            Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -181,6 +207,7 @@ impl App {
             EditOwner::Environment => {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }
+            EditOwner::Font => self.open_link_page(super::shell::LinkPage::Fonts),
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver

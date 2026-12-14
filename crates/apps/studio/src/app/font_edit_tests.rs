@@ -473,3 +473,56 @@ fn a_saved_font_reopens_as_it_was_saved() {
     assert_eq!(o.font().kerning(B, A), 2);
     assert_eq!(count_changes(&o.bytes, &invented()), 2, "against the original: A and the kerning");
 }
+
+#[test]
+fn the_keys_save_and_step_the_open_font_on_the_fonts_page() {
+    use crate::app::Action;
+    use crate::app::edit_owner::EditOwner;
+    let t = Temp::new("keys");
+    let mut app = app_over(&t, &["one-8"]);
+    app.dispatch(Action::OpenFont("one-8".into()));
+    app.open_page("fonts").unwrap();
+    // No output file yet: File > Save and Cmd+S are off for the header's reason.
+    assert_eq!(app.save_action(), Err("Name the output file under Output"));
+    // Nothing to undo: off, and never a step of an editor behind the page.
+    assert_eq!(app.edit_owner(true), None);
+    app.font_edit.open.as_mut().unwrap().set_metrics(A, Some(6), None, None).unwrap();
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Font));
+    app.dispatch(Action::Undo);
+    let o = app.font_edit.open.as_ref().unwrap();
+    assert!(!o.can_undo() && o.can_redo(), "Cmd+Z took the glyph's step");
+    assert_eq!(app.edit_owner(false), Some(EditOwner::Font));
+    app.dispatch(Action::Redo);
+    assert!(app.font_edit.open.as_ref().unwrap().unsaved());
+    // With an output, Save is the header's: it writes the font.
+    let out = t.0.join("one-8-out");
+    app.font_edit.save_path = out.display().to_string();
+    assert_eq!(app.save_action(), Ok(Action::SaveFont));
+    app.dispatch(Action::SaveFont);
+    assert!(out.exists());
+    assert!(!app.font_edit.open.as_ref().unwrap().unsaved());
+}
+
+#[test]
+fn a_same_name_font_of_another_source_is_another_font() {
+    use crate::app::Action;
+    let a = Temp::new("source-a");
+    let b = Temp::new("source-b");
+    std::fs::write(b.0.join("one-8"), invented()).unwrap();
+    let mut app = app_over(&a, &["one-8"]);
+    app.dispatch(Action::OpenFont("one-8".into()));
+    app.font_edit.open.as_mut().unwrap().set_metrics(A, Some(6), None, None).unwrap();
+    app.font_edit.save_path = a.0.join("one-8-out").display().to_string();
+    // The source moves to B: the open font is still A's, and picking B's
+    // font of the same name asks about A's edits first.
+    app.font_edit.set_origin(Some(Origin::Folder(b.0.clone())));
+    assert!(app.font_switch_drops("one-8"));
+    app.dispatch(Action::OpenFont("one-8".into()));
+    assert!(app.pending().is_some(), "A's unsaved edits wait on the list");
+    assert_eq!(app.font_edit.open.as_ref().unwrap().origin, Origin::Folder(a.0.clone()));
+    app.resolve(crate::app::Answer::Discard);
+    // Opened: B's font, with B's output, not A's.
+    let o = app.font_edit.open.as_ref().unwrap();
+    assert_eq!((o.name.as_str(), &o.origin), ("one-8", &Origin::Folder(b.0.clone())));
+    assert!(app.font_edit.save_path.is_empty(), "the output is bound to the new font");
+}

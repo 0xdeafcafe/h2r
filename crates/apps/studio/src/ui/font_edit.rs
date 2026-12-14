@@ -131,7 +131,8 @@ fn header(ui: &Ui, app: &mut App) {
         unsaved: o.changes,
     });
     let (can_undo, can_redo) = open.map_or((false, false), |o| (o.can_undo(), o.can_redo()));
-    let save_off = if target.is_none() { Some("Name the output file under Output") } else { None };
+    // The same reason File > Save and Cmd+S give (`App::save_action`).
+    let save_off = app.font_save_off();
     let actions = [
         HeadAction { text: "Save", id: "font-save", kind: ButtonKind::Primary, off: save_off },
         HeadAction { text: "Undo", id: "font-undo", kind: ButtonKind::Secondary, off: (!can_undo).then_some("Nothing to undo") },
@@ -146,17 +147,11 @@ fn header(ui: &Ui, app: &mut App) {
         write,
         actions: shown,
     });
+    // The commands File > Save, Cmd+S, Cmd+Z and Shift+Cmd+Z run on this
+    // page too (`Action::SaveFont`, `EditOwner::Font`).
     match clicked {
-        // The chip says it is written; no words of the view's own.
-        Some(0) => app.font_edit.status = app.save_font_draft().err().map(Err),
-        Some(i) => {
-            let redo = i == 2;
-            if let Some(o) = app.font_edit.open.as_mut() {
-                let (did, verb) = if redo { ("redid", "redo") } else { ("undid", "undo") };
-                let r = o.step(redo).map(|l| format!("{did} {l}")).ok_or_else(|| format!("nothing to {verb}"));
-                set_status(app, r);
-            }
-        }
+        Some(0) => app.dispatch(Action::SaveFont),
+        Some(i) => app.font_step(i == 2),
         None => {}
     }
 }
@@ -176,11 +171,27 @@ fn status(ui: &Ui, app: &mut App) {
     }
 }
 
+/// Whether the row `name` of the fonts listed from `origin` is the open
+/// font: the same file of the same source. A font of the same name from
+/// another source is another font, and a pick opens it.
+fn is_open_row(open: Option<(&str, &Origin)>, origin: Option<&Origin>, name: &str) -> bool {
+    open.is_some_and(|(n, o)| n.eq_ignore_ascii_case(name) && origin == Some(o))
+}
+
 /// The origin's fonts, each with the `font_table.txt` lines that name it.
-/// A pick opens through the one unsaved-edits list.
+/// A pick opens through the one unsaved-edits list. While the open font is
+/// another source's (the open source moved), a line above the list says
+/// whose it is: the header, the glyphs and Save stay that font's until a
+/// pick opens one of these.
 fn font_list(ui: &Ui, app: &mut App) {
     let Ok(list) = &app.font_edit.list else { return };
-    let open = app.font_edit.open.as_ref().map(|o| o.name.clone());
+    let open = app.font_edit.open.as_ref().map(|o| (o.name.clone(), o.origin.clone()));
+    let open_ref = open.as_ref().map(|(n, o)| (n.as_str(), o));
+    if let Some((name, from)) = open_ref
+        && app.font_edit.origin.as_ref() != Some(from)
+    {
+        controls::note(ui, &format!("Open: {name} from {}, not this folder", from.path().display()), Some(theme::WARN));
+    }
     let mut pick = None;
     for f in list {
         let slots = if f.slots.is_empty() {
@@ -188,7 +199,7 @@ fn font_list(ui: &Ui, app: &mut App) {
         } else {
             format!("  \u{b7} font {}", f.slots.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
         };
-        let selected = open.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&f.name));
+        let selected = is_open_row(open_ref, app.font_edit.origin.as_ref(), &f.name);
         if controls::list_row(ui, &format!("{}{slots}###font-row-{}", f.name, f.name), selected) && !selected {
             pick = Some(f.name.clone());
         }
@@ -814,5 +825,18 @@ mod tests {
         assert_eq!(canvas_zoom(20.0, 10), ZOOM_MIN);
         assert_eq!(canvas_zoom(f32::INFINITY, 10), ZOOM_MIN);
         assert_eq!(canvas_zoom(105.0, 0), ZOOM_MAX);
+    }
+
+    #[test]
+    fn the_open_row_is_the_same_file_of_the_same_source() {
+        use std::path::PathBuf;
+        let a = Origin::Folder(PathBuf::from("/a/fonts"));
+        let b = Origin::Folder(PathBuf::from("/b/fonts"));
+        assert!(is_open_row(Some(("conduit-13", &a)), Some(&a), "Conduit-13"));
+        // The source moved to B: B's font of the same name is another font.
+        assert!(!is_open_row(Some(("conduit-13", &a)), Some(&b), "conduit-13"));
+        assert!(!is_open_row(Some(("conduit-13", &a)), None, "conduit-13"));
+        assert!(!is_open_row(Some(("conduit-13", &a)), Some(&a), "conduit-9"));
+        assert!(!is_open_row(None, Some(&a), "conduit-13"));
     }
 }

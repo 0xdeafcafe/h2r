@@ -972,6 +972,33 @@ impl crate::App {
         font.save(&out)
     }
 
+    /// Why Save on the Fonts page is off, if it is: the header's Save, File
+    /// > Save and Cmd+S all ask this (`Action::SaveFont`).
+    pub fn font_save_off(&self) -> Option<&'static str> {
+        let fe = &self.font_edit;
+        let Some(open) = fe.open.as_ref() else {
+            return Some("No font is open");
+        };
+        (fe.save_path.trim().is_empty() && open.saved.is_none()).then_some("Name the output file under Output")
+    }
+
+    /// [`crate::app::Action::SaveFont`]: the header's Save, File > Save and
+    /// Cmd+S on the Fonts page. A failure shows in the page's status band;
+    /// the write chip says it is written.
+    pub(super) fn font_save(&mut self) {
+        self.font_edit.status = self.save_font_draft().err().map(Err);
+    }
+
+    /// One Undo step of the open font, or one Redo (`redo`): the header's
+    /// Undo and Redo, and Cmd+Z and Shift+Cmd+Z while Fonts is in front
+    /// (`EditOwner::Font`). The page's status line says what it did.
+    pub fn font_step(&mut self, redo: bool) {
+        let Some(o) = self.font_edit.open.as_mut() else { return };
+        let (did, verb) = if redo { ("redid", "redo") } else { ("undid", "undo") };
+        let r = o.step(redo).map(|l| format!("{did} {l}")).ok_or_else(|| format!("nothing to {verb}"));
+        self.font_edit.status = Some(r);
+    }
+
     /// [`crate::app::Action::OpenFont`], run once the list is answered (or
     /// nothing was unsaved): the open font's edits go with it.
     pub(super) fn font_open(&mut self, name: &str) {

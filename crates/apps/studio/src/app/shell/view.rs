@@ -680,7 +680,8 @@ impl App {
     /// What Save (File > Save, Cmd+S) runs on the page in front, or why
     /// it is off: the visible document's save, the drafts of the map,
     /// language and package the Strings page lists (`Action::SaveStrings`;
-    /// the page's **Save all** writes the others), and nothing on a page
+    /// the page's **Save all** writes the others), the open font on the
+    /// Fonts page (`Action::SaveFont`), and nothing on a page
     /// that edits no document (Home, Tags, Session, Devices, ...).
     pub fn save_action(&self) -> Result<Action, &'static str> {
         match self.front_page() {
@@ -689,6 +690,8 @@ impl App {
                 Some(group) if self.string_drafts.count(&group.filter()) > 0 => Ok(Action::SaveStrings),
                 _ => Err("The strings shown have no unsaved edits: Save all on the page writes the others"),
             },
+            // The open font, as the header's Save writes it.
+            Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
             Page::Home | Page::Tags | Page::Link(_) => Err("The page in front has no document to save"),
             _ => self
                 .visible_doc()

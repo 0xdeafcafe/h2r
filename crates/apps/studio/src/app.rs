@@ -559,6 +559,10 @@ pub enum Action {
     /// Open this font of the Font editor's origin. With the open font's
     /// edits unsaved it waits on the one unsaved-edits list.
     OpenFont(String),
+    /// Save the open font to its output file (`App::font_save`): the
+    /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
+    /// front (`App::save_action`).
+    SaveFont,
     /// Content > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
@@ -2137,6 +2141,7 @@ impl App {
             Action::OpenText => self.open_link_page(shell::LinkPage::Strings),
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
+            Action::SaveFont => self.font_save(),
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {
