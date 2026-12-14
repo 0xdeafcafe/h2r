@@ -76,7 +76,7 @@ static HELP: Help = Help {
         (
             "LEVEL OPTIONS",
             &[
-                ("--level <MAP>", "start this level instead of the main menu (or $H2_LEVEL)"),
+                ("--level <MAP>", "start this level instead of the main menu (or $H2_LEVEL); incursion builds its map from the disc"),
                 ("--difficulty <easy|normal|heroic|legendary>", "a campaign level's difficulty (default: normal, or $H2_DIFFICULTY)"),
                 ("--game-variant <PATH>", "play a multiplayer level with this .h2variant"),
                 ("--variant <NAME>", "play this stock game type (slayer, ctf, ...)"),
