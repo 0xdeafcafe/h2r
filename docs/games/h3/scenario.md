@@ -180,6 +180,11 @@ Whether the converted flocks fly in a Halo 2 build is not checked here; the floc
 
 Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them); the level does not reach those keys, so they refuse nothing. The list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
 
+Direct campaign bipeds use the unit exported by this mission’s actor step.
+The writer requires the matching `bipd`, writes the `0x60` placements and
+`0x68` palette, and carries the variant, colours, vitality, dead flag and
+player entry restriction. It reports other unit flags as losses.
+
 For campaign placements, `scenario/campaign_objects.rs` keeps bits 0 to 3, 6 and 8.
 The report names the omitted bits from the source scenario definition, keeps their
 hex mask and identifies the destination group. The environment locks (bits 4, 5, 7),

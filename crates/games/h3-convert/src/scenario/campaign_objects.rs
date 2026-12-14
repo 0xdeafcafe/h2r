@@ -12,6 +12,16 @@ struct Layout {
 
 fn layout(group: &[u8; 4]) -> Option<Layout> {
     let kind = match group {
+        // scnr.txt: the two blocks immediately before vehicles.
+        b"bipd" => {
+            return Some(Layout {
+                ty: object_type::BIPED,
+                at: 0x60,
+                stride: 0x54,
+                palette: 0x68,
+                limit: i16::MAX as usize,
+            });
+        }
         b"scen" => BlockKind::Scenery,
         b"bloc" => BlockKind::Crates,
         b"mach" => BlockKind::Machines,
@@ -38,6 +48,34 @@ fn layout(group: &[u8; 4]) -> Option<Layout> {
         palette: l.palette.as_ref()?.offset,
         limit: l.max_count?,
     })
+}
+
+/// The biped tail after the placement and variant. Colours are packed
+/// words in the source tag. Unit flag 1 (closed) has no target bit.
+fn biped_fields(b: &mut Block, row: &Struct, losses: &mut Vec<String>) -> Result<()> {
+    b.put_u32(0x38, int(row, "active_change_colors")? as u32);
+    for (i, field) in [
+        "primary_color",
+        "secondary_color",
+        "tertiary_color",
+        "quaternary_color",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let raw = row
+            .bytes(field)
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| invalid(format!("invalid biped {field}")))?;
+        b.put_u32(0x3c + i * 4, u32::from_be_bytes(raw));
+    }
+    let flags = int(row, "unit_flags")? as u32;
+    if flags & !5 != 0 {
+        losses.push(format!("unsupported biped unit flags {:#x}", flags & !5));
+    }
+    b.put_f32(0x4c, float_named(row, "body_vitality_percentage")?)
+        .put_u32(0x50, flags & 5);
+    Ok(())
 }
 
 // Scenario ownership and placement eligibility differ. In particular both
@@ -182,7 +220,9 @@ pub(super) fn write<R: Read + Seek>(
         let key = object.key(prefix);
         let mut sound = None;
         let target = match p.block {
-            "weapons" | "vehicles" | "equipment" => (level.items)(object),
+            // The actor step exports the biped for this mission. Require
+            // that export just as we require a campaign vehicle's own tag.
+            "bipeds" | "weapons" | "vehicles" | "equipment" => (level.items)(object),
             "sound_scenery" => (level.sound_scenery)(object).map(|(key, bounds)| {
                 sound = Some(bounds);
                 key
@@ -196,7 +236,7 @@ pub(super) fn write<R: Read + Seek>(
                 continue;
             }
         };
-        if matches!(p.block, "weapons" | "vehicles" | "equipment") && to != key {
+        if matches!(p.block, "bipeds" | "weapons" | "vehicles" | "equipment") && to != key {
             return Err(invalid(format!("campaign placement requires {key}, got {to}")));
         }
         if matches!(p.block, "controls" | BSP_CONTROLS) && &to.group.0 == b"mach" {
@@ -253,7 +293,10 @@ pub(super) fn write<R: Read + Seek>(
                     .put_u16(0x22, placed.placements.len() as u16);
                 b.put_u16(placement::NAME, i as u16);
             }
-            if matches!(l.ty, object_type::SCENERY | object_type::CRATE)
+            if l.ty == object_type::BIPED {
+                biped_fields(&mut b, row, &mut losses)?;
+            }
+            if matches!(l.ty, object_type::SCENERY | object_type::CRATE | object_type::BIPED)
                 && row.int("variant_name").is_some_and(|id| id != 0)
             {
                 b.string_id(0x34, string(map, row, "variant_name")?);
@@ -326,6 +369,36 @@ mod tests {
             panic!()
         };
         child
+    }
+
+    #[test]
+    fn campaign_biped_preserves_dead_state_vitality_and_colours() {
+        let scnr = h3_map::def::group(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+        let def = child(&scnr.root, "bipeds");
+        let mut row = Struct {
+            def,
+            values: vec![Value::Int(0); def.fields.len()],
+        };
+        for name in [
+            "primary_color",
+            "secondary_color",
+            "tertiary_color",
+            "quaternary_color",
+        ] {
+            row.values[def.index(name).unwrap()] = Value::Bytes(vec![0, 1, 2, 3]);
+        }
+        row.values[def.index("active_change_colors").unwrap()] = Value::Flags(1);
+        row.values[def.index("body_vitality_percentage").unwrap()] = Value::Float(0.5);
+        row.values[def.index("unit_flags").unwrap()] = Value::Flags(7);
+        let l = layout(b"bipd").unwrap();
+        assert_eq!((l.ty, l.at, l.palette, l.stride), (0, 0x60, 0x68, 0x54));
+        let mut b = Block::zeroed(l.stride);
+        let mut losses = Vec::new();
+        biped_fields(&mut b, &row, &mut losses).unwrap();
+        assert_eq!(&b.bytes[0x38..0x40], &[1, 0, 0, 0, 3, 2, 1, 0]);
+        assert_eq!(&b.bytes[0x4c..0x50], &0.5f32.to_le_bytes());
+        assert_eq!(&b.bytes[0x50..], &[5, 0, 0, 0]);
+        assert_eq!(losses, ["unsupported biped unit flags 0x2"]);
     }
 
     #[test]
