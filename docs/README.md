@@ -112,6 +112,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [3D sky survey and renderer review](engine/native-render/notes/2026-12-07-3d-sky-review.md) lists level coverage, costs, defaults and regression tests.
 - [2026-12-01-browser-title-profile.md](engine/notes/2026-12-01-browser-title-profile.md): browser title screen: where the game thread goes
 - [2026-12-10-halo-2-phmo-densities.md](engine/notes/2026-12-10-halo-2-phmo-densities.md): the density and box each retail Halo 2 physics model gives, behind a Halo 2 definition's water floater
+- [2026-12-14-geometry-id-sinks.md](engine/notes/2026-12-14-geometry-id-sinks.md): which lifted functions still turn a geometry id into geometry, and what each does with a hit that has no surface word
 - [parity-scoreboard.md](engine/notes/parity-scoreboard.md): parity scoreboard
 - [2026-12-01-menu-trips.md](runtime/notes/2026-12-01-menu-trips.md): the runner's trips on the main menu
 - [2026-12-05-load-cpu-waits.md](runtime/notes/2026-12-05-load-cpu-waits.md): 05a menu to gameplay, launch to menu and the gameplay frame wait, ranked
