@@ -21,7 +21,7 @@ flowchart LR
 | Lighting | What an h3 surface adds |
 |---|---|
 | Retail, Vibey, relight | the view's lights, `h3_dynamic_lights`, no shadows |
-| Dynamic | the same lights shaded by their local shadow maps, and the sun's share of each texel's dominant light shaded by the cascades (`h3_sun_live`) |
+| Dynamic | the same lights shaded by their local shadow maps, and direct light from the sky sun shaded by the cascades (`h3_sun_live`) |
 
 1. `frame_light_items` holds the installed `objects::Level` while `of_scene` maps each `frame_scene::Light` to an `h3::lights::Light`. It skips dark lights and logs missing constants or unknown shapes once.
 2. `WorldPass::record` sets the view (`h3::lights::set_view`), and the world's `frame_write` writes the list with `live` 0.
@@ -79,29 +79,29 @@ A bundle with no sky sun (none stored, or imported before it was) gives the leve
 
 Guardian's atmosphere setting `forest_base` (pitch 56, heading 30) overrides the sun for its own inscatter only ([objects.md](objects.md), "The sky's atmosphere"); the lightmaps and default.xex's real sun are the sky light's.
 
-Under Dynamic, per texel:
+Dynamic estimates the share of the stored dominant light that came from the authored sun. It removes that contribution from the indirect lighting. The rendered sun uses the sky light’s intensity times its solid angle. This source is independent of the visibility of the sun when the level was built.
 
+```text
+share  = smoothstep(0.80, 0.95, d · authored_sun)
+c      = n · d
+page   = π · 0.281 · max(0, c)
+probe  = 0.886227 · 0.2820948 + 1.023328 · 0.4886025 · c + 0.3125 · (3c² − 1) / 2
+stored = share · I_dom · (page or probe)
+live   = sky_sun.colour · max(0, n · live_light) · lit · strength · colour
+E_dyn  = max((E − stored) · tint + live, 0)
 ```
-share = smoothstep(0.80, 0.95, d · to_sun)
-E_dyn = max(E + π · 0.281 · I_dom · max(0, n · d) · share · (lit · strength − 1), 0)
-```
 
-The imported HDR bake supplies the dominant intensity. `strength` uses the live scale times the light's weight (`1 + split.w`). Glamour's boost for translated direct pages (`light.w`) does not scale this intensity. At unit strength and visibility the texel keeps its authored radiance.
+The probe response accounts for the projected ray in all three spherical harmonic bands. The page response applies to lightmap pages and vertex lighting. A texel with no dominant ray has zero stored sun and can receive the live sun.
 
-`lit` includes the moving casters on every receiver. The SH page and per-vertex SH already include the world's static shadows at the tag sun. As the sun turns, `Day::words` raises the static map's weight (`day_to.w`) from zero to one over the angle that triggers a cascade redraw (`sun_world::REDRAW_ANGLE_DEG`). Object probes and moonlight use both maps at full weight. `ProgramSet::has_sun` counts the sky's sun, so `attach_sun` gives Halo 3 levels the cascades and local shadow maps even without a translated sky arm.
+The engine samples static geometry and moving casters at every sun angle. Both contribute to `lit` through the shared cascade lookup.
+
+The live scale and weight come from `1 + split.w`. The boost for translated direct pages in `light.w` is separate. Halo 3 sky irradiance already uses HDR units.
 
 ### Day and night
 
-Under the engine's day ([day-night.md](../../engine/native-render/lighting/day-night.md), "Other games") the sky's sun is the tag's: the live sun moves it, the cascades take the sun or the moon. The light list's header carries the day (`h3_render::day::Day::words`: the tag's sun with `w` 1 when live, the true sun now, the sky's mean tint), written live by `lights_write` and by each object draw; a sky's parts take the turn and a tint of 1, since the sky's tint pass dims them.
+The [engine’s day](../../engine/native-render/lighting/day-night.md) supplies the sun or moon direction to the cascades. The light list holds the tag sun, the true sun and the sky’s mean tint. Sky parts receive a unit tint because the sky pass dims them separately.
 
-```
-share  = smoothstep(0.80, 0.95, d · from)          from: the tag's sun
-d'     = turn(d, from → to_light)                  Rodrigues; d itself at the tag
-E_day  = (E − π·0.281·I_dom·max(0, n·d)·share) · tint
-       + π·0.281·I_dom·max(0, n·d')·share · lit · strength · colour
-```
-
-The atmosphere (`h3_scatter`) turns `c233.xyz` from the tag's sun to the true sun and multiplies `c234.rgb` by the tint. With the day at the tag's sun the turn is the identity and the tint 1: `E_day` is `E_dyn` above.
+The atmosphere (`h3_scatter`) rotates `c233.xyz` from the authored sun to the true sun and multiplies `c234.rgb` by the tint.
 
 `colour` comes from the sun block. For a moved sun it uses `SkyTint::light`, the ratio of direct sunlight through the air at the live and authored elevations. This applies to world surfaces and object probes even when no Halo 2 lightmap batch accepts the sky arm. The moon supplies its own colour.
 
@@ -115,7 +115,7 @@ Not taken: the extra rays along −up of types 0 and 6 and the 2- and 9-ray vari
 
 | Binding (group 0) | Resource | From |
 |---|---|---|
-| 4 | `H3Lights` storage, `H3_LIGHTS` bytes: a 64-byte header (count, live, the day's three words) and 64 lights; read by the vertex stage too (the atmosphere's day) | `lights::bytes` |
+| 4 | `H3Lights` storage, `H3_LIGHTS` bytes: an 80-byte header (count, live, the day's three words and direct sky irradiance) and 64 lights; read by the vertex stage too (the atmosphere's day) | `lights::bytes` |
 | 5, 6, 7 | sun block, cascades, comparison sampler | `sun_world::registered` or `Fallback` |
 | 8, 9, 10, 11 | local lights, faces, map, comparison sampler | `local_shadows::published` or `Fallback` |
 
@@ -134,7 +134,7 @@ Not taken: the extra rays along −up of types 0 and 6 and the 2- and 9-ray vari
 
 - Brightness of a light on a Halo 3 wall next to a Halo 2 one; the falloff fit against a retail capture.
 - That `frame_light_items` runs on Halo 3 levels and offers the flashlight.
-- Valhalla through a day: the turned baked sun against the cascades' shadows, the night's dimmed texels and haze.
+- Valhalla through a day: the moving sun against the cascades' shadows, the night's dimmed texels and haze.
 - That the bake's brightest dominant lights agree with the sky's sun on both levels (the disc test asserts a cosine above 0.9 and prints it).
 - The shadow's look on Guardian and Valhalla under Dynamic.
 

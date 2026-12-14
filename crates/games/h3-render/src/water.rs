@@ -325,7 +325,7 @@ pub fn draw(
     // h3_scatter already turns and tints the inscatter. Keep that one
     // operation when Studio holds the scene without shadow cascades.
     let day = daylight.map(|d| crate::day::Day { from: d.authored, to_sun: d.to_sun, tint: d.ambient }).or_else(|| crate::day::Day::now(false));
-    let lights = crate::lights::bytes(&taken, [eye[0], eye[1], eye[2]], None, false, day);
+    let lights = crate::lights::bytes(&taken, [eye[0], eye[1], eye[2]], None, false, day, None);
     // The effects the engine made since the last draw that land on the
     // water start ripples.
     let contacts = native_render::water::ripple::take_contacts();

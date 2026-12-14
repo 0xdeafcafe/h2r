@@ -786,8 +786,8 @@ fn fs_main(v: V) -> Out {
     // Lighting Dynamic: the sun's share of the dominant light, cast live
     // (`h3_sun_live`, lights.wgsl); zero under the other values.
     let geo = normalize(v.normal);
-    let baked = batch.params.y > 0.5 && batch.params.y < 2.5; // SH page or vertex stream
-    let e = max(e_retail + h3_sun_live(e_retail, s0, s1, s2, s3, n, v.position, v.world, geo, baked), vec3<f32>(0.0));
+    let probe = batch.params.y > 2.5;
+    let e = max(e_retail + h3_sun_live(e_retail, s0, s1, s2, s3, n, v.position, v.world, geo, probe), vec3<f32>(0.0));
     // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
     // dynamic_light, albedo times the light times the diffuse coefficient.
     var light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);

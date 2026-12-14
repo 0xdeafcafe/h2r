@@ -764,7 +764,8 @@ impl H3Objects {
         let published = native_render::local_shadows::published(&self.device);
         let live = !sky && native_render::sun_world::cascades_live();
         let listed = if sky { std::sync::Arc::default() } else { super::lights::for_level(level) };
-        let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live, crate::day::Day::now(sky));
+        let direct = level.and_then(|l| l.bundle.as_deref()).and_then(|b| b.manifest.sky_sun).map(|sun| sun.colour);
+        let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live, crate::day::Day::now(sky), direct);
         lights.resize(super::lights::H3_LIGHTS as usize, 0);
         let lights_buffer = buffer(&self.device, "h3 object lights", wgpu::BufferUsages::STORAGE, &lights);
         let bound = super::lights::Bound::of(native_render::sun_world::registered(&self.device).as_ref(), published.as_ref(), &self.fallback);

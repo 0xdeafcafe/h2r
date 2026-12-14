@@ -1355,10 +1355,8 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
 // normal `n` (or zero): the lesser of the static map's and the moving
 // map's, faded to light from the shadow's fade start (`split.x`) to its
 // end (`split.y`). `offset` is how many texels the lookup is moved along
-// the normal and `lift` how many world units towards the sun. Receivers
-// with static occlusion baked in can reduce the static map's weight
-// without dropping the scene's casters or changing the fade and bias.
-fn xps_sun_shadow_at(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32, static_weight: f32) -> f32 {
+// the normal and `lift` how many world units towards the sun.
+fn xps_sun_shadow_at(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> f32 {
     if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
         return 1.0;
     }
@@ -1374,11 +1372,7 @@ fn xps_sun_shadow_at(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32, static
         let c = clamp(dot(unit, l), 0.0, 1.0);
         slope = clamp(sqrt(1.0 - c * c) / max(c, 0.2), 0.0, 4.0);
     }
-    var lit = 1.0;
-    if static_weight > 0.0 {
-        lit = xps_sun_map_lit(0, i32(xps_sun.split.z), at, unit, slope, offset, lift);
-        if static_weight < 1.0 { lit = mix(1.0, lit, static_weight); }
-    }
+    var lit = xps_sun_map_lit(0, i32(xps_sun.split.z), at, unit, slope, offset, lift);
     lit = min(lit, xps_sun_map_lit(1, 2, at, unit, slope, offset, lift));
     let fade = smoothstep(xps_sun.split.x, xps_sun.split.y, w);
     return mix(lit, 1.0, fade);
@@ -1392,7 +1386,7 @@ fn xps_sun_shadow(p: vec4f, n: vec3f, offset: f32, floor_texels: f32, lift: f32)
     if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
         return 1.0;
     }
-    return xps_sun_shadow_at(w, xps_sun_world(p, w), n, offset, lift, 1.0);
+    return xps_sun_shadow_at(w, xps_sun_world(p, w), n, offset, lift);
 }
 
 // The lit fraction of the sun at the fragment `p` (`@builtin(position)`),

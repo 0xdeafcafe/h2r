@@ -1159,6 +1159,7 @@ struct WorldLights {
     fallback: crate::lights::Fallback,
     bound: crate::lights::Bound,
     to_sun: Option<[f32; 3]>,
+    direct: Option<[f32; 3]>,
 }
 
 impl WorldLights {
@@ -1169,7 +1170,8 @@ impl WorldLights {
         if bundle.is_some() && to_sun.is_none() {
             logging::warn_once!(target: "native_render", "halo 3 level: its lightmap bundle names no sky sun (import it again), so it has no live sun: no Dynamic sun, Sun Glare or sun on the clouds");
         }
-        Self { list: crate::lights::list_buffer(device, "h3 world lights"), fallback, bound, to_sun }
+        let direct = bundle.and_then(|b| b.manifest.sky_sun).map(|sun| sun.colour);
+        Self { list: crate::lights::list_buffer(device, "h3 world lights"), fallback, bound, to_sun, direct }
     }
 
     /// The view group with each of `wraps`.
@@ -1490,7 +1492,7 @@ impl ShaderFamily for H3World {
     /// [`H3World::frame_write`]'s, which is not live.
     fn lights_write(&self, eye: [f32; 3], published: Option<&native_render::local_shadows::Published>) -> Option<Write> {
         let slots = published.map(|p| &*p.slots);
-        Some((self.lights.list.clone(), 0, crate::lights::bytes(&crate::lights::current(), eye, slots, true, crate::day::Day::now(false))))
+        Some((self.lights.list.clone(), 0, crate::lights::bytes(&crate::lights::current(), eye, slots, true, crate::day::Day::now(false), self.lights.direct)))
     }
 
     /// Whether `material` draws as a Halo 3 look.
@@ -1572,7 +1574,7 @@ impl ShaderFamily for H3World {
         let camera = self.camera();
         *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(camera);
         let eye = eye_of(view);
-        let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false, None);
+        let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false, None, None);
         let mut writes = vec![
             self.view_write(view),
             (self.camera.clone(), 0, bytemuck::cast_slice(&camera.bytes()).to_vec()),

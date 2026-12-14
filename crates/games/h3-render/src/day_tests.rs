@@ -35,32 +35,45 @@ fn the_turn_takes_the_tag_sun_to_the_live_light() {
     assert!((0..3).all(|i| close(o[i], -a[i])), "{o:?}");
 }
 
-/// At the tag's sun, lit, at full strength and white, the texel is
-/// retail's, as `lights::sun_live` has it at the tag.
+fn direct() -> [f32; 3] {
+    [std::f32::consts::PI * level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT * 2.0; 3]
+}
+
+/// A fully lit texel whose source agrees with the sky matches Retail.
 #[test]
 fn at_the_tag_sun_the_texel_is_retail() {
     let sun = unit([0.2, 0.1, 1.0]);
     let t = texel(sun, 2.0);
     let n = [0.0, 0.0, 1.0];
     let e = [3.0, 2.0, 1.0];
-    let got = lit(e, &t, n, sun, sun, 1.0, 1.0, [1.0; 3], [1.0; 3]);
+    let got = lit(e, &t, n, sun, sun, direct(), 1.0, 1.0, [1.0; 3], [1.0; 3]);
     assert!((0..3).all(|c| close(got[c], e[c])), "{got:?}");
-    let shade = lit(e, &t, n, sun, sun, 0.0, 1.0, [1.0; 3], [1.0; 3]);
-    let reference = crate::lights::sun_live(&t, n, sun, 0.0, 1.0);
-    assert!((0..3).all(|c| close(shade[c], e[c] + reference[c])), "{shade:?} vs {reference:?}");
+    let shade = lit(e, &t, n, sun, sun, direct(), 0.0, 1.0, [1.0; 3], [1.0; 3]);
+    let reference = crate::lights::stored_sun(&t, n, sun, false);
+    assert!((0..3).all(|c| close(shade[c], e[c] - reference[c])), "{shade:?} vs {reference:?}");
 }
 
-/// The baked sun turns with the live one: a floor lit by a high sun loses
+/// A zero directional coefficient cannot veto the live sun.
+#[test]
+fn previously_occluded_ground_can_receive_sun() {
+    let up = [0.0, 0.0, 1.0];
+    let page = [[0.0; 4]; 4];
+    let at = |visibility| lit([0.5; 3], &page, up, up, up, [2.0, 1.0, 0.5], visibility, 1.0, [1.0; 3], [1.0; 3]);
+    assert_eq!(at(0.0), [0.5; 3]);
+    assert_eq!(at(1.0), [2.5, 1.5, 1.0]);
+}
+
+/// The surface follows the live sun: a floor lit by a high sun loses
 /// most of it to a low sun, and a wall facing the low sun gains it.
 #[test]
-fn the_baked_sun_turns_with_the_live_sun() {
+fn surfaces_follow_the_live_sun() {
     let high = [0.0, 0.0, 1.0];
     let low = unit([1.0, 0.0, 0.1]);
     let t = texel(high, 2.0);
     let e = [4.0; 3];
-    let floor = lit(e, &t, [0.0, 0.0, 1.0], high, low, 1.0, 1.0, [1.0; 3], [1.0; 3]);
-    let wall = lit(e, &t, [1.0, 0.0, 0.0], high, low, 1.0, 1.0, [1.0; 3], [1.0; 3]);
-    let at_tag = lit(e, &t, [1.0, 0.0, 0.0], high, high, 1.0, 1.0, [1.0; 3], [1.0; 3]);
+    let floor = lit(e, &t, [0.0, 0.0, 1.0], high, low, direct(), 1.0, 1.0, [1.0; 3], [1.0; 3]);
+    let wall = lit(e, &t, [1.0, 0.0, 0.0], high, low, direct(), 1.0, 1.0, [1.0; 3], [1.0; 3]);
+    let at_tag = lit(e, &t, [1.0, 0.0, 0.0], high, high, direct(), 1.0, 1.0, [1.0; 3], [1.0; 3]);
     assert!(floor[0] < e[0], "the floor dims: {floor:?}");
     assert!(wall[0] > at_tag[0], "the wall brightens: {wall:?} vs {at_tag:?}");
 }
@@ -73,10 +86,10 @@ fn at_night_the_sun_goes_and_the_sky_dims() {
     let t = texel(sun, 2.0);
     let n = [0.0, 0.0, 1.0];
     let e = [4.0; 3];
-    let day = lit(e, &t, n, sun, sun, 1.0, 1.0, [1.0; 3], [1.0; 3]);
-    let night = lit(e, &t, n, sun, sun, 1.0, 0.0, [1.0; 3], [0.1; 3]);
-    let shade = crate::lights::sun_live(&t, n, sun, 0.0, 1.0);
-    let sky = e[0] + shade[0];
+    let day = lit(e, &t, n, sun, sun, direct(), 1.0, 1.0, [1.0; 3], [1.0; 3]);
+    let night = lit(e, &t, n, sun, sun, direct(), 1.0, 0.0, [1.0; 3], [0.1; 3]);
+    let shade = crate::lights::stored_sun(&t, n, sun, false);
+    let sky = e[0] - shade[0];
     assert!(close(night[0], 0.1 * sky), "{night:?}, sky {sky}");
     assert!(night[0] < day[0]);
 }
@@ -89,17 +102,6 @@ fn the_words_are_off_without_a_day() {
     let d = Day { from: [0.0, 0.0, 1.0], to_sun: [1.0, 0.0, 0.0], tint: [0.5, 0.4, 0.3] };
     let w = Day::words(Some(d));
     assert_eq!(w[0], [0.0, 0.0, 1.0, 1.0]);
-    assert_eq!(w[1], [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(w[1], [1.0, 0.0, 0.0, 0.0]);
     assert_eq!(w[2], [0.5, 0.4, 0.3, 0.0]);
-}
-
-#[test]
-fn baked_static_occlusion_hands_over_to_the_moving_sun() {
-    let from = [-0.7631295, 0.06676493, 0.6427877];
-    let weight = |to_sun| Day::words(Some(Day { from, to_sun, tint: [1.0; 3] }))[1][3];
-    assert_eq!(weight(from), 0.0);
-    let a = (0.5 * native_render::sun_world::REDRAW_ANGLE_DEG).to_radians();
-    let half = Day { from: [0.0, 0.0, 1.0], to_sun: [a.sin(), 0.0, a.cos()], tint: [1.0; 3] };
-    assert!(close(Day::words(Some(half))[1][3], 0.5));
-    assert_eq!(weight([0.0, 1.0, 0.0]), 1.0);
 }
