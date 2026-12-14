@@ -1859,6 +1859,7 @@ fn every_method_in_methods_has_a_test() {
                 if matches!(
                     d.name,
                     m::GAME_STOP
+                        | m::GAME_DEBUG_DROP_LINK
                         | m::GAME_EDIT
                         | m::GAME_CONTROL
                         | m::GAME_PAUSE
