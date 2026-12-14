@@ -778,13 +778,38 @@ def workertown_route(call, case, captures):
             raise ValueError("tv_wt_10: player or retained floor changed during the walk")
         return row
 
+    def record_walk_failure(error):
+        # A failed capture leaves no movement rows. Keep any later reads
+        # separate from the proof samples and never retry the walk.
+        failure = {"reason": str(error)}
+        evidence.setdefault("warehouse_switch", {})["failure"] = failure
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+        if isinstance(error, subprocess.TimeoutExpired):
+            return
+        for method, params in (("sim.view", {"roots": ["player", "at"]}), ("sim.bsps", {}),
+                               ("hs.globals", {}), ("hs.faults", {}), ("campaign.checkpoint", {})):
+            try:
+                report = call(method, rpc_timeout=5, **params)
+                if method == "hs.globals":
+                    report["globals"] = [g for g in report["globals"] if g["name"] == "g_wt_obj_control"]
+                failure[method] = report
+            except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as detail:
+                failure[method] = {"error": str(detail)}
+                if isinstance(detail, subprocess.TimeoutExpired):
+                    break
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+
     first = row = sample("start")
     for n in range(1, 15):
         trigger = f"tv_wt_{n:02}"
         if trigger not in centres:
             raise ValueError(f"script route lacks {trigger}")
         if n == 10:
-            row = walk_gate(row)
+            try:
+                row = walk_gate(row)
+            except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+                record_walk_failure(error)
+                raise
         else:
             if row["control"] < n:
                 call("sim.state.set", player="player.0", pos=centres[trigger])
@@ -1898,12 +1923,12 @@ def main():
         if not args.cases:
             args.cases = [f"{sandbox}:halo3_guardian" for sandbox in ("halo3", "halo2", "halo1")]
 
-    def call(method, **params):
+    def call(method, *, rpc_timeout=None, **params):
         # A cold debug run can spend most of the normal deadline loading
         # the joined BSP. Keep the same tick targets at slower frame rates.
         if args.campaign and method == "session.wait":
             params["timeout_ms"] = max(400_000, params.get("timeout_ms", 0))
-        timeout = max(230, math.ceil(params.get("timeout_ms", 0) / 1000) + 10)
+        timeout = rpc_timeout or max(230, math.ceil(params.get("timeout_ms", 0) / 1000) + 10)
         cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", str(timeout),
                method, json.dumps(params)]
         result = subprocess.run(cmd, text=True, capture_output=True, timeout=timeout + 5)

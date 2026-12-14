@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import unittest
 
@@ -18,8 +19,16 @@ class Mission:
         self.n = 1
         self.walks = 0
         self.placed = []
+        self.diagnostics = []
 
     def __call__(self, method, **args):
+        if "rpc_timeout" in args:
+            assert args["rpc_timeout"] == 5
+            self.diagnostics.append(method)
+            if method == "sim.view" and self.fail == "unavailable":
+                raise RuntimeError("player unavailable")
+            if method == "sim.bsps" and self.fail == "timeout":
+                raise subprocess.TimeoutExpired(method, 5)
         if method == "campaign.route":
             links = [] if self.fail == "missing" else [{"volume": 4, "from": 0, "to": 1}]
             return {"route": [{"trigger": f"tv_wt_{i:02}", "centre": [i, 0, 0]}
@@ -42,6 +51,10 @@ class Mission:
             assert self.n == 9 and args["steps"][1]["left"] == [0, 1]
             self.walks += 1
             self.n = 10
+            if self.fail in ("gap", "unavailable", "timeout"):
+                raise RuntimeError("probe.move: non-contiguous engine ticks")
+            if self.fail == "hung":
+                raise subprocess.TimeoutExpired(method, 235)
             start = [-97.331, 8.108, -0.5]
             end = start if self.fail == "stuck" else [-89.9, 8.1, -0.5]
             return {"initial": {"position": start},
@@ -89,6 +102,39 @@ class Workertown(unittest.TestCase):
                                 ("control", "objective stalled")):
             with self.subTest(failure=failure), self.assertRaisesRegex(ValueError, reason):
                 self.exercise(Mission(failure))
+
+    def failed_walk(self, mode, exception=RuntimeError, message="non-contiguous engine ticks"):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            game = Mission(mode)
+            with self.assertRaisesRegex(exception, message):
+                route(game, "halo1:halo3/050_floodvoi", Path(tmp))
+            result = json.loads((Path(tmp) / "halo1-workertown-route.json").read_text())
+            self.assertEqual(game.walks, 1)
+            self.assertEqual(game.placed[-1], 9)
+            self.assertEqual(result["samples"][-1]["control"], 9)
+            failure = result["warehouse_switch"]["failure"]
+            self.assertRegex(failure["reason"], message)
+            return game.diagnostics, failure
+
+    def test_a_later_transfer_does_not_rescue_a_bad_capture(self):
+        _, failure = self.failed_walk("gap")
+        self.assertEqual(failure["sim.view"]["player"]["0"]["unit"], "first")
+        self.assertEqual(failure["sim.bsps"]["active"], 1)
+        self.assertEqual(failure["hs.globals"]["globals"][0]["value"]["number"], 10)
+        self.assertEqual(failure["hs.faults"]["faults"], [])
+        self.assertEqual(failure["campaign.checkpoint"]["slot"], 0)
+
+    def test_diagnostic_refusals_do_not_hide_the_probe_error(self):
+        _, failure = self.failed_walk("unavailable")
+        self.assertEqual(failure["sim.view"]["error"], "player unavailable")
+        self.assertEqual(failure["sim.bsps"]["loaded"], 1)
+
+    def test_stop_diagnostics_when_the_connection_times_out(self):
+        calls, failure = self.failed_walk("timeout")
+        self.assertEqual(calls, ["sim.view", "sim.bsps"])
+        self.assertIn("timed out", failure["sim.bsps"]["error"])
+        calls, _ = self.failed_walk("hung", subprocess.TimeoutExpired, "timed out")
+        self.assertEqual(calls, [])
 
     def test_other_placement_refusals_propagate(self):
         with self.assertRaisesRegex(RuntimeError, "PLAYER_PLACE_NEAR"):

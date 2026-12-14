@@ -93,6 +93,12 @@ Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the 
 
 The player walks from gate 9 through Warehouse switch 4 into gate 10. The check requires the same live unit to reach the retained floor in section 1, matching floor rays in both sections and no script faults. The route file records movement and collision results. This checks one physical crossing.
 
+A failed walk stops the route and records the error under
+`warehouse_switch.failure`. If the connection responds, the verifier
+adds the player, sections, objective, script faults and checkpoint with
+a short deadline per read. These observations cannot replace a missing
+movement trace.
+
 Use `--warehouse-route` to continue the same probe through the Floodship entry checkpoint. The verifier checks 13 Warehouse objectives, seven Transition A objectives and ten Lakebed B objectives. It requires eight Warehouse save requests, seven Lakebed B save requests and a new checkpoint write in each encounter.
 
 The verifier uses the automatic switch boxes from `campaign.route`. Where the centre is obstructed or over a drop, the verifier checks the floor below a navigation sector inside the trigger with `collision.trace`. The Warehouse route file records the requested landings and collision hits.
