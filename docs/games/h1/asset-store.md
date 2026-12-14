@@ -287,7 +287,7 @@ uses the campaign choices and records the resolved Gameplay in `gameplay`.
 A saved campaign keeps that mix on Resume, even after the player changes
 the settings for a new run.
 
-A part the set does not offer is an error naming its axis. `globals` is kept per part (`GlobalSheets`), so a build copies each part from its own sheet ([global-sounds.md](assets/global-sounds.md)). The store revisions in the image id cover every game whose tags a part uses (`Resolved::games_of`).
+A part the set does not offer is an error naming its axis. `globals` is kept per part (`GlobalSheets`), so a build copies each part from its own sheet ([global-sounds.md](assets/global-sounds.md)). The store revisions in the image id cover every game whose tags a part uses (`Resolved::games_of`). A Halo 1 shader in a retail Halo 2 level draws with `halo1\` copies of the store's main `stem` and `spas` where the level's own copies differ ([reference](notes/2026-12-05-asset-store-reference.md#shader-templates-under-a-halo-2-level)).
 
 ## Build on load
 

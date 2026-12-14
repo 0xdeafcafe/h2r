@@ -713,6 +713,13 @@ fn prepare(store: &Path, set: &Resolved, level: &LevelRef, target: &str) -> Resu
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
+    if level.game.is_none() {
+        // A retail Halo 2 level reads each template from its own map's copy
+        // (`TagRepo::for_map`); the Halo 1 shaders it holds are built on the
+        // store's main files (`sandbox_source::templates`).
+        let main = TagRepo::open(store).map_err(|e| fail(&e))?;
+        src.pin_templates_to(Box::new(main));
+    }
     src.prepare_materials(store).map_err(|e| fail(&e))?;
     if level.game.is_some() && level.cache_type == CacheType::Campaign {
         src.campaign_seats(store).map_err(|e| fail(&e))?;

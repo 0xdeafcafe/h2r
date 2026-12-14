@@ -296,3 +296,11 @@ uncompressed samples are not whole blocks (a few CE dialogue sounds).
 A graph's role (campaign player, player, sentinel, biped) is read from the
 source map, so a path that differs between a campaign and a multiplayer map
 is a variant by the dedup rules.
+
+## Shader templates under a Halo 2 level
+
+A retail Halo 2 level reads each shader template (`stem`) and pass (`spas`) from its own map's copy (`TagRepo::for_map`, the map's manifest); a native Halo 1 or Halo 3 level reads the store's main files. Some Halo 2 maps hold a newer copy. In the store dated 2026-12-14, `illum_detail.stem` and its pass `default_self_illumination_detail_single_pass.spas` have a second copy used by Backwash, Containment, Deltatap, Derelict, Dune, Elongation, Gemini, High Plains, Triplicate, Turf and Warlock (`<store>/maps/<map>.txt` lists the copy by hash). The second `illum_detail` binds a fourth bitmap and a fifth vector (two more binding rows: nine for seven); the ammunition counter's `shad` is built on the main copy (three bitmaps, four vectors), so on those maps its digits drew nothing while every other Halo 1 shader, none on a template with a copy, drew.
+
+Reproduce: `cmp -l illum_detail.stem illum_detail.stem~bef82978ae82` under `<store>/tags/shaders/shader_templates/opaque/`, and `grep -l bef82978ae82 <store>/maps/*.txt`.
+
+The build pins the template: `sandbox_source::templates::TemplatePins` reads the main file of each `stem` and `spas` a `halo1\` `shad` names, and where the level's copy (or a pass under it) is not equal it adds `halo1\<path>` as a copy of the main file and points the shader at it; `Applied::pinned_templates` lists the copies and `h1_templates` logs each once. Only `illum_detail` and its pass differ among the templates Halo 1 layouts use.
