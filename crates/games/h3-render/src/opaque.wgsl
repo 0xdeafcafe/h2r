@@ -41,6 +41,43 @@ fn fs_panel(v: V) -> Out {
     return h3_opaque_standard(v, true);
 }
 
+// Foliage cards can overlap many times. Take the derivatives across the
+// whole quad, then shade only surviving fragments, even at leaf edges.
+@fragment
+fn fs_cutout(v: V) -> Out {
+    let alpha = textureSample(detail_2, wrap, h3_xform(v.uv, batch.xforms[7])).a;
+    let b = h3_xform(v.uv, batch.xforms[0]);
+    let d = h3_xform(v.uv, batch.xforms[1]);
+    let at = select(vec2f(0.5), v.lightmap_uv, batch.params.y > 0.5);
+    let bu = dpdx(b);
+    let bv = dpdy(b);
+    let du = dpdx(d);
+    let dv = dpdy(d);
+    let su = dpdx(at);
+    let sv = dpdy(at);
+    if (alpha < H3_ALPHA_REFERENCE) {
+        discard;
+    }
+    let base = textureSampleGrad(base_0, wrap, b, bu, bv);
+    let detail = textureSampleGrad(detail_0, wrap, d, du, dv);
+    let albedo = h3_degamma(base.rgb, batch.base_curve.x) * h3_degamma(detail.rgb, batch.detail_curve.x)
+        * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb;
+    var s0 = v.sh0;
+    var s1 = v.sh1;
+    var s2 = v.sh2;
+    var s3 = v.sh3;
+    if (batch.params.y < 1.5) {
+        s0 = textureSampleGrad(sh, clamped, at, 0, su, sv);
+        s1 = textureSampleGrad(sh, clamped, at, 1, su, sv);
+        s2 = textureSampleGrad(sh, clamped, at, 2, su, sv);
+        s3 = textureSampleGrad(sh, clamped, at, 3, su, sv);
+    }
+    let geo = normalize(v.normal);
+    let n = normalize(geo);
+    let lit = h3_diffuse(v, albedo, batch.diffuse.x, n, geo, s0, s1, s2, s3);
+    return h3_opaque_out(v, H3Surface(n, lit.colour, lit.lamps, lit.colour));
+}
+
 // Compute gradients before testing the blend texel. This keeps the same
 // anisotropic footprint across layer boundaries while skipping each
 // unweighted layer's base, detail, bump and colour conversion.

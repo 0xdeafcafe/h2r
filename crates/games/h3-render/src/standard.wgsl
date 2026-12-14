@@ -622,6 +622,30 @@ struct H3Surface {
     diffuse: vec3f,
 };
 
+// Independent of texture gradients so a simple cutout can reject the
+// transparent part of a leaf before evaluating any illumination.
+struct H3Diffuse {
+    sun: H3SunSample,
+    colour: vec3f,
+    lamps: vec3f,
+};
+
+fn h3_diffuse(v: V, albedo: vec3f, coefficient: f32, n: vec3f, geo: vec3f,
+              s0: vec4f, s1: vec4f, s2: vec4f, s3: vec4f) -> H3Diffuse {
+    let e_retail = h3_irradiance(s0, s1, s2, s3, n);
+    let probe = batch.params.y > 2.5;
+    // A reflected lobe can face the light even where the diffuse cosine
+    // vanishes. Share both live shadow maps across all surface responses.
+    let receive = dot(n, xps_sun.light.xyz) > 0.0 || batch.env.w > 0.5 || batch.phong.strength.x > 0.0;
+    let sun = h3_sun_sample(s0, s1, s2, s3, v.position, v.world, geo, receive);
+    let e = max(h3_sun_irradiance(e_retail, sun, n, probe), vec3f(0.0));
+    // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
+    // dynamic_light, albedo times the light times the diffuse coefficient.
+    let light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);
+    let diffuse = albedo * (e / 3.14159265) * coefficient;
+    return H3Diffuse(sun, diffuse, light_add);
+}
+
 // The generic pass and the opaque BSP entry points share lighting. Literal
 // model flags let the latter shed the unused lobes and their cube reads.
 fn h3_light_surface(v: V, albedo: vec3f, albedo_alpha: f32, mixed: vec3f,
@@ -642,18 +666,12 @@ fn h3_light_surface(v: V, albedo: vec3f, albedo_alpha: f32, mixed: vec3f,
         s2 = textureSample(sh, clamped, at, 2);
         s3 = textureSample(sh, clamped, at, 3);
     }
-    let e_retail = h3_irradiance(s0, s1, s2, s3, n);
     let geo = normalize(v.normal);
     let probe = batch.params.y > 2.5;
-    // A reflected lobe can face the light even where the diffuse cosine
-    // vanishes. Share both live shadow maps across all surface responses.
-    let receive = dot(n, xps_sun.light.xyz) > 0.0 || batch.env.w > 0.5 || batch.phong.strength.x > 0.0;
-    let sun = h3_sun_sample(s0, s1, s2, s3, v.position, v.world, geo, receive);
-    let e = max(h3_sun_irradiance(e_retail, sun, n, probe), vec3f(0.0));
-    // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
-    // dynamic_light, albedo times the light times the diffuse coefficient.
-    let light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);
-    let diffuse = albedo * (e / 3.14159265) * coefficient;
+    let lighting = h3_diffuse(v, albedo, coefficient, n, geo, s0, s1, s2, s3);
+    let sun = lighting.sun;
+    let diffuse = lighting.colour;
+    let light_add = lighting.lamps;
     // A terrain's environment map: the SH irradiance along the reflection
     // times the cube (rgb tinted, its alpha a strength), weighted by the
     // layers' environment_specular_contribution and Schlick's Fresnel of
