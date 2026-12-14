@@ -1,0 +1,10 @@
+# The three gameplay skies share a sun. The later two contain a
+# planetoid that stays in their meshes at its authored position.
+format: 1
+family: halo3
+label: Halo 3 The Ark
+about: The installation's outer arms, desert terrain and galaxy under the sky model's sun.
+seed: 'halo3\levels\solo\070_waste\sky\sky_00\sky_waste_00'
+atmosphere:
+  eye: ground
+  mie: 1.0

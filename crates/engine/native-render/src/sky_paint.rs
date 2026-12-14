@@ -663,11 +663,11 @@ pub struct TrailPart {
     pub origin: Origin,
     /// The part's shader tag name; empty when it has none.
     pub shader: String,
-    /// `ring`, `planet`, `moon`, `far` (a part a far item replaces) or `none`.
+    /// `ring`, `planet`, `moon`, `sun`, `far` (a part a far item replaces) or `none`.
     pub kind: &'static str,
-    /// Whether the sky draws it (a layer-15 pass).
+    /// Whether the sky draws it (a layer-15 pass or a stored mesh).
     pub drawn: bool,
-    /// `body`, `far_survey` or `skipped`.
+    /// `body`, `far_survey`, `mesh` or `skipped`.
     pub offered: &'static str,
     /// Why it was skipped; empty otherwise.
     pub why: String,
