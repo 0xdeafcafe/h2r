@@ -30,6 +30,9 @@ pub struct Import {
     pub disc: PathBuf,
     data: PathBuf,
     halo3_iso: Option<PathBuf>,
+    /// The loose Halo 3 maps the scan found (`h3x/`); `None`: the
+    /// converter looks beside the game disc.
+    halo3_maps: Option<Vec<PathBuf>>,
     force: bool,
     pub notes: Vec<String>,
 }
@@ -40,17 +43,20 @@ impl Import {
             disc,
             data,
             halo3_iso,
+            halo3_maps: None,
             force: false,
             notes: Vec::new(),
         }
     }
 
     pub fn from_snapshot(snapshot: &Snapshot, data: PathBuf) -> Self {
-        Self::new(
+        let mut import = Self::new(
             snapshot.halo2_disc.clone(),
             data,
             snapshot.halo3_disc.clone(),
-        )
+        );
+        import.halo3_maps = Some(snapshot.halo3_maps.clone());
+        import
     }
 
     fn opts(&self, part: Part) -> Opts {
@@ -60,6 +66,7 @@ impl Import {
             halo3: part == Part::Halo3,
             map_pack: part == Part::MapPack,
             halo3_iso: self.halo3_iso.clone(),
+            halo3_maps: self.halo3_maps.clone(),
         }
     }
 
