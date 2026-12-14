@@ -130,6 +130,7 @@ pub mod facets;
 pub mod sandbox;
 pub mod sandbox_globals;
 mod sandbox_health;
+mod sandbox_zoom_hud;
 pub mod sandbox_source;
 pub mod level_sandbox;
 mod rewrite;
@@ -183,6 +184,8 @@ mod sandbox_health_tests;
 mod sandbox_tests;
 #[cfg(test)]
 mod sandbox_weapon_hud_tests;
+#[cfg(test)]
+mod sandbox_zoom_hud_tests;
 #[cfg(test)]
 mod sandbox_vehicle_prompts_tests;
 #[cfg(test)]
