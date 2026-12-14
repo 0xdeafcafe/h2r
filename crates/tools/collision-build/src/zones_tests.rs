@@ -206,3 +206,39 @@ fn a_portal_short_of_its_doorway_joins_the_rooms() {
     assert!(z.portals.is_empty());
     assert_eq!(z.idle, vec![0]);
 }
+
+#[test]
+fn areas_split_a_floor_at_the_portal_and_drop_solid() {
+    let polys = rooms(2);
+    let z = zone(&polys, &[door_portal(0, DOOR_Y[1])]);
+    let (a, b) = (at(&z, centre(0)), at(&z, centre(1)));
+    // On the floor through the doorway, x from 1 to 7, facing up.
+    let strip = face(2, 0.0, true, [1.0, DOOR_Y[0], 0.0], [7.0, DOOR_Y[1], 0.0]).points;
+    let got = z.areas(&strip, [0.0, 0.0, 1.0]);
+    let w = f64::from(DOOR_Y[1] - DOOR_Y[0]);
+    let x = f64::from(door_x(0));
+    let mut want = vec![(a, (x - 1.0) * w), (b, (7.0 - x) * w)];
+    want.sort_by_key(|(c, _)| *c);
+    assert_eq!(got.len(), 2, "{got:?}");
+    for ((gc, ga), (wc, wa)) in got.iter().zip(&want) {
+        assert_eq!(gc, wc);
+        assert!((ga - wa).abs() < 1e-3, "{got:?}");
+    }
+    // The same strip facing down goes to the solid under the floor.
+    assert!(z.areas(&strip, [0.0, 0.0, -1.0]).is_empty());
+    // Across the wall beside the doorway, the part in the wall is dropped.
+    let side = face(2, 1.0, true, [1.0, 0.5, 0.0], [7.0, 1.0, 0.0]).points;
+    let total: f64 = z.areas(&side, [0.0, 0.0, 1.0]).iter().map(|(_, a)| a).sum();
+    assert!((total - 6.0 * 0.5 + f64::from(WALL) * 0.5).abs() < 1e-3, "{total}");
+}
+
+#[test]
+fn a_portal_larger_than_an_open_level_still_cuts_it() {
+    // A floor alone, open above; the portal reaches far past it.
+    let floor = vec![face(2, 0.0, true, [0.0, 0.0, 0.0], [10.0, 10.0, 0.0])];
+    let big = face(0, 5.0, true, [0.0, -100.0, -100.0], [0.0, 100.0, 100.0]).points;
+    let z = build_zoned(&floor, &[big], &Options::default()).expect("compiles");
+    assert_eq!(z.clusters, 2);
+    assert_eq!(z.portals.len(), 1);
+    assert_ne!(at(&z, [2.0, 5.0, 1.0]), at(&z, [8.0, 5.0, 1.0]));
+}

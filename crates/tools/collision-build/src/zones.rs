@@ -4,7 +4,7 @@
 //! [`build_zoned`] compiles polygons with portal polygons as splitters
 //! (`prep.rs`, `tree.rs`), so no open leaf has portal area inside it, then:
 //!
-//! 1. **Links.** The box is the bounds of every point grown by 10% plus
+//! 1. **Links.** The box is the bounds of the surface points grown by 10% plus
 //!    1.0. For each node, a quad on its plane covering the box, clipped
 //!    by every ancestor's plane to the node's side (its cross-section),
 //!    goes down the front subtree, splitting at each plane, then each
@@ -23,6 +23,8 @@
 //!
 //! With no portals every leaf is in cluster 0. Everything is in input
 //! order, so the result depends only on the input.
+
+use std::collections::BTreeMap;
 
 use tags::collision::{Bsp, Child};
 
@@ -69,6 +71,58 @@ impl Zoned {
     /// The cluster of the leaf `p` is in; `None` in solid.
     pub fn cluster_at(&self, p: [f32; 3]) -> Option<u16> {
         query::locate(&self.compiled.bsp, p).and_then(|l| self.leaf_cluster.get(l).copied())
+    }
+
+    /// The area of the convex polygon `points` in each cluster, in cluster
+    /// order: the polygon goes down the BSP as `descend` sends it, a
+    /// piece on a node's plane to the side `normal` points to. Pieces in
+    /// solid are dropped.
+    pub fn areas(&self, points: &[[f32; 3]], normal: [f32; 3]) -> Vec<(u16, f64)> {
+        let bsp = &self.compiled.bsp;
+        let normal = geom::wide(normal);
+        let root = if !bsp.nodes.is_empty() {
+            Child::Node(0)
+        } else if !bsp.leaves.is_empty() {
+            Child::Leaf(0)
+        } else {
+            Child::None
+        };
+        let mut sum: BTreeMap<u16, f64> = BTreeMap::new();
+        let mut stack = vec![(root, points.iter().map(|p| geom::wide(*p)).collect::<Vec<V3>>())];
+        while let Some((c, poly)) = stack.pop() {
+            match c {
+                Child::None => {}
+                Child::Leaf(l) => {
+                    if let Some(&k) = self.leaf_cluster.get(l as usize) {
+                        *sum.entry(k).or_insert(0.0) += geom::area(&poly);
+                    }
+                }
+                Child::Node(k) => {
+                    let Some(node) = bsp.nodes.get(k as usize) else { continue };
+                    let Some(p) = bsp.planes.get(usize::from(node.plane)) else { continue };
+                    let [x, y, z, d] = p.0;
+                    let (n, d) = (geom::wide([x, y, z]), f64::from(d));
+                    let (lo, hi) = geom::extent(&poly, n, d);
+                    if lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS {
+                        let side = if geom::dot(normal, n) >= 0.0 { node.front } else { node.back };
+                        stack.push((side, poly));
+                    } else if lo >= -geom::PLANE_EPS {
+                        stack.push((node.front, poly));
+                    } else if hi <= geom::PLANE_EPS {
+                        stack.push((node.back, poly));
+                    } else {
+                        let (a, b) = geom::split(&poly, n, d);
+                        if geom::area(&b) > geom::AREA_EPS {
+                            stack.push((node.back, b));
+                        }
+                        if geom::area(&a) > geom::AREA_EPS {
+                            stack.push((node.front, a));
+                        }
+                    }
+                }
+            }
+        }
+        sum.into_iter().filter(|(_, a)| *a > 0.0).collect()
     }
 }
 
@@ -249,12 +303,13 @@ fn links(bsp: &Bsp, prep: &Prepared, kept: &[Kept]) -> Links {
     out
 }
 
-/// The box's centre and half diagonal: the bounds of every surface and
-/// portal point, grown by 10% plus 1.0 on each side.
+/// The box's centre and half diagonal: the bounds of the surface points
+/// (not the portals', so a portal larger than the level covers a node's
+/// whole cross-section), grown by 10% plus 1.0 on each side.
 fn bounds(prep: &Prepared) -> (V3, f64) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
-    for p in prep.points.iter().chain(prep.portal_points.iter().flatten()) {
+    for p in &prep.points {
         let p = geom::wide(*p);
         for a in 0..3 {
             lo[a] = lo[a].min(p[a]);
