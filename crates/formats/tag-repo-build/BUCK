@@ -43,6 +43,7 @@ workspace_library(
         "//build/third-party/rust:sha2-0_10",
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
+        "//crates/formats/xiso:xiso",
     ],
 )
 
