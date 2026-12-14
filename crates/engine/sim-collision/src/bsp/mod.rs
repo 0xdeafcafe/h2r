@@ -5,7 +5,8 @@
 //! `{count, pointer}` pair: nodes, planes, leaves, references, 2D nodes,
 //! surfaces, edges, vertices. [`Bsp::decode`] reads them once into flat
 //! arrays in guest numbering (leaf, surface, plane and material indices
-//! are guest visible and never renumbered):
+//! are guest visible and never renumbered), each id widened to 32 bits as
+//! it is read ([`boundary`]):
 //!
 //! - a node carries its plane inline, so a visit reads one record;
 //! - a reference carries its projection row, fixed by its plane's
@@ -25,6 +26,7 @@ use sim_core::lanes::compared1;
 use std::cmp::Ordering;
 use std::sync::RwLock;
 
+pub mod boundary;
 pub mod point;
 mod ring;
 pub mod segment;
@@ -70,8 +72,8 @@ pub const BAD_CHILD: [u8; 2] = [2, 4];
 /// A projection row or axis the decoder could not fix.
 pub const BAD: u8 = 0xff;
 
-/// An internal node: `u16 plane`, then the back and front children as
-/// 24-bit signed words.
+/// An internal node: the guest's `u16 plane`, then the back and front
+/// children as 24-bit signed words.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C, align(32))]
 pub struct Node {
@@ -79,10 +81,11 @@ pub struct Node {
     pub plane: [u32; 4],
     /// Back and front, sign-extended from 24 bits as the guest's `sar`.
     pub child: [u32; 2],
-    /// The raw plane index (the guest sign-extends it).
-    pub plane_index: u16,
+    /// The plane index, sign-extended from the guest's `u16` as its
+    /// `movsx` reads it ([`boundary::widen_node_plane`]).
+    pub plane_index: u32,
     pub bad: u8,
-    reserved: [u8; 5],
+    reserved: [u8; 3],
 }
 
 const _: () = assert!(std::mem::size_of::<Node>() == 32);
@@ -114,13 +117,17 @@ impl Leaf {
     }
 }
 
-/// A 2D reference: the plane it lies on (bit 15 flips it), the root of its
-/// 2D tree, and the projection row the matcher uses for it.
+/// A 2D reference: the plane it lies on and whether it is flipped (the
+/// guest's bit 15), the root of its 2D tree, and the projection row the
+/// matcher uses for it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C)]
 pub struct Ref {
-    pub plane: u16,
-    pub node: u16,
+    /// The plane index.
+    pub plane: u32,
+    /// The root: a 2D node, or a surface ([`boundary::SURFACE`]) or
+    /// [`NONE`] as a 2D child is.
+    pub node: u32,
     /// `2 * axis + sign`, an index into [`Bsp::projection`]; [`BAD`] when
     /// the plane is out of range or the image's zero is not ordinary.
     pub row: u8,
@@ -128,33 +135,58 @@ pub struct Ref {
     /// DE of the MXCSR in bits 0 and 1, of the x87 in bits 4 and 5. Zero
     /// unless a normal component is a NaN or subnormal.
     pub flags: u8,
+    /// 1 when the plane is flipped ([`Ref::flipped`]).
+    pub flip: u8,
+    reserved: u8,
+}
+
+const _: () = assert!(std::mem::size_of::<Ref>() == 12);
+
+impl Ref {
+    pub fn flipped(self) -> bool {
+        self.flip != 0
+    }
 }
 
 /// A 2D node: `a * u + b * v - d`, then the back and front children
-/// (bit 15 set: a surface, `0xffff` none).
+/// ([`boundary::SURFACE`] set: a surface, [`NONE`] none, else a 2D node).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C)]
 pub struct Node2d {
     pub a: u32,
     pub b: u32,
     pub d: u32,
-    pub child: [u16; 2],
+    pub child: [u32; 2],
 }
+
+const _: () = assert!(std::mem::size_of::<Node2d>() == 20);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Zeroable, bytemuck::Pod)]
 #[repr(C)]
 pub struct Surface {
-    pub plane: u16,
-    pub first_edge: u16,
+    /// The plane index; [`Surface::flipped`] is the guest's bit 15.
+    pub plane: u32,
+    pub first_edge: u32,
     pub flags: u8,
     pub breakable: u8,
     pub material: u16,
+    /// 1 when the plane is flipped.
+    pub flip: u8,
+    reserved: [u8; 3],
     /// The ring's first cached edge. [`NONE`] means no predecoded ring.
     /// The scalar path uses `first_edge` and validates closure at query time.
     pub ring: u32,
     pub ring_len: u32,
     /// First packed edge group, or `NONE` if this ring uses scalar tests.
     packed_ring: u32,
+}
+
+const _: () = assert!(std::mem::size_of::<Surface>() == 28);
+
+impl Surface {
+    pub fn flipped(&self) -> bool {
+        self.flip != 0
+    }
 }
 
 /// One edge of a surface ring as the inside test reads it: vertex A (the
@@ -479,8 +511,8 @@ impl Bsp {
             .0
             .iter()
             .map(|b| {
-                let plane_index = half(b, 0);
-                let p = plane_index as i16;
+                let plane_index = boundary::widen_node_plane(half(b, 0));
+                let p = plane_index as i32;
                 let mut bad = 0;
                 let plane = if p >= 0 && (p as usize) < n_planes {
                     planes[p as usize]
@@ -506,7 +538,7 @@ impl Bsp {
                     child,
                     plane_index,
                     bad,
-                    reserved: [0; 5],
+                    reserved: [0; 3],
                 }
             })
             .collect();
@@ -528,10 +560,8 @@ impl Bsp {
             .0
             .iter()
             .map(|b| {
-                let plane = half(b, 0);
-                let index = usize::from(plane & 0x7fff);
-                let flip = plane >> 15 != 0;
-                let (row, flags) = match planes.get(index) {
+                let (plane, flip) = boundary::widen_plane(half(b, 0));
+                let (row, flags) = match planes.get(plane as usize) {
                     Some(p) if zero_ok => {
                         let k = pick([p[0], p[1], p[2]], consts.zero);
                         (2 * k.axis as u8 + u8::from(k.positive != flip), ref_flags(k.flags))
@@ -540,9 +570,11 @@ impl Bsp {
                 };
                 Ref {
                     plane,
-                    node: half(b, 2),
+                    node: boundary::widen_child(half(b, 2)),
                     row,
                     flags,
+                    flip: u8::from(flip),
+                    reserved: 0,
                 }
             })
             .collect();
@@ -555,7 +587,7 @@ impl Bsp {
                 a: word(b, 0),
                 b: word(b, 4),
                 d: word(b, 8),
-                child: [half(b, 12), half(b, 14)],
+                child: [half(b, 12), half(b, 14)].map(boundary::widen_child),
             })
             .collect();
 
@@ -566,8 +598,8 @@ impl Bsp {
             let v = vertices.get(at..at + 12).ok_or(Bail::Data)?;
             Ok(std::array::from_fn(|k| word(v, 4 * k)))
         };
-        let edge = |i: u16| {
-            let at = usize::from(i) * 12;
+        let edge = |i: u32| {
+            let at = i as usize * 12;
             edges
                 .get(at..at + 12)
                 .and_then(|b| b.try_into().ok())
@@ -582,7 +614,8 @@ impl Bsp {
             .iter()
             .enumerate()
             .map(|(s, b)| {
-                let first = half(b, 2);
+                let first = u32::from(half(b, 2));
+                let (plane, flip) = boundary::widen_plane(half(b, 0));
                 let mut start = NONE;
                 let mut len = 0;
                 if let Some(buffer) = ring.as_mut()
@@ -606,11 +639,13 @@ impl Bsp {
                     }
                 }
                 Surface {
-                    plane: half(b, 0),
+                    plane,
                     first_edge: first,
                     flags: b[4],
                     breakable: b[5],
                     material: half(b, 6),
+                    flip: u8::from(flip),
+                    reserved: [0; 3],
                     ring: start,
                     ring_len: len,
                     packed_ring: NONE,
@@ -673,11 +708,11 @@ impl Bsp {
                 return test(cached_ring(&ring.edges, surface)?, ring.groups(surface));
             }
         }
-        let edge = |i: u16| {
+        let edge = |i: u32| {
             let mut row = [0; 12];
             g.read(
                 self.block_addr(block::EDGES)
-                    .wrapping_add(12 * u32::from(i)),
+                    .wrapping_add(i.wrapping_mul(12)),
                 &mut row,
             )?;
             Ok(row)
@@ -732,15 +767,15 @@ fn cached_ring<'a>(edges: &'a [RingEdge], surface: &Surface) -> Result<&'a [Ring
 /// edges. A malformed suffix therefore declines even after an outside edge.
 fn read_ring(
     surface: u32,
-    first: u16,
+    first: u32,
     n_edges: usize,
-    edge: impl Fn(u16) -> Result<[u8; 12], Bail>,
+    edge: impl Fn(u32) -> Result<[u8; 12], Bail>,
     vertex: impl Fn(u16) -> Result<[u32; 3], Bail>,
     scratch: &mut [RingEdge; MAX_RING],
 ) -> Result<usize, Bail> {
     let mut e = first;
     for (i, out) in scratch.iter_mut().take(n_edges).enumerate() {
-        if usize::from(e) >= n_edges {
+        if e as usize >= n_edges {
             return Err(Bail::Data);
         }
         let r = edge(e)?;
@@ -751,7 +786,7 @@ fn read_ring(
             a: vertex(a)?,
             b: vertex(b)?,
         };
-        e = half(&r, if right { 6 } else { 4 });
+        e = u32::from(half(&r, if right { 6 } else { 4 }));
         if e == first {
             return Ok(i + 1);
         }
