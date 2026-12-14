@@ -51,6 +51,9 @@ pub trait Host: Send + Sync {
     fn register_bitmap(&self, _mem: &dyn GuestMemory, _bitmap: u32, _image: i16) -> Result<(), &'static str> {
         Err("no_host")
     }
+    /// The name of the bitmap tag `bitmap` in the running map, for a log
+    /// line; none when the host cannot tell.
+    fn bitmap_name(&self, _bitmap: u32) -> Option<String> { None }
     fn publish(&self, mem: &mut dyn GuestMemory, producer: Producer, data: u32);
     fn finish(&self, mem: &mut dyn GuestMemory, producer: Producer);
 }
