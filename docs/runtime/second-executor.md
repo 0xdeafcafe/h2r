@@ -251,6 +251,11 @@ that `map_zeroed` zeroes) is not journaled; the executor makes none, since
 every kernel call is refused. A snapshot taken after an alias ends the
 journal (`cow_refresh`), so a view's stores are never journaled.
 
+`Guest::journal_layout` identifies the source mappings a journaled
+executor copied. A local mapping or permission change breaks that identity.
+Write watches remain private. A cache using the shared mapping identity
+must compare its source bytes again whenever `write_watch_epoch` changes.
+
 ### Trial stores
 
 `Guest::trial` (`guest/trial.rs`) gives a Rust prediction on the game
