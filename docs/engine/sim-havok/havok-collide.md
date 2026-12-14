@@ -1,6 +1,6 @@
 # The Havok collide phase
 
-Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. The pair manager's update, new sphere contact commits and several agent classes still call the guest. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
+Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. The pair manager's update, new sphere contact commits, the convex calls the model declines and several agent classes still call the guest. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
 Code: `crates/engine/engine/src/havok_passes.rs` (the four island passes), `crates/engine/engine/src/sim_physics/world_passes.rs`, `crates/engine/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_world_passes` (`crates/engine/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
@@ -113,11 +113,11 @@ collision across calls.
 | `0x002e6690` | Unwrap A's shape at `+0x0c`, preserving the key and motion in a child linked to A. |
 | Reversed methods in [the agent table](havok-step.md#collision-agents) | Exchange A and B. After the direct agent finishes, XOR the sign bits of all four normal lanes of the points it appended. Read the collector again in case it grew. |
 | `0x002ed7f0` | The phantom and empty methods return immediately. |
-| `0x002eeb40` | `sim_havok::convex::cached_separation` projects the separating axis. The pass stores the projected bound for a still separated pair with no manifold. The closest-feature and retirement paths use the convex call with the original bound. |
+| `0x002eeb40` | `engine::havok_agent::convex_pair` runs the whole call, `sim_havok::convex::process_full`, on a journal at the call's own stack pointer: the separated path, the closest-feature query, the manifold's add and refresh, and the manager's add (`0x00318c10`) and removal (`0x00318e60`) through `halo::calls::Halo`. Stores below that stack pointer are dropped, as the arm drops them. A decline writes nothing and makes the guest call, whose arm runs the same model and counts the reason. |
 | `0x002efe60` | `sim_havok::sphere` compares the squared distance to the squared sum of the tolerance and both radii. It appends the contact, reuses its cached ID or asks the manager's slot 1 for a new ID. A refusal decrements the array count. Separation retires the ID through `halo::removal`. |
 
-The ordinary and welded trees, biped agent and other shape methods still
-run through `havok_agent_collide`. The tick holds a single store seam
+The ordinary and welded trees, biped agent, other shape methods and a
+declined convex call run through `havok_agent_collide`. The tick holds a single store seam
 around successive child calls through that slot. Each child keeps its own
 count and time.
 
@@ -142,7 +142,7 @@ if needed. The shell's `Stage::Wake` activates the island (`0x0030ccd0`)
 and runs its listeners before the impulse reads the motion again.
 Other contact listeners take the five-word event through `havok_listener`.
 
-`contact_process_matches_lifted`, `sphere_agent_matches_lifted` and
+`contact_process_matches_lifted`, `sphere_agent_matches_lifted`, `convex_pair_pass_matches_lifted` and
 `list_pair_pass_matches_lifted` in `engine/tests/sim_havok_differential.rs`
 compare the stores against retail.
 

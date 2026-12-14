@@ -17,7 +17,7 @@ Evidence: read with `h2 disasm` (**E**), **S** supposed.
 
 | Caller | How |
 |---|---|
-| the convex agent `0x00412c48` | its `vt[+0x10]`, from the island's pair pass |
+| the convex agent `0x00412c48` | its `vt[+0x10]`, from the island's pair pass, which runs `process_full` itself ([havok-collide.md](havok-collide.md#the-pair-passes)) and calls the entry only on a decline |
 | the biped wrapper's agent `0x00412290` (`0x002db2b0`) | a direct call at `0x002db5e0`, after its sweep and feature reseed |
 
 Thiscall on the agent, then collidable A, collidable B, the collision
