@@ -429,11 +429,17 @@ impl crate::steps::MovementStep for LiftHalo1 {
     fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
         format == sim_tags::formats::TagFormat::Halo1
     }
+    fn vehicle_requires_native(&self) -> bool {
+        true
+    }
     fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
         let Some(mut b) = host.body(object) else {
             return crate::steps::Step::Unported("no body");
         };
-        b.velocity = [1.0, 0.0, 0.0];
+        let Some(control) = host.control(object) else {
+            return crate::steps::Step::Unported("no control");
+        };
+        b.velocity = control.throttle;
         host.set_body(object, &b);
         crate::steps::Step::Ran
     }
@@ -454,6 +460,7 @@ fn under(
     body.set_field(ObjectCore::DEFINITION, Datum(datum));
     body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
     body.set_field(LATCH, 0);
+    body.set_unit_field(crate::UnitPart::THROTTLE, [0.75, -0.25, 0.0]);
     let mut host = Fake {
         definition: definition(2, 0),
         gather: true,
@@ -481,7 +488,7 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
     body.set_field(ObjectCore::DEFINITION, Datum(datum));
     body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
     let (_, mut host) = under(Halo2, false, TagFormat::Halo1, datum);
-    for (flags, state, expected) in [(1 << 22, 0, true), (0, HOVER, true), (1 << 23, 0, false)] {
+    for (flags, state, expected) in [(1 << 22, 0, true), (0, HOVER, true), (1 << 23, 0, true)] {
         body.set_unit_field(crate::UnitPart::FLAGS, flags);
         body.set_part_field(VehiclePart::STATE, state);
         host.handed = None;
@@ -496,10 +503,13 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
 }
 
 #[test]
-fn gameplay_halo_2_runs_halo_2s_update_on_unscripted_vehicles() {
+fn gameplay_halo_2_keeps_required_native_drive_and_other_defaults() {
     use crate::movement::MovementModel::Halo2;
     use sim_tags::formats::TagFormat;
-    for (format, datum) in [(TagFormat::Halo1, 0x00f1_0001), (TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
+    let (_, host) = under(Halo2, false, TagFormat::Halo1, 0x00f1_0001);
+    assert!(host.handed.is_some() && host.behaviour.is_none());
+    assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the selected step");
+    for (format, datum) in [(TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
         let (_, host) = under(Halo2, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");
         assert_eq!(host.behaviour, Some(Halo2), "{format:?}: Halo 2's, no game's behaviour");
@@ -525,7 +535,9 @@ fn gameplay_halo_1_runs_halo_1s_step_on_its_vehicles_and_halo_2s_quietly_on_the_
 fn gameplay_halo_3_asks_for_halo_3s_behaviours_on_halo_2s_update() {
     use crate::movement::MovementModel::Halo3;
     use sim_tags::formats::TagFormat;
-    for (format, datum) in [(TagFormat::Halo1, 0x00f7_0001), (TagFormat::Halo3, 0x00f8_0001)] {
+    let (_, host) = under(Halo3, false, TagFormat::Halo1, 0x00f7_0001);
+    assert!(host.handed.is_some() && host.behaviour.is_none());
+    for (format, datum) in [(TagFormat::Halo3, 0x00f8_0001)] {
         let (_, host) = under(Halo3, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");
         // The behaviours run only on Halo 3's data (VehicleBehaviours::for_vehicle).

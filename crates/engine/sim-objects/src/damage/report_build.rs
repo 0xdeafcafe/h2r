@@ -32,7 +32,7 @@ pub const KIND_SPECIAL: u8 = 12;
 
 /// The calls the report makes.
 pub trait ReportHost: GuestMem {
-    /// `c9e70(stack: victim, frame flags, record, report)`.
+    /// `c9e70(ebx: report; stack: victim, frame flags, record, report)`.
     fn unit_report(&mut self, victim: Datum, flags: u32, record: u32, report: u32) -> impl Future<Output = ()> + Send;
     /// `119280(eax: victim, ebx: report; stack: frame flags)`.
     fn special_report(&mut self, victim: Datum, flags: u32, report: u32) -> impl Future<Output = ()> + Send;

@@ -38,24 +38,24 @@ object creation each biped and vehicle looks for that model's data:
 | Model | Data an object needs | Has it | Lacks it |
 |---|---|---|---|
 | `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a biped follows the actor rule below; a vehicle: Halo 2's update, no gap |
-| `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`) | |
+| `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`); vehicles requiring a native drive use their registered step | |
 | `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's update with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)) | as `halo1` |
 
-A vehicle asks with its own game (`movement::vehicle_game`): the match's
-model, or, when the sandbox's Gameplay is the level's own game ("Native";
-`game::sandbox::gameplay_is_native`, `movement::own_game`), the game of its
-definition's format. Under Gameplay Halo 2 a free vehicle runs Halo 2's
-update, a converted one on the Halo 2 fields its converter writes; under
-Halo 1 or Halo 3 that game's step or behaviours run on its own vehicles and
-the rest run Halo 2's update quietly; under the level's own game each
-vehicle runs the game of its format. A rules override of the model sets the
-vehicles' game too.
+A vehicle selects its game through `MovementSteps::vehicle_model`. A unique
+registered step can require its native vehicle drive; Halo 1 does so because
+its converted vehicles carry `h1mv` movement and no Halo 2 drive, friction or
+hover points. They run the Halo 1 step under every Gameplay setting. Other
+vehicles use the match's model, or their definition's game when Gameplay is
+the level's own game ("Native"; `movement::own_game`) or scripted motion is
+active. The selected game's step or behaviours run where supported; otherwise
+Halo 2's update runs. A missing or ambiguous native owner leaves this ordinary
+selection intact.
 
 During recorded control or scripted hover, `sim_objects::vehicle::scripted_motion`
 selects the vehicle definition's game. Playback sets unit flag 22 at
 `0x1fb48d` and clears it at `0x1fb696`. The hover hold uses vehicle state
-bit 2 and can continue after playback. Clearing both returns control to
-the match's Gameplay setting on the next vehicle update.
+bit 2 and can continue after playback. Clearing both returns to the ordinary
+vehicle selection on the next update.
 
 A vehicle reads crouch and jump from bits 0 and 1 of the unit control
 word at `+0x148`. The recording player writes that word through
@@ -338,11 +338,10 @@ palette or a referenced row without a mapped type raises a named gap.
 | Biped against vehicle, crate, scenery, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps with the objects made solid (the ground probe's query rejects an object whose body state bit 22 is clear, and a vehicle or a crate has none, as retail's: the host drops that test and names biped, vehicle, scenery, crate and creature, `BipedHost::step_solid_objects`), and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
 | Gravity on a vehicle with `phys` | the Halo 1 step applies gravity and reconciles the body's motion with the host on the next tick |
 
-The filter follows the step chosen by `vehicle::update`. A Halo 1 vehicle
-running another game's movement keeps its Havok contacts. During a
-recording or scripted hover, `vehicle::scripted_motion` selects the
-vehicle's own game. Each vehicle is checked separately, even when both
-use the same definition.
+The filter uses the same registry and selection as `vehicle::update`, including
+required native drives and scripted motion. Each vehicle is checked separately,
+even when both use the same definition. A missing or unreadable `phys` keeps
+Havok contacts.
 
 **Vehicle pairs.** For a positive `phys` radius the entry calls
 `0x824b0` and returns at `0x84dbb`, before the pair pass at `0x84f22`.

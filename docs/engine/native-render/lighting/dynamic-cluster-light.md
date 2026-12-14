@@ -27,8 +27,10 @@ page intensity from the brightest diffuse channel. It multiplies RGB by
 2.2 response for dim swatches while keeping the hue and full-strength
 primaries. The direct term, room fill and probe bounce share this input.
 
-A batch's cluster is its first cluster-owned draw's. A batch of
-placements takes the cluster most of its placements are lit as
+`program::split_lighting_clusters` splits each material and page run
+where the lighting cluster changes, before reflection bindings and
+shader levels copy its draw ranges. Each surface samples its own
+cluster's probe volume. Placements share one visibility survey
 (`program::placement_clusters`, one BVH over the world's opaque triangles).
 From a placement's centre, over half the sky-view directions open means it
 is in the open (the outdoor record, `OUTDOOR`, 511). Otherwise it takes the

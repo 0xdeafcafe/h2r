@@ -1893,6 +1893,7 @@ fn load_ready(
         missing_opaque.entry(draw.owner).or_default().push(draw.part);
     }
     let mut world = keep_draws(world, &accepts);
+    native_render::program::split_lighting_clusters(&mut world, |m| programs.contains_key(&m));
     let reflections = h3_render::world::split_reflections(
         &mut world, &h3_looks, h3_bundle.as_deref(), h3_pack.as_deref(),
     );

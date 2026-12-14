@@ -523,7 +523,7 @@ mod tests {
             pitch: -std::f32::consts::FRAC_PI_4,
             params: Some(h1_assets::sky::h2::LightParams {
                 flags: 0x43,
-                word_04: 0,
+                word_18: 0,
                 color: [1.0; 3],
                 power: 1.0,
                 falloff_distance: 0.0,
