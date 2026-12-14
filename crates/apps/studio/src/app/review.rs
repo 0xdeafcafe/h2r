@@ -45,7 +45,8 @@ use serde_json::{Value, json};
 
 use super::image_gen::{GenInput, RefInput};
 use super::textures::BitmapAction;
-use super::{Action, App, Doc, Pick, ToolKind, UiScreens, tag_api};
+use super::shell::Dest;
+use super::{Action, App, Doc, Pick, UiScreens, tag_api};
 use crate::imagegen::{Alpha, RefOrigin};
 
 /// The list's file name, in the project's package or the workspace.
@@ -1015,7 +1016,10 @@ impl App {
 
     /// Shows item `id` in the panel and opens its target: the bitmap's
     /// image in the Textures tool, the screen in the UI Screens tool
-    /// (drawn as `ui.render` draws it), the tag in its editor.
+    /// (drawn as `ui.render` draws it), the tag in its editor, a plan's
+    /// read in World. Every route goes through the one resolver
+    /// ([`App::go`]), so a review opens the tab a Problems row or a pick
+    /// of the same asset opens.
     pub fn review_open(&mut self, id: u64) -> Result<(), String> {
         self.sync_reviews();
         let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
@@ -1024,11 +1028,11 @@ impl App {
         match &item.target {
             Some(Target::Bitmap { bitmap, image }) => {
                 let tag = self.resolve_bitmap(bitmap)?;
-                self.dispatch(Action::OpenDoc(Doc::Tag(tag)));
+                self.go(Dest::Doc(Doc::Tag(tag)))?;
                 self.bitmap_action(BitmapAction::Select { tag, image: *image })?;
             }
             Some(Target::Screen(pick)) => {
-                self.dispatch(Action::SetTool(ToolKind::UiScreens));
+                self.go(Dest::Key("ui".into()))?;
                 self.dispatch(Action::UiPick(pick.clone()));
             }
             Some(Target::Card(card)) => self.reference_open(card),
@@ -1041,13 +1045,15 @@ impl App {
                 if tag_api::find_tag(&self.tags, text).is_none() {
                     return Err(format!("no tag {text} in the open scenario"));
                 }
-                self.open_asset(&format!("tag:{text}"), None);
+                self.go(Dest::Key(format!("tag:{text}")))?;
             }
             Some(Target::PlanRead { map, .. }) => {
-                // The sketch and the marks are in the World's Plan layer.
+                // The sketch and the marks are in the World's Plan layer:
+                // block-out edits the level, so World comes forward.
                 self.blockout_set_mode(true, Some(map.as_str())).map_err(|e| e.message)?;
                 self.plan_follow(Some(map.as_str())).map_err(|e| e.message)?;
                 self.plan.show = true;
+                self.go(Dest::Level)?;
             }
             None => {}
         }
