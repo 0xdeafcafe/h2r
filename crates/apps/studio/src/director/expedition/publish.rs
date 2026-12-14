@@ -27,6 +27,32 @@ pub(in crate::director) fn publish(
     remove_patches: &[String],
     remove_instances: &[String],
 ) -> Result<Value, String> {
+    publish_while(
+        link,
+        epoch,
+        patches,
+        instances,
+        remove_patches,
+        remove_instances,
+        || true,
+    )?
+    .ok_or_else(|| "region publication cancelled".into())
+}
+
+/// Staging changes no terrain. Stop can abandon the upload until the
+/// single commit that both installs the ground and removes the old gate.
+pub(in crate::director) fn publish_while(
+    link: &mut dyn GameLink,
+    epoch: u64,
+    patches: &[Patch],
+    instances: &[Instance],
+    remove_patches: &[String],
+    remove_instances: &[String],
+    active: impl Fn() -> bool,
+) -> Result<Option<Value>, String> {
+    if !active() {
+        return Ok(None);
+    }
     for method in [WORLD_REGION_SET, EDIT_STAGE_PUT] {
         if !link.has(method) {
             return Err(format!("the paired game does not list {method}"));
@@ -47,6 +73,9 @@ pub(in crate::director) fn publish(
         if let Some(id) = stage {
             params["stage"] = json!(id);
         }
+        if !active() {
+            return Ok(None);
+        }
         let reply = link.call(EDIT_STAGE_PUT, params)?;
         let id = reply["stage"]
             .as_u64()
@@ -61,7 +90,11 @@ pub(in crate::director) fn publish(
         }
         stage = Some(id);
     }
-    link.call(WORLD_REGION_SET, json!({"epoch":epoch, "stage":stage}))
+    let commit = json!({"epoch":epoch, "stage":stage});
+    if !active() {
+        return Ok(None);
+    }
+    link.call(WORLD_REGION_SET, commit).map(Some)
 }
 
 #[cfg(test)]
@@ -150,6 +183,20 @@ mod tests {
         assert_eq!(body["instances"], json!([site]));
         assert_eq!(body["remove_patches"], json!(["old"]));
         assert_eq!(body["remove_instances"], json!(["shed"]));
+    }
+
+    #[test]
+    fn stop_after_last_chunk_preserves_the_gate() {
+        let mut link = Link::default();
+        let checks = std::cell::Cell::new(0);
+        let outcome = publish_while(&mut link, 9, &[], &[], &[], &["gate".into()], || {
+            checks.set(checks.get() + 1);
+            checks.get() <= 2
+        })
+        .unwrap();
+        assert!(outcome.is_none());
+        assert!(!link.bytes.is_empty());
+        assert!(link.commits.is_empty());
     }
 
     #[test]

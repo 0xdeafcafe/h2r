@@ -113,6 +113,12 @@ pub(super) struct Gate {
 }
 
 impl Gate {
+    pub fn retire(&mut self, revision: u64) -> Option<Decision> {
+        self.available.clear();
+        self.revision = revision;
+        self.queued.take()
+    }
+
     pub fn observe(
         &mut self,
         id: u64,
@@ -123,8 +129,7 @@ impl Gate {
         can_redirect: bool,
     ) {
         if revision != self.revision {
-            self.available.clear();
-            self.revision = revision;
+            self.retire(revision);
         }
         if self.available.len() >= 451 {
             self.available.pop_front();

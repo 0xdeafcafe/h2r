@@ -199,6 +199,8 @@ fn only_real_unanswered_observations_from_this_revision_are_valid() {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fault {
     None,
+    StopAtProbe,
+    PauseAtReveal,
     Occupied,
     RejectFirst,
     RejectSecondStart,
@@ -349,6 +351,14 @@ impl GameLink for Game {
         let settled = now + if self.handover { 74 } else { 3 };
         Ok(match method {
             "edit.map" => {
+                if self.fault == Fault::PauseAtReveal && self.paused_once {
+                    let mut state = self.shared.lock().unwrap();
+                    assert!(state.observation.is_null() && state.push.is_none());
+                    assert!(state.gate.queued.is_none());
+                    assert_eq!(state.status()["index"], 1);
+                    assert!(state.act("owner", proposal(4, 2)).is_err());
+                    state.phase = "stopping";
+                }
                 json!({"epoch":17,"name":"incursion","at":{"phase":"gameplay","map_ticks":settled},
                 "session":{"kind":"mp_host","writes":true},"incursion_local":true})
             }
@@ -359,6 +369,10 @@ impl GameLink for Game {
                 }
                 self.fresh_position = false;
                 if std::mem::take(&mut self.handover) {
+                    if self.fault == Fault::PauseAtReveal {
+                        self.paused_once = true;
+                        return Err("session.when: timed out before the condition held".into());
+                    }
                     self.elapsed_during_reveals += 82;
                     self.fresh_position = true;
                     return Ok(json!({}));
@@ -404,7 +418,12 @@ impl GameLink for Game {
             "edit.tags" => {
                 json!({"tags":[{"name":r"objects\vehicles\warthog\warthog","tag":"0x0003"}]})
             }
-            "world.patches" => json!({"patches":[]}),
+            "world.patches" => {
+                if self.fault == Fault::StopAtProbe && self.commits == 1 {
+                    self.shared.lock().unwrap().phase = "stopping";
+                }
+                json!({"patches":[]})
+            }
             "world.instances" => json!({"instances":[]}),
             "edit.stage.put" => {
                 self.bytes += STANDARD
@@ -415,6 +434,9 @@ impl GameLink for Game {
             }
             "world.region.set" => {
                 self.bytes = 0;
+                if self.fault == Fault::StopAtProbe && self.commits == 1 {
+                    return Err("proposal refused before Stop".into());
+                }
                 if self.fault == Fault::RejectFirst && self.commits == 1 {
                     self.fault = Fault::None;
                     return Err("proposal refused".into());
@@ -617,6 +639,38 @@ fn traversal_plays_both_relay_legs_without_arrivals_or_patrol_orders() {
         rows.iter()
             .any(|r| r["kind"] == "reveal" && r["why"] == "earned_exit")
     );
+}
+
+#[test]
+fn stop_during_rejection_never_uploads_or_opens_the_reserve() {
+    let (game, rows) = trial(false, Fault::StopAtProbe);
+    assert_eq!(game.commits, 1);
+    assert_eq!(game.bytes, 0);
+    assert!(game.starts.is_empty());
+    assert!(!rows.iter().any(|r| r["kind"] == "reveal"));
+}
+
+#[test]
+fn handover_pause_never_offers_the_previous_observation() {
+    let (game, _) = trial(false, Fault::PauseAtReveal);
+    assert!(game.paused_once);
+    assert_eq!(game.commits, 2);
+    assert_eq!(game.stops, [1]);
+}
+
+#[test]
+fn retiring_a_revision_drops_queued_and_unanswered_stamps() {
+    let mut gate = Gate::default();
+    let obs = json!({"run":"trial","epoch":17,"tick":24,"can_plan":true});
+    gate.observe(1, 2, 18, None, true, false);
+    gate.observe(2, 2, 24, None, true, false);
+    gate.submit("owner", &proposal(1, 2), &obs).unwrap();
+    assert_eq!(gate.retire(3).unwrap().id, 1);
+    assert!(gate.queued.is_none());
+    assert!(gate.submit("owner", &proposal(2, 2), &obs).is_err());
+    assert!(gate.submit("owner", &proposal(2, 3), &obs).is_err());
+    gate.observe(3, 3, 24, None, true, false);
+    assert_eq!(gate.submit("owner", &proposal(3, 3), &obs), Ok(2));
 }
 
 #[test]

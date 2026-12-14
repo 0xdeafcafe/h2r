@@ -10,7 +10,7 @@ use super::{
 use crate::director::{
     expedition::{
         driver::{self, Sample},
-        publish::publish,
+        publish::publish_while,
     },
     obs::GameLink,
 };
@@ -203,7 +203,7 @@ impl Run {
         let forced = self.exclude_visit(sample);
         self.watch.sample(sample, zone, forced);
         if let Some(director) = &mut self.director {
-            director.sample(&self.place, &self.watch, sample, forced);
+            director.sample(&self.place, &self.watch, sample, forced, &self.encounter);
         }
         let status = &self.encounter;
         self.redirect_zone = match zone {
@@ -502,16 +502,31 @@ impl Run {
         tick: u64,
     ) -> Result<(), String> {
         let index = self.index + 1;
+        // The last eligible decision has already been applied. Close this
+        // revision before any upload, including a slow or paused handover.
+        {
+            let mut state = shared.lock().unwrap();
+            if !state.active() {
+                return Ok(());
+            }
+            state.observation = Value::Null;
+            state.push = None;
+            if let Some(d) = state.gate.retire(self.revision + 1) {
+                state.record(json!({"kind":"cancel","source":d.source,"decision":d.id,
+                    "tick":tick,"reason":"destination locked for publication"}));
+            }
+        }
         // Reserve another checked continuation BEFORE opening this exit.
         let spare = Prepared::spare(index + 1)?;
         let publish_next = |game: &mut dyn GameLink, next: &Prepared| {
-            publish(
+            publish_while(
                 game,
                 self.epoch,
                 &next.place.patches,
                 &next.place.instances,
                 &[],
                 &self.place.gate,
+                || shared.lock().unwrap().active(),
             )
         };
         let backup = self.spare.take().ok_or("no checked continuation")?;
@@ -522,8 +537,12 @@ impl Run {
         }
         let (next, counts, total) = if let Some((proposal, proposed_total)) = self.pending.take() {
             match publish_next(link, &proposal) {
-                Ok(counts) => (proposal, counts, proposed_total),
+                Ok(Some(counts)) => (proposal, counts, proposed_total),
+                Ok(None) => return Ok(()),
                 Err(error) => {
+                    if !shared.lock().unwrap().active() {
+                        return Ok(());
+                    }
                     // A lost acknowledgement is not proof of rejection.
                     // Never replace terrain that might already be visible.
                     let ground = link.call("world.patches", json!({}))?;
@@ -542,12 +561,16 @@ impl Run {
                         .unwrap()
                         .record(json!({"kind":"publish_error","tick":tick,
                         "decision":proposal.decision,"error":error}));
-                    let counts = publish_next(link, &backup)?;
+                    let Some(counts) = publish_next(link, &backup)? else {
+                        return Ok(());
+                    };
                     (backup, counts, backup_total)
                 }
             }
         } else {
-            let counts = publish_next(link, &backup)?;
+            let Some(counts) = publish_next(link, &backup)? else {
+                return Ok(());
+            };
             (backup, counts, backup_total)
         };
         if !driver::after_publish(link, self.epoch, &counts, || {
@@ -599,6 +622,9 @@ impl Run {
             );
             state.info["previous_geometry"] = self.place.report.take();
             state.info["geometry"] = place.report.clone();
+            state.info["index"] = json!(index);
+            state.info["revision"] = json!(self.revision);
+            state.info["current"] = json!(plan);
             state.info["committed_by"] = json!(source);
             state.info["committed_decision"] = json!(decision);
             state.info["counts"] = counts;
@@ -715,14 +741,18 @@ pub(super) fn drive(
     run.track(&first, config.observe_only);
     run.observe(shared, config, &first, &tx);
     if !config.observe_only && shared.lock().unwrap().active() {
-        let counts = publish(
+        let Some(counts) = publish_while(
             link,
             epoch,
             &run.place.patches,
             &run.place.instances,
             &[],
             &[],
-        )?;
+            || shared.lock().unwrap().active(),
+        )?
+        else {
+            return Ok(());
+        };
         {
             let mut state = shared.lock().unwrap();
             state.info["geometry"] = run.place.report.clone();
