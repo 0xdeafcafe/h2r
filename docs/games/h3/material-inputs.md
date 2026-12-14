@@ -246,7 +246,7 @@ A Halo 3 material on an object reads the object's change colours where Halo 2's 
 | The first person (`FirstPersonNative::change_colours`) | the private record's owner (the unit for arms). The walk refreshes colour slots from the live body even on a static tag because a profile change can recolour the player |
 | The sky, a structure part | white (`h3::reference::WHITE_CHANGE_COLOURS`); a structure material that reads them is logged once |
 
-The object pass puts them in the batch's `change_colors` (`h3::world::put_change_colours`), one material group per material and colour set (`h3::objects::GroupKey`) for a material that reads them (`h3::world::reads_change_colours`).
+The object pass puts them in the batch's `change_colors` (`h3::world::put_change_colours`), each channel squared: Halo 2's colours are gamma-2 values its shaders multiply into a gamma-2 frame, this family's maths is linear (its maps go through `Curve::Gamma2`) and the frame takes `sqrt` of it, so unsquared a team red read as a washed-out one (**S**: gamma 2 is the frame's, not traced in a Halo 3 retail constant), one material group per material and colour set (`h3::objects::GroupKey`) for a material that reads them (`h3::world::reads_change_colours`).
 
 The options that mix their detail maps by the base map's alpha (Valhalla's sky; templates `_1_`, `_6_`, `_9_`, `_5_` of `shaders\shader`), with `b` the base map, `d1` `detail_map`, `d2` `detail_map2`, `d3` the third map, colours linear; none reads `albedo_color` (`h3::reference::detail_albedo`):
 
