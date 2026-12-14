@@ -1,6 +1,6 @@
-//! The private Incursion host owns the fight and the objective. Studio
-//! supplies destinations but never reports player progress, bot positions,
-//! kills or success. The encounter advances even with no connected client.
+//! The private Incursion host owns capture, rewards and the exit. Studio
+//! proposes named goals, never progress. Traversal runs the same objective
+//! without the historical opposing-bot pilot. Neither mode supplies native AI.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -25,10 +25,15 @@ use serde_json::{Value, json};
 
 use crate::{agent_glue, editor_bots, hud_kit};
 
+mod objective;
+use objective::{Objective, Sequence};
+
 const METHOD: &str = "incursion.encounter";
 const CUE: u64 = 90;
 const ARRIVAL_TIMEOUT: u64 = 450;
 const HOLD: u32 = 60;
+const CAPTURE_RADIUS: f32 = 3.0;
+const HEIGHT_TOLERANCE: f32 = 1.5;
 type Point = [f32; 3];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +41,15 @@ type Point = [f32; 3];
 enum Zone {
     Yard,
     Deck,
+}
+
+impl Zone {
+    fn other(self) -> Self {
+        match self {
+            Self::Yard => Self::Deck,
+            Self::Deck => Self::Yard,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,12 +60,17 @@ struct Plan {
     yard: Point,
     deck: Point,
     exit: Point,
+    #[serde(default)]
     arrivals: Vec<Point>,
     #[serde(default)]
     to_deck: Vec<Point>,
     squad_size: u8,
     target: Zone,
     objective: Zone,
+    #[serde(default)]
+    sequence: Sequence,
+    #[serde(default)]
+    traversal: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -80,7 +99,7 @@ fn unavailable(msg: impl Into<String>) -> RpcError {
     RpcError::new(code::UNAVAILABLE, msg)
 }
 fn within(a: Point, b: Point, r: f32) -> bool {
-    (a[2] - b[2]).abs() <= 1.5 && (a[0] - b[0]).hypot(a[1] - b[1]) <= r
+    (a[2] - b[2]).abs() <= HEIGHT_TOLERANCE && (a[0] - b[0]).hypot(a[1] - b[1]) <= r
 }
 
 fn distance2(a: Point, b: Point) -> f32 {
@@ -96,12 +115,23 @@ impl Plan {
     }
 
     fn check(&self) -> Result<(), RpcError> {
-        if !(1..=4).contains(&self.squad_size)
-            || !(usize::from(self.squad_size)..=4).contains(&self.arrivals.len())
-        {
+        if !(1..=4).contains(&self.squad_size) || self.arrivals.len() > 4 {
             return Err(invalid(
-                "squad_size must be 1..4 with one arrival per defender, at most four",
+                "squad_size must be 1..4 with at most four arrivals",
             ));
+        }
+        if !self.traversal && self.arrivals.len() < usize::from(self.squad_size) {
+            return Err(invalid("the bot pilot needs an arrival per defender"));
+        }
+        if self.traversal && !self.arrivals.is_empty() {
+            return Err(invalid("omit patrol arrivals in traversal"));
+        }
+        if self.sequence != Sequence::Single
+            && (self.yard[2] - self.deck[2]).abs() <= 2.0 * HEIGHT_TOLERANCE
+            && (self.yard[0] - self.deck[0]).hypot(self.yard[1] - self.deck[1])
+                <= 2.0 * CAPTURE_RADIUS
+        {
+            return Err(invalid("yard and deck capture volumes overlap"));
         }
         if self.to_deck.len() > 24 {
             return Err(invalid("at most 24 walking waypoints"));
@@ -139,8 +169,10 @@ impl Plan {
             }
             from = to;
         }
-        for &p in self.arrivals.iter().take(self.squad_size.into()) {
-            route(p, self.yard).map_err(unavailable)?;
+        if !self.traversal {
+            for &p in self.arrivals.iter().take(self.squad_size.into()) {
+                route(p, self.yard).map_err(unavailable)?;
+            }
         }
         Ok(())
     }
@@ -224,6 +256,23 @@ struct Defender {
 }
 
 impl Defender {
+    fn new(handle: PhantomHandle, name: String, arrival: Point) -> Self {
+        Self {
+            handle,
+            name,
+            arrival,
+            first: None,
+            live: None,
+            move_call: None,
+            order: None,
+            retired: false,
+            reached: false,
+            path: VecDeque::new(),
+            best: f32::INFINITY,
+            advanced: 0,
+        }
+    }
+
     fn retire(&mut self) {
         self.move_call = None;
         self.live = None;
@@ -235,13 +284,12 @@ impl Defender {
         }
     }
 
-    fn tick(
+    fn refresh(
         &mut self,
         m: &dyn GuestMemory,
         calls: &Shared,
         team: i8,
         plan: &Plan,
-        player: Option<Point>,
         tick: u64,
     ) -> Result<(), String> {
         if self.retired {
@@ -293,6 +341,11 @@ impl Defender {
             self.path = plan.approach(b.at);
         }
         self.live = Some(b);
+        Ok(())
+    }
+
+    fn direct(&mut self, m: &dyn GuestMemory, plan: &Plan, player: Option<Point>, tick: u64) {
+        let Some(b) = self.live else { return };
         let to = plan.point(plan.target);
         self.reached |= within(b.at, to, 2.5);
         while self.path.front().is_some_and(|&p| within(b.at, p, 1.25)) {
@@ -323,7 +376,6 @@ impl Defender {
         {
             self.order = Some((order, engage));
         }
-        Ok(())
     }
 
     fn view(&self) -> Value {
@@ -335,90 +387,118 @@ impl Defender {
     }
 }
 
-struct Encounter {
-    plan: Plan,
+/// Historical multiplayer bot pilot only. Traversal never constructs one.
+/// A native squad would need its own admission, navigation and orders.
+struct Pilot {
     start: u64,
     defenders: Vec<Defender>,
-    team: i8,
-    held: u32,
-    stopped: bool,
-    error: Option<String>,
     arrival_error: Option<String>,
+    pending: Option<Redirect>,
 }
 
-impl Encounter {
-    fn new(plan: Plan, start: u64, team: i8) -> Self {
-        Self {
-            plan,
-            start,
-            team,
-            defenders: Vec::new(),
-            held: 0,
-            stopped: false,
-            error: None,
-            arrival_error: None,
-        }
-    }
+struct Redirect {
+    target: Zone,
+    warned_at: u64,
+    player: u32,
+    patrol: Vec<u32>,
+}
 
-    fn complete(&self) -> bool {
-        self.held == HOLD
-    }
-
-    fn stop(&mut self) {
+impl Pilot {
+    fn withdraw(&mut self) {
+        self.pending = None;
         for d in &mut self.defenders {
             d.retire()
         }
-        self.stopped = true;
-        #[cfg(feature = "rules")]
-        crate::objective_hud::clear();
     }
 
-    fn redirect(&mut self, target: Zone, tick: u64) {
-        if self.plan.target == target {
+    fn cleared(&self) -> bool {
+        self.arrival_error.is_some()
+            || (!self.defenders.is_empty() && self.defenders.iter().all(|d| d.retired))
+    }
+
+    fn warn(
+        &mut self,
+        m: &dyn GuestMemory,
+        current: Zone,
+        target: Zone,
+        tick: u64,
+    ) -> Result<(), RpcError> {
+        // RPCs run before the ticker. Re-read the salted bodies even when
+        // last tick's status says the patrol was alive. An unconfirmed
+        // landing or a respawn cannot stand in for a deployed defender.
+        let Some(player) = body(m, None) else {
+            self.pending = None;
+            return Err(invalid("no living player to warn"));
+        };
+        let patrol: Vec<_> = self
+            .defenders
+            .iter()
+            .filter_map(|d| {
+                let live = d.live?;
+                let now = body(m, Some(d.handle))?;
+                (now.unit == live.unit && now.team == live.team).then_some(now.unit)
+            })
+            .collect();
+        if self.cleared() || patrol.is_empty() {
+            self.pending = None;
+            return Err(invalid("no live patrol to redirect"));
+        }
+        // A retry cannot postpone a warning or cancel it by repeating the
+        // still-active destination. There are only two legal destinations.
+        if current == target || self.pending.is_some() {
+            return Ok(());
+        }
+        let warning = match target {
+            Zone::Yard => "Patrol turns toward the yard in 3 seconds",
+            Zone::Deck => "Patrol turns toward the upper deck in 3 seconds",
+        };
+        if !hud_kit::notify(0, warning) {
+            return Err(unavailable("could not warn the player"));
+        }
+        self.pending = Some(Redirect {
+            target,
+            warned_at: tick,
+            player: player.unit,
+            patrol,
+        });
+        Ok(())
+    }
+
+    fn release(&mut self, plan: &mut Plan, player: Option<u32>, tick: u64) {
+        let Some(order) = &self.pending else { return };
+        if player != Some(order.player)
+            || !self
+                .defenders
+                .iter()
+                .any(|d| d.live.is_some_and(|b| order.patrol.contains(&b.unit)))
+        {
+            self.pending = None;
             return;
         }
-        self.plan.target = target;
+        if tick.saturating_sub(order.warned_at) < CUE {
+            return;
+        }
+        plan.target = order.target;
+        self.pending = None;
         for d in &mut self.defenders {
             d.order = None;
             d.reached = false;
             d.advanced = tick;
             d.best = f32::INFINITY;
             if let Some(b) = d.live {
-                d.path = self.plan.approach(b.at)
+                d.path = plan.approach(b.at)
             }
         }
-        hud_kit::notify(
-            0,
-            match target {
-                Zone::Yard => "Patrol moving to the yard",
-                Zone::Deck => "Patrol moving to the upper deck",
-            },
-        );
     }
 
-    fn seat(&mut self) -> Result<(), String> {
-        for &arrival in self.plan.arrivals.iter().take(self.plan.squad_size.into()) {
-            let mut seats = editor_bots::global().add(
-                1,
-                editor_bots::Difficulty::Normal,
-                Some(self.team as u8),
-            )?;
+    fn seat(&mut self, plan: &Plan, team: i8) -> Result<(), String> {
+        for &arrival in plan.arrivals.iter().take(plan.squad_size.into()) {
+            let mut seats =
+                editor_bots::global().add(1, editor_bots::Difficulty::Normal, Some(team as u8))?;
             let seat = seats.pop().ok_or("no defender seated")?;
             let handle = PhantomHandle(seat.handle);
-            self.defenders.push(Defender {
-                handle,
-                name: seat.name,
-                arrival,
-                first: None,
-                live: None,
-                move_call: None,
-                order: None,
-                retired: false,
-                reached: false,
-                path: VecDeque::new(),
-                best: f32::INFINITY,
-                advanced: 0,
-            });
+            self.defenders
+                .push(Defender::new(handle, seat.name, arrival));
             // Hold neutral input until the guest confirms the landing.
             if !phantom::global().hold_pad(handle, Some(Default::default())) {
                 return Err("defender unavailable for arrival".into());
@@ -427,113 +507,168 @@ impl Encounter {
         Ok(())
     }
 
-    fn progress(&mut self, pos: Option<Point>) -> bool {
-        if self.complete() {
-            return false;
-        }
-        let goal = self.plan.point(self.plan.objective);
-        self.held = if pos.is_some_and(|p| within(p, goal, 3.0)) {
-            self.held + 1
-        } else {
-            0
-        };
-        self.complete()
-    }
-
-    fn tick(&mut self, m: &mut dyn GuestMemory, calls: &Shared, tick: u64) -> Result<(), String> {
-        let local = body(m, None);
-        let pos = local.map(|b| b.at);
-        if self.progress(pos) {
-            let player = local.expect("only a living player can finish");
-            if player.body.set_shield(m, state::SHIELD_MAX as f32).is_err() {
-                self.held = HOLD - 1;
-                return Err("could not grant overshield".into());
-            }
-            hud_kit::notify(0, "Control secured. Overshield online.");
-        }
-        #[cfg(feature = "rules")]
-        {
-            let (text, at) = if self.complete() {
-                ("Proceed to the exit", self.plan.exit)
-            } else {
-                match self.plan.objective {
-                    Zone::Yard => ("Hold the yard control", self.plan.yard),
-                    Zone::Deck => ("Hold the upper deck control", self.plan.deck),
-                }
-            };
-            let metres = pos.map(|p| (distance2(p, at).sqrt() * 3.048).round() as u16);
-            crate::objective_hud::incursion(
-                text,
-                at,
-                metres,
-                (!self.complete()).then_some((self.held as i32, HOLD as i32)),
-            );
-        }
-        if self.arrival_error.is_none()
-            && let Err(error) = self.advance_defenders(m, calls, pos, tick)
-        {
-            for d in &mut self.defenders {
-                d.retire()
-            }
-            self.arrival_error = Some(error);
-            hud_kit::notify(0, "Patrol withdrawn. Secure the control.");
-        }
-        Ok(())
-    }
-
-    fn advance_defenders(
+    fn advance(
         &mut self,
+        plan: &mut Plan,
+        team: i8,
         m: &dyn GuestMemory,
         calls: &Shared,
-        player: Option<Point>,
+        player: Option<Body>,
         tick: u64,
     ) -> Result<(), String> {
         let elapsed = tick.saturating_sub(self.start);
-        if elapsed >= CUE && self.defenders.is_empty() && !self.complete() {
+        if elapsed >= CUE && self.defenders.is_empty() {
             if player.is_some_and(|p| {
-                self.plan
-                    .arrivals
+                plan.arrivals
                     .iter()
-                    .take(self.plan.squad_size.into())
-                    .any(|&at| within(p, at, 3.0))
+                    .take(plan.squad_size.into())
+                    .any(|&at| within(p.at, at, 3.0))
             }) {
                 return Err("a landing is occupied by the player".into());
             }
-            self.seat()?;
+            self.seat(plan, team)?;
         }
+        // Check every arrival and loss before issuing even one new order.
         for d in &mut self.defenders {
-            d.tick(m, calls, self.team, &self.plan, player, tick)?;
+            d.refresh(m, calls, team, plan, tick)?;
             if !d.retired && d.live.is_none() && elapsed > CUE + ARRIVAL_TIMEOUT {
                 return Err(format!("{} never arrived", d.name));
+            }
+        }
+        self.release(plan, player.map(|b| b.unit), tick);
+        for d in &mut self.defenders {
+            d.direct(m, plan, player.map(|b| b.at), tick);
+        }
+        Ok(())
+    }
+}
+
+struct Encounter {
+    plan: Plan,
+    objective: Objective,
+    pilot: Option<Pilot>,
+    team: i8,
+    stopped: bool,
+    error: Option<String>,
+}
+
+impl Encounter {
+    fn new(plan: Plan, start: u64, team: i8) -> Self {
+        Self {
+            objective: Objective::new(plan.objective),
+            pilot: (!plan.traversal).then(|| Pilot {
+                start,
+                defenders: Vec::new(),
+                arrival_error: None,
+                pending: None,
+            }),
+            plan,
+            team,
+            stopped: false,
+            error: None,
+        }
+    }
+
+    fn complete(&self) -> bool {
+        self.objective.complete()
+    }
+
+    fn stop(&mut self) {
+        if let Some(pilot) = &mut self.pilot {
+            pilot.withdraw();
+        }
+        self.stopped = true;
+        #[cfg(feature = "rules")]
+        crate::objective_hud::clear();
+    }
+
+    fn redirect(&mut self, m: &dyn GuestMemory, target: Zone, tick: u64) -> Result<(), RpcError> {
+        if self.stopped || self.complete() {
+            return Err(invalid("encounter is over"));
+        }
+        self.pilot
+            .as_mut()
+            .ok_or_else(|| invalid("traversal has no patrol to redirect"))?
+            .warn(m, self.plan.target, target, tick)
+    }
+
+    fn tick(&mut self, m: &mut dyn GuestMemory, calls: &Shared, tick: u64) -> Result<(), String> {
+        if self.plan.traversal && !phantom::global().is_empty() {
+            return Err("traversal requires a host without Clankers".into());
+        }
+        let local = body(m, None);
+        let secured = self
+            .objective
+            .advance(&self.plan, local.map(|b| (b.unit, b.at)), || {
+                let player = local.expect("only a living player can finish");
+                player
+                    .body
+                    .set_shield(m, state::SHIELD_MAX as f32)
+                    .map_err(|_| "could not grant overshield".to_owned())
+            })?;
+        if let Some(zone) = secured {
+            let message = match (self.complete(), zone) {
+                (true, _) => "Control secured. Overshield online.",
+                (false, Zone::Yard) => "Yard secured. Hold the upper deck.",
+                (false, Zone::Deck) => "Upper deck secured. Hold the yard.",
+            };
+            hud_kit::notify(0, message);
+        }
+        #[cfg(feature = "rules")]
+        self.objective.publish(&self.plan, local.map(|b| b.at));
+
+        let complete = self.complete();
+        if let Some(pilot) = &mut self.pilot {
+            // A capture on the release tick wins. Already deployed defenders
+            // retain their last order until the host hands off this place.
+            if complete {
+                pilot.pending = None;
+                if pilot.defenders.is_empty() {
+                    return Ok(());
+                }
+            }
+            if pilot.cleared() {
+                return Ok(());
+            }
+            if let Err(error) = pilot.advance(&mut self.plan, self.team, m, calls, local, tick) {
+                pilot.withdraw();
+                pilot.arrival_error = Some(error);
+                hud_kit::notify(0, "Patrol withdrawn.");
             }
         }
         Ok(())
     }
 
     fn view(&self) -> Value {
-        let alive = self.defenders.iter().filter(|d| d.live.is_some()).count();
+        let pilot = self.pilot.as_ref();
+        let defenders = pilot.map_or(&[][..], |p| p.defenders.as_slice());
+        let alive = defenders.iter().filter(|d| d.live.is_some()).count();
+        let arrival_error = pilot.and_then(|p| p.arrival_error.as_ref());
         let phase = if self.error.is_some() {
             "failed"
         } else if self.stopped {
             "stopped"
-        } else if self.defenders.is_empty() && !self.complete() && self.arrival_error.is_none() {
+        } else if self.plan.traversal {
+            "traversal"
+        } else if defenders.is_empty() && !self.complete() && arrival_error.is_none() {
             "cue"
-        } else if self
-            .defenders
-            .iter()
-            .any(|d| !d.retired && d.live.is_none())
-        {
+        } else if defenders.iter().any(|d| !d.retired && d.live.is_none()) {
             "arriving"
         } else if alive == 0 {
             "cleared"
         } else {
             "active"
         };
-        json!({"epoch":self.plan.epoch,"index":self.plan.index,"phase":phase,
-            "error":self.error.as_ref().or(self.arrival_error.as_ref()),"target":self.plan.target,"objective":self.plan.objective,
-            "objective_complete":self.complete(),"progress":self.held as f32/HOLD as f32,
-            "reward":self.complete().then_some("exit"),"overshield_awarded":self.complete(),
-            "alive":alive,"enemies":self.defenders.iter().map(Defender::view).collect::<Vec<_>>()})
+        json!({
+            "epoch":self.plan.epoch, "index":self.plan.index, "phase":phase,
+            "mode":if self.plan.traversal { "traversal" } else { "opposing_bot_pilot" },
+            "traversal":self.plan.traversal, "error":self.error.as_ref().or(arrival_error),
+            "target":self.plan.target, "pending_target":pilot.and_then(|p| p.pending.as_ref()).map(|r| r.target),
+            "objective":self.objective.current, "sequence":self.plan.sequence, "secured":self.objective.secured,
+            "objective_complete":self.complete(), "progress":self.objective.held as f32/HOLD as f32,
+            "reward":self.complete().then_some("exit"), "overshield_awarded":self.complete(),
+            "alive":alive, "enemies":defenders.iter().map(Defender::view).collect::<Vec<_>>()
+        })
     }
 }
 
@@ -576,13 +711,16 @@ fn apply(
         ));
     }
     if let Request::Status { .. } = req {
-        let mut status=current
+        let mut status = current
             .as_ref()
             .filter(|e| e.plan.epoch == epoch && e.plan.index == index)
             .map(Encounter::view)
-            .unwrap_or_else(
-                || json!({"epoch":epoch,"index":index,"phase":"inactive","alive":0,"objective_complete":false}),
-            );
+            .unwrap_or_else(|| {
+                json!({
+                    "epoch":epoch, "index":index, "phase":"inactive", "alive":0,
+                    "objective_complete":false, "secured":[], "pending_target":null
+                })
+            });
         let ready = ctx.read_guest(authority)?;
         status["ready"] = json!(ready.is_ok());
         status["refusal"] = json!(ready.err().map(|e| e.message));
@@ -601,17 +739,22 @@ fn apply(
             {
                 return Err(invalid("encounter already started or stale index"));
             }
+            if plan.traversal && !phantom::global().is_empty() {
+                return Err(unavailable("traversal requires a host without Clankers"));
+            }
             plan.validate_routes()?;
             if let Some(e) = current.as_mut() {
                 e.stop()
             }
-            hud_kit::notify(
-                0,
+            let cue = if plan.traversal {
+                "Incursion traversal. No patrols."
+            } else {
                 match plan.target {
                     Zone::Yard => "Patrol inbound to the yard",
                     Zone::Deck => "Patrol inbound to the upper deck",
-                },
-            );
+                }
+            };
+            hud_kit::notify(0, cue);
             *current = Some(Encounter::new(plan, tick, team));
         }
         Request::Stop { .. } | Request::Redirect { .. } => {
@@ -620,10 +763,7 @@ fn apply(
                 .filter(|e| e.plan.epoch == epoch && e.plan.index == index)
                 .ok_or_else(|| invalid("no matching encounter"))?;
             if let Request::Redirect { target, .. } = req {
-                if e.stopped || e.complete() {
-                    return Err(invalid("encounter is over"));
-                }
-                e.redirect(target, tick);
+                ctx.read_guest(|m| e.redirect(m, target, tick))??;
             } else {
                 e.stop()
             }
@@ -682,7 +822,7 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         if let Err(err) = result {
             e.stop();
             e.error = Some(err.message);
-            hud_kit::notify(0, "Patrol cancelled. Route released.");
+            hud_kit::notify(0, "Encounter cancelled. Route released.");
         }
     });
 }

@@ -40,16 +40,32 @@ pub fn register() {
 }
 
 /// The Incursion host owns the objective panel on its unscripted private
-/// variant. It uses the same meter and world mark as a rules objective.
-pub fn incursion(text: &str, at: [f32; 3], metres: Option<u16>, meter: Option<(i32, i32)>) {
+/// variant. Free choice shows both controls until the player secures one.
+pub fn incursion(
+    text: &str,
+    player: Option<[f32; 3]>,
+    at: [f32; 3],
+    alternative: Option<[f32; 3]>,
+    meter: Option<(i32, i32)>,
+) {
     let h = handle();
+    let points = [Some(at), alternative];
     h.publish(kit::values(&View {
         text: Some(text.to_owned()),
-        marks: vec![Mark { kind: MarkKind::Attack, metres }],
+        marks: points
+            .into_iter()
+            .flatten()
+            .map(|point| Mark {
+                kind: MarkKind::Attack,
+                metres: player.map(|from| metres(from, point)),
+            })
+            .collect(),
         meter,
         ..View::default()
     }));
-    h.navpoint_at(kit::NAVS[0], Some(at));
+    for (id, point) in kit::NAVS.into_iter().zip(points) {
+        h.navpoint_at(id, point);
+    }
 }
 
 /// Hides the HUD for every local user.
