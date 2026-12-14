@@ -5,10 +5,15 @@ use super::{BED, CONCRETE, DECK, Kind, Kit, Layout, Part, STEEL, TRIM, site, sla
 use site::Side::{E, N, S, W};
 
 mod fittings;
+mod yard;
 
 const PLATE: &str = "starter/human_floor";
 const METAL: &str = "starter/human_metal";
 const LAMP: &str = "starter/human_light";
+// Use the blue and white base maps directly. The field kit has no
+// emissive pass, and the fluorescent map depicts a louvred housing.
+const BLUE: &str = "starter/covenant_panel";
+const WHITE: &str = "starter/covenant_light";
 
 fn opening(side: site::Side, offset: f32, width: f32, height: f32) -> site::Door {
     site::Door {
@@ -92,6 +97,9 @@ fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) -> Resu
         vec![slab([x - 4., y], [0.6, 3.2], height, 0.1)],
     )?;
     fittings::station(kit, x, y, s, height)?;
+    if kind.is_some() {
+        yard::signal(kit, y, s, height)?;
+    }
     // The centre aisle and both window recesses stay open.
     match kind {
         Some(Kind::Freight) => {
@@ -537,12 +545,32 @@ mod tests {
                             items: vec![],
                         };
                         layout.facility(&mut kit).unwrap();
-                        assert!(kit.items.len() <= 85);
+                        assert!(kit.items.len() <= 108);
                         let hulls = kit.items.iter().flat_map(|i| &i.hulls).collect::<Vec<_>>();
-                        assert!(hulls.len() <= 190);
+                        assert!(hulls.len() <= 416);
                         assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
                         let s = layout.side();
                         let y = s * layout.depth();
+                        for fixture in [
+                            ".console:",
+                            ".crossing:",
+                            ".control_port:",
+                            ".signal_truss:",
+                        ] {
+                            let materials = kit
+                                .items
+                                .iter()
+                                .filter(|i| i.id.contains(fixture))
+                                .flat_map(|i| &i.hulls)
+                                .flat_map(|h| &h.faces)
+                                .map(|f| f.material.as_str())
+                                .collect::<Vec<_>>();
+                            assert!(
+                                materials.contains(&BLUE) && materials.contains(&WHITE),
+                                "{fixture}"
+                            );
+                            assert!(!materials.contains(&LAMP), "{fixture}");
+                        }
                         let clear = |x, y, z| {
                             assert!(
                                 !hulls.iter().any(|h| h
@@ -562,6 +590,35 @@ mod tests {
                         }
                         for i in 0..=15 {
                             clear(111.4, y - s * (i as f32 * 0.5), BED + 1.);
+                        }
+                        for x in [88., 92., 100., 104.] {
+                            for dx in [-1., 0., 1.] {
+                                for dy in [-1., 0., 1.] {
+                                    clear(x + dx, -8. * s + dy, BED + 0.4);
+                                }
+                            }
+                            // Patrols head directly to the dismount from
+                            // opposite sides of the low cargo divider.
+                            for step in 0..=32 {
+                                let t = step as f32 / 32.;
+                                for dx in [-0.6, 0.6] {
+                                    for dy in [-0.6, 0.6] {
+                                        clear(
+                                            96. + (x - 96.) * t + dx,
+                                            -8. * s * t + dy,
+                                            BED + 0.4,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        // Both wheel tracks and the verge between the
+                        // loaded pallets and the exit frame stay clear.
+                        for x in 96..136 {
+                            for v in [-3., 0., 3.] {
+                                clear(x as f32, v, BED + 0.15);
+                                clear(x as f32, v, BED + 2.6);
+                            }
                         }
                         // Dismount and cut back from the apron to the service
                         // ramp. Check both edges of the path around the kiosk.

@@ -1,10 +1,12 @@
 //! Group the visible and solid parts of each fitting by location. A desk or
 //! loading island occupies one or two game instances.
 
-use super::{CONCRETE, Kind, Kit, LAMP, Layout, METAL, PLATE, Part, STEEL, TRIM, site, slab, wall};
+use super::{
+    BLUE, CONCRETE, Kind, Kit, Layout, METAL, PLATE, Part, STEEL, TRIM, WHITE, site, slab, wall,
+};
 use crate::director::live::place::Approach;
 
-fn assembly<const N: usize>(
+pub(super) fn assembly<const N: usize>(
     kit: &mut Kit,
     name: &str,
     groups: [(&str, Vec<Part>); N],
@@ -35,13 +37,15 @@ pub(super) fn station(kit: &mut Kit, x: f32, y: f32, s: f32, height: f32) -> Res
     let u = x + 1.;
     let at = |dx: f32, v: f32| [u + dx, y + s * v];
     let mut housings = Vec::new();
-    let mut lamps = vec![slab(at(0., 2.33), [3.1, 0.56], 1.67, 0.11)];
+    let mut lamps = vec![slab(at(0., 2.33), [2.8, 0.56], 1.67, 0.11)];
+    let mut displays = Vec::new();
     let mut brackets = Vec::new();
     for side in [-1., 1.] {
         housings.push(slab(at(side * 1.13, 2.46), [0.61, 1.08], 0.36, 0.36));
         housings.push(slab(at(side * 0.69, 2.78), [1.32, 0.57], 1.19, 0.73));
-        lamps.push(slab(at(side * 0.69, 2.68), [1.05, 0.55], 1.06, 0.44));
-        brackets.push(slab(at(side * 0.69, 1.96), [0.94, 0.5], 0.52, 0.06));
+        displays.push(slab(at(side * 0.69, 2.68), [1.1, 0.55], 1.11, 0.53));
+        brackets.push(slab(at(side * 0.69, 1.96), [0.94, 0.61], 0.52, 0.06));
+        displays.push(slab(at(side * 0.69, 1.96), [0.76, 0.5], 0.54, 0.06));
         brackets.push(wall(
             at(side * 1.55, 2.08),
             at(side * 1.55, 3.14),
@@ -49,12 +53,25 @@ pub(super) fn station(kit: &mut Kit, x: f32, y: f32, s: f32, height: f32) -> Res
             0.18,
         ));
     }
+    // One bank of left-aligned readouts and one centred stepped
+    // silhouette. Recess the backs of the bars into the blue screens.
+    for (i, length) in [0.56, 0.78, 0.94].into_iter().enumerate() {
+        let offset = 0.12 * i as f32;
+        lamps.push(slab(
+            at(-1.16 + length * 0.5, 2.63),
+            [length, 0.5],
+            0.74 + offset,
+            0.055,
+        ));
+        lamps.push(slab(at(0.69, 2.63), [length, 0.5], 0.98 - offset, 0.075));
+    }
     assembly(
         kit,
         "console",
         [
             (STEEL, housings),
-            (LAMP, lamps),
+            (BLUE, displays),
+            (WHITE, lamps),
             (PLATE, brackets),
             (CONCRETE, vec![slab(at(0., 2.37), [3.4, 1.46], 0.46, 0.1)]),
             (
@@ -79,7 +96,8 @@ pub(super) fn station(kit: &mut Kit, x: f32, y: f32, s: f32, height: f32) -> Res
         [
             (STEEL, vec![slab(at(3., 2.52), [1.86, 1.23], 1.84, 1.84)]),
             (METAL, vents),
-            (LAMP, vec![slab(at(3., 2.1), [0.94, 0.56], 1.63, 0.12)]),
+            (BLUE, vec![slab(at(3., 2.08), [1.48, 0.56], 1.72, 0.32)]),
+            (WHITE, vec![slab(at(2.82, 2.), [0.84, 0.52], 1.61, 0.09)]),
         ],
     )?;
 
@@ -100,7 +118,7 @@ pub(super) fn station(kit: &mut Kit, x: f32, y: f32, s: f32, height: f32) -> Res
     assembly(
         kit,
         "bulkhead",
-        [(METAL, jaws), (CONCRETE, feet), (LAMP, markers)],
+        [(METAL, jaws), (CONCRETE, feet), (WHITE, markers)],
     )
 }
 
@@ -143,7 +161,7 @@ impl Layout {
                     ],
                 ),
                 (
-                    LAMP,
+                    WHITE,
                     vec![
                         slab([65.4, y], [0.5, 1.12], 2.69, 0.67),
                         slab([63., y - s * 1.41], [4.8, 0.6], 3.55, 0.14),
@@ -152,7 +170,8 @@ impl Layout {
             ],
         )?;
         self.loading_bay(kit)?;
-        self.exit_frame(kit)
+        self.exit_frame(kit)?;
+        self.marshalling(kit, y)
     }
 
     fn loading_bay(&self, kit: &mut Kit) -> Result<(), String> {
@@ -197,7 +216,7 @@ impl Layout {
                 (CONCRETE, footings),
                 (METAL, posts),
                 (STEEL, roof),
-                (LAMP, lights),
+                (WHITE, lights),
             ],
         )?;
         assembly(
@@ -254,7 +273,7 @@ impl Layout {
         assembly(
             kit,
             "departure",
-            [(CONCRETE, feet), (TRIM, towers), (LAMP, lamps)],
+            [(CONCRETE, feet), (TRIM, towers), (WHITE, lamps)],
         )
     }
 }
