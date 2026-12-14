@@ -18,7 +18,7 @@
 //! agent API's `sound.read`, `sound.play` and `sound.mouth` use the same
 //! calls.
 //!
-//! Above the track, the **Actor** row picks whose face shows; the face
+//! Only takes with mouth ticks show the **Actor** row. The face
 //! draws beside the track and its keys (under them in a narrow window),
 //! its mouth at the weight the curve gives at the playhead
 //! ([`super::lipsync_face`], docs/apps/studio/rich-editors.md, "Lipsync
@@ -78,7 +78,7 @@ pub struct SoundUi {
     mouth: Option<((Key, (usize, usize)), Result<Option<Arc<[u8]>>, SoundError>)>,
     peaks: Option<((Key, (usize, usize), usize), Vec<[i16; 2]>)>,
     problem: Option<String>,
-    face: super::lipsync_face::FaceUi,
+    pub(super) face: super::lipsync_face::FaceUi,
     /// The curve being drawn (one stroke), and the last tick the stroke
     /// touched.
     draft: Option<(Vec<u8>, usize)>,
