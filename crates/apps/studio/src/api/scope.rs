@@ -106,6 +106,25 @@ pub enum Actor {
     /// A connection of the Director's listener: the Director's Rush
     /// session. It calls [`DIRECTOR_ADMITTED`] and nothing else.
     Director,
+    /// A match-specific Director socket. The transport supplies the run id.
+    Incursion(String),
+}
+
+/// Reject old connections as well as requests naming a different run.
+/// Only the two Incursion tools are exposed, never the Firefight tools.
+pub fn incursion_refusal(request: &Request, bound: &str, active: Option<&str>) -> Option<RpcError> {
+    let why = if !matches!(request.method.as_str(), m::INCURSION_OBS | m::INCURSION_ACT) {
+        "not_admitted"
+    } else if request.id.is_none() {
+        "notification"
+    } else if active != Some(bound) || request.params["run"].as_str() != Some(bound) {
+        "wrong_run"
+    } else {
+        return None;
+    };
+    let mut e = err(code::REFUSED, format!("Incursion Director refused {} ({why})", request.method));
+    e.data = Some(json!({"scope":"incursion","why":why,"method":request.method}));
+    Some(e)
 }
 
 /// The methods the Director's session may call: its acts, its terrain and its reads of
@@ -153,6 +172,7 @@ pub const OWNER_ONLY: &[&str] = &[
     m::PACKAGE_ENABLE,
     m::PACKAGE_EXPORT,
     m::DIRECTOR_START,
+    m::INCURSION_ACT,
     m::DIRECTOR_ACT,
     m::DIRECTOR_TERRAIN,
     m::DIRECTOR_SITE,
@@ -164,10 +184,10 @@ pub const OWNER_ONLY: &[&str] = &[
 /// checks are open to Chat, including status with omitted params.
 pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
     let method = request.method.as_str();
-    if method == m::DIRECTOR_EXPEDITION
+    if matches!(method, m::DIRECTOR_INCURSION | m::DIRECTOR_EXPEDITION)
         && request.params.get("action").is_some_and(|a| a != "status" && a != "check")
     {
-        let mut e = err(code::REFUSED, "Only the owner can start or stop Falls Road in the Director tab");
+        let mut e = err(code::REFUSED, "Only the owner can start or stop this run in the Director tab");
         e.data = Some(json!({"scope": "chat", "why": "owner_only", "method": method}));
         return Some(e);
     }

@@ -1790,6 +1790,16 @@ impl Api {
                 Err(e) => Response::err(id, e),
             }));
         }
+        if let scope::Actor::Incursion(run) = &inc.actor {
+            let state = app.incursion.status();
+            let active = app.incursion.run_id().filter(|_| {
+                app.incursion.running() && state["source"] == "rush" && state["brain_error"].is_null()
+                    && matches!(state["state"].as_str(), Some("observing" | "playing"))
+            });
+            if let Some(e) = scope::incursion_refusal(&inc.request, run, active.as_deref()) {
+                return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
+            }
+        }
         // The Director's call: its three methods, and nothing the Chat's
         // `agent_gate` and `agent_watch` steps below would bound.
         if matches!(inc.actor, scope::Actor::Director)
@@ -1809,7 +1819,7 @@ impl Api {
         let watch = if chat { app.agent_watch() } else { None };
         let parks = matches!(inc.request.method.as_str(), m::REVIEW_WAIT | m::GAME_WAIT_FRAME);
         if !parks || inc.request.id.is_none() {
-            let mut r = if matches!(inc.actor, scope::Actor::Director) {
+            let mut r = if matches!(inc.actor, scope::Actor::Director | scope::Actor::Incursion(_)) {
                 director::as_director(|| self.handle(app, inc.request.clone()))
             } else {
                 self.handle(app, inc.request.clone())

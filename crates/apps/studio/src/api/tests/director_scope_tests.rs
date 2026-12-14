@@ -102,18 +102,28 @@ fn falls_road_defaults_to_status_and_requires_a_pair_only_to_start() {
 fn chat_may_inspect_falls_road_but_only_the_owner_controls_it() {
     let refusal = |params| {
         crate::api::scope::chat_call_refusal(&agent_proto::Request::new(
-            1, m::DIRECTOR_EXPEDITION, params,
+            1,
+            m::DIRECTOR_EXPEDITION,
+            params,
         ))
     };
-    for params in [Value::Null, json!({}), json!({"action":"status"}), json!({"action":"check"})] {
+    for params in [
+        Value::Null,
+        json!({}),
+        json!({"action":"status"}),
+        json!({"action":"check"}),
+    ] {
         assert!(refusal(params).is_none());
     }
     for action in ["start", "stop"] {
         let e = refusal(json!({"action":action})).unwrap();
         assert_eq!(e.code, code::REFUSED);
-        assert_eq!(e.data.unwrap(), json!({
-            "scope":"chat", "why":"owner_only", "method":m::DIRECTOR_EXPEDITION
-        }));
+        assert_eq!(
+            e.data.unwrap(),
+            json!({
+                "scope":"chat", "why":"owner_only", "method":m::DIRECTOR_EXPEDITION
+            })
+        );
     }
 }
 
@@ -162,4 +172,98 @@ fn director_refusal_names_every_method_but_its_two() {
         assert_eq!(data["why"], "not_admitted");
         assert_eq!(data["method"], method);
     }
+}
+
+#[test]
+fn incursion_only_admits_two_tools_for_its_own_live_run() {
+    use crate::api::scope::{chat_call_refusal, incursion_refusal};
+    for tool in [m::INCURSION_ACT, m::INCURSION_OBS] {
+        let req = agent_proto::Request::new(2, tool, json!({"run":"a"}));
+        assert!(incursion_refusal(&req, "a", Some("a")).is_none());
+        assert!(director_refusal(tool).is_some());
+        assert!(incursion_refusal(&req, "a", Some("b")).is_some());
+        assert!(incursion_refusal(&req, "b", Some("b")).is_some());
+        assert!(incursion_refusal(&req, "a", None).is_some());
+        assert_eq!(chat_call_refusal(&req).is_some(), tool == m::INCURSION_ACT);
+    }
+    for action in ["start", "stop", "status", "check"] {
+        let req = agent_proto::Request::new(1, m::DIRECTOR_INCURSION, json!({"action":action}));
+        assert_eq!(
+            chat_call_refusal(&req).is_some(),
+            matches!(action, "start" | "stop")
+        );
+    }
+}
+
+#[test]
+fn editor_call_with_explicit_match_socket_cannot_reach_the_owner_or_firefight() {
+    let t = Temp::new("inc");
+    let (ordinary, rx) = server::listen(&t.path("o.sock")).unwrap();
+    let path = t.path("i.sock");
+    let _listener = ordinary.incursion_door().listen(&path, "a").unwrap();
+    let client = std::thread::spawn(move || {
+        for method in [
+            m::INCURSION_OBS,
+            m::INCURSION_ACT,
+            m::DIRECTOR_ACT,
+            m::DIRECTOR_TERRAIN,
+            m::METHODS,
+        ] {
+            let mut sink = Vec::new();
+            let e = studio_proto::cli::exec(
+                "h2-editor call",
+                vec![
+                    method.to_owned(),
+                    r#"{"run":"a"}"#.into(),
+                    "--socket".into(),
+                    path.display().to_string(),
+                ],
+                &Default::default(),
+                &mut sink,
+                &mut std::io::empty(),
+            )
+            .unwrap()
+            .unwrap_err();
+            let data = e.data.unwrap();
+            assert_eq!(data["scope"], "incursion");
+            let expected = if matches!(method, m::INCURSION_OBS | m::INCURSION_ACT) {
+                "wrong_run"
+            } else {
+                "not_admitted"
+            };
+            assert_eq!(data["why"], expected);
+        }
+    });
+    let mut api = Api::new();
+    let mut app = App::new();
+    for _ in 0..5 {
+        let inc = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        api.take(&mut app, inc);
+    }
+    client.join().unwrap();
+}
+
+#[test]
+fn incursion_requires_explicit_source_and_a_pair_before_spawning() {
+    let mut api = Api::new();
+    let mut app = App::new();
+    let mut call = |p| api.call(&mut app, m::DIRECTOR_INCURSION, p);
+    assert_eq!(call(json!({})).unwrap()["state"], "idle");
+    for params in [
+        json!({"action":"start"}),
+        json!({"action":"start","source":"scripted","observe_only":1}),
+        json!({"action":"start","source":"policy"}),
+        json!({"action":"stop","source":"rush"}),
+    ] {
+        assert_eq!(call(params).unwrap_err().code, code::INVALID_PARAMS);
+    }
+    for source in ["rush", "scripted"] {
+        assert_eq!(
+            call(json!({"action":"start","source":source}))
+                .unwrap_err()
+                .code,
+            code::REFUSED
+        );
+    }
+    assert_eq!(call(json!({"action":"stop"})).unwrap()["state"], "idle");
 }

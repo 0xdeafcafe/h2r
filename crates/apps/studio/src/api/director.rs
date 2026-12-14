@@ -67,6 +67,27 @@ pub struct DirectorApi;
 
 const METHODS: &[MethodDef] = &[
     def(
+        m::DIRECTOR_INCURSION,
+        "Adaptive Incursion. Status is the default. Check builds the canyon and a checked continuation offline. Only the owner may start or stop. Start requires a paired Incursion game and an explicit source. Rush starts one Codex session. Scripted is a bounded test fixture without a model. Observe only records decisions without publishing.",
+        r#"{"action?":"status|check|start|stop","source?":"rush|scripted","observe_only?":"boolean"}"#,
+        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer"}"#,
+        r#"{"action":"status"}"#,
+    ),
+    def(
+        m::INCURSION_OBS,
+        "Read the latest Incursion observation for this run. REFUSED without a matching active run.",
+        r#"{"run":"string"}"#,
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","tick":"integer","place":"place","route":"array","player":"object","events":"array","encounter":"object","pending":"proposal","recent":"array","can_plan":"boolean","can_redirect":"boolean"}"#,
+        r#"{"run":"example"}"#,
+    ),
+    def(
+        m::INCURSION_ACT,
+        "Queue one plan, redirect or wait against a specific observation. Only the owner and this match's Director can submit. Plan takes design, squad_size (1 to 4), target and objective. Redirect only takes target. Supply a short reason. The worker rechecks revision and freshness before acting.",
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","action":"plan|redirect|wait","reason":"string","design?":"{kind,side,approach,scale,exit}","squad_size?":"integer","target?":"yard|deck","objective?":"yard|deck"}"#,
+        r#"{"queued":"boolean","decision":"integer","observation":"integer","revision":"integer"}"#,
+        r#"{"run":"example","epoch":1,"observation":1,"revision":0,"action":"wait","reason":"Leave the current choice open."}"#,
+    ),
+    def(
         m::DIRECTOR_EXPEDITION,
         "Falls Road on Incursion. Omit action for status. Check builds the route offline. Start uses the paired game and stop ends the run. Only the owner may start or stop. Read status for the current order, retries and build errors.",
         r#"{"action?":"status|check|start|stop"}"#,
@@ -190,6 +211,23 @@ impl Provider for DirectorApi {
             return None;
         }
         Some(match method {
+            m::DIRECTOR_INCURSION => incursion(app, params),
+            m::INCURSION_OBS => {
+                let obs = app.incursion.observe();
+                if !app.incursion.running() || obs.is_null() || params["run"] != obs["run"] {
+                    Err(err(code::REFUSED, "no observation for this Incursion run"))
+                } else {
+                    Ok(obs)
+                }
+            }
+            m::INCURSION_ACT => {
+                let receipt = if from_director() {
+                    app.incursion.act_session(params.clone())
+                } else {
+                    app.incursion.act(params.clone())
+                };
+                receipt.map_err(|e| err(code::REFUSED, e))
+            }
             m::DIRECTOR_EXPEDITION => expedition(app, params),
             m::DIRECTOR_STATUS => Ok(status(app)),
             m::DIRECTOR_PLANS => Ok(json!({
@@ -219,6 +257,50 @@ impl Provider for DirectorApi {
     }
 }
 
+fn incursion(app: &mut App, p: &Value) -> Reply {
+    use crate::director::live;
+    if p["action"] != "start" && (p.get("source").is_some() || p.get("observe_only").is_some()) {
+        return Err(invalid("source and observe_only apply only to start"));
+    }
+    match p.get("action") {
+        None => return Ok(app.incursion.status()),
+        Some(a) if a == "status" => return Ok(app.incursion.status()),
+        Some(a) if a == "stop" => return Ok(app.incursion.stop()),
+        Some(a) if a == "check" => return live::check().map_err(|e| err(code::FAILED, e)),
+        Some(a) if a == "start" => {}
+        _ => return Err(invalid("action must be status, check, start or stop")),
+    }
+    let scripted = match p["source"].as_str() {
+        Some("rush") => false,
+        Some("scripted") => true,
+        _ => return Err(invalid("start needs source rush or scripted")),
+    };
+    let observe_only = match p.get("observe_only") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        _ => return Err(invalid("observe_only must be a boolean")),
+    };
+    if matches!(app.expedition.status()["state"].as_str(), Some("building" | "driving")) {
+        return Err(err(code::REFUSED, "Stop Falls Road before starting Incursion"));
+    }
+    let (endpoint, _) = super::preview::paired(app)?;
+    let run_id = crate::app::chat_session::new_session_id();
+    let mut config = live::Config {
+        dir: app.data_root().join("director").join("incursion").join(&run_id),
+        run_id, observe_only, scripted, ..Default::default()
+    };
+    if !scripted {
+        let door = app.incursion_door.clone().ok_or_else(|| err(code::REFUSED, "No Studio listener"))?;
+        config.socket = door.path(&config.run_id).map_err(|e| err(code::REFUSED, e))?;
+        config.listener = Some(door);
+        app.director.check_account(system_runner());
+        let probe = app.director.account().ok_or_else(|| err(code::REFUSED, "Checking Rush accounts. Retry start when ready."))?;
+        pick_agent(&probe, Some("codex")).map_err(|e| err(code::REFUSED, e))?;
+        config.rush = probe.rush.clone().map_err(|e| err(code::REFUSED, e))?;
+    }
+    app.incursion.start(endpoint, config).map_err(|e| err(code::REFUSED, e))
+}
+
 fn expedition(app: &mut App, p: &Value) -> Reply {
     let action = match p.get("action") {
         None => "status",
@@ -229,6 +311,9 @@ fn expedition(app: &mut App, p: &Value) -> Reply {
         "status" => Ok(app.expedition.status()),
         "check" => crate::director::expedition::check().map_err(|e| err(code::FAILED, e)),
         "start" => {
+            if app.incursion.running() {
+                return Err(err(code::REFUSED, "Stop Incursion before starting Falls Road"));
+            }
             let (endpoint, _) = super::preview::paired(app)?;
             app.expedition.start(endpoint).map_err(|e| err(code::REFUSED, e))
         }
@@ -922,7 +1007,7 @@ fn status(app: &App) -> Value {
 /// waits for it: until the first answer the state is `checking`.
 fn account(app: &App) -> Value {
     let socket = app.director_socket().map(|p| p.display().to_string());
-    if socket.is_some() {
+    if socket.is_some() || app.incursion_door.is_some() {
         app.director.check_account(system_runner());
     }
     let mut v = account_of(app.director.account().as_ref());

@@ -18,6 +18,88 @@ The Director reads the paired game once a second, keeps a pace line against a ro
                                                   └──► trace file (director-trace/1)
 ```
 
+## Adaptive Incursion
+
+Pair Studio with a writable Incursion game and open **Console → Director →
+Incursion · Adaptive Director**. Both **Start Incursion** and **Observe**
+use the owner's Codex account through Rush. Each opens one silent session
+for the match. The player gets no model dialogue.
+
+| Mode | What to expect |
+|---|---|
+| Start Incursion | Start alive on the pad of a freshly loaded map. The host must report `incursion.encounter` ready and inactive, with no live patches or instances. Studio publishes the canyon, watches the player and prepares the next place. |
+| Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
+| Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
+
+The opening canyon has a checked continuation in reserve. The Director can
+change the pending place until the player reaches the reveal line. At the
+canyon exit that crossing opens the destination. At later exits the host
+must also confirm the objective. Hold the designated yard or deck for 60
+ticks (two seconds) to earn an overshield and unlock the way out. A slower
+or disconnected Director leaves the last checked continuation available.
+The run has room for four generated destinations after the canyon. The last
+one ends in a turnaround. The shore uses a rocky beach and solid pier
+without rendered water.
+
+### Incursion API
+
+`director.incursion {action?, source?, observe_only?}` controls the run.
+Only the owner may start or stop. The parameters `source` and
+`observe_only` apply only to `start`. The Falls Road blockout and adaptive
+run cannot own the game at the same time.
+
+| Action | Result |
+|---|---|
+| `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations}`. |
+| `start` | Requires `source` set to `rush` or `scripted`. Set `observe_only: true` for an observation trial. Returns the initial report. The first Rush start may return `REFUSED` while Studio checks the account. `director.status` shows account readiness. |
+| `status` (default) | Returns `state` and, when present, `run`, `source`, `session`, `trace`, the latest observation and `error`, `brain_error` or `trace_error`. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
+| `stop` | Requests shutdown and reports the current state. |
+
+The scripted fixture exercises the same worker and decision checks without
+a Rush session. It proposes a wide freight yard in a vehicle or a compact
+landing on foot. Each place allows up to two changes of mind and one patrol
+redirect. A scripted result tests the mechanics and supplies no evidence of
+model behavior.
+
+The owner and this match's Director can use the following tools.
+
+| Method | Input and result |
+|---|---|
+| `director.incursion.obs` | `{run}` returns the latest observation, including the map `epoch`, plan `revision`, `observation` number, game `tick`, player, route, events, encounter, pending plan, recent results and `can_plan` and `can_redirect`. |
+| `director.incursion.act` | Copy `run`, `epoch`, `revision` and `observation` from one sample. Supply `action`, a `reason` of 1 to 400 bytes and the action fields below. A receipt `{queued, decision, observation, revision}` confirms queuing. Check `recent` or the trace for the outcome. |
+
+| Action | Fields |
+|---|---|
+| `plan` | `design` with `kind` (freight, shore, landing), `side` (north, south), `approach` (split, switchback), `scale` (compact, wide) and `exit` (tunnel, pass). Also supply `squad_size` (1–4), `target` and `objective` (each yard or deck). Replaces only an unseen destination. |
+| `redirect` | `target` (yard or deck) redirects the active squad. |
+| `wait` | No additional fields. |
+
+Only one decision can await a game sample. The worker rechecks the
+revision and the 90-second observation window before applying it. The
+trace at `<data>/director/incursion/<run>/incursion.jsonl` links each
+decision to its observation. A replacement's `supersedes` names the
+earlier decision.
+
+### Incursion session isolation
+
+`director/live/brain.rs` uses the common Rush transport and the
+[Incursion prompt](../../../crates/apps/studio/src/director/live/brain/first.md).
+The first validated sample starts the conversation. New observations go
+out every 15 seconds or on an event at least three game seconds after
+the last push. Studio limits a session to 150 pushes.
+
+The session runs `"$H2_STUDIO_EDITOR" call` with an explicit
+`--socket "$H2_STUDIO"`. The match listener accepts only its two tools
+and checks its bound run against both the request and active run. A
+connection from an earlier match cannot take over the next one. The
+Firefight socket cannot use either Incursion tool. This limits Studio's
+endpoint. Codex still runs with the same full shell access as the
+Firefight Director.
+
+Each run holds a lock on its `rush.id` file. On startup Studio checks
+unlocked receipts against Rush sessions tagged `studio=incursion` and
+stops matching leftovers. Firefight uses a separate session tag.
+
 ## Falls Road
 
 Falls Road is a playable blockout for testing driving and orders. Its
@@ -167,7 +249,7 @@ A `session send` returns in 0.03 to 0.2 s. The meter keeps the live figures (bel
 ## Read the panel
 
 The Console's third tab, **Director** (`ui/console/director.rs`), shows
-[Falls Road](#falls-road) above the Firefight panel. It reads the two run
+[adaptive Incursion](#adaptive-incursion) and [Falls Road](#falls-road) above the Firefight panel. It reads the run
 reports and the account check without calling the game from the draw.
 
 | Part | Shows |
@@ -252,6 +334,9 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 
 | Method | Owner only | Answers |
 |---|---|---|
+| `director.incursion` | start and stop | Check, start, inspect or stop [adaptive Incursion](#incursion-api). |
+| `director.incursion.obs` | no | Latest observation for the specified run. |
+| `director.incursion.act` | owner or match session | Queue a plan, redirect or wait against an observation. |
 | `director.expedition` | start and stop | Check, start, inspect or stop the solo [Falls Road](#falls-road) run on Incursion. Omit `action` for status. |
 | `director.status` | no | State, source, run, `t`, plan, `game` (`paired`, `firefight`, `role?`), `account` (`state`: `checking`, `ready`, `no_rush`, `old_rush`, `signed_out`; `claude`, `codex`, `socket`; `rush?`, `version?`, `why?`, `agent?`, `model?`, `session?`), `pace`, `decisions` (8), `meter`, and in a run `obs`, `trace`; `ended` after a self-ended run |
 | `director.plans` | no | `{plans: [{id, note, pace_target, threat_points, verbs, skulls, rules}]}` |

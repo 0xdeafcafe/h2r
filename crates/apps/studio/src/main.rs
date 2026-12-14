@@ -564,6 +564,8 @@ fn main() -> Result<()> {
         match studio::api::server::listen(&socket) {
             Ok(l) => {
                 app.set_agent_socket(Some(socket.clone()));
+                app.incursion_door = Some(l.0.incursion_door());
+                studio::director::live::Config::recover(app.data_root());
                 // The Chat's listener: the whole API but the owner's
                 // verdicts (docs/apps/studio/studio-chat.md, "Scope").
                 let chat = studio::app::chat_session::chat_socket(&socket);
@@ -648,6 +650,8 @@ fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
     let (listener, rx) = studio::api::server::listen(socket)
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
     eprintln!("h2-editor: agent API on {} (no window)", socket.display());
+    app.incursion_door = Some(listener.incursion_door());
+    studio::director::live::Config::recover(app.data_root());
     // The Director's listener, as the window opens it: a headless run can
     // put the Director's own session on a game (docs/apps/studio/director.md).
     let director = studio::api::server::director_socket(socket);

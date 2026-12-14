@@ -30,7 +30,7 @@ const WAIT_S: u64 = 30;
 const IDLE_PAUSE: Duration = Duration::from_millis(20);
 /// Codex runs in its full-access mode: Rush surfaces no permission request
 /// for it in any mode, and `read-only` blocks the socket.
-const CODEX_MODE: &str = "full-access";
+pub(crate) const CODEX_MODE: &str = "full-access";
 
 /// What a run's session needs to start.
 #[derive(Clone, Debug)]
@@ -81,6 +81,7 @@ pub struct RushBrain {
     sender: Option<JoinHandle<()>>,
     watcher: Option<JoinHandle<()>>,
     stopped: bool,
+    pub(crate) stop_confirmed: bool,
 }
 
 impl RushBrain {
@@ -96,9 +97,8 @@ impl RushBrain {
         )
         .map_err(|e| BrainError::Send(e.to_string()))?;
 
-        let id = new_session_id();
         let session = SessionSpec {
-            id: id.clone(),
+            id: new_session_id(),
             cwd,
             agent: Some(spec.agent),
             name: "Director".to_owned(),
@@ -121,6 +121,13 @@ impl RushBrain {
                 Harness::Claude => None,
             },
         };
+        Self::launch(rush, run, session)
+    }
+
+    /// Shared Rush transport. Each game type supplies its own prompt,
+    /// working directory, session metadata and restricted tool socket.
+    pub(crate) fn launch(rush: PathBuf, run: Runner, session: SessionSpec) -> Result<Self, BrainError> {
+        let id = session.id.clone();
         let env = path_env(&rush);
         match run(&Invocation::new(&rush, session.args(), &env)) {
             Ok((true, _)) => {}
@@ -166,12 +173,18 @@ impl RushBrain {
             sender: Some(sender),
             watcher: Some(watcher),
             stopped: false,
+            stop_confirmed: false,
         })
     }
 
     /// The session's id as `rush` takes it.
     pub fn session(&self) -> String {
         short_id(&self.id)
+    }
+
+    /// Report an asynchronous send failure before the next observation.
+    pub(crate) fn take_send_error(&self) -> Option<String> {
+        self.shared.send_error.lock().unwrap().take()
     }
 
     fn run_plain(&self, args: Vec<String>) {
@@ -322,7 +335,7 @@ impl Brain for RushBrain {
         if self.stopped || self.shared.gone.load(Ordering::SeqCst) {
             return Err(BrainError::Gone);
         }
-        if let Some(e) = self.shared.send_error.lock().unwrap().take() {
+        if let Some(e) = self.take_send_error() {
             return Err(BrainError::Send(e));
         }
         match &self.tx {
@@ -347,7 +360,10 @@ impl Brain for RushBrain {
         }
         self.stopped = true;
         self.shared.stopping.store(true, Ordering::SeqCst);
-        self.run_plain(stop_args(&self.id));
+        self.stop_confirmed = matches!(
+            (self.run)(&Invocation::new(&self.rush, stop_args(&self.id), &self.env)),
+            Ok((true, _))
+        );
         // Closing the channel ends the sender; the stop ends a wait in flight.
         self.tx = None;
         for h in [self.sender.take(), self.watcher.take()].into_iter().flatten() {

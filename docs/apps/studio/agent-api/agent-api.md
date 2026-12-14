@@ -414,9 +414,17 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 
 ### Director
 
+`director.incursion {action?, source?, observe_only?}` runs
+[adaptive Incursion](../director.md#incursion-api). Call `check` offline
+or omit the action for `status`. The owner can `start` with `source`
+set to `rush` or `scripted`, and `stop`. Set `observe_only` to record
+proposals without publishing. The match's private socket admits only
+`director.incursion.obs` and `director.incursion.act`, each bound to
+that run. These tools also work on the ordinary owner socket.
+
 `director.expedition {action?}` runs [Falls Road](../director.md#falls-road) on a paired Incursion game. Use `check` to build offline and `status` (default) for the current order and progress. Only the owner can `start` or `stop` the expedition.
 
-The other `director.*` methods watch a paired Firefight game, apply actions through a gate, and trace and rate the run. The Director's own socket admits `act`, `obs`, `terrain`, `site`, `places` and `templates` only. See [The Director](../director.md).
+The other `director.*` methods watch a paired Firefight game, apply actions through a gate, and trace and rate the run. The Firefight Director's socket admits `act`, `obs`, `terrain`, `site`, `places` and `templates` only. See [The Director](../director.md).
 
 ### Reviews
 

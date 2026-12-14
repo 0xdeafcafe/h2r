@@ -688,6 +688,9 @@ pub mod method {
     // `rate` are the owner's (api/scope.rs).
     pub const DIRECTOR_STATUS: &str = "director.status";
     pub const DIRECTOR_EXPEDITION: &str = "director.expedition";
+    pub const DIRECTOR_INCURSION: &str = "director.incursion";
+    pub const INCURSION_OBS: &str = "director.incursion.obs";
+    pub const INCURSION_ACT: &str = "director.incursion.act";
     pub const DIRECTOR_PLANS: &str = "director.plans";
     pub const DIRECTOR_PLACES: &str = "director.places";
     pub const DIRECTOR_START: &str = "director.start";
