@@ -29,6 +29,17 @@ It:
    `live: playing as Alpha` (after any build into `--out`) the guests'
    windows, the same way with their own data. `--dry-run` prints these
    lines, variables included, and starts nothing.
+
+   Each game's data folder keeps only what is its own
+   (`coop_test_cmd::OWN`: `disk` and `metadata`, since two games on one
+   `disk/Partition5` corrupt it, `cloud-saves`, `films`, `logs`,
+   `settings.toml`). Everything else, the imported games, maps, packages,
+   nav meshes and their stamps, is a link into the main data folder
+   (`<app data>/data`, `coop_test_cmd::link_shared`), so the games share
+   one import with each other and with the main game. A folder already
+   copied into a game's data is left alone and named; remove it to share.
+   `--own-data` gives each game its own imports instead (about 100 GB a
+   game with `--extras` and Halo 3 on the disc).
 4. Once the host is at its main menu (it asks the host's agent socket:
    `session.wait {"phase":"menu","map_ticks":60}`, up to 10 minutes),
    prints one line saying what to press next, for example:
