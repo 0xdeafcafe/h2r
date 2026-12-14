@@ -761,6 +761,13 @@ impl Brain {
                 p.others.retain(|o| !firefight::is_actor(o.id));
             }
             firefight::normalise(p, ctx);
+            // The hunt's list, taken before the sight filter drops the
+            // actors out of view.
+            p.quarry.clear();
+            p.quarry
+                .extend(p.others.iter().filter(|o| firefight::is_actor(o.id)));
+        } else {
+            observation.perception.quarry.clear();
         }
         self.mind.set_firefight(ff);
         // A co-op campaign (crate::coop): the campaign's actors join the

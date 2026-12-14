@@ -347,7 +347,10 @@ impl State {
     /// actor near home that stays out of sight (behind a wall of the base)
     /// is hunted like any other, so the bot walks round to it.
     fn hunt(&mut self, p: &Perception, me: &Me, seen: &[Seen]) -> Option<Goal> {
-        let actors = || p.others.iter().filter(|o| is_actor(o.id));
+        // The sight filter has dropped the actors out of view from
+        // `others` (`crate::perceive::observe_for_brain`): the hunt goes by
+        // the unfiltered list.
+        let actors = || p.quarry.iter().filter(|o| is_actor(o.id));
         if !seen.is_empty() {
             self.stand_down();
             return None;

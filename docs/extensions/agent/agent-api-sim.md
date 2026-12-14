@@ -272,7 +272,7 @@ glue is `crates/extensions/game-superbounce/src/player_bot.rs`.
 | The seat | stays the player's: no sign-in, no bot account, and the game record does not mark it a bot |
 | Where it plays | multiplayer games and campaign levels; elsewhere (menus, loads) the real pad goes through and the brain waits |
 | In a campaign | the seat is played alone (`bots::coop::set_solo`): the brain reads the campaign as a co-op Clanker does, its enemies the level's AI actors on teams the engine counts hostile to the player (`bots::coop::read_enemies`), never Marines; with no people to assist it plays free, fighting, picking up weapons and ammo |
-| Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game; a Firefight kit's under its base map's name (`player_goto::nav_name`) |
+| Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game, under `player_goto::nav_name`: the map's own name, a Firefight kit's alias included, which the nav worker builds under |
 
 With `on: true`, set `difficulty` (`easy`, `normal` (default),
 `heroic`, `legendary`), `style`, the Clankers page's Aggression

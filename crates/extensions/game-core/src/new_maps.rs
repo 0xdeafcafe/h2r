@@ -111,6 +111,22 @@ pub fn kit_base(name: &str) -> Option<String> {
     kit_base_in(&mounted_packages(), name)
 }
 
+/// The base map whose nav files a Firefight kit opened as `name` reads,
+/// when it reads another map's at all. With the nav worker running
+/// (`bots::autonav::handle`) it does not: the worker builds and publishes
+/// a map under the name its file's header carries, the kit's alias, and a
+/// load asked for under any other name is never answered (lab job 0157:
+/// asked for as `coagulation`, the mesh stayed `loading` for the whole
+/// match; job 0156 loaded it under the alias). With no worker (a headless
+/// host, a sim) the base map's files are the only ones there can be
+/// (`h2 bots nav <base>`).
+pub fn kit_nav_base(name: &str) -> Option<String> {
+    if bots::autonav::handle().is_some() {
+        return None;
+    }
+    kit_base(name)
+}
+
 fn kit_base_in(maps: &vfs::ContentMaps, name: &str) -> Option<String> {
     use content::manifest::{MODE_FIREFIGHT, MODE_FIREFIGHT_PROBE};
     let map = maps.by_name(name)?;

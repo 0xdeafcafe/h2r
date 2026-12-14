@@ -50,6 +50,8 @@ fn two_teams() -> Context {
 fn perception(me: Me, others: Vec<Seen>, teams: bool) -> Perception {
     Perception {
         me: Some(me),
+        // As the brain's read fills it: every actor, before any sight filter.
+        quarry: others.iter().copied().filter(|o| is_actor(o.id)).collect(),
         others,
         teams,
         observations: Observations {
@@ -535,6 +537,33 @@ fn an_enemy_in_sight_is_defended_against_and_an_unseen_one_near_home_is_hunted()
     assert_eq!(state.plan(&p, &me, None, &sight), Some(Goal::Hold(HOME, hold)));
     // And the wait starts over once it is out of sight.
     assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
+}
+
+#[test]
+fn an_actor_the_sight_filter_dropped_is_still_hunted() {
+    // The lab's match: three actors alive, none in view, and the seat's
+    // brain held home for 300 s, because the plan looked for its prey
+    // among the others the sight filter had already emptied.
+    let behind_the_wall = [(ACTOR, [30.0, 0.0, 0.0])];
+    let (mut p, me) = at_tick([2.0, 0.0, 0.0], &behind_the_wall, 0);
+    let map = walled();
+    crate::perceive::observe_for_brain(
+        &mut p,
+        Skill::Legendary,
+        &mut Sight::default(),
+        &mut [],
+        Some(&map),
+        &mut Default::default(),
+    );
+    assert!(p.others.is_empty(), "out of view: no target");
+    assert_eq!(p.quarry, vec![seen(ACTOR, 3, [30.0, 0.0, 0.0])]);
+    let mut state = fighting();
+    assert!(matches!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(..))));
+    p.tick = HUNT_AFTER;
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hunt(ACTOR, [30.0, 0.0, 0.0])));
+    // With no actor left alive there is nothing to hunt.
+    p.quarry.clear();
+    assert!(matches!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(..))));
 }
 
 #[test]

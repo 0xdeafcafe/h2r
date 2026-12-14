@@ -293,6 +293,10 @@ hunts. Fighting, any enemy the bot sees is a fight to defend, so it holds and
 the wait starts again. An actor near home that stays out of sight, behind a
 wall of the base, is hunted like a far one: the bot walks round to it.
 The nearest actor is by straight-line distance from the bot, not by path.
+The hunt picks from `Perception::quarry`, every living actor as the brain's
+read lists them before the sight filter (`Brain::observe_in_map`): the
+filter drops the actors out of view from `others`, which the fight and the
+aim go by.
 
 The bot keeps the actor it picked while that actor lives, and picks again
 when it dies; each bot picks its own. Every other phase is as above.

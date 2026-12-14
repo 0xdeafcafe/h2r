@@ -160,6 +160,11 @@ pub struct Perception {
     /// The other players with living units, and in Firefight the AI's
     /// actors, with ids from [`crate::firefight::ACTOR_ID_BASE`].
     pub others: Vec<Seen>,
+    /// In Firefight, every living actor wherever it is, in view or not:
+    /// what the hunt walks to (`crate::firefight::State::plan`). The sight
+    /// filter leaves it alone; nothing aims at or fights from it. Empty
+    /// outside Firefight.
+    pub quarry: Vec<Seen>,
     /// A team game: same-team players are friends. In free-for-all
     /// everyone is an enemy.
     pub teams: bool,

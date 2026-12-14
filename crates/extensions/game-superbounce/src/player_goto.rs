@@ -69,12 +69,12 @@ pub enum Nav {
 /// failed, if it did.
 static ASKED: Mutex<Option<(String, u64, Option<String>)>> = Mutex::new(None);
 
-/// The name the bots keep `map`'s nav data under: a Firefight kit is
-/// opened under an alias and plays on its base map's data
-/// (`game_core::new_maps::kit_base`, as the phantoms' glue reads it); any
-/// other map's is its own.
+/// The name the bots keep `map`'s nav data under, as the phantoms' glue
+/// reads it: `map`'s own, but for a Firefight kit with no nav worker to
+/// build under its alias, which reads its base map's files
+/// (`game_core::new_maps::kit_nav_base`).
 pub fn nav_name(map: &str) -> String {
-    crate::new_maps::kit_base(map).unwrap_or_else(|| map.to_owned())
+    crate::new_maps::kit_nav_base(map).unwrap_or_else(|| map.to_owned())
 }
 
 /// The nav mesh of `map` (the loaded one, asked for under [`nav_name`]),
