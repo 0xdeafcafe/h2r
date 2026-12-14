@@ -6061,6 +6061,7 @@ dependencies = [
 name = "level-geo"
 version = "0.1.0"
 dependencies = [
+ "tag-defs-data",
  "tags",
 ]
 
