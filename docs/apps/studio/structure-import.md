@@ -85,7 +85,7 @@ A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sid
 | Drawn vertex cap | 65,535 corners in the cluster, two-sided copies counted. More is `TooBig` | `MAX_VERTICES` |
 | Texture coordinates | The file's; a mesh without them is projected from the world along each face's dominant axis over a 2.56 unit tile, with a note | `texture_coordinates` |
 | Normals | The file's per corner; a glTF primitive without them gets one per vertex from the triangles that share it | `gltf.rs`, `Brushed::normals` |
-| Collision | The colliding triangles, joined and compiled by `collision-build` | `build::collision` |
+| Collision | The colliding triangles, joined (`from_render`), cut apart where faces overlap on one plane (`disjoint`: a face over a larger one, such as an overlay drawn on a wall, keeps only its parts outside the larger, and is left out when wholly under it; mark an overlay `!` to keep it out of collision) and compiled by `collision-build`. `overlaps_cut` and `overlaps_covered` count those faces, with one note. A pair the compiler still refuses as overlapping loses its smaller face, with a problem, up to 32 times; then the build fails | `build::collision`, `collision_build::disjoint` |
 | Report | Counts, bounds in world units, one row per material, `dropped` by reason, `notes`, `problems` | `build::Report` |
 
 Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` past the vertex cap, and `Build` when the scale is not finite and positive or the collision does not compile.

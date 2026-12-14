@@ -98,6 +98,12 @@ pub struct Report {
     pub drawn_vertices: usize,
     pub collision_polygons: usize,
     pub collision_surfaces: usize,
+    /// Colliding polygons cut apart where they overlapped others on one
+    /// plane.
+    pub overlaps_cut: usize,
+    /// Colliding polygons wholly under others on one plane, left out of
+    /// collision.
+    pub overlaps_covered: usize,
     /// World units to the file's.
     pub scale: f32,
     /// The up axis the file was read with: `y` or `z`.
@@ -673,19 +679,85 @@ fn polygons(tris: &[Tri], resolved: &[Resolved]) -> Vec<Polygon> {
     out
 }
 
-/// The collision BSP of `tris`, its polygon count, and what its check says.
-fn collision(
-    tris: &[Tri],
-    resolved: &[Resolved],
-    materials: usize,
-) -> Result<(tags::collision::Bsp, usize, Vec<String>)> {
+/// Times a face the build still finds overlapping is left out and the
+/// build tried again.
+const OVERLAP_RETRIES: usize = 32;
+
+/// The level's collision and what was done to make it compile.
+struct Collision {
+    bsp: tags::collision::Bsp,
+    /// Polygons compiled.
+    polygons: usize,
+    /// Polygons cut apart where they overlapped others on one plane.
+    cut: usize,
+    /// Polygons wholly under others on one plane, left out.
+    covered: usize,
+    problems: Vec<String>,
+}
+
+/// A polygon's area.
+fn polygon_area(p: &Polygon) -> f64 {
+    if p.points.is_empty() {
+        return 0.0;
+    }
+    let mut n = [0.0f64; 3];
+    for (i, a) in p.points.iter().enumerate() {
+        let b = p.points[(i + 1) % p.points.len()];
+        let (a, b) = (a.map(f64::from), b.map(f64::from));
+        n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt() / 2.0
+}
+
+/// The collision BSP of `tris`. Faces that overlap on one plane are cut
+/// apart first (`collision_build::disjoint`); a pair the build still
+/// refuses loses its smaller face, with a problem, up to
+/// [`OVERLAP_RETRIES`] times.
+fn collision(tris: &[Tri], resolved: &[Resolved], materials: usize) -> Result<Collision> {
     if !tris.iter().any(|t| t.collides) {
         return Err(Error::Build("no triangle collides".into()));
     }
-    let polys = polygons(tris, resolved);
-    let compiled = collision_build::build(&polys).map_err(|e| Error::Build(format!("collision does not compile: {e}")))?;
-    let problems = collision_build::verify::check(&compiled.bsp, materials);
-    Ok((compiled.bsp, polys.len(), problems))
+    let apart = collision_build::disjoint(&polygons(tris, resolved));
+    let mut polys = apart.polygons;
+    let mut problems = Vec::new();
+    let mut retries = 0;
+    let compiled = loop {
+        match collision_build::build(&polys) {
+            Ok(c) => break c,
+            Err(collision_build::Error::Overlap { a, b }) if retries < OVERLAP_RETRIES && a.max(b) < polys.len() => {
+                let drop = if polygon_area(&polys[b]) < polygon_area(&polys[a]) { b } else { a };
+                let at = polys[drop].points.iter().fold([0.0f32; 3], |s, p| std::array::from_fn(|k| s[k] + p[k]));
+                let at = at.map(|c| c / polys[drop].points.len() as f32);
+                problems.push(format!(
+                    "collision: a face at ({:.2}, {:.2}, {:.2}) overlaps another on one plane and cannot be cut apart; left out of collision",
+                    at[0], at[1], at[2]
+                ));
+                polys.remove(drop);
+                retries += 1;
+            }
+            Err(e) => return Err(Error::Build(format!("collision does not compile: {e}"))),
+        }
+    };
+    problems.extend(collision_build::verify::check(&compiled.bsp, materials));
+    Ok(Collision {
+        bsp: compiled.bsp,
+        polygons: polys.len(),
+        cut: apart.cut.len(),
+        covered: apart.covered.len(),
+        problems,
+    })
+}
+
+/// The note on faces cut apart or left out for overlapping on one plane.
+fn overlap_note(cut: usize, covered: usize) -> Option<String> {
+    (cut + covered > 0).then(|| {
+        format!(
+            "{} colliding faces overlapped others on one plane: {cut} cut, {covered} under another left out of collision (mark an overlay render-only with `!`)",
+            cut + covered
+        )
+    })
 }
 
 // The report.
@@ -806,10 +878,12 @@ pub fn build(
             max: MAX_VERTICES,
         });
     }
-    let (bsp, polygons, mut problems) = collision(&tris, &resolved, palette.list.len())?;
-    let surfaces = bsp.surfaces.len();
+    let mut coll = collision(&tris, &resolved, palette.list.len())?;
+    let surfaces = coll.bsp.surfaces.len();
     let mut found = material_problems(scene, &resolved, &palette);
-    found.append(&mut problems);
+    found.append(&mut coll.problems);
+    let mut notes = notes(scene, opts, &resolved, &counts);
+    notes.extend(overlap_note(coll.cut, coll.covered));
     let report = Report {
         version: VERSION,
         meshes: scene.meshes.len(),
@@ -819,13 +893,15 @@ pub fn build(
         joined: faces.joined,
         drawn_triangles: faces.drawn_triangles,
         drawn_vertices: faces.corners,
-        collision_polygons: polygons,
+        collision_polygons: coll.polygons,
         collision_surfaces: surfaces,
+        overlaps_cut: coll.cut,
+        overlaps_covered: coll.covered,
         scale: space.scale,
         up: if space.y_up { "y" } else { "z" }.into(),
         bounds: bounds(&tris),
         materials: rows(scene, &resolved, &counts),
-        notes: notes(scene, opts, &resolved, &counts),
+        notes,
         dropped: counts.dropped.clone(),
         problems: found,
     };
@@ -834,7 +910,7 @@ pub fn build(
         mesh: Mesh { faces: faces.faces },
         material: faces.material,
         materials: palette.list,
-        collision: bsp,
+        collision: coll.bsp,
         normals: if flat { Vec::new() } else { faces.normals },
     };
     brushed.check().map_err(|e| Error::Build(e.to_string()))?;

@@ -317,3 +317,29 @@ fn the_same_scene_builds_the_same_twice() {
     assert_eq!(a.brushed, b.brushed);
     assert_eq!(a.report, b.report);
 }
+
+#[test]
+fn a_quad_lying_on_a_wall_imports_and_reports_the_overlap() {
+    // A square on the wall at x = 0, facing into the room like the wall.
+    let overlay = SceneMesh {
+        name: "overlay".into(),
+        positions: vec![[0.0, 1.0, 2.0], [0.0, 2.0, 2.0], [0.0, 2.0, 4.0], [0.0, 1.0, 4.0]],
+        normals: Vec::new(),
+        uvs: Vec::new(),
+        triangles: [[0, 1, 2], [0, 2, 3]]
+            .into_iter()
+            .map(|vertices| Triangle { vertices, material: Some(0) })
+            .collect(),
+    };
+    let scene = scene_of(&["wall"], vec![room(walls()), overlay]);
+    let b = build(&scene, &Options::default(), &any_shader).expect("imports");
+    let r = &b.report;
+    assert_eq!((r.overlaps_cut, r.overlaps_covered), (0, 1));
+    assert_eq!(r.collision_polygons, 6);
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert!(r.notes.contains(
+        &"1 colliding faces overlapped others on one plane: 0 cut, 1 under another left out of collision (mark an overlay render-only with `!`)"
+            .to_string()
+    ));
+    assert_eq!(b.brushed.mesh.faces.len(), 7);
+}

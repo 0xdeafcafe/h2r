@@ -39,7 +39,8 @@
 //! rebuilds the permutation's BSP physics slots and stages the eight
 //! blocks for `edit.collision.stage` (docs/apps/studio/realtime-edits.md,
 //! "Collision"). [`from_render`] makes collision polygons from a render
-//! section's triangles.
+//! section's triangles, and [`disjoint()`] cuts apart polygons that
+//! overlap on one plane, which the 2D trees cannot hold.
 //!
 //! [`rebuild`] compiles a level again from its edited render surface,
 //! keeping portal planes and the per-leaf clusters (docs/tools/mesh-edit/modeling.md,
@@ -52,6 +53,7 @@
 
 pub mod cell;
 pub mod coll;
+pub mod disjoint;
 mod edges;
 pub mod from_render;
 mod geom;
@@ -63,6 +65,8 @@ pub mod rebuild;
 mod tree;
 mod tree2d;
 pub mod verify;
+
+pub use disjoint::{Disjoint, disjoint};
 
 use tags::collision::{Bsp, Plane, Surface, Vertex};
 
@@ -316,6 +320,9 @@ mod build_tests;
 #[cfg(test)]
 #[path = "coll_tests.rs"]
 mod coll_tests;
+#[cfg(test)]
+#[path = "disjoint_tests.rs"]
+mod disjoint_tests;
 #[cfg(test)]
 #[path = "merge_tests.rs"]
 mod merge_tests;
