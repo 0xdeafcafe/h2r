@@ -78,9 +78,23 @@ Other materials load on first use, one thread per material. Workers queue result
 
 The bodies' stage draws one picture a material: the structure's own programs are the translated guest passes and need a guest record an instance does not have, so a shader's other maps are not drawn, and `dev` (the ruler) and a shader no map holds draw white. The picture is the shader's base map (the first bitmap `load::is_base_map_name` takes). A `detail_blend` template's base map is a tint and blend mask laid over the whole level by the structure's own texture coordinates (Coagulation's ground), which a face tiled by world position cannot place, so there the picture is the first detail map after it (the next bitmap that is no default, bump or fade map), times twice the base map's mean colour, as the level's pass draws detail times base times two (`instance_draw::tinted`; tests `a_detail_blend_shader_draws_its_first_detail_and_any_other_its_base_map`, `a_detail_is_tinted_by_twice_its_base_maps_mean_colour`).
 
-A model can carry a light a vertex (`bodies::ModelLight`, four bytes a vertex: its share of the sky, its share of the sun, a spare byte and alpha 1; `GpuModels::set_vertex_light`, the pipeline's second vertex buffer; a model with none binds zeros). Under a built light (`GpuModels::built`, `model_gpu::BuiltLight`: the open sky's upper and lower colours, the bounce and the sun, in the lightmap page's units) such a vertex draws `picture x e x 2` with `e = (mix(ground, upper, 0.5 + 0.5 n.z) + bounce x max(0.5 - 0.5 n.z, 0)) x sky share + sun x max(n.l, 0) x sun share`, the arithmetic of Lighting Dynamic's cluster stage ([dynamic-cluster-light.md](../lighting/dynamic-cluster-light.md)); `model_gpu::lit` is the same on the CPU, for tests. Any other vertex takes the frame's ambient and directional term.
+A model can carry a light a vertex (`bodies::ModelLight`, four bytes a vertex: its share of the sky, its share of the sun, the formation channel (zero by default) and alpha 1; `GpuModels::set_vertex_light`, the pipeline's second vertex buffer; a model with none binds zeros). Under a built light (`GpuModels::built`, `model_gpu::BuiltLight`: the open sky's upper and lower colours, the bounce and the sun, in the lightmap page's units) such a vertex draws `picture x e x 2` with `e = (mix(ground, upper, 0.5 + 0.5 n.z) + bounce x max(0.5 - 0.5 n.z, 0)) x sky share + sun x max(n.l, 0) x sun share`, the arithmetic of Lighting Dynamic's cluster stage ([dynamic-cluster-light.md](../lighting/dynamic-cluster-light.md)); `model_gpu::lit` is the same on the CPU, for tests. Any other vertex takes the frame's ambient and directional term.
 
 Where the built light says `receive` and the device has the sun's resources, the pass is a second pipeline whose shader has the live sun in the stand-ins' place (`model_gpu::receive_source`: `live_sun`, `live_cover`, `live_expose` over `shaders::psh::sun_receive_wgsl`, group 3): the sun takes the sun block's tint, strength and exposure, and the moving map's lit fraction stands in for the baked sun share where that map covers the fragment. The terrain patches and the `quick` instances use it.
+
+### Incursion passage formation
+
+In a local Incursion run, `game_render::instance_draw::formation` tracks `live.N.ground.cx.cy` IDs by map generation. A single unseen destination (1 through 4) added to its visible predecessor starts one sweep. The first snapshot, the canyon, batch restores, gate removals, repeated IDs and texture or lighting changes cannot start it. A disappearing destination cancels its sweep.
+
+`instance_models::Built::vertices` keeps each solid's range in the combined quick model. On a vertex light upload, `bodies::Formation::tagged` puts a channel in the blue byte of the upload copy. The shared bake keeps its original values.
+
+Each destination tags its terrain and quick solids. Only the three removable webs of the previous place (`live.P.web.0:0` through `live.P.web.2:0`) take the matching vertical edge. Existing supports keep their ordinary lighting.
+
+`models.wgsl` folds a cyan edge over the lit surface, with angular dark facets ahead. Two uniform rows carry the four world X positions and fade amounts. The edge starts 14 world units before the seam at `224 + 256 × (N − 1)`, crosses it at 0.2 s, reaches the far end at 1.6 s and fades by 2 s.
+
+The pass keeps opaque coverage and the same depth. It changes no mesh, collision, shadow map or terrain reveal.
+
+Timing starts when the renderer observes the patches and follows the monotonic host clock. Instances and patches have separate reads, so a slow frame can miss a web removal or the entire gate sequence. The draw has no presentation acknowledgement, and the effect can expire while paused. Geometry edits still rebuild the affected group and lighting can finish later.
 
 ## Terrain patches
 

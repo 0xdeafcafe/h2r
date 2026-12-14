@@ -27,6 +27,9 @@ struct Frame {
     bounce: vec4<f32>,
     // rgb: the sun's colour times power; w: 1 where there is a built light.
     sun: vec4<f32>,
+    // Independent world-X fronts and envelopes for tagged built surfaces.
+    front: vec4<f32>,
+    strength: vec4<f32>,
 };
 
 struct Instance {
@@ -93,7 +96,8 @@ struct V {
     // One corner of the triangle by its index (see world.wgsl).
     @location(3) bary: vec3<f32>,
     // The vertex's own light (`model_gpu::vertex_light`): r the share of
-    // the sky it sees, g the share of the sun, a 1 where it has one and 0
+    // the sky it sees, g the share of the sun, b the formation channel,
+    // a 1 where it has one and 0
     // where the frame's light lights it.
     @location(4) light: vec4<f32>,
     // The world position.
@@ -199,6 +203,27 @@ fn live_expose(e: vec3<f32>) -> vec3<f32> {
 }
 // live-sun-end
 
+// A folded seam with dark triangular facets ahead and a short blue wake.
+// The facets stay anchored to the material as the seam travels through.
+fn forming(colour: vec3f, p: vec3f, front: f32, strength: f32, footprint: f32, vertical: bool) -> vec3f {
+    let cross_axis = abs(p.y) + 0.58 * (p.z - 4.0);
+    let fold = abs(fract(cross_axis / 8.0) - 0.5) * 2.0;
+    // Carry a chevron up the vertical face even when a short-lived
+    // section is only visible for a frame before the next cut.
+    let road = p.x - front + 1.8 * (fold - 0.5) + 0.52 * (p.z - 7.0);
+    let opening = 0.32 * (p.x - front) + 0.5 * (p.z - 11.0) + 0.28 * abs(p.y);
+    let d = select(road, opening, vertical);
+    let width = clamp(0.17 + footprint * 0.8, 0.17, 1.5);
+    let edge = 1.0 - smoothstep(0.0, width * 1.8, abs(d));
+    let wake = 1.0 - smoothstep(0.0, 5.0, abs(d + 1.5));
+    let cell = fract(vec2f(p.x + p.z * 0.72, cross_axis) / vec2f(3.2, 2.0));
+    let shard = smoothstep(0.03, 0.16, cell.x - abs(cell.y * 2.0 - 1.0));
+    let lead = smoothstep(-0.2, 1.0, d) * (1.0 - smoothstep(2.0, 9.0, d));
+    let cut = mix(colour, vec3f(0.043, 0.184, 0.239), lead * (0.12 + 0.32 * shard));
+    let rim = mix(cut, vec3f(0.118, 0.478, 0.588), 0.32 * wake);
+    return mix(colour, mix(rim, vec3f(0.322, 0.839, 0.957), 0.92 * edge), strength);
+}
+
 @fragment
 fn fs_main(v: V) -> Out {
     var base = textureSample(base_map, linear, v.uv.xy);
@@ -243,6 +268,15 @@ fn fs_main(v: V) -> Out {
         c = mix(base.rgb, v.highlight.rgb, v.highlight.a);
     } else if (mode > 0.5) {
         c = debug_color(mode, v, c);
+    } else if (any(frame.strength > vec4f(0.0))) {
+        let channel = u32(round(v.light.b * 255.0));
+        let footprint = length(fwidth(v.world));
+        if (channel >= 1u && channel <= 8u) {
+            let i = (channel - 1u) % 4u;
+            if (frame.strength[i] > 0.0) {
+                c = forming(c, v.world, frame.front[i], frame.strength[i], footprint, channel > 4u);
+            }
+        }
     }
     return Out(vec4<f32>(c, 1.0), w_depth(v.position));
 }

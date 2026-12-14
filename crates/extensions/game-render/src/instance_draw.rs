@@ -30,6 +30,8 @@ use native_render::model_gpu::{BuiltLight, Lighting};
 
 use crate::built_light::{self, Item, Key};
 
+mod formation;
+
 /// What `quick` lights with: the sun's direction when the world has one, the
 /// ambient the level's objects are lit by (`instance_models::ambient`, from
 /// their lighting records) else the model path's default
@@ -76,6 +78,10 @@ pub fn groups(
             }
             let built = instance_models::build(&solids);
             built.model.bounds?;
+            let spans = all.iter().filter(|i| i.light == *light)
+                .zip(built.vertices)
+                .filter_map(|(i, range)| Some((0, range, formation::instance(&i.id)?)))
+                .collect();
             let bases = built
                 .materials
                 .iter()
@@ -102,6 +108,7 @@ pub fn groups(
                 terrain_frequency: None,
                 built: None,
                 lights: Vec::new(),
+                formation: bodies::Formation { spans, ..Default::default() },
                 depth_offset: Some(instance_models::DEPTH_OFFSET),
             }))
         })
@@ -448,6 +455,11 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
         .collect();
     if let Some(mut group) = patches {
         group.built = Some(sky);
+        group.formation.spans = items[lit_groups..].iter().enumerate().filter_map(|(model, item)| {
+            let Key::Patch(id) = &item.key else { return None };
+            let channel = formation::ground(id)?;
+            (channel != 0).then_some((model, 0..item.model.model.vertices.len(), channel))
+        }).collect();
         group.lights = lights[lit_groups..].iter().enumerate().map(|(model, l)| ModelLight { model, ..l.clone() }).collect();
         out.push(group);
     }
@@ -466,6 +478,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>) {
         }));
     }
     drop(last);
+    formation::frame(running.as_deref(), grids.keys().map(String::as_str), &mut out);
     bodies::publish_instances(out);
 }
 
@@ -495,6 +508,21 @@ mod tests {
                 planes: Vec::new(),
             }],
         }
+    }
+
+    #[test]
+    fn formation_ranges_follow_drawable_solids_across_a_gate_cut() {
+        let make = |id: &str| Instance { id: id.into(), ..one_box("dev", "quick") };
+        let mut empty = make("live.1.empty:0");
+        empty.hulls.clear();
+        let mut all = vec![make("live.0.cut.7:0"), make("live.0.web.0:0"), empty, make("live.1.fork:0")];
+        let spans = |all: &[Instance]| {
+            let g = groups(1, all, None, None, &|_| None);
+            g[0].1.formation.spans.clone()
+        };
+        assert_eq!(&*spans(&all), &[(0, 24..48, 5), (0, 48..48, 1), (0, 48..72, 1)]);
+        all.remove(1);
+        assert_eq!(&*spans(&all), &[(0, 24..24, 1), (0, 24..48, 1)]);
     }
 
     #[test]
