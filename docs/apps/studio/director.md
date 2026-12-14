@@ -1,13 +1,11 @@
 # The Director
 
-Status: Adaptive Incursion is a solo pilot. Studio also directs Firefight and runs the fixed Falls Road driving test. See [Not verified](#not-verified) for coverage.
+Status: Adaptive Incursion has a solo Rush pilot. Its [local neural Director](#incursion-design-target) is a design target. Studio also directs Firefight and runs the fixed Falls Road driving test. See [Not verified](#not-verified) for coverage.
 Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion), `run.rs` (Firefight), `expedition.rs` (Falls Road) and `brain/rush.rs` (shared session transport). The methods are in `crates/apps/studio/src/api/director.rs` and controls in `crates/apps/studio/src/ui/console/director.rs`.
 Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-Studio's Director watches a paired game. In [adaptive Incursion](#adaptive-incursion)
-it plans new ground, defenders and objectives as the player moves.
-[Falls Road](#falls-road) tests a fixed route without a model or combat.
+Studio's Director watches a paired game. In the [Incursion pilot](#incursion-pilot) it plans new ground, defenders and objectives as the player moves. [Falls Road](#falls-road) tests a fixed route without a model or combat.
 
 In [Firefight](#start-a-run), the Director reads the game once a second
 and compares the pace with a room plan. The game's script runs the waves.
@@ -26,10 +24,29 @@ the owner's Rush login for model decisions.
 
 ## Adaptive Incursion
 
-Pair Studio with a writable Incursion game and open **Console → Director →
-Incursion · Adaptive Director**. Both **Start Incursion** and **Observe**
-use the owner's Codex account through Rush. Each opens one silent session
-for the match. The player gets no model dialogue.
+### Incursion design target
+
+**The player changes the Director's plan. The Director changes what the player wants to do next.**
+
+The goal is a silent Director that watches play through a trained, non-language neural network. The network runs locally. The game needs no language model at runtime.
+
+The network should invent and revise routes, encounters and objectives. Even with familiar building parts, it should find ways to connect places and combine objectives that the designers never anticipated.
+
+| Player choice | A possible response the player can see and exploit |
+|---|---|
+| Drive along the canyon rim | A cliffside base connects the rim to a freight yard below. The player can park above the control room or drive through the yard. |
+| Leave the vehicle and climb | A patrol heads upstairs. The player can reach the control ahead of it or double back through the yard it left open. |
+| Recover the vehicle | The Director revises the far end of the tunnel. A shoreline comes into view with a long drive to the next objective and a shorter route on foot. |
+
+Keep visible ground, accepted objectives and earned advantages stable. The player should be able to recognise the response and shape the next decision without seeing a trace.
+
+Mix tight interiors with open spaces that give vehicles a purpose. Build lived-in human bases into Forerunner architecture. Native game AI should control most characters, including opposing squads. Clankers can accompany the player as teammates in this design.
+
+### Incursion pilot
+
+The pilot uses a language model through Rush and Clankers as opponents. Both are temporary. The model chooses from fixed [layout and encounter options](#incursion-api) and can redirect a patrol or wait.
+
+Pair Studio with a writable Incursion game and open **Console → Director → Incursion · Adaptive Director**. **Start Incursion** and **Observe** each open one silent session through the owner's Codex account in Rush.
 
 | Mode | What to expect |
 |---|---|
@@ -37,9 +54,7 @@ for the match. The player gets no model dialogue.
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
-The pilot supports one human and up to four destinations after the canyon.
-The Director places human bases beside split Forerunner spires and sheltered
-galleries. The shore has a rocky beach and solid pier without rendered water.
+The pilot supports one human and up to four destinations after the canyon. The Director places human bases beside split Forerunner spires and sheltered galleries. The shore has a rocky beach and solid pier without rendered water.
 
 | Stage | What happens |
 |---|---|
@@ -49,17 +64,11 @@ galleries. The shore has a rocky beach and solid pier without rendered water.
 | Exit | Reach the exit after securing the control to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
 | Recovery | Respawn at the last entry reached, or on the pad before the first crossing. If both vehicle bays are blocked, continue on foot. Pausing preserves the last sample. Resuming requires the same map epoch. |
 
-If the [host encounter](../../extensions/agent/agent-api-sim.md#incursion-encounters)
-fails, stops or becomes inactive, Studio records a bypass and lets the
-player continue without granting an unearned reward. A patrol that fails
-to deploy can leave a working control. That control still needs to be held.
+If the [host encounter](../../extensions/agent/agent-api-sim.md#incursion-encounters) fails, stops or becomes inactive, Studio records a bypass and preserves earned progress without granting a new reward. If the patrol fails to deploy but the control still works, the player must hold it.
 
 ### Incursion API
 
-`director.incursion {action?, source?, observe_only?, all?}` controls the run.
-Only the owner may start or stop. The parameters `source` and
-`observe_only` apply only to `start`. The Falls Road blockout and adaptive
-run cannot own the game at the same time.
+Only the owner may start or stop a run with `director.incursion {action?, source?, observe_only?, all?}`. The parameters `source` and `observe_only` apply only to `start`. The Falls Road blockout and adaptive run cannot own the same game at once.
 
 | Action | Result |
 |---|---|
@@ -68,10 +77,7 @@ run cannot own the game at the same time.
 | `status` (default) | Returns `state` and, when present, `run`, `source`, `session`, `trace`, the latest observation and `error`, `brain_error` or `trace_error`. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
 | `stop` | Requests shutdown and reports the current state. |
 
-The scripted fixture exercises the same worker and decision checks without
-a Rush session. It proposes a wide freight yard in a vehicle or a compact
-landing on foot. Each place allows up to two changes of mind and one patrol
-redirect. Only a Rush run can demonstrate a model's response to the player.
+The scripted fixture uses the same worker and decision checks without Rush. It proposes a wide freight yard in a vehicle or a compact landing on foot, with up to two revisions and one patrol redirect per place. Only Rush exercises the pilot's model.
 
 The owner and this match's Director can use the following tools.
 
@@ -86,11 +92,7 @@ The owner and this match's Director can use the following tools.
 | `redirect` | `target` (yard or deck) redirects the active squad. |
 | `wait` | No additional fields. |
 
-Only one decision can await a game sample. The worker rechecks the
-revision and the 90-second observation window before applying it. The
-trace at `<data>/director/incursion/<run>/incursion.jsonl` links each
-decision to its observation. A replacement's `supersedes` names the
-earlier decision.
+Only one decision can await a game sample. The worker rechecks the revision and the 90-second observation window before applying it. The trace at `<data>/director/incursion/<run>/incursion.jsonl` links each decision to its observation and names the earlier decision in `supersedes` for a replacement.
 
 ### Incursion session isolation
 
@@ -585,8 +587,8 @@ h2 studio director.site '{"prefix":"outpost","apply":true,"spec":{
 
 ## Not verified
 
-
-- The adaptive pilot's end-to-end response to a human changing course during a live Rush match. The scripted fixture and fake Rush runner test separate parts of the loop.
+- Whether a human player can recognise the pilot's response, exploit it and influence the next plan without reading the trace.
+- Consistent performance through live reveals and recovery after the player's death during an encounter.
 - Firefight against a real paired game and Rush session together.
 - The replay page in a browser with a video: its output was read as HTML and its page script run against a stub of the page, with no video element.
 - `rush session read --json` for a Codex session and the shape of a tool call's arguments and result.
