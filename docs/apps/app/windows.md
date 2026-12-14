@@ -4,7 +4,35 @@ Status: The Windows desktop host targets x86-64 MSVC. Playing a disc through to 
 Code: `crates/apps/app/src/shell.rs`, `crates/recompiler/emit/src/compile.rs`, `ship/platform/windows/env.sh`.
 Switch: [switches.md](../../runtime/switches.md).
 
-## Playing on a PC
+## Download and play on Windows
+
+Download `h2recomp-windows-x64.zip` from the rolling
+[`windows-latest` release](https://github.com/0xdeafcafe/h2r/releases/tag/windows-latest)
+(built from `master` by `windows.yml`) and unzip it. It holds:
+
+| File | What |
+| --- | --- |
+| `h2.exe` | the game and its command line, release build |
+| `h2-editor.exe` | Studio, the editor |
+| `lld-link.exe` | links the generated game module |
+| `README.txt`, `LICENSE`, `THIRD_PARTIES.md` | |
+
+Needs Windows 10 version 1803 or later and a DirectX 12 GPU. No LLVM, Rust
+or Visual Studio is needed. Use your own disc image:
+
+```bat
+h2.exe play "D:\Games\Halo 2.iso"
+```
+
+With no `clang` on `PATH`, the default tier (`auto`) builds the fast
+(Cranelift) module and links it with the `lld-link.exe` beside `h2.exe`.
+The first start takes minutes, the next none, and it runs slower than the
+clang tier ([cranelift-tier.md](../../recompiler/clif/cranelift-tier.md)).
+With LLVM installed and `clang` on `PATH`, `auto` builds the clang module,
+and `--tier clang` asks for it. Ctrl-C in the console stops the run like
+closing the window.
+
+## Playing on a PC from source
 
 Install stable x64 MSVC Rust, Visual Studio Build Tools with the Desktop
 development with C++ workload and Windows SDK, and LLVM 22 for x64 Windows.
@@ -146,11 +174,11 @@ passes no CRT state across the host boundary ([xbox.md](../uwp-host/xbox.md)).
 | data root | `~/Library/Application Support/h2recomp` | `%LOCALAPPDATA%\h2recomp` (`vfs::default_data_root`) |
 | pipeline cache | `~/Library/Caches/h2recomp` | `%LOCALAPPDATA%\h2recomp\cache` |
 | [utility-drive format](../../runtime/vfs/storage.md#filesystem-implementations) | descriptor-relative staged swaps and rollback | path-based staged swaps and rollback in the app's private directories |
-| Live sockets (Live on) | BSD sockets | stand-in: every socket fails with WSASYSNOTREADY (Winsock port to do) |
+| Live sockets (Live on) | BSD sockets | Winsock through ws2_32 (`live-hle/src/host_windows.rs`): `SOCKET` handles, `ioctlsocket`, `WSAPoll` with readiness translated to `poll`'s numbers, DWORD timeouts |
 | movies (Bink, AVFoundation) | AVFoundation | compiled out: movies are skipped |
 | `h2 emit` output lock | flock | std `File::lock` (LockFileEx) |
 | perf sampler, HID | Mach and IOKit | x64 Windows sampler, gilrs for pads |
-| Ctrl-C in `h2 play` | signal watcher | none |
+| Ctrl-C in `h2 play` | signal watcher | `SetConsoleCtrlHandler` (Ctrl-C, Ctrl-Break): the first stops the run, a second exits, a 20 s deadline (`play_cmd::watch_signals`) |
 | live-server identity files | mode 0600 | the profile directory's ACL |
 
 ## Related

@@ -584,7 +584,10 @@ pub fn windows_tool(name: &str) -> Result<PathBuf, Error> {
 fn llvm_tool(name: &str) -> Result<PathBuf, Error> {
     let env: Vec<OsString> = ["H2_LLD", "H2_LLVM"].iter().filter_map(std::env::var_os).collect();
     let homebrew = std::env::join_paths(LLVM_TOOL_DIRS).ok();
+    // The downloadable Windows package carries `lld-link.exe` beside `h2.exe`.
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.as_os_str().to_owned()));
     env.into_iter()
+        .chain(beside.filter(|_| cfg!(windows)))
         .chain(std::env::var_os("PATH"))
         .chain(homebrew)
         .find_map(|dirs| resolve_on_path(name, Some(dirs)))
@@ -739,6 +742,11 @@ fn executable(m: &std::fs::Metadata) -> bool {
 /// identified is the compiler run.
 pub fn compiler() -> Result<PathBuf, Error> {
     resolve_on_path("clang", std::env::var_os("PATH")).ok_or_else(|| err("clang not found on PATH"))
+}
+
+/// Whether [`compiler`] finds `clang`: the clang tier can build here.
+pub fn clang_available() -> bool {
+    compiler().is_ok()
 }
 
 /// Executables up to this size are fingerprinted by content (a wrapper

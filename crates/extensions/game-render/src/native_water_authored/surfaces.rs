@@ -127,8 +127,19 @@ pub(super) fn apply(
 
 fn paint(s: &mut Surface, look: u16, wave: [f32; 9]) {
     s.look = look;
+    // Adjacent BSP parts can restart or rotate their original bump UVs.
+    // Displacing those independently opens cracks along the shared edge.
+    // Give flat lakes the same phase and axes as a Studio rectangle.
+    let planar_waves = wave[0] > 0.0
+        && s.bounds().is_some_and(|(lo, hi)| hi[2] - lo[2] <= native_render::world::WATER_FLAT);
     for vertex in &mut s.vertices {
         vertex.water = wave;
+        if planar_waves {
+            vertex.uv = [vertex.position[0] * authored::UV_PER_UNIT, vertex.position[1] * authored::UV_PER_UNIT];
+            vertex.normal = [0.0, 0.0, 1.0];
+            vertex.tangent = [1.0, 0.0, 0.0];
+            vertex.binormal = [0.0, -1.0, 0.0];
+        }
     }
 }
 
@@ -164,6 +175,60 @@ pub(crate) fn water_maps(pack: &Pack, base: Option<&Textures>, mut extra: Vec<Te
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn halo3_waves_and_reflections_join_across_converted_lake_parts() {
+        use level_packs::water_pack::map;
+        use native_render::water;
+
+        let (h1, _, _) = styles::make("halo1", 0).unwrap();
+        let (h2, _, _) = styles::make("halo2", KEYS).unwrap();
+        let (rects, _) = authored::Doc::default().add(None, [0., 0., 4., 4.], 1., "plain").unwrap();
+        let (rects, _) = rects.add(None, [4., 0., 8., 4.], 1., "plain").unwrap();
+        let left = authored::surface_of(&rects.surfaces[0], 0);
+        let mut right = authored::surface_of(&rects.surfaces[1], 1);
+        for v in &mut right.vertices {
+            v.uv = [0., 0.];
+            v.tangent = [0., 1., 0.];
+            v.binormal = [1., 0., 0.];
+        }
+        let original = Pack {
+            structure_checksum: 0xaf,
+            looks: vec![h1, h2],
+            surfaces: vec![left, right],
+            underwater: vec![],
+            ripples: None,
+        };
+        let mut doc = authored::Doc::default();
+        for i in 0..2 {
+            doc.styles.insert(format!("bsp:000000af:{i}"), "halo3".into());
+        }
+        let mut pack = original.clone();
+        let plain = crate::native_water_h2::plain_look;
+        let (done, _, extra) = apply(&mut pack, &doc, &plain);
+        assert!(done.skipped.is_empty());
+        let look = &pack.looks[2];
+        assert_eq!(look.options.reflection, 1);
+        assert!(!look.options.cube_reflection);
+        for slot in [map::DISPLACEMENT, map::SLOPE, map::ENVIRONMENT] {
+            assert!(extra.iter().any(|t| t.key == look.maps[slot].key));
+        }
+        let planes = water::planes(&pack);
+        assert_eq!(planes.len(), 1);
+        assert_eq!((planes[0].bounds.min[0], planes[0].bounds.max[0]), (0., 8.));
+        for (i, s) in pack.surfaces.iter().enumerate() {
+            assert_eq!(s.look, 2);
+            let reference = authored::surface_of(&rects.surfaces[i], 2);
+            for (v, r) in s.vertices.iter().zip(reference.vertices) {
+                assert!(v.water[0] > 0.);
+                assert_eq!((v.uv, v.tangent, v.binormal), (r.uv, r.tangent, r.binormal));
+            }
+        }
+        let mut restored = original.clone();
+        apply(&mut restored, &authored::Doc::default(), &plain);
+        assert_eq!(restored, original);
+    }
+
     #[test]
     fn the_nearest_surface_is_picked_and_only_its_material_changes() {
         let mut pack = Pack {
