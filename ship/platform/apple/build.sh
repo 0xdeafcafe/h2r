@@ -68,7 +68,7 @@ echo "Packing $maps maps and the game module"
 scripts/agent-build cargo build --locked --release --target-dir "$host_target" -p device-pack
 "$host_target/release/device-pack" "$iso" "$out" --platform "$platform" --maps "$maps" $pack_args
 
-"$here/../pack-content.sh" "$root" "$host_target" "$out/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
+"$here/../pack-content.sh" "$root" "$host_target" "$out/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3" "$customdata" "$custom"
 
 set -- h2game.framework/h2game h2game.framework/h2game.stamp
 if [ "$maps" != external ]; then set -- "$@" disc/default.xbe disc/maps/mainmenu.map; fi

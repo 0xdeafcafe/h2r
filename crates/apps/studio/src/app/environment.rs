@@ -299,9 +299,10 @@ pub const UNSAVED: &str = "Preview \u{b7} unsaved";
 
 impl EnvState {
     /// Whether the draft's time of day differs from what is saved (the
-    /// draft's cloud fields are the `clds` tag's, saved by `app::clouds`).
+    /// draft's cloud fields are the `clds` tag's, saved by `app::clouds`,
+    /// and the package it names is the save's, not an edit).
     pub fn dirty(&self) -> bool {
-        let timed = |d: &EnvDoc| EnvDoc { clouds: Default::default(), ..d.clone() };
+        let timed = |d: &EnvDoc| EnvDoc { clouds: Default::default(), package: None, ..d.clone() };
         self.saved.as_ref().map_or(!timed(&self.draft).same_file(&EnvDoc::default()), |s| !timed(s).same_file(&timed(&self.draft)))
     }
 
@@ -996,16 +997,40 @@ pub fn set_strength(app: &mut App, strength: f32) -> Result<Option<Sent>, String
     apply(app).map(Some)
 }
 
-/// Saves the draft through the store.
+/// What a save of the map's environment wrote: where the store keeps it
+/// and the package it is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub place: String,
+    pub package: String,
+}
+
+/// The package a save of the map's environment is for: the edit target, as
+/// every Studio write takes it; refused with `edit_target::NO_TARGET` (the
+/// API's `NO_TARGET`) with none.
+pub fn save_target(app: &App) -> Result<String, String> {
+    app.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())
+}
+
+/// Saves the draft through the store, for the edit target; where it went.
 pub fn save(app: &mut App) -> Result<String, String> {
+    save_for_target(app).map(|s| s.place)
+}
+
+/// [`save`], answering the package too: the draft written with the edit
+/// target as its `package` ([`save_target`], checked before anything is
+/// written).
+pub fn save_for_target(app: &mut App) -> Result<Saved, String> {
     let map = ensure(app)?;
+    let package = save_target(app)?;
     super::sky3d::check_draft(app)?;
     super::sky3d::acquire_for_save(app)?;
     let s = store(app);
-    let doc = app.pairing.environment.draft.clone();
+    let doc = EnvDoc { package: Some(package.clone()), ..app.pairing.environment.draft.clone() };
     s.save(&map, &doc)?;
+    app.pairing.environment.draft.package = Some(package.clone());
     app.pairing.environment.saved = Some(doc);
-    Ok(s.place(&map))
+    Ok(Saved { place: s.place(&map), package })
 }
 
 /// The draft back to what is saved (the default when nothing is).

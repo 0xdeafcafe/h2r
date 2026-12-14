@@ -96,7 +96,8 @@ impl Panel {
 
     /// Disc images, imported levels and custom maps on this Mac. A disc
     /// image fills its field; imported levels go through the carry step
-    /// (`device_build::Options::carry`); anything else says why it stays.
+    /// (`device_build::Options::carry`); a custom map is picked by name
+    /// (`custom=`); anything else says why it stays.
     pub(super) fn detected_content(&mut self, ui: &Ui, app: &App, action: Action) {
         let Some(found) = &app.device_build.scan.found else {
             return;
@@ -138,9 +139,40 @@ impl Panel {
                     &format!("{}  ·  carried from {}", item.label, carry.iso.display()),
                     None,
                 );
+            } else if let Some(custom) = &item.custom {
+                // A custom map: picking it adds it to `custom=`; the row
+                // says what goes with it and its size.
+                let on = self.custom.contains(&custom.name);
+                let text = format!("{}  ·  {}##device-custom-{i}", item.label, custom.summary());
+                if ui.selectable_config(text).selected(on).build() {
+                    if on {
+                        self.custom.retain(|n| n != &custom.name);
+                    } else {
+                        self.custom.push(custom.name.clone());
+                    }
+                    self.error = None;
+                }
+                if ui.is_item_hovered() {
+                    ui.set_item_tooltip(&item.path);
+                }
             } else {
                 let why = item.unavailable.as_deref().unwrap_or("Not carried");
                 controls::note(ui, &format!("{}  ·  {why}", item.label), Some(theme::DIM));
+            }
+        }
+        // A pick the last look no longer offers stays listed until dropped,
+        // so the refusal below it has a way out.
+        let gone: Vec<String> = self
+            .custom
+            .iter()
+            .filter(|n| !found.custom_maps().any(|c| &c.name == *n))
+            .cloned()
+            .collect();
+        for name in gone {
+            let text = format!("{name}  ·  not offered by the last look: click to drop##device-custom-gone-{name}");
+            if ui.selectable_config(text).selected(true).build() {
+                self.custom.retain(|n| n != &name);
+                self.error = None;
             }
         }
         let carries = found.carries();

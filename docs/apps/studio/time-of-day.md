@@ -5,8 +5,9 @@ Code: `crates/apps/studio/src/ui/light_env.rs`, `crates/apps/studio/src/viewport
 Switch: none.
 
 Open a map in [Environment](light-lens.md) and choose how its clock runs.
-**Save environment** keeps that choice for the map on this machine. **Revert**
-discards edits since the last save.
+**Save environment** keeps that choice for the map on this machine, for the
+[edit target](studio-redesign.md#editing-a-disc-asset): with none set, the
+save is refused. **Revert** discards edits since the last save.
 
 | To get | Choose | Set |
 |---|---|---|
@@ -53,7 +54,15 @@ Clouds (`clouds.*`), Fog (`fog.*`, `rays.*`,
 `environment::store` selects the `environment::EnvironmentStore` that saves
 the draft. It writes one JSON file per map,
 `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`:
-`cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`, `exposure`). The `clds` tag stores cloud fields separately.
+`package`, `cycle`, `hour`, `sun`, `period_minutes`, `start_hour`, `strength`, `night`, `exposure`). The `clds` tag stores cloud fields separately.
+
+`package` names the local package the save is for: the edit target, as
+every Studio write takes it (`environment::save_for_target`). A save with
+no edit target is refused, before anything changes; the API answers
+`NO_TARGET`. `env.set` and `env.sky` with `save` answer the package as
+`saved_package` beside `saved_to`. A file saved before the field reads as
+it is, with no package, until its next save. The game does not read
+`package`.
 
 At map load the game reads the same file
 (`level_light::sky_light_package::ensure_for_match`, from the map load

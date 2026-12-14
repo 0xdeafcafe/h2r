@@ -7,12 +7,20 @@ use super::*;
 use crate::app::environment::{PERIOD_PARAM, START_PARAM};
 use crate::play::engine::Lighting;
 
+/// The local package `mine` as the edit target: a save of the environment
+/// is for it.
+fn target(api: &mut Api, app: &mut App) {
+    call(api, app, m::PACKAGE_NEW, json!({"id": "mine", "name": "mine"}));
+    call(api, app, m::PACKAGE_TARGET, json!({"id": "mine"}));
+}
+
 /// No game: a read answers, a change goes in the draft (Studio's viewport
 /// previews it) with nothing sent, and a save is read back.
 #[test]
 fn without_a_game_env_changes_the_draft_and_saves() {
     let t = Temp::new("env-no-game");
     let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
 
     let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
     assert_eq!(v["map"], "example");
@@ -34,6 +42,10 @@ fn without_a_game_env_changes_the_draft_and_saves() {
     assert_eq!(v["saved"]["cycle"], "cycle");
     assert_eq!(v["saved"]["start_hour"], 5.5);
     assert_eq!(v["dirty"], false);
+    assert_eq!(v["saved_package"], "mine", "the save is for the edit target: {v}");
+    assert_eq!(v["saved"]["package"], "mine");
+    let text = std::fs::read_to_string(sky_light::environment::path(&app.data_root(), "example")).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["package"], "mine", "{text}");
 
     // Read again by a fresh section: the store has it.
     app.pairing.environment = Default::default();
@@ -43,6 +55,51 @@ fn without_a_game_env_changes_the_draft_and_saves() {
     for bad in [json!({"time": 25.0, "save": true}), json!({"cycle": "spin", "save": true}), json!({"strength": 9, "save": true})] {
         assert_eq!(code_of(api.call(&mut app, m::ENV_SET, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
+}
+
+/// A file saved before the `package` field reads, and its next save names
+/// the edit target.
+#[test]
+fn an_old_environment_file_reads_and_its_save_names_the_package() {
+    let t = Temp::new("env-old-file");
+    let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
+    let file = sky_light::environment::path(&app.data_root(), "example");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, r#"{"cycle": "static", "hour": 7.0, "strength": 1.2}"#).unwrap();
+    app.pairing.environment = Default::default();
+
+    let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(v["saved"]["hour"], 7.0, "{v}");
+    assert!(v["saved"].get("package").is_none(), "no package in the old file: {v}");
+    assert_eq!(v["dirty"], false);
+
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"save": true}));
+    assert_eq!(v["saved_package"], "mine", "{v}");
+    assert_eq!(v["dirty"], false, "the package is the save's, not an edit");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let saved: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!((saved["package"].clone(), saved["hour"].clone()), (json!("mine"), json!(7.0)), "{text}");
+}
+
+/// With no edit target a save answers `NO_TARGET` before anything changes:
+/// no file, and the draft as it was.
+#[test]
+fn an_environment_save_with_no_edit_target_is_refused() {
+    let t = Temp::new("env-no-target");
+    let (mut app, mut api) = ready(&t);
+    let file = sky_light::environment::path(&app.data_root(), "example");
+
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"time": 9.0, "save": true}))), code::NO_TARGET);
+    let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(v["draft"]["hour"], Value::Null, "the refused call changed nothing: {v}");
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SKY, json!({"save": true}))), code::NO_TARGET);
+    assert!(!file.exists(), "nothing written");
+
+    // A change without a save still goes in the draft.
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"time": 9.0}));
+    assert_eq!(v["draft"]["hour"], 9.0);
+    assert!(!file.exists());
 }
 
 /// A static hour is the renderer's clock under Lighting Dynamic, a cycle is
@@ -157,6 +214,7 @@ fn sky_package(t: &Temp, app: &mut App) -> std::path::PathBuf {
 fn env_cloud_cover_edits_the_clds_tag_and_saves_its_source() {
     let t = Temp::new("env-clouds");
     let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
     let sky = sky_package(&t, &mut app);
     assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"cloud_cover": 0.8}))), code::REFUSED, "no clds tag");
     let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
@@ -185,6 +243,7 @@ fn env_cloud_cover_edits_the_clds_tag_and_saves_its_source() {
 fn env_world_edits_the_wrld_tag_and_real_time_follows_its_day() {
     let t = Temp::new("env-world");
     let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
     let sky = sky_package(&t, &mut app);
     assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"world": {"kind": "ring"}}))), code::REFUSED, "no wrld tag");
     let mut manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
@@ -508,6 +567,7 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
     use scenario_edit::scene::{Image, Mesh, Scene, SceneSky, SkyPart};
     let t = Temp::new("env-sky");
     let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
     let unit = |v: [f32; 3]| {
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         v.map(|c| c / l)
@@ -661,6 +721,7 @@ fn a_preset_pick_round_trips_and_reset_takes_the_dials_back() {
     use native_render::{day_cycle, sky_bodies};
     let t = Temp::new("env-sky-preset");
     let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
     preset_package(&t, &mut app);
     app.session.set_scene_for_tests(coag_scene());
 
@@ -731,6 +792,7 @@ fn tuned_bodies_keep_their_widths_and_roles_and_an_empty_sky_does_not_save() {
     use native_render::{day_cycle, sky_bodies};
     let t = Temp::new("env-sky-roles");
     let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
     app.session.set_scene_for_tests(coag_scene());
     let v = call(&mut api, &mut app, m::ENV_SKY, json!({"choice": "3d"}));
     let kinds: Vec<&str> = v["sky"]["bodies"].as_array().unwrap().iter().map(|b| b["kind"].as_str().unwrap()).collect();
@@ -802,6 +864,7 @@ fn comparing_retail_keeps_the_draft_and_running_clock() {
 fn night_and_exposure_save_together_and_a_bad_pair_does_not_change_the_draft() {
     let t = Temp::new("env-night-exposure");
     let (mut app, mut api) = ready(&t);
+    target(&mut api, &mut app);
     let edits = json!({
         "night": {"moon.strength": 0.25, "night.fog.b": 0.125},
         "exposure": {"target": -3.5, "night_max": 2.0},

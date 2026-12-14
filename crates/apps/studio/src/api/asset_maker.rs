@@ -17,6 +17,13 @@ pub struct AssetMaker;
 
 const METHODS: &[MethodDef] = &[
     def(
+        m::MAKE_KINDS,
+        "The capability table: model, shader, effect, material, bitmap and sound (bitmap first), each by its Classic maker (by hand or from a file) and its AI maker (a generator from words). Each cell names its maker, the methods it runs, what it takes in, its prerequisites with whether each is met now, its `state` (ready, needs, or none where Studio has no such maker, with why) and, for an AI maker, the image source (`codex` by default). Asks Codex for its sign-in when the last answer is a minute old. Nothing is generated or written",
+        r#"{"kind?":"bitmap|sound|model|shader|material|effect"}"#,
+        r#"{"kinds":"[{kind, label, classic: cell, ai: cell}]","source":"string"}"#,
+        r#"{"kind":"bitmap"}"#,
+    ),
+    def(
         m::MAKE_LIKE,
         "Make one like this: measure a bitmap image of the open map (size, format, mips, palette, stroke weight, transparency), cut a brief and start `n` candidates (default 3) with the default image source at the original's size. A Halo 2 asset takes the art bible's approved image cards (`reference.brief`); an asset of another game takes none unless `cards` names some, and `source` says which style source the brief used. The original's pixels are never sent: no reference goes with a job, the brief is words and numbers, and the original's PNG is kept under <data>/reference/make/ where a briefed job refuses it. Answers the set at once; make.like.result has the candidates and, when all have finished, a sheet with the original and the candidates side by side at game size. The owner's Keep is make.like.keep",
         r#"{"bitmap":"string","image?":"integer","n?":"integer (1 to 4)","notes?":"string (what the new picture is)","game?":"halo1|halo2|halo3 (default: the bitmap's tag path)","cards?":"[string] (card ids)"}"#,
@@ -82,6 +89,7 @@ impl Provider for AssetMaker {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
+            m::MAKE_KINDS => kinds(app, &p),
             m::MAKE_LIKE => like(app, &p),
             m::MAKE_LIKE_RESULT => like_result(app, &p),
             m::MAKE_LIKE_KEEP => like_keep(app, &p),
@@ -146,6 +154,22 @@ fn brief_for(
 
 fn image_param(p: &P) -> Result<usize, agent_proto::RpcError> {
     Ok(p.opt_usize("image")?.unwrap_or(0))
+}
+
+fn kinds(app: &mut App, p: &P) -> Reply {
+    use crate::app::asset_maker::{MakeKind, MakeRoute};
+    let only = match p.opt_str("kind")? {
+        Some(k) => Some(MakeKind::of(k).ok_or_else(|| bad(format!("kind: bitmap, sound, model, shader, material or effect, not {k:?}")))?),
+        None => None,
+    };
+    let cells = app.make_capabilities(true);
+    let cell = |k, r| cells.iter().find(|c| c.kind == k && c.route == r).map(|c| c.json());
+    let kinds: Vec<Value> = MakeKind::ALL
+        .into_iter()
+        .filter(|k| only.is_none_or(|o| o == *k))
+        .map(|k| json!({"kind": k.id(), "label": k.label(), "classic": cell(k, MakeRoute::Classic), "ai": cell(k, MakeRoute::Ai)}))
+        .collect();
+    Ok(json!({"kinds": kinds, "source": app.imagegen.source_name()}))
 }
 
 fn like(app: &mut App, p: &P) -> Reply {

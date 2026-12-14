@@ -63,6 +63,9 @@ impl DraftGroup {
 #[derive(Default)]
 pub struct StringDrafts {
     drafts: BTreeMap<DraftKey, String>,
+    /// The group Review in the unsaved-edits list asked the Strings page
+    /// to show, until the page takes it (`ui::text`).
+    pub show: Option<DraftGroup>,
 }
 
 impl StringDrafts {
