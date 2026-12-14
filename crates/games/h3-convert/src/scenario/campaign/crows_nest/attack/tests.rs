@@ -123,6 +123,10 @@ pub(in super::super) fn check<R: Read + Seek>(
     ] {
         let mut host = RecordingEngine::new(Policy::Truthy);
         host.keep = 32000;
+        // The VM resolves a device name before dispatching device_set_position.
+        // Give this door an identity distinct from both its name and other objects.
+        const HANGAR_DOOR: u32 = 0xfeed_0151;
+        host.named_objects.insert(plan.hangar.door as i16, HANGAR_DOOR);
         let mut vm = Vm::new(&s, &catalog, &image);
         vm.bindings.bind(
             510,
@@ -316,10 +320,7 @@ pub(in super::super) fn check<R: Read + Seek>(
         assert_eq!(vm.global(1).unwrap().short(), 50);
         let doors = calls(256);
         assert_eq!(doors.len(), 1);
-        assert_eq!(
-            doors[0].arguments,
-            [plan.hangar.door as u32, 1f32.to_bits()]
-        );
+        assert_eq!(doors[0].arguments, [HANGAR_DOOR, 1f32.to_bits()]);
         assert!(doors[0].tick >= 2400);
         let switches = calls(508);
         assert_eq!(switches.len(), 1);
