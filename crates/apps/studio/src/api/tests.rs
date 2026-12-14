@@ -17,6 +17,7 @@ mod bitmaps_tests;
 mod texture_editor_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
+mod structure_tests;
 mod blockout_edit_tests;
 mod plan_tests;
 mod plan_draft_tests;
@@ -2046,6 +2047,11 @@ fn every_method_in_methods_has_a_test() {
                         | m::BLOCKOUT_GROUP
                         | m::BLOCKOUT_MOVE
                 ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // A mesh file is read from the caller's path, a structure read
+            // from the open map (api/structure.rs; `structure_tests`).
+            (None, Err(e))
+                if matches!(d.name, m::STRUCTURE_IMPORT | m::STRUCTURE_GET | m::STRUCTURE_EXPORT)
+                    && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
             // A plan needs a package with a block-out document, and Accept
             // and Discard a proposal (`plan_tests` runs them).
             (None, Err(e))

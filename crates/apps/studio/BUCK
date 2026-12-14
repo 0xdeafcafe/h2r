@@ -65,6 +65,7 @@ workspace_library(
         "//build/third-party/rust:rfd",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:serde_yaml_ng",
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:tempfile",
         "//build/third-party/rust:term-core",
@@ -151,6 +152,7 @@ workspace_library(
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/sound-edit:sound-edit",
         "//crates/tools/starter-map:starter-map",
+        "//crates/tools/structure-import:structure-import",
         "//crates/tools/workspace:workspace",
     ] + select({
         "config//os:linux": [
@@ -197,6 +199,7 @@ workspace_test(
         "//build/third-party/rust:rfd",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:serde_yaml_ng",
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:tempfile",
         "//build/third-party/rust:term-core",
@@ -287,6 +290,7 @@ workspace_test(
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/sound-edit:sound-edit",
         "//crates/tools/starter-map:starter-map",
+        "//crates/tools/structure-import:structure-import",
         "//crates/tools/workspace:workspace",
     ] + select({
         "config//os:linux": [
@@ -333,6 +337,7 @@ workspace_binary(
         "//build/third-party/rust:rfd",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:serde_yaml_ng",
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:tempfile",
         "//build/third-party/rust:term-core",
@@ -419,6 +424,7 @@ workspace_binary(
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/sound-edit:sound-edit",
         "//crates/tools/starter-map:starter-map",
+        "//crates/tools/structure-import:structure-import",
         "//crates/tools/workspace:workspace",
         ":studio",
     ] + select({
@@ -466,6 +472,7 @@ workspace_test(
         "//build/third-party/rust:rfd",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:serde_yaml_ng",
         "//build/third-party/rust:sha2-0_10",
         "//build/third-party/rust:tempfile",
         "//build/third-party/rust:term-core",
@@ -556,6 +563,7 @@ workspace_test(
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/sound-edit:sound-edit",
         "//crates/tools/starter-map:starter-map",
+        "//crates/tools/structure-import:structure-import",
         "//crates/tools/workspace:workspace",
         ":studio",
     ] + select({

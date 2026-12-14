@@ -38,6 +38,7 @@ mod bitmaps;
 mod card;
 pub(crate) mod blockout;
 mod blockout_doc;
+mod structure;
 mod blockout_edit;
 mod plan;
 mod concepts;
