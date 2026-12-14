@@ -209,6 +209,14 @@ fn pogo_guidance_clears_the_theater_transport() {
     let r = check::all(&mut src, &[&Readout, &Theater], &Mode::ALL).unwrap();
     let overlaps = r.of(Check::Own).collect::<Vec<_>>();
     assert!(overlaps.is_empty(), "{overlaps:#?}");
+
+    // A draft can put the prompt back over the transport. The check must
+    // use that layout for both the element and the cross-HUD claims.
+    let mut draft = Readout.hud();
+    draft.elements.iter_mut().find(|e| e.id == "sbr.focus").unwrap().at.full.1 = -204;
+    let layouts = std::collections::HashMap::from([(draft.name, draft)]);
+    let r = check::all_with_layouts(&mut src, &[&Readout, &Theater], &Mode::ALL, &layouts).unwrap();
+    assert!(r.of(Check::Own).any(|f| f.to_string().contains("sbr.focus")));
 }
 
 /// The readout beside the superbounce HUD: every check passes for both

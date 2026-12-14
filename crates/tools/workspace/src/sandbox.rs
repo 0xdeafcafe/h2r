@@ -871,7 +871,7 @@ impl Sandbox {
             .or_else(|| self.aliases.get(role).and_then(|a| self.roles.get(a)))
     }
 
-    fn char_row(&self, role: &str) -> Option<&CharRow> {
+    pub(crate) fn char_row(&self, role: &str) -> Option<&CharRow> {
         self.characters
             .get(role)
             .or_else(|| self.aliases.get(role).and_then(|a| self.characters.get(a)))

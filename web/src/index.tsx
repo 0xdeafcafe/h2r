@@ -78,7 +78,23 @@ function OldPlay() {
 
 const idle = (f: () => void) =>
   "requestIdleCallback" in globalThis ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 1500);
-addEventListener("load", () => idle(() => { for (const load of Object.values(parts)) void load(); }));
+// A page that lands on the 3D view lets the level and its pictures come
+// first: the route chunks share the connection with them, so they wait for
+// the viewer's `h2-viewer:textured` mark (or 20 seconds) before they load.
+// ...and the viewer's own chunk starts at once, not when the game page has
+// its data (the snapshot is most of a megabyte) and mounts it.
+if (new URLSearchParams(location.search).get("view") === "3d") void import("./viewer/Viewer3D");
+const loadParts = () => idle(() => { for (const load of Object.values(parts)) void load(); });
+addEventListener("load", () => {
+  if (new URLSearchParams(location.search).get("view") !== "3d") return loadParts();
+  let done = false;
+  const go = () => { if (!done) { done = true; observer?.disconnect(); loadParts(); } };
+  const observer = typeof PerformanceObserver === "undefined" ? undefined : new PerformanceObserver((list) => {
+    if (list.getEntries().some((e) => e.name === "h2-viewer:textured")) go();
+  });
+  try { observer?.observe({ type: "mark", buffered: true }); } catch { /* no mark observer: the timer does it */ }
+  setTimeout(go, 20_000);
+});
 
 live.start();
 startGameArt();

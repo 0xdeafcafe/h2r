@@ -20,9 +20,33 @@ const WIDGET_NAMES: &[(&str, u32)] = &[
     ("h1_shield_meter", SHIELD),
     ("h1_shield_background", SHIELD),
     ("shield_meter", SHIELD),
+    ("shield_mask", SHIELD),
+    // Converted Spartan HUD. These short artist names belong to the
+    // unit definition only, never a similarly named weapon meter.
+    ("border", SHIELD),
+    ("meter", SHIELD),
     ("h1_motion_background", SENSOR),
     ("h1_motion_foreground", SENSOR),
     ("motion_sensor", SENSOR),
+    ("motion_tracker_background", SENSOR),
+    ("motion_tracker_disabled", SENSOR),
+    ("motion_tracker", SENSOR),
+    ("motion_tracker_10m", SENSOR),
+    ("motion_tracker_25m", SENSOR),
+    ("motion_tracker_75m", SENSOR),
+    ("motion_tracker_150m", SENSOR),
+    // Mixed HUDs display empty inventory even before the suit comes on.
+    // Suppress these rows only while *both* instruments are scripted off.
+    ("frag_grenade_default", SHIELD | SENSOR),
+    ("plasma_grenade_default", SHIELD | SENSOR),
+    ("no_grenades", SHIELD | SENSOR),
+    ("frag_count", SHIELD | SENSOR),
+    ("plasma_count", SHIELD | SENSOR),
+    ("frag_hidden", SHIELD | SENSOR),
+    ("plasma_hidden", SHIELD | SENSOR),
+    ("schematic", SHIELD | SENSOR),
+    ("hilight", SHIELD | SENSOR),
+    ("grenade_count", SHIELD | SENSOR),
     ("h1_scope", CROSSHAIR),
     ("h1_crosshair", CROSSHAIR),
 ];
@@ -233,4 +257,20 @@ fn field_u16(value: usize) -> Result<Val> {
     u16::try_from(value)
         .map(|value| Val::Int(i64::from(value)))
         .map_err(|_| Error::Invalid("HUD message start exceeds 16 bits".into()))
+}
+
+
+#[test]
+fn tutorial_control_names_cover_mixed_unit_huds() {
+    let controls: std::collections::BTreeMap<_, _> = WIDGET_NAMES.iter().copied().collect();
+    assert_eq!(controls.len(), WIDGET_NAMES.len());
+    for name in ["h1_shield_background", "shield_mask", "shield_meter", "border", "meter"] {
+        assert_eq!(controls[name], SHIELD, "{name}");
+    }
+    for name in ["h1_motion_foreground", "motion_tracker_background", "motion_tracker", "motion_tracker_25m"] {
+        assert_eq!(controls[name], SENSOR, "{name}");
+    }
+    for name in ["no_grenades", "schematic", "hilight", "grenade_count"] {
+        assert_eq!(controls[name], SHIELD | SENSOR, "{name}");
+    }
 }

@@ -134,7 +134,7 @@ pub mod superbounce_readout {
                 Font::Hud,
                 Justify::Centre,
                 FOCUS_LONGEST,
-                Place::new(Anchor::Centre, (0, -204)),
+                Place::new(Anchor::Centre, (0, -120)),
             ),
             navpoint(TAG),
             navpoint(TARGET_1),

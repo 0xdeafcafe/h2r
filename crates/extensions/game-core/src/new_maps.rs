@@ -473,6 +473,12 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                         if let Some(level) = stored {
                             report.levels.push((path, level.qualified()));
                         } else {
+                            // Keep the original package mounted. The level backend
+                            // only replaces a generated kit for a cross-game cast.
+                            #[cfg(feature = "test-maps")]
+                            if let Some(key) = kit_level(p, map) {
+                                report.levels.push((path.clone(), key));
+                            }
                             report.mounts.push((
                                 path,
                                 vfs::ContentMap { package: p.clone(), base, alias },
@@ -516,6 +522,24 @@ pub struct HostedLevel {
 /// (`scenarios\multi\<map>\<map>`).
 pub fn hosted_scenario(map: &str) -> String {
     format!("scenarios\\multi\\{map}\\{map}")
+}
+
+/// Only the generated Firefight packages have a matching rebuild recipe.
+/// A community map with the same mode keeps its own files.
+#[cfg(feature = "test-maps")]
+fn kit_level(p: &Package, alias: &str) -> Option<String> {
+    let base = &p.manifest.base;
+    let name = &base.map;
+    if base.derived
+        || p.manifest.package.mode.as_deref() != Some(content::manifest::MODE_FIREFIGHT)
+        || p.dir_name() != format!("firefight-{name}")
+        || !matches!(p.manifest.patches.as_slice(), [layer] if layer.file.starts_with(&format!("kit-{}.", layer.sha256)))
+    {
+        return None;
+    }
+    let stamp = std::fs::read_to_string(p.dir.parent()?.join(format!(".firefight-kit-{name}.stamp"))).ok()?;
+    let prefix = format!("firefight kit {} layout ", firefight::KIT_VERSION);
+    stamp.starts_with(&prefix).then(|| format!("firefight/{name}/{alias}/{}", p.id))
 }
 
 /// The installed offers as the hosted catalogue, by lower-case map name.
