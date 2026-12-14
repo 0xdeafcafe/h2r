@@ -267,6 +267,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 cmd(MenuCommand::Save),
                 win(W::ExportMap),
                 win(W::ExportHud),
+                win(W::CloseScenario),
                 sep(),
                 win(W::ImportMesh),
                 win(W::ReplaceStructure),

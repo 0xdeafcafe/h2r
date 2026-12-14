@@ -190,7 +190,7 @@ pub(super) fn draw(
             engine_menu(ui, app, actions);
             ui.same_line();
             if controls::document_tab_marked(
-                ui, device_word, "bar-devices", app.frame.home && app.frame.devices,
+                ui, device_word, "bar-devices", app.front_page() == crate::app::shell::Page::Link(crate::app::shell::LinkPage::Devices),
                 device_glyph, device_badge, false,
             ) {
                 command = Some(Command::Devices);
@@ -289,7 +289,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             "lightmaps" | "forge" => item.off((!app.session.is_open()).then_some("Open a scenario first")),
             "tags" => item.current(app.frame.repository && !app.frame.home),
             "films" => item.current(!app.frame.home && films_shown(app)),
-            "games" => item.current(app.frame.home && !app.frame.devices),
+            "games" => item.current(app.frame.home),
             _ => item,
         }
     });
@@ -309,12 +309,13 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
         Some("new-map") => app.dialogs.new_map = Some(Default::default()),
         Some("games") => actions.push(Action::Row(Row::Games)),
-        Some("tags") => actions.push(Action::Row(Row::Tags)),
-        Some("text") => actions.push(Action::OpenText),
-        Some("fonts") => actions.push(Action::OpenFonts),
+        // Pages of the strip, one of each (docs/apps/studio/frame.md,
+        // "Pages and focus").
+        Some(id @ ("tags" | "films")) => actions.push(Action::OpenPage(id.into())),
+        Some("text") => actions.push(Action::OpenPage("strings".into())),
+        Some("fonts") => actions.push(Action::OpenPage("fonts".into())),
         Some("lightmaps") => actions.push(Action::OpenLightmaps),
         Some("imports") => actions.push(Action::Row(Row::Imports)),
-        Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => actions.push(Action::Row(Row::RulesScript)),
         Some("forge") => actions.push(Action::OpenForge),
         Some("game-modes") => actions.push(Action::GameSetup(SetupAction::Hub(true))),
@@ -349,14 +350,11 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     });
     use crate::ui::content_rows::Row;
     match picked {
-        Some("engine-vr") => actions.push(Action::OpenEngineVr),
-        // A page of its own: leave Home, the repository and the open link,
-        // which would otherwise stay in front of it.
-        Some("engine-ui") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::UiScreens)),
-        Some("engine-hud") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Hud)),
-        Some("engine-session") => actions.push(Action::Row(Row::EngineSession)),
-        Some("engine-rendering") => actions.push(Action::Row(Row::EngineRendering)),
-        Some("engine-objects") => actions.push(Action::Row(Row::EngineObjects)),
+        // Pages of the strip, one of each, opening with nothing to show
+        // (no headset, screen, HUD or game) and saying so on the page.
+        Some(id @ ("engine-ui" | "engine-hud" | "engine-vr" | "engine-session" | "engine-rendering" | "engine-objects")) => {
+            actions.push(Action::OpenPage(id.trim_start_matches("engine-").into()));
+        }
         Some("engine-patches") => actions.push(Action::Row(Row::EnginePatches)),
         _ => {}
     }
@@ -413,14 +411,6 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
         None => {}
     }
-}
-
-/// Leave Home, the repository and the level's link for a game type editor.
-pub(super) fn open_game_types(app: &mut App, actions: &mut Vec<Action>, action: Action) {
-    app.frame.home = false;
-    app.frame.repository = false;
-    app.frame.chain.restore(None);
-    actions.push(action);
 }
 
 /// What the Workspace menu does.
@@ -529,7 +519,8 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
     };
     let index = super::frame::panel_index(app);
     match picked {
-        Pane::Home => app.frame.home = !app.frame.home,
+        // Home shows Home: Workspace > Home is not a toggle that leaves it.
+        Pane::Home => app.dispatch(Action::ShowHome),
         Pane::ReturnToMap => {
             app.frame.home = false;
             app.frame.repository = false;
