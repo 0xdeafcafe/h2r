@@ -1168,7 +1168,7 @@ fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<A
     super::cinematic_timeline::pump(ui, tool, actions);
     if row.timeline.open > 0 {
         ui.text_colored(theme::WARN, "Hatched timings are approximate");
-        ui.set_item_tooltip("An untimed wait or branch comes first. The script may take longer.");
+        ui.set_item_tooltip("An earlier wait or branch can make the script take longer");
     } else {
         ui.text_disabled("Scripted timing");
     }
