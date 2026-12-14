@@ -1042,6 +1042,9 @@ pub struct Converter<'a> {
     /// ([`Self::dialogue`]).
     pub dialogue_bytes: u64,
     done: HashMap<u32, TagId>,
+    /// A non-dynamic light can also be emitted by an effect, which
+    /// gives it a different lighting role (a10's door locklight).
+    effect_lights: HashMap<u32, TagId>,
     /// Per rebuilt machine or light, the variants used by fixture placements.
     fixture_variants: HashMap<(TagId, [u32; 4]), TagId>,
     /// Source, weapon counter maximum, texture override and player tube.
@@ -1131,6 +1134,7 @@ impl<'a> Converter<'a> {
             tree: Tree::default(),
             coll_reports: Vec::new(),
             done: HashMap::new(),
+            effect_lights: HashMap::new(),
             fixture_variants: HashMap::new(),
             render_models: HashMap::new(),
             entry_markers: HashMap::new(),
@@ -1415,30 +1419,51 @@ impl<'a> Converter<'a> {
         Ok(id)
     }
 
-    /// A Halo 1 light from the `ligh` definition
+    /// A Halo 1 object attachment from the `ligh` definition
     /// ([`crate::rebuild::light`]), converted once.
     pub fn light(&mut self, tag: &Tag) -> Result<TagId> {
         if let Some(id) = self.done.get(&tag.id.0) {
             return Ok(*id);
         }
         let l = h1::Light::read(self.h1, tag)?;
-        let mut root = crate::rebuild::light(&l)?;
+        let id = self.build_light(tag, &tag.name, &l)?;
+        self.done.insert(tag.id.0, id);
+        Ok(id)
+    }
+
+    /// Unlike an attachment, the Halo 1 effect constructor (0x00092616)
+    /// always enables lighting. A zero duration does not identify a use.
+    fn effect_light(&mut self, tag: &Tag) -> Result<TagId> {
+        if let Some(&id) = self.effect_lights.get(&tag.id.0) {
+            return Ok(id);
+        }
+        let mut l = h1::Light::read(self.h1, tag)?;
+        let id = if l.flags & h1::Light::DYNAMIC != 0 {
+            self.light(tag)?
+        } else {
+            l.flags |= h1::Light::DYNAMIC;
+            self.build_light(tag, &format!("{}_effect", tag.name), &l)?
+        };
+        self.effect_lights.insert(tag.id.0, id);
+        Ok(id)
+    }
+
+    fn build_light(&mut self, tag: &Tag, name: &str, l: &h1::Light) -> Result<TagId> {
+        let mut root = crate::rebuild::light(l)?;
         let rep = Self::report(tag, "none: rebuilt from tags::defs");
         if let Some(id) = l.lens_flare {
             let lens = self.lens_flare(self.h1_tag(id)?)?;
             root = flares_conv::light_with_flare(&root, lens)?;
         }
         self.tree.reports.push(rep);
-        let id = self.tree.push(
-            &tag.name,
+        Ok(self.tree.push(
+            name,
             Converted {
                 group: FourCC(*b"ligh"),
                 root,
                 raw: Vec::new(),
             },
-        );
-        self.done.insert(tag.id.0, id);
-        Ok(id)
+        ))
     }
 
     /// A Halo 1 `snd!` converted with `h1sounds` into [`Tree::sounds`]
@@ -1571,7 +1596,7 @@ impl<'a> Converter<'a> {
                     match &g {
                         b"snd!" => Some(self.sound(source, &mut rep)?),
                         b"deca" => Some(self.decal(source)?),
-                        b"ligh" => Some(self.light(source)?),
+                        b"ligh" => Some(self.effect_light(source)?),
                         b"garb" | b"proj" => Some(self.object(source)?),
                         b"jpt!" => Some(self.damage(id)?),
                         b"pctl" => None, // Emitted in the event's particle systems below.
