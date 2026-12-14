@@ -455,6 +455,25 @@ stays a plain constant.
 Jet (`0x0010f150`) mixes a random direction and the location's forward
 by `c1` at `0.05 c0` (`birth_motion`).
 
+**Frames.** Halo 1 adds the explosion's offset to the location's point
+and sets its velocity unturned: world axes, `z` up. Halo 2 turns what
+the birth leaves by the emitter's matrix (`emitter + 0x10`, `0x00143070`
+from `0x00247c8a` and `0x00247cb3`: `x a0 + y a1 + z a2`), so the hook
+writes the explosion's offset and velocity as the local vectors that
+turn to them (`world_to_local`, the dots with the three axes; the emitter
+instance is EBX at the hook). The jet's kick stays local, along the
+location's forward. Unturned, a detonation's upward burst lay along the
+floor (live 2026-12-14 on Epitaph: the frag's 35 `fire` particles in a box
+0.6 by 3 by 0.4 m, a flat orange strip).
+
+**Sprite.** A `pctl` particle is made at frame -1 (`0x0010f850`) and its
+first draw picks a random sprite (`0x001108d4..0x00110910`), so the
+state's `prt3` takes a random first frame (`H1ParticleState::as_particle`,
+`part` flag `0x4`; [Particle frame](#particle-frame)). D: the sprite is
+picked over the state's sequence; a rotational type (`+0x28` 1, every one
+on the disc) counts the next sequence's sprites (`0x001108b5`) for its
+rotational draw `0x00059a20`, which is not carried.
+
 V (Gephyrophobia, the disc's `pctl` words):
 
 | `pctl` | Type, count | Kind, constants | Halo 1 burst |
@@ -471,7 +490,8 @@ particle at one point).
 Proof: `a_detonation_pctl_system_keeps_its_creation_physics` in
 `particles.rs`;
 `explosion_birth_scales_x_y_by_the_first_z_by_the_second_speed_by_the_third`
-and `birth_velocity_uses_the_marker_axis_and_source_scatter` in
+`birth_velocity_uses_the_marker_axis_and_source_scatter` and
+`explosion_scatter_is_turned_back_into_the_emitters_frame` in
 `h1_particle_physics.rs`.
 
 ### Particle life
@@ -641,7 +661,7 @@ Proof: `physics_tests` in `particles.rs`;
 | Water current (`0x00057810`, the medium's velocity in liquid) | not carried: drag in liquid pulls toward rest | `h1_particle_physics` |
 | Halo 1 level wind into the converted structure's wind palette | open: converted structures have none, so Halo 1 levels have still air | `h1-convert` structure |
 | Particle minimum and cull sizes in pixels, sprite frame animation | not carried (D) | [Particle size](#particle-size) |
-| `pctl` in an effect: the state sequence (fire to smoke: each state is its own system from the start), the random sprite a particle takes at its first draw (frame `-1`, `0x001108d4..0x00110910`; a rotational type counts the next sequence's sprites, `0x001108b5`), the rotation rate, and the system states' emission after the burst (the plasma grenade's `birth`: 15 a second for 0.25 s, then a 1 s ramp down) | not carried: each converted system draws its sequence's first sprite, all alike | `Converter::effect_particle_systems` |
+| `pctl` in an effect: the state sequence (fire to smoke: each state is its own system from the start), the rotational draw of the sprite (`0x00059a20`, two sequences), the rotation rate, the system instance's scale `+0xc` and colour `+0x18` multipliers (`0x00110752`, `0x001107fa`; source not found), and the system states' emission after the burst (the plasma grenade's `birth`: 15 a second for 0.25 s, then a 1 s ramp down) | not carried | `Converter::effect_particle_systems` |
 | The system byte `+0x54` that folds an explosion's scatter upward | not carried; source not found | [Particle creation physics](#particle-creation-physics) |
 | Maximum-blend (6) and premultiplied (7) particles: glass, goo, ice | converted on stems under `h1\transparent\` that the native particle draw has no template for: each system is refused as `template_particle_maximum` and the like, counted in `render.stats` `effects.particles.refused` and logged once with its `prt3` path | `native_particle_systems::TEMPLATES` |
 | Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Read `render.stats` `effects` (`systems`, `unseen`, `sorted_draws`, `particles.walks`, `particles.refused`) to see where a system is lost. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |
