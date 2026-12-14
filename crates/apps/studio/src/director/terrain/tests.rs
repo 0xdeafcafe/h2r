@@ -20,7 +20,7 @@ fn noisy(seed: u32, cells: &[[i32; 2]]) -> Spec {
         seed,
         cells: cells.to_vec(),
         base: 5.0,
-        relief: Relief { amplitude: 8.0, scale: 24.0, octaves: 4 },
+        relief: Relief { amplitude: 8.0, scale: 24.0, octaves: 4, ..Relief::default() },
         ..Spec::default()
     }
 }
@@ -196,7 +196,7 @@ fn a_bilinear_ground_sample() {
 #[test]
 fn steep_cells_weigh_on_steep_and_the_rest_on_flat() {
     let mut spec = flat(&[[0, 0]]);
-    spec.materials = Materials { flat: "starter/grass".into(), steep: "starter/rock".into(), steep_deg: 20.0 };
+    spec.materials = Materials { flat: "starter/grass".into(), steep: "starter/rock".into(), steep_deg: 20.0, ..Materials::default() };
     // 20 wu over 32 wu: 32 degrees.
     spec.features.push(Feature::Ramp { from: [0.0, 16.0, 0.0], to: [32.0, 16.0, 20.0], width: 200.0 });
     let built = build(&spec, "t", None).unwrap();
@@ -407,4 +407,287 @@ fn a_game_that_cannot_take_the_patches_fails_before_and_after_the_build() {
     let mut game = Script::game(None);
     assert!(matches!(run(Some(&mut game), &Spec::default(), "t"), Err(Fail::Invalid(_))));
     assert!(game.calls.is_empty());
+}
+
+// ---- landscape: roads, ridges, basins, terraces, materials, relief ----
+
+fn road(points: &[[f32; 2]], width: f32) -> Feature {
+    Feature::Road { points: points.to_vec(), width, shoulder: 3.0, grade_deg: 12.0, z: None }
+}
+
+/// Two cells side by side, a 6 wu hill at their join, a road along y 16.
+fn valley() -> Spec {
+    let mut spec = flat(&[[0, 0], [1, 0]]);
+    spec.features.push(Feature::Hill { at: [32.0, 16.0], radius: 22.0, height: 6.0 });
+    spec.features.push(Feature::Road {
+        points: vec![[4.0, 16.0], [32.0, 16.0], [60.0, 16.0]],
+        width: 6.0,
+        shoulder: 3.0,
+        grade_deg: 10.0,
+        z: None,
+    });
+    spec
+}
+
+/// The height at world `(x, y)` of a two-cell build (cells `[0,0]`, `[1,0]`).
+fn at2(built: &Built, x: f32, y: f32) -> f32 {
+    let (i, lx) = if x >= 32.0 { (1, x - 32.0) } else { (0, x) };
+    let p = built.patches.iter().find(|p| p.at == [i, 0]).unwrap();
+    p.z((lx * 2.0).round() as usize, (y * 2.0).round() as usize)
+}
+
+#[test]
+fn a_landscape_is_the_same_for_a_seed() {
+    let mut spec = noisy(5, &[[0, 0], [1, 0]]);
+    spec.relief.ridged = true;
+    spec.relief.warp = 0.6;
+    spec.features.push(road(&[[4.0, 10.0], [30.0, 20.0], [60.0, 12.0]], 5.0));
+    spec.features.push(Feature::Ridge { from: [8.0, 40.0], to: [50.0, 50.0], width: 8.0, height: 3.0 });
+    let a = build(&spec, "t", None).unwrap();
+    assert_eq!(a, build(&spec, "t", None).unwrap());
+    spec.seed = 6;
+    assert_ne!(a.patches[0].heights, build(&spec, "t", None).unwrap().patches[0].heights);
+}
+
+#[test]
+fn a_road_over_a_hill_keeps_its_grade() {
+    let built = build(&valley(), "t", None).unwrap();
+    let step = 0.5 * 10.0f32.to_radians().tan() + 2.0 / 512.0;
+    let mut x = 4.0;
+    while x < 59.5 {
+        let (a, b) = (at2(&built, x, 16.0), at2(&built, x + 0.5, 16.0));
+        assert!((b - a).abs() <= step, "x {x}: {a} to {b}");
+        x += 0.5;
+    }
+    let road = &built.report.roads[0];
+    assert!(road.max_grade_deg <= 10.01 && road.length > 55.0 && road.min_width_clear == 6.0);
+    assert!(built.report.drivable);
+    // The hill is 6 wu high at the join; the road climbs less than it.
+    assert!(at2(&built, 32.0, 16.0) < 6.0);
+}
+
+#[test]
+fn the_bed_is_flat_across_and_the_shoulders_meet_the_ground() {
+    let built = build(&valley(), "t", None).unwrap();
+    for x in [10.0, 20.0, 44.0] {
+        let mid = at2(&built, x, 16.0);
+        for dy in [-2.5, -2.0, -1.0, 1.0, 2.0, 2.5] {
+            near(at2(&built, x, 16.0 + dy), mid);
+        }
+        // Over the shoulder (3 to 6 wu out) no neighbouring step passes 0.5 wu.
+        let mut y = 19.0;
+        while y < 24.0 {
+            assert!((at2(&built, x, y + 0.5) - at2(&built, x, y)).abs() <= 0.5);
+            y += 0.5;
+        }
+    }
+    // Beyond the shoulder the ground is the hill's own.
+    let bare = build(&Spec { features: vec![valley().features[0].clone()], ..valley() }, "t", None).unwrap();
+    assert_eq!(at2(&built, 20.0, 30.0), at2(&bare, 20.0, 30.0));
+}
+
+#[test]
+fn a_road_across_a_seam_leaves_it_equal() {
+    let built = build(&valley(), "t", None).unwrap();
+    assert!(built.report.seams_ok);
+    let (a, b) = (&built.patches[0], &built.patches[1]);
+    for r in 0..SAMPLES {
+        assert_eq!(a.z(64, r), b.z(0, r));
+    }
+}
+
+#[test]
+fn pinned_ends_set_the_bed_and_an_impossible_pin_is_reported() {
+    let mut spec = flat(&[[0, 0], [1, 0]]);
+    spec.features.push(Feature::Road {
+        points: vec![[4.0, 16.0], [60.0, 16.0]],
+        width: 4.0,
+        shoulder: 3.0,
+        grade_deg: 10.0,
+        z: Some([1.0, 6.0]),
+    });
+    let built = build(&spec, "t", None).unwrap();
+    near(at2(&built, 4.0, 16.0), 1.0);
+    near(at2(&built, 60.0, 16.0), 6.0);
+    assert!(built.report.drivable && built.report.roads[0].max_grade_deg <= 10.01);
+    // 56 wu at 10 degrees climbs 9.9 wu at most.
+    spec.features[0] = Feature::Road {
+        points: vec![[4.0, 16.0], [60.0, 16.0]],
+        width: 4.0,
+        shoulder: 3.0,
+        grade_deg: 10.0,
+        z: Some([0.0, 20.0]),
+    };
+    let built = build(&spec, "t", None).unwrap();
+    assert!(!built.report.drivable);
+    assert!(built.report.roads[0].max_grade_deg > 10.0);
+    near(at2(&built, 60.0, 16.0), 20.0);
+}
+
+#[test]
+fn a_hole_narrows_the_clear_width() {
+    let mut spec = flat(&[[0, 0]]);
+    spec.features.push(Feature::Hole { at: [16.0, 21.0], radius: 3.0 });
+    spec.features.push(road(&[[2.0, 16.0], [30.0, 16.0]], 8.0));
+    let built = build(&spec, "t", None).unwrap();
+    near(built.report.roads[0].min_width_clear, 4.0);
+}
+
+#[test]
+fn a_ridge_rises_along_its_line_and_falls_to_half_its_width() {
+    let mut spec = flat(&[[0, 0]]);
+    spec.features.push(Feature::Ridge { from: [8.0, 16.0], to: [24.0, 16.0], width: 8.0, height: 5.0 });
+    let p = one(&spec);
+    near(p.z(MID, MID), 5.0);
+    near(p.z(MID, MID + 3), 5.0); // 1.5 wu off: on the crest
+    near(p.z(MID, MID + 6), 2.5); // 3 wu off: half way down
+    near(p.z(MID, MID + 8), 0.0); // 4 wu off
+    near(p.z(MID + 30, MID), 0.0); // 7 wu past the end
+}
+
+#[test]
+fn a_basin_has_a_flat_floor_and_meets_the_terrain_at_its_radius() {
+    let mut spec = flat(&[[0, 0]]);
+    spec.base = 2.0;
+    spec.features.push(Feature::Basin { at: [16.0, 16.0], radius: 10.0, depth: 3.0, floor: 4.0 });
+    let p = one(&spec);
+    near(p.z(MID, MID), -1.0);
+    near(p.z(MID + 8, MID), -1.0); // 4 wu: the floor's edge
+    near(p.z(MID + 14, MID), 0.5); // 7 wu: half way up
+    near(p.z(MID + 20, MID), 2.0); // 10 wu
+}
+
+#[test]
+fn a_terrace_steps_down_from_its_centre_to_its_outer_tread() {
+    let mut spec = flat(&[[0, 0]]);
+    spec.features.push(Feature::Terrace { at: [16.0, 16.0], radius: 12.0, z: 2.0, steps: 3, rise: 1.0 });
+    let p = one(&spec);
+    near(p.z(MID, MID), 4.0);
+    near(p.z(MID + 12, MID), 3.0); // 6 wu: the middle tread
+    near(p.z(MID + 19, MID), 2.0); // 9.5 wu: the outer tread
+    near(p.z(MID + 24, MID), 0.0); // the radius
+    near(p.z(MID + 30, MID), 0.0);
+}
+
+#[test]
+fn a_patch_with_all_four_materials_lists_them_in_order() {
+    let mut spec = flat(&[[0, 0]]);
+    spec.materials = Materials {
+        flat: "a".into(),
+        steep: "b".into(),
+        steep_deg: 35.0,
+        road: Some("c".into()),
+        peak: Some("d".into()),
+        peak_z: Some(8.0),
+    };
+    spec.features.push(Feature::Hill { at: [16.0, 16.0], radius: 14.0, height: 12.0 });
+    spec.features.push(road(&[[0.0, 4.0], [32.0, 4.0]], 4.0));
+    let p = one(&spec);
+    assert_eq!(p.materials, ["a", "b", "c", "d"]);
+    let w = |x: f32, y: f32| {
+        let cell = (y * 2.0) as usize * CELLS + (x * 2.0) as usize;
+        p.weights[cell * 4..cell * 4 + 4].to_vec()
+    };
+    assert_eq!(w(16.2, 16.2), [0, 0, 0, 255]); // the summit
+    assert_eq!(w(16.2, 10.2), [0, 255, 0, 0]); // the flank
+    assert_eq!(w(28.2, 4.2), [0, 0, 255, 0]); // the road
+    assert_eq!(w(28.2, 28.2), [255, 0, 0, 0]); // the plain
+    // Without a peak or road in a patch they are not listed.
+    let mut plain = flat(&[[0, 0]]);
+    plain.materials = spec.materials.clone();
+    assert_eq!(one(&plain).materials, ["a", "b"]);
+    plain.features.push(road(&[[0.0, 4.0], [32.0, 4.0]], 4.0));
+    assert_eq!(one(&plain).materials, ["a", "b", "c"]);
+}
+
+#[test]
+fn ridged_relief_never_falls_under_the_base_and_warp_moves_the_noise() {
+    let mut spec = noisy(4, &[[0, 0]]);
+    let plain = one(&spec);
+    spec.relief.warp = 0.8;
+    let warped = one(&spec);
+    assert_ne!(plain.heights, warped.heights);
+    spec.relief.warp = 0.0;
+    spec.relief.ridged = true;
+    let ridged = one(&spec);
+    assert_ne!(plain.heights, ridged.heights);
+    assert!(ridged.lowest() >= 5.0 - 0.01);
+}
+
+#[test]
+fn the_report_gives_the_steepest_step_and_no_roads_is_drivable() {
+    let built = build(&flat(&[[0, 0]]), "t", None).unwrap();
+    assert!(built.report.drivable && built.report.roads.is_empty());
+    assert_eq!(built.report.max_slope_deg, 0.0);
+    let mut spec = flat(&[[0, 0]]);
+    spec.features.push(Feature::Hill { at: [16.0, 16.0], radius: 8.0, height: 10.0 });
+    assert!(build(&spec, "t", None).unwrap().report.max_slope_deg > 40.0);
+}
+
+#[test]
+fn the_new_limits_are_refused() {
+    let with = |f: Feature| {
+        let mut s = flat(&[[0, 0]]);
+        s.features.push(f);
+        s
+    };
+    let pts = [[2.0, 16.0], [30.0, 16.0]];
+    let r = |width: f32, shoulder: f32, grade_deg: f32| Feature::Road {
+        points: pts.to_vec(),
+        width,
+        shoulder,
+        grade_deg,
+        z: None,
+    };
+    refused(&with(road(&pts[..1], 6.0)), "points");
+    refused(&with(road(&[[0.0, 0.0]; 17], 6.0)), "points");
+    refused(&with(road(&[[1.0, 1.0], [1.0, 1.0]], 6.0)), "differ");
+    refused(&with(r(2.9, 3.0, 12.0)), "width");
+    refused(&with(r(16.5, 3.0, 12.0)), "width");
+    refused(&with(r(6.0, -1.0, 12.0)), "shoulder");
+    refused(&with(r(6.0, 3.0, 31.0)), "grade_deg");
+    refused(&with(r(6.0, 3.0, 0.0)), "grade_deg");
+    refused(&with(Feature::Road { points: pts.to_vec(), width: 6.0, shoulder: 3.0, grade_deg: 12.0, z: Some([f32::NAN, 0.0]) }), "finite");
+    refused(&with(road(&[[2.0, 2.0], [20.0, 3.0], [2.0, 4.0]], 8.0)), "bend");
+    refused(&with(Feature::Ridge { from: [0.0, 0.0], to: [9.0, 0.0], width: 0.0, height: 1.0 }), "width");
+    refused(&with(Feature::Basin { at: [16.0, 16.0], radius: 5.0, depth: 1.0, floor: 5.0 }), "floor");
+    refused(&with(Feature::Basin { at: [16.0, 16.0], radius: 5.0, depth: 1.0, floor: -1.0 }), "floor");
+    for steps in [0, 7] {
+        refused(&with(Feature::Terrace { at: [16.0, 16.0], radius: 8.0, z: 0.0, steps, rise: 1.0 }), "steps");
+    }
+    let mut s = flat(&[[0, 0]]);
+    s.materials.peak = Some("p".into());
+    refused(&s, "peak_z");
+    let mut s = flat(&[[0, 0]]);
+    s.materials.peak_z = Some(3.0);
+    refused(&s, "peak_z");
+    let mut s = flat(&[[0, 0]]);
+    s.relief.warp = 1.5;
+    refused(&s, "warp");
+    let mut s = flat(&[[0, 0]]);
+    s.materials.road = Some(String::new());
+    refused(&s, "materials.road");
+}
+
+#[test]
+fn the_new_features_read_from_json_with_their_defaults() {
+    let s: Spec = serde_json::from_value(json!({
+        "cells": [[0, 0]],
+        "materials": {"road": "r", "peak": "p", "peak_z": 9},
+        "relief": {"ridged": true, "warp": 0.5},
+        "features": [
+            {"kind": "road", "points": [[0, 0], [9, 0]], "width": 4},
+            {"kind": "ridge", "from": [0, 0], "to": [5, 5], "width": 4, "height": 2},
+            {"kind": "basin", "at": [1, 1], "radius": 5, "depth": 2, "floor": 1},
+            {"kind": "terrace", "at": [1, 1], "radius": 6, "z": 0, "steps": 3, "rise": 1},
+        ],
+    }))
+    .unwrap();
+    let Feature::Road { shoulder, grade_deg, z, .. } = &s.features[0] else { panic!() };
+    assert_eq!((*shoulder, *grade_deg, *z), (3.0, 12.0, None));
+    assert!(s.relief.ridged && s.materials.peak_z == Some(9.0));
+    assert!(serde_json::from_value::<Spec>(
+        json!({"features": [{"kind": "road", "points": [[0, 0], [9, 0]], "width": 4, "camber": 1}]})
+    )
+    .is_err());
 }

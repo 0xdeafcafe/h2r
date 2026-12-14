@@ -1,4 +1,4 @@
-//! The Director's terrain builder: a small spec in, live terrain patches
+//! The Director's terrai builder: a small spec in, live terrain patches
 //! out (`director.terrain`; docs/apps/studio/director.md, "Terrain").
 //!
 //! One global height function (noise, then the features in order) is read
@@ -77,6 +77,10 @@ pub struct Relief {
     pub amplitude: f32,
     pub scale: f32,
     pub octaves: u32,
+    /// Ridged multifractal: `1 - |noise|` per octave sum, for rocky ground.
+    pub ridged: bool,
+    /// Domain warp, 0 to 1: the sample point moves by a second noise.
+    pub warp: f32,
 }
 
 impl Default for Relief {
@@ -85,11 +89,14 @@ impl Default for Relief {
             amplitude: 3.0,
             scale: 40.0,
             octaves: 4,
+            ridged: false,
+            warp: 0.0,
         }
     }
 }
 
-/// The two material names a patch weighs between.
+/// The material names a patch weighs between: flat, steep, and optionally
+/// road and peak.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Materials {
@@ -97,6 +104,11 @@ pub struct Materials {
     pub steep: String,
     /// A grid cell steeper than this many degrees takes `steep`.
     pub steep_deg: f32,
+    /// Cells inside a road bed take this.
+    pub road: Option<String>,
+    /// Cells above `peak_z` (and not steep) take this.
+    pub peak: Option<String>,
+    pub peak_z: Option<f32>,
 }
 
 impl Default for Materials {
@@ -105,6 +117,9 @@ impl Default for Materials {
             flat: "dev".to_owned(),
             steep: "dev".to_owned(),
             steep_deg: 35.0,
+            road: None,
+            peak: None,
+            peak_z: None,
         }
     }
 }
@@ -121,6 +136,33 @@ pub enum Feature {
     Ramp { from: [f32; 3], to: [f32; 3], width: f32 },
     /// Grid cells whose centre is within `radius` of `at` have no ground.
     Hole { at: [f32; 2], radius: f32 },
+    /// A drivable bed along a smoothed polyline: flat across `width`, grade
+    /// limited along it, eased over `shoulder` wu each side. `z` pins the ends.
+    Road {
+        points: Vec<[f32; 2]>,
+        width: f32,
+        #[serde(default = "default_shoulder")]
+        shoulder: f32,
+        #[serde(default = "default_grade")]
+        grade_deg: f32,
+        #[serde(default)]
+        z: Option<[f32; 2]>,
+    },
+    /// A raised spine, `height` along the line, gone at half `width`.
+    Ridge { from: [f32; 2], to: [f32; 2], width: f32, height: f32 },
+    /// A bowl `depth` under the ground at `at`, flat within `floor`, back to
+    /// the terrain at `radius`.
+    Basin { at: [f32; 2], radius: f32, depth: f32, floor: f32 },
+    /// `steps` concentric flat treads, `rise` apart, the outer one at `z`.
+    Terrace { at: [f32; 2], radius: f32, z: f32, steps: u32, rise: f32 },
+}
+
+fn default_shoulder() -> f32 {
+    3.0
+}
+
+fn default_grade() -> f32 {
+    12.0
 }
 
 /// The reply of the game's `world.ground`: `size[0] * size[1]` heights,
@@ -237,6 +279,20 @@ pub struct Report {
     pub cells: usize,
     /// Every shared edge matches sample for sample.
     pub seams_ok: bool,
+    /// The steepest step between neighbouring samples, in degrees.
+    pub max_slope_deg: f32,
+    /// Every road met its `grade_deg` (true with no roads).
+    pub drivable: bool,
+    pub roads: Vec<RoadReport>,
+}
+
+/// What a road measured.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RoadReport {
+    pub length: f32,
+    pub max_grade_deg: f32,
+    /// The narrowest the bed is left by holes: `width` when none cuts in.
+    pub min_width_clear: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -338,17 +394,300 @@ pub fn validate(spec: &Spec, prefix: &str) -> Result<(), String> {
                 finite(&name("hole"), &[at[0], at[1]])?;
                 positive(&name("radius"), *radius)?;
             }
+            Feature::Road { points, width, shoulder, grade_deg, z } => {
+                if !(2..=16).contains(&points.len()) {
+                    return Err(name("points: 2 to 16 points"));
+                }
+                for p in points {
+                    finite(&name("points"), p)?;
+                }
+                if points.windows(2).any(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) <= 0.0) {
+                    return Err(name("points: neighbouring points must differ"));
+                }
+                finite(&name("width"), &[*width])?;
+                if !(3.0..=16.0).contains(width) {
+                    return Err(name("width: 3 to 16"));
+                }
+                finite(&name("shoulder"), &[*shoulder])?;
+                if !(0.0..=32.0).contains(shoulder) {
+                    return Err(name("shoulder: 0 to 32"));
+                }
+                finite(&name("grade_deg"), &[*grade_deg])?;
+                if !(*grade_deg > 0.0 && *grade_deg <= 30.0) {
+                    return Err(name("grade_deg: above 0 and at most 30"));
+                }
+                if let Some(z) = z {
+                    finite(&name("z"), z)?;
+                }
+            }
+            Feature::Ridge { from, to, width, height } => {
+                finite(&name("ridge"), &[from[0], from[1], to[0], to[1], *height])?;
+                positive(&name("width"), *width)?;
+            }
+            Feature::Basin { at, radius, depth, floor } => {
+                finite(&name("basin"), &[at[0], at[1], *depth, *floor])?;
+                positive(&name("radius"), *radius)?;
+                if !(*floor >= 0.0 && floor < radius) {
+                    return Err(name("floor: 0 or more and under radius"));
+                }
+            }
+            Feature::Terrace { at, radius, z, steps, rise } => {
+                finite(&name("terrace"), &[at[0], at[1], *z, *rise])?;
+                positive(&name("radius"), *radius)?;
+                if !(1..=6).contains(steps) {
+                    return Err(name("steps: 1 to 6"));
+                }
+            }
         }
+    }
+    for (what, name) in [("road", &m.road), ("peak", &m.peak)] {
+        if let Some(name) = name
+            && (name.is_empty() || name.len() > 128)
+        {
+            return Err(format!("materials.{what}: 1 to 128 characters"));
+        }
+    }
+    match (&m.peak, m.peak_z) {
+        (Some(_), None) => return Err("materials.peak_z: needed with peak".to_owned()),
+        (None, Some(_)) => return Err("materials.peak_z: needs materials.peak".to_owned()),
+        (_, Some(z)) if !z.is_finite() => return Err("materials.peak_z: must be finite".to_owned()),
+        _ => {}
+    }
+    if !(spec.relief.warp.is_finite() && (0.0..=1.0).contains(&spec.relief.warp)) {
+        return Err("relief.warp: 0 to 1".to_owned());
     }
     Ok(())
 }
 
-/// The terrain before the ground's blend: noise, then the features.
-fn shaped(spec: &Spec, x: f32, y: f32) -> f32 {
+/// What `prepare` works out once per feature before any sample is read.
+enum Prep {
+    None,
+    Road(RoadPlan),
+    /// A basin's floor height.
+    Floor(f32),
+}
+
+/// A road: the smoothed polyline, its bed height at each vertex, and what
+/// it measured.
+struct RoadPlan {
+    pts: Vec<[f32; 2]>,
+    z: Vec<f32>,
+    half: f32,
+    shoulder: f32,
+    /// x0, y0, x1, y1 of the bed and its shoulders.
+    reach: [f32; 4],
+    report: RoadReport,
+    drivable: bool,
+}
+
+fn seg_dist(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((p[0] - a[0] - t * dx).hypot(p[1] - a[1] - t * dy), t)
+}
+
+impl RoadPlan {
+    /// The distance to the centreline and the bed height at its nearest
+    /// point; `None` beyond the shoulders.
+    fn nearest(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        let [x0, y0, x1, y1] = self.reach;
+        if x < x0 || x > x1 || y < y0 || y > y1 {
+            return None;
+        }
+        let mut best = (f32::INFINITY, 0.0);
+        for (i, w) in self.pts.windows(2).enumerate() {
+            let (d, t) = seg_dist([x, y], w[0], w[1]);
+            if d < best.0 {
+                best = (d, lerp(self.z[i], self.z[i + 1], t));
+            }
+        }
+        Some(best)
+    }
+}
+
+/// A uniform Catmull-Rom through `points`, about a wu between vertices.
+fn spline(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
+    let n = points.len();
+    let at = |i: isize| -> [f32; 2] {
+        if i < 0 {
+            [2.0 * points[0][0] - points[1][0], 2.0 * points[0][1] - points[1][1]]
+        } else if i as usize >= n {
+            [
+                2.0 * points[n - 1][0] - points[n - 2][0],
+                2.0 * points[n - 1][1] - points[n - 2][1],
+            ]
+        } else {
+            points[i as usize]
+        }
+    };
+    let mut out = vec![points[0]];
+    for s in 0..n - 1 {
+        let (p0, p1, p2, p3) = (at(s as isize - 1), at(s as isize), at(s as isize + 1), at(s as isize + 2));
+        let len = (p2[0] - p1[0]).hypot(p2[1] - p1[1]);
+        let steps = (len.ceil() as usize).max(6);
+        for k in 1..=steps {
+            let t = k as f32 / steps as f32;
+            let (t2, t3) = (t * t, t * t * t);
+            let f = |a: f32, b: f32, c: f32, d: f32| {
+                0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t2 + (3.0 * b - a - 3.0 * c + d) * t3)
+            };
+            out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
+        }
+    }
+    out
+}
+
+/// The bed height along a road: the ground smoothed, the ends pinned when
+/// `pins` is given, then limited to `tan` of the grade forward and back.
+/// Answers the heights and whether the pins allowed the grade.
+fn limit_grade(raw: &[f32], ds: &[f32], grade: f32, pins: Option<[f32; 2]>) -> (Vec<f32>, bool) {
+    let n = raw.len();
+    let mut z = raw.to_vec();
+    for _ in 0..2 {
+        let src = z.clone();
+        for (i, v) in z.iter_mut().enumerate() {
+            let (lo, hi) = (i.saturating_sub(4), (i + 4).min(n - 1));
+            *v = src[lo..=hi].iter().sum::<f32>() / (hi - lo + 1) as f32;
+        }
+    }
+    let g = grade.to_radians().tan();
+    let total: f32 = ds.iter().sum();
+    let mut feasible = true;
+    if let Some([p0, pl]) = pins {
+        z[0] = p0;
+        z[n - 1] = pl;
+        feasible = (pl - p0).abs() <= g * total + 1.0e-4;
+        if feasible {
+            let mut s = 0.0;
+            for i in 0..n {
+                let lo = (p0 - g * s).max(pl - g * (total - s));
+                let hi = (p0 + g * s).min(pl + g * (total - s));
+                z[i] = z[i].max(lo).min(hi.max(lo));
+                if i < n - 1 {
+                    s += ds[i];
+                }
+            }
+        }
+    }
+    for i in 1..n {
+        z[i] = z[i].max(z[i - 1] - g * ds[i - 1]).min(z[i - 1] + g * ds[i - 1]);
+    }
+    for i in (0..n - 1).rev() {
+        z[i] = z[i].max(z[i + 1] - g * ds[i]).min(z[i + 1] + g * ds[i]);
+    }
+    if let Some([p0, pl]) = pins {
+        z[0] = p0;
+        z[n - 1] = pl;
+    }
+    (z, feasible)
+}
+
+/// Plans feature `n`, a road, from the ground the earlier features give.
+fn plan_road(spec: &Spec, prep: &[Prep], n: usize) -> Result<RoadPlan, String> {
+    let Feature::Road { points, width, shoulder, grade_deg, z } = &spec.features[n] else {
+        unreachable!("plan_road is called for roads");
+    };
+    let half = 0.5 * width;
+    let pts = spline(points);
+    let ds: Vec<f32> = pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).collect();
+    for i in 1..pts.len() - 1 {
+        let (a, b) = (ds[i - 1], ds[i]);
+        if a < 1.0e-4 || b < 1.0e-4 {
+            continue;
+        }
+        let (v1, v2) = ([pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]], [pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]]);
+        let turn = (v1[0] * v2[1] - v1[1] * v2[0]).atan2(v1[0] * v2[0] + v1[1] * v2[1]).abs();
+        let radius = 0.5 * (a + b) / turn.max(1.0e-6);
+        if turn > 1.0e-4 && radius < half + shoulder {
+            return Err(format!(
+                "features[{n}].points: a bend of radius {radius:.1} wu is under half the width plus the shoulder, {:.1}; space the points further apart or narrow the road",
+                half + shoulder
+            ));
+        }
+    }
+    let raw: Vec<f32> = pts.iter().map(|p| shaped_to(spec, prep, n, p[0], p[1])).collect();
+    let (zs, feasible) = limit_grade(&raw, &ds, *grade_deg, *z);
+    let max_grade = zs
+        .windows(2)
+        .zip(&ds)
+        .filter(|(_, d)| **d > 1.0e-6)
+        .map(|(w, d)| ((w[1] - w[0]).abs() / d).atan().to_degrees())
+        .fold(0.0f32, f32::max);
+    let mut clear = *width;
+    for p in &pts {
+        for f in &spec.features {
+            if let Feature::Hole { at, radius } = f {
+                let gap = (p[0] - at[0]).hypot(p[1] - at[1]) - radius;
+                clear = clear.min(2.0 * gap.max(0.0));
+            }
+        }
+    }
+    let reach = half + shoulder;
+    let fold = |k: usize, f: fn(f32, f32) -> f32, init: f32| pts.iter().map(|p| p[k]).fold(init, f);
+    Ok(RoadPlan {
+        reach: [
+            fold(0, f32::min, f32::INFINITY) - reach,
+            fold(1, f32::min, f32::INFINITY) - reach,
+            fold(0, f32::max, f32::NEG_INFINITY) + reach,
+            fold(1, f32::max, f32::NEG_INFINITY) + reach,
+        ],
+        pts,
+        z: zs,
+        half,
+        shoulder: *shoulder,
+        report: RoadReport {
+            length: ds.iter().sum(),
+            max_grade_deg: max_grade,
+            min_width_clear: clear,
+        },
+        drivable: feasible && max_grade <= *grade_deg + 0.01,
+    })
+}
+
+/// Works out every road's bed and every basin's floor, in feature order.
+fn prepare(spec: &Spec) -> Result<Vec<Prep>, String> {
+    let mut prep = Vec::with_capacity(spec.features.len());
+    for (n, f) in spec.features.iter().enumerate() {
+        let p = match f {
+            Feature::Road { .. } => Prep::Road(plan_road(spec, &prep, n)?),
+            Feature::Basin { at, depth, .. } => {
+                Prep::Floor(shaped_to(spec, &prep, n, at[0], at[1]) - depth)
+            }
+            _ => Prep::None,
+        };
+        prep.push(p);
+    }
+    Ok(prep)
+}
+
+/// The noise alone: base plus amplitude times fbm, warped or ridged when asked.
+fn noise(spec: &Spec, x: f32, y: f32) -> f32 {
     let r = &spec.relief;
-    let mut z = spec.base
-        + r.amplitude * fbm(spec.seed, [x / r.scale, y / r.scale, 0.0], r.octaves);
-    for f in &spec.features {
+    let (mut px, mut py) = (x, y);
+    if r.warp > 0.0 {
+        let k = r.warp * r.scale * 0.5;
+        let s = spec.seed.wrapping_add(0x9E37_79B9);
+        px += k * fbm(s, [x / r.scale, y / r.scale, 3.7], 2);
+        py += k * fbm(s.wrapping_add(17), [x / r.scale, y / r.scale, 9.1], 2);
+    }
+    let n = fbm(spec.seed, [px / r.scale, py / r.scale, 0.0], r.octaves);
+    spec.base + r.amplitude * if r.ridged { 1.0 - n.abs() } else { n }
+}
+
+/// The terrain before the ground's blend: noise, then the features.
+fn shaped(spec: &Spec, prep: &[Prep], x: f32, y: f32) -> f32 {
+    shaped_to(spec, prep, spec.features.len(), x, y)
+}
+
+/// The terrain after the first `upto` features.
+fn shaped_to(spec: &Spec, prep: &[Prep], upto: usize, x: f32, y: f32) -> f32 {
+    let mut z = noise(spec, x, y);
+    for (n, f) in spec.features[..upto].iter().enumerate() {
         match f {
             Feature::Hill { at, radius, height } => {
                 let d = (x - at[0]).hypot(y - at[1]);
@@ -372,6 +711,38 @@ fn shaped(spec: &Spec, x: f32, y: f32) -> f32 {
                 z = lerp(z, ramp, weight);
             }
             Feature::Hole { .. } => {}
+            Feature::Road { .. } => {
+                if let Prep::Road(plan) = &prep[n]
+                    && let Some((d, bed)) = plan.nearest(x, y)
+                {
+                    if d <= plan.half {
+                        z = bed;
+                    } else if d < plan.half + plan.shoulder {
+                        z = lerp(bed, z, smooth((d - plan.half) / plan.shoulder));
+                    }
+                }
+            }
+            Feature::Ridge { from, to, width, height } => {
+                let (d, _) = seg_dist([x, y], *from, *to);
+                let q = 0.25 * width;
+                z += height * (1.0 - smooth((d - q) / q));
+            }
+            Feature::Basin { at, radius, floor, .. } => {
+                if let Prep::Floor(fz) = &prep[n] {
+                    let d = (x - at[0]).hypot(y - at[1]);
+                    z = lerp(*fz, z, smooth((d - floor) / (radius - floor)));
+                }
+            }
+            Feature::Terrace { at, radius, z: tz, steps, rise } => {
+                let d = (x - at[0]).hypot(y - at[1]);
+                let band = radius / *steps as f32;
+                let riser = 0.5 * band;
+                let mut t = *tz;
+                for b in 1..*steps {
+                    t += rise * (1.0 - smooth((d - b as f32 * band + 0.5 * riser) / riser));
+                }
+                z = lerp(z, t, 1.0 - smooth((d - radius + riser) / riser));
+            }
         }
     }
     z
@@ -421,17 +792,22 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
     if let Some(g) = ground {
         g.check()?;
     }
+    let prep = prepare(spec)?;
+    let roads: Vec<&RoadPlan> = prep
+        .iter()
+        .filter_map(|p| if let Prep::Road(r) = p { Some(r) } else { None })
+        .collect();
     let edges = outer_edges(&spec.cells);
     let blend = ground.filter(|_| spec.blend > 0.0 && !edges.is_empty());
     let mut patches = Vec::with_capacity(spec.cells.len());
-    let (mut steepest, mut steep_cells) = (0.0f32, 0usize);
+    let (mut steepest, mut steep_cells, mut max_slope) = (0.0f32, 0usize, 0.0f32);
     for &[i, j] in &spec.cells {
         let (ox, oy) = (i as f32 * SIZE, j as f32 * SIZE);
         let mut zs = Vec::with_capacity(SAMPLES * SAMPLES);
         for r in 0..SAMPLES {
             for c in 0..SAMPLES {
                 let (x, y) = (ox + c as f32 * 0.5, oy + r as f32 * 0.5);
-                let mut z = shaped(spec, x, y);
+                let mut z = shaped(spec, &prep, x, y);
                 if let Some(g) = blend
                     && let Some(gz) = g.sample(x, y)
                 {
@@ -458,12 +834,26 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
             })?);
         }
         let two = spec.materials.flat != spec.materials.steep;
-        let materials = if two {
-            vec![spec.materials.flat.clone(), spec.materials.steep.clone()]
-        } else {
-            vec![spec.materials.flat.clone()]
-        };
-        let mut weights = vec![0u8; CELLS * CELLS * 4];
+        let mut materials = vec![spec.materials.flat.clone()];
+        if two {
+            materials.push(spec.materials.steep.clone());
+        }
+        for r in 0..SAMPLES {
+            for c in 0..SAMPLES {
+                let h = f32::from(heights[r * SAMPLES + c]);
+                if c + 1 < SAMPLES {
+                    let dh = (f32::from(heights[r * SAMPLES + c + 1]) - h) / Z_UNITS / 0.5;
+                    max_slope = max_slope.max(dh.abs().atan().to_degrees());
+                }
+                if r + 1 < SAMPLES {
+                    let dh = (f32::from(heights[(r + 1) * SAMPLES + c]) - h) / Z_UNITS / 0.5;
+                    max_slope = max_slope.max(dh.abs().atan().to_degrees());
+                }
+            }
+        }
+        let m = &spec.materials;
+        let mut kinds = vec![0usize; CELLS * CELLS];
+        let mut used = [false; 4];
         for r in 0..CELLS {
             for c in 0..CELLS {
                 let h = |dc: usize, dr: usize| f32::from(heights[(r + dr) * SAMPLES + c + dc]);
@@ -473,8 +863,38 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
                 steepest = steepest.max(slope);
                 let steep = slope > spec.materials.steep_deg;
                 steep_cells += usize::from(steep);
-                weights[(r * CELLS + c) * 4 + usize::from(steep && two)] = 255;
+                let (cx, cy) = (ox + (c as f32 + 0.5) * 0.5, oy + (r as f32 + 0.5) * 0.5);
+                // 0 flat, 1 steep, 2 road, 3 peak.
+                let k = if m.road.is_some()
+                    && roads.iter().any(|p| p.nearest(cx, cy).is_some_and(|(d, _)| d <= p.half))
+                {
+                    2
+                } else if steep {
+                    1
+                } else if let (Some(_), Some(pz)) = (&m.peak, m.peak_z)
+                    && z0 as f32 / Z_UNITS + (h(0, 0) + h(1, 0) + h(0, 1) + h(1, 1)) / 4.0 / Z_UNITS > pz
+                {
+                    3
+                } else {
+                    0
+                };
+                kinds[r * CELLS + c] = k;
+                used[k] = true;
             }
+        }
+        // Road then peak follow flat and steep, each only where it is used.
+        let mut index = [0, usize::from(two), 0, 0];
+        for (k, name) in [(2, &m.road), (3, &m.peak)] {
+            if let (true, Some(name)) = (used[k], name) {
+                index[k] = materials.iter().position(|n| n == name).unwrap_or_else(|| {
+                    materials.push(name.clone());
+                    materials.len() - 1
+                });
+            }
+        }
+        let mut weights = vec![0u8; CELLS * CELLS * 4];
+        for (cell, k) in kinds.iter().enumerate() {
+            weights[cell * 4 + index[*k]] = 255;
         }
         let mut holes = vec![0u8; CELLS * CELLS / 8];
         for f in &spec.features {
@@ -508,6 +928,9 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
         steep_cells,
         cells: patches.len(),
         seams_ok: seams_ok(&patches),
+        max_slope_deg: max_slope,
+        drivable: roads.iter().all(|r| r.drivable),
+        roads: roads.iter().map(|r| r.report.clone()).collect(),
     };
     Ok(Built { patches, report })
 }
