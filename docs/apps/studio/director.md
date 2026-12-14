@@ -267,7 +267,7 @@ A template is a whole place in local coordinates: ground, structures, joins, one
 
 | Method | Owner only | Answers |
 |---|---|---|
-| `director.templates {id?, check?}` | no | No params: `{templates: [{id, name, theme, kind, faction, cells, pitch, order}]}`, `order` the order's text. With `id`: `{theme, template}`, the whole template. With `check`: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}` for the `id` or every template. Reads the bank only; also the Director's own socket |
+| `director.templates {id?, check?, template?}` | no | No params: `{templates: [{id, name, theme, kind, faction, cells, pitch, order}]}`, `order` the order's text. With `id`: `{theme, template}`, the whole template. With `check`: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}` for the `id` or every template. With `template`, a draft given whole: the same `checks` answer for that draft alone, the bank untouched. Changes nothing; also the Director's own socket |
 | `director.template {id, cell, z?, prefix?, apply?}` | yes | `{terrain, sites: [{id, report, instances}]}`: `terrain` is what `director.terrain` answers, each site what `director.site` answers. With `apply` the terrain goes under `prefix` (default the template's id) and each site under `<prefix>.<site id>`, and the replies gain `applied`, `ground` and `game` |
 
 `director.template` stamps with the paired game's map roles (`edit.map`'s `name`); with no game, dry, it uses the default roles. It builds every spec before it sends any, so a spec that cannot be built sends nothing; `apply` needs a paired game.

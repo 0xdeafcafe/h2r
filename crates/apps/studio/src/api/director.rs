@@ -405,6 +405,14 @@ fn opt_flag(p: &Value, k: &str) -> Result<bool, RpcError> {
 fn template_bank(p: &Value) -> Reply {
     let id = opt_text(p, "id")?;
     let check = opt_flag(p, "check")?;
+    // A draft: a template given whole is checked as written, bank or no bank.
+    if let Some(draft) = p.get("template").filter(|v| !v.is_null()) {
+        let draft: templates::Template = serde_json::from_value(draft.clone())
+            .map_err(|e| invalid(format!("template: {e}")))?;
+        let row = templates::check(&draft, &templates::roles_for(""));
+        let ok = usize::from(row.ok());
+        return Ok(json!({ "checks": [row.to_json()], "ok": ok, "failed": 1 - ok }));
+    }
     let bank = templates::load();
     let named = match &id {
         Some(id) => Some(
@@ -942,6 +950,30 @@ mod tests {
             current,
             accounts: Accounts { claude, codex },
         }
+    }
+
+    #[test]
+    fn a_draft_template_is_checked_as_written() {
+        let draft = |road: Value| {
+            json!({"template": {
+                "id": "draft", "name": "Draft", "kind": "region",
+                "footprint": {"cells": [1, 1], "relief_wu": 4},
+                "terrain": {
+                    "seed": 1, "base": 2,
+                    "features": [{"kind": "road", "points": road, "width": 8}],
+                    "materials": {"flat": "role:ground.grass", "steep": "role:cliff.rock"}
+                }
+            }})
+        };
+        let got = template_bank(&draft(json!([[4, 16], [28, 16]]))).unwrap();
+        assert_eq!((got["ok"].as_u64(), got["failed"].as_u64()), (Some(1), Some(0)), "{got}");
+        assert_eq!(got["checks"][0]["id"], "draft");
+        // A bend tighter than the road is wide is the builder's error, in the row.
+        let got = template_bank(&draft(json!([[4, 16], [8, 16], [8, 20]]))).unwrap();
+        assert_eq!((got["ok"].as_u64(), got["failed"].as_u64()), (Some(0), Some(1)), "{got}");
+        // A draft that is not a template is refused naming the field.
+        let e = template_bank(&json!({"template": {"id": "x"}})).unwrap_err();
+        assert!(e.message.starts_with("template: "), "{}", e.message);
     }
 
     #[test]
