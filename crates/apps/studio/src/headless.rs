@@ -2598,7 +2598,7 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| i.window.contains("bench-scenario") && i.label.ends_with(" Frame")),
+                .any(|i| i.window.contains("bench-scenario") && i.label.ends_with("###volume-frame")),
             "the inspector shows the volume"
         );
         // The right edge, mid-height: the bottom corners hold the Daylight bar.
