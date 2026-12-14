@@ -296,3 +296,39 @@ fn shared_caches_open_on_the_worker_as_the_source_opens_them() {
     assert!(source.open_map("mainmenu").is_err());
     assert!(files.open("mainmenu").is_none());
 }
+
+/// The play copy ("The play copy" in docs/apps/studio/loading.md): a
+/// background open of a level the World rests on starts it beside the
+/// read; an inline, superseded, stopped or unwanted open keeps none.
+#[test]
+fn a_background_open_starts_the_play_copy_only_when_the_world_rests_on_it() {
+    let t = Temp::new("play-copy");
+    let mut app = folder_app(&t);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    app.wait_loads();
+    assert!(!app.loads.has_play_copy(), "live_world off: no copy");
+
+    app.pairing.live_world = true;
+    app.dispatch(Action::SelectMap("beta".into()));
+    app.wait_loads();
+    assert!(app.loads.has_play_copy(), "the landing keeps the open's copy");
+    let copy = app.loads.take_play_copy().expect("of the open that landed");
+    drop(copy);
+
+    // A newer open supersedes the read and drops the last one's copy.
+    app.dispatch(Action::SelectMap("alpha".into()));
+    app.wait_loads();
+    assert!(app.loads.has_play_copy());
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert!(!app.loads.has_play_copy(), "another open drops it");
+    assert!(app.loads.take_play_copy().is_none(), "nor is one handed over mid-read");
+    app.cancel_load();
+    app.wait_loads();
+    assert!(!app.loads.has_play_copy(), "a stopped open keeps none");
+
+    // Inline opens read once and keep none.
+    app.loads.background = false;
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert_eq!(app.loaded_map(), Some("beta"));
+    assert!(!app.loads.has_play_copy());
+}

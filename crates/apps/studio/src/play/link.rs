@@ -2,7 +2,8 @@
 //! the UI never waits on the game.
 //!
 //! The thread connects (retrying while a launched game starts), then runs
-//! the calls it is sent in order and, when idle, polls `session.status`.
+//! the calls it is sent in order and polls `session.status` every
+//! [`POLL`], between calls when they queue.
 //! The binary mirror has its own connection. Control replies come back as
 //! [`Event`]s that the UI drains once a frame ([`Link::drain`]).
 
@@ -398,10 +399,18 @@ fn run(
     let _ = c.set_timeout(Some(options.call_timeout));
     let _ = events.send(Event::Connected);
     let mut next_poll = Instant::now();
+    let mut just_polled = false;
     loop {
         let wait = next_poll.saturating_duration_since(Instant::now());
-        match next_work(&stop, || calls.recv_timeout(wait)) {
+        // A due poll goes before the queued calls: a stream of them (the
+        // fill, edit reads, camera moves) must not hold back the status
+        // that makes the World's cut to the level (`world_cut`).
+        // Even a status request slower than POLL must leave a turn for
+        // an already queued command, especially Play.
+        let due = wait.is_zero() && !just_polled;
+        match next_work(&stop, || if due { Err(RecvTimeoutError::Timeout) } else { calls.recv_timeout(wait) }) {
             Work::Call(queued) => {
+                just_polled = false;
                 let checked = queued.check_player();
                 // Reading the exact sample can overlap an unpair. Give its
                 // close request priority again before entering the socket.
@@ -474,6 +483,7 @@ fn run(
                 return;
             }
             Work::Poll => {
+                just_polled = true;
                 next_poll = Instant::now() + options.poll;
                 match c.call(method::STATUS, Value::Null) {
                     Ok(status) => {

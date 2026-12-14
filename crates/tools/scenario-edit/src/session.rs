@@ -30,7 +30,9 @@ pub use area::AreaFrom;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
-pub use read::{ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map};
+pub use read::{
+    ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
+};
 pub use volume_edit::NEW_VOLUME_SIZE;
 
 /// An open map.

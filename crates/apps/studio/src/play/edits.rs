@@ -504,6 +504,9 @@ impl Play {
                 self.waiting = Waiting::Idle;
                 app.error("game returned an unreadable edit journal");
             }
+            // A game still standing its level's objects answers late: the
+            // journal is asked again, not left unread with the error shown.
+            Err(e) if super::link::timed_out(&e) => self.request_journal(epoch),
             Err(e) => {
                 self.edits.opening_walk = None;
                 self.waiting = Waiting::Idle;
