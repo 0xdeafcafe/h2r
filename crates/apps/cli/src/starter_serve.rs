@@ -113,7 +113,12 @@ pub fn write_variant(name: &str, dir: &Path) -> Result<PathBuf> {
     if name == INCURSION {
         // Defenders join the opposite team in play. No friendly fire,
         // unlimited lives for the driver and no automatic match end.
-        for (setting, value) in [(91, 1), (24, 0), (16, 0)] {
+        // The pad pickup in incursion.yaml is not a starting loadout.
+        // Set the same primary for every spawn, including late joins.
+        let primary = rules::settings::named("starting_weapon")
+            .and_then(|(_, row)| row.choice("battle_rifle"))
+            .context("Incursion's starting loadout is missing from the variant settings")?;
+        for (setting, value) in [(91, 1), (24, 0), (16, 0), (89, primary)] {
             v.set(SettingId(setting), value).map_err(|e| anyhow!("Incursion setting {setting}: {e}"))?;
         }
     }
@@ -301,6 +306,14 @@ mod tests {
         assert_eq!(v.get(SettingId(91)), Some(1), "team play");
         assert_eq!(v.get(SettingId(24)), Some(0), "no friendly fire");
         assert_eq!(v.get(SettingId(16)), Some(0), "unlimited lives");
+        assert_eq!(v.get(SettingId(89)), Some(3), "the primary matches the pad pickup");
+        let template = Template::named(INCURSION).unwrap();
+        assert!(template.multiplayer.items.iter().any(|item| {
+            item.tag == r"weap:objects\weapons\rifle\battle_rifle\battle_rifle"
+        }));
+        let range = write_variant(RANGE, &dir).unwrap();
+        let (range, _) = variants::portable::import(&std::fs::read_to_string(range).unwrap()).unwrap();
+        assert_eq!(range.get(SettingId(89)), Some(0), "the range keeps map defaults");
         assert_eq!(variant().unwrap().get(SettingId(91)), Some(0), "the range stays solo");
         // The stock Slayer record ends on a time limit.
         let stock = GameVariant::stock(GameType::Slayer).unwrap();
