@@ -18,15 +18,15 @@ fn guest() -> Guest {
 }
 
 fn set_base(g: &mut Guest, base: u32) {
-    g.write(GLOBALS, &base.to_le_bytes()).unwrap();
+    g.write(GLOBALS, base.to_le_bytes()).unwrap();
     if base != 0 {
-        g.write(base - HEADER, &HEAP_SIZE.to_le_bytes()).unwrap();
+        g.write(base - HEADER, HEAP_SIZE.to_le_bytes()).unwrap();
     }
 }
 
 fn compare(store: &mut PhysicsStore, g: &mut Guest, copied: usize) {
     assert_eq!(store.import(g), copied);
-    let full = Heap::import(|at, buf| g.read(at, buf).ok()).unwrap();
+    let full = Heap::import(|at, buf| GuestMemory::read(g, at, buf).ok()).unwrap();
     assert_eq!(store.encode(), full.encode());
 }
 
@@ -37,11 +37,11 @@ fn physics_only_copies_touched_pages_including_aliased_header_and_partial_tail()
     g.map(ALIAS, LEN, RAM, Permissions::RW).unwrap();
     let mut store = PhysicsStore::new(Heap::default());
     compare(&mut store, &mut g, TOTAL);
-    g.write(GLOBALS + 4, &[42]).unwrap();
+    g.write(GLOBALS + 4, [42]).unwrap();
     compare(&mut store, &mut g, 0);
-    g.write(ALIAS + 0xffc, &[8]).unwrap();
-    g.write(BASE + 0x1fff, &[1, 2, 3]).unwrap();
-    g.write(BASE + HEAP_SIZE - 1, &[7]).unwrap();
+    g.write(ALIAS + 0xffc, [8]).unwrap();
+    g.write(BASE + 0x1fff, [1, 2, 3]).unwrap();
+    g.write(BASE + HEAP_SIZE - 1, [7]).unwrap();
     compare(&mut store, &mut g, 8 + 8192 + (HEAP_SIZE as usize % 4096));
     compare(&mut store, &mut g, 0);
 }
@@ -52,13 +52,13 @@ fn physics_reads_all_after_restore_relocation_release_and_remapping() {
     let mut store = PhysicsStore::new(Heap::default());
     compare(&mut store, &mut g, TOTAL);
     let saved = store.decode(Heap::VERSION, &store.encode()).unwrap();
-    g.write(BASE + 0x1234, &[11]).unwrap();
+    g.write(BASE + 0x1234, [11]).unwrap();
     compare(&mut store, &mut g, 4096);
     store.install(saved);
     compare(&mut store, &mut g, TOTAL);
     set_base(&mut g, BASE + 0x110000);
     compare(&mut store, &mut g, TOTAL);
-    g.write(BASE + 0x40, &[21]).unwrap();
+    g.write(BASE + 0x40, [21]).unwrap();
     compare(&mut store, &mut g, 0);
     assert_eq!(
         store.writes.pages_written(),
@@ -81,7 +81,7 @@ fn physics_revalidates_the_size_word_on_dirty_pages() {
     let mut g = guest();
     let mut store = PhysicsStore::new(Heap::default());
     compare(&mut store, &mut g, TOTAL);
-    g.write(BASE - HEADER, &[0; 4]).unwrap();
+    g.write(BASE - HEADER, [0; 4]).unwrap();
     store.import(&mut g);
 }
 
