@@ -330,7 +330,7 @@ impl super::App {
                 self.game_setup.rows = None;
                 Ok(())
             }
-            SetupAction::ContentOpen { id, act } => self.game_content_open(&id, act).map(|said| self.info(said)),
+            SetupAction::ContentOpen { id, act } => self.game_content_open(&id, act, false).map(|said| self.info(said)),
             SetupAction::Lens(lens) => {
                 self.game_type_lens(lens);
                 Ok(())

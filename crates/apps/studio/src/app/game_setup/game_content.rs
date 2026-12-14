@@ -537,38 +537,43 @@ impl App {
         &self.game_setup.rows.as_ref().expect("just read").1
     }
 
-    /// Why `act` cannot run on `row` now, in words; `None` when it can.
+    /// Why `act` cannot run on `row` now, in words; `None` when it can. A
+    /// changed script or variant is no refusal: opening another asks
+    /// Save, Discard or Cancel first.
     pub fn game_content_refusal(&mut self, row: &Row, act: RowAction) -> Option<String> {
         if !row.actions.contains(&act) {
             return Some(format!("{} has no {}", row.title, act.label()));
         }
         match act {
-            RowAction::EditScript | RowAction::EditVariants | RowAction::MapSetup => {
-                let key = row.game_type.as_deref()?;
-                let busy = self.rules.dirty() || self.rules.conflict.is_some();
-                (busy && self.game_type_key().as_deref() != Some(key))
-                    .then(|| "The open script has unsaved edits: save or resolve it first".to_owned())
-                    .or_else(|| {
-                        (act == RowAction::EditVariants && row.kind == RowKind::Variant && self.game_setup.variants.dirty())
-                            .then(|| "The open game variant has unsaved edits: save it first".to_owned())
-                    })
-            }
             RowAction::Playtest => match row.map_mode {
                 Some(mode) => self.map_mode_blocker().map(|why| format!("{}: {why}", mode.label())),
                 None => (!self.session.is_open()).then(|| "Open a level first: the game plays it there".to_owned()),
             },
-            RowAction::Open => None,
+            RowAction::EditScript | RowAction::EditVariants | RowAction::MapSetup | RowAction::Open => None,
         }
     }
 
+    /// What an editing action on `row` would put in place of unsaved
+    /// work: the script (a different game type over a changed script) or
+    /// the variant (a saved variant over a changed one). `game_content.open`
+    /// refuses then unless `discard`; the page asks.
+    pub fn game_content_replaces(&self, row: &Row, act: RowAction) -> Option<&'static str> {
+        act.lens()?;
+        let other_type = row.game_type.is_some() && row.game_type != self.game_type_key();
+        if other_type && self.rules.busy() {
+            return Some("the open script has unsaved edits");
+        }
+        (act == RowAction::EditVariants && row.kind == RowKind::Variant && self.game_setup.variants.dirty())
+            .then_some("the open game variant has unsaved edits")
+    }
+
     /// Run `act` on the row `id` (`game_content.open`); answers what
-    /// happened, in words.
-    pub fn game_content_open(&mut self, id: &str, act: RowAction) -> Result<String, String> {
-        let row = self
-            .game_content_rows()
-            .into_iter()
-            .find(|r| r.id == id)
-            .ok_or_else(|| format!("no row {id}: game_content.list lists them"))?;
+    /// happened, in words. A script or variant with unsaved edits is
+    /// replaced only after Save, Discard or Cancel, or at once with
+    /// `discard`.
+    pub fn game_content_open(&mut self, id: &str, act: RowAction, discard: bool) -> Result<String, String> {
+        let rows = self.game_content_rows();
+        let row = rows.iter().find(|r| r.id == id).cloned().ok_or_else(|| format!("no row {id}: game_content.list lists them"))?;
         if let Some(why) = self.game_content_refusal(&row, act) {
             return Err(why);
         }
@@ -576,19 +581,34 @@ impl App {
         match act {
             RowAction::EditScript | RowAction::EditVariants | RowAction::MapSetup => {
                 let lens = act.lens().expect("an editing action has a lens");
+                let mut waits = false;
                 match &row.game_type {
-                    Some(key) => self.game_type_open(key, lens)?,
+                    Some(key) => {
+                        // A script item opens from its own file.
+                        let file = rows.iter().find(|r| &r.id == key).and_then(|r| r.path.clone());
+                        waits |= !self.game_type_open(key, file.as_deref(), lens, discard)?;
+                    }
                     // A variant whose script this editor does not have:
                     // the Game variants page edits it on its own.
-                    None => self.run_page_variants(),
+                    None => self.show_variants_page(),
                 }
                 if act == RowAction::EditVariants
                     && row.kind == RowKind::Variant
                     && let Some(path) = &row.path
                 {
-                    self.variants_apply(VariantsEdit::File(path.clone()))?;
+                    let edit = VariantsEdit::File(path.clone());
+                    if discard {
+                        self.variants_apply_now(edit)?;
+                    } else {
+                        self.variants_apply(edit)?;
+                        waits |= self.game_setup.variants.pending.is_some();
+                    }
                 }
-                Ok(format!("{}: {}", row.title, act.label()))
+                Ok(if waits {
+                    format!("{}: {} waits on Save, Discard or Cancel", row.title, act.label())
+                } else {
+                    format!("{}: {}", row.title, act.label())
+                })
             }
             RowAction::Playtest => match row.map_mode {
                 Some(mode) => self.playtest_map_mode(mode),
@@ -614,7 +634,7 @@ impl App {
 
     /// The Game variants page of Game setup, for a variant with no game
     /// type here.
-    fn run_page_variants(&mut self) {
+    fn show_variants_page(&mut self) {
         self.game_setup.page = super::SetupPage::Variants;
         self.game_setup.hub = false;
         self.game_setup.opened = true;
