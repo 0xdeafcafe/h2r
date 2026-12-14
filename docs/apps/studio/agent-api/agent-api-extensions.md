@@ -54,13 +54,15 @@ the window and the API stay one path.
   at most 5000) and `offset` page the rows; `truncated` says more follow.
   A span that falls outside its table is named in `problems` and its
   language is left out of that tag. A map with no readable locale tables
-  answers with no rows and `unavailable` giving the reason. The write
+  answers with no rows and `unavailable` giving the reason. `map` names
+  the map the listing read (the open scenario). The write
   target's overrides are laid over the rows: `package` names the write
   target, `texts` hold what the game will show, `overridden` lists the
   languages of a row that are the package's, and `originals` the map's own
   text of each.
-  `strings.set {id, language, text, package?}` overrides one string of the
-  open map in one language. It writes a line of `strings/<map>.yaml` in the
+  `strings.set {id, language, text, package?, map?}` overrides one string of the
+  open map in one language. A `map` (the listing's) that is not the open
+  map is `REFUSED`: the row was another map's. It writes a line of `strings/<map>.yaml` in the
   package (the write target, `scratch` when none is chosen) as a `strings`
   item whose `maps` is that map (`workspace::strings`); the map's build lays
   it over the locale table, so the game shows it from the map's next load
@@ -71,7 +73,7 @@ the window and the API stay one path.
   changes. A key the map lacks in that language is `REFUSED`, and a
   strings file that does not read is `REFUSED` and left as it is. It
   answers `{package, file, map, id, language, text, changed}`.
-  `strings.reset {id, language, package?}` takes the line out (the last
+  `strings.reset {id, language, package?, map?}` takes the line out (the last
   one takes the file and the item) and answers `{..., removed}`; a string
   with no override is `removed: false`.
   Unsaved text is the app's, not the Text pane's (`app/string_drafts.rs`):
@@ -88,7 +90,10 @@ the window and the API stay one path.
   `{saved: [{..., changed}], failed: [{..., error}], remaining}`; a draft
   that did not write stays. Discard answers `{discarded, remaining}`. A
   draft typed in the Text pane is in the same store, so `strings.draft.list`
-  reads it.
+  reads it. Quit, Restart and a map change hold for the drafts in Studio's
+  one unsaved-edits list ([studio-flow.md](../studio-flow.md), "Unsaved
+  edits at every exit"), and an action the API runs is refused over them
+  unless it discards.
 - **Recordings (rich editors K1).** `api/recordings.rs` registers
   `Recordings` for `recording.list` and `recording.read`, over
   `hs::recording` and `app/recordings.rs`; both are reads and need a
