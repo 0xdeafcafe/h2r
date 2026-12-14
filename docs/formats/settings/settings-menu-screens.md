@@ -482,7 +482,10 @@ is copied, and H2V's addresses and structures differ.
   `result * target / unzoomed`, where `unzoomed` is the unit's camera
   field of view read the way the function reads it (or the result itself
   when there is no unit). Unzoomed you get the target; a 2x scope at 100
-  gives 50, so the magnification stays what the weapon's tag says. When the
+  gives 50, so the magnification stays what the weapon's tag says. The hook
+  also publishes each local player's magnification (`unzoomed / result`, 1
+  unzoomed) for the HUD's zoom input (`sim_objects::hud_aux::publish_zoom`).
+  When the
   target is above retail's 110-degree clamp, `0x55e488` is raised to the
   target, and put back to the value of `0x45e098` when the setting drops
   below it or goes back to retail.
