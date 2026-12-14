@@ -120,10 +120,33 @@ or `halo3=` with the disc image the store's `sources.txt` names, found in
 the disc folder, and the recipe's pack step (`ship/platform/pack-content.sh`)
 imports them again for the device. The device takes only a fresh import
 (`crates/apps/h2host/src/maps/imports.rs`), never a copy of this Mac's
-store. Levels whose disc image is not in the disc folder, folders of maps
-and custom maps (`<data>/maps`, `<data>/packages`) are listed with why they
-stay on the Mac. A Separate ISO build carries no levels; use Data after
-installing. The same data is
+store.
+
+Custom maps, the packages Studio made (File > New scenario, block-out
+builds) or imported under `<data>/maps`, are picked by clicking their
+rows (`device_discovery::custom_map`). A row says what goes and its size:
+
+| Goes to the device | Stays on the Mac |
+|---|---|
+| `manifest.toml` and every file it names (the map or its layers, variants, Forge files, the preview image) | Studio's receipt, `report.json` and `sources/` |
+| the newest `.h2lm` bundle of each BSP in `<data>/lightmaps/<map>-bsp<N>` | older bundles |
+
+The picks go to the recipe as `custom=` (package names) and `customdata=`
+(this data root), checked against the last look first
+(`device_discovery::custom_picks`):
+
+| Pick | Result |
+|---|---|
+| Listed, every named file there and matching its manifest's hash | Sent. |
+| Listed with why: stale (a file changed since its manifest was written), a named file missing, no `manifest.toml`, a manifest that does not read | Refused with that why. Build or save the map again in Studio, then Refresh. |
+| Not in the last look | Refused as missing. Its row stays, selected, until clicked to drop it. |
+
+The pack step and the device check the same again, so a map changed after
+the look still stops the build. Levels whose disc image is not in the disc
+folder, folders of maps, loose `.map` files and content packages
+(`<data>/packages`) are listed with why they stay on the Mac. A Separate
+ISO build carries no levels or custom maps; use Data after installing.
+The same data is
 [`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
 
 Browse for disc images or type their paths. Blank fields use the root

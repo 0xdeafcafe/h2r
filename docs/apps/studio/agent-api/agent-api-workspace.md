@@ -115,7 +115,7 @@ working directory, then in the tree that built the editor.
 `devices.list {refresh?, wait?}` returns what Device builds offers to pick:
 `devices` (id, name, target, kind, os, state, simulator, available, why),
 `content` (label, game, origin, path, carried_as, carry_iso, available, why,
-levels), `apple_listed` (devicectl answered) and `notes` for a lookup that
+levels, custom), `apple_listed` (devicectl answered) and `notes` for a lookup that
 failed. The lookup runs on a worker (`device_discovery::Scan`): the first
 call, or `refresh`, starts it, `scanning` is true until it lands and `wait`
 holds the call up to 25 s. Devices are ordered hardware first, then by kind,
@@ -128,7 +128,8 @@ name and id, so a refresh keeps the order.
 | `H2_XBOX` | The console Studio was started with. The repo has no network discovery for dev kits, and `device.build` accepts only this address. |
 | Disc folder (`content.sources`) | Disc images. `carried_as` names the recipe argument one fills: `iso`, `mappack`, `halo1` or `halo3`. A folder of maps has `why`. |
 | Tag store | Halo 1 and Halo 3 levels under `<data>/tags/<game>/levels`, as `origin: store`. When the disc image the store's `sources.txt` names is in the disc folder, `carried_as` is `halo1` or `halo3` and `carry_iso` is that image; otherwise `why` names the missing image. |
-| `<data>/maps`, `<data>/packages` | Custom maps and packages, as `origin: package`, with `why`: the device import takes Halo 1 and Halo 3 levels only. |
+| `<data>/maps` | Custom maps, as `origin: map`. A package the pack step can carry has `carried_as: custom` and `custom` {name, map, files, lightmaps, bytes}: `name` is the `custom` value, `files` the manifest and every file it names, `lightmaps` the newest bundle of each BSP, each with `bytes`. A stale package (a file changed since its manifest), one missing a named file or its manifest, and a loose `.map` file have `why` instead ([Device builds](../home.md#device-builds)). |
+| `<data>/packages` | Content packages, as `origin: package`, with `why`: they stay on the Mac. |
 
 Quest headsets are not listed.
 
@@ -139,7 +140,12 @@ or one the look did not find is refused with why. Without a look, or when
 devicectl did not answer, `device` goes to the recipe as given. `carry: true`
 fills a blank `halo1` or `halo3` from the store levels `devices.list` can
 carry (the carry step, `Options::carry`); it needs a look first and is
-refused for a Separate ISO build.
+refused for a Separate ISO build. `custom` (a list of package names)
+sends custom maps as `custom=` with the look's data root as `customdata=`
+(`device_discovery::custom_picks`): it needs a look first, a name the look
+did not find is refused as missing and one listed with `why` (stale,
+incomplete) is refused with it. It is INVALID_PARAMS for a recipe that
+takes no content and for a Separate ISO build.
 
 Targets are `ios` (iPhone and
 iPad), `tvos`, `quest` (standalone), `quest-viewer` (streaming) and `xbox`.
@@ -171,6 +177,7 @@ Cancel ends the local command. It cannot undo an installation.
 | `mappack` | Optional Multiplayer Map Pack ISO or `off` for standalone Quest, Xbox and bundled Apple builds and installs, or Apple data transfers. |
 | `halo1`, `halo3` | Optional absolute ISO paths. Same targets and actions as `mappack`. Omitted games are excluded. |
 | `carry` | Optional `true`: fill blank `halo1` and `halo3` from the imported levels [`devices.list`](#deviceslist) can carry. |
+| `custom` | Optional list of custom map package names [`devices.list`](#deviceslist) lists with `carried_as: custom`. Same targets and actions as `mappack`. |
 | `team` | Optional 10-character uppercase Apple team ID for signed builds and installs. Overrides local configuration for this job only. |
 | `external` | Apple build or install only. Set to `true` to package the app separately from the maps. Defaults to `false`. |
 | `screen` | Required for reload only. One screen YAML path, absolute or relative to the checkout. |
