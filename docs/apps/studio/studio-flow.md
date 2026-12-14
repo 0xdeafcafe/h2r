@@ -215,7 +215,7 @@ Open all ask one list (`app/pending_edits.rs`, drawn by
 | Row | Exit (Quit, Restart) | Map change, Close, Open | Save all | Discard |
 |---|---|---|---|---|
 | A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document |
-| String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group | drops the group |
+| String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group; a group that saves in part stays with its new count, the first string that failed and why (`0x08000002: …`) | drops the group |
 | Environment (the time of day differs from the saved doc) | yes | yes | Save environment | Revert |
 | A water height typed and not entered | yes | yes | enters it | drops it |
 | A variant, the rules script, a skull set, a campaign, Firefight or Siege, pixels, a font, a pose, an animation, shader overrides, a HaloScript draft | yes | no (they outlive the map) | saved in its own editor: the row says so | goes with the exit |

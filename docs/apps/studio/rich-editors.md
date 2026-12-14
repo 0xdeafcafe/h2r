@@ -1193,7 +1193,9 @@ string key can repeat across tags with different text. The list therefore
 groups by tag and key: one row per key of a tag, its identifier name
 resolved through the map's string list, and its text in each language the
 key has. `language` narrows the languages shown, `query` searches names,
-IDs and the shown texts, and `tag` narrows to one tag. Text is decoded the
+IDs and the shown texts, and `tag` narrows to one tag. Each row names the
+other tags that hold its key (`shared`), since a write changes the key in
+every one. Text is decoded the
 way the engine does, so a lossy character is U+FFFD.
 
 The write is a package's, never the map's bytes. `strings.set {id,
@@ -1205,8 +1207,9 @@ locale table of each changed language is re-encoded
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
 moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
-`.discard` hold edits in the app until they are saved. The Text bench is the view: **Content** > **Text**
-([frame.md](frame.md#content)).
+`.discard` hold edits in the app until they are saved. The Text page is the view, a
+list and a detail on the data-view kit: **Content** > **Text**
+([frame-content.md](frame-content.md#content)).
 
 ### Effects, particles, decals and sky
 
