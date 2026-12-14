@@ -12,7 +12,8 @@
 //! `HUD_TEXT_WIDGET` would: its string (the table's, or its number), its
 //! rectangle from the measure, its glyphs through the host's fonts
 //! ([`UiText`]) and each glyph quad's colour. A string a seam gives is one
-//! line of ours: shaped in the measure's room at the rectangle's place.
+//! line of ours: shaped in the measure's room, across and down, at the
+//! rectangle's place.
 //!
 //! A screen-effect widget's call of `0x0002d140` (its effect, its bitmap
 //! and its grid) is worked out in Rust ([`screen`]) and made by
@@ -479,8 +480,17 @@ fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, 
     // rectangle's right edge: the last word goes to a row the rectangle's
     // height does not draw. Such a string is shaped in the measure's room
     // at the rectangle's place: the same glyphs, on one line.
-    let room = if ours { left + MEASURE[2] } else { right };
-    let glyphs: Vec<(u32, [f32; 4])> = shape([left, top, room, bottom])?
+    //
+    // Its rectangle is as high as its own measure too, and the line draw
+    // skips a row whose baseline the rectangle's bottom is not below
+    // (`0x0013f331`). A letter's glyph is a cell of the whole line, past
+    // the baseline, so a string with one is drawn. A picture a kit adds to
+    // the font (`font::skulls`, `font::ring`) hangs from the line's top
+    // and can end above the baseline: a gauge's one picture measured a
+    // rectangle that drew nothing. The measure's room is the string's
+    // down as well as across.
+    let (room, floor) = if ours { (left + MEASURE[2], top + MEASURE[3]) } else { (right, bottom) };
+    let glyphs: Vec<(u32, [f32; 4])> = shape([left, top, room, floor])?
         .iter()
         .map(|g| (g.index, g.rect))
         .collect();
@@ -776,6 +786,84 @@ mod tests {
                 colour: 0xffff_ffff
             }
         );
+    }
+
+    /// As the game's line draw is over font 6's metrics (`0x0013f331`,
+    /// `hud_overlay::menu_text`): the ascent is 16, a letter's glyph is a
+    /// cell 8 by 21 from the line's top, a picture a kit added (`0xe600`
+    /// on) is 14 by 14 from the line's top, 14 apart, and the row is drawn
+    /// only while the rectangle's bottom is below its baseline.
+    struct Rows;
+
+    impl UiText for Rows {
+        fn shape(&self, _: u16, text: &[u16], rect: [f32; 4], _: Justify) -> Option<Vec<frame_scene::OverlayGlyph>> {
+            if !(rect[3] > rect[1] + 16.0) {
+                return Some(Vec::new());
+            }
+            let glyph = |(i, &unit): (usize, &u16)| {
+                let x = rect[0] + 14.0 * i as f32;
+                let (wide, tall) = if unit >= 0xe600 { (14.0, 14.0) } else { (8.0, 21.0) };
+                frame_scene::OverlayGlyph { index: u32::from(unit), rect: [x, rect[1], x + wide, rect[1] + tall] }
+            };
+            Some(text.iter().enumerate().map(glyph).collect())
+        }
+    }
+
+    const PICTURE_AT: u32 = 0x3300;
+    /// A skull's picture, on (`hud_kit_core::model::Glyphs`).
+    const PICTURE: u16 = 0xe601;
+
+    /// A seam that gives the text widget at `PICTURE_AT` one picture, as
+    /// the HUD kit gives a gauge.
+    struct Picture;
+
+    impl seam::Seam for Picture {
+        fn string(&self, _: &dyn GuestMemory, at: &At, _: &[f32; 4]) -> Result<Option<seam::Text>, guest_layout::memory::MemFault> {
+            Ok((at.widget == PICTURE_AT).then(|| seam::Text { units: vec![PICTURE], font: 6 }))
+        }
+    }
+
+    /// A seam's string that is one picture is drawn. The rectangle a text
+    /// is shaped in is as high as the string's own measure, and a picture
+    /// that ends above the baseline measures one whose bottom is not below
+    /// the baseline, the row the line draw skips: Firefight's skull slots,
+    /// its pips and five of the charge ring's nine arcs drew nothing. The
+    /// walk shapes a seam's string in the measure's room down as well as
+    /// across, so the picture is where the measure puts it.
+    #[test]
+    fn a_seams_picture_that_ends_above_the_baseline_is_drawn() {
+        let drawn = |units: &[u16], rect| Rows.shape(6, units, rect, Justify::Left).unwrap();
+        let bounds = |units: &[u16]| {
+            let measured = drawn(units, [0.0, 0.0, 1000.0, 1000.0]);
+            walk::text_bounds(&measured.iter().map(|g| g.rect).collect::<Vec<_>>()).unwrap()
+        };
+        // The picture alone: 15 by 15, and in that rectangle the baseline
+        // at 16 is not above the bottom.
+        assert_eq!(bounds(&[PICTURE]), [0, 0, 15, 15]);
+        assert!(drawn(&[PICTURE], [0.0, 0.0, 15.0, 15.0]).is_empty());
+        // A letter's cell passes the baseline, alone or beside a picture.
+        assert_eq!(bounds(&[u16::from(b'L')]), [0, 0, 22, 9]);
+        assert_eq!(drawn(&[u16::from(b'L')], [0.0, 0.0, 9.0, 22.0]).len(), 1);
+        assert_eq!(drawn(&[PICTURE, u16::from(b'L')], [0.0, 0.0, 23.0, 22.0]).len(), 2);
+
+        let mut m = number_widget();
+        let w = m.bytes(TEXT, walk::TEXT_SIZE).unwrap().to_vec();
+        m.put(PICTURE_AT, &w);
+        seam::register(9, "walk-test-picture", std::sync::Arc::new(Picture));
+        let t = lay_out_text(&m, FP, &Rows, RECORD, PICTURE_AT, &[1.0; 4], &at(PICTURE_AT)).unwrap().unwrap();
+        // 15 wide by the measure, so it starts at 580 - 15, at the
+        // rectangle's top. Its shadow is first.
+        assert_eq!(
+            t.quads,
+            vec![
+                GlyphQuad { index: u32::from(PICTURE), rect: [566.0, 451.0, 580.0, 465.0], colour: 0xff00_0000 },
+                GlyphQuad { index: u32::from(PICTURE), rect: [565.0, 450.0, 579.0, 464.0], colour: 0xffff_ffff },
+            ]
+        );
+        // The walk's own string is shaped in its rectangle, as the guest's
+        // draw does: a number in this font's cells is drawn.
+        let own = lay_out_text(&m, FP, &Rows, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT)).unwrap().unwrap();
+        assert_eq!(own.quads.iter().map(|q| q.index).collect::<Vec<u32>>(), b"0077".map(u32::from));
     }
 
     fn screen_draw() -> ScreenDraw {

@@ -654,6 +654,10 @@ A snapshot is refused while a match runs.
    keeps no pool, one team's or two, so `Lives` and `TeamLives` set the
    director's (`FirefightHost::set_lives`, `FirefightHost::set_team_pool`;
    the director's own set the count it holds, an operator's changes it), and
+   an operator's `Skull` is recorded in the director's mask once it is set
+   in the game (`FirefightHost::set_skull`: the HUD's skull slots and the
+   score's skull factor read the mask, and the script sets its own
+   entries' bits; `an_operators_skull_is_the_directors_and_the_huds`), and
    the director spends a team's respawns from its pool and holds them at
    0, through the same `Respawn` entry as one team; the HUD reads the
    pools from the mode blob. `Finish` ends the game through the engine's
@@ -1758,7 +1762,13 @@ lit, at U+E600 to U+E60D, and the font rewrite adds them to every font file
 (`skull_pictures_come_from_our_strokes`). The font files also carry a round's
 and a wave's pip (`font::skulls::Pip`, U+E60E to U+E611;
 `a_pip_is_a_circle_or_a_slanted_bar_off_or_on`), which no HUD draws. The
-words are in the game's own font 6, and no disc art is copied.
+words are in the game's own font 6, and no disc art is copied. A slot's
+string is its one picture, 14 rows from the line's top in a font whose
+baseline is 16 down, so the HUD walk shapes it in the measure's room and
+not in its own measured rectangle, whose bottom the line draw would find
+above the baseline
+([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md),
+"The override seam").
 
 **Motion.** A skull switched on blinks three times in half a second and
 stays lit (`Motion::Arrive`; `a_skull_blinks_three_times_when_switched_on`):
@@ -2071,9 +2081,9 @@ point: it needs the kit, the director and probe P2.
   in split screen (the plate's places are the tag's in every mode; the
   other pieces are measured at full size only), with a second score row
   and with a time limit (no frame shows either), and that a skull's
-  picture draws in a game: no frame of
-  [the note](notes/2026-12-14-score-plate.md) shows a gauge of glyphs
-  drawn.
+  picture draws in a game and an operator's skull lights its slot: no
+  frame of [the note](notes/2026-12-14-score-plate.md) shows a gauge of
+  glyphs drawn, and the note has the two causes read from the code.
 - That team play turned on at `GAME_ACTIVATE` (the scenario is loaded
   then, so the kit reads) makes a team game of a lobby that was free for
   all, which team each person then plays on, and that a guest's game

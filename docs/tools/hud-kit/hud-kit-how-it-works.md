@@ -407,7 +407,8 @@ does the rest:
    the steps at any frame rate. A kit text is one line: the walk shapes a
    seam's string in the measure's room at its rectangle's place, since
    the game's line measure takes a last word to a row the string's own
-   rectangle does not draw
+   rectangle does not draw, and the line draw skips the row of a picture
+   that ends above the baseline (a skull, a pip, most of the ring's arcs)
    ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md), "The
    override seam").
 6. **Crop** (the seam's sprite): for a cropped widget the seam
