@@ -89,8 +89,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DIRECTOR_TEMPLATES,
-        "The bank of place templates (`content/incursion/templates`), whole places in local coordinates for the Director to take ideas from: {id?, check?}. With no params a list of `{id, name, theme, kind, faction, cells, pitch, order}` (`order` is the order's text); with `id` the whole template (footprint, sketch, terrain spec, sites, joins, lines, order, encounters, knobs, checks), its materials still roles; with `check` the builders' verdict on one id or all: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}`. It reads the bank only: no game is asked. Open to the Director's session. INVALID_PARAMS for an id that is not in the bank",
-        r#"{"id?":"string","check?":"boolean"}"#,
+        "The bank of place templates (`content/incursion/templates`), whole places in local coordinates for the Director to take ideas from: {id?, check?, template?}. With no params a list of `{id, name, theme, kind, faction, cells, pitch, order}` (`order` is the order's text); with `id` the whole template (footprint, sketch, terrain spec, sites, joins, lines, order, encounters, knobs, checks), its materials still roles; with `check` the builders' verdict on one id or all: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}`; with `template`, a draft template given whole, the same verdict on that draft alone. It changes nothing and asks no game. Open to the Director's session. INVALID_PARAMS for an id that is not in the bank",
+        r#"{"id?":"string","check?":"boolean","template?":"object"}"#,
         r#"{"templates":"[{id,name,theme,kind,faction,cells,pitch,order}]"} | {theme,template} | {"checks":"[{id,ok,errors,terrain,sites}]","ok":"integer","failed":"integer"}"#,
         r#"{"id":"link-blind-cut","check":true}"#,
     ),
