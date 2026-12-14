@@ -459,7 +459,9 @@ The method for comparing the walk with `impl.render.native=off` is in [notes/nat
 | `0x00165f16` (`points::FIRST_PERSON_RENDER`) | One local player's first-person weapon and arms, after the transparents, with their own projection (camera `0x0023c110`, FOV `0x00187130`). |
 | `0x0003ddd0`, `[0x00509434]`, body `+0xcc` | The per-object render-state (lighting) cache: records of `0x100` bytes, lit per frame by `0x0003dfe0`, lighting at `+0x44..` and `+0xc0..` (layout not read; [notes/pipelined-render.md](../../render-bridge/notes/pipelined-render.md)). |
 
-For opaque layer-3 objects, `native_render::surface_fog::install` supplies the level's camera atmosphere once per run. The vertex program reconstructs the skinned position from the view's clip rows before pixel snapping (`object_surface.wgsl`). The fragment applies extinction and inscattered light in exposed linear colour, preserving alpha and depth. The sky, first-person views, blended layers and mirror replays keep their own fog.
+For opaque layer-3 objects and their scene colour layers (5, 8, 20, 7 and 2), `native_render::surface_fog::install` supplies the level's camera atmosphere once per run. The vertex program reconstructs the skinned position from the view's clip rows before pixel snapping (`object_surface.wgsl`). The fragment applies extinction and inscattered light in exposed linear colour, preserving alpha and depth.
+
+A replacement writes both terms. Additive RGB (`One` or `SrcAlpha` into `One`, operation `Add`) keeps the extinction and zeroes the atmospheric radiance so the base contributes inscatter once. `surface_fog::for_blend` uses the final inherited blend state. Other blends, auxiliary projections, the sky, first person, accumulation targets, separate light volumes, sorted transparents and mirror replays keep their own fog. A level with screen fog leaves the provider off.
 
 ### Layer-3 masks
 

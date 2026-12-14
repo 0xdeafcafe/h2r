@@ -118,9 +118,8 @@ pub fn halo1(v: [f32; 3], a: [f32; 3], b: [f32; 3]) -> Halo1Light {
 
 /// Writes a level's own light ([`crate::render::level_light`]) as the
 /// record's light at `light` (record `+0x54`), every field the build
-/// writes: ambient `+0x00`, the shadow's direction `+0xc` (the primary's,
-/// its z halved and the vector normalised, as the default arm makes it
-/// from the sample), the sample length `+0x18` (1, a unit direction), the
+/// writes: ambient `+0x00`, the shadow's direction `+0xc` (the normalised
+/// primary supplied by the level), the sample length `+0x18` (1), the
 /// strength `+0x1c` (1, the default arm's), the primary `+0x20`, `+0x2c`
 /// and the secondary `+0x38`, `+0x44`; the colours clamped to 0..1 as
 /// the build clamps them (`0x000d4691`). Not retail: retail has no level
@@ -144,10 +143,11 @@ pub fn level_words(l: &crate::render::level_light::ObjectLight) -> Vec<(u32, f32
     };
     let down = [0.0f32, 0.0, -1.0];
     let primary_direction = unit(l.primary_direction, down);
-    let [x, y, z] = primary_direction;
+    // The level already supplied a direction of travel. Halving its z
+    // as for the default sample doubles the cast length on a flat floor.
     let fields: [(u32, [f32; 3]); 6] = [
         (0, colour(l.ambient)),
-        (0xc, unit([x, y, 0.5 * z], down)),
+        (0xc, primary_direction),
         (0x20, colour(l.primary)),
         (0x2c, primary_direction),
         (0x38, colour(l.secondary)),

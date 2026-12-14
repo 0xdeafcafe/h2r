@@ -29,6 +29,8 @@ struct H3Lights {
     day_from: vec4<f32>,
     day_to: vec4<f32>,
     day_tint: vec4<f32>,
+    // The sky light's intensity times solid angle. w flags an imported sun.
+    direct: vec4<f32>,
     lights: array<H3Light>,
 };
 @group(0) @binding(4) var<storage, read> h3_lights: H3Lights;

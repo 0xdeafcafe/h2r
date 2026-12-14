@@ -142,6 +142,15 @@ The fit (**S**; retail has no Halo 2 object on a Halo 3 level). `D(n) = to_scree
 | primary, its direction | `max(D(d) − D(side), 0) / 2`, travelling `−d` |
 | secondary, its direction | `max(D(−d) − D(side), 0) / 2`, travelling `d` |
 
+The projected object shadow travels along `−d`. Facing `d`, the opposite
+fill contributes zero. The tile therefore removes at most
+`Y(primary) / (Y(ambient) + Y(primary))` of the display colour, where `Y`
+uses the probe's luminance weights.
+
+An ambient-only probe has no directional
+shadow. This is a fit to the two-light record (`object_light::tile_direct_share`).
+The live sun's cascade selection is independent of that fit.
+
 The pass then draws `D` exactly at `d`, `−d` (where it is the brighter) and the sides, and never above white. Not matched: the probe's band 2 between those normals, and the tone curve's bend on a dark albedo (a gamma-2 base map times `D` is Halo 3's colour where the curve is near its slope at black). Tests: `h3-render` `object_light::tests`, `engine` `refresh::tests::{a_level_that_lights_its_objects_writes_its_light_over_the_build, a_record_with_no_sample_is_lit_by_its_level}`.
 
 ## The texture pack
@@ -545,6 +554,10 @@ A cluster part of a blended material is not in the opaque batches: the glue list
 
 One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 284 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128, the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"), the glow's extra colours and scalars at 160 (`GLOW`) the animated parameters at 176 (`ANIM`) and detail bump and parallax at 196 (`EXT`), a waterfall's scrolling layers at 260 (`SCROLL`). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
 
+The material's uniform draw mask and options control which maps `standard.wgsl` samples. Terrain samples each enabled layer even where its blend weight is zero, so implicit texture derivatives remain available. When `ext.w` selects an undrawn layer for detail normals, the shader also reads all three maps of that layer.
+
+One-layer materials reuse the other slots for albedo options, self-illumination, alpha testing and overlays. Vertex-lit parts and object probes carry the four SH rows in the interpolators and skip the lightmap texture reads.
+
 The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
 
 ## What the ports need
@@ -577,7 +590,7 @@ Rolled up in [import.md](import.md), "What's left".
 
 - The disc tests have run only as a Python mirror of the code against the file, not as the Rust tests.
 - The string-id set table is from Assembly's retail description; only Guardian's names were checked.
-- The camera cluster's setting changes whole at a cluster boundary: retail's blend between settings is not traced. A split-screen game takes the main view's cluster for every view. At most four settings a map; the decal and water families draw none (water takes slot 0 if it draws any), and Halo 2 objects on a level under Halo 3's atmosphere are not fogged.
+- The camera cluster's setting changes whole at a cluster boundary: retail's blend between settings is not traced. A split-screen game takes the main view's cluster for every view. At most four settings a map; the decal and water families draw none (water takes slot 0 if it draws any), and translated object materials receive the [camera atmosphere](../../engine/native-render/objects/native-objects.md) on scene colour layers. Separate light-volume and sorted transparent draws lack that transfer.
 - That the halogram's `rmdf` names the same shared vertex shaders as `rmsh` (its `o6` read as the extinction).
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
 - Exposure (**S**): the luminance feedback's start and its measure of Halo 2's LDR frame ("Exposure"); the law, the clamp, the scale, the weight map and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.

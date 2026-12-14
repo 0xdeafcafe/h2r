@@ -172,8 +172,8 @@ pub fn sets_cull(imp: &ResolvedImplementation) -> bool {
 /// implementation its per-object constants are put in from.
 #[derive(Clone, Debug)]
 pub struct ObjectPass {
-    /// Only the opaque base pass receives the level's surface atmosphere.
-    pub(crate) opaque_base: bool,
+    /// The base and later scene colour layers can receive the atmosphere.
+    pub(crate) surface_fog: bool,
     pub program: MaterialProgram,
     /// The material leaves hardware c[18] untouched and the program reads it.
     pub inherits_c18: bool,
@@ -341,7 +341,10 @@ pub fn object_layer_pass_in(
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let march = layer == crate::frame_graph::reflections::LAYER;
-    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, prt, shape)
+    let mut compiled = object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, prt, shape)?;
+    // Layer membership is per use, outside the shared translation memo.
+    compiled.surface_fog = crate::surface_fog::object_layer(layer);
+    Ok(compiled)
 }
 
 /// [`compile_object_pass`] once per distinct input: a map's models repeat
@@ -703,7 +706,7 @@ fn compile_object_pass(
         ..Default::default()
     };
     Ok(ObjectPass {
-        opaque_base: !blends,
+        surface_fog: !blends,
         program,
         inherits_c18,
         inherits_c20,
@@ -2312,7 +2315,7 @@ pub(crate) mod tests {
     #[test]
     fn opaque_atmosphere_links_with_the_translated_and_stippled_object() {
         let pass = frame_pass(3);
-        assert!(pass.opaque_base);
+        assert!(pass.surface_fog);
         let p = &pass.program;
         for source in [p.wgsl.clone(), stipple_wgsl(p).unwrap()] {
             let mono = crate::surface_fog::object_source(&source).unwrap();

@@ -266,6 +266,18 @@ game can be the running store level under another sandbox
 ([asset-store.md](../games/h1/asset-store.md#settings)); a path hit would
 run the old build's tags under the new build's entry and renderer source.
 
+A background copy protects its destination while other resident paths
+remain eligible for retirement. State 7 selects the destination at
+`0x214477` and clears its header in the same main-thread step. States
+8–19 protect that slot (`0x55bd10`) on both inspection and write.
+When a queue overlaps a copy, the first idle return from `CACHE_COPY_STEP`
+rechecks the resident keys, including the newly published copy.
+
+A level image reports a change once per source path. Each check shares
+that result across matching slots. The periodic sweep defers an inactive
+duplicate of the current file until the queue can check both keys together.
+Full header drops and explicit reload reservations still require an idle copier.
+
 **Native readers open the slot's source.** The renderer's loaders, the
 HUD kit and the menu overlay read the running map through
 `native_map::open`, which opens the file the active slot was copied from

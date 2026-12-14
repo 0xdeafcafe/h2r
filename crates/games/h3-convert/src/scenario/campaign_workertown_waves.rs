@@ -1,11 +1,11 @@
 //! Lower verified placement actions on their own dormant script. A pending
 //! infection cue cannot block the objective or distance-scene threads.
 use super::{Block, CONTROL, Result, fade, invalid, name32, squads};
-use h3_map::campaign::squads::Wave;
+use h3_map::campaign::squads::{Distance, Squad, Wave};
 
 const CUE: &str = "b_wt_spawn_a";
 
-fn wait(nodes: &mut fade::Syntax, test: usize, period: i16, timeout: Option<i32>) -> usize {
+pub(super) fn wait(nodes: &mut fade::Syntax, test: usize, period: i16, timeout: Option<i32>) -> usize {
     let (sleep, args) = nodes.typed_call(21, "sleep_until", 4);
     let period = nodes.push(7, 7, 9, u32::MAX, period as u32);
     nodes.link(args, test);
@@ -23,7 +23,7 @@ pub(super) fn append(
     mut previous: usize,
     bindings: &squads::Bindings<'_>,
     waves: &[Wave],
-) -> Result<()> {
+) -> Result<usize> {
     for &wave in waves {
         let next = match wave {
             Wave::Control { value, period } => {
@@ -74,5 +74,47 @@ pub(super) fn append(
         nodes.link(previous, next);
         previous = next;
     }
-    Ok(())
+    Ok(previous)
+}
+
+/// At most two Flood releases the wait. The Marine condition is then
+/// sampled once, never used as a second wait. Reuse the original squad.
+pub(super) fn reinforce(
+    n: &mut fade::Syntax,
+    previous: usize,
+    marines: &(i16, &Squad),
+    flood: &(i16, &Squad),
+    plan: &Distance,
+) {
+    let living = |n: &mut fade::Syntax, &(slot, squad): &(i16, &Squad)| {
+        let (call, head) = n.typed_call(326, "ai_living_count", 7);
+        let token = n.token(&squad.name);
+        let who = n.push(19, 19, 9, token, slot as u32);
+        n.link(head, who);
+        call
+    };
+    let (pause, arg) = n.typed_call(19, "sleep", 4);
+    let delay = n.push(7, 7, 9, u32::MAX, plan.delay as u32);
+    n.link(previous, pause);
+    n.link(arg, delay);
+
+    // The source flag here only enables the separate Marine exit command.
+    let (test, arg) = n.typed_call(18, "<=", 5);
+    let remaining = living(n, flood);
+    let limit = n.push(7, 7, 9, u32::MAX, plan.limit as u32);
+    n.link(arg, remaining);
+    n.link(remaining, limit);
+    let gate = wait(n, test, plan.period, None);
+    n.link(pause, gate);
+
+    let (branch, args) = n.typed_call(2, "if", 4);
+    let (test, arg) = n.typed_call(15, ">", 5);
+    let survivors = living(n, marines);
+    let zero = n.push(7, 7, 9, u32::MAX, 0);
+    let place = squads::place_count(n, flood.0, &flood.1.name, Some(plan.count));
+    n.link(gate, branch);
+    n.link(args, test);
+    n.link(arg, survivors);
+    n.link(survivors, zero);
+    n.link(test, place);
 }

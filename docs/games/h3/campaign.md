@@ -18,7 +18,13 @@ Scripted teleports use the named flags. Vehicle arrivals retain the pre-boarding
 
 The importer links the Arbiter and the two distance-scene squads, then the roof and alley groups, Marine reinforcements and infection swarm as their character graphs permit. Each selection checks the source predicates and exported keys before replacing the squad and script tables together. The loss report identifies any omitted waves.
 
-Alternate fireteam starts share a squad. The infection wave uses the source dialogue timeout. The distance-scene command scripts, AI tasks and dialogue still need bindings.
+Alternate fireteam starts share a squad. The infection wave uses the source dialogue timeout. At objective two, the Marines arrive first and the distance Flood follow after 240 ticks.
+
+After ten more ticks, the script polls each tick until at most two of those Flood remain. It requests four more from that squad only if Marines in the distance scene survive. `squads_distance.rs` verifies that both tasks select isolated groups with one squad each. `campaign_workertown_waves.rs` uses their live Halo 2 counts. The fire effect, movement commands and dialogue remain unlinked.
+
+The final Workertown infection wave wakes `sc_wt_disperse`. The exit prompt waits for five or fewer members of the main Flood group, polling every five ticks. If Warehouse control stays at zero for 600 more ticks, Halo 2 shows its default team marker 0.55 units above `nav_workertown_end` until a player comes within one unit or Warehouse starts.
+
+The script keeps the original squads. The physical `ai_flood_disperse` order into the Warehouse objective remains unlinked.
 
 A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. Volumes 3 and 4 link the opening to this second section. Volumes 5 and 6 then switch to the third section, which releases structure 0 and keeps structures 1, 2 and 7. Scripted door changes run when the destination section becomes active.
 

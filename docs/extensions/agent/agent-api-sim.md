@@ -724,12 +724,15 @@ started), `sim_tick_ns` and `sim_loop_ms`, and the sim report's
 
 `profile.counters` also splits the sim thread's whole frame, the span from
 one `render_frame_and_present` entry to the next
-(`engine::frame_ledger`), into mean ns per frame:
+(`engine::frame_ledger`), into mean ns per frame. `sim_frame_count` gives the
+number of closed frames behind the means. For a window, multiply each mean
+by its own count and divide the change in total time by the change in count.
 
 | Row | What it times |
 |---|---|
 | `sim_frame_ns` | the frame, entry to entry |
 | `sim_frame_tick_ns` | the tick body (the tick driver) |
+| `sim_frame_buoyancy_ns`, `_tick_poses_ns`, `_tick_sound_ns` | separate work after the tick driver returns, including both pose builds around the end rows |
 | `sim_frame_scene_begin_ns`, `_seal_ns` | the scene's begin (`scene_step::begin`) and seal and publish (`scene_step::seal`) |
 | `sim_frame_import_ns`, `_view_records_ns`, `_begin_ns` | the sim-table import and frame poses, the view records, the pool suspend and `game_begin` |
 | `sim_frame_frame_copy_ns` | the copy of the sim's objects and players the frame step reads (`frame_world::FrameWorld::copy_timed`), taken after the import |

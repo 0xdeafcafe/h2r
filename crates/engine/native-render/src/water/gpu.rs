@@ -644,7 +644,7 @@ impl Water {
                     label: Some("water"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &color, depth_slice: None, resolve_target: None, ops: keep() })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &depth, depth_ops: Some(keep()), stencil_ops: stencil.then(keep) }),
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps("water").render(),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });

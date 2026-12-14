@@ -28,13 +28,13 @@ const OBJECT_PIXEL_SIZE: usize = PixelUniforms::SIZE + std::mem::size_of::<crate
 
 fn object_source<'a>(device: &wgpu::Device, pass: &ObjectPass, wgsl: &'a str) -> Option<std::borrow::Cow<'a, str>> {
     let source = crate::stereo::single_pass::program_source(device, wgsl, pass.program.stereo_entry.as_deref());
-    if !pass.opaque_base {
+    if !pass.surface_fog {
         return Some(source);
     }
     match crate::surface_fog::object_source(&source) {
         Ok(s) => Some(std::borrow::Cow::Owned(s)),
         Err(why) => {
-            logging::warn_once!(target: "native_objects", "cannot build the opaque object shader: {why}");
+            logging::warn_once!(target: "native_objects", "cannot build the scene object shader: {why}");
             None
         }
     }
@@ -2861,8 +2861,9 @@ impl LitObjects {
                 vertex.write_bytes(v);
                 let (base, tail) = p.split_at_mut(PixelUniforms::SIZE);
                 pixel.write_bytes(base);
-                let air = atmosphere.as_ref().filter(|_| planned.1.drawn_aux_depth().is_none() && planned.1.state.blend.is_none());
-                tail.copy_from_slice(bytemuck::bytes_of(air.unwrap_or(&crate::surface_fog::OFF)));
+                let air = atmosphere.filter(|_| planned.1.drawn_aux_depth().is_none())
+                    .and_then(|a| crate::surface_fog::for_blend(a, planned.1.state.blend));
+                tail.copy_from_slice(bytemuck::bytes_of(air.as_ref().unwrap_or(&crate::surface_fog::OFF)));
             },
         ).ok_or("object constants unavailable")?;
         let scissor = ScissorRect::full(target_size.0, target_size.1);
@@ -5970,6 +5971,10 @@ mod tests {
         assert_eq!((p.passes[1].count, p.passes[1].implementations[0]), (1, Some((2, 0))));
         assert_eq!(build.input.buffers.len(), 1, "the same declaration: one buffer");
         assert!(build.input.programs[1].pass.program.state.as_ref().unwrap().blend.is_some(), "its blend kept");
+        let overlay = &build.input.programs[1].pass;
+        assert!(overlay.surface_fog);
+        let source = crate::surface_fog::object_source(&overlay.program.wgsl).unwrap();
+        shaders::validate(&source).unwrap();
         assert!(build.input.programs[0].pass.program.state.as_ref().unwrap().blend.is_none());
         assert_eq!(build.layer_refused.len(), 1, "{:?}", build.layer_refused);
         let (m, layer, why) = &build.layer_refused[0];

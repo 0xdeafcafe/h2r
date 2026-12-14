@@ -9,6 +9,8 @@ use h3_map::campaign::{
 
 #[path = "campaign/warehouse_actors.rs"]
 mod actors;
+#[path = "campaign/workertown_exit.rs"]
+mod exit;
 #[path = "campaign/factory_arm.rs"]
 mod factory_arm;
 #[path = "campaign/floodship.rs"]
@@ -267,6 +269,15 @@ fn append(
         c.globals(&mut nodes, &mut globals)?;
     }
     let room = room.as_ref();
+    if let Some((tail, group, plan)) = room.and_then(|r| r.exit.as_ref()) {
+        let flags = block(root, super::super::FLAGS, 0x38)?;
+        if !flags.bytes.chunks_exact(0x38).nth(plan.flag)
+            .is_some_and(|row| row[4..].starts_with(b"nav_workertown_end\0"))
+        {
+            return Err(invalid("missing Workertown exit flag"));
+        }
+        exit::append(&mut nodes, &mut scripts, *tail, *group, slot, plan)?;
+    }
     let head = match room {
         Some(room) => actors::append(&mut nodes, &mut scripts, head, room)?,
         None => head,

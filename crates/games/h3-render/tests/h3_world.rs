@@ -536,6 +536,15 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
     four.blend = Some(51);
     let Some(got4) = draw(four.clone(), Some(&b), &m4) else { return };
     close(got4, expected(&four, sample(&SH), &m4), "four layers");
+    // Only bit 2 is set. All three maps live in the slots that standard
+    // materials use for the second albedo, alpha test and alpha multiplier.
+    let mut sparse = four.clone();
+    sparse.layers[1].drawn = false;
+    sparse.layers[3].drawn = false;
+    sparse.layers[2] = layer(40, Some(71), 0.8);
+    sparse.layers[2].maps[1] = Some(70);
+    let Some(only_third) = draw(sparse.clone(), Some(&b), &m4) else { return };
+    close(only_third, expected(&sparse, sample(&SH), &m4), "only the third terrain layer");
     let mut three = four.clone();
     three.layers[3] = Layer { drawn: false, ..Default::default() };
     let Some(got5) = draw(three.clone(), Some(&b), &m4) else { return };
@@ -671,6 +680,11 @@ fn h3_world_an_alpha_tested_part_is_cut_where_the_map_is_clear() {
     assert_eq!(cut, [0, 0, 0, 255], "clear alpha: the clear colour stays");
     let Some(kept) = draw(s(81), Some(&b), &m) else { return };
     close(kept, expected(&s(81), sample(&SH), &m), "opaque alpha");
+    // The opaque texel must still be cut by its second map, even though
+    // there is no terrain layer or bump to request the shared slot.
+    let multiplied = Halo3Shader { alpha_multiply: Some(80), ..s(81) };
+    let Some(masked) = draw(multiplied, Some(&b), &m) else { return };
+    assert_eq!(masked, cut, "clear alpha multiplier");
     assert!(reference::ALPHA_REFERENCE > 0.0 && 200.0 / 255.0 >= reference::ALPHA_REFERENCE);
 }
 

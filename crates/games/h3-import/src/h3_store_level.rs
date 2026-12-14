@@ -1236,7 +1236,7 @@ fn convert_and_enter<R: Read + Seek>(
             objects.losses.push((losses_key(&path), format!("Workertown encounter not scheduled: {why}")));
         } else {
             objects.losses.push((losses_key(&path),
-                "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), AI task objectives, conditional distance reinforcements and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
+                "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), task movement, the distance fire effect and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
         }
     }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi")
@@ -1248,7 +1248,7 @@ fn convert_and_enter<R: Read + Seek>(
             ).map_err(|e| format!("Warehouse encounter: {e}"))?;
         }
         objects.losses.push((losses_key(&path),
-            "Floodgate placement command scripts, reinforcements requiring dynamic task membership, objective transfers, Marine infection, elite insertion pods, phantoms, dialogue, music, insertion points, navigation prompts and Floodship outro films are not linked".to_owned()));
+            "Floodgate placement command scripts, reinforcements requiring dynamic task membership, objective movement orders including physical Flood dispersal to Warehouse, Marine infection, elite insertion pods, phantoms, dialogue, music, insertion points, navigation prompts outside the Workertown exit branch and Floodship outro films are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store

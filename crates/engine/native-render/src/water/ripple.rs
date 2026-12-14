@@ -492,7 +492,7 @@ impl Ripples {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: gfx::timing::pass_stamps("water ripple stamp").render(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -510,7 +510,7 @@ impl Ripples {
                 ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.5, g: 0.5, b: 0.5, a: 0.0 }), store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: gfx::timing::pass_stamps("water ripple step").render(),
             occlusion_query_set: None,
             multiview_mask: None,
         });

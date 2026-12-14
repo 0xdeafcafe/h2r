@@ -304,6 +304,13 @@ The waves carry buoyancy, so they are simulation state every peer shares: a func
 | The query: `WaveSurfaces::sample(position, tick)` gives the surface height and normal; `Bodies::depth` how far a point is under it | `sim-core/src/water.rs` |
 | The seam: `sim_core::water::bodies()`, the level's bodies; a game's loader registers, a map change clears | `native_render::water::sim::register` builds a body from a water pack and its texture pack; `native_world_glue` calls it beside `h3_render::water::install` |
 
+Registration consumes the body through `WaveBody::indexed`. Large sheets
+keep an XY grid of candidate triangles in source order (`sim-core/src/water/grid.rs`).
+A cell excludes a triangle only when a barycentric weight cannot meet the
+query's edge tolerance anywhere in the cell. The centre and each normal tap
+look up their own cell. Small sheets, heavily overlapping sheets and queries
+outside the index range use the full walk.
+
 The query takes the triangle of the surface holding the point's x and y (of several, the one whose height is nearest its z), mixes its corners' uv, amplitude, depth and shape coordinates, and adds the displaced rise times the normal's z to the surface's height. The normal is the slope of that height 0.05 world units either side. The forward and side shifts the vertex stage also makes do not change a point's height to first order and are left out; the painted global shape is read from its map as the shader does.
 
 The buoyancy step reads `Bodies`: `sim_objects::buoyancy::step_in(bodies, tick, floater, position, motion, dt, gravity)` takes each of a floating body's eight points (the corners of its water box) and, under the surface at the game tick, adds a push along the wave's normal of `mass / 8 / density * min(depth / box height, 1) * gravity` and a drag against the point's velocity, as a change of linear and angular velocity (the torque over a box's inertia).

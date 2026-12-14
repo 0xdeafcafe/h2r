@@ -456,6 +456,19 @@ fn disc_warehouse_room_a() {
     let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
     let mut program = Program::read(&mission.scenario.root).unwrap();
     let plan = workertown_to_warehouse(&set.main, &mission, &program).unwrap();
+    let distance = |p: &Program| workertown::distance::read(&set.main, &mission.scenario.root, p);
+    let branch = distance(&program).unwrap();
+    assert_eq!((branch.delay, branch.period, branch.limit, branch.count), (10, 1, 2, 4));
+    let i = program.script("sc_wt_distance", "dormant").unwrap();
+    // A matching name with the main-gate index must not address the distance squad.
+    let old = program.scripts[i].root.args[6].args[0].args[0].args[0].kind;
+    program.scripts[i].root.args[6].args[0].args[0].args[0].kind = Kind::Literal(0xa003_0000);
+    assert!(distance(&program).is_err());
+    program.scripts[i].root.args[6].args[0].args[0].args[0].kind = old;
+    let old = program.scripts[i].root.args[7].args[1].args[0].kind;
+    program.scripts[i].root.args[7].args[1].args[0].kind = Kind::Literal(0x2000_0035);
+    assert!(distance(&program).is_err());
+    program.scripts[i].root.args[7].args[1].args[0].kind = old;
     let read = |p: &Program, last| disposal::read(&mission, p, &plan, last);
     let (groups, steps) = read(&program, 6).unwrap();
     assert!(groups.squads.is_empty());
@@ -536,6 +549,34 @@ fn disc_warehouse_room_a() {
     assert!(read_floodgate_combat(&set.main, &mission, &program, &plan, &room.actors).is_err());
     program.scripts[at].root.args.swap(1, 6);
     let mut mission = mission;
+    let opening = crate::campaign::mission_opening(&set.main, &mission).unwrap();
+    let mut wt = read_workertown_waves(&set.main, &mission, &opening, WorkertownWaves::Infection).unwrap();
+    let exit = |wt: &Workertown| read_workertown_exit(&set.main, &mission, wt, &plan);
+    let gate = exit(&wt).unwrap();
+    assert_eq!((gate.group, gate.flag, gate.period, gate.limit, gate.timeout), (14,35,5,5,600));
+    let scatter = wt.program.script("sc_wt_disperse","dormant").unwrap();
+    wt.program.scripts[scatter].root.args[2].args[1].kind = Kind::Literal(0xbfff_0006);
+    assert!(exit(&wt).is_err());
+    wt.program.scripts[scatter].root.args[2].args[1].kind = Kind::Literal(0xbfff_0002);
+    let marker = wt.program.script("cs_wt_navpoint_end","dormant").unwrap();
+    wt.program.scripts[marker].root.args[0].args[2].kind = Kind::Literal(0);
+    assert!(exit(&wt).is_err());
+    drop(wt);
+    for (block, index, field, replacement) in [
+        ("squad_groups", 15, "parent_index", crate::tag::Value::Int(2)),
+        ("tasks", 4, "capacity", crate::tag::Value::Ints(vec![0, 1])),
+    ] {
+        let edit = |root: &mut Struct, value| {
+            let r = if block == "tasks" { row(root, "ai_objectives", 0) } else { root };
+            let target = row(r, block, index);
+            let at = target.def.index(field).unwrap();
+            std::mem::replace(&mut target.values[at], value)
+        };
+        let original = edit(&mut mission.scenario.root, replacement);
+        assert!(workertown::distance::read(&set.main, &mission.scenario.root, &program).is_err());
+        edit(&mut mission.scenario.root, original);
+    }
+
     let pure = read_lakebed_pure(&set.main, &mission, &program, &plan).unwrap();
     assert_eq!(pure.group, 34);
     assert!(pure.actors.squads.iter().map(|s| s.index).eq([43,45,46,47,48]));
