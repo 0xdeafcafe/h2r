@@ -1377,6 +1377,10 @@ fn run_configured(
     // Without local I/O the host has no speakers: audio is always the clock.
     #[cfg(not(feature = "local-io"))]
     let clock_only_audio = true;
+    sim_bridge::sim_sound::entries::skip_null_scene(
+        clock_only_audio && sim_mode.is_some()
+            && features.switches().implementation("sim.null-scene", true),
+    );
     #[cfg(not(feature = "local-io"))]
     let ds = opts.dsound
         .then(|| dsound_glue::install_clock_only(&loaded.runtime, &k, xbe_bytes))

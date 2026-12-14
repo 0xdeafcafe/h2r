@@ -443,6 +443,7 @@ pub struct Table {
     /// until boot gives it the mixer ([`set_host`]).
     host: Box<dyn TableHost>,
     host_connected: bool,
+    skip_null_scene: bool,
     /// A stop the host shortens ([`Table::hasten_stop`]).
     hastened: Option<Hastened>,
 }
@@ -481,6 +482,7 @@ impl Table {
             placed: BTreeMap::new(),
             host: Box::new(NullTableHost),
             host_connected: false,
+            skip_null_scene: false,
             hastened: None,
         }
     }
@@ -577,17 +579,27 @@ impl Table {
     /// `0x125b40`'s body: the events since the last frame to the host in
     /// the table's order, then the scene. Nothing here changes the table.
     pub fn service(&mut self, m: &mut dyn GuestMemory, tick: u32, ears: [Option<sim_sound::feed::Ear>; 4]) {
-        let sources = self.sounds.sources();
-        let mut gains = Vec::new();
-        // A fixed table supplies its own levels for standalone hosts and tests.
-        if self.levels.is_none() {
-            let master = match super::levels::mix_frame(m) {
+        // The clock and class transitions write to the guest even when no
+        // speaker consumes the scene. Fixed tables supply their own levels.
+        let master = if self.levels.is_none() {
+            match super::levels::mix_frame(m) {
                 Ok(master) => master,
                 Err(_) => {
                     self.ledger.refused_unreadable += 1;
                     None
                 }
-            };
+            }
+        } else {
+            None
+        };
+        if self.skip_null_scene && !self.host_connected {
+            self.ledger.service_events += self.outbox.len() as u64;
+            self.outbox.clear();
+            return;
+        }
+        let sources = self.sounds.sources();
+        let mut gains = Vec::new();
+        if self.levels.is_none() {
             let reader = GuestLevels::new(m);
             let unreadable = &mut self.ledger.refused_unreadable;
             let mut gain = |tag, selection, source: &SourceParams, drawn| {
@@ -720,6 +732,12 @@ pub static SHARED: LazyLock<Shared> = LazyLock::new(|| Arc::new(Mutex::new(Table
 
 pub fn lock(t: &Mutex<Table>) -> MutexGuard<'_, Table> {
     t.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Clock-only simulation can drain events without constructing a mixer scene.
+/// Connecting a host always takes precedence.
+pub fn skip_null_scene(skip: bool) {
+    lock(&SHARED).skip_null_scene = skip;
 }
 
 /// Give the process's table its host: boot's mixer feed, once the audio
@@ -1448,6 +1466,7 @@ pub async fn run(cx: Cx, table: Shared, entry: &'static Entry) -> EntryResult {
             Ok(Ret::new(0, 0))
         }
         Body::Service => {
+            let _service = timeline::sim_loop::work("sound_service");
             // 0x125c1e refreshes the cameras even on a frame without an
             // object/effect tick (0x18c07f supplies the other refresh).
             if cx.read(sound_on) {

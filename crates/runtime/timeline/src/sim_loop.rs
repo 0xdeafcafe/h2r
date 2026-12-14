@@ -27,6 +27,7 @@ const ROWS: &[&str] = &[
     "water",
     "poses",
     "sound_phase",
+    "sound_service",
     "idle_record",
     "report",
     "snapshot",

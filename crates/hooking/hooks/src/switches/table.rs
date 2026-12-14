@@ -85,6 +85,7 @@ pub const TABLE: &[Switch] = &[
     sw("impl.sim.present", On, "sim", "2026-11-27",
         "ticks with no local user skip the presentation phases (sim-bridge/src/present.rs); h2 sim diff of lockout-2v2 is identical over 9000 ticks"),
     sw("impl.sim.component-worker", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.null-scene", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.loop-items", Off, "sim", "2026-12-14", DIAGNOSTIC),
     sw("impl.sim.arena-hash", Off, "sim", "2026-11-20", DIAGNOSTIC),
     sw("impl.sim.frame-guard", Off, "sim", "2026-11-28",

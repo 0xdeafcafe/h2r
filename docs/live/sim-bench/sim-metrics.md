@@ -154,6 +154,7 @@ clocks bracket the driver a few instructions apart.
 | `snapshot`, `census`, `gameplay_hash`, `heap_digest`, `arena_hash`, `components`, `report` | Observation, verification and remaining tally work |
 | `bots`, `phantom` | Only pad sampling and action builds outside the driver. The corresponding `wall` totals include gathers inside the driver too |
 | `scheduler`, `pacer`, `other_threads`, `xapi`, `audio_clock`, `host` | Machine and DPC work, pacing, other guest threads, input, DirectSound and remaining host work. `slices` counts guest slices starting in a gap and `preemptions` counts those reported in a gap |
+| `sound_service` | Frame sound service, including listener refreshes and clock updates |
 | `frame_wait`, `guest` | Skipped frame wait checks and the remaining game thread slice, including guest dispatch and hooks |
 
 The optional [loop item observers](../../runtime/switches.md) split
