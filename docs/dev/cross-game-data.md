@@ -189,7 +189,8 @@ Worked rows, all from the one ladder:
 | `hud=halo3,weapons=halo2` | Halo 2’s SMG and battle rifle, `weapon.hud` | 2 | the matching SMG and battle rifle panels |
 | `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 2 | the SMG's panel |
 | `hud=halo1,weapons=halo2` | Halo 2's carbine, `weapon.hud` | 3 | Halo 1's pistol's (Halo 1 aliases the carbine to it) |
-| `hud=halo2,vehicles=halo3` | Halo 3's Warthog, `vehicle.prompts` | 2 | Halo 2's Warthog's seat entry prompts and flip prompt, seat by seat of a kind (a vehicle Halo 2 has no role for keeps its own: none-row) |
+| `hud=halo3,vehicles=halo3` | Halo 3's Mongoose, `vehicle.prompts` | none-row | its own prompts: each name carried into the HUD's string list with its stored text (`halo3\<name>`); the same under any HUD |
+| `hud=halo2,vehicles=halo3` | Halo 3's Warthog, `vehicle.prompts` | 2 | each prompt whose text no stored list holds: Halo 2's Warthog's, seat by seat of a kind; the rest its own, carried |
 | `hud=halo2,weapons=halo3` | Halo 3's turrets, `weapon.hud` | none-row | their own (Halo 2 says `none`) |
 | `hud=halo2,bipeds=halo3` | Halo 3's Elite, `unit.hud` | 2 | Halo 2's multiplayer Elite HUD |
 | `bipeds=halo2,gameplay=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |
@@ -206,14 +207,43 @@ when a model asks. The build selects parts by need, independently of the games i
 `SandboxSource` resolves the ladder when it opens (a gap fails the build
 there) and writes each fill into the image's copy of the tag as it reads
 it, by the facet's writer (`SandboxSource::fill`: `unit.hud` copies the
-donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its item prompt strings (`item +0xcc..+0xf0`, `sandbox_source::WEAPON_PROMPTS`); `vehicle.prompts` each seat's entry prompt (`seats[].enter_seat_string`, `vehi +0x1c8`, `+0x84`) and the flip prompt (`vehi +0x21c`),
+donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its item prompt strings (`item +0xcc..+0xf0`, `sandbox_source::WEAPON_PROMPTS`); `vehicle.prompts` each seat's entry prompt (`seats[].enter_seat_string`, `vehi +0x1c8`, `+0x84`) and the flip prompt (`vehi +0x21c`) (its own carried into the HUD's list where a stored list has the text, see [Vehicle prompts](#vehicle-prompts)),
 `weap +0x2b0`). It records:
 
 | Record | Where | Read by |
 |---|---|---|
 | per datum: each ladder facet's home after the build (`unit.hud` to `halo2`) | the image entry's `homes`, beside `formats` (`ImageEntry::homes`) | nothing yet; the seams' routing reads it in slice 5 |
 | per fill: object, facet, rung, donor (a fill whose value the object already had is left out) | `Applied::fills` | tests |
+| per prompt with no stored text: vehicle, name, why | `Applied::prompt_gaps`, logged once, printed by `h2 tags build` | the owner; tests |
 | the resolved rows | the image id | a changed donor is a new image |
+
+### Vehicle prompts
+
+The HUD finds a seat's entry prompt and the flip prompt by string id in
+the HUD globals' string list (`hudg +0x3f8`, a `unic`). That list is
+Halo 2's under every HUD model, so a prompt another game names has no row
+there. `sandbox_source::prompt_text` plans every ladder vehicle's prompts
+once per build:
+
+| The prompt's name | The vehicle's field | The HUD's list |
+|---|---|---|
+| one a Halo 2-model sandbox's vehicle names (Halo 1's vehicles name Halo 2's, `h1-objects` `rebuild::SEAT_PROMPT_FIELDS`) | as it is | holds it |
+| another's, with its text in a stored `unic` under the vehicle's sandbox prefix whose payload carries rows (`tag_writers::locales::rows_of`) | `<prefix><name>` (`halo3\mongoose_driver`): no clash with a Halo 2 name or another game's | gains the row with that text |
+| another's, with no stored text | the Halo 2 role donor's (`facets::facet_sandbox`, seat by seat of a kind) when the ladder fills the facet, else its own (no prompt) | unchanged; a gap in `Applied::prompt_gaps` |
+
+```
+vehicle  -> prompt_text::Plan -> vehi fields renamed
+store unic rows (H1TX v1) ----^      |
+hudg +0x3f8 unic + payload (H1TX v2: rows after its own range)
+  -> level_sandbox::settle -> locales::place_appended:
+     its English rows repeated at the table's end, the carried rows
+     after them, the English range moved to the run
+```
+
+The carried rows are English: the other eight ranges of the list stay
+as they are. A vehicle whose prompts are all its own is not a fill in
+`Applied::fills`; `Applied::carried_prompts` counts the rows the list
+gained.
 
 ### `h2 sandbox explain`
 

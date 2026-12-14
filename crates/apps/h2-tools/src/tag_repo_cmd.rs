@@ -578,6 +578,9 @@ fn build_sandbox(
         built.skies,
         started.elapsed()
     );
+    for gap in &a.prompt_gaps {
+        println!("  gap: {gap}");
+    }
     Ok(())
 }
 
