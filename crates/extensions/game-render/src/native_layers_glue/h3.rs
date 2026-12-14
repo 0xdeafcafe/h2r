@@ -31,7 +31,9 @@ pub(super) fn keyed(
     forward: [f32; 3],
     token: u64,
 ) -> Option<ObjectTransparents> {
-    let parts: Vec<(Owner, u8)> = ready.h3_transparents.iter().filter(|(o, _)| owners.contains(o)).copied().collect();
+    let mut parts: Vec<(Owner, u8)> = ready.h3_transparents.iter().filter(|(o, _)| owners.contains(o)).copied().collect();
+    // These parts bypass the layer cache that filters the other structure draws.
+    native_render::structure_toggles::retain_drawn(native_render::layers_load::TRANSPARENT_LAYER, &mut parts);
     if parts.is_empty() && ready.h3_water.is_none() {
         return objects;
     }
