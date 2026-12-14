@@ -746,6 +746,7 @@ mod tests {
         let mut next = App::new();
         next.set_data_root(data.path().to_owned());
         next.load_session_snapshot();
+        next.continue_session().unwrap();
         assert_eq!(next.chat_session(), Some(ID));
 
         // A value that is not a UUID is not opened.

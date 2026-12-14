@@ -459,6 +459,9 @@ pub struct Frame {
     /// A safe start on offer after a run that did not end
     /// (`App::begin_run`); Home shows it.
     pub safe_start: Option<super::restore::SafeStart>,
+    /// The last session, held at an ordinary start for Get Started's
+    /// Continue (`App::load_session_snapshot`, `App::continue_session`).
+    pub held_session: Option<super::restore::HeldSession>,
     /// The drawer tab the dock last agreed on with `drawer`: a change of
     /// `drawer` since moves the dock, else the dock's front drawer is it.
     pub drawer_seen: Option<Drawer>,

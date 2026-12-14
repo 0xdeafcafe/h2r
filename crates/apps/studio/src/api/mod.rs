@@ -1916,21 +1916,21 @@ fn safe_start(app: &mut App, p: &P) -> Reply {
     if !matches!(choice, "safe" | "restore") {
         return Err(err(code::INVALID_PARAMS, "choice is safe or restore"));
     }
-    let Some(offer) = app.frame.safe_start.as_ref() else {
+    if app.frame.safe_start.is_none() {
         return Err(err(
             code::REFUSED,
             "no safe start is on offer: Studio offers one only after a run that did not end",
         ));
-    };
-    let held = offer.json()["held"].as_bool().unwrap_or_default();
-    if choice == "safe" {
-        app.keep_safe_start();
-    } else {
-        app.restore_after_crash();
     }
+    let restored = if choice == "safe" {
+        app.keep_safe_start();
+        false
+    } else {
+        app.restore_after_crash().map_err(|why| err(code::REFUSED, why))?
+    };
     Ok(json!({
         "choice": choice,
-        "restored": choice == "restore" && held,
+        "restored": restored,
         "tool": tool_name(app.tool),
         "home": app.frame.home,
     }))

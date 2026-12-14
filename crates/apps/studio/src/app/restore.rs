@@ -2,6 +2,10 @@
 //! chain (docs/apps/studio/update.md, "Restarting Studio"). The window
 //! writes it to a file before it closes and the next Studio reads it
 //! (`--restore`, `crate::update::relaunch`).
+//!
+//! An ordinary start applies none of it: Get Started holds the session and
+//! its **Continue** reopens it only after [`App::continue_check`] passes
+//! (docs/apps/studio/home.md, "Get Started").
 
 use std::path::PathBuf;
 
@@ -17,19 +21,118 @@ const SESSION_LAST_GOOD: &str = "session.last-good.json";
 /// that is left means the run did not end.
 const RUNNING: &str = "running.marker";
 
-/// A safe start on offer after a run that did not end: Home over the
+/// A safe start on offer after a run that did not end: Get Started over the
 /// default layout, no game launched, and the session the crashed run left
-/// held back until it is asked for ([`App::restore_after_crash`]).
+/// held back ([`HeldSession`]) until it is asked for
+/// ([`App::restore_after_crash`]).
 #[derive(Debug, Default)]
 pub struct SafeStart {
-    pub(super) snapshot: Option<Value>,
+    /// A session is held for Restore.
+    pub(super) held: bool,
 }
 
 impl SafeStart {
     /// The offer as `session.status` answers it: whether a session is
     /// held for Restore.
     pub fn json(&self) -> Value {
-        json!({ "held": self.snapshot.is_some() })
+        json!({ "held": self.held })
+    }
+}
+
+/// The last session, read at an ordinary start and held for Get Started's
+/// Continue. Nothing of it applies until Continue's check passes.
+#[derive(Debug)]
+pub struct HeldSession {
+    pub(super) snapshot: Value,
+    /// Continue applied it and its level is still opening
+    /// ([`App::settle_continue`]).
+    pub(super) continuing: bool,
+    /// The last Continue did not reopen it: why, for Get Started.
+    pub(super) failed: Option<String>,
+}
+
+/// What Continue would reopen, and whether it checks out
+/// ([`App::continue_check`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContinuePlan {
+    /// The source the session had open.
+    pub source: Option<PathBuf>,
+    /// The level (map name) it had open.
+    pub level: Option<String>,
+    /// The package entry it had open, by key.
+    pub package: Option<String>,
+    /// The Tags repository was in front.
+    pub repository: bool,
+    /// The tool it showed.
+    pub tool: Option<String>,
+    /// Levels with a remembered tab.
+    pub tabs: usize,
+    /// The last run did not end (a safe start is on offer).
+    pub interrupted: bool,
+    /// Why Continue is off: what the session needs that is gone.
+    pub blockers: Vec<String>,
+    /// Parts that will not come back, said so rather than advertised.
+    pub left_out: Vec<String>,
+}
+
+impl ContinuePlan {
+    /// Continue may run.
+    pub fn ok(&self) -> bool {
+        self.blockers.is_empty()
+    }
+
+    /// Continue opens something past the layout: a level, a package or the
+    /// repository.
+    pub fn opens(&self) -> bool {
+        self.level.is_some() || self.package.is_some() || self.repository
+    }
+
+    /// The card's title: the package, the level, the repository, else the tool.
+    pub fn title(&self) -> String {
+        if let Some(key) = &self.package {
+            return key.clone();
+        }
+        if let Some(level) = &self.level {
+            return level.clone();
+        }
+        if self.repository {
+            return "Tags".to_owned();
+        }
+        self.tool.clone().unwrap_or_else(|| "The last layout".to_owned())
+    }
+
+    /// One line of what comes back: source, tool and level tabs.
+    pub fn line(&self) -> String {
+        let mut parts = Vec::new();
+        if let Some(source) = &self.source {
+            parts.push(source.file_name().map_or_else(|| source.display().to_string(), |n| n.to_string_lossy().into_owned()));
+        }
+        if let Some(tool) = &self.tool {
+            parts.push(tool.clone());
+        }
+        if self.tabs > 0 {
+            parts.push(super::frame::plural(self.tabs, "level tab", "level tabs"));
+        }
+        parts.push("layout".to_owned());
+        parts.join(" \u{b7} ")
+    }
+
+    /// As `get_started.read` answers it.
+    pub fn json(&self) -> Value {
+        json!({
+            "title": self.title(),
+            "line": self.line(),
+            "source": self.source.as_ref().map(|p| p.display().to_string()),
+            "level": self.level,
+            "package": self.package,
+            "repository": self.repository,
+            "tool": self.tool,
+            "tabs": self.tabs,
+            "interrupted": self.interrupted,
+            "ok": self.ok(),
+            "blockers": self.blockers,
+            "left_out": self.left_out,
+        })
     }
 }
 
@@ -127,28 +230,167 @@ impl App {
         }
     }
 
-    /// Restore the last session. With a safe start offered
-    /// ([`Self::begin_run`]) nothing is applied: Home shows over the
-    /// default layout, and the session waits for [`Self::restore_after_crash`].
+    /// An ordinary start: read the last session and hold it for Get
+    /// Started's Continue. Nothing is applied: Get Started shows over the
+    /// default layout and no game starts. With a safe start offered
+    /// ([`Self::begin_run`]) the held session is also the one
+    /// [`Self::restore_after_crash`] applies.
     pub fn load_session_snapshot(&mut self) {
         let snapshot = self.read_session();
         if let Some(offer) = self.frame.safe_start.as_mut() {
-            offer.snapshot = snapshot;
-            self.frame.home = true;
-            return;
+            offer.held = snapshot.is_some();
         }
-        match snapshot {
-            Some(snapshot) => self.apply_restore(&snapshot),
-            None => self.frame.home = true,
+        self.frame.held_session = snapshot.map(|snapshot| HeldSession { snapshot, continuing: false, failed: None });
+        self.frame.home = true;
+    }
+
+    /// The user has opened something of their own since the start: a
+    /// level, a package, a Halo 1 map, the repository or a document. The
+    /// held session is then no longer the one to keep.
+    fn moved_on(&self) -> bool {
+        self.loaded.is_some()
+            || self.opened_package.is_some()
+            || self.loaded_halo1().is_some()
+            || self.frame.repository
+            || self.front_doc().is_some()
+    }
+
+    /// A session is held and nothing has replaced it: the one on disk stays.
+    fn holding_session(&self) -> bool {
+        self.frame.held_session.is_some() && !self.moved_on()
+    }
+
+    /// What Continue would reopen and whether it checks out; `None` when
+    /// no session is held. Blockers are what the session needs that is gone
+    /// (its source, its level, its package, a readable file); parts that
+    /// cannot come back are left out and named.
+    pub fn continue_check(&self) -> Option<ContinuePlan> {
+        let held = self.frame.held_session.as_ref()?;
+        let snap = &held.snapshot;
+        let mut plan = ContinuePlan { interrupted: self.frame.safe_start.is_some(), ..ContinuePlan::default() };
+        if !snap.is_object() {
+            plan.blockers.push("The saved session is not readable.".to_owned());
+            return Some(plan);
         }
+        plan.source = snap["source"].as_str().map(PathBuf::from);
+        plan.package = snap["package"].as_str().map(str::to_owned);
+        plan.level = snap["map"].as_str().map(str::to_owned).filter(|_| plan.package.is_none());
+        plan.repository = snap["repository"].as_bool().unwrap_or_default();
+        plan.tabs = snap["level_tabs"].as_object().map_or(0, serde_json::Map::len);
+        match snap["tool"].as_str() {
+            Some(title) if ToolKind::ALL.iter().any(|t| t.title() == title) => plan.tool = Some(title.to_owned()),
+            Some(title) => plan.left_out.push(format!("The {title} tool, which this Studio does not have.")),
+            None => {}
+        }
+        if let Some(source) = &plan.source
+            && !source.exists()
+        {
+            plan.blockers.push(format!("Its source is gone: {}.", source.display()));
+        }
+        if let Some(key) = &plan.package
+            && !self.packages().iter().any(|p| &p.key() == key)
+        {
+            plan.blockers.push(format!("Its package {key} is no longer in the data folder."));
+        }
+        if let Some(map) = &plan.level {
+            let store = snap["store_level"].as_bool().unwrap_or_default();
+            let split = h1_store::key::split_map_name(map);
+            let open_source = self.source().filter(|s| Some(s.path()) == plan.source.as_deref());
+            if store {
+                if let Some((game, stem)) = split
+                    && !self.store_holds(game, stem)
+                {
+                    plan.blockers.push(format!("{map} is no longer in the tag store: import its source again."));
+                }
+            } else if let Some(source) = open_source
+                && source.location(map).is_err()
+                && !self.is_mappack_map(map)
+            {
+                plan.blockers.push(format!("{map} is no longer in {}.", source.path().display()));
+            }
+        }
+        if let Err(why) = chain_from(&snap["chain"]) {
+            plan.left_out.push(format!("The navigation history ({why})."));
+        }
+        if let Some(id) = snap["cinematic_draft"].as_u64() {
+            let kept = super::cinematic_drafts::saved(&self.data_root()).is_ok_and(|drafts| drafts.iter().any(|d| d.id == id));
+            if !kept {
+                plan.left_out.push("The cinematic draft, which is no longer saved.".to_owned());
+            }
+        }
+        if snap["game_window"]["placement"].as_str() == Some("window") {
+            plan.left_out.push("The game's own window: press Play to start the game.".to_owned());
+        }
+        Some(plan)
+    }
+
+    /// Get Started's Continue: check the held session, then apply it. The
+    /// game is never started and its own window never reopened. Refused,
+    /// with the check's blockers, when it does not check out; the session
+    /// stays held either way until its level lands ([`Self::settle_continue`]).
+    pub fn continue_session(&mut self) -> Result<ContinuePlan, String> {
+        let plan = self.continue_check().ok_or("No session is held: there is nothing to continue.")?;
+        if !plan.ok() {
+            return Err(plan.blockers.join(" "));
+        }
+        let held = self.frame.held_session.as_mut().expect("checked above");
+        held.failed = None;
+        let mut snapshot = held.snapshot.clone();
+        // A game launch is never replayed: the frame stays, the pop-out goes.
+        if let Some(window) = snapshot["game_window"].as_object_mut() {
+            window.remove("placement");
+        }
+        self.frame.safe_start = None;
+        self.apply_restore(&snapshot);
+        if plan.opens() && !plan.repository {
+            self.frame.home = false;
+            if let Some(held) = self.frame.held_session.as_mut() {
+                held.continuing = true;
+            }
+        } else {
+            self.frame.held_session = None;
+        }
+        Ok(plan)
+    }
+
+    /// Between frames, after a Continue: once nothing is opening, a level
+    /// that landed ends the held session; one that did not brings Get
+    /// Started back with why, the session still held and on disk. True when
+    /// it changed what shows.
+    pub fn settle_continue(&mut self) -> bool {
+        let Some(held) = self.frame.held_session.as_ref() else { return false };
+        if !held.continuing || self.loads.busy() || self.pending().is_some() {
+            return false;
+        }
+        if self.moved_on() {
+            self.frame.held_session = None;
+            return false;
+        }
+        let held = self.frame.held_session.as_mut().expect("checked above");
+        held.continuing = false;
+        held.failed = Some("The last session did not reopen. The log says why; choose Continue to try again or pick something else.".to_owned());
+        self.frame.home = true;
+        true
+    }
+
+    /// Why the last Continue did not reopen the session, while it is held.
+    pub fn continue_failed(&self) -> Option<&str> {
+        self.frame.held_session.as_ref()?.failed.as_deref()
+    }
+
+    /// Get Started's Forget: drop the held session; the next clean close
+    /// writes over it.
+    pub fn forget_held_session(&mut self) {
+        self.frame.held_session = None;
     }
 
     /// Write the session atomically (a temporary file, then a rename) and
     /// keep the one it replaces, when readable, as `session.last-good.json`.
-    /// While a safe start is still on offer the session on disk is the one
-    /// the crashed run left and stays as it is.
+    /// While a safe start is still on offer, or a held session has not been
+    /// replaced by something the user opened, the session on disk stays as
+    /// it is.
     pub fn save_session_snapshot(&self) -> std::io::Result<()> {
-        if self.frame.safe_start.is_some() {
+        if self.frame.safe_start.is_some() || self.holding_session() {
             return Ok(());
         }
         let dir = self.session_dir();
@@ -192,16 +434,21 @@ impl App {
     /// stays as `session.last-good.json`.
     pub fn keep_safe_start(&mut self) {
         self.frame.safe_start = None;
+        self.frame.held_session = None;
     }
 
-    /// The safe start is declined: restore the session the crashed run
-    /// left, as a normal start does.
-    pub fn restore_after_crash(&mut self) {
-        if let Some(offer) = self.frame.safe_start.take()
-            && let Some(snapshot) = offer.snapshot
-        {
-            self.apply_restore(&snapshot);
+    /// The safe start is declined: Continue the session the crashed run
+    /// left, checked as Get Started's Continue is. True when a session was
+    /// applied; refused, the offer still open, when it does not check out.
+    pub fn restore_after_crash(&mut self) -> Result<bool, String> {
+        if self.frame.safe_start.is_none() {
+            return Ok(false);
         }
+        if self.frame.held_session.is_none() {
+            self.frame.safe_start = None;
+            return Ok(false);
+        }
+        self.continue_session().map(|_| true)
     }
 
     /// Open what [`Self::restore_snapshot`] kept. A source or level that
@@ -359,6 +606,7 @@ mod tests {
         let mut next = App::new();
         next.set_data_root(data.path().to_owned());
         next.load_session_snapshot();
+        next.continue_session().unwrap();
         assert_eq!(next.tool, ToolKind::UiScreens);
         assert_eq!(next.bench_share, app.bench_share);
         assert_eq!(crate::app::bench_share::split(&next), Split::Narrow);
@@ -416,6 +664,7 @@ mod tests {
         let mut next = App::new();
         next.set_data_root(data.path().to_owned());
         next.load_session_snapshot();
+        next.continue_session().unwrap();
         assert_eq!(next.tool, ToolKind::UiScreens, "the last good copy was used");
     }
 
@@ -447,7 +696,7 @@ mod tests {
         let before = std::fs::read(data.path().join("studio").join(SESSION)).unwrap();
         crashed.save_session_snapshot().unwrap();
         assert_eq!(std::fs::read(data.path().join("studio").join(SESSION)).unwrap(), before);
-        crashed.restore_after_crash();
+        assert_eq!(crashed.restore_after_crash(), Ok(true));
         assert!(crashed.frame.safe_start.is_none());
         assert_eq!(crashed.tool, ToolKind::UiScreens);
         crashed.end_run();
@@ -469,5 +718,132 @@ mod tests {
         named.set_data_root(data.path().to_owned());
         named.begin_run(false);
         assert!(named.frame.safe_start.is_none());
+    }
+
+    /// Write `snap` as the saved session under `data`.
+    fn write_session(data: &std::path::Path, snap: &Value) {
+        let dir = data.join("studio");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(SESSION), snap.to_string()).unwrap();
+    }
+
+    /// An ordinary start over `data`: the session read and held.
+    fn ordinary_start(data: &std::path::Path) -> App {
+        let mut app = App::new();
+        app.set_data_root(data.to_owned());
+        app.load_session_snapshot();
+        app
+    }
+
+    #[test]
+    fn an_ordinary_start_holds_the_session_for_continue_and_keeps_it_on_disk() {
+        let data = tempfile::tempdir().unwrap();
+        saved(data.path());
+        let mut app = ordinary_start(data.path());
+        assert!(app.frame.home, "Get Started shows");
+        assert_ne!(app.tool, ToolKind::UiScreens, "nothing is applied before Continue");
+        assert!(app.frame.safe_start.is_none(), "a clean start offers no safe start");
+        let plan = app.continue_check().expect("a session is held");
+        assert!(plan.ok(), "{plan:?}");
+        assert!(!plan.interrupted);
+        assert_eq!(plan.tool.as_deref(), Some(ToolKind::UiScreens.title()));
+        // Quitting from Get Started keeps the held session for the next start.
+        let before = std::fs::read(data.path().join("studio").join(SESSION)).unwrap();
+        app.save_session_snapshot().unwrap();
+        assert_eq!(std::fs::read(data.path().join("studio").join(SESSION)).unwrap(), before);
+        // Continue applies it and, with nothing to open, lets it go.
+        let plan = app.continue_session().unwrap();
+        assert!(!plan.opens());
+        assert_eq!(app.tool, ToolKind::UiScreens);
+        assert!(app.continue_check().is_none());
+    }
+
+    #[test]
+    fn an_empty_install_holds_nothing_and_continue_is_refused() {
+        let data = tempfile::tempdir().unwrap();
+        let mut app = ordinary_start(data.path());
+        assert!(app.frame.home);
+        assert!(app.continue_check().is_none());
+        assert!(app.continue_session().is_err());
+    }
+
+    #[test]
+    fn continue_is_refused_when_the_source_or_package_is_gone() {
+        let data = tempfile::tempdir().unwrap();
+        let gone = data.path().join("gone.iso");
+        write_session(data.path(), &json!({"source": gone.display().to_string(), "map": "lockout", "tool": ToolKind::Hud.title()}));
+        let mut app = ordinary_start(data.path());
+        let plan = app.continue_check().unwrap();
+        assert!(!plan.ok());
+        assert_eq!(plan.level.as_deref(), Some("lockout"));
+        assert!(plan.blockers[0].contains("gone.iso"), "{plan:?}");
+        let why = app.continue_session().unwrap_err();
+        assert!(why.contains("gone.iso"), "{why}");
+        assert_ne!(app.tool, ToolKind::Hud, "a refused Continue applies nothing");
+        assert!(app.continue_check().is_some(), "the session stays held");
+
+        write_session(data.path(), &json!({"package": "street-pass"}));
+        let app = ordinary_start(data.path());
+        let plan = app.continue_check().unwrap();
+        assert_eq!(plan.title(), "street-pass");
+        assert!(plan.blockers[0].contains("street-pass"), "{plan:?}");
+
+        std::fs::write(data.path().join("studio").join(SESSION), b"[1, 2]").unwrap();
+        let app = ordinary_start(data.path());
+        assert!(!app.continue_check().unwrap().ok(), "a session that is not an object");
+    }
+
+    #[test]
+    fn continue_names_what_will_not_come_back_and_never_reopens_the_game() {
+        let data = tempfile::tempdir().unwrap();
+        write_session(data.path(), &json!({
+            "tool": "Retired tool",
+            "cinematic_draft": 41,
+            "game_window": {"placement": "window", "rect": null},
+            "chain": {"links": [{"address": "nonsense", "scope": {"kind": "everywhere"}}]},
+        }));
+        let mut app = ordinary_start(data.path());
+        let plan = app.continue_check().unwrap();
+        assert!(plan.ok(), "left-out parts do not block: {plan:?}");
+        assert_eq!(plan.left_out.len(), 4, "{:?}", plan.left_out);
+        assert!(plan.left_out.iter().any(|l| l.contains("Play")));
+        assert!(plan.left_out.iter().any(|l| l.contains("cinematic draft")));
+        app.continue_session().unwrap();
+        assert_eq!(app.game_window.pending(), None, "the game's window is not asked for");
+        assert!(app.cinematic_drafts.active.is_none());
+    }
+
+    #[test]
+    fn a_continue_whose_level_does_not_land_brings_get_started_back() {
+        let data = tempfile::tempdir().unwrap();
+        let folder = data.path().join("maps");
+        std::fs::create_dir_all(&folder).unwrap();
+        write_session(data.path(), &json!({"source": folder.display().to_string(), "map": "nowhere"}));
+        let mut app = ordinary_start(data.path());
+        let plan = app.continue_session().unwrap();
+        assert!(plan.opens());
+        assert!(!app.frame.home, "Continue leaves Get Started");
+        app.wait_loads();
+        assert!(app.settle_continue());
+        assert!(app.frame.home, "the way back");
+        assert!(app.continue_failed().is_some());
+        assert!(app.continue_check().is_some(), "the session is still held");
+        let before = std::fs::read(data.path().join("studio").join(SESSION)).unwrap();
+        app.save_session_snapshot().unwrap();
+        assert_eq!(std::fs::read(data.path().join("studio").join(SESSION)).unwrap(), before, "and still on disk");
+        assert!(!app.settle_continue(), "settled once");
+    }
+
+    #[test]
+    fn opening_something_else_replaces_the_held_session() {
+        let data = tempfile::tempdir().unwrap();
+        saved(data.path());
+        let mut app = ordinary_start(data.path());
+        app.opened_package = Some("street-pass".into());
+        app.save_session_snapshot().unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(data.path().join("studio").join(SESSION)).unwrap()).unwrap();
+        assert_eq!(written["package"], "street-pass");
+        app.forget_held_session();
+        assert!(app.continue_check().is_none());
     }
 }
