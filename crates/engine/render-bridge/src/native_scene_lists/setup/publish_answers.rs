@@ -124,7 +124,7 @@ pub(super) fn functions(m: &dyn GuestMemory, tags: u32, handle: u32, body: u32) 
 }
 
 /// A tag's group (`+0` of its entry), when its entry names it.
-fn tag_group(m: &dyn GuestMemory, tags: u32, datum: u32) -> Option<u32> {
+pub(super) fn tag_group(m: &dyn GuestMemory, tags: u32, datum: u32) -> Option<u32> {
     tag(m, tags, datum).ok()?;
     m.u32(at(tags, (datum & 0xffff) * 16).ok()?).ok()
 }

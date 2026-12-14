@@ -366,23 +366,20 @@ fn light_class(
     // group. The frame path must select the same record-reading program
     // as an unplaced model under an active group. Class 3 can bind the
     // same vertex shader but no object lighting inputs at all.
-    let level_lit = published.is_some() && engine::render::level_light::claimed().is_some();
-    unplaced_class(m, lighting, level_lit)
+    let owner = if lighting == 0 { NONE } else { m.u32(lighting)? };
+    let level_lit = published.is_some() && owner != NONE && engine::render::level_light::claimed().is_some();
+    unplaced_class(owner, level_lit, |owner| {
+        let body = Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, owner)?;
+        Ok(m.u8(at(body, 7)?)? & 1 != 0)
+    })
 }
 
-fn unplaced_class(m: &dyn GuestMemory, lighting: u32, level_lit: bool) -> Result<u32> {
-    if lighting == 0 {
-        return Ok(3);
-    }
-    let owner = m.u32(lighting)?;
+/// Only an owned record without a level probe needs the body's default-light flag.
+fn unplaced_class(owner: u32, level_lit: bool, default_light: impl FnOnce(u32) -> Result<bool>) -> Result<u32> {
     if owner == NONE {
         return Ok(3);
     }
-    if level_lit {
-        return Ok(2);
-    }
-    let body = Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, owner)?;
-    Ok(if m.u8(at(body, 7)?)? & 1 != 0 { 2 } else { 3 })
+    Ok(if level_lit || default_light(owner)? { 2 } else { 3 })
 }
 
 /// The placed arm from the published group (`identity`: the model's tag
@@ -608,26 +605,14 @@ mod tests {
 
     #[test]
     fn a_level_probe_selects_the_lit_model_program_without_a_native_group() {
-        const LIGHT: u32 = 0x10000;
-        const POOL: u32 = 0x11000;
-        const SLOTS: u32 = 0x12000;
-        const BODY: u32 = 0x13000;
-        let mut mem = FakeGuest::new();
-        mem.put_u32(LIGHT, 0xe305_0000)
-            .put_u32(OBJECTS, POOL)
-            .put_u32(POOL + 0x24, 12)
-            .put_u32(POOL + 0x38, 1)
-            .put_u32(POOL + 0x44, SLOTS)
-            .put_u16(SLOTS, 0xe305)
-            .put_u32(SLOTS + 8, BODY)
-            .put_u8(BODY + 7, 0);
-        assert_eq!(unplaced_class(&mem, LIGHT, false), Ok(3));
-        assert_eq!(unplaced_class(&mem, LIGHT, true), Ok(2));
-        mem.put_u8(BODY + 7, 1);
-        assert_eq!(unplaced_class(&mem, LIGHT, false), Ok(2));
-        mem.put_u32(LIGHT, NONE);
-        assert_eq!(unplaced_class(&mem, LIGHT, true), Ok(3));
-        assert_eq!(unplaced_class(&mem, 0, true), Ok(3));
+        let owner = 0xe305_0000;
+        let no_read = |_| -> Result<bool> { panic!("unexpected body lookup") };
+        assert_eq!(unplaced_class(owner, true, no_read), Ok(2));
+        assert_eq!(unplaced_class(NONE, true, no_read), Ok(3));
+        assert_eq!(unplaced_class(NONE, false, no_read), Ok(3));
+        assert_eq!(unplaced_class(owner, false, |_| Ok(false)), Ok(3));
+        assert_eq!(unplaced_class(owner, false, |id| Ok(id == owner)), Ok(2));
+        assert_eq!(unplaced_class(owner, false, |_| Err(Refusal::Layout)), Err(Refusal::Layout));
     }
 
     #[test]
