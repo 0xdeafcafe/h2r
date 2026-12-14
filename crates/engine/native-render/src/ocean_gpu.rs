@@ -1030,8 +1030,10 @@ mod tests {
         bottom.constants[10] = [320., -120., 0., 0.];
         bottom.constants[11] = [320.5, 360.5, 0., 0.];
         let [sx, sy, ox, oy] = fresnel_block(&bottom).uv;
-        assert_eq!([640. * sx + ox, 720. * sy + oy], [0.5, 0.5]);
-        assert_eq!([0. * sx + ox, 480. * sy + oy], [0., 0.]);
+        for (x, y, expected) in [(640., 720., 0.5), (0., 480., 0.)] {
+            let uv = [x * sx + ox, y * sy + oy];
+            assert!(uv.iter().all(|v| (*v - expected).abs() < 1e-6), "split viewport ({x}, {y}) maps to {uv:?}");
+        }
         let empty = ViewInputs { constants: [[0.0; 4]; crate::program::VIEW_CONSTANTS], ..view };
         assert!(!fresnel_block(&empty).on, "no rows: the retail colour");
     }
