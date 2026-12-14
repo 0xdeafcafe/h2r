@@ -21,9 +21,18 @@ impl Play {
         app.light_bake.reload_outbox = false;
         let job = app.light_bake.reload_for.take();
         let method = agent_proto::method::LIGHTING_RELOAD;
+        let other_map = self.is_paired().then(|| app.light_bake.reload_refusal(job, self.map())).flatten();
         app.light_bake.reload = if !self.is_paired() {
             // No game to tell: its next load of the map reads the bundle.
             Reload::Idle
+        } else if let Some(why) = other_map {
+            // A reload only applies to its own map: the game's world is
+            // of another, and its next load of the baked map reads the
+            // bundle.
+            if let Some(job) = job {
+                app.light_bake.skip_reload(job, why.clone());
+            }
+            Reload::Refused(why)
         } else if !self.has_method(method) {
             Reload::Refused("the paired game has no lighting.reload (a build without the native renderer)".into())
         } else {
