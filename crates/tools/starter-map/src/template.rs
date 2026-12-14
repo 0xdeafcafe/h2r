@@ -318,6 +318,9 @@ pub struct Template {
     /// a `piece` brush is a crate like those of `pieces`.
     #[serde(default)]
     pub structure: Option<blockout_build::Document>,
+    /// Keep the base's sky and scenery palette, without its placements.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub base_environment: bool,
     /// Crates beside the structure: pieces a Forge session can move.
     #[serde(default)]
     pub pieces: Vec<Piece>,

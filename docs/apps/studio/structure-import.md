@@ -214,11 +214,15 @@ A bake is skipped, and the import stands lit flat, when `bake` is false, the bak
 
 | Method | Params | Answers |
 |---|---|---|
-| `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `seconds`, `timings` |
+| `structure.import` | `file` (a path on this machine), `title?`, `base_environment?` (default false), `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `seconds`, `timings` |
 | `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
 | `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes`, `seconds`, `timings` |
 
-`structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name. It is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
+`structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name.
+
+On a new map, `base_environment: true` uses the first sky and scenery palette of the base while clearing its placements. A missing first sky fails the build. Supplying `base_environment` with `map` is `INVALID_PARAMS`.
+
+The import is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
 
 ## Timings
 

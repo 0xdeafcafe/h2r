@@ -411,10 +411,22 @@ pub fn lost_block(line: &str) -> Option<u32> {
 
 /// The base's scenario made the stage's (module docs, step 2).
 pub fn edit_scenario(
+    tag: LooseTag,
+    base: &Base,
+    keys: &Keys,
+    layout: &Layout,
+) -> Result<(LooseTag, ScenarioEdit)> {
+    edit_scenario_with_scenery(tag, base, keys, layout, false)
+}
+
+/// Keep the scenery palette for a level designer to place from. The
+/// base's placements still go away along with the rest of the old level.
+pub fn edit_scenario_with_scenery(
     mut tag: LooseTag,
     base: &Base,
     keys: &Keys,
     layout: &Layout,
+    keep_scenery: bool,
 ) -> Result<(LooseTag, ScenarioEdit)> {
     let name = tag.key.to_string();
     let Body::Tree(tree) = &mut tag.body else {
@@ -493,6 +505,9 @@ pub fn edit_scenario(
         edit.cleared.push(((*what).to_owned(), dropped));
     }
     for &(at, size) in &h1_convert::fresh::BASE_PALETTES {
+        if keep_scenery && at == 0x58 {
+            continue;
+        }
         let Some(c) = child(tree, 0, at) else {
             continue;
         };

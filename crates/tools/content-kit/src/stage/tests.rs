@@ -489,6 +489,23 @@ fn the_facts_come_from_the_base() {
 }
 
 #[test]
+fn keeping_scenery_preserves_the_palette_and_clears_the_placements() {
+    use crate::stage::kit::Keys;
+    use crate::stage::map::{child, edit_scenario_with_scenery};
+    use tags::repo::{Body, TagSource, Value};
+
+    let (mut src, base) = base::make();
+    let scnr = src.read(&base.scenario).unwrap().unwrap();
+    let keys = Keys::new(&project().scenario);
+    let (scenario, edit) = edit_scenario_with_scenery(scnr, &base, &keys, &layout(), true).unwrap();
+    assert!(edit.cleared.iter().any(|(n, c)| n == "scenery" && *c == 1));
+    assert_eq!(edit.palette_entries, 0);
+    let Body::Tree(tree) = scenario.body else { panic!("missing scenario tree") };
+    let palette = &tree.nodes[child(&tree, 0, 0x58).unwrap() as usize];
+    assert!(matches!(palette.fields.as_slice(), [(4, Value::Ref(k))] if k.group.0 == *b"scen"));
+}
+
+#[test]
 fn the_map_is_built_on_an_invented_base() {
     use scenario_edit::BlockKind;
     use scenario_edit::scenario::{Scenario, Value};

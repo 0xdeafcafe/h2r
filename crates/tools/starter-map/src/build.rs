@@ -15,7 +15,7 @@ use serde::Serialize;
 use content_kit::stage::kit::{Facts, Keys};
 use content_kit::stage::timing::{self, Timing};
 use content_kit::stage::map::{
-    Base, Over, Project, Rebuild, Report as StageReport, edit_scenario, empty_block, git_checkout,
+    Base, Over, Project, Rebuild, Report as StageReport, child, edit_scenario_with_scenery, empty_block, git_checkout,
     keys_free_with, lost_block,
 };
 use tags::repo::{Body, TagKey, TagSource};
@@ -446,7 +446,22 @@ pub fn build_over_with(
             cleared.push((name.clone(), empty_block(tree, 0, *at)));
         }
     }
-    let (mut scnr, mut scenario_edit) = edit_scenario(scnr, base, &keys, &layout)?;
+    let sky = if template.base_environment {
+        let Body::Tree(tree) = &scnr.body else {
+            return Err(Error::Base(format!("{} is an alias", base.scenario)));
+        };
+        let first = child(tree, 0, content_kit::stage::sky::SKIES)
+            .and_then(|i| tree.nodes.get(i as usize))
+            .and_then(|n| n.fields.iter().find_map(|(offset, value)| match value {
+                tags::repo::Value::Ref(k) if *offset == 4 && k.group == FourCC(*b"sky ") => Some(k.clone()),
+                _ => None,
+            }));
+        Some(first.ok_or_else(|| Error::Base(format!("{} has no first sky", base.scenario)))?)
+    } else {
+        template.sky()
+    };
+    let (mut scnr, mut scenario_edit) =
+        edit_scenario_with_scenery(scnr, base, &keys, &layout, template.base_environment)?;
     scenario_edit.cleared.extend(cleared);
     let mut roots = Vec::new();
     let written_ai = match kind {
@@ -493,7 +508,7 @@ pub fn build_over_with(
             roots,
             key: key.clone(),
             brushed,
-            sky: template.sky(),
+            sky,
         },
     )?;
 
