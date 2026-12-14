@@ -38,6 +38,7 @@ struct State {
     info: Value,
     observation: Value,
     gate: Gate,
+    session_open: bool,
     trace: File,
     started: Instant,
     // A one-element mailbox. If session start or send is slow, replace the
@@ -57,6 +58,7 @@ impl State {
             info,
             observation: Value::Null,
             gate: Gate::default(),
+            session_open: false,
             trace,
             started: Instant::now(),
             push: None,
@@ -67,6 +69,24 @@ impl State {
 
     fn active(&self) -> bool {
         matches!(self.phase, "starting" | "playing" | "observing")
+    }
+
+    fn accepts_session(&self) -> bool {
+        self.session_open && matches!(self.phase, "observing" | "playing")
+    }
+
+    fn close_session(&mut self, error: Option<String>) {
+        self.session_open = false;
+        if let Some(decision) = self.gate.queued.take_if(|d| d.source == "rush") {
+            self.record(
+                json!({"kind":"cancel","source":"rush","decision":decision.id,
+                "reason":"session ended before the next game sample"}),
+            );
+        }
+        if let Some(error) = error {
+            self.info["brain_error"] = json!(error);
+            self.record(json!({"kind":"disconnect","error":error}));
+        }
     }
 
     fn record(&mut self, mut row: Value) {
@@ -80,6 +100,11 @@ impl State {
     }
 
     fn act(&mut self, source: &'static str, input: Value) -> Result<Value, String> {
+        // An accepted socket or a request already past API admission can
+        // outlive the session. Recheck under the same lock as submission.
+        if source == "rush" && !self.accepts_session() {
+            return Err("The Incursion Director session is closed".into());
+        }
         if !matches!(self.phase, "observing" | "playing") {
             return Err("Incursion is not taking decisions".into());
         }
@@ -115,10 +140,12 @@ impl Handle {
         self.worker.as_ref().is_some_and(|w| !w.is_finished())
     }
 
-    pub fn run_id(&self) -> Option<String> {
-        self.state.as_ref()?.lock().ok()?.info["run"]
-            .as_str()
-            .map(str::to_owned)
+    pub fn session_run_id(&self) -> Option<String> {
+        let state = self.state.as_ref()?.lock().ok()?;
+        if !self.running() || !state.accepts_session() {
+            return None;
+        }
+        state.info["run"].as_str().map(str::to_owned)
     }
 
     pub fn start(&mut self, endpoint: Endpoint, config: Config) -> Result<Value, String> {
@@ -136,13 +163,7 @@ impl Handle {
                     let session = config.clone();
                     let worker = thread::Builder::new()
                         .name("incursion-rush".into())
-                        .spawn(move || {
-                            if let Err(error) = send_observations(&ai, session, rx) {
-                                let mut state = ai.lock().unwrap();
-                                state.record(json!({"kind":"disconnect","error":error}));
-                                state.info["brain_error"] = json!(error);
-                            }
-                        })
+                        .spawn(move || send_observations(&ai, session, rx))
                         .map_err(|e| e.to_string())?;
                     let result = play::drive(&mut game, &task, &config, tx);
                     // No further game writes. Wait for this session to drop its
@@ -173,6 +194,7 @@ impl Handle {
             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
             if state.active() {
                 state.phase = "stopping";
+                state.close_session(None);
             }
         }
         self.status()
@@ -191,9 +213,13 @@ impl Handle {
         status
     }
 
-    pub fn observe(&self) -> Value {
+    pub fn observe(&self, from_session: bool) -> Value {
         self.state.as_ref().map_or(Value::Null, |state| {
-            state.lock().unwrap().observation.clone()
+            let state = state.lock().unwrap();
+            if from_session && !state.accepts_session() {
+                return Value::Null;
+            }
+            state.observation.clone()
         })
     }
 
@@ -227,21 +253,39 @@ impl Drop for Handle {
 
 // The first wakeup follows a validated game sample. A failed connection
 // never starts a paid conversation. Every later wakeup is non-blocking.
-fn send_observations(
-    shared: &Shared,
-    config: Config,
-    rx: mpsc::Receiver<()>,
-) -> Result<(), String> {
+fn send_observations(shared: &Shared, config: Config, rx: mpsc::Receiver<()>) {
     if rx.recv().is_err() || !shared.lock().unwrap().active() {
-        return Ok(());
+        return;
     }
-    let mut brain = brain::Brain::start(&config)?;
+    match brain::Brain::start(&config) {
+        Ok(brain) => run_session(shared, rx, brain),
+        Err(error) => shared.lock().unwrap().close_session(Some(error)),
+    }
+}
+
+fn run_session(shared: &Shared, rx: mpsc::Receiver<()>, mut brain: brain::Brain) {
     {
         let mut state = shared.lock().unwrap();
+        if !state.active() {
+            return;
+        }
+        state.session_open = state.info["source"] == "rush";
         let session = brain.session();
         state.info["session"] = json!(session);
         state.record(json!({"kind":"session","session":session}));
     }
+    let result = pump_session(shared, rx, &mut brain);
+    // Revoke the socket and pending decision atomically. Rush stop and
+    // watcher join can block, so drop the brain only after unlocking.
+    shared.lock().unwrap().close_session(result.err());
+    drop(brain);
+}
+
+fn pump_session(
+    shared: &Shared,
+    rx: mpsc::Receiver<()>,
+    brain: &mut brain::Brain,
+) -> Result<(), String> {
     loop {
         let next = {
             let mut state = shared.lock().unwrap();
@@ -258,9 +302,7 @@ fn send_observations(
             let mut state = shared.lock().unwrap();
             state
                 .record(json!({"kind":"push","observation":obs["observation"],"tick":obs["tick"]}));
-            if config.scripted
-                && let Some(input) = brain.take_scripted()
-            {
+            if let Some(input) = brain.take_scripted() {
                 let _ = state.act("scripted", input);
             }
         }

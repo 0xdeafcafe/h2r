@@ -104,7 +104,8 @@ request and sends the latest observation when the turn ends. Studio
 limits a session to 150 pushes.
 
 If the opening turn exceeds 60 seconds or a later turn exceeds 30 seconds,
-Studio stops that session. It records the timeout in the trace's
+Studio refuses further session calls and cancels any queued Rush decision
+before stopping that session. It records the timeout in the trace's
 `disconnect` row and reports `brain_error`. The game keeps the checked route.
 
 The session runs `"$H2_STUDIO_EDITOR" call` with an explicit

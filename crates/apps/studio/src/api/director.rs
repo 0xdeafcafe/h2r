@@ -213,7 +213,7 @@ impl Provider for DirectorApi {
         Some(match method {
             m::DIRECTOR_INCURSION => incursion(app, params),
             m::INCURSION_OBS => {
-                let obs = app.incursion.observe();
+                let obs = app.incursion.observe(from_director());
                 if !app.incursion.running() || obs.is_null() || params["run"] != obs["run"] {
                     Err(err(code::REFUSED, "no observation for this Incursion run"))
                 } else {

@@ -342,6 +342,124 @@ mod tests {
     }
 
     #[test]
+    fn timeout_revokes_pending_and_connected_calls_before_a_slow_stop() {
+        use super::super::{Handle, State, run_session};
+        use crate::{
+            App,
+            api::{Api, server},
+            app::rush_run::Runner,
+        };
+        use std::{
+            sync::{Arc, Mutex, mpsc},
+            thread,
+        };
+
+        let timeout = Duration::from_secs(5);
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        let mut api = Api::new();
+        let mut state = State::new(&Config {
+            dir: dir.path().into(),
+            run_id: "a".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        state.phase = "playing";
+        state.session_open = true;
+        state.observation = json!({"run":"a","epoch":17,"tick":9,"observation":2,"revision":0});
+        let request = |n| {
+            json!({"run":"a","epoch":17,"revision":0,"observation":n,
+            "action":"wait","reason":"watch the route"})
+        };
+        state.gate.observe(1, 0, 8);
+        state.gate.observe(2, 0, 9);
+        state.act("rush", request(1)).unwrap();
+        let shared = Arc::new(Mutex::new(state));
+
+        // Hold an already-connected client's second decision in the API
+        // queue until the acceptor is closed and Rush is stopping.
+        let (studio, incoming) = server::listen(&dir.path().join("o")).unwrap();
+        let path = dir.path().join("i");
+        let listener = studio.incursion_door().listen(&path, "a").unwrap();
+        let client = thread::spawn(move || {
+            let mut client = studio_proto::cli::connect(&path).unwrap();
+            client.set_timeout(Some(timeout)).unwrap();
+            client.call(studio_proto::method::INCURSION_ACT, request(2))
+        });
+        let pending = incoming.recv_timeout(timeout).unwrap();
+        let (stopping, stopped) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let resume = Mutex::new(resume);
+        let runner: Runner = Arc::new(move |inv| {
+            match inv.args[1].as_str() {
+                "start" => {}
+                "wait" => return Ok((false, "nothing happened".into())),
+                "stop" => {
+                    stopping.send(()).unwrap();
+                    let _ = resume.lock().unwrap().recv_timeout(timeout);
+                }
+                other => panic!("unexpected operation {other}"),
+            }
+            Ok((true, String::new()))
+        });
+        let spec = SessionSpec {
+            id: new_session_id(),
+            ..Default::default()
+        };
+        let brain = Brain {
+            rush: Some(RushBrain::launch("rush".into(), runner, spec).unwrap()),
+            listener: Some(listener),
+            lease: None,
+            pushes: 1,
+            waiting_since: Some(Instant::now() - TURN_TIMEOUT),
+            fixture: Fixture::default(),
+            queued: None,
+        };
+        let (wake, rx) = mpsc::channel();
+        let task = shared.clone();
+        app.incursion = Handle {
+            state: Some(shared.clone()),
+            worker: Some(thread::spawn(move || run_session(&task, rx, brain))),
+        };
+        wake.send(()).unwrap();
+        stopped.recv_timeout(timeout).unwrap();
+        {
+            let state = shared
+                .try_lock()
+                .expect("Rush stop must not block the game");
+            assert!(
+                state.info["brain_error"]
+                    .as_str()
+                    .unwrap()
+                    .contains("timed out")
+            );
+            assert!(state.gate.queued.is_none());
+        }
+        let (tx, rx) = mpsc::channel();
+        tx.send(pending).unwrap();
+        assert_eq!(api.pump(&mut app, &rx), 1);
+        let Err(agent_proto::CallError::Rpc(error)) = client.join().unwrap() else {
+            panic!("late request should be refused");
+        };
+        assert_eq!(error.data.unwrap()["why"], "wrong_run");
+        assert!(
+            app.incursion
+                .act_session(request(2))
+                .unwrap_err()
+                .contains("closed")
+        );
+        assert!(app.incursion.observe(true).is_null());
+        assert_eq!(app.incursion.observe(false)["observation"], 2);
+        assert!(app.incursion.act(request(2)).is_ok());
+        release.send(()).unwrap();
+        drop(app);
+        assert_eq!(
+            shared.lock().unwrap().gate.queued.as_ref().unwrap().source,
+            "owner"
+        );
+    }
+
+    #[test]
     fn one_codex_session_uses_only_the_private_editor_socket_and_stops_on_drop() {
         use crate::app::rush_run::Runner;
         use std::sync::{Arc, Mutex, mpsc};

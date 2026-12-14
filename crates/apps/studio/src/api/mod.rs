@@ -1791,11 +1791,7 @@ impl Api {
             }));
         }
         if let scope::Actor::Incursion(run) = &inc.actor {
-            let state = app.incursion.status();
-            let active = app.incursion.run_id().filter(|_| {
-                app.incursion.running() && state["source"] == "rush" && state["brain_error"].is_null()
-                    && matches!(state["state"].as_str(), Some("observing" | "playing"))
-            });
+            let active = app.incursion.session_run_id();
             if let Some(e) = scope::incursion_refusal(&inc.request, run, active.as_deref()) {
                 return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
             }
