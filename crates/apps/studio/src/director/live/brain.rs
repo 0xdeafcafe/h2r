@@ -10,11 +10,16 @@ use crate::director::brain::{
 };
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 mod recovery;
 
 /// Bounded even if the player leaves a match running indefinitely.
 const PUSH_LIMIT: u32 = 150;
+// Use wall time even if the game pauses. A stalled conversation must
+// neither block the next place nor hold its tool socket indefinitely.
+const OPENING_TIMEOUT: Duration = Duration::from_secs(60);
+const TURN_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, Default)]
 pub struct Config {
@@ -33,7 +38,7 @@ pub struct Brain {
     rush: Option<RushBrain>,
     lease: Option<recovery::Lease>,
     pushes: u32,
-    awaiting_turn: bool,
+    waiting_since: Option<Instant>,
     fixture: Fixture,
     queued: Option<Value>,
 }
@@ -102,7 +107,7 @@ impl Brain {
             rush,
             lease,
             pushes: 0,
-            awaiting_turn: !config.scripted,
+            waiting_since: (!config.scripted).then(Instant::now),
             fixture: Fixture::default(),
             queued: None,
         })
@@ -115,7 +120,7 @@ impl Brain {
     }
 
     pub fn ready(&self) -> bool {
-        !self.awaiting_turn
+        self.waiting_since.is_none()
     }
 
     pub fn push(&mut self, observation: &Value) -> Result<(), String> {
@@ -135,18 +140,35 @@ impl Brain {
             ))
             .map_err(|e| format!("Incursion push: {e}"))?;
         self.pushes += 1;
-        self.awaiting_turn = true;
+        self.waiting_since = Some(Instant::now());
         Ok(())
     }
 
     pub fn poll(&mut self) -> Result<(), String> {
+        self.poll_at(Instant::now())
+    }
+
+    fn poll_at(&mut self, now: Instant) -> Result<(), String> {
         if let Some(brain) = &mut self.rush {
             for event in brain.poll() {
                 match event {
-                    BrainEvent::TurnEnded { .. } => self.awaiting_turn = false,
+                    BrainEvent::TurnEnded { .. } => self.waiting_since = None,
                     BrainEvent::Words(_) => {}
                     BrainEvent::Gone => return Err("The Incursion session ended".to_owned()),
                 }
+            }
+        }
+        if let Some(since) = self.waiting_since {
+            let (turn, limit) = if self.pushes == 0 {
+                ("opening turn".to_owned(), OPENING_TIMEOUT)
+            } else {
+                (format!("turn after push {}", self.pushes), TURN_TIMEOUT)
+            };
+            if now.saturating_duration_since(since) >= limit {
+                return Err(format!(
+                    "Incursion {turn} timed out after {} seconds",
+                    limit.as_secs()
+                ));
             }
         }
         Ok(())
@@ -269,6 +291,57 @@ mod tests {
     }
 
     #[test]
+    fn quiet_opening_and_later_turns_end_only_the_matching_session() {
+        use crate::app::rush_run::{Runner, stop_args};
+        use std::sync::{Arc, Mutex};
+        for (opening, seconds) in [(true, 60), (false, 30)] {
+            let stops = Arc::new(Mutex::new(Vec::new()));
+            let calls = stops.clone();
+            let runner: Runner = Arc::new(move |inv| {
+                match inv.args[1].as_str() {
+                    "wait" => return Ok((false, "nothing happened".into())),
+                    "stop" => calls.lock().unwrap().push(inv.args.clone()),
+                    "start" | "send" => {}
+                    other => panic!("unexpected operation {other}"),
+                }
+                Ok((true, String::new()))
+            });
+            let id = new_session_id();
+            let spec = SessionSpec {
+                id: id.clone(),
+                ..Default::default()
+            };
+            let mut brain = Brain {
+                rush: Some(RushBrain::launch("rush".into(), runner, spec).unwrap()),
+                listener: None,
+                lease: None,
+                pushes: 0,
+                waiting_since: opening.then(Instant::now),
+                fixture: Fixture::default(),
+                queued: None,
+            };
+            if !opening {
+                brain.push(&json!({"observation":1,"tick":1})).unwrap();
+            }
+            let deadline = brain.waiting_since.unwrap() + Duration::from_secs(seconds);
+            brain.poll_at(deadline - Duration::from_millis(1)).unwrap();
+            assert!(!brain.ready());
+            let error = brain.poll_at(deadline).unwrap_err();
+            assert!(error.contains(&format!("timed out after {seconds} seconds")));
+            assert_eq!(error.contains("opening turn"), opening);
+            drop(brain);
+            assert_eq!(*stops.lock().unwrap(), [stop_args(&id)]);
+        }
+        let mut scripted = Brain::start(&Config {
+            scripted: true,
+            ..Default::default()
+        })
+        .unwrap();
+        scripted.poll_at(Instant::now() + OPENING_TIMEOUT).unwrap();
+        assert!(scripted.ready());
+    }
+
+    #[test]
     fn one_codex_session_uses_only_the_private_editor_socket_and_stops_on_drop() {
         use crate::app::rush_run::Runner;
         use std::sync::{Arc, Mutex, mpsc};
@@ -319,7 +392,7 @@ mod tests {
             listener: None,
             lease: None,
             pushes: 0,
-            awaiting_turn: true,
+            waiting_since: Some(Instant::now()),
             fixture: Fixture::default(),
             queued: None,
         };
