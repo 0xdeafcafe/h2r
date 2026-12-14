@@ -288,7 +288,6 @@ pub(super) const TABLE: &[(u32, u8, u8, u8)] = &[
     (0x000e18d0, EAX | EBX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000e1a80, EAX, EAX | EBX | ESI | EDI, EAX | EBX | ESI | EDI), // sim-native
     (0x000e2e90, EAX | EBX | EDI, EAX | EBX | EDI, EAX | EBX | EDI), // sim-native
-    (0x000e3380, EBX | ESI | EDI, EBX | ESI | EDI, EBX | ESI | EDI), // sim-native
     (0x000e3700, EAX, EAX, EAX), // sim-native
     (0x000e3910, EAX, EAX, EAX), // sim-native
     (0x000e4300, EAX, EAX, EAX), // sim-native
