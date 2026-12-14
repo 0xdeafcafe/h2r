@@ -4074,6 +4074,7 @@ dependencies = [
  "sim-collision",
  "sim-collision-bridge",
  "sim-objects",
+ "timeline",
  "vr-grip",
  "vr-tuning",
  "wgpu",
@@ -4831,6 +4832,7 @@ dependencies = [
  "native-render",
  "shaders",
  "tags",
+ "timeline",
  "wgpu",
 ]
 
@@ -5577,6 +5579,7 @@ dependencies = [
  "frame-types",
  "input",
  "serde",
+ "timeline",
  "vr-tuning",
 ]
 
@@ -13293,6 +13296,7 @@ dependencies = [
  "tag-writers",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
  "toml 0.9.12+spec-1.1.0",
  "ui-prim",
  "variants",

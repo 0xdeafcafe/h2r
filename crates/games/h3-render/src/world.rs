@@ -61,8 +61,8 @@ pub struct Camera {
 /// Seconds since the first call: the clock the animated parameters
 /// (`SelfIllum::animation`) run on, wall time, as the water's.
 pub fn clock_seconds() -> f32 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+    static START: std::sync::OnceLock<timeline::host_clock::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(timeline::host_clock::Instant::now).elapsed().as_secs_f32()
 }
 
 impl Camera {

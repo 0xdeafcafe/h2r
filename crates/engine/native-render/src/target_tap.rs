@@ -10,7 +10,8 @@
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use timeline::host_clock::Instant;
 
 use frame_types::TargetRef;
 

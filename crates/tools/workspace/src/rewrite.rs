@@ -476,7 +476,7 @@ impl PackageRewrite {
         // A hit: the tidy sweep expires entries by their last use.
         for p in [&splice, &self.files(base, key)?.1] {
             if let Ok(f) = std::fs::File::options().write(true).open(p) {
-                let _ = f.set_modified(std::time::SystemTime::now());
+                let _ = f.set_modified(timeline::host_clock::system_now());
             }
         }
         Some((overlay, receipt, splice))
