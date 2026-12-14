@@ -1747,6 +1747,11 @@ pub mod text {
     /// The font for fullscreen, half and quarter screen (a byte each,
     /// E `0x22a9a4`..`0x22a9ae`; [`super::TEXT_FONT`]).
     pub const FONTS: usize = 0x30;
+    /// The text's scale for fullscreen, half and quarter screen (`f32`
+    /// each). Halo 2's draw does not read them; the native overlay scales a
+    /// converted definition's text by them
+    /// (`hud_kit_core::walk::TextPlace::scale`), and 0 is no scale.
+    pub const SCALES: [usize; 3] = [0x34, 0x38, 0x3c];
     /// Offsets (two `i16`) for fullscreen, half and quarter screen
     /// (`0x22ab46`, `0x22ab38`, `0x22ab2a`).
     pub const OFFSETS: [usize; 3] = [0x40, 0x44, 0x48];
@@ -1780,6 +1785,11 @@ pub struct TextWidget {
     pub string: &'static str,
     pub justification: u16,
     pub offset: (i16, i16),
+    /// [`text::FONTS`]: the font byte of every screen mode ([`TEXT_FONT`]).
+    pub font: u8,
+    /// [`text::SCALES`]: the text's scale in every screen mode; `None`
+    /// writes 0, drawn at the font's own size.
+    pub scale: Option<f32>,
 }
 
 impl TextWidget {
@@ -1792,7 +1802,12 @@ impl TextWidget {
         w[text::FLAGS..text::FLAGS + 2].copy_from_slice(&self.flags.to_le_bytes());
         w[text::JUSTIFICATION..text::JUSTIFICATION + 2]
             .copy_from_slice(&self.justification.to_le_bytes());
-        w[text::FONTS..text::FONTS + 3].fill(TEXT_FONT);
+        w[text::FONTS..text::FONTS + 3].fill(self.font);
+        if let Some(scale) = self.scale {
+            for at in text::SCALES {
+                w[at..at + 4].copy_from_slice(&scale.to_le_bytes());
+            }
+        }
         for at in text::OFFSETS {
             w[at..at + 2].copy_from_slice(&self.offset.0.to_le_bytes());
             w[at + 2..at + 4].copy_from_slice(&self.offset.1.to_le_bytes());
@@ -2024,6 +2039,13 @@ pub fn grenade_number_colour(b: &[u8]) -> Result<u32> {
 /// writes 0, as retail `frag_count` and `plasma_count` hold.
 pub const TEXT_FONT: u8 = 0;
 
+/// The nominal size of the font [`TEXT_FONT`] picks: `conduit-13`'s 13,
+/// the size in its file's name (V: `maps\fonts\font_table.txt`). A text
+/// converted from another game's Conduit of nominal size `n` draws in it
+/// at `n / TEXT_FONT_SIZE` ([`text::SCALES`]), its ink ([`TEXT_DIGIT_INK`])
+/// and advance scaled alike.
+pub const TEXT_FONT_SIZE: f32 = 13.0;
+
 /// The rows of `conduit-13`'s digits that have ink, from the text's top
 /// (start inclusive, end exclusive). The draw (E `0x22aa16`) puts the
 /// text's rectangle top at the widget's point (`+0x10` the y, the
@@ -2211,6 +2233,8 @@ pub(crate) fn weapon_number_with_spacing(
         string: TEXT_INPUT1,
         justification: JUSTIFY_RIGHT,
         offset,
+        font: TEXT_FONT,
+        scale: None,
     })
 }
 

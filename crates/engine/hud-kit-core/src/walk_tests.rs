@@ -684,6 +684,12 @@ fn a_text_widget_is_placed_at_its_anchor_plus_its_offset() {
     let t = text_widget(&w, &[0.0; 4], &FULL, None, &no_effects).unwrap().unwrap();
     assert_eq!((t.font, t.justification, t.string), (Some(8), 2, 0x0500_0abc));
     assert_eq!(t.basis.origin, [580.0, 450.0]);
+    // A scale of 0 or below is none.
+    assert_eq!(t.scale, None);
+    put_f32(&mut w, 0x34, 0.59);
+    assert_eq!(text_widget(&w, &[0.0; 4], &FULL, None, &no_effects).unwrap().unwrap().scale, Some(0.59));
+    put_f32(&mut w, 0x34, -1.0);
+    assert_eq!(text_widget(&w, &[0.0; 4], &FULL, None, &no_effects).unwrap().unwrap().scale, None);
     put_u32(&mut w, 0x28, 0);
     assert_eq!(text_widget(&w, &[0.0; 4], &FULL, None, &no_effects), Ok(None));
 }
