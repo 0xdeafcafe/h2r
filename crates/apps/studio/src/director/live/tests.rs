@@ -227,6 +227,17 @@ impl Game {
     fn on_sample(&mut self) {
         let mut state = self.shared.lock().unwrap();
         let obs = state.observation.clone();
+        if state.info["source"] == "neural" {
+            assert!(!state.session_open && state.push.is_none());
+            assert_eq!(obs["traversal"], true);
+            assert_eq!(obs["can_redirect"], false);
+            if self.tick == 42 {
+                assert_eq!(obs["index"], 2);
+                state.phase = "stopping";
+            }
+            assert!(self.tick <= 42);
+            return;
+        }
         let n = obs["observation"].as_u64().unwrap();
         let r = obs["revision"].as_u64().unwrap();
         match self.tick {
@@ -363,6 +374,14 @@ impl GameLink for Game {
             }
             "world.object" => json!({"object":{"kind":"player","id":"player.0","unit":"0001"}}),
             "sim.objects" => {
+                if matches!(self.tick, 6 | 12 | 18)
+                    && self.shared.lock().unwrap().info["source"] == "neural"
+                {
+                    let x = 76 + self.tick * 2 / 3;
+                    return Ok(json!({"at":{"map_ticks":now},"objects":[
+                        {"id":"0x0001","kind":"bipd","position":[0,0,0],"parent":"0x0002"},
+                        {"id":"0x0002","kind":"vehi","position":[x,24,9]}]}));
+                }
                 let x = match self.tick {
                     0 => -3,
                     6 => 26,
@@ -475,13 +494,23 @@ fn trial_result(
     fault: Fault,
     traversal: bool,
 ) -> (Game, Vec<Value>, Result<(), String>) {
+    trial_source(observe_only, fault, traversal, None)
+}
+
+fn trial_source(
+    observe_only: bool,
+    fault: Fault,
+    traversal: bool,
+    neural_seed: Option<u32>,
+) -> (Game, Vec<Value>, Result<(), String>) {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {
         run_id: "trial".into(),
         dir: dir.path().to_owned(),
         observe_only,
         traversal,
-        scripted: true,
+        scripted: neural_seed.is_none(),
+        neural_seed,
         ..Default::default()
     };
     let shared = Arc::new(Mutex::new(State::new(&config).unwrap()));
@@ -646,4 +675,95 @@ fn defeated_patrol_keeps_its_control_and_a_rejected_successor_leaves_a_route() {
         .map(|row| row["why"].as_str().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(exits, ["canyon_exit", "earned_exit", "bypass_exit"]);
+}
+
+#[test]
+fn compose_rejects_bad_dimensions_and_values_before_solving() {
+    let row = json!([0.5, 0.5, 0, 0, 0, 0]);
+    for signals in [
+        json!([]),
+        json!(vec![row.clone(); 5]),
+        json!([[0, 0]]),
+        json!([row, [0, 0, 0, 0, 0, 1.000000001]]),
+        json!([[0, 0, 0, 0, -0.1, 0]]),
+        json!([[0, 0, 0, 0, 0, "0"]]),
+    ] {
+        assert!(
+            compose(&json!({"seed":42,"signals":signals}))
+                .unwrap_err()
+                .contains("signals")
+        );
+    }
+    for seed in [json!(-1), json!(4294967296u64), json!(0.5), Value::Null] {
+        assert!(
+            compose(&json!({"seed":seed,"signals":[row]}))
+                .unwrap_err()
+                .contains("seed")
+        );
+    }
+}
+
+#[test]
+fn composed_designs_replay_with_the_same_reports_and_only_accepted_history() {
+    let result =
+        compose(&json!({"seed":42,"signals":[[1,1,0,0,0,0],[0.5,0.3,0.7,0,1,0]]})).unwrap();
+    let journey = result["journey"].as_array().unwrap();
+    assert_eq!(journey.len(), 2);
+    for (i, leg) in journey.iter().enumerate() {
+        assert_eq!(leg["index"], i + 1);
+        assert_eq!(leg["policy"]["history_len"], i);
+        assert_eq!(leg["attempt"], leg["rejections"].as_array().unwrap().len());
+        assert_eq!(leg["seam_checked"], true);
+        let design = &leg["plan"]["design"];
+        assert_eq!(design["shape"].as_array().unwrap().len(), 8);
+        let replay = geometry(i as u32 + 1, Some(design), None).unwrap();
+        assert_eq!(replay["report"], leg["report"]);
+    }
+}
+
+#[test]
+fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
+    let config = Config {
+        neural_seed: Some(42),
+        traversal: true,
+        ..Default::default()
+    };
+    assert!(matches!(brain::Brain::start(&config), Err(e) if e.contains("without a session")));
+    let (_, _, result) = trial_source(false, Fault::None, false, Some(42));
+    assert!(result.unwrap_err().contains("traversal"));
+    for fault in [Fault::None, Fault::RejectFirst] {
+        let (game, rows, result) = trial_source(false, fault, true, Some(42));
+        result.unwrap();
+        assert_eq!(game.redirects, 0);
+        assert_eq!(game.starts.len(), 2);
+        assert!(
+            game.starts
+                .iter()
+                .all(|s| s["traversal"] == true && s["arrivals"] == json!([]))
+        );
+        assert!(
+            rows.iter()
+                .all(|r| r["kind"] != "session" && r["kind"] != "push")
+        );
+        assert!(rows.iter().any(|r| r["kind"] == "proposal"
+            && r["policy"]["signals"] == json!([1.0, 1.0, 0.0, 0.0, 0.0, 0.0])));
+        assert!(rows.iter().any(|r| r["kind"] == "apply"
+            && r["source"] == "neural"
+            && r["result"]["supersedes"].is_number()));
+        let mut history = Vec::<Value>::new();
+        for row in rows {
+            match row["kind"].as_str() {
+                Some("reveal") => {
+                    let backup = fault == Fault::RejectFirst && history.is_empty();
+                    assert_eq!(row["source"], if backup { "fallback" } else { "neural" });
+                    assert_eq!(row["plan"]["design"]["shape"].is_null(), backup);
+                    history.push(row["plan"]["design"].clone());
+                }
+                Some("obs") => assert_eq!(row["obs"]["history"], json!(history)),
+                Some("proposal") => assert_eq!(row["policy"]["history_len"], history.len()),
+                _ => {}
+            }
+        }
+        assert_eq!(history.len(), 2);
+    }
 }

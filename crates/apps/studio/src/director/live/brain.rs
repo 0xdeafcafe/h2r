@@ -27,6 +27,7 @@ pub struct Config {
     pub observe_only: bool,
     pub traversal: bool,
     pub scripted: bool,
+    pub neural_seed: Option<u32>,
     pub dir: PathBuf,
     pub socket: PathBuf,
     pub rush: PathBuf,
@@ -34,6 +35,16 @@ pub struct Config {
 }
 
 impl Config {
+    pub(super) fn source(&self) -> &'static str {
+        if self.neural_seed.is_some() {
+            "neural"
+        } else if self.scripted {
+            "scripted"
+        } else {
+            "rush"
+        }
+    }
+
     pub(super) fn mode(&self) -> &'static str {
         if self.observe_only {
             "observe_only"
@@ -101,6 +112,9 @@ fn session_spec(config: &Config) -> Result<SessionSpec, String> {
 
 impl Brain {
     pub fn start(config: &Config) -> Result<Self, String> {
+        if config.neural_seed.is_some() {
+            return Err("The neural Director runs locally without a session".into());
+        }
         let (listener, rush, lease) = if config.scripted {
             (None, None, None)
         } else {

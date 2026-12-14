@@ -46,6 +46,15 @@ impl Default for Plan {
     }
 }
 
+impl Plan {
+    pub fn validate(&self) -> Result<(), String> {
+        if !(1..=4).contains(&self.squad_size) {
+            return Err("squad_size must be 1..4".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Action {
@@ -167,9 +176,7 @@ impl Gate {
                 if !stamp.can_plan || current["can_plan"] != true {
                     return Err("no unpublished destination".into());
                 }
-                if !(1..=4).contains(&plan.squad_size) {
-                    return Err("squad_size must be 1..4".into());
-                }
+                plan.validate()?;
             }
             Action::Redirect { target } => {
                 let encounter = &current["encounter"];

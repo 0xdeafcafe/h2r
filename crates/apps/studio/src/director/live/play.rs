@@ -2,6 +2,7 @@
 //! held across geometry work, game waits, or publication.
 use super::{
     Config, Shared,
+    creative::{self, Director},
     gate::{Action, Decision, Plan, Zone},
     place::{self, MAX_INDEX, Place},
     watch::{Watch, remember},
@@ -135,6 +136,7 @@ struct Run {
     spare: Option<Prepared>,
     encounter: Value,
     watch: Watch,
+    director: Option<Director>,
     redirect_zone: Option<Zone>,
     recent: VecDeque<Value>,
 }
@@ -152,6 +154,7 @@ impl Run {
             spare: Prepared::spare(1)?,
             encounter: Value::Null,
             watch: Watch::default(),
+            director: None,
             redirect_zone: None,
             recent: VecDeque::new(),
         })
@@ -196,6 +199,9 @@ impl Run {
         let zone = self.zone(sample, observe_only);
         let forced = self.exclude_visit(sample);
         self.watch.sample(sample, zone, forced);
+        if let Some(director) = &mut self.director {
+            director.sample(&self.place, &self.watch, sample, forced);
+        }
         let status = &self.encounter;
         self.redirect_zone = match zone {
             "deck" => Some(Zone::Deck),
@@ -275,7 +281,7 @@ impl Run {
             value["source"] = json!(p.source);
             value
         });
-        let obs = json!({
+        let mut obs = json!({
             "run":config.run_id,"epoch":self.epoch,"revision":self.revision,
             "observation":id,"tick":tick,"index":self.index,"observe_only":config.observe_only,
             "mode":config.mode(),"traversal":self.traversal,
@@ -292,6 +298,16 @@ impl Run {
                 "terminal":self.index==MAX_INDEX,
                 "distance":sample.pos.filter(|_|!config.observe_only).map(|p|(self.place.reveal_x-p[0]).max(0.).round())},
             "events":self.watch.events,"route":self.watch.route,"recent":self.recent,
+        });
+        // Even the first local fit runs outside the game state lock. Only
+        // the next sample can consume the resulting stamped decision.
+        let proposal = self.director.as_mut().and_then(|director| {
+            obs["signals"] = json!(director.signals());
+            obs["history"] = json!(director.history);
+            if !can_plan || sample.dead || sample.pos.is_none() {
+                return None;
+            }
+            director.propose(config.neural_seed?, tick)
         });
         let mut state = shared.lock().unwrap();
         if !state.active() {
@@ -311,11 +327,25 @@ impl Run {
             can_redirect,
         );
         state.record(json!({"kind":"obs","obs":obs}));
-        if self.watch.due(tick, config.scripted) {
+        if self.director.is_none() && self.watch.due(tick, config.scripted) {
             state.push = Some(obs.clone());
             let _ = tx.try_send(());
         }
         state.observation = obs;
+        if let Some((plan, receipt)) = proposal {
+            let mut input = json!(plan);
+            input["action"] = json!("plan");
+            input["reason"] = json!("Local traversal proposal from the observed route");
+            for field in ["run", "epoch", "revision", "observation"] {
+                input[field] = state.observation[field].clone();
+            }
+            let queued = state.act("neural", input);
+            if queued.is_err() {
+                self.director.as_mut().unwrap().applied(false);
+            }
+            state.record(json!({"kind":"proposal","observation":id,"policy":receipt,
+                "decision":queued.as_ref().ok().map(|q| &q["decision"]),"error":queued.as_ref().err()}));
+        }
     }
 
     fn act(
@@ -333,7 +363,7 @@ impl Run {
                 if self.watch.answered() {
                     return Err("visit already answered".into());
                 }
-                let place = place::build(self.index + 1, &plan.design)?;
+                let place = creative::checked(&self.place, self.index + 1, plan)?;
                 // Keep the last good plan on every failure.
                 let supersedes = self
                     .pending
@@ -372,6 +402,11 @@ impl Run {
         let decision = shared.lock().unwrap().gate.queued.take();
         if let Some(d) = decision {
             let outcome = self.act(link, &d, tick);
+            if d.source == "neural"
+                && let Some(director) = &mut self.director
+            {
+                director.applied(outcome.is_ok());
+            }
             if d.visit.is_some() && outcome.is_ok() {
                 self.watch.respond(match &d.request.action {
                     Action::Plan(_) => "plan",
@@ -474,6 +509,7 @@ impl Run {
             )
         };
         let backup = self.spare.take().ok_or("no checked continuation")?;
+        place::seam(&self.place, &backup.place)?;
         if !shared.lock().unwrap().active() {
             return Ok(());
         }
@@ -541,6 +577,11 @@ impl Run {
         self.revision += 1;
         self.index = index;
         self.watch.interrupt();
+        if let Some(director) = &mut self.director {
+            // Only the acknowledged publication enters model history. This
+            // includes the actual spare if the proposed upload was refused.
+            director.commit(plan.design);
+        }
         {
             let mut state = shared.lock().unwrap();
             state.record(
@@ -616,6 +657,10 @@ pub(super) fn drive(
     config: &Config,
     tx: SyncSender<()>,
 ) -> Result<(), String> {
+    if config.neural_seed.is_some() && (!config.traversal || config.observe_only || config.scripted)
+    {
+        return Err("The neural Director requires traversal only".into());
+    }
     let epoch = driver::epoch(link)?;
     if !config.observe_only {
         if !link.has(ENCOUNTER) || !link.has(STATUS) {
@@ -646,6 +691,7 @@ pub(super) fn drive(
         }
     }
     let mut run = Run::new(epoch, config.traversal)?;
+    run.director = config.neural_seed.map(|_| Director::default());
     let first = driver::sample(link, epoch, None)?;
     if !config.observe_only
         && (first.dead
@@ -715,6 +761,9 @@ impl Run {
         while shared.lock().unwrap().active() {
             let Some(mut sample) = driver::next_live(link, self.epoch, tick)? else {
                 self.watch.interrupt();
+                if let Some(director) = &mut self.director {
+                    director.interrupt();
+                }
                 continue;
             };
             if !shared.lock().unwrap().active() {

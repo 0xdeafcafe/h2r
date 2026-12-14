@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 // Map ticks, independent of wall time and the cadence of model turns.
 const DWELL: u64 = 120;
 const SETTLE: u64 = 30;
-const MAX_GAP: u64 = 30;
+pub(super) const MAX_GAP: u64 = 30;
 
 struct Stay {
     id: u64,
@@ -74,6 +74,11 @@ impl Watch {
     pub fn opportunity(&self) -> Option<u64> {
         let s = self.stay.as_ref()?;
         (s.qualified && s.response.is_none()).then_some(s.id)
+    }
+
+    pub fn interest(&self) -> Option<(&'static str, bool)> {
+        let stay = self.stay.as_ref().filter(|s| s.qualified)?;
+        Some((stay.zone, stay.returning))
     }
 
     pub fn respond(&mut self, action: &'static str) {
