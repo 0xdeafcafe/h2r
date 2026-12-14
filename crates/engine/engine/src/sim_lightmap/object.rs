@@ -450,7 +450,7 @@ fn sample_traced<M: Memory, J: Collide<M>>(
 
 /// How far below the last start [`point`] starts again, and how often:
 /// the single direction's ray is 10 units long (`[0x004406e4]`), so three
-/// starts reach 28.5 units below the point.
+/// starts reach 29 units below the point.
 const POINT_DROP: f32 = 9.5;
 const POINT_STARTS: usize = 3;
 

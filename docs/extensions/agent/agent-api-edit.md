@@ -447,7 +447,7 @@ and the methods, tested there). The methods follow
 | `world.patch.state` | act | `{ids, solid?, reveal?, epoch?, confirm_peers?}` | `{changed, live, drawn, collides, bodies}` |
 | `world.patch.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides, bodies}` |
 | `world.patch.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
-| `world.patches` | read | `{id?, data?}` | `{rev, patches: [{id, at, z0, min, max, holes, solid, reveal, materials, slot}], drawn, collides, bodies, body}` |
+| `world.patches` | read | `{id?, data?}` | `{rev, patches: [{id, at, z0, min, max, holes, solid, reveal, materials, slot, light}], drawn, collides, bodies, body}` |
 | `world.patch.at` | read | `{at: [x, y]}` | `{id, cell: [c, r], z, normal, hole, solid}`, or `{id: null}` |
 | `world.ground` | read | `{at: [x, y], step, size: [nx, ny], top?, depth?, live?}` | `{at, step, size, z, material, hits, live}` |
 
@@ -514,6 +514,28 @@ is not solid. `world.patch.at` reads the patch's own grid, solid or not:
 a patch's far edge belongs to the next patch. `body` is as in
 `world.instances`, with `patch_keys` (the keys of patch triangles among
 `keys`) and `clipped` (patch keys a query left out at its cap).
+
+`light` is the light the renderer draws the patch with
+([terrain-patches.md](../../engine/sim-collision/terrain-patches.md),
+"Draw"), `null` until the patch has been drawn:
+
+| Field | Holds |
+|---|---|
+| `source` | `sample`: at least one of the patch's five points (corners, then centre) has the level's lightmap under it. `default`: none has, and the patch draws its picture whole |
+| `samples` | how many of the five are the level's own, 0 to 5; the rest take the mean of those |
+| `light` | the mean lightmap texel of the five, `[r, g, b]` at half range: 0.5 draws the picture whole |
+| `albedo` | the mean base map texel of the level's ground under them, the tint of a detail picture |
+| `ambient` | the share of `light` every slope takes (half) |
+| `primary` | the share that follows the slope, times the live light's strength under Lighting Dynamic; level ground under the sun draws `ambient + primary` |
+| `direction` | the way the primary light travels, a unit vector (the negative of the world's sun) |
+
+The colours are in the units of an object's lighting record, so they
+compare with `render.object`'s `lighting` stage
+([agent-api-render-checks.md](agent-api-render-checks.md)) for an object
+on the level's ground beside the patch: `light` and `albedo` against the
+`light` and `albedo` its `ray` sampled (the same sampler, a point apart),
+and `direction` against its `primary_direction`. A patch on a level's open
+lightmapped ground reads `source: "sample"`, `samples: 5`.
 
 `world.ground` samples the level's ground on a grid, for a builder that
 blends a patch into it. Sample `(c, r)` is at `(x + c * step, y + r * step)`;

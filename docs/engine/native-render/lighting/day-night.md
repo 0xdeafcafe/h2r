@@ -126,6 +126,10 @@ by `sun.scale`. The weight follows the sun's disc fade or the moon's
 share of sunlight. `SunBlock::tinted` carries the light's colour.
 `day_cycle::night_light` supplies the night hemisphere and moonlight
 to [cluster lighting](dynamic-cluster-light.md).
+The live terrain patches take the same strength on their slope term
+(`game-render` `terrain_light::live_strength`,
+[terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw");
+the share every slope takes stays the retail lightmap's.
 
 | Time on Coagulation (ring) | Strength on the arm |
 |---|---|

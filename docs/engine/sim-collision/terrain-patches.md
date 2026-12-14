@@ -1,6 +1,6 @@
 # Terrain patches
 
-Status: Partly built. The grid, the set and the point, ray, box and track queries are built; the wire, the query's extra arm and the Havok keys are separate slices; the draw is built (`game-render` `terrain_draw`, [native-objects-programs.md](../native-render/objects/native-objects-programs.md#terrain-patches)).
+Status: Partly built. The grid, the set and the point, ray, box and track queries are built; the wire, the query's extra arm and the Havok keys are separate slices; the draw is built (`game-render` `terrain_draw` and `terrain_light`, "Draw", [native-objects-programs.md](../native-render/objects/native-objects-programs.md#terrain-patches)).
 Code: `crates/engine/sim-collision/src/patches.rs` (`Grid`, `Set`, `publish`, `height`, `segment`, `in_box`, `along`, `face`). Tests: `crates/engine/sim-collision/src/patches/tests.rs`.
 Switch: none.
 
@@ -57,6 +57,36 @@ The first grid for a lattice cell wins; grids past 256 are dropped. `publish` ap
 
 `in_box` and `along` append keys `(slot, generation, cell, triangle)` as `(u8, u8, u16, u8)`, with cell `r * 64 + c`. They keep the first `cap` keys found and sort what the call appended, ascending, the order of the live key. `cap` counts this call's keys, not those already in `out`. Both reject by z at patch and cell.
 
+## Draw
+
+`game-render` `terrain_draw` draws a patch as one model on the bodies' stage ([native-objects-programs.md](../native-render/objects/native-objects-programs.md#terrain-patches)), lit by the level's lightmap under it (`terrain_light`), so new ground has the brightness and hue of the level's ground beside it.
+
+```
+ 5 points a patch: 4 corners + centre, 0.05 wu under the surface
+      │ ask                                engine::render::ground_light
+      ▼
+ one ray down a point (10 wu, up to 3 starts 9.5 wu apart)       sim_lightmap::object::point
+      │ answer: lightmap texel L, the level's base map texel B    (the object light pass, 16 points a call)
+      ▼
+ blended a vertex: corners bilinear + the centre's difference x 16u(1-u)v(1-v)
+      own = 2L          a base map picture       (the level's pass: surface x L x 2)
+      own = 2L x 2B     a detail picture         (the level's pass: detail x base x 2)
+      ▼
+ models.wgsl: picture x own x (0.5 + 0.5 x strength x min(n.l / max(l.z, 0.25), 2))
+```
+
+| Rule | Where |
+|---|---|
+| A corner is one point for the four patches that share it, so neighbours draw the same light along an edge; the centre's term is zero on every edge | `terrain_light::POINTS`, `blend`; tests `neighbours_share_their_corner_points_and_ask_each_once`, `the_blend_is_the_corners_along_an_edge_and_the_centre_in_the_middle` |
+| Level ground under the sun draws `picture x own`, the level's lit colour. A slope facing the light is brighter, up to 1.5 times; one facing away draws half | `AMBIENT_SHARE`, `lighting`, `model_gpu::lit`; tests `a_flat_patch_under_a_known_sample_draws_the_levels_lit_colour`, `a_slope_facing_the_sun_is_brighter_than_one_facing_away` |
+| A point with no answer (not sampled yet, or no level ground within reach below it) takes the mean of the patch's others; a patch with none draws `own` 1, the picture whole | `PatchLight::of`, `DEFAULT_LIGHT`; test `a_patch_with_no_sample_draws_the_default_and_a_missing_point_takes_the_others` |
+| A point is asked once; one answered with nothing is asked again when its height moves 0.5 wu | `Samples::wanted` |
+| Under Lighting Dynamic the slope's term takes the strength of the light that casts over the level's own sun; under every other lighting it is 1 | `terrain_light::live_strength` ([day-night.md](../native-render/lighting/day-night.md), "Strength") |
+| A shader on a `detail_blend` template draws its first detail map, tinted by the level's base map texel at the points; any other draws its base map | `instance_draw::picture_index`, `terrain_light::vertex_lights` |
+| The instances' `draft` light model is flat and carries no light a vertex | `instance_draw` test `each_light_model_is_a_group_and_draft_is_flat` |
+
+`world.patches` reports each patch's light ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md), "Live terrain patches").
+
 ## Rules and limits
 
 | Rule | Where |
@@ -72,6 +102,8 @@ The first grid for a lattice cell wins; grids past 256 are dropped. `publish` ap
 |---|---|
 | Queries, keys and generations behave as above | Test: `crates/engine/sim-collision/src/patches/tests.rs` |
 | Slot, generation and key layout | Design |
+| The draw's light, blend, slope term and report | Test: `game-render` `terrain_light::tests`, `terrain_draw::tests`; `native-render` `model_gpu::tests`; `agent` `hot::patches` tests |
+| The level's pass is surface x lightmap x 2, and a `detail_blend` ground is detail x base x 2 | Tool: `h2 shader coagulation 'scenarios\shaders\multi\halo\coagulation\coag_ground'` (template `tex_bump_detail_blend_detail`) |
 
 ## Not verified
 
@@ -79,6 +111,10 @@ The first grid for a lattice cell wins; grids past 256 are dropped. `publish` ap
 |---|---|
 | A ray exactly on a patch's far edge with no neighbour misses | a test beside a seam in a running match |
 | Dropping a duplicate lattice cell and patches past 256 inside `publish` suits the wire layer | the wire slice refuses both before it publishes |
+| A drawn patch matches the level's ground beside it in brightness and hue, with no step at its edge | a frame on Coagulation, and `world.patches` `light` beside `render.object` `lighting` of an object on the patch |
+| A ray from under a patch reaches the level's ground where the patch stands more than 29 wu above it, or over a live hull | `world.patches` `light.source` and `samples` there |
+| The slope's share (`AMBIENT_SHARE` 0.5) reads as the level's own slopes do | a frame of a raised patch beside a level hill at the same hour |
+| Under Lighting Dynamic a patch follows the level's ground through the day | frames at noon, dusk and night beside the level's ground |
 
 ## Related
 
