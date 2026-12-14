@@ -10570,7 +10570,9 @@ dependencies = [
  "tag-defs-data",
  "tag-repo-build",
  "tags",
+ "tempfile",
  "thiserror 2.0.21",
+ "xiso",
 ]
 
 [[package]]
