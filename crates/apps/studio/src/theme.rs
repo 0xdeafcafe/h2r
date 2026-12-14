@@ -53,6 +53,7 @@ pub(crate) static INTER_REGULAR: &[u8] = include_bytes!("../assets/fonts/Inter-R
 static INTER_MEDIUM: &[u8] = include_bytes!("../assets/fonts/Inter-Medium.ttf");
 static INTER_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/Inter-SemiBold.ttf");
 static LUCIDE: &[u8] = include_bytes!("../assets/fonts/lucide-subset.ttf");
+static DEVICE_MARKS: &[u8] = include_bytes!("../assets/fonts/device-marks.ttf");
 /// JetBrains Mono Regular 2.304, unmodified (SIL OFL 1.1,
 /// `assets/fonts/JetBrainsMono-LICENSE.txt`).
 static MONO: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf");
@@ -76,7 +77,7 @@ pub struct Fonts {
     /// line is the glyph's em box, so a glyph centres in its row.
     pub icons: FontId,
     /// Three platform marks, kept out of the general UI icon range.
-    pub device_marks: FontId,
+    device_marks: FontId,
     /// JetBrains Mono at [`CODE_SIZE`], for code in the script editor and
     /// the log.
     pub code: FontId,
@@ -169,6 +170,29 @@ fn icons(size: f32) -> FontSource<'static> {
     )
 }
 
+/// The glyph order comes from assets/fonts/device-marks.py. Each code
+/// belongs to this face alone, so draw the mark with its font selected.
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub(crate) enum DeviceMark {
+    Apple = 0xe001,
+    Meta = 0xe002,
+    Xbox = 0xe003,
+}
+
+impl DeviceMark {
+    fn glyph(self) -> char {
+        char::from_u32(self as u32).expect("device mark codepoint")
+    }
+
+    pub(crate) fn draw(self, ui: &Ui, fonts: &Fonts, at: [f32; 2]) {
+        let _font = ui.push_font(fonts.device_marks);
+        let mut buf = [0; 4];
+        let glyph: &str = self.glyph().encode_utf8(&mut buf);
+        ui.get_window_draw_list().add_text(at, TEXT, glyph);
+    }
+}
+
 /// The characters of `text` that neither Inter nor the icon font has, so
 /// Dear ImGui would draw its "?" for them. Control characters do not count.
 #[cfg(feature = "native")]
@@ -201,7 +225,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE)]);
     let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE)]);
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
-    let device_marks = atlas.add_font(&[source(include_bytes!("../assets/fonts/device-marks.ttf"), 18.)]);
+    let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
     let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
     let mut terminal = vec![source(MONO, TERMINAL_SIZE)];
     terminal.extend(terminal_symbols(TERMINAL_SIZE));
@@ -248,6 +272,12 @@ pub const FOLD_HOVER: [f32; 4] = HOVER;
 const fn rgb(r: u8, g: u8, b: u8) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, 1.0]
 }
+/// Device illustrations use packed 0xRRGGBB swatches for their artwork.
+pub(crate) const fn illustration_ink(packed: u32) -> [f32; 4] {
+    let [_, r, g, b] = packed.to_be_bytes();
+    rgb(r, g, b)
+}
+
 const fn grey(value: u8) -> [f32; 4] {
     rgb(value, value, value)
 }
@@ -3932,6 +3962,16 @@ mod icon_glyph_tests {
             let c = chars.next().expect("a glyph") as u32;
             assert!(chars.next().is_none(), "{name}: one character");
             assert!(have.contains(&c), "{name} (U+{c:04X}) is not in lucide-subset.ttf");
+        }
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn device_marks_are_in_their_own_font() {
+        use ab_glyph::{Font, FontRef};
+        let face = FontRef::try_from_slice(DEVICE_MARKS).expect("bundled device marks");
+        for mark in [DeviceMark::Apple, DeviceMark::Meta, DeviceMark::Xbox] {
+            assert_ne!(face.glyph_id(mark.glyph()).0, 0, "missing U+{:04X}", mark as u32);
         }
     }
 

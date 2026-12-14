@@ -105,7 +105,7 @@ fn settings(ui: &Ui, sim: &mut Sim) {
     ) {
         sim.seats = seats.clamp(1, i64::from(MAX_SEATS)) as u32;
     }
-    ui.set_item_tooltip("Spartans test different spots in parallel. Each spot uses one Spartan.");
+    ui.set_item_tooltip("Each Spartan tests a different spot in parallel");
     if sim.kind == Kind::Chain {
         if wide {
             ui.same_line();
@@ -122,7 +122,7 @@ fn settings(ui: &Ui, sim: &mut Sim) {
     field(ui, "Launch pace");
     pace(ui, "sim-pace", &mut sim.speed);
     ui.set_item_tooltip(
-        "Sets the game speed at launch. Physics still takes 30 steps per simulated second.",
+        "Set launch speed · Physics runs at 30 steps per simulated second",
     );
 }
 
@@ -152,7 +152,7 @@ fn batch(ui: &Ui, sim: &mut Sim, session: &Session) -> usize {
             sim.page_size = None;
             sim.refresh_spots();
         }
-        ui.set_item_tooltip("Use the largest page that fits the 32,768 trial limit.");
+        ui.set_item_tooltip("Fit as many spots as possible within 32,768 trials");
     }
     // Live verdicts change the unproven set. Keep the running page intact.
     let (mut n, extra) = if sim.phase.active() {
@@ -212,7 +212,7 @@ fn batch(ui: &Ui, sim: &mut Sim, session: &Session) -> usize {
                     .bot_nav()
                     .map_or(0, |nav| sim.candidates(nav, None).len().min(capacity));
             }
-            ui.set_item_tooltip("Start a new sweep excluding spots already saved as proven.");
+            ui.set_item_tooltip("Try only spots that have yet to be proven");
         } else if room >= 360.0 {
             ui.same_line();
         }
@@ -238,14 +238,14 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
         if theme::button(ui, "Stop##sim-stop", ButtonKind::Danger) {
             clicks.push(SimClick::Stop);
         }
-        ui.set_item_tooltip("Stop the run and release the Spartans without saving.");
+        ui.set_item_tooltip("Stop and release the Spartans without saving");
     } else {
         let _off = ui.begin_disabled_with_cond(busy || count == 0);
         if theme::button(ui, "Run##sim-run", ButtonKind::Primary) {
             clicks.push(SimClick::Run);
         }
         ui.set_item_tooltip(
-            "Start Superbounce and try the selected page. This replaces the displayed results.",
+            "Run Superbounce on this page and replace the displayed results",
         );
     }
     if sim.phase == Phase::Done {
@@ -261,7 +261,7 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
         if theme::button(ui, &format!("{label}##sim-save"), ButtonKind::Secondary) {
             clicks.push(SimClick::Save);
         }
-        ui.set_item_tooltip("Write this run's proven and failed spots to the bots' data.");
+        ui.set_item_tooltip("Save this run's proven and failed spots to the bots' data");
     }
     if sim.phase != Phase::Idle {
         let colour = match sim.phase {
@@ -360,7 +360,7 @@ fn replay(ui: &Ui, sim: &mut Sim) {
     );
     ui.text(format!("Altitude  ·  {source}"));
     ui.set_item_tooltip(format!(
-        "Trial {}  ·  {} samples at 30 Hz\n{}",
+        "Trial {} · {} samples at 30 Hz · {}",
         flight.trial,
         path.len(),
         flight.stop.replace('_', " ")
@@ -513,7 +513,7 @@ fn table(ui: &Ui, sim: &Sim, clicks: &mut Vec<SimClick>) {
     let noun = if count == 1 { "spot" } else { "spots" };
     ui.text(format!("{title}  ·  {count} {noun}"));
     if !crouch {
-        ui.set_item_tooltip("Proven means at least one start succeeded. Chains count trials with two or more launches.\nLongest is the most launches in one trial. Peak is launch speed in units/s.");
+        super::states::help(ui, "simulation-results", "Proven means at least one start succeeded. Chains count trials with two or more launches.\nLongest is the most launches in one trial. Peak is launch speed in units/s.");
     }
 
     if !crouch {
