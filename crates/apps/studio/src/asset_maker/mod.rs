@@ -175,6 +175,9 @@ pub struct CodeRun {
     pub params: Map<String, Value>,
     pub started: Instant,
     pub script_mtime: Option<SystemTime>,
+    /// The SHA-256 of the script as the run started: Keep copies the
+    /// script only while it still is this one.
+    pub script_sha256: Option<String>,
     pub state: CodeState,
     pub kept: Option<Value>,
 }
@@ -221,6 +224,7 @@ impl CodeRun {
             "output_kind": self.described.output,
             "params": self.described.params.iter().map(code::Param::json).collect::<Vec<_>>(),
             "values": self.params,
+            "script_current": !self.script_changed(),
             "kept": self.kept,
         });
         match &self.state {
@@ -268,6 +272,9 @@ pub struct MakeUi {
     pub(crate) destination: crate::app::new_asset::PackageDraft,
     /// What Keep would write, for the package and tag in the fields.
     pub check: TargetCheck,
+    /// The owner chose to replace a recipe already at the kept asset's
+    /// recipe folder (Make with code's Keep).
+    pub replace_recipe: bool,
 }
 
 /// The makers' state, on the app.

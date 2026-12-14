@@ -249,7 +249,7 @@ h2 studio asset.new.keep '{"package":"mine"}'
 | `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
 | `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
 | `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_interpreter`, `failed`, `timeout`, `no_output`, `bad_output`). |
-| `make.code.keep {id, package, tag}` | Owner's. Script, params, provenance and the output item into the package. |
+| `make.code.keep {id, package, tag, replace?}` | Owner's. The output item, and the script, params and provenance in the asset's own recipe folder (`generators/bitmaps/<name>/`), both or neither. A recipe already there needs `replace`; a script edited since the run is refused. |
 
 ```sh
 h2 studio make.kinds

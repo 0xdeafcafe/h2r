@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::controls::{self, ViewState};
 use crate::app::App;
-use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, check_code_name};
+use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, check_code_name, recipe_dir};
 use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
@@ -187,9 +187,10 @@ fn target(ui: &Ui, app: &mut App) {
     text(ui, "##make-tag", "tag path, such as ui\\icons\\badge", &mut app.maker.ui.tag);
 }
 
-/// What Keep would write for `made`, under the result it belongs to. `Some`
-/// is why Keep is off.
-fn keep_off(ui: &Ui, app: &mut App, made: Made) -> Option<String> {
+/// What Keep would write for `made`, under the result it belongs to, with
+/// the script's recipe folder when `recipe` (Make with code). `Some` is why
+/// Keep is off.
+fn keep_off(ui: &Ui, app: &mut App, made: Made, recipe: bool) -> Option<String> {
     if let Some(reason) = app.maker.ui.destination.blocked(&app.maker.ui.package) {
         return Some(reason.to_owned());
     }
@@ -199,16 +200,28 @@ fn keep_off(ui: &Ui, app: &mut App, made: Made) -> Option<String> {
     }
     let data = app.data_root();
     let m = &mut app.maker.ui;
-    match m.check.get(&data, &m.package, made, &m.tag) {
-        Ok(t) => {
-            controls::note(ui, &format!("Keep adds {} and {}", t.tag, t.file), None);
-            None
-        }
+    let t = match m.check.get(&data, &m.package, made, &m.tag) {
+        Ok(t) => t,
         Err(why) => {
             crate::ui::states::failed(ui, "It cannot be kept: change the tag or the package", &why);
-            Some(why)
+            return Some(why);
         }
+    };
+    if !recipe {
+        controls::note(ui, &format!("Keep adds {} and {}", t.tag, t.file), None);
+        return None;
     }
+    // Each asset's script, values and record go in a folder of its own.
+    let dir = recipe_dir(&t.dir, &t.file);
+    let rel = dir.strip_prefix(&t.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+    controls::note(ui, &format!("Keep adds {} and {}, and the script, its values and its record in {rel}/", t.tag, t.file), None);
+    if !dir.exists() {
+        m.replace_recipe = false;
+        return None;
+    }
+    controls::readout(ui, &format!("{rel}/ holds a recipe already, from another asset"), Some(theme::WARN));
+    theme::checkbox(ui, "Replace that recipe##make-replace-recipe", &mut m.replace_recipe);
+    (!m.replace_recipe).then(|| "Choose another tag, or replace the recipe there".to_owned())
 }
 
 fn like_set(ui: &Ui, app: &mut App) {
@@ -227,7 +240,7 @@ fn like_set(ui: &Ui, app: &mut App) {
     if let Some(tag) = r["kept"]["tag"].as_str() {
         kept(ui, tag, r["kept"]["package"].as_str().unwrap_or(""));
     }
-    let off = keep_off(ui, app, Made::Bitmap);
+    let off = keep_off(ui, app, Made::Bitmap, false);
     let set = r["set"].as_u64().unwrap_or(0);
     for c in r["candidates"].as_array().into_iter().flatten() {
         let i = c["index"].as_u64().unwrap_or(0) as usize;
@@ -376,17 +389,29 @@ fn code_run(ui: &Ui, app: &mut App) {
     if let Some(tag) = run["kept"]["tag"].as_str() {
         kept(ui, tag, run["kept"]["package"].as_str().unwrap_or(""));
     }
-    if run["state"] == "done" {
-        let made = if run["output_kind"] == "wav" { Made::Sound } else { Made::Bitmap };
-        let off = keep_off(ui, app, made);
-        if controls::primary_action_off(ui, "Keep the script and its output", "make-code-keep", off.as_deref()) {
-            let (p, t) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone());
-            app.maker.ui.line = match app.make_code_keep(id, &p, &t) {
-                Ok(_) => String::new(),
-                Err(e) => keep_words(&e),
-            };
-            app.maker.ui.check.clear();
-        }
+    if run["state"] != "done" {
+        return;
+    }
+    // Keep writes the run's own name and script: either changed since, and
+    // the output is not theirs until it runs again.
+    if run["name"].as_str() != Some(app.maker.ui.name.as_str()) {
+        controls::readout(ui, &format!("The name changed since run {id}: Run again to keep it"), Some(theme::WARN));
+        return;
+    }
+    if run["script_current"] == false {
+        controls::readout(ui, &format!("The script changed since run {id}: it runs again"), Some(theme::WARN));
+        return;
+    }
+    let made = if run["output_kind"] == "wav" { Made::Sound } else { Made::Bitmap };
+    let off = keep_off(ui, app, made, true);
+    if controls::primary_action_off(ui, "Keep the script and its output", "make-code-keep", off.as_deref()) {
+        let (p, t, replace) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone(), app.maker.ui.replace_recipe);
+        app.maker.ui.line = match app.make_code_keep(id, &p, &t, replace) {
+            Ok(_) => String::new(),
+            Err(e) => keep_words(&e),
+        };
+        app.maker.ui.replace_recipe = false;
+        app.maker.ui.check.clear();
     }
 }
 

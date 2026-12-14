@@ -11,10 +11,10 @@ flowchart LR
   B -->|words only| G[default image source]
   G --> S[sheet: original beside candidates at game size]
   S -->|owner Keep| P[(package bitmap item + provenance)]
-  C[Chat] -->|writes| X[generators/name.py]
+  C[Chat] -->|writes| X[generator script]
   X -->|sandbox, --describe| Q[sliders]
   X -->|sandbox, run| O[out.png / out.wav]
-  O -->|owner Keep| P2[(package item + script + params)]
+  O -->|owner Keep| P2[(package item + its recipe folder)]
 ```
 
 ## What each kind is made with (`make.kinds`)
@@ -96,13 +96,25 @@ The Chat (Rush) writes a Python 3 script; Studio runs it.
 | `make.code.ask` | Builds the request: contract, script path (`<package>/generators/<name>.py` with `pack`), the traits and style source of `like`. `send` also pushes it into the Chat session (`rush session send`). The window's button does. |
 | `make.code.params` | `script --describe` in the sandbox: `{output: png\|wav, params: [{name, label, type, min, max, default, options}]}`. Each param is a slider (`float`, `int`), a checkbox (`bool`), a choice or a colour. |
 | `make.code.run` | `script --out DIR --params FILE` with `values` over the defaults, checked against each param. A job; `make.code.result` has the preview (`out.png` or `out.wav`), the log, the error kind. |
-| `make.code.keep` | Owner's. Copies the script to `<package>/generators/<name>.py`, writes `<name>.params.json` and `<name>.generator.json` (script SHA-256, params, output), and imports the output as a bitmap or sound item. |
+| `make.code.keep` | Owner's. Imports the output as a bitmap or sound item, and puts the script (`<name>.py`), `<name>.params.json` and `<name>.generator.json` (script SHA-256, params, output) in the asset's own recipe folder (below). Refused when the script changed since the run: run it again. |
+
+**The recipe folder.** Each kept asset's recipe is
+`<package>/generators/<source file without extension>/`
+(`app::asset_maker::recipe_dir`): `generators/bitmaps/rust/` for
+`bitmaps/rust.png`. A package never has two items with one source file
+(`new_asset::package_room`), so two assets kept from one script under
+different tags never share files. A folder already there (a recipe left
+by a removed item) is refused unless `replace` is given; the window shows
+the folder before Keep and asks for **Replace that recipe**.
+`keep_staged` writes the recipe to a staging folder beside it, runs the
+import, and only then moves the staging folder into place: a refused or
+failed import leaves the old folder and its files as they were.
 
 Contract: standard-library Python, same params give the same bytes, output `out.png` (RGBA) or `out.wav` (16-bit PCM). Rust or WGSL generators are not run; a script of another language is not accepted.
 
 **The sandbox.** `code::run_script` starts `/usr/bin/sandbox-exec` with a profile (`code::profile`): everything readable, `file-write*` denied except the run's output directory and `/dev/null`, `network*` denied. The environment is cleared (`HOME` and `TMPDIR` are inside the output directory), 60 seconds, 64 MiB output. Without `sandbox-exec` (not macOS) nothing runs: `sandbox_unavailable`, no unsandboxed fallback.
 
-**Re-run on edit.** The Make window calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. A drag updates the draft until release. Changes made during a run collect into one next run. Keep requires output matching the draft.
+**Re-run on edit.** The Make window calls `App::make_code_tick` each frame: when the newest run's script file changed it runs again with the values that still fit. A drag updates the draft until release. Changes made during a run collect into one next run. Keep requires output matching the draft, the name the run was given and the script as it ran (`make.code.result`'s `script_current`): the window hides Keep and says which changed.
 
 The window clears parameter overrides when the script path changes.
 History holds up to 16 runs. Each running script keeps its directory
@@ -130,7 +142,8 @@ until it finishes. With all slots running, a new request returns `busy`.
 |---|---|
 | **Test**. Traits of a bar, an opaque picture. | `asset_maker::traits::tests` |
 | **Test**. Params, ranges, profile, WAV info; a sandboxed script writes only its output; failures say why. | `asset_maker::code::tests` |
-| **Test**. No reference and no pixels sent; sheet size; reference-data path; Halo 3 takes no card; Keep and provenance; busy and bad params; ask carries the contract; script run, edit seen, Keep. | `api/tests/asset_maker_tests.rs` |
+| **Test**. No reference and no pixels sent; sheet size; reference-data path; Halo 3 takes no card; Keep and provenance; busy and bad params; ask carries the contract; script run, edit seen, a stale run refused, Keep into the asset's own recipe folder, a second asset beside it, a leftover recipe refused until replaced. | `api/tests/asset_maker_tests.rs` |
+| **Test**. Each asset has its own recipe folder; the recipe and the import are kept together or not at all. | `app::asset_maker::tests` |
 | **Test**. Every kind has both routes, the bitmap first; only built makers are ready; a partial need does not block. | `app::asset_maker::tests` |
 | **Test**. `make.kinds` states, sources and refusals, and it makes nothing; no maker chosen, none refused; Keep waits for the preview. | `api/tests/asset_maker_tests.rs` |
 

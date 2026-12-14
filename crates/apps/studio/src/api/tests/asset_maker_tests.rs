@@ -224,13 +224,47 @@ fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_cont
     std::fs::write(&script, SCRIPT.replace("'made'", "'again'")).unwrap();
     let again = app.make_code_tick().expect("the edited script runs again");
     assert_ne!(again, id);
-    // The owner's Keep puts the script, its values and the output in the package.
-    let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": id, "package": "mine", "tag": "ui\\swatch"}));
+    // The run before the edit no longer matches the script: Keep refuses it
+    // and writes nothing.
+    let stale = api.call(&mut app, m::MAKE_CODE_KEEP, json!({"id": id, "package": "mine", "tag": "ui\\swatch"}));
+    assert_eq!(code_of(stale), code::REFUSED);
+    assert!(!t.path("data/packages/mine/generators").exists());
+    let r = loop {
+        let r = call(&mut api, &mut app, m::MAKE_CODE_RESULT, json!({"id": again}));
+        if r["state"] != "running" {
+            break r;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(r["state"], "done", "{r}");
+    assert_eq!(r["script_current"], true);
+    // The owner's Keep puts the output, the script and its values in the
+    // package: the recipe in the asset's own folder.
+    let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": again, "package": "mine", "tag": "ui\\swatch"}));
     assert_eq!(k["tag"], "tag:bitm:ui\\swatch");
-    let gens = t.path("data/packages/mine/generators");
-    assert!(std::fs::read_to_string(gens.join("swatch.py")).unwrap().contains("--describe"));
-    assert!(std::fs::read_to_string(gens.join("swatch.params.json")).unwrap().contains("\"size\": 6"));
-    assert!(std::fs::read_to_string(gens.join("swatch.generator.json")).unwrap().contains("script_sha256"));
+    let recipe = t.path("data/packages/mine/generators/bitmaps/swatch");
+    assert!(std::fs::read_to_string(recipe.join("swatch.py")).unwrap().contains("'again'"));
+    assert!(std::fs::read_to_string(recipe.join("swatch.params.json")).unwrap().contains("\"size\": 6"));
+    let record = std::fs::read_to_string(recipe.join("swatch.generator.json")).unwrap();
+    assert!(record.contains("script_sha256") && record.contains("generators/bitmaps/swatch/swatch.py"), "{record}");
+    // A second asset kept from the same script under another tag gets its
+    // own recipe folder; the first one's files are untouched.
+    let first = std::fs::read(recipe.join("swatch.params.json")).unwrap();
+    let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": again, "package": "mine", "tag": "ui\\patch"}));
+    assert_eq!(k["tag"], "tag:bitm:ui\\patch");
+    assert!(t.path("data/packages/mine/generators/bitmaps/patch/swatch.py").is_file());
+    assert_eq!(std::fs::read(recipe.join("swatch.params.json")).unwrap(), first);
+    // A leftover recipe where a new asset's would go is refused unless replaced.
+    let leftover = t.path("data/packages/mine/generators/bitmaps/badge");
+    std::fs::create_dir_all(&leftover).unwrap();
+    std::fs::write(leftover.join("old.py"), "old").unwrap();
+    let keep = |replace: bool| json!({"id": again, "package": "mine", "tag": "ui\\badge", "replace": replace});
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_KEEP, keep(false))), code::REFUSED);
+    assert!(leftover.join("old.py").is_file());
+    assert!(!t.path("data/packages/mine/bitmaps/badge.png").exists(), "nothing imported");
+    call(&mut api, &mut app, m::MAKE_CODE_KEEP, keep(true));
+    assert!(!leftover.join("old.py").exists());
+    assert!(leftover.join("swatch.py").is_file());
 }
 
 #[test]
