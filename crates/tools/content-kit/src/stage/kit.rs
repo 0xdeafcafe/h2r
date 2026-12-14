@@ -645,7 +645,8 @@ pub fn install_with(
         Some(b) => b.collision.clone(),
         None => mesh.collision()?.bsp,
     };
-    let mopp = h1_convert::convert::structure_mopp(&bsp)
+    let bounds = world_box(mesh.bounds(), volume)?;
+    let mopp = h1_convert::convert::structure_mopp_in(&bsp, volume.map(|_| bounds))
         .map_err(|e| fail("the collision's MOPP", e))?;
     // Per material: the shader it is drawn and collides with, and the
     // name its part carries.
@@ -685,7 +686,6 @@ pub fn install_with(
         templates.collision_materials.push(row);
     }
     let materials: Vec<usize> = (0..shader_ids.len()).collect();
-    let bounds = world_box(mesh.bounds(), volume)?;
     if volume.is_some() {
         extend_level_shape(&mut bsp, bounds)?;
     }
