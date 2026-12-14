@@ -1801,7 +1801,11 @@ impl Api {
         }
         let watch = if chat { app.agent_watch() } else { None };
         if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
-            let mut r = self.handle(app, inc.request.clone());
+            let mut r = if matches!(inc.actor, scope::Actor::Director) {
+                director::as_director(|| self.handle(app, inc.request.clone()))
+            } else {
+                self.handle(app, inc.request.clone())
+            };
             if let Some(w) = watch {
                 app.agent_attribute(w, &inc.request.method, &inc.request.params, &mut r);
             }

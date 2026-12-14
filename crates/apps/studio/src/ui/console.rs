@@ -215,7 +215,14 @@ impl ConsoleUi {
                     self.view = View::Terminal;
                 }
             }
-            View::Director => self.director.draw(ui, app),
+            View::Director => {
+                self.director.draw(ui, app);
+                // The Director's **Sign in** is Rush's, on the Agent tab.
+                if self.director.take_sign_in() {
+                    self.view = View::Agent;
+                    self.chat.open();
+                }
+            }
         }
     }
 

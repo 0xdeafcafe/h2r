@@ -1,15 +1,15 @@
 # The Director
 
-Status: Partly built. Studio watches a paired Firefight game, applies a room plan's local rules and judges a brain's answers through a gate. The Haiku source (a Claude model call) is not built; `director.start {source: "haiku"}` is refused.
-Code: `crates/apps/studio/src/director/` (the run), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `ui/console/director.rs`.
+Status: Built. Studio watches a paired Firefight game, applies a room plan's local rules and, when asked, lets a model on the owner's Rush account nudge the fight; every action goes through one gate. Not verified against a real paired game and Rush session in this page's tests (see "Not verified").
+Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-The Director reads the paired game once a second, keeps a pace line against a room plan's target, and nudges the game with a small set of verbs sent as `firefight.command`. Every action goes through one gate and is written to a trace file. The game's own director is never held; the script stays the floor.
+The Director reads the paired game once a second, keeps a pace line against a room plan's target, and nudges the game with a small set of verbs sent as `firefight.command`. The game's own director is never held; the script stays the floor. Studio holds no key and calls no model API: the model is a Rush session on the owner's own Claude or Codex login.
 
 ```
  paired game ──firefight.state──► Builder ──► Obs (obs/1) ──► Policy (plan rules)
       ▲                                           │                 │
-      │                                           └──► Triggers ──► Brain (scripted today)
+      │                                           └──► Triggers ──► Brain (Rush | scripted)
       │                                                             │
       └──── firefight.command ◄── apply ◄── Gate.judge ◄────────────┘
                                                   │
@@ -24,25 +24,105 @@ Pair a game first (`game.list`, `game.connect`), with Firefight running and the 
 |---|---|---|
 | Watch (`off`) | Reads the game and draws the pace; sends nothing | Console, Director, **Start Watch**; or `director.start {"source":"off"}` |
 | Policy (`policy`) | Also applies the plan's rules through the gate | **Start Policy**; or `director.start {"source":"policy","plan":"<id>"}` |
-| Scripted (`scripted`) | Policy, plus a brain that answers from a `script` list; for tests | `director.start` only |
-| Haiku (`haiku`) | A Claude model call | Not built. The button is off and says so; the method refuses |
+| Director (`rush`) | Policy, plus a model in a Rush session that is pushed the fight and answers by calling `director.act` | **Start Director** (on only when the account is `ready`); or `director.start {"source":"rush"}` |
+| Scripted (`scripted`) | Policy, plus a brain that plays a `replies` list; for tests, needs no account | `director.start` only |
 
-`director.start` takes `usd_cap` (0.01 to 2, default 0.25), `cadence_s` (3 to 30, default 8) and `dry_run` (judge and trace, send nothing). It refuses when no game is paired, the game lists no `firefight.state`, Firefight is not running, the game is not the host, or a run is on. `director.plans` lists the room plans; a run with no `plan` uses the first.
+`director.start` takes `agent` (`claude` or `codex`), `model`, `effort`, `plan`, `max_turns` (1 to 400, default 150), `cadence_s` (5 to 60, default 15), `dry_run` (judge and trace, send nothing) and, for `scripted`, `replies`. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude. Model and effort default to `gpt-6-luna` and `low` for Codex, `haiku` and `low` for Claude. It refuses when no game is paired, the game lists no `firefight.state`, Firefight is not running, the game is not the host or a run is on; for `rush` also when there is no `rush`, it is older than the Director's minimum, no account is signed in, the named agent is not, Studio has no director socket (`--no-listen`, `--serve`) or the account check has not answered yet (call again). `director.plans` lists the room plans; a run with no `plan` uses the first.
 
-`start`, `act` and `rate` are owner only (`scope::OWNER_ONLY`): the Chat's session is refused them with `owner_only`, since `start` can spend the owner's key, `act` changes the owner's game and `rate` is the owner's verdict. A coding agent on the ordinary socket leaves them to the owner too ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
+`start`, `act` and `rate` are owner only (`scope::OWNER_ONLY`): the Chat's session is refused them with `owner_only`, since `start` opens a model session on the owner's account, `act` changes the owner's game and `rate` is the owner's verdict. The Director's own socket is admitted `director.act` and `director.obs` ([The fences](#the-fences)). A coding agent on the ordinary socket leaves the three to the owner too ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
+
+## The Rush conversation
+
+```
+ Studio (director worker)                    Rush session "Director" (Codex or Claude)
+   each trigger:  rush session send  ───────►  reads the push
+                                               decides
+   director socket ◄── h2 studio director.act ──  calls the tool, zero or more times
+     Actor::Director
+     gate ─► game ─► verdicts ─────────────────► reads the verdicts
+   rush session wait --until turn  ◄──────────  ends its turn
+```
+
+One session a run, started by `director.start` and stopped by `director.stop` (`rush session stop`). The conversation is the game's memory: a kept session would carry the last game's zones and grow without end.
+
+On start Studio stops any session an earlier Studio left running with the mark `studio=director` (`rush session list --meta studio=director`). The model acts by a shell command the first message gives it; the verdict comes back as the command's result, so it learns from a refusal in the same turn. Studio parses no reply: the turn's last words go in the trace (`turn` row) only.
+
+### The session
+
+Built by `rush_run::SessionSpec::args`, run by `brain/rush.rs`:
+
+```
+rush session start --cwd <data>/studio/director/session --agent <claude|codex>
+     --session-id <uuid> --name Director --prompt-file <data>/studio/director/first.md
+     --meta studio=director --meta studioRun=<run id> --model <M> --effort <E>
+     [--permission-mode full-access]
+     --env H2_STUDIO=<director socket> --env H2_STUDIO_EDITOR=<this executable>
+     --env H2_STUDIO_CHAT=director --env H2_DIRECTOR_RUN=<run id> --json
+```
+
+| Part | Value | Note |
+|---|---|---|
+| `--cwd` | an empty folder Studio makes | Not the checkout: no project instructions, skills or memory load, so the agent's own preamble stays small |
+| `--name`, `--meta` | `Director`; `studio=director`, `studioRun=<run id>` | The Chat's history lists `--meta studio=chat` only, so a director session never shows there |
+| `--model`, `--effort` | Codex `gpt-6-luna`, `low`; Claude `haiku`, `low` | `director.start` may name others |
+| `--permission-mode` | Codex `full-access`; Claude unset | Rush surfaces no permission request for Codex in any mode, and `read-only` blocks the socket. Nothing is asked of Studio, so no approver exists; the fences below hold instead |
+
+Console, Director shows the session's first eight characters in the account row.
+
+### The fences
+
+| Fence | Holds |
+|---|---|
+| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act` and `director.obs` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
+| The gate | `Gate::judge` checks every action ([The gate](#the-gate)); the model cannot reach the game another way |
+
+The model runs unsandboxed in Codex's `full-access` mode, so these two are the whole fence; the first message tells it the command only talks to Studio and to run it outside any sandbox. The owner is told when the Director starts.
+
+### The pushes
+
+Plain lines, not JSON (`brain/text.rs`). The first message is `assets/director/first.md` with the catalogue and the first plan and run id appended; it is byte-stable for one catalogue and plan.
+
+| Push | Sent | Lines |
+|---|---|---|
+| `[obs t= tick=]` | A trigger with no turn under way | Pace now, target, 30 s average; a line a player (zone, vehicle, shield, hp, look); `threat` live, cap, mine, far, nearest, engaging; `budget` actors, threat, acts; `mine:` each squad the director placed as `slot class xN zone Z`, or `mine: none`; `zones:` only those changed since the last push; `after:` the windows closed since; `events:`; `gaps:` when they change |
+| `[event t= tick=]` | A death or a new wave into a turn under way | One line and the lives left |
+| `[plan <id>]` | A new plan, prepended to the next push | The plan as JSON |
+
+Triggers (`director/policy.rs`): `cadence` (every `cadence_s`, stretched to one and a half times the median turn), `death`, `wave`, `idle`, `pace`, `plan`. A turn under way is left alone: only a death or a wave is sent into it; any other trigger is skipped and counted, since an interrupt throws away a call in flight and the verdict the model was about to read.
+
+### The turns
+
+| Limit | Value | When reached |
+|---|---|---|
+| `max_turns` | 150 (1 to 400) pushes a run | One `fallback: out_of_turns` row; the plan's rules carry on and the model is not pushed to |
+| Turn timeout | 30 s | `rush session interrupt`, a `fallback: turn_timeout` row |
+| Opening timeout | 60 s | The first message's turn is given up and pushes begin (`fallback: opening_timeout`) |
+| Session gone, send failed | | `fallback: session_gone` or `send_failed`; the rules carry on |
+
+### Measured timings
+
+Measured once, with a stand-in tool that talks to a Unix socket, on Codex `gpt-6-luna`, effort `low`, `full-access`, from the first message and three pushes.
+
+| Push | To the call at the socket | To the turn's end |
+|---|---|---|
+| First message | 6.3 s | 7.7 s |
+| Three `[obs]` pushes | 2.9 to 8.5 s | 5.6 to 10.6 s |
+
+A `session send` returns in 0.03 to 0.2 s. The meter keeps the live figures (below); `slow` is set when the median push to first call passes half the gate's stale window.
 
 ## Read the panel
 
-The Console's third tab, **Director** (`ui/console/director.rs`), is drawn from `director.status`, the run's shared state; it makes no call to the game.
+The Console's third tab, **Director** (`ui/console/director.rs`), is drawn from `director.status` and the account check; it makes no call to the game and runs no `rush` from the draw.
 
 | Part | Shows |
 |---|---|
-| Header | State (Idle, Watching, Running, Stopping), source, plan, run clock (`m:ss`); the game paired or not and whether the `anthropic` Keychain key is there |
-| Buttons | Start Watch, Start Policy, Start Haiku (always off, "not built"), Stop. A start is off with its reason while a run is on or no game is paired |
+| Header | State (Idle, Watching, Running, Stopping), source (Watch, Policy, Director, Scripted), plan, run clock (`m:ss`); the game paired or not |
+| Account row | By `account.state`: `checking`; `no_rush` with why, **Install Rush** and `brew install 0xdeafcafe/tap/rush`; `old_rush` with the version found and `brew upgrade rush`; `signed_out` with a **Sign in** button (opens Agent, where Rush's sign-in is); `ready` with the agents signed in, and in a run the agent, model and short session id |
+| Buttons | Start Watch, Start Policy, Start Director, Stop; a Codex or Claude picker beside them when both are signed in. A start is off with its reason while a run is on or no game is paired; Director is also off unless the account is `ready` |
 | Pace | Now against the plan's target over the last 120 s: the accent line is now, the dim line is the target |
 | Players and zones | The first player's zone, distance, vehicle, shield and hp; one row a zone with distance in world units, seconds to reach, actors and whether it was looked at or visited |
 | Decisions | The last eight, newest first: verb, the gate's worst verdict (`ok`, `clipped`, `stale`, `refused`; `(dry)` in a dry run), the reason and the decision's one-sentence `why` |
-| Meter | Calls, dollars against the cap, cache read share of input tokens, latency p50 and p95, and stale, refused and fallback counts. Dollars at or over the cap turn red |
+| Meter | Pushes, turns, turns left; calls by verdict; waits, skipped, mid-turn, interrupts, fallbacks; push to first call and turn length as p50 and p95; the cadence in use. **Slow** shows in amber when `slow`; **Out of turns** in red at none left. No dollars, no tokens |
 | Rate | After a stop, **Too easy**, **Right**, **Too hard** (the feel, optional) and **Good** or **Not good**, which call `director.rate` for the last run |
 
 A run that ended by itself (ten failed samples in a row) shows `Ended: <why>` in the header.
@@ -53,16 +133,18 @@ Each run writes `director/runs/<run>.jsonl` under the data root, one JSON row a 
 
 | Row `kind` | Holds |
 |---|---|
-| `run` | Run id, start time, source, model, cap, cadence, tuning, players |
+| `run` | Run id, start time, source, agent, model, effort, session, first message hash, cadence, `max_turns`, tuning, players |
 | `obs` | One `obs/1` observation |
 | `plan` | The plan in force and why (`start`, `round 2`, `named`) |
-| `decision` | Source, trigger (`cadence`, `death`, `wave`, `idle`, `pace`, `rule:<n>`, `manual`), latency, tokens, dollars, the reply (actions and `why`) |
+| `push` | A message to the model: trigger, mid-turn or not, bytes, hash |
+| `decision` | Source, trigger (`cadence`, `death`, `wave`, `idle`, `pace`, `rule:<n>`, `manual`), the push it answers, latency, the reply (actions and `why`) |
 | `gate` | The verdicts of a decision |
 | `apply` | The game call sent, with the command's tick and `seq` |
+| `turn` | One model turn: its push, length, calls and last words |
 | `outcome` | Pace, vitals, deaths and kills 5, 15 and 60 s after an applied action |
 | `reaction` | What the player did after a spawn: looked, moved toward or away, died, idled |
-| `fallback` | Why the brain's answer was not used (`timeout`, `refusal`, `no_key`, `over_cap`, `bad_reply`) |
-| `score` | `flow`, `close_calls`, `deaths`, `cheap_deaths`, `idle_s`, counts, dollars, `total`, `rating?` |
+| `fallback` | Why the model's turn was not used (`turn_timeout`, `opening_timeout`, `skipped`, `send_failed`, `session_gone`, `out_of_turns`, `no_account`) |
+| `score` | `flow`, `close_calls`, `deaths`, `cheap_deaths`, `idle_s`, counts, `total`, `rating?` |
 
 `director.decisions {since?, limit?}` reads the live run's decisions with their gate rows, applies and outcomes. `director.runs {limit?}` lists the files, newest first. `director.obs` answers the latest observation, or `REFUSED` when idle.
 
@@ -77,7 +159,7 @@ Each run writes `director/runs/<run>.jsonl` under the data root, one JSON row a 
 | `stale` | The reply answered an older observation or plan |
 | `refused` | Not applied, with a reason of at most 120 bytes |
 
-The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `director_budget`, `reach` or `confirm`. A model reply carries at most three actions and a `why` of at most 160 bytes. A reply that does not arrive within 20 s becomes a `fallback: timeout` row and the plan's rules carry on.
+The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `director_budget`, `reach` or `confirm`. A reply carries at most three actions and a `why` of at most 160 bytes; a slot not in the director's own squads is refused.
 
 ## Rate a run
 
@@ -87,23 +169,25 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 
 | Method | Owner only | Answers |
 |---|---|---|
-| `director.status` | no | State, source, run, `t`, plan, the game (`paired`, `firefight`), `key_present`, and in a run `obs`, `pace`, `decisions` (8), `meter`, `trace`; `ended` after a self-ended run |
+| `director.status` | no | State, source, run, `t`, plan, `game` (`paired`, `firefight`, `role?`), `account` (`state`: `checking`, `ready`, `no_rush`, `old_rush`, `signed_out`; `claude`, `codex`, `socket`; `rush?`, `version?`, `why?`, `agent?`, `model?`, `session?`), `pace`, `decisions` (8), `meter`, and in a run `obs`, `trace`; `ended` after a self-ended run |
 | `director.plans` | no | `{plans: [{id, note, pace_target, threat_points, verbs, skulls, rules}]}` |
-| `director.start` | yes | `{run, trace, source, plan, catalogue}` |
-| `director.stop` | no | `{run, seconds, decisions, applied, usd, score}` |
-| `director.obs` | no | The latest `obs/1` |
+| `director.start` | yes | `{run, trace, source, plan, agent?, model?, effort?, catalogue}` |
+| `director.stop` | no | `{run, seconds, decisions, applied, turns, score}` |
+| `director.obs` | no | The latest `obs/1`; also the Director's own socket |
 | `director.decisions` | no | `{rows, next}` |
-| `director.act` | yes | `{decision, verdicts}`: actions through the same gate as source `manual`; needs a run that is on |
+| `director.act` | yes | `{decision, verdicts, now}`: actions through the gate, as source `manual` from the owner or `rush` from the Director's socket (which names `run`); needs a run that is on |
 | `director.rate` | yes | `{run, score}` |
 | `director.runs` | no | `{runs: [{run, started_unix, source, model, rows, score}]}` |
+
+The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, stale, waits, interrupts, fallbacks, act_ms_p50, act_ms_p95, turn_ms_p50, turn_ms_p95, cadence_s, slow, turns_left}`.
 
 Params and examples: `h2 studio methods`, and [the methods page](agent-api/agent-api-methods.md).
 
 ## Not verified
 
-- A run against a real paired game (the loop is tested on a scripted game link).
+- A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
+- Claude as the Director's agent: its permission mode is unset and a clean-environment session may reach no Claude login.
 - The Console view's layout at both densities.
-- The Haiku source and the key's use in a call.
 
 ## Related
 

@@ -10,6 +10,8 @@ use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, Ui, WindowFlags};
 use serde_json::{Value, json};
 
 use crate::app::App;
+use crate::app::chat_session::INSTALL_URL;
+use crate::app::rush_run::{Probe, system_runner};
 use crate::director::obs::{Obs, PlayerObs, ZoneObs};
 use crate::director::run::{Mode, Snapshot, StartOpts, State};
 use crate::director::trace::{self, Feel};
@@ -20,8 +22,6 @@ use crate::ui::controls;
 const PACE_SPAN: f32 = 120.0;
 /// Decisions listed.
 const SHOWN: usize = 8;
-// slice 11: the Rush source, its account line and its meter.
-const NOT_BUILT: &str = "The Rush source is not built yet";
 
 /// One decision row as the table shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,17 +33,29 @@ pub(super) struct DecisionView {
     pub why: String,
 }
 
-/// The meter's numbers.
+/// The meter's numbers: no dollars and no tokens, the Rush session reports
+/// neither.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MeterView {
     pub pushes: u64,
+    pub mid_turn: u64,
+    pub skipped: u64,
     pub turns: u64,
-    pub turns_left: u64,
-    pub p50: u64,
-    pub p95: u64,
-    pub stale: u64,
+    pub acts: u64,
+    pub ok: u64,
+    pub clipped: u64,
     pub refused: u64,
+    pub stale: u64,
+    pub waits: u64,
+    pub interrupts: u64,
     pub fallbacks: u64,
+    pub act_p50: u64,
+    pub act_p95: u64,
+    pub turn_p50: u64,
+    pub turn_p95: u64,
+    pub cadence_s: u64,
+    pub slow: bool,
+    pub turns_left: u64,
 }
 
 impl MeterView {
@@ -51,13 +63,24 @@ impl MeterView {
         let n = |k: &str| v[k].as_u64().unwrap_or_default();
         MeterView {
             pushes: n("pushes"),
+            mid_turn: n("mid_turn"),
+            skipped: n("skipped"),
             turns: n("turns"),
-            turns_left: n("turns_left"),
-            p50: n("turn_ms_p50"),
-            p95: n("turn_ms_p95"),
-            stale: n("stale"),
+            acts: n("acts"),
+            ok: n("ok"),
+            clipped: n("clipped"),
             refused: n("refused"),
+            stale: n("stale"),
+            waits: n("waits"),
+            interrupts: n("interrupts"),
             fallbacks: n("fallbacks"),
+            act_p50: n("act_ms_p50"),
+            act_p95: n("act_ms_p95"),
+            turn_p50: n("turn_ms_p50"),
+            turn_p95: n("turn_ms_p95"),
+            cadence_s: n("cadence_s"),
+            slow: v["slow"].as_bool().unwrap_or(false),
+            turns_left: n("turns_left"),
         }
     }
 
@@ -73,16 +96,181 @@ impl MeterView {
         )
     }
 
-    pub fn latency_line(&self) -> String {
-        format!("turn p50 {} ms · p95 {} ms", self.p50, self.p95)
-    }
-
-    pub fn trouble_line(&self) -> String {
+    /// The calls by verdict.
+    pub fn acts_line(&self) -> String {
         format!(
-            "stale {} · refused {} · fallbacks {}",
-            self.stale, self.refused, self.fallbacks
+            "{} calls · ok {} · clipped {} · refused {} · stale {}",
+            self.acts, self.ok, self.clipped, self.refused, self.stale
         )
     }
+
+    /// What became of the pushes that did not start a turn.
+    pub fn pushes_line(&self) -> String {
+        format!(
+            "waits {} · skipped {} · mid-turn {} · interrupts {} · fallbacks {}",
+            self.waits, self.skipped, self.mid_turn, self.interrupts, self.fallbacks
+        )
+    }
+
+    pub fn latency_line(&self) -> String {
+        format!(
+            "push to first call p50 {} ms · p95 {} ms · turn p50 {} ms · p95 {} ms",
+            self.act_p50, self.act_p95, self.turn_p50, self.turn_p95
+        )
+    }
+
+    pub fn cadence_line(&self) -> String {
+        format!("cadence {} s", self.cadence_s)
+    }
+
+    /// The session answers slowly: the first call lands over half the stale
+    /// window after a push, so calls are often judged against a moved fight.
+    pub fn slow_line(&self) -> Option<&'static str> {
+        self.slow.then_some(
+            "Slow: the first call lands late, so the pushes are spaced further apart",
+        )
+    }
+
+    /// The meter's line when the run is out of turns.
+    pub fn out_of_turns_line(&self) -> Option<&'static str> {
+        self.out_of_turns()
+            .then_some("Out of turns: the plan's rules carry on, the model is not pushed to")
+    }
+}
+
+/// The Rush account check's state, as `director.status`'s `account` names it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum AccountState {
+    #[default]
+    Checking,
+    NoRush,
+    OldRush,
+    SignedOut,
+    Ready,
+}
+
+/// `director.status`'s `account`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct AccountView {
+    pub state: AccountState,
+    pub claude: bool,
+    pub codex: bool,
+    pub version: Option<String>,
+    pub why: Option<String>,
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub session: Option<String>,
+}
+
+impl AccountView {
+    fn from(v: &Value) -> Self {
+        let text = |k: &str| v[k].as_str().map(str::to_owned);
+        AccountView {
+            state: match v["state"].as_str() {
+                Some("no_rush") => AccountState::NoRush,
+                Some("old_rush") => AccountState::OldRush,
+                Some("signed_out") => AccountState::SignedOut,
+                Some("ready") => AccountState::Ready,
+                _ => AccountState::Checking,
+            },
+            claude: v["claude"].as_bool().unwrap_or(false),
+            codex: v["codex"].as_bool().unwrap_or(false),
+            version: text("version"),
+            why: text("why"),
+            agent: text("agent"),
+            model: text("model"),
+            session: text("session"),
+        }
+    }
+
+    /// The account row's text.
+    pub fn line(&self) -> String {
+        match self.state {
+            AccountState::Checking => "Checking your Rush account".to_owned(),
+            AccountState::NoRush => format!(
+                "Rush is not installed ({})",
+                self.why.as_deref().unwrap_or("not found")
+            ),
+            AccountState::OldRush => format!(
+                "Rush {} is too old for the Director: brew upgrade rush",
+                self.version.as_deref().unwrap_or("(version unreadable)")
+            ),
+            AccountState::SignedOut => {
+                "Rush has no Claude or Codex signed in".to_owned()
+            }
+            AccountState::Ready => {
+                let mut line = format!("Rush ready · {}", self.agents().join(" and "));
+                if let Some(agent) = &self.agent {
+                    line.push_str(&format!(" · running {agent}"));
+                    if let Some(model) = &self.model {
+                        line.push_str(&format!(" {model}"));
+                    }
+                }
+                if let Some(id) = &self.session {
+                    line.push_str(&format!(" · session {}", &id[..id.len().min(8)]));
+                }
+                line
+            }
+        }
+    }
+
+    /// The agents signed in, Codex first (the one a run takes by default).
+    pub fn agents(&self) -> Vec<&'static str> {
+        let mut v = Vec::new();
+        if self.codex {
+            v.push("codex");
+        }
+        if self.claude {
+            v.push("claude");
+        }
+        v
+    }
+
+    /// The agent a Director start names: the picked one when both are
+    /// signed in, else the one that is.
+    pub fn pick(&self, picked: usize) -> Option<&'static str> {
+        let agents = self.agents();
+        agents.get(picked).or(agents.first()).copied()
+    }
+
+    /// Why the Director button is off, or `None` when the account is ready.
+    pub fn off(&self) -> Option<&'static str> {
+        match self.state {
+            AccountState::Ready => None,
+            AccountState::Checking => Some("Checking the Rush account"),
+            AccountState::NoRush => Some("Install Rush first"),
+            AccountState::OldRush => Some("Update Rush (brew upgrade rush)"),
+            AccountState::SignedOut => Some("Sign in to Claude or Codex in Rush"),
+        }
+    }
+}
+
+/// The `account` object the status gives, from the account check's answer
+/// and the run's agent, model and session (the same shape as
+/// `api/director.rs`'s `account`).
+fn account_json(probe: Option<&Probe>, run: (Option<String>, Option<String>, Option<String>)) -> Value {
+    let Some(p) = probe else {
+        return json!({ "state": "checking", "claude": false, "codex": false });
+    };
+    let state = match (&p.rush, p.current, p.accounts.claude || p.accounts.codex) {
+        (Err(_), _, _) => "no_rush",
+        (Ok(_), false, _) => "old_rush",
+        (Ok(_), true, true) => "ready",
+        (Ok(_), true, false) => "signed_out",
+    };
+    let mut v = json!({ "state": state, "claude": p.accounts.claude, "codex": p.accounts.codex });
+    if let Err(why) = &p.rush {
+        v["why"] = json!(why);
+    }
+    if let Some(version) = &p.version {
+        v["version"] = json!(version.show());
+    }
+    for (k, x) in [("agent", run.0), ("model", run.1), ("session", run.2)] {
+        if let Some(x) = x {
+            v[k] = json!(x);
+        }
+    }
+    v
 }
 
 /// Everything the view shows, read from one `director.status` answer.
@@ -94,6 +282,7 @@ pub(super) struct Model {
     pub pace: Vec<[f32; 3]>,
     pub decisions: Vec<DecisionView>,
     pub meter: MeterView,
+    pub account: AccountView,
     pub ended: Option<String>,
     pub last_run: Option<String>,
 }
@@ -106,6 +295,7 @@ fn mode_word(m: Mode) -> &'static str {
     match m {
         Mode::Off => "Watch",
         Mode::Policy => "Policy",
+        Mode::Rush => "Director",
         Mode::Scripted => "Scripted",
     }
 }
@@ -192,6 +382,7 @@ impl Model {
             pace,
             decisions: rows[from..].iter().rev().map(decision).collect(),
             meter: MeterView::from(&v["meter"]),
+            account: AccountView::from(&v["account"]),
             ended: v["ended"].as_str().map(str::to_owned),
             last_run,
         }
@@ -213,7 +404,6 @@ impl Model {
     }
 
     /// The game's side: paired or not.
-    // slice 11: the account line joins it.
     pub fn link_line(&self) -> String {
         if self.paired {
             "game paired".to_owned()
@@ -263,14 +453,14 @@ impl Model {
 
     /// Why Start is off for a source, or `None` when it can start.
     pub fn start_off(&self, source: Source) -> Option<&'static str> {
-        if source == Source::Rush {
-            return Some(NOT_BUILT);
-        }
         if self.snap.state != State::Idle {
             return Some("A run is on; stop it first");
         }
         if !self.paired {
             return Some("Pair with a game first (game.connect)");
+        }
+        if source == Source::Rush {
+            return self.account.off();
         }
         None
     }
@@ -298,15 +488,15 @@ impl Source {
         match self {
             Source::Watch => "Watch",
             Source::Policy => "Policy",
-            Source::Rush => "Rush",
+            Source::Rush => "Director",
         }
     }
 
-    fn mode(self) -> Option<Mode> {
+    fn mode(self) -> Mode {
         match self {
-            Source::Watch => Some(Mode::Off),
-            Source::Policy => Some(Mode::Policy),
-            Source::Rush => None,
+            Source::Watch => Mode::Off,
+            Source::Policy => Mode::Policy,
+            Source::Rush => Mode::Rush,
         }
     }
 }
@@ -314,6 +504,7 @@ impl Source {
 /// What a click asks the panel to do after the frame is drawn.
 enum Intent {
     Start(Source),
+    SignIn,
     Stop,
     Rate(bool),
 }
@@ -333,6 +524,11 @@ pub(super) struct Panel {
     note: Option<String>,
     /// The run already rated.
     rated: Option<String>,
+    /// The agent picked when both are signed in (an index into
+    /// [`AccountView::agents`]).
+    agent: usize,
+    /// **Sign in** was pressed: the Console shows its Agent tab.
+    sign_in: bool,
 }
 
 fn runs_dir(app: &App) -> std::path::PathBuf {
@@ -346,17 +542,34 @@ impl Panel {
             .published
             .as_ref()
             .is_some_and(|v| v["state"] == "connected");
-        let model = Model::from_status(&app.director.status(), paired, app.director.last_run());
+        if app.director_socket().is_some() {
+            app.director.check_account(system_runner());
+        }
+        let mut status = app.director.status();
+        status["account"] = account_json(app.director.account().as_ref(), app.director.brain_info());
+        let model = Model::from_status(&status, paired, app.director.last_run());
         let mut intent = None;
         theme::panel_pane(ui, "##console-director", 0.0, WindowFlags::empty(), || {
             intent = self.body(ui, &model);
         });
         match intent {
-            Some(Intent::Start(source)) => self.note = start(app, source).err(),
+            Some(Intent::Start(source)) => {
+                let agent = (source == Source::Rush)
+                    .then(|| model.account.pick(self.agent))
+                    .flatten();
+                self.note = start(app, source, agent).err();
+            }
+            Some(Intent::SignIn) => self.sign_in = true,
             Some(Intent::Stop) => self.note = app.director.stop().err(),
             Some(Intent::Rate(good)) => self.rate(app, &model, good),
             None => {}
         }
+    }
+
+    /// **Sign in** was pressed since the last call: the Console answers it by
+    /// showing its Agent tab, where Rush's sign-in lives.
+    pub fn take_sign_in(&mut self) -> bool {
+        std::mem::take(&mut self.sign_in)
     }
 
     fn rate(&mut self, app: &App, model: &Model, good: bool) {
@@ -380,6 +593,7 @@ impl Panel {
         let mut intent = None;
         ui.text(m.header());
         ui.text_disabled(m.link_line());
+        self.account_row(ui, &m.account, &mut intent);
         if let Some(why) = &m.ended {
             ui.text_colored(theme::WARN, format!("Ended: {why}"));
         }
@@ -396,6 +610,13 @@ impl Panel {
                     off,
                 ) {
                     intent = Some(Intent::Start(source));
+                }
+            }
+            let agents = m.account.agents();
+            if m.snap.state == State::Idle && agents.len() > 1 {
+                let labels = ["Codex", "Claude"];
+                if let Some(i) = controls::segmented(ui, &labels, "director-agent", self.agent.min(1)) {
+                    self.agent = i;
                 }
             }
             let off = (m.snap.state == State::Idle).then_some("No run is on");
@@ -436,15 +657,41 @@ impl Panel {
             theme::TEXT
         };
         ui.text_colored(colour, meter.turns_line());
-        if meter.out_of_turns() {
-            ui.text_colored(
-                theme::ERROR,
-                "Out of turns: the plan's rules carry on, the model is not pushed to",
-            );
+        if let Some(line) = meter.out_of_turns_line() {
+            ui.text_colored(theme::ERROR, line);
         }
+        if let Some(line) = meter.slow_line() {
+            ui.text_colored(theme::WARN, line);
+        }
+        ui.text_disabled(meter.acts_line());
+        ui.text_disabled(meter.pushes_line());
         ui.text_disabled(meter.latency_line());
-        ui.text_disabled(meter.trouble_line());
+        ui.text_disabled(meter.cadence_line());
         intent
+    }
+
+    /// The account row, by state. It draws no card of its own and runs no
+    /// `rush`: the check runs on a thread (`Handle::check_account`).
+    fn account_row(&mut self, ui: &Ui, a: &AccountView, intent: &mut Option<Intent>) {
+        let colour = match a.state {
+            AccountState::Ready => theme::DIM,
+            AccountState::Checking => theme::DIM,
+            _ => theme::WARN,
+        };
+        ui.text_colored(colour, a.line());
+        match a.state {
+            AccountState::NoRush => {
+                ui.text_link_open_url("Install Rush", INSTALL_URL);
+                ui.same_line();
+                ui.text_disabled("or brew install 0xdeafcafe/tap/rush");
+            }
+            AccountState::SignedOut => {
+                if controls::ghost(ui, "Sign in", "director-sign-in") {
+                    *intent = Some(Intent::SignIn);
+                }
+            }
+            _ => {}
+        }
     }
 
     fn rating(&mut self, ui: &Ui, m: &Model, intent: &mut Option<Intent>) {
@@ -473,8 +720,20 @@ impl Panel {
     }
 }
 
-fn start(app: &mut App, source: Source) -> Result<(), String> {
-    let mode = source.mode().ok_or(NOT_BUILT)?;
+fn start(app: &mut App, source: Source, agent: Option<&str>) -> Result<(), String> {
+    if source == Source::Rush {
+        // The Rush start builds the session on a thread and checks the
+        // account: it is `director.start`'s own path.
+        let mut params = json!({ "source": "rush" });
+        if let Some(agent) = agent {
+            params["agent"] = json!(agent);
+        }
+        return crate::api::Api::new()
+            .call(app, "director.start", params)
+            .map(|_| ())
+            .map_err(|e| e.message);
+    }
+    let mode = source.mode();
     let (endpoint, _) = crate::api::preview::paired(app).map_err(|e| e.message)?;
     let opts = StartOpts {
         mode,
@@ -634,7 +893,10 @@ mod tests {
         }]);
         v["meter"] = json!({
             "pushes": 4, "turns": 3, "turns_left": 146,
-            "turn_ms_p50": 800, "turn_ms_p95": 1900, "stale": 1, "refused": 2, "fallbacks": 0
+            "turn_ms_p50": 800, "turn_ms_p95": 1900, "act_ms_p50": 300, "act_ms_p95": 700,
+            "acts": 6, "ok": 2, "clipped": 1, "stale": 1, "refused": 2, "waits": 1,
+            "skipped": 0, "mid_turn": 0, "interrupts": 0, "fallbacks": 0,
+            "cadence_s": 15, "slow": false
         });
         v
     }
@@ -646,7 +908,7 @@ mod tests {
         assert_eq!(m.pace_line(), "no pace yet");
         assert_eq!(m.start_off(Source::Watch), None);
         assert_eq!(m.start_off(Source::Policy), None);
-        assert_eq!(m.start_off(Source::Rush), Some(NOT_BUILT));
+        assert_eq!(m.start_off(Source::Rush), Some("Checking the Rush account"));
         assert_eq!(m.rate_target(), None);
     }
 
@@ -676,8 +938,20 @@ mod tests {
         assert_eq!(m.pace_line(), "pace 0.62 against target 0.70");
         assert_eq!(m.pace_span().len(), 3);
         assert_eq!(m.meter.turns_line(), "4 pushes · 3 turns · 146 left");
-        assert_eq!(m.meter.latency_line(), "turn p50 800 ms · p95 1900 ms");
-        assert_eq!(m.meter.trouble_line(), "stale 1 · refused 2 · fallbacks 0");
+        assert_eq!(
+            m.meter.latency_line(),
+            "push to first call p50 300 ms · p95 700 ms · turn p50 800 ms · p95 1900 ms"
+        );
+        assert_eq!(
+            m.meter.acts_line(),
+            "6 calls · ok 2 · clipped 1 · refused 2 · stale 1"
+        );
+        assert_eq!(
+            m.meter.pushes_line(),
+            "waits 1 · skipped 0 · mid-turn 0 · interrupts 0 · fallbacks 0"
+        );
+        assert_eq!(m.meter.cadence_line(), "cadence 15 s");
+        assert_eq!(m.meter.slow_line(), None);
         assert!(!m.meter.out_of_turns());
         assert_eq!(
             m.decisions,
@@ -706,6 +980,120 @@ mod tests {
         let m = Model::from_status(&v, true, None);
         assert!(m.meter.out_of_turns());
         assert_eq!(m.meter.turns_line(), "4 pushes · 3 turns · 0 left");
+        assert!(m.meter.out_of_turns_line().unwrap().starts_with("Out of turns"));
+    }
+
+    fn with_account(account: Value) -> Model {
+        let mut v = status("idle", json!({}));
+        v["account"] = account;
+        Model::from_status(&v, true, None)
+    }
+
+    #[test]
+    fn a_slow_session_is_called_slow() {
+        let mut v = running();
+        v["meter"]["slow"] = json!(true);
+        v["meter"]["cadence_s"] = json!(30);
+        let m = Model::from_status(&v, true, None);
+        assert!(m.meter.slow_line().unwrap().starts_with("Slow"));
+        assert_eq!(m.meter.cadence_line(), "cadence 30 s");
+    }
+
+    #[test]
+    fn the_meter_names_no_money_and_no_tokens() {
+        let m = Model::from_status(&running(), true, None).meter;
+        let all = [
+            m.turns_line(),
+            m.acts_line(),
+            m.pushes_line(),
+            m.latency_line(),
+            m.cadence_line(),
+        ]
+        .join(" ")
+        .to_lowercase();
+        assert!(!all.contains('$') && !all.contains("token") && !all.contains("cost"));
+    }
+
+    #[test]
+    fn no_account_answer_yet_is_checking() {
+        let m = Model::from_status(&status("idle", json!({})), true, None);
+        assert_eq!(m.account.state, AccountState::Checking);
+        assert_eq!(m.account.line(), "Checking your Rush account");
+        assert_eq!(m.start_off(Source::Rush), Some("Checking the Rush account"));
+    }
+
+    #[test]
+    fn no_rush_names_why_and_keeps_the_director_off() {
+        let m = with_account(json!({ "state": "no_rush", "why": "not on PATH", "claude": false, "codex": false }));
+        assert_eq!(m.account.line(), "Rush is not installed (not on PATH)");
+        assert_eq!(m.start_off(Source::Rush), Some("Install Rush first"));
+        assert_eq!(m.start_off(Source::Policy), None);
+    }
+
+    #[test]
+    fn an_old_rush_names_its_version_and_the_upgrade() {
+        let m = with_account(json!({ "state": "old_rush", "version": "0.1.0-beta.40", "claude": false, "codex": false }));
+        assert_eq!(
+            m.account.line(),
+            "Rush 0.1.0-beta.40 is too old for the Director: brew upgrade rush"
+        );
+        assert_eq!(m.start_off(Source::Rush), Some("Update Rush (brew upgrade rush)"));
+        let unread = with_account(json!({ "state": "old_rush", "claude": false, "codex": false }));
+        assert!(unread.account.line().contains("version unreadable"));
+    }
+
+    #[test]
+    fn a_signed_out_rush_offers_sign_in_and_keeps_the_director_off() {
+        let m = with_account(json!({ "state": "signed_out", "version": "0.1.0-beta.48", "claude": false, "codex": false }));
+        assert_eq!(m.account.line(), "Rush has no Claude or Codex signed in");
+        assert_eq!(
+            m.start_off(Source::Rush),
+            Some("Sign in to Claude or Codex in Rush")
+        );
+        assert!(m.account.agents().is_empty());
+    }
+
+    #[test]
+    fn a_ready_rush_turns_the_director_on_and_picks_between_both_agents() {
+        let both = with_account(json!({ "state": "ready", "claude": true, "codex": true }));
+        assert_eq!(both.start_off(Source::Rush), None);
+        assert_eq!(both.account.line(), "Rush ready · codex and claude");
+        assert_eq!(both.account.agents(), vec!["codex", "claude"]);
+        assert_eq!(both.account.pick(0), Some("codex"));
+        assert_eq!(both.account.pick(1), Some("claude"));
+        let only = with_account(json!({ "state": "ready", "claude": true, "codex": false }));
+        assert_eq!(only.account.agents(), vec!["claude"]);
+        assert_eq!(only.account.pick(1), Some("claude"));
+    }
+
+    #[test]
+    fn a_ready_account_in_a_run_shows_the_agent_model_and_short_session() {
+        let m = with_account(json!({
+            "state": "ready", "claude": false, "codex": true,
+            "agent": "codex", "model": "gpt-6-luna", "session": "c4d2269b-1111-2222"
+        }));
+        assert_eq!(
+            m.account.line(),
+            "Rush ready · codex · running codex gpt-6-luna · session c4d2269b"
+        );
+    }
+
+    #[test]
+    fn the_director_button_needs_a_paired_game_and_no_run_on() {
+        let mut v = status("running", json!({}));
+        v["account"] = json!({ "state": "ready", "claude": false, "codex": true });
+        let m = Model::from_status(&v, true, None);
+        assert!(m.start_off(Source::Rush).unwrap().contains("run is on"));
+        let mut v = status("idle", json!({}));
+        v["account"] = json!({ "state": "ready", "claude": false, "codex": true });
+        let m = Model::from_status(&v, false, None);
+        assert!(m.start_off(Source::Rush).unwrap().contains("Pair"));
+    }
+
+    #[test]
+    fn the_director_source_is_named_director() {
+        assert_eq!(Source::Rush.label(), "Director");
+        assert_eq!(mode_word(Mode::Rush), "Director");
     }
 
     #[test]

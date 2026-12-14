@@ -21,7 +21,6 @@ pub fn of(rows: &[Row]) -> Score {
         fallbacks: 0,
         engine_errors: 0,
         turns: 0,
-        // slice 10: no row carries skipped pushes yet.
         skipped: 0,
         rating: None,
         total: 0.0,
@@ -87,6 +86,7 @@ pub fn of(rows: &[Row]) -> Score {
                 }
                 apply_ts.push(last_obs_t);
             }
+            Row::Fallback(f) if f.why == "skipped" => s.skipped += 1,
             Row::Fallback(_) => s.fallbacks += 1,
             _ => {}
         }
