@@ -155,11 +155,12 @@ pub(super) struct Menu {
     pub rows: Vec<Row>,
 }
 
-/// Whether an item is on, and whether it shows a check.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+/// Whether an item is on, whether it shows a check, and its words now.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct State {
     pub enabled: bool,
     pub checked: bool,
+    pub title: String,
 }
 
 /// Entries whose keys stay with the window: what they do depends on the
@@ -207,6 +208,15 @@ fn title(entry: Entry) -> String {
         // The Inspector's row shows and hides the whole side panel.
         Entry::Panel(Panel::Bench) => "Side panel".to_owned(),
         Entry::Panel(p) => p.label().to_owned(),
+    }
+}
+
+/// An item's words this frame: Undo and Redo name the owner they act on
+/// while they can run (`MenuItem::title`), the rest are their label.
+fn shown_title(app: &App, entry: Entry) -> String {
+    match entry.run() {
+        Some(Run::Command(c)) => c.item(app).title(),
+        _ => title(entry),
     }
 }
 
@@ -334,8 +344,8 @@ impl Studio {
         self.native_menu && appkit::has_picks()
     }
 
-    /// Whether an entry can run now and whether it shows a check: a
-    /// toggle that is on, or the page in front.
+    /// Whether an entry can run now, whether it shows a check (a toggle
+    /// that is on, or the page in front), and its words now.
     fn native_state(&self, app: &App, entry: Entry) -> State {
         let (enabled, checked) = match entry {
             Entry::Def(d) => match d.run {
@@ -355,7 +365,7 @@ impl Studio {
             Entry::RulesFind | Entry::RulesSelectAll => (false, false),
             Entry::Panel(p) => panel_state(app, p),
         };
-        State { enabled, checked }
+        State { enabled, checked, title: shown_title(app, entry) }
     }
 
     /// What a row says on hover: why it is off, else what it does, for
@@ -438,14 +448,10 @@ impl Studio {
                 }
                 Row::Item(item) => {
                     let state = self.native_state(app, item.entry);
-                    // Undo and Redo name the editor they act on while they
-                    // can run; the id stays the row's title.
-                    let shown = match item.entry.run() {
-                        Some(Run::Command(c)) => c.item(app).title(),
-                        _ => item.title.clone(),
-                    };
+                    // The words change (Undo names its owner); the id stays
+                    // the row's label.
                     if ui.menu_item_enabled_selected_with_shortcut(
-                        format!("{shown}###{}", item.title),
+                        format!("{}###{}", state.title, item.title),
                         key_text(item.entry),
                         state.checked,
                         state.enabled,
@@ -644,6 +650,44 @@ mod tests {
                 seen.push(key.clone());
             }
         }
+    }
+
+    /// Undo and Redo's words follow the owner they act on, as the Edit
+    /// command reports it (`MenuItem::title`), frame by frame; every other
+    /// item keeps its label.
+    #[test]
+    fn undo_and_redo_titles_follow_their_owner() {
+        use scenario_edit::{BlockKind, Command, Value, fixture};
+        let t = crate::app::shell_tests::Temp::new("menu-titles");
+        let path = t.0.join("example.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        let flat = flat(&menus(&app));
+        let entry = |id: &str| *flat.iter().find(|e| e.id() == Some(id)).unwrap();
+        let (undo, redo) = (entry("undo"), entry("redo"));
+        let titles = |app: &App| (shown_title(app, undo), shown_title(app, redo));
+        let follows = |app: &App| {
+            assert_eq!(shown_title(app, undo), MenuCommand::Undo.item(app).title());
+            assert_eq!(shown_title(app, redo), MenuCommand::Redo.item(app).title());
+            for &e in &flat {
+                if !matches!(e.run(), Some(Run::Command(_))) {
+                    assert_eq!(shown_title(app, e), title(e));
+                }
+            }
+        };
+
+        follows(&app);
+        assert_eq!(titles(&app), ("Undo".to_owned(), "Redo".to_owned()));
+        app.session
+            .apply(Command::set(BlockKind::NetgameFlags, 0, "position", Value::Vec3([9.0, 3.0, 3.0])))
+            .unwrap();
+        follows(&app);
+        assert_eq!(titles(&app), ("Undo in example".to_owned(), "Redo".to_owned()));
+        app.dispatch(Action::Undo);
+        follows(&app);
+        assert_eq!(titles(&app), ("Undo".to_owned(), "Redo in example".to_owned()));
     }
 
     #[test]

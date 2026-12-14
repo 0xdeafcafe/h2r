@@ -3,7 +3,8 @@
 //! feature is needed beyond what the app already links. Studio's target
 //! ([`MenuTarget`]) queues the item's tag and its destination; the
 //! window drains the queue each frame (`Studio::native_menu_frame`) and
-//! sets each item's enabled and check state from the same frame's state.
+//! sets each item's enabled and check state and its title from the same
+//! frame's state.
 //! The system's own items (Hide, Minimize ...) have no target: the
 //! responder chain answers them.
 
@@ -220,14 +221,18 @@ fn build(menus: &[Menu]) -> Option<()> {
     unsafe {
         let _: () = msg_send![&*app, setMainMenu: &*bar];
     }
-    // A new NSMenuItem is enabled and unchecked.
-    let shown = vec![State { enabled: true, checked: false }; items.len()];
+    // A new NSMenuItem is enabled and unchecked, under its label.
+    let entries = super::flat(menus);
+    let shown = entries
+        .iter()
+        .map(|&entry| State { enabled: true, checked: false, title: super::title(entry) })
+        .collect();
     INSTALLED.with(|cell| {
         *cell.borrow_mut() = Some(Installed {
             target,
             items,
             shown,
-            entries: super::flat(menus),
+            entries,
             rules_focus: false,
             rules_front: false,
         });
@@ -263,7 +268,16 @@ pub(super) fn sync(states: &[State], rules_front: bool) {
                     let _: () = msg_send![&**item, setState: isize::from(want.checked)];
                 }
             }
-            *shown = *want;
+            // Only a changed title is set: most never change, and Undo's
+            // only when its owner does.
+            if shown.title != want.title {
+                let title = NSString::from_str(&want.title);
+                // SAFETY: setTitle: takes an NSString, which the item copies.
+                unsafe {
+                    let _: () = msg_send![&**item, setTitle: &*title];
+                }
+            }
+            shown.clone_from(want);
         }
     });
 }
