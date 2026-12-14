@@ -13,6 +13,10 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+/// A set of PC-layout tags laid out as a PC map ([`lay::to_pc_set`]).
+pub mod lay;
+#[cfg(test)]
+mod lay_tests;
 /// A PC map's tags read into position-free trees ([`source::PcSource`]).
 pub mod source;
 #[cfg(test)]
