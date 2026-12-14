@@ -456,6 +456,9 @@ pub struct Frame {
     /// `scripts`, `cinematics`, `bench` or `dock`; `None` before any frame
     /// (`shell.tabs` reports it).
     pub body_drawn: Option<&'static str>,
+    /// A safe start on offer after a run that did not end
+    /// (`App::begin_run`); Home shows it.
+    pub safe_start: Option<super::restore::SafeStart>,
     /// The drawer tab the dock last agreed on with `drawer`: a change of
     /// `drawer` since moves the dock, else the dock's front drawer is it.
     pub drawer_seen: Option<Drawer>,
