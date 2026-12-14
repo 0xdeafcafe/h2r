@@ -233,15 +233,17 @@ pub fn draw(
             }
             super::light_env::night_controls(ui, app);
             // Water is the level's own (docs/apps/studio/water.md): the
-            // World tab is its home, with the tool's own off reason.
+            // World tab is its home. What Place water does, where the
+            // water is kept, and why it is off when it is.
             theme::group_header(ui, "Water");
-            match app.water_off() {
-                Some(why) => controls::note(ui, &why, Some(theme::FAINT)),
-                None => {
-                    if controls::ghost(ui, "Place water", "env-place-water") {
-                        app.dispatch(crate::app::Action::PlaceWater);
-                    }
-                }
+            let target = app.water_target();
+            controls::note(ui, &water_about(target.as_ref().ok().map(|(p, m)| (p.as_str(), m.as_str()))), Some(theme::DIM));
+            let off = target.err();
+            if controls::action_off(ui, "Place water", "env-place-water", off.as_deref()) {
+                app.dispatch(crate::app::Action::PlaceWater);
+            }
+            if let Some(why) = &off {
+                controls::note(ui, &format!("Off: {why}"), Some(theme::WARN));
             }
         }
         Tab::Sky | Tab::Bounce => {
@@ -341,6 +343,16 @@ fn head(ui: &Ui, app: &mut App, st: &mut LightUi) {
     ui.same_line();
     theme::caption_label(ui, "Lighting");
     controls::note(ui, &mode_line(app.pairing.engine.lighting_shown()), Some(theme::DIM));
+}
+
+/// What **Place water** does, and where the water is kept when the level
+/// can take it (`target`: the package and the map, `App::water_target`).
+fn water_about(target: Option<(&str, &str)>) -> String {
+    let what = "Puts the water tool in hand: drag a rectangle on the ground in the World for a surface, then drag its height and pick its look. The game draws it at once";
+    match target {
+        Some((package, map)) => format!("{what}. Kept in {package}/{}.", level_packs::water_authored::file_for(map)),
+        None => format!("{what}."),
+    }
 }
 
 /// A section with no dial to draw: one quiet line.
@@ -821,6 +833,17 @@ mod tests {
         assert_eq!(package_file(&sky.join("ascension.light.yaml")), "sky/ascension.light.yaml");
         assert_eq!(package_file(&root.join("loose.yaml")), "loose.yaml");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Place water says what it does, and where the water is kept once the
+    /// level can take it.
+    #[test]
+    fn place_water_says_what_it_does_and_where_it_goes() {
+        let open = water_about(Some(("my_mod", "ascension")));
+        assert!(open.starts_with("Puts the water tool in hand"), "{open}");
+        assert!(open.ends_with(&format!("Kept in my_mod/{}.", level_packs::water_authored::file_for("ascension"))), "{open}");
+        let closed = water_about(None);
+        assert!(closed.starts_with("Puts the water tool in hand") && !closed.contains("Kept in"), "{closed}");
     }
 
     /// Each save names what it writes in its outcome lines.
