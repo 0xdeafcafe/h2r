@@ -355,6 +355,23 @@ calls `sim_collision::hulls::register`, which is what `world.instance.*`
 answers `collides: true` from. Tests: `hulls::tests`,
 `agent::hot::instances::tests`.
 
+The same publish hands the hulls to `sim_collision::live_faces`, which
+turns every hull's planes into convex face polygons (`hulls::faces`: a
+ring wound counter-clockwise seen from outside, at most 8 corners, a
+larger face cut into fans) and gives each a key,
+`6 << 29 | generation << 16 | slot` (generation 13 bits, slot 16 bits, the
+split retail uses for a level key's part field; retail emits types 1 to 5).
+A hull identical to one held, by its planes' bits, keeps its slots and
+keys.
+
+A hull that went frees its slots and bumps their generation, so a
+key still held for it answers stale, even when a new hull takes the slot.
+At most 65,536 faces are held; the rest are counted as dropped.
+`live_faces::stats` reports faces, queries, keys, children, stale and
+dropped; `register_bodies` is what the collision world calls to say it reads
+the faces, and `bodies()` is what `world.instance.*` answers `bodies` from.
+Tests: `live_faces::tests`.
+
 The same hulls take a pill (`sim_collision::pill`: `sweep`, `slide`,
 `contacts`), the move of a Halo 3 biped's `pill_shapes`
 ([h3-bipeds.md](../../games/h3/bipeds.md), "Collision"). It plays no part in the

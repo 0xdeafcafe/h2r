@@ -348,8 +348,9 @@ holds (`set`, `remove`, at most 32 instances a call). Edits made before the
 game is next driven are one. The calls are `play::blockout_live`'s, over a
 socket of its own, once a frame.
 
-A game that answers `drawn: false` or `collides: false` has not shown
-the player anything: the edit falls back. So does an edit the table sends
+A game that answers `drawn: false`, `collides: false` or `bodies: false`
+(a reply with no `bodies` is false) has not shown the player anything: the
+edit falls back. So does an edit the table sends
 to `workspace::build`, a game in View mode, and a socket that does not
 open.
 
