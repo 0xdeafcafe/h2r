@@ -3,8 +3,11 @@
 //!
 //! `o` and `g` lines start a mesh. An OBJ gives each attribute its own
 //! index, so a mesh's vertices are the distinct (position, texture
-//! coordinate, normal) triples its faces use. Faces of more than three
-//! corners fan from the first. The `.mtl` the file names is read from its
+//! coordinate, normal) triples its faces use. A face of more than three
+//! corners is triangulated (a fan from the first corner when that is
+//! valid, ear clipping when the face is concave). Lines, points and
+//! free-form curves and surfaces are counted and left out; a face of fewer
+//! than three corners is counted and left out. The `.mtl` the file names is read from its
 //! folder, with the picture of each `map_Kd`; one that is missing is a
 //! note.
 
@@ -34,11 +37,27 @@ pub fn read(bytes: &[u8], dir: Option<&Path>) -> Result<Scene> {
         material: None,
         meshes: Vec::new(),
         notes: Vec::new(),
+        curves: 0,
+        short_faces: 0,
     };
     for (n, line) in text.lines().enumerate() {
         state.line(line.trim(), n + 1)?;
     }
     state.current.finish(&mut state.meshes, &mut state.notes);
+    if state.curves > 0 {
+        state.notes.push(format!("{} line, point or curve statements left out", state.curves));
+    }
+    if state.short_faces > 0 {
+        state.notes.push(format!("{} faces with fewer than 3 corners left out", state.short_faces));
+    }
+    let left_out = state.curves + state.short_faces;
+    if left_out > 0 && state.meshes.iter().all(|m| m.triangles.is_empty()) {
+        return Err(Error::NoTriangles {
+            file: "the file".to_owned(),
+            left_out,
+            unit: "statements",
+        });
+    }
     let scene = Scene {
         up: Up::Y,
         metres: None,
@@ -115,6 +134,37 @@ struct State<'a> {
     material: Option<u32>,
     meshes: Vec<Mesh>,
     notes: Vec<String>,
+    /// Line, point and free-form statements seen.
+    curves: usize,
+    /// Faces of fewer than three corners seen.
+    short_faces: usize,
+}
+
+/// A face's corners as triangles of corner indices. A fan from the first
+/// corner when every triangle of it turns the face's way (a convex face, or
+/// one the first corner sees whole); otherwise ear clipping
+/// (`mesh_edit::triangulate`), which takes a concave face.
+fn triangulate(points: &[[f32; 3]]) -> Vec<[usize; 3]> {
+    let fan: Vec<[usize; 3]> = (1..points.len() - 1).map(|k| [0, k, k + 1]).collect();
+    if points.len() <= 3 {
+        return fan;
+    }
+    let p = |i: usize| points[i].map(f64::from);
+    let mut normal = [0.0f64; 3];
+    for i in 0..points.len() {
+        let (a, b) = (p(i), p((i + 1) % points.len()));
+        normal[0] += (a[1] - b[1]) * (a[2] + b[2]);
+        normal[1] += (a[2] - b[2]) * (a[0] + b[0]);
+        normal[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    }
+    let turns_wrong = fan.iter().any(|&[a, b, c]| {
+        let (a, b, c) = (p(a), p(b), p(c));
+        let u: [f64; 3] = std::array::from_fn(|k| b[k] - a[k]);
+        let v: [f64; 3] = std::array::from_fn(|k| c[k] - a[k]);
+        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        cross.iter().zip(normal).map(|(x, n)| x * n).sum::<f64>() < 0.0
+    });
+    if turns_wrong { mesh_edit::triangulate(points) } else { fan }
 }
 
 fn floats<const N: usize>(rest: &str, defaults: [f32; N], n: usize) -> Result<[f32; N]> {
@@ -162,6 +212,8 @@ impl State<'_> {
             }
             "usemtl" => self.material = Some(self.material_id(rest)),
             "mtllib" => self.mtllib(rest),
+            "l" | "p" | "cstype" | "curv" | "curv2" | "surf" | "parm" | "trim" | "hole" | "scrv" | "sp" | "end" | "deg"
+            | "bmat" | "step" => self.curves += 1,
             _ => {}
         }
         Ok(())
@@ -210,11 +262,13 @@ impl State<'_> {
             corners.push(self.vertex(v, vt, vn));
         }
         if corners.len() < 3 {
-            return Err(read_err(format!("line {n}: a face needs three corners")));
+            self.short_faces += 1;
+            return Ok(());
         }
-        for k in 1..corners.len() - 1 {
+        let points: Vec<[f32; 3]> = corners.iter().map(|&c| self.current.positions[c as usize]).collect();
+        for [a, b, c] in triangulate(&points) {
             self.current.triangles.push(Triangle {
-                vertices: [corners[0], corners[k], corners[k + 1]],
+                vertices: [corners[a], corners[b], corners[c]],
                 material: self.material,
             });
         }
