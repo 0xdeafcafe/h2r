@@ -112,6 +112,8 @@ pub use decode::*;
 pub mod geometry;
 /// The section encoder, the decoder's inverse (docs/tools/mesh-edit/modeling-targets.md).
 pub mod geometry_write;
+/// Vertex streams between the Xbox and Halo 2 Vista forms (docs/formats/tags/pc-geometry.md).
+pub mod pc_geometry;
 pub mod model;
 pub mod structure;
 #[cfg(test)]
@@ -158,6 +160,14 @@ pub enum Error {
         index: usize,
         #[source]
         source: Box<Error>,
+    },
+    /// A vertex stream type with no settled form on the other platform
+    /// (docs/formats/tags/pc-geometry.md).
+    #[error("{platform} vertex type {type_id:#04x} (stride {stride}) has no settled conversion")]
+    VertexType {
+        platform: &'static str,
+        type_id: u8,
+        stride: u8,
     },
     #[error("range {address:#x} + {size:#x} is outside this tag's payload")]
     Bounds { address: u32, size: u64 },
