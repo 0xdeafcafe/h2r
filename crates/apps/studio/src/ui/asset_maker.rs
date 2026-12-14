@@ -158,7 +158,7 @@ fn kept(ui: &Ui, tag: &str, package: &str) {
 /// The script's name and path, and the two ways on.
 fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
     text(ui, "##make-name", "name (lowercase, digits, - and _)", &mut app.maker.ui.name);
-    text(ui, "##make-script", "path of the script (.py)", &mut app.maker.ui.script);
+    text(ui, "##make-script", "path of the script (.go)", &mut app.maker.ui.script);
     if ui.is_item_edited() {
         app.maker.ui.values.clear();
         app.maker.ui.pending_run = false;

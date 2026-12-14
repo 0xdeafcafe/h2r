@@ -1,5 +1,5 @@
 //! `voice.characters`, `voice.dataset.*` and `voice.clone.*` over invented
-//! maps and the fake sidecar: no disc, no Python, no network, no audio
+//! maps and the fake sidecar: no disc, no whisper.cpp, no network, no audio
 //! device, nothing written outside the temp directory.
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

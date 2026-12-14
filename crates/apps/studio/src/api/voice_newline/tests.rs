@@ -1,5 +1,5 @@
 //! `voice.newline.*` over invented maps and the fake sidecar: no disc, no
-//! Python, no network, no audio device, nothing outside the temp dir.
+//! whisper.cpp, no network, no audio device, nothing outside the temp dir.
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};

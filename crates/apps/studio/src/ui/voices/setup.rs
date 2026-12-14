@@ -17,8 +17,8 @@ use crate::voice;
 /// What a backend is called in the picker.
 fn backend_label(b: Backend) -> &'static str {
     match b {
-        Backend::F5Mlx => "f5-mlx: zero-shot or fine-tune",
-        Backend::Qwen3Tts => "qwen3-tts: zero-shot only (no training)",
+        Backend::F5Mlx => "f5-mlx: zero-shot or fine-tune (saying and training are refused: no non-Python model)",
+        Backend::Qwen3Tts => "qwen3-tts: zero-shot only (saying is refused: no non-Python model)",
     }
 }
 

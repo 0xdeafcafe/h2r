@@ -10,23 +10,61 @@ use crate::imagegen::fake::FakeSource;
 use crate::imagegen::{GenRequest, ImageSource};
 
 /// A generator script: `size` and `fill` params, a square PNG out.
-pub(super) const SCRIPT: &str = r##"import json, struct, sys, zlib
-if '--describe' in sys.argv:
-    print(json.dumps({"output": "png", "params": [
-        {"name": "size", "type": "int", "min": 2, "max": 16, "default": 4, "label": "Size"},
-        {"name": "fill", "type": "color", "default": "#c81818"}]}))
-    sys.exit(0)
-out = sys.argv[sys.argv.index('--out') + 1]
-p = json.load(open(sys.argv[sys.argv.index('--params') + 1]))
-n = p['size']
-c = bytes.fromhex(p['fill'][1:]) + b'\xff'
-raw = b''.join(b'\x00' + c * n for _ in range(n))
-def chunk(t, d):
-    x = struct.pack('>I', len(d)) + t + d
-    return x + struct.pack('>I', zlib.crc32(t + d))
-png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', n, n, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
-open(out + '/out.png', 'wb').write(png)
-print('made', n)
+pub(super) const SCRIPT: &str = r##"package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"strconv"
+)
+
+func main() {
+	describe := flag.Bool("describe", false, "print the params")
+	out := flag.String("out", "", "output directory")
+	params := flag.String("params", "", "params JSON")
+	flag.Parse()
+	if *describe {
+		fmt.Println(`{"output": "png", "params": [
+			{"name": "size", "type": "int", "min": 2, "max": 16, "default": 4, "label": "Size"},
+			{"name": "fill", "type": "color", "default": "#c81818"}]}`)
+		return
+	}
+	raw, err := os.ReadFile(*params)
+	if err != nil {
+		panic(err)
+	}
+	var p struct {
+		Size int    `json:"size"`
+		Fill string `json:"fill"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		panic(err)
+	}
+	rgb, err := strconv.ParseUint(p.Fill[1:], 16, 32)
+	if err != nil {
+		panic(err)
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, p.Size, p.Size))
+	for y := 0; y < p.Size; y++ {
+		for x := 0; x < p.Size; x++ {
+			img.Set(x, y, color.NRGBA{uint8(rgb >> 16), uint8(rgb >> 8), uint8(rgb), 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(*out+"/out.png", buf.Bytes(), 0o644); err != nil {
+		panic(err)
+	}
+	fmt.Println("made", p.Size)
+}
 "##;
 
 fn fake(app: &mut App, t: &Temp) -> Arc<Mutex<Vec<GenRequest>>> {
@@ -67,16 +105,16 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     fake(app, t);
     import_tests::package(&t.path("data/packages/mine"), "mine");
     std::fs::create_dir_all(t.path("out")).unwrap();
-    std::fs::write(t.path("out/gen.py"), SCRIPT).unwrap();
+    std::fs::write(t.path("out/gen.go"), SCRIPT).unwrap();
     if matches!(name, m::MAKE_LIKE_RESULT | m::MAKE_LIKE_KEEP) {
         let set = call(api, app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}))["set"].as_u64().unwrap();
         finish(api, app, set);
     }
     if matches!(name, m::MAKE_CODE_RESULT | m::MAKE_CODE_KEEP)
-        && let Ok(r) = api.call(app, m::MAKE_CODE_RUN, json!({"script": t.path("out/gen.py").display().to_string()}))
+        && let Ok(r) = api.call(app, m::MAKE_CODE_RUN, json!({"script": t.path("out/gen.go").display().to_string()}))
     {
         let id = r["id"].as_u64().unwrap();
-        for _ in 0..3000 {
+        for _ in 0..12000 {
             if app.make_code_report(Some(id)).is_ok_and(|r| r["state"] != "running") {
                 break;
             }
@@ -185,7 +223,7 @@ fn make_code_ask_carries_the_contract_and_the_traits() {
     let text = r["request"].as_str().unwrap();
     assert!(text.contains("--describe") && text.contains("out.png") && text.contains("a shield badge"));
     assert!(text.contains("Measured on the original: 4 by 4 pixels"));
-    assert!(r["script"].as_str().unwrap().ends_with("packages/mine/generators/badge.py"));
+    assert!(r["script"].as_str().unwrap().ends_with("packages/mine/generators/badge.go"));
     assert_eq!(r["sent"], false);
     assert!(t.path("data/studio/make/request-badge/request.md").is_file());
     assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_ASK, json!({"name": "Bad Name"}))), code::INVALID_PARAMS);
@@ -197,7 +235,7 @@ fn make_code_ask_carries_the_contract_and_the_traits() {
 fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_content() {
     let t = Temp::new("make-code");
     let (mut api, mut app, _) = open(&t);
-    let script = t.path("gen.py");
+    let script = t.path("gen.go");
     std::fs::write(&script, SCRIPT).unwrap();
     let s = script.display().to_string();
     let params = call(&mut api, &mut app, m::MAKE_CODE_PARAMS, json!({"script": s}));
@@ -221,14 +259,14 @@ fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_cont
     // An edit of the script is seen, and the tick runs the newest run again.
     assert!(app.make_code_tick().is_none());
     std::thread::sleep(Duration::from_millis(1100));
-    std::fs::write(&script, SCRIPT.replace("'made'", "'again'")).unwrap();
+    std::fs::write(&script, SCRIPT.replace("\"made\"", "\"again\"")).unwrap();
     let again = app.make_code_tick().expect("the edited script runs again");
     assert_ne!(again, id);
     // The owner's Keep puts the script, its values and the output in the package.
     let k = call(&mut api, &mut app, m::MAKE_CODE_KEEP, json!({"id": id, "package": "mine", "tag": "ui\\swatch"}));
     assert_eq!(k["tag"], "tag:bitm:ui\\swatch");
     let gens = t.path("data/packages/mine/generators");
-    assert!(std::fs::read_to_string(gens.join("swatch.py")).unwrap().contains("--describe"));
+    assert!(std::fs::read_to_string(gens.join("swatch.go")).unwrap().contains("--describe"));
     assert!(std::fs::read_to_string(gens.join("swatch.params.json")).unwrap().contains("\"size\": 6"));
     assert!(std::fs::read_to_string(gens.join("swatch.generator.json")).unwrap().contains("script_sha256"));
 }

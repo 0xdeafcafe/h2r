@@ -1,7 +1,7 @@
 //! A voice that says every line as an invented signal, and counts how
 //! often it is asked; a clone sidecar that answers in Rust; and invented
 //! maps of dialogue for the dataset builder. What Studio uses in its
-//! tests: the real service, Python and a disc are never reached from one.
+//! tests: the real service, whisper.cpp and a disc are never reached from one.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -77,7 +77,7 @@ impl VoiceSource for Fake {
     }
 }
 
-/// A launcher whose sidecars answer at once, in Rust: no Python, no venv,
+/// A launcher whose sidecars answer at once, in Rust: no whisper.cpp,
 /// no network. It records every request; `say` writes a 24 kHz tone,
 /// `transcribe` a made-up transcript, `train` an empty weights file.
 #[derive(Clone, Debug, Default)]
@@ -120,7 +120,7 @@ impl Launcher for FakeLauncher {
 
     fn install(&self, _b: Backend, progress: &mut dyn FnMut(&Progress)) -> Result<(), VoiceError> {
         self.installs.fetch_add(1, Ordering::SeqCst);
-        for (i, stage) in ["venv", "packages", "weights"].iter().enumerate() {
+        for (i, stage) in ["tool", "weights", "done"].iter().enumerate() {
             progress(&Progress::new(stage, i as u64, 3));
         }
         self.installed.store(true, Ordering::SeqCst);

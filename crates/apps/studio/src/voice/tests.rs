@@ -216,59 +216,90 @@ fn a_reference_is_in_the_key_and_checked() {
 }
 
 #[test]
-fn the_sidecar_protocol_reads_progress_and_the_answer() {
-    use super::sidecar::{Progress, read_answer};
-    let wire = concat!(
-        "some library printed this\n",
-        "{\"id\": 1, \"ok\": true, \"result\": {\"stale\": true}}\n",
-        "{\"id\": 2, \"progress\": {\"stage\": \"train\", \"done\": 1, \"total\": 4, \"text\": \"loss 0.5\"}}\n",
-        "{\"id\": 2, \"ok\": true, \"result\": {\"checkpoint\": \"/x\"}}\n",
-        "{\"id\": 3, \"ok\": false, \"error\": \"out of memory\"}\n",
-    );
-    let mut r = std::io::Cursor::new(wire.as_bytes());
-    let mut seen = Vec::new();
-    let v = read_answer(2, &mut r, &mut |p: &Progress| seen.push(p.clone())).unwrap();
-    assert_eq!(v.unwrap()["checkpoint"], "/x");
-    assert_eq!(seen.len(), 1);
-    assert_eq!((seen[0].stage.as_str(), seen[0].done, seen[0].total), ("train", 1, 4));
-    assert_eq!(seen[0].text.as_deref(), Some("loss 0.5"));
-    let e = read_answer(3, &mut r, &mut |_| {}).unwrap_err();
-    assert_eq!(e, VoiceError::Model("out of memory".into()));
-    // The process ended: no answer.
-    assert_eq!(read_answer(4, &mut r, &mut |_| {}).unwrap(), None);
+fn resampling_keeps_the_length_in_time() {
+    use super::sidecar::resample;
+    let s = signal(0.1, 1.0);
+    let r = resample(&s, 44_100, 16_000);
+    assert_eq!(r.len(), (s.len() as f64 * 16_000.0 / 44_100.0).round() as usize);
+    assert_eq!(resample(&s, 16_000, 16_000), s);
+    assert!(resample(&[], 44_100, 16_000).is_empty());
 }
 
 #[test]
-fn the_sidecar_is_installed_only_by_a_matching_stamp() {
-    use super::sidecar::{Backend, Launcher, Managed, SCRIPT, stamp};
+fn the_sidecar_is_installed_only_by_a_matching_stamp_and_a_tool() {
+    use super::sidecar::{Backend, Launcher, MODEL_FILE, Managed, stamp};
     let t = Temp::new("sidecar");
-    let m = Managed::new(t.0.clone());
+    let tool = t.0.join("whisper-cli");
+    std::fs::write(&tool, b"").unwrap();
+    let m = Managed::new(t.0.clone()).with_tool(tool.clone());
     assert!(!m.installed(Backend::F5Mlx));
-    assert_eq!(m.dir(Backend::F5Mlx), t.0.join("f5-mlx"));
+    assert_eq!(m.dir(Backend::F5Mlx), t.0.join("whisper"));
     assert!(matches!(m.launch(Backend::F5Mlx), Err(VoiceError::Setup(_))));
-    // A venv and a stamp of another script are not an install.
-    let home = t.0.join("f5-mlx");
-    std::fs::create_dir_all(home.join("venv/bin")).unwrap();
-    std::fs::write(home.join("venv/bin/python"), b"").unwrap();
+    // The model and a stamp of another model are not an install.
+    let home = t.0.join("whisper");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(MODEL_FILE), b"").unwrap();
     std::fs::write(home.join("installed.json"), r#"{"stamp": "old"}"#).unwrap();
     assert!(!m.installed(Backend::F5Mlx));
     let ok = serde_json::json!({"stamp": stamp(Backend::F5Mlx)});
     std::fs::write(home.join("installed.json"), ok.to_string()).unwrap();
     assert!(m.installed(Backend::F5Mlx));
-    assert!(!m.installed(Backend::Qwen3Tts));
-    assert_ne!(stamp(Backend::F5Mlx), stamp(Backend::Qwen3Tts));
-
-    // The script answers every op Studio sends, for both backends.
-    for op in ["\"hello\"", "\"prepare\"", "\"say\"", "\"transcribe\"", "\"train\""] {
-        assert!(SCRIPT.contains(op), "{op}");
-    }
     for b in Backend::ALL {
-        assert!(SCRIPT.contains(&format!("\"{}\"", b.id())), "{}", b.id());
         assert_eq!(Backend::parse(b.id()).unwrap(), b);
-        assert!(b.requirements().contains("mlx-whisper"));
     }
     assert!(Backend::parse("whisper").is_err());
-    assert!(SCRIPT.contains("HF_HUB_OFFLINE"));
+}
+
+/// A stand-in `whisper-cli` (a shell script) that prints the clip's size as
+/// its text: the real one needs the model.
+#[cfg(unix)]
+#[test]
+fn transcribing_runs_whisper_cli_on_a_16_khz_copy_and_saying_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::sidecar::{Backend, Launcher, MODEL_FILE, Managed, stamp};
+    let t = Temp::new("whisper");
+    let tool = t.0.join("whisper-cli");
+    std::fs::write(
+        &tool,
+        "#!/bin/sh\nwhile [ $# -gt 0 ]; do case \"$1\" in --file) f=\"$2\";; --language) l=\"$2\";; esac; shift; done\n\
+         printf ' %s bytes in %s\\n' \"$(wc -c < \"$f\" | tr -d ' ')\" \"$l\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let home = t.0.join("whisper");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join(MODEL_FILE), b"").unwrap();
+    std::fs::write(
+        home.join("installed.json"),
+        serde_json::json!({"stamp": stamp(Backend::F5Mlx)}).to_string(),
+    )
+    .unwrap();
+    let clip = t.0.join("clip.wav");
+    std::fs::write(&clip, audio::write_wav(&vec![1000i16; 24_000], 24_000)).unwrap();
+
+    let mut side = Managed::new(t.0.clone()).with_tool(tool).launch(Backend::F5Mlx).unwrap();
+    let mut seen = Vec::new();
+    let r = side
+        .call(
+            "transcribe",
+            serde_json::json!({"files": [clip.display().to_string()], "language": "en"}),
+            &mut |p| seen.push(p.clone()),
+        )
+        .unwrap();
+    // 24 000 frames at 24 kHz are 16 000 at 16 kHz: 44 header bytes and 32 000 of samples.
+    assert_eq!(r["texts"][0]["text"], "32044 bytes in en");
+    assert_eq!(r["texts"][0]["path"], clip.display().to_string());
+    assert_eq!((seen[0].stage.as_str(), seen[0].done, seen[0].total), ("transcribe", 1, 1));
+    // The scratch clip is gone.
+    assert_eq!(std::fs::read_dir(home.join("scratch")).unwrap().count(), 0);
+    assert_eq!(side.call("hello", serde_json::json!({}), &mut |_| {}).unwrap()["engine"], "whisper.cpp");
+
+    // No non-Python model clones a voice: both ops say so.
+    for op in ["say", "train"] {
+        let e = side.call(op, serde_json::json!({}), &mut |_| {}).unwrap_err();
+        assert!(matches!(&e, VoiceError::Model(m) if m.contains("no non-Python model")), "{e}");
+    }
 }
 
 #[test]

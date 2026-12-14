@@ -170,7 +170,7 @@ fn icons(size: f32) -> FontSource<'static> {
     )
 }
 
-/// The glyph order comes from assets/fonts/device-marks.py. Each code
+/// The glyph order comes from scripts/device-marks (Go). Each code
 /// belongs to this face alone, so draw the mark with its font selected.
 #[derive(Clone, Copy)]
 #[repr(u32)]

@@ -324,9 +324,9 @@ pub fn code_request(
     }
     out.push_str(
         "\nThe script contract:\n\
-         - Python 3, standard library only (no network, no pip). It runs in a sandbox that can write only its output directory.\n\
-         - `script.py --describe` prints JSON: {\"output\": \"png\"|\"wav\", \"params\": [{\"name\", \"label\", \"type\": \"float|int|bool|choice|color\", \"min\", \"max\", \"default\", \"options\"}]}. Each param becomes a slider or control in Studio.\n\
-         - `script.py --out DIR --params FILE` reads the params JSON (name to value) and writes DIR/out.png (straight RGBA, no alpha where the asset has none) or DIR/out.wav (16-bit PCM).\n\
+         - One Go file (`package main`, standard library only: no cgo, no modules, no network). Studio builds it with `go build` and runs the binary in a sandbox that can write only its output directory.\n\
+         - `gen --describe` prints JSON: {\"output\": \"png\"|\"wav\", \"params\": [{\"name\", \"label\", \"type\": \"float|int|bool|choice|color\", \"min\", \"max\", \"default\", \"options\"}]}. Each param becomes a slider or control in Studio.\n\
+         - `gen --out DIR --params FILE` reads the params JSON (name to value) and writes DIR/out.png (straight RGBA, no alpha where the asset has none) or DIR/out.wav (16-bit PCM).\n\
          - Same params, same bytes: seed any randomness from a param.\n\
          - Draw the way the existing asset is drawn: its size, palette and stroke weight above, and nothing copied from a retail picture.\n",
     );

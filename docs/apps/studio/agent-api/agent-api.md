@@ -622,7 +622,7 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
   `api/ui_check.rs` and `api/checks.rs`: the content checks. `api/voice.rs`
   (with `app/announcer.rs` and `src/voice*`): the Announcer.
   `api/voice_clone.rs` (with `app/voices.rs`, `voice/dataset.rs`,
-  `voice/clone.rs`, `voice/sidecar.rs` and `sidecar/voice_clone.py`):
+  `voice/clone.rs` and `voice/sidecar.rs`):
   Voices, tested in `api/voice_clone/tests.rs` with a fake sidecar.
 - `app/commands.rs`: the actions added for the API and the window
   (`SetField`, `EditSelection`, `MovePlacement`, `EditPlaylist`,

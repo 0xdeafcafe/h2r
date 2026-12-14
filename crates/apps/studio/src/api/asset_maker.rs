@@ -39,7 +39,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MAKE_CODE_ASK,
-        "Make with code, step one: the request for a generator script for `name` (a `bitmap` or a `sound`): the script contract, where the script goes (`script`, default <data>/studio/make/scripts/<name>.py, or <package>/generators/<name>.py with `pack`), and with `like` the measured traits of a bitmap image and the style source (as make.like). Written to <data>/studio/make/request-<name>/request.md. With `send` it is also sent into the Chat session (rush session send); the Chat itself reads the `request` it is answered",
+        "Make with code, step one: the request for a generator script for `name` (a `bitmap` or a `sound`): the script contract, where the script goes (`script`, default <data>/studio/make/scripts/<name>.go, or <package>/generators/<name>.go with `pack`), and with `like` the measured traits of a bitmap image and the style source (as make.like). Written to <data>/studio/make/request-<name>/request.md. With `send` it is also sent into the Chat session (rush session send); the Chat itself reads the `request` it is answered",
         r#"{"name":"string (lowercase, digits, - _)","kind?":"bitmap|sound","pack?":"string (a local package's id)","script?":"string (a path)","like?":"{bitmap, image?}","notes?":"string","game?":"halo1|halo2|halo3","cards?":"[string]","send?":"boolean"}"#,
         r#"{"name":"string","kind":"string","script":"string","request":"string","source":"object|null","sent":"boolean"}"#,
         r#"{"name":"badge","like":{"bitmap":"floor"}}"#,
@@ -49,18 +49,18 @@ const METHODS: &[MethodDef] = &[
         "Run a generator script's --describe in the sandbox: its output (`png` or `wav`) and the params it exposes (name, label, type float|int|bool|choice|color, min, max, default, options), which the Make window shows as sliders. Refused where there is no sandbox (macOS sandbox-exec)",
         r#"{"script":"string (a path)"}"#,
         r#"{"script":"string","output":"png|wav","params":"[{name,label,type,min,max,default,options}]"}"#,
-        r#"{"script":"$OUT/gen.py"}"#,
+        r#"{"script":"$OUT/gen.go"}"#,
     ),
     def(
         m::MAKE_CODE_RUN,
         "Run a generator script with `values` (param name to value, over its defaults) in a sandbox that reads anything, writes only the run's output directory and has no network (60 seconds, 64 MiB). Answers the run's id at once; make.code.result has the preview (out.png or out.wav). Values out of a param's range, or for a param the script does not have, are INVALID_PARAMS. The Make window runs the newest run again when the script file changes",
         r#"{"script":"string (a path)","name?":"string","values?":"object"}"#,
         r#"{"id":"integer","state":"running"}"#,
-        r#"{"script":"$OUT/gen.py"}"#,
+        r#"{"script":"$OUT/gen.go"}"#,
     ),
     def(
         m::MAKE_CODE_RESULT,
-        "A script run (the newest without `id`): state, the output (path, size or frames), the script's log, its params and values, and on failure `error` (sandbox_unavailable, no_interpreter, failed, timeout, no_output, bad_output) with `why` and the log",
+        "A script run (the newest without `id`): state, the output (path, size or frames), the script's log, its params and values, and on failure `error` (sandbox_unavailable, no_toolchain, failed, timeout, no_output, bad_output) with `why` and the log",
         r#"{"id?":"integer"}"#,
         r#"{"id":"integer","state":"running|done|failed","output?":"object","log?":"string","error?":"string","why?":"string","params":"[param]","values":"object"}"#,
         r#"{"id":1}"#,
@@ -202,7 +202,7 @@ fn code_ask(app: &mut App, p: &P) -> Reply {
     if kind != "bitmap" && kind != "sound" {
         return Err(bad("kind: bitmap or sound"));
     }
-    let ext = "py";
+    let ext = "go";
     let script: PathBuf = match (p.opt_str("script")?, p.opt_str("pack")?) {
         (Some(s), _) => PathBuf::from(s),
         (None, Some(pack)) => crate::app::sound_import::package_dir(&app.data_root(), pack)

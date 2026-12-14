@@ -244,14 +244,14 @@ h2 studio asset.new.keep '{"package":"mine"}'
 | `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
 | `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
 | `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
-| `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_interpreter`, `failed`, `timeout`, `no_output`, `bad_output`). |
+| `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_toolchain`, `failed`, `timeout`, `no_output`, `bad_output`). |
 | `make.code.keep {id, package, tag}` | Owner's. Script, params, provenance and the output item into the package. |
 
 ```sh
 h2 studio make.like '{"bitmap":"mp_games2","image":3,"n":3,"notes":"a radar dish"}'
 h2 studio make.like.result '{"scale":2}'
 h2 studio make.code.ask '{"name":"radar","pack":"mine","like":{"bitmap":"mp_games2","image":3}}'
-h2 studio make.code.run '{"script":"content/mine/generators/radar.py","values":{"size":24}}'
+h2 studio make.code.run '{"script":"content/mine/generators/radar.go","values":{"size":24}}'
 h2 studio make.code.result
 ```
 

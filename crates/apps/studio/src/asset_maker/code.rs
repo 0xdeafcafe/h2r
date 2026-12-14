@@ -1,11 +1,12 @@
-//! "Make with code": a generator script run in a sandbox sidecar.
+//! "Make with code": a generator program built and run in a sandbox.
 //!
-//! A script is a Python file that answers `--describe` with its parameters
-//! and, run as `script --out <dir> --params <file>`, writes `out.png` or
-//! `out.wav` into the directory. The sidecar is `sandbox-exec` on macOS:
-//! the script reads anything but writes only its output directory, and has
-//! no network. Elsewhere there is no sandbox, so nothing runs
-//! (docs/apps/studio/asset-makers.md, "The sandbox").
+//! A generator is one Go file (`package main`, standard library only). Studio
+//! builds it with `go build` (no cgo, no network, nothing run) into a binary
+//! that answers `--describe` with its parameters and, run as `gen --out <dir>
+//! --params <file>`, writes `out.png` or `out.wav` into the directory. The
+//! binary runs under `sandbox-exec` on macOS: it reads anything but writes
+//! only its output directory, and has no network. Elsewhere there is no
+//! sandbox, so nothing runs (docs/apps/studio/asset-makers.md, "The sandbox").
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -14,9 +15,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
-/// The environment variable that names the interpreter (default
-/// `python3`).
-pub const PYTHON_ENV: &str = "H2_MAKE_PYTHON";
+/// The environment variable that names the Go tool (default: `go` on the
+/// `PATH`, Homebrew's and `/usr/local/go/bin`).
+pub const GO_ENV: &str = "H2_MAKE_GO";
+/// How long a build may take.
+pub const BUILD_TIMEOUT: Duration = Duration::from_secs(180);
 /// How long a run may take.
 pub const TIMEOUT: Duration = Duration::from_secs(60);
 /// The largest output file a run may leave.
@@ -162,7 +165,7 @@ impl Output {
 /// Why a run made nothing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunError {
-    /// `sandbox_unavailable`, `no_interpreter`, `failed`, `timeout`, `no_output` or `bad_output`.
+    /// `sandbox_unavailable`, `no_toolchain`, `failed`, `timeout`, `no_output` or `bad_output`.
     pub kind: &'static str,
     pub why: String,
     pub log: String,
@@ -181,8 +184,23 @@ pub fn profile(out: &Path) -> Result<String, String> {
     ))
 }
 
-fn interpreter() -> String {
-    std::env::var(PYTHON_ENV).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "python3".into())
+/// The Go tool: `H2_MAKE_GO`, else `go` on the `PATH` or where Homebrew and
+/// the Go installer put it.
+pub fn go_tool() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os(GO_ENV).filter(|s| !s.is_empty()) {
+        return Some(PathBuf::from(p));
+    }
+    let mut dirs: Vec<PathBuf> =
+        std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    dirs.push(PathBuf::from("/opt/homebrew/bin"));
+    dirs.push(PathBuf::from("/usr/local/go/bin"));
+    dirs.push(PathBuf::from("/usr/local/bin"));
+    dirs.into_iter().map(|d| d.join("go")).find(|p| p.is_file())
+}
+
+/// Where `go build` keeps its compiled packages, shared by every build.
+fn go_cache() -> PathBuf {
+    agent_proto::cache_dir().join("asset-maker").join("go-build")
 }
 
 /// Whether this machine has the sandbox sidecar.
@@ -190,43 +208,20 @@ pub fn sandbox_available() -> bool {
     cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file()
 }
 
-/// What a script printed, and whether it exited 0.
+/// What a program printed, and whether it exited 0.
 struct Ran {
     ok: bool,
     stdout: String,
     stderr: String,
 }
 
-fn run_script(script: &Path, out: &Path, args: &[String]) -> Result<Ran, RunError> {
+/// Runs `cmd` to the end (stdin closed, output read), killing it at `limit`.
+fn exec(mut cmd: Command, limit: Duration, what: &str) -> Result<Ran, RunError> {
     let fail = |kind, why: String| RunError { kind, why, log: String::new() };
-    if !sandbox_available() {
-        return Err(fail(
-            "sandbox_unavailable",
-            "a generator script runs only inside a sandbox, and this machine has none (macOS sandbox-exec)".into(),
-        ));
-    }
-    std::fs::create_dir_all(out.join(".tmp")).map_err(|e| fail("failed", format!("{}: {e}", out.display())))?;
-    let out = std::fs::canonicalize(out).map_err(|e| fail("failed", format!("{}: {e}", out.display())))?;
-    let script = std::fs::canonicalize(script).map_err(|e| fail("failed", format!("{}: {e}", script.display())))?;
-    let profile = profile(&out).map_err(|e| fail("failed", e))?;
-    let mut cmd = Command::new("/usr/bin/sandbox-exec");
-    cmd.arg("-p")
-        .arg(profile)
-        .arg(interpreter())
-        .arg(&script)
-        .args(args)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
-        .env("HOME", &out)
-        .env("TMPDIR", out.join(".tmp"))
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .current_dir(&out)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| {
-        let kind = if e.kind() == std::io::ErrorKind::NotFound { "no_interpreter" } else { "failed" };
-        fail(kind, format!("sandbox-exec: {e}"))
+        let kind = if e.kind() == std::io::ErrorKind::NotFound { "no_toolchain" } else { "failed" };
+        fail(kind, format!("{what}: {e}"))
     })?;
     let mut stdout = child.stdout.take().expect("piped");
     let mut stderr = child.stderr.take().expect("piped");
@@ -240,7 +235,7 @@ fn run_script(script: &Path, out: &Path, args: &[String]) -> Result<Ran, RunErro
         let _ = stderr.read_to_string(&mut s);
         s
     });
-    let deadline = Instant::now() + TIMEOUT;
+    let deadline = Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
             Ok(Some(s)) => break s,
@@ -249,7 +244,7 @@ fn run_script(script: &Path, out: &Path, args: &[String]) -> Result<Ran, RunErro
                 let _ = child.wait();
                 return Err(RunError {
                     kind: "timeout",
-                    why: format!("the script ran longer than {} seconds", TIMEOUT.as_secs()),
+                    why: format!("{what} ran longer than {} seconds", limit.as_secs()),
                     log: String::new(),
                 });
             }
@@ -258,6 +253,86 @@ fn run_script(script: &Path, out: &Path, args: &[String]) -> Result<Ran, RunErro
         }
     };
     Ok(Ran { ok: status.success(), stdout: a.join().unwrap_or_default(), stderr: b.join().unwrap_or_default() })
+}
+
+/// Builds the Go file `script` into `<out>/.tmp/gen`. The build runs no
+/// generator code (no cgo, no `go generate`, no network, standard library
+/// only); it is the run that is sandboxed.
+fn build(script: &Path, out: &Path) -> Result<PathBuf, RunError> {
+    let fail = |kind, why: String, log: String| RunError { kind, why, log };
+    if script.extension().and_then(|e| e.to_str()) != Some("go") {
+        return Err(fail(
+            "failed",
+            format!("{}: a generator is a Go file (.go)", script.display()),
+            String::new(),
+        ));
+    }
+    let go = go_tool().ok_or_else(|| {
+        fail(
+            "no_toolchain",
+            format!("generators are Go programs and no `go` was found (install Go, or set {GO_ENV} to the go tool)"),
+            String::new(),
+        )
+    })?;
+    let tmp = out.join(".tmp");
+    let cache = go_cache();
+    std::fs::create_dir_all(&cache).map_err(|e| fail("failed", format!("{}: {e}", cache.display()), String::new()))?;
+    let bin = tmp.join("gen");
+    let _ = std::fs::remove_file(&bin);
+    let mut cmd = Command::new(go);
+    cmd.arg("build")
+        .arg("-trimpath")
+        .arg("-o")
+        .arg(&bin)
+        .arg(script)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
+        .env("HOME", &tmp)
+        .env("TMPDIR", &tmp)
+        .env("GOCACHE", &cache)
+        .env("GOPATH", tmp.join("gopath"))
+        .env("GO111MODULE", "off")
+        .env("GOFLAGS", "")
+        .env("GOPROXY", "off")
+        .env("GOTOOLCHAIN", "local")
+        .env("CGO_ENABLED", "0")
+        .current_dir(&tmp);
+    let ran = exec(cmd, BUILD_TIMEOUT, "go build")?;
+    if !ran.ok {
+        return Err(fail(
+            "failed",
+            "go build failed: the generator does not compile".into(),
+            clip(&format!("{}{}", ran.stdout, ran.stderr), LOG_KEEP),
+        ));
+    }
+    Ok(bin)
+}
+
+/// Builds `script`, then runs it in the sandbox with `args`.
+fn run_script(script: &Path, out: &Path, args: &[String]) -> Result<Ran, RunError> {
+    let fail = |kind, why: String| RunError { kind, why, log: String::new() };
+    if !sandbox_available() {
+        return Err(fail(
+            "sandbox_unavailable",
+            "a generator runs only inside a sandbox, and this machine has none (macOS sandbox-exec)".into(),
+        ));
+    }
+    std::fs::create_dir_all(out.join(".tmp")).map_err(|e| fail("failed", format!("{}: {e}", out.display())))?;
+    let out = std::fs::canonicalize(out).map_err(|e| fail("failed", format!("{}: {e}", out.display())))?;
+    let script = std::fs::canonicalize(script).map_err(|e| fail("failed", format!("{}: {e}", script.display())))?;
+    let bin = build(&script, &out)?;
+    let profile = profile(&out).map_err(|e| fail("failed", e))?;
+    let mut cmd = Command::new("/usr/bin/sandbox-exec");
+    cmd.arg("-p")
+        .arg(profile)
+        .arg(&bin)
+        .args(args)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin")
+        .env("HOME", &out)
+        .env("TMPDIR", out.join(".tmp"))
+        .current_dir(&out);
+    exec(cmd, TIMEOUT, "the generator")
 }
 
 fn clip(s: &str, n: usize) -> String {
@@ -420,31 +495,64 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_script_runs_in_the_sandbox_and_can_write_only_its_output() {
+        if go_tool().is_none() {
+            eprintln!("skipped: no go tool");
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("h2-make-code-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let script = dir.join("gen.py");
+        let script = dir.join("gen.go");
         let outside = dir.join("outside.txt");
         std::fs::write(
             &script,
             format!(
-                r#"import json, struct, sys, zlib
-if '--describe' in sys.argv:
-    print(json.dumps({{"output": "png", "params": [{{"name": "size", "type": "int", "min": 2, "max": 16, "default": 4}}]}}))
-    sys.exit(0)
-out = sys.argv[sys.argv.index('--out') + 1]
-n = json.load(open(sys.argv[sys.argv.index('--params') + 1]))['size']
-try:
-    open({outside:?}, 'w').write('x')
-    print('ESCAPED')
-except OSError:
-    print('contained')
-raw = b''.join(b'\x00' + b'\xc8\x18\x18\xff' * n for _ in range(n))
-def chunk(t, d):
-    c = struct.pack('>I', len(d)) + t + d
-    return c + struct.pack('>I', zlib.crc32(t + d))
-png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', n, n, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
-open(out + '/out.png', 'wb').write(png)
+                r#"package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+)
+
+func main() {{
+	if len(os.Args) > 1 && os.Args[1] == "--describe" {{
+		fmt.Println(`{{"output": "png", "params": [{{"name": "size", "type": "int", "min": 2, "max": 16, "default": 4}}]}}`)
+		return
+	}}
+	var out, params string
+	for i, a := range os.Args {{
+		if a == "--out" {{
+			out = os.Args[i+1]
+		}}
+		if a == "--params" {{
+			params = os.Args[i+1]
+		}}
+	}}
+	raw, _ := os.ReadFile(params)
+	var p struct {{
+		Size int `json:"size"`
+	}}
+	json.Unmarshal(raw, &p)
+	if err := os.WriteFile({outside:?}, []byte("x"), 0o644); err != nil {{
+		fmt.Println("contained")
+	}} else {{
+		fmt.Println("ESCAPED")
+	}}
+	img := image.NewNRGBA(image.Rect(0, 0, p.Size, p.Size))
+	for y := 0; y < p.Size; y++ {{
+		for x := 0; x < p.Size; x++ {{
+			img.Set(x, y, color.NRGBA{{200, 24, 24, 255}})
+		}}
+	}}
+	var buf bytes.Buffer
+	png.Encode(&buf, img)
+	os.WriteFile(out+"/out.png", buf.Bytes(), 0o644)
+}}
 "#,
                 outside = outside.display().to_string()
             ),
@@ -464,19 +572,32 @@ open(out + '/out.png', 'wb').write(png)
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_script_that_leaves_nothing_or_fails_says_so() {
+    fn a_script_that_leaves_nothing_or_fails_or_is_not_go_says_so() {
+        if go_tool().is_none() {
+            eprintln!("skipped: no go tool");
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("h2-make-code-fail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let silent = dir.join("silent.py");
-        std::fs::write(&silent, "print('nothing')\n").unwrap();
+        let silent = dir.join("silent.go");
+        std::fs::write(&silent, "package main\n\nfunc main() { println(\"nothing\") }\n").unwrap();
         let e = run(&silent, &dir.join("a"), &Map::new(), "png").unwrap_err();
         assert_eq!(e.kind, "no_output");
-        let broken = dir.join("broken.py");
-        std::fs::write(&broken, "raise SystemExit('boom')\n").unwrap();
+        let broken = dir.join("broken.go");
+        std::fs::write(&broken, "package main\n\nimport \"os\"\n\nfunc main() { println(\"boom\"); os.Exit(1) }\n").unwrap();
         let e = run(&broken, &dir.join("b"), &Map::new(), "png").unwrap_err();
         assert_eq!(e.kind, "failed");
         assert!(e.log.contains("boom"));
+        let bad = dir.join("bad.go");
+        std::fs::write(&bad, "package main\n\nfunc main() { notDefined() }\n").unwrap();
+        let e = run(&bad, &dir.join("c"), &Map::new(), "png").unwrap_err();
+        assert_eq!(e.kind, "failed");
+        assert!(e.why.contains("does not compile") && e.log.contains("notDefined"), "{e:?}");
+        let txt = dir.join("gen.txt");
+        std::fs::write(&txt, "print('x')\n").unwrap();
+        let e = run(&txt, &dir.join("d"), &Map::new(), "png").unwrap_err();
+        assert!(e.why.contains("Go file"), "{e:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
