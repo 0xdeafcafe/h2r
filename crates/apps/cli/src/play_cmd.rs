@@ -991,7 +991,7 @@ pub(crate) fn run_with_theater(
         timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
         if let Some((iso, stem)) = lab_map {
             let source = crate::h3_store_import::package::Halo3 {
-                game_disc: disc.clone(), data: data.clone(), force: false, iso: None,
+                game_disc: disc.clone(), data: data.clone(), force: false, iso: None, loose: None,
             };
             let report = source.run(&iso, &[stem], &mut |s| eprintln!("import: {s}"))?;
             for map in report.maps {

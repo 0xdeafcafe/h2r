@@ -84,8 +84,23 @@ fn extended(base: &[u8]) -> (TagSet, TagId, TagId) {
     (set, clouds, entry)
 }
 
+/// A map's index and tag memory: every byte from the index to the end.
+fn tag_memory(bytes: &[u8]) -> &[u8] {
+    let at = u32::from_le_bytes(bytes[0x10..0x14].try_into().unwrap()) as usize;
+    &bytes[at..]
+}
+
+/// Every tag as (group and name, datum).
+fn listing(bytes: &[u8]) -> Vec<(String, u32)> {
+    read(bytes)
+        .tags()
+        .iter()
+        .map(|t| (format!("{}.{}", t.name.as_deref().unwrap_or("?"), t.group), t.id.0))
+        .collect()
+}
+
 #[test]
-fn a_retail_map_that_gained_our_tags_exports_back_byte_for_byte() {
+fn a_retail_map_that_gained_our_tags_exports_back_to_its_tag_memory() {
     let base = with_live_tail(&retail_like(3));
     let (set, _, _) = extended(&base);
     let (port, layout) = set.build().unwrap();
@@ -93,7 +108,15 @@ fn a_retail_map_that_gained_our_tags_exports_back_byte_for_byte() {
     assert_ne!(port, base);
 
     let out = export_map(&port, CacheTarget::Xbox).unwrap();
-    assert!(out.bytes == base, "the export is the retail map again");
+    // The index and every byte of tag memory are the retail map's. The
+    // file before them keeps the source's layout: the name tables a build
+    // moved stay where it put them.
+    let (got, want) = (tag_memory(&out.bytes), tag_memory(&base));
+    let first = got.iter().zip(want).position(|(a, b)| a != b);
+    assert!(got == want, "tag memory differs at {first:x?}: {:#x} bytes, retail {:#x}", got.len(), want.len());
+    assert_eq!(listing(&out.bytes), listing(&base));
+    assert_eq!(read(&out.bytes).strings(), read(&base).strings());
+    read(&out.bytes).validate_checksum().unwrap();
     let r = &out.report;
     let names: Vec<String> = r.removed.iter().map(|x| x.tag.to_string()).collect();
     assert_eq!(names, ["sky\\clouds.clds", "halo1\\crate.h1mv"]);

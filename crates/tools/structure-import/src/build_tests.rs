@@ -594,6 +594,51 @@ fn a_portal_floating_in_a_room_joins_nothing() {
     let rows: Vec<&String> = b.report.problems.iter().filter(|p| p.contains("joins no two rooms")).collect();
     assert_eq!(rows.len(), 1, "{:?}", b.report.problems);
     assert!(rows[0].starts_with("portal at (2.00, 2.00, 1.50)"), "{}", rows[0]);
+    assert!(rows[0].contains("the space meets round it through a gap about"), "{}", rows[0]);
+    let notes = &b.report.idle_leaks;
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].portal, 0);
+    assert!(!notes[0].solid && notes[0].links >= 1, "{notes:?}");
+}
+
+#[test]
+fn a_portal_short_of_its_doorway_says_where_the_gap_is_in_the_files_units() {
+    // The portal stops 0.3 short of the doorway's far side in y. The
+    // file is read at two scales: the note's numbers stay the file's.
+    let top = DOOR_Y[1] - 0.3;
+    let short = (rect(0, door_x(), true, [0.0, DOOR_Y[0], 0.0], [0.0, top, DOOR_TOP]), M_PORTAL);
+    let mut quads = two_rooms([M_WALL; 2]);
+    quads.push(short);
+    for metres in [METRES_PER_UNIT, 2.0 * METRES_PER_UNIT] {
+        let mut scene = quad_scene(&ROOM_MATERIALS, &quads);
+        scene.metres = Some(metres);
+        let b = build(&scene, &Options::default(), &any_shader).expect("builds");
+        assert_eq!(b.report.idle_portals, 1);
+        let notes = &b.report.idle_leaks;
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        let n = &notes[0];
+        assert!(!n.solid && (1..=3).contains(&n.links), "{n:?}");
+        // Area over perimeter of the 0.3 by 2 gap: about half its width.
+        assert!(n.narrowest > 0.09 && n.narrowest < 0.18, "{n:?}");
+        let (lo, hi) = ([room_x(0)[1], top, 0.0], [room_x(1)[0], DOOR_Y[1], DOOR_TOP]);
+        assert!((0..3).all(|a| n.at[a] >= lo[a] - 1e-3 && n.at[a] <= hi[a] + 1e-3), "{n:?}");
+        let row = b.report.problems.iter().find(|p| p.contains("joins no two rooms")).expect("a problem row");
+        assert!(row.contains("the space meets round it through a gap about 0."), "{row}");
+    }
+}
+
+#[test]
+fn a_portal_inside_a_wall_is_said_to_lie_in_solid() {
+    let mut quads = two_rooms([M_WALL; 2]);
+    quads.push(door_portal(M_PORTAL));
+    quads.push((rect(0, door_x(), true, [0.0, 0.3, 0.5], [0.0, 1.2, 1.5]), M_PORTAL));
+    let b = build_rooms(&quads);
+    assert_eq!(b.report.idle_portals, 1);
+    let notes = &b.report.idle_leaks;
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].solid && notes[0].links == 0, "{notes:?}");
+    let row = b.report.problems.iter().find(|p| p.contains("joins no two rooms")).expect("a problem row");
+    assert!(row.contains("it lies in solid"), "{row}");
 }
 
 #[test]
@@ -636,10 +681,9 @@ fn a_sky_ceiling_marks_its_room() {
     assert!(z.sky[usize::from(c)]);
 }
 
-#[test]
-fn a_mesh_past_the_caps_is_cut_into_rooms() {
-    // A drawn grid of 128 by 100 unit quads over one colliding floor:
-    // 76,800 indices, past the cap, with no portal.
+/// A drawn grid of 128 by 100 unit quads over one colliding floor, one
+/// mesh named `name`: 76,800 indices, past the cap, with no portal.
+fn grid_scene(name: &str) -> Scene {
     let (nx, ny) = (128u32, 100u32);
     let at = |i: u32, j: u32| [i as f32, j as f32, 0.0];
     let mut positions = Vec::new();
@@ -663,11 +707,16 @@ fn a_mesh_past_the_caps_is_cut_into_rooms() {
     for t in [[base, base + 1, base + 2], [base, base + 2, base + 3]] {
         triangles.push(Triangle { vertices: t, material: Some(1) });
     }
-    let mesh = SceneMesh { name: "grid".into(), positions, normals: Vec::new(), uvs: Vec::new(), triangles };
+    let mesh = SceneMesh { name: name.into(), positions, normals: Vec::new(), uvs: Vec::new(), triangles };
     let mut scene = scene_of(&["tiles!", "ground@"], vec![mesh]);
     scene.up = Up::Z;
     scene.metres = Some(METRES_PER_UNIT);
-    let b = build(&scene, &Options::default(), &any_shader).expect("builds");
+    scene
+}
+
+#[test]
+fn a_mesh_past_the_caps_is_cut_into_rooms() {
+    let b = build(&grid_scene("grid"), &Options::default(), &any_shader).expect("builds");
     let r = &b.report;
     let z = b.brushed.zones.as_ref().expect("zones");
     assert!(z.clusters >= 2, "{}", z.clusters);
@@ -707,6 +756,9 @@ fn zoned_of(b: &Built) -> Zoned {
         idle: Vec::new(),
         facing: Vec::new(),
         behind: Vec::new(),
+        open_links: Vec::new(),
+        portal_links: Vec::new(),
+        portal_points: Vec::new(),
     }
 }
 
@@ -1040,6 +1092,9 @@ fn a_portal_naming_a_pocket_makes_no_room() {
         idle: Vec::new(),
         facing: vec![10.0, 10.0, 1.0],
         behind: vec![0.0, 0.5, 4.0],
+        open_links: Vec::new(),
+        portal_links: Vec::new(),
+        portal_points: Vec::new(),
     };
     let open = Open::new(&z);
     assert_eq!(open.pocket, [false, false, true]);
@@ -1205,4 +1260,291 @@ fn a_zoned_build_counts_its_compiles() {
     assert_timed(&b.report);
     let compile = b.report.timings.iter().find(|t| t.stage == "compile").unwrap();
     assert!(compile.count >= 1);
+}
+
+// Rooms by name.
+
+/// `quads`, two triangles each, as one mesh named `name`.
+fn quad_mesh(name: &str, quads: &[Quad]) -> SceneMesh {
+    let mut positions = Vec::new();
+    let mut triangles = Vec::new();
+    for (q, m) in quads {
+        let b = positions.len() as u32;
+        positions.extend(q);
+        for t in [[b, b + 1, b + 2], [b, b + 2, b + 3]] {
+            triangles.push(Triangle { vertices: t, material: Some(*m) });
+        }
+    }
+    SceneMesh { name: name.into(), positions, normals: Vec::new(), uvs: Vec::new(), triangles }
+}
+
+/// A scene of `meshes` in world units with Z up.
+fn meshes_scene(materials: &[&str], meshes: Vec<SceneMesh>) -> Scene {
+    let mut scene = scene_of(materials, meshes);
+    scene.up = Up::Z;
+    scene.metres = Some(METRES_PER_UNIT);
+    scene
+}
+
+/// The quads of [`two_rooms`], one list a room: a quad across the
+/// portal's plane (the doorway's tunnel, the carpet) is cut there, each
+/// half with the room on its side.
+fn two_named_rooms() -> [Vec<Quad>; 2] {
+    let x = door_x();
+    let mut out = [Vec::new(), Vec::new()];
+    for (q, m) in two_rooms([M_WALL; 2]) {
+        let lo = q.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+        let hi = q.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+        if lo < x && hi > x {
+            let half = |near: bool| q.map(|mut p| {
+                p[0] = if near { p[0].min(x) } else { p[0].max(x) };
+                p
+            });
+            out[0].push((half(true), m));
+            out[1].push((half(false), m));
+        } else {
+            out[usize::from(lo >= x)].push((q, m));
+        }
+    }
+    out
+}
+
+/// Faces a list of quads draws: those not of the collision-only ground.
+fn drawn_quads(quads: &[Quad]) -> usize {
+    quads.iter().filter(|q| q.1 != M_GROUND).count()
+}
+
+/// The two rooms as meshes named `names`, and the portal `portal` in a
+/// mesh of its own, built.
+fn build_named(names: [&str; 2], portal: Quad, extra: Vec<SceneMesh>) -> Built {
+    let [a, b] = two_named_rooms();
+    let mut meshes = vec![quad_mesh(names[0], &a), quad_mesh(names[1], &b), quad_mesh("portals", &[portal])];
+    meshes.extend(extra);
+    build(&meshes_scene(&ROOM_MATERIALS, meshes), &Options::default(), &any_shader).expect("builds")
+}
+
+/// The portal quad across the doorway up to `top` in y.
+fn portal_to(top: f32) -> Quad {
+    (rect(0, door_x(), true, [0.0, DOOR_Y[0], 0.0], [0.0, top, DOOR_TOP]), M_PORTAL)
+}
+
+/// The rooms of `b`'s faces are room 0 for the first `n0`, then room 1
+/// for the next `n1`.
+fn faces_by_mesh(b: &Built, n0: usize, n1: usize) {
+    let z = b.brushed.zones.as_ref().expect("zones");
+    assert!(z.face.len() >= n0 + n1, "{} faces", z.face.len());
+    assert!(z.face[..n0].iter().all(|&c| c == 0), "{:?}", &z.face[..n0]);
+    assert!(z.face[n0..n0 + n1].iter().all(|&c| c == 1), "{:?}", &z.face[n0..n0 + n1]);
+}
+
+#[test]
+fn a_mesh_name_gives_its_room_number() {
+    assert_eq!(cluster_number("cluster_0"), Some(0));
+    assert_eq!(cluster_number("cluster_17"), Some(17));
+    assert_eq!(cluster_number("cluster_007"), Some(7));
+    for no in ["cluster_", "cluster", "cluster_1.001", "Cluster_1", "cluster_-1", "cluster_1a", " cluster_1", "instance_0", "cluster_+1"] {
+        assert_eq!(cluster_number(no), None, "{no}");
+    }
+}
+
+#[test]
+fn rooms_by_name_are_the_named_meshes() {
+    let [a, b] = two_named_rooms();
+    let built = build_named(["cluster_0", "cluster_1"], door_portal(M_PORTAL), Vec::new());
+    let r = &built.report;
+    let z = built.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, z.portals.len()), (2, 1), "{:?}", r.problems);
+    assert_eq!((r.clusters, r.portals, r.portal_faces, r.idle_portals), (2, 1, 1, 0));
+    assert_eq!((r.rooms_named, r.auto_portals, r.faces_cut, r.clusters_folded, r.pockets, r.rooms_joined), (2, 0, 0, 0, 0, 0));
+    assert_eq!((r.faces_by_leaf, r.faces_by_nearest, r.faces_unplaced), (0, 0, 0));
+    let mut pair = z.portals[0].clusters;
+    pair.sort_unstable();
+    assert_eq!(pair, [0, 1]);
+    assert_eq!(z.portals[0].points.len(), 4);
+    assert_eq!(z.portals[0].flags, 0);
+    assert_eq!(z.leaves.len(), built.brushed.collision.leaves.len());
+    assert_eq!((room_at(&built, room_centre(0)), room_at(&built, room_centre(1))), (0, 1));
+    // Faces stay whole, in mesh order: room 0's, then room 1's.
+    let (n0, n1) = (drawn_quads(&a), drawn_quads(&b));
+    assert_eq!(r.faces, n0 + n1);
+    faces_by_mesh(&built, n0, n1);
+    faces_in_their_rooms(&built);
+    assert!(r.notes.iter().any(|n| n.starts_with("rooms: 2 from the drawn meshes named `cluster_<n>`")), "{:?}", r.notes);
+    assert!(r.problems.is_empty(), "{:?}", r.problems);
+    assert_timed(r);
+    let again = build_named(["cluster_0", "cluster_1"], door_portal(M_PORTAL), Vec::new());
+    assert_eq!(untimed(built), untimed(again), "the same scene builds the same");
+}
+
+#[test]
+fn a_portal_short_of_its_doorway_still_joins_the_named_rooms() {
+    // The portal stops 0.3 short of the doorway's far side: the flood
+    // finds one room (`a_portal_short_of_its_doorway_says_where_the_gap_is_in_the_files_units`),
+    // the names two.
+    let built = build_named(["cluster_0", "cluster_1"], portal_to(DOOR_Y[1] - 0.3), Vec::new());
+    let r = &built.report;
+    let z = built.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, r.clusters, r.rooms_named), (2, 2, 2), "{:?}", r.problems);
+    assert_eq!(r.idle_portals, 0, "{:?}", r.problems);
+    assert!(!z.portals.is_empty());
+    assert!(z.portals.iter().all(|p| {
+        let mut pair = p.clusters;
+        pair.sort_unstable();
+        pair == [0, 1]
+    }));
+    assert_eq!((room_at(&built, room_centre(0)), room_at(&built, room_centre(1))), (0, 1));
+    let [a, b] = two_named_rooms();
+    faces_by_mesh(&built, drawn_quads(&a), drawn_quads(&b));
+    // The same meshes under other names leak into one room.
+    let flood = build_named(["room_0", "room_1"], portal_to(DOOR_Y[1] - 0.3), Vec::new());
+    assert_eq!((flood.report.clusters, flood.report.idle_portals, flood.report.rooms_named), (1, 1, 0));
+}
+
+#[test]
+fn a_mesh_of_another_name_takes_the_room_around_it() {
+    // A drawn-only box floating in room 1, in a mesh of its own.
+    let x = room_centre(1)[0];
+    let crate_box = solid_box([x - 0.5, 1.5, 0.5], [x + 0.5, 2.5, 1.5], M_CARPET);
+    let built = build_named(["cluster_0", "cluster_1"], door_portal(M_PORTAL), vec![quad_mesh("instance_0", &crate_box)]);
+    let r = &built.report;
+    let z = built.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, z.portals.len()), (2, 1), "{:?}", r.problems);
+    assert_eq!((r.faces_by_leaf, r.faces_by_nearest), (6, 0));
+    let [a, b] = two_named_rooms();
+    let (n0, n1) = (drawn_quads(&a), drawn_quads(&b));
+    assert_eq!(r.faces, n0 + n1 + 6);
+    faces_by_mesh(&built, n0, n1);
+    // The box's faces come last, after the room meshes'.
+    assert!(z.face[n0 + n1..].iter().all(|&c| c == 1), "{:?}", &z.face[n0 + n1..]);
+    assert!(r.notes.iter().any(|n| n.contains("faces of other meshes: 6 by the leaf beside them, 0 by the nearest named face")), "{:?}", r.notes);
+}
+
+#[test]
+fn room_names_are_numbered_densely_in_ascending_order() {
+    // Room 1's mesh comes first in the file, named 7; room 0's named 3.
+    let [a, b] = two_named_rooms();
+    let meshes = vec![quad_mesh("cluster_7", &b), quad_mesh("cluster_3", &a), quad_mesh("portals", &[door_portal(M_PORTAL)])];
+    let built = build(&meshes_scene(&ROOM_MATERIALS, meshes), &Options::default(), &any_shader).expect("builds");
+    let r = &built.report;
+    let z = built.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, r.rooms_named, z.portals.len()), (2, 2, 1), "{:?}", r.problems);
+    assert_eq!((room_at(&built, room_centre(0)), room_at(&built, room_centre(1))), (0, 1));
+    // `cluster_7`'s faces, first, are in room 1; `cluster_3`'s in room 0.
+    let (n1, n0) = (drawn_quads(&b), drawn_quads(&a));
+    assert!(z.face[..n1].iter().all(|&c| c == 1), "{:?}", z.face);
+    assert!(z.face[n1..n1 + n0].iter().all(|&c| c == 0), "{:?}", z.face);
+    faces_in_their_rooms(&built);
+}
+
+#[test]
+fn without_a_cluster_name_the_flood_finds_the_rooms_as_before() {
+    // Names close to `cluster_<n>` but not it, and the same quads in one
+    // mesh: the same structure.
+    let [a, b] = two_named_rooms();
+    let portal = door_portal(M_PORTAL);
+    let meshes = vec![quad_mesh("cluster_a", &a), quad_mesh("cluster_1.001", &b), quad_mesh("portals", &[portal])];
+    let named = build(&meshes_scene(&ROOM_MATERIALS, meshes), &Options::default(), &any_shader).expect("builds");
+    let all: Vec<Quad> = a.iter().chain(&b).copied().chain([portal]).collect();
+    let one = build(&meshes_scene(&ROOM_MATERIALS, vec![quad_mesh("rooms", &all)]), &Options::default(), &any_shader).expect("builds");
+    assert_eq!(named.report.rooms_named, 0);
+    assert_eq!(named.brushed, one.brushed);
+    assert_eq!((named.report.clusters, named.report.portals), (2, 1));
+    assert!(named.report.notes.iter().any(|n| n.starts_with("rooms: round 0")), "{:?}", named.report.notes);
+}
+
+#[test]
+fn a_named_room_past_the_cap_is_refused_by_its_mesh() {
+    let Err(Error::Build(text)) = build(&grid_scene("cluster_0"), &Options::default(), &any_shader) else {
+        panic!("built")
+    };
+    assert!(text.starts_with("the room of mesh `cluster_0` draws 76800 corners or indices, more than the 65535"), "{text}");
+}
+
+#[test]
+fn more_room_names_than_a_structure_holds_are_refused() {
+    let tri = |i: usize| {
+        let x = i as f32;
+        SceneMesh {
+            name: format!("cluster_{i}"),
+            positions: vec![[x, 0.0, 0.0], [x + 0.5, 0.0, 0.0], [x, 0.5, 0.0]],
+            normals: Vec::new(),
+            uvs: Vec::new(),
+            triangles: vec![Triangle { vertices: [0, 1, 2], material: Some(0) }],
+        }
+    };
+    let mut meshes: Vec<SceneMesh> = (0..=MAX_ROOMS).map(tri).collect();
+    meshes.push(quad_mesh("portals", &[(rect(0, 1.0, true, [0.0, -1.0, -1.0], [0.0, 1.0, 1.0]), 1)]));
+    let Err(Error::Build(text)) = build(&meshes_scene(&["wall", "+portal"], meshes), &Options::default(), &any_shader) else {
+        panic!("built")
+    };
+    assert!(text.starts_with("513 rooms are named by `cluster_<n>` meshes, more than the 512"), "{text}");
+}
+
+// Portal triangles regrouped into polygons. Corners are on the plane
+// `z = 0`, wound counter-clockwise seen from `+z`.
+
+/// The fan of the convex polygon `corners` as portal triangles of material
+/// `res`, from its first corner.
+fn portal_fan(res: usize, corners: &[[f32; 2]]) -> Vec<PortalTri> {
+    let p = |c: [f32; 2]| [c[0], c[1], 0.0];
+    (1..corners.len() - 1).map(|k| (res, [p(corners[0]), p(corners[k]), p(corners[k + 1])])).collect()
+}
+
+/// The area of a flat polygon.
+fn flat_area(points: &[[f32; 3]]) -> f32 {
+    let mut sum = [0.0f32; 3];
+    for k in 1..points.len().saturating_sub(1) {
+        let c = cross(sub(points[k], points[0]), sub(points[k + 1], points[0]));
+        sum = [sum[0] + c[0], sum[1] + c[1], sum[2] + c[2]];
+    }
+    0.5 * dot(sum, sum).sqrt()
+}
+
+fn corner_counts(polygons: &[InPortal]) -> Vec<usize> {
+    polygons.iter().map(|p| p.points.len()).collect()
+}
+
+#[test]
+fn a_single_convex_portal_fan_is_one_polygon() {
+    let hexagon = [[0.0, 0.0], [2.0, 0.0], [3.0, 1.0], [2.0, 2.0], [0.0, 2.0], [-1.0, 1.0]];
+    let polygons = portal_polygons(&portal_fan(1, &hexagon));
+    assert_eq!(corner_counts(&polygons), [6]);
+    assert_eq!(polygons[0].res, 1);
+}
+
+#[test]
+fn two_portal_fans_in_an_l_come_back_as_two_quads() {
+    // A square and a quad sharing the edge (1, 0) to (1, 1): their union
+    // turns back in at (1, 1).
+    let mut tris = portal_fan(1, &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+    tris.extend(portal_fan(1, &[[1.0, 0.0], [2.0, 0.0], [2.0, 2.0], [1.0, 1.0]]));
+    let polygons = portal_polygons(&tris);
+    assert_eq!(corner_counts(&polygons), [4, 4]);
+    assert!((flat_area(&polygons[0].points) - 1.0).abs() < 1e-5);
+    assert!((flat_area(&polygons[1].points) - 1.5).abs() < 1e-5);
+}
+
+#[test]
+fn a_hexagon_fan_and_a_quad_fan_sharing_an_edge_stay_two_polygons() {
+    // The quad sits on the hexagon's edge (3, 1) to (2, 2); their union
+    // turns back in at (2, 2).
+    let mut tris = portal_fan(1, &[[0.0, 0.0], [2.0, 0.0], [3.0, 1.0], [2.0, 2.0], [0.0, 2.0], [-1.0, 1.0]]);
+    tris.extend(portal_fan(1, &[[3.0, 1.0], [4.0, 2.0], [3.0, 3.0], [2.0, 2.0]]));
+    let polygons = portal_polygons(&tris);
+    assert_eq!(corner_counts(&polygons), [6, 4]);
+}
+
+#[test]
+fn a_non_convex_portal_outline_comes_back_as_convex_pieces() {
+    // An L of area 3 as one fan of 4 triangles from its outer corner.
+    let l = [[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0], [1.0, 2.0], [0.0, 2.0]];
+    let tris = portal_fan(1, &l);
+    assert_eq!(tris.len(), 4);
+    let polygons = portal_polygons(&tris);
+    assert!(polygons.len() > 1 && polygons.len() < tris.len(), "{:?}", corner_counts(&polygons));
+    let whole: f32 = tris.iter().map(|(_, t)| area(t)).sum();
+    let pieces: f32 = polygons.iter().map(|p| flat_area(&p.points)).sum();
+    assert!((whole - 3.0).abs() < 1e-5, "{whole}");
+    assert!((pieces - whole).abs() < 1e-5, "{pieces} of {whole}");
+    assert!(polygons.iter().all(|p| p.res == 1));
 }

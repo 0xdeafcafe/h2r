@@ -1,6 +1,6 @@
 # Exporting a cache for another engine (`h2 cache export`)
 
-Status: Partly built. The Xbox and port targets are built; the MCC target is refused, as nothing writes its container or its tag layouts.
+Status: Partly built. The Xbox and port targets are built; the MCC target is refused: its container is read, nothing converts a tag or writes the file.
 Code: `crates/formats/map/src/target.rs` (`CacheTarget`), `crates/formats/tags/src/cache_export.rs` (`export`, `export_map`), `crates/apps/h2-tools/src/cache_cmd.rs`. Tests: `crates/formats/tags/src/cache_export/tests.rs`.
 Switch: none.
 
@@ -25,8 +25,11 @@ A map this engine builds is retail's v8 container with more in it
 `TagSet` before it is laid out, so it works on a decomposed map file
 (`export_map`) and on a set a build pipeline holds (`export`). The rule that
 must hold: an export for retail of a retail map that gained only this
-engine's content is the retail map again, byte for byte (**Test**
-`a_retail_map_that_gained_our_tags_exports_back_byte_for_byte`).
+engine's content has the retail map's index and tag memory again, byte for
+byte (**Test**
+`a_retail_map_that_gained_our_tags_exports_back_to_its_tag_memory`). A
+retail map with nothing of ours exports as the same file (**Test**
+`a_retail_map_exports_unchanged_and_clean`).
 
 ## What this engine adds, and what the Xbox export does with it
 
@@ -118,6 +121,7 @@ h2 cache export maps/riverworld.map --target port --out /tmp/port/riverworld.map
 |---|---|
 | `export MAP --target T --out FILE` | writes the export and prints its report; `--json` prints it as JSON, `--force` overwrites |
 | `check MAP [--target T]` | prints the report (default target `xbox`), lays the export out in memory to test the bounds, writes nothing; fails when the target cannot run the map |
+| `info MAP` | says which container a cache file is (Xbox, Halo 2 Vista or MCC), its header's sizes, how many tags are its own and how many the shared map's, and whether its checksum holds ([pc-container.md](pc-container.md)); `--json` prints it as JSON |
 
 `MAP` is a map file. A report with a refusal writes nothing.
 
@@ -137,25 +141,37 @@ h2 cache export maps/riverworld.map --target port --out /tmp/port/riverworld.map
 
 ## MCC
 
-Halo 2 in The Master Chief Collection reads a different container and PC
-tag layouts. `export` answers `cache_export::MCC_REFUSAL` for it.
+Halo 2 in The Master Chief Collection reads its own container
+([pc-container.md](pc-container.md)) and PC tag layouts. `export` answers
+`cache_export::MCC_REFUSAL`: the container is read (`map-pc`), nothing
+converts a tag or writes the file.
 
-| Part | Xbox v8 (built) | Halo 2 Vista v8 | MCC |
+| Part of an Xbox map | What MCC needs | Groups | State |
 |---|---|---|---|
-| Version, build string | 8, `02.09.27.09809` | 8, `11081.07.04.30.0934.main` (**V** `h2pc/`) | 13 (10 on older builds), empty (**S**) |
-| Header | `0x800` | `0x800`, its own field offsets (the build string at `+0x12c`, **V**) | its own layout, compressed sections (**S**) |
-| Tag index pointers | virtual addresses from `0x80061000` | offsets from the index start (**V**) | as Vista (**S**) |
-| Tags in the shared maps | none: shared maps hold raw data only | index slots from 10000 name tags of `shared.map` (**V** the globals datum of `needle.map`) | as Vista (**S**) |
-| Group table | 119 groups | 120: adds `pixl` and `mcsr`, lacks `fkcu` (**V**) | as Vista (**S**) |
-| Shaders | NV2A programs in `vrtx` and `spas` | DirectX 9 programs, `pixl` tags | as Vista (**S**) |
+| Container | its header, index pointers as offsets, BSPs and lightmaps as ordinary tags, regions on `0x80` | all | reader Built; writer Design |
+| Tags of the same layout | a copy with datums, string ids and addresses renumbered | about 50, e.g. `weap`, `proj`, `effe`, `scen` | Design |
+| Tags with fields added | bytes appended or inserted from a table; structs holding runtime pointers widened to 64 bits | `bitm`, `shad`, `wgit`, `hudg`, `sbsp`, `scnr`, `char`, `lsnd`, `matg`, `sncl`, `bipd`, `crea`, `phmo`, `phys`, `coll`, `ltmp`, `vehi` | Design |
+| Bitmap pixels | unswizzled, 16-bit and palettised formats widened, stored as zlib chunks | `bitm` | Design |
+| Geometry | compressed vertices unpacked to floats | `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | Design |
+| Animations | the raw resource split into data on each animation | `jmad` | Design |
+| Sounds | the gestalt laid out again with a codec table | `snd!`, `ugh!` | Design |
+| Scripts | function opcodes renumbered by name | `scnr` | Design |
+| Shader templates and passes | none of the map's own: NV2A programs have no PC form, so the export names the target's by tag path | `stem`, `spas`, `vrtx` | Design |
+| Shaders | a copy where the PC template has the Xbox template's shape; compiled again against the PC template where it has not (the bump-mapped opaque templates) | `shad` | Design |
 
-The **S** rows are from public descriptions of the format and have no MCC
-map on the owner's machine to verify them.
+The export takes the target's `shared.map` as an input: the templates and
+passes a shader names are that map's tags, at its slots.
+
+What Halo 2 Vista changes from the Xbox is **V** on `h2x/` and `h2pc/`
+(every Vista tag of a group walked with the layout until it ends at the
+tag's size). What MCC changes from Vista is **S**: from public
+descriptions of its layouts, with no MCC map on the owner's machine to
+verify them.
 
 ## Not verified
 
 - No exported map has been loaded by retail Halo 2 on an Xbox or in an
-  emulator. The byte-for-byte test shows a retail map survives the round
+  emulator. The tests show a retail map's tag memory survives the round
   trip; it does not show retail accepts a map whose tags this engine's
   tools built.
 - Real maps exported so far: two retail maps of `h2x/` and a map this

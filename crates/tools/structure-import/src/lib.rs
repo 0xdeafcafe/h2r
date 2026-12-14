@@ -28,7 +28,7 @@ pub mod scene;
 
 use std::path::Path;
 
-pub use build::{Built, MaterialRow, Options, Report, build};
+pub use build::{Built, IdleNote, MaterialRow, Options, Report, build};
 pub use scene::{Material, Mesh, Picture, Scene, Triangle, Up};
 
 /// What can go wrong.
@@ -40,6 +40,15 @@ pub enum Error {
     /// The file is its format, and uses a part of it this reader does not take.
     #[error("structure import: not supported: {0}")]
     Unsupported(String),
+    /// The file reads, and holds nothing but objects that are not triangle
+    /// meshes. `file` is the file's name (`the file` before [`read_kept`]
+    /// names it); `unit` says what `left_out` counts.
+    #[error("{file} holds no triangles: {left_out} {unit} were left out (curves, points or empties)")]
+    NoTriangles {
+        file: String,
+        left_out: usize,
+        unit: &'static str,
+    },
     /// The scene does not build to a structure.
     #[error("structure import build: {0}")]
     Build(String),
@@ -80,12 +89,20 @@ pub fn read_kept(path: &Path) -> Result<(Scene, Option<Vec<u8>>)> {
         .unwrap_or_default();
     let bytes = std::fs::read(path).map_err(|e| Error::Read(format!("{}: {e}", path.display())))?;
     let dir = path.parent();
+    let named = |e: Error| match e {
+        Error::NoTriangles { left_out, unit, .. } => Error::NoTriangles {
+            file: path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()),
+            left_out,
+            unit,
+        },
+        other => other,
+    };
     match ext.as_str() {
         "glb" | "gltf" => {
-            let (scene, alone) = gltf::read_whole(&bytes, dir)?;
+            let (scene, alone) = gltf::read_whole(&bytes, dir).map_err(named)?;
             Ok((scene, alone.then_some(bytes)))
         }
-        "obj" => Ok((obj::read(&bytes, dir)?, None)),
+        "obj" => Ok((obj::read(&bytes, dir).map_err(named)?, None)),
         _ => Err(Error::Unsupported(format!(
             "{}: a .{ext} file; a structure is read from {}",
             path.display(),

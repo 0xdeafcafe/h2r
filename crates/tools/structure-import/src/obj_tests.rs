@@ -101,3 +101,54 @@ fn deduplicates_vertices_by_their_triple() {
 fn an_index_past_the_data_is_an_error() {
     assert!(read(b"v 0 0 0\nf 1 2 3\n", None).is_err());
 }
+
+#[test]
+fn lines_points_and_curves_are_one_note() {
+    let obj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nl 1 2\np 3\ncstype bspline\ndeg 3\ncurv 0 1 1 2 3\nparm u 0 1\nend\nf 1 2 3\n";
+    let scene = read(obj.as_bytes(), None).unwrap();
+    assert_eq!(scene.triangles(), 1);
+    assert_eq!(scene.notes, ["7 line, point or curve statements left out"]);
+}
+
+#[test]
+fn a_file_of_nothing_but_curves_is_refused() {
+    let err = read(b"v 0 0 0\nv 1 0 0\nl 1 2\n", None).unwrap_err();
+    assert!(matches!(err, Error::NoTriangles { left_out: 1, .. }), "{err:?}");
+    assert_eq!(
+        err.to_string(),
+        "the file holds no triangles: 1 statements were left out (curves, points or empties)"
+    );
+}
+
+#[test]
+fn a_face_of_fewer_than_three_corners_is_counted() {
+    let scene = read(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2\nf 1\nf 1 2 3\n", None).unwrap();
+    assert_eq!(scene.triangles(), 1);
+    assert_eq!(scene.notes, ["2 faces with fewer than 3 corners left out"]);
+}
+
+#[test]
+fn a_concave_face_is_triangulated_without_overlap() {
+    // An L whose first corner is the one a fan from it would fold over.
+    let obj = "v 2 1 0\nv 1 1 0\nv 1 2 0\nv 0 2 0\nv 0 0 0\nv 2 0 0\nf 1 2 3 4 5 6\n";
+    let scene = read(obj.as_bytes(), None).unwrap();
+    let mesh = &scene.meshes[0];
+    assert_eq!(mesh.triangles.len(), 4);
+    let area = |t: &Triangle| {
+        let [a, b, c] = t.vertices.map(|v| mesh.positions[v as usize]);
+        ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2.0
+    };
+    assert!(mesh.triangles.iter().all(|t| area(t) > 0.0));
+    let total: f32 = mesh.triangles.iter().map(area).sum();
+    assert!((total - 3.0).abs() < 1e-5, "{total}");
+}
+
+#[test]
+fn odd_indices_and_numbers_are_errors_not_panics() {
+    assert!(read(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf -4 -3 -2\n", None).is_err());
+    assert!(read(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n", None).is_err());
+    assert!(read(b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1/9 2 3\n", None).is_err());
+    assert!(read(b"v NaN 0 0\n", None).is_err());
+    assert!(read(b"v 1 2\n", None).is_err());
+    assert!(read(b"f 99999999999999999999 1 2\n", None).is_err());
+}

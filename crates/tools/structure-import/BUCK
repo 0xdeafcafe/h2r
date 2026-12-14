@@ -51,6 +51,7 @@ workspace_library(
         "//crates/platform/assets:assets",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
+        "//crates/tools/mesh-edit:mesh-edit",
         "//crates/tools/scenario-edit:scenario-edit",
     ],
 )
@@ -78,6 +79,7 @@ workspace_test(
         "//crates/platform/assets:assets",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
+        "//crates/tools/mesh-edit:mesh-edit",
         "//crates/tools/scenario-edit:scenario-edit",
     ],
 )

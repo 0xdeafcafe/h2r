@@ -4774,6 +4774,7 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "map",
+ "map-pc",
  "rules",
  "scenario-edit",
  "serde_json",
@@ -6057,6 +6058,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-geo"
+version = "0.1.0"
+dependencies = [
+ "tag-defs-data",
+ "tags",
+]
+
+[[package]]
 name = "level-light"
 version = "0.1.0"
 dependencies = [
@@ -6621,6 +6630,14 @@ dependencies = [
  "mappack-layout",
  "vfs",
  "xiso",
+]
+
+[[package]]
+name = "map-pc"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "map",
 ]
 
 [[package]]
@@ -7964,6 +7981,15 @@ dependencies = [
  "map",
  "tags",
  "xiso",
+]
+
+[[package]]
+name = "pc-tags"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "map-pc",
+ "tags",
 ]
 
 [[package]]
@@ -10018,6 +10044,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "host-dirs",
+ "level-geo",
  "memmap2",
  "mopp",
  "sha2 0.10.9",
@@ -10753,6 +10780,7 @@ dependencies = [
  "content",
  "content-kit",
  "map",
+ "mesh-edit",
  "png 0.18.1",
  "scenario-edit",
  "serde",
@@ -11067,6 +11095,7 @@ dependencies = [
  "flate2",
  "hostfs",
  "map",
+ "map-pc",
  "sha2 0.10.9",
  "tag-defs-data",
  "thiserror 2.0.21",

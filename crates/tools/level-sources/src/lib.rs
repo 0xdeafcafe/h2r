@@ -278,7 +278,7 @@ fn map_reason(map: &MapFile) -> String {
 
 /// The editions the picker knows, in the order it lists them: the console
 /// discs first, then the maps on a PC. An edition not here sorts last.
-pub const EDITIONS: [&str; 6] = ["Xbox", "Xbox 360", "Map pack", "Xbox DLC", "PC", "Custom Edition"];
+pub const EDITIONS: [&str; 7] = ["Xbox", "Xbox 360", "Map pack", "Xbox DLC", "Xbox 360 DLC", "PC", "Custom Edition"];
 
 /// Where an edition sorts ([`EDITIONS`]).
 pub fn edition_rank(edition: &str) -> usize {

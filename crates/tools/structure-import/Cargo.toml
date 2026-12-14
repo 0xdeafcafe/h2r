@@ -15,6 +15,8 @@ status = "in progress"
 collision-build = { path = "../collision-build" }
 # The structure's faces and materials (`stage::brushed`).
 content-kit = { path = "../content-kit" }
+# A concave face of an OBJ, triangulated (`mesh_edit::triangulate`).
+mesh-edit = { path = "../mesh-edit" }
 # A material that names a shader of the base (`TagKey`).
 tags.workspace = true
 # A picture decoded from PNG or JPEG (`map_list::decode_image`).

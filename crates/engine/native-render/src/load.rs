@@ -292,7 +292,7 @@ pub fn section_input(s: &Section) -> Option<SectionInput> {
 
 fn map_section(s: &Section, section: u32) -> Option<SectionInput> {
     let mut input = section_input(s)?;
-    input.source = Some(world::light_parts::SourceSection::from_section(u16::try_from(section).ok()?, s));
+    input.source = Some(world::light_parts::SourceSection::from_section(section, s));
     Some(input)
 }
 

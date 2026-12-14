@@ -482,13 +482,50 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         imported.faces_cut,
         imported.faces_unplaced
     );
+    // Why the idle portals join nothing: counts only.
+    let leaks: Vec<_> = imported.idle_leaks.iter().filter(|n| !n.solid).collect();
+    // By the widest way round, as a gap's width (twice area over perimeter).
+    let narrowest = |lo: f32, hi: f32| leaks.iter().filter(|n| 2.0 * n.widest >= lo && 2.0 * n.widest < hi).count();
+    let short = leaks.iter().filter(|n| n.links <= 3).count();
+    say!(
+        "level in: idle portals: {} in solid; leaking round by a gap under 0.05 wide: {}, 0.05 to 0.5: {}, over 0.5: {}; by at most 3 links: {}, more: {}",
+        imported.idle_leaks.len() - leaks.len(),
+        narrowest(f32::NEG_INFINITY, 0.05),
+        narrowest(0.05, 0.5),
+        narrowest(0.5, f32::INFINITY),
+        short,
+        leaks.len() - short
+    );
     for p in &imported.problems {
         say!("  problem: {p}");
     }
     for n in &imported.notes {
         say!("  note: {n}");
     }
+    // Each exported portal is a fan; neighbours on one plane come back as
+    // convex pieces, not triangle by triangle.
+    say!("level portals: {} faces in of {} portals exported", imported.portal_faces, out.portals);
+    assert!(
+        imported.portal_faces <= 2 * out.portals,
+        "{} portal faces in of {} exported",
+        imported.portal_faces,
+        out.portals
+    );
     assert_eq!(imported.collision_meshes, 1, "{:?}", imported.notes);
+    // The rooms come back from the drawn meshes' names: one a cluster
+    // section exported (`level::export` leaves out a cluster with no
+    // geometry, so this can be under `own_clusters`).
+    let exported_clusters = out.scene.meshes.iter().filter(|m| m.name.starts_with("cluster_")).count();
+    say!(
+        "level in: {} rooms by name of {exported_clusters} cluster meshes exported ({own_clusters} clusters of its own); faces of other meshes: {} by leaf, {} by nearest; leaves: {} through open space, {} by nearest",
+        imported.rooms_named,
+        imported.faces_by_leaf,
+        imported.faces_by_nearest,
+        imported.leaves_spread,
+        imported.leaves_nearest
+    );
+    assert_eq!(imported.rooms_named, exported_clusters, "{:?}", imported.notes);
+    assert_eq!(imported.clusters, exported_clusters, "{:?}", imported.problems);
     // Only the base's own level finds its shaders in the base.
     if level == template.common(Kind::Multiplayer).base {
         assert!(count("shader") * 2 >= imported.materials.len(), "{:?}", imported.materials);
@@ -511,11 +548,13 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         back.scene.materials.len()
     );
     keep("level-back.glb", &glb::write(&back.scene)?);
+    // A triangle with no area is dropped on the way in and counted.
     assert!(
-        back.drawn_triangles >= out.drawn_triangles,
-        "{} drawn triangles back of {}",
+        back.drawn_triangles + imported.degenerate >= out.drawn_triangles,
+        "{} drawn triangles back of {} ({} with no area dropped)",
         back.drawn_triangles,
-        out.drawn_triangles
+        out.drawn_triangles,
+        imported.degenerate
     );
     Ok(())
 }

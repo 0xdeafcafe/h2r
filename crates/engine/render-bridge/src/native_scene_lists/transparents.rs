@@ -1,4 +1,4 @@
-use scene_extract::layer_sort::{SortKey, sort};
+use scene_extract::layer_sort::{EFFECT_CLASS, SortKey, sort};
 
 use super::*;
 
@@ -146,7 +146,7 @@ fn effect_entry(m: &dyn GuestMemory, cpu: &CpuAbi, polygon: bool) -> Result<Outp
         stack(m, cpu, 4)?
     };
     let position = m.vec3(cpu.edx)?;
-    entry.sort_key(m, 3, position, None)?;
+    entry.sort_key(m, EFFECT_CLASS as u32, position, None)?;
     entry.word(0x20, handler);
     let eax = (at(entry.address, 0x64)? & !0xff) | 1;
     let mut out = Output {

@@ -300,7 +300,8 @@ pub struct SourceRow {
 /// The store's level `source` word of a source kind.
 fn level_source(kind: Kind) -> Option<&'static str> {
     match kind {
-        Kind::Halo1Xbox | Kind::Halo3Xbox => Some("disc"),
+        // Loose Halo 3 maps are stored as disc sources too.
+        Kind::Halo1Xbox | Kind::Halo3Xbox | Kind::Halo3XboxDlc => Some("disc"),
         Kind::Halo1Pc => Some("pc"),
         Kind::Halo1Ce => Some("custom_edition"),
         _ => None,

@@ -26,6 +26,7 @@ mod reflections;
 pub use reflections::{Reflections, split_reflections};
 use reflections::Group;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use level_packs::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
 use level_packs::texture_pack::Curve;
@@ -138,6 +139,33 @@ pub fn alt_exposure(bundle: Option<&Bundle>) -> f32 {
 pub struct H3Look {
     pub tag: map::TagId,
     pub shader: Halo3Shader,
+}
+
+/// Imported structure parts use the same mask as object shadow casters.
+/// Separate charts can bind the same texture and transform. Share the
+/// decoded alpha and its GPU buffer across those material slots.
+pub fn sun_cutouts(
+    looks: &HashMap<u16, H3Look>,
+    pack: &level_packs::texture_pack::Pack,
+) -> HashMap<u16, Arc<native_render::sun_casters::Cutout>> {
+    let mut masks = HashMap::new();
+    let mut slots = HashMap::new();
+    for (&material, look) in looks {
+        let shader = &look.shader;
+        let Some(Some(map)) = shader.alpha_test else { continue };
+        let key = (map, shader.alpha_test_transform.map(f32::to_bits), shader.alpha_multiply);
+        let mask = masks.entry(key).or_insert_with(|| match crate::objects::alpha_cutout(shader, pack) {
+            Ok(mask) => mask.map(Arc::new),
+            Err(why) => {
+                logging::warn!(target: "native_world", "structure material {material} casts solid: {why}");
+                None
+            }
+        });
+        if let Some(mask) = mask {
+            slots.insert(material, Arc::clone(mask));
+        }
+    }
+    slots
 }
 
 /// The four SH layers of one page, made one texture of four array layers
@@ -1844,7 +1872,9 @@ pub struct TransparentDraw {
 /// The class word of a Halo 3 transparent part's sort key: the guest's
 /// normal sort layer's, 2, which a Halo 1 world transparent takes too
 /// (`h1_render::look::SortClass::guest_class`: the guest takes the class
-/// from a shader's sort layer, layers 0 to 3 giving 3, 1, 2, 0).
+/// from a shader's sort layer, layers 0 to 3 giving 3, 1, 2, 0). It sorts
+/// before the effects' class (`layer_sort::EFFECT_CLASS`), so every Halo 3
+/// transparent part draws before the view's particles, whatever its depth.
 pub const SORT_CLASS: i32 = 2;
 
 /// The sort key of a Halo 3 transparent part in the sorted list, as the
@@ -2032,6 +2062,32 @@ mod map_tests {
 
     fn pack(width: u32, height: u32, format: Format, levels: Vec<Vec<u8>>) -> Pack {
         Pack { structure_checksum: 0, textures: vec![Texture { key: 7, width, height, format, curve: Curve::Gamma2, levels }] }
+    }
+
+    #[test]
+    fn structure_shadow_masks_follow_material_slots_and_share_only_matching_transforms() {
+        let p = pack(2, 1, Format::Rgba8, vec![vec![0, 0, 0, 127, 0, 0, 0, 128]]);
+        let leaf = |key, scale| H3Look {
+            tag: map::TagId(42),
+            shader: Halo3Shader {
+                alpha_test: Some(Some(key)),
+                alpha_test_transform: [scale, 1.0, 0.0, 0.0],
+                ..Default::default()
+            },
+        };
+        let mut product = leaf(7, 1.0);
+        product.shader.alpha_multiply = Some(7);
+        let looks = HashMap::from([
+            (102, leaf(7, 1.0)), (9, leaf(7, 1.0)), (19, leaf(7, 2.0)),
+            (3, leaf(8, 1.0)), (4, product), (5, H3Look { tag: map::TagId(12), shader: Halo3Shader::default() }),
+        ]);
+        let slots = sun_cutouts(&looks, &p);
+        assert_eq!(slots.len(), 3);
+        assert!(Arc::ptr_eq(&slots[&102], &slots[&9]));
+        assert_eq!(slots[&19].transform[0], 2.0);
+        let mask = &slots[&102];
+        assert!(!mask.compare.passes(mask.alpha[0], mask.reference));
+        assert!(mask.compare.passes(mask.alpha[1], mask.reference));
     }
 
     /// 8 x 8 BC1: 4 + 1 + 1 + 1 blocks of 8 bytes.
