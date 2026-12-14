@@ -16,7 +16,7 @@
 //! is dragged from one region to another, and there are no layout presets.
 //! What changes is the side panel's edge (left or right), whether it is
 //! hidden, and where the two dividers sit. [`Dock::place`] turns that into
-//! rectangles (`ui::frame::docking`); `layout.set`, the Workspace menu and a
+//! rectangles (`ui::frame::docking`); `layout.set`, View → Layout and Panels, and a
 //! drag of a divider all change the same [`Dock`], and the session keeps it
 //! ([`Dock::snapshot`], [`Dock::restore`]).
 use serde_json::{Value, json};
@@ -74,7 +74,7 @@ impl Panel {
         Panel::Imports,
     ];
 
-    /// The id `layout.get` and the Workspace menu use.
+    /// The id `layout.get` and View → Panels use.
     pub fn id(self) -> &'static str {
         match self {
             Panel::World => "world",
@@ -330,7 +330,7 @@ pub struct Placed {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Dock {
     pub side: Side,
-    /// The side panel is hidden (reversible: the Workspace menu's rows,
+    /// The side panel is hidden (reversible: View → Layout's and Panels' rows,
     /// `layout.set {side_open}`, or choosing a World tool).
     pub side_hidden: bool,
     /// The side panel's width a divider drag pinned, points; `None`
@@ -499,7 +499,7 @@ impl super::App {
     }
 
     /// Both workspaces back to the default layout, the widths back to what
-    /// the window gives them (Workspace > Reset layout). The lock stays.
+    /// the window gives them (View → Layout → Reset layout). The lock stays.
     pub fn reset_layout(&mut self) {
         self.frame.docks = Default::default();
         self.frame.widths = Default::default();
@@ -507,7 +507,7 @@ impl super::App {
         super::bench_share::reset(self);
     }
 
-    /// A Workspace menu row. A side panel shows the side panel (a tool also
+    /// A View → Panels row. A side panel shows the side panel (a tool also
     /// becomes the World's tool), or hides it when it is already showing
     /// that panel; a drawer panel opens or closes the drawer on it. The
     /// main region's panels do not hide.

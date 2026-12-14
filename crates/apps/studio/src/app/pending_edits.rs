@@ -29,6 +29,9 @@ pub enum Scope {
     Map,
     /// Another font in the Font editor: the open font's edits.
     Font,
+    /// A tab closed that holds its own edits: a skull set, a campaign, a
+    /// game variant, the game type page's script and variant.
+    Doc(Doc),
 }
 
 /// One row of the list.
@@ -50,6 +53,8 @@ pub enum PendingEdit {
     Environment { map: String },
     /// A water height typed and not yet entered.
     WaterHeight { id: String },
+    /// A tab's own edits, asked about as the tab closes ([`Scope::Doc`]).
+    Doc(Doc),
 }
 
 impl PendingEdit {
@@ -63,6 +68,7 @@ impl PendingEdit {
             }
             Self::Environment { map } => format!("Environment · {map}"),
             Self::WaterHeight { id } => format!("Water height · {id}"),
+            Self::Doc(doc) => app.doc_title(*doc),
         }
     }
 
@@ -150,6 +156,7 @@ pub fn scope_of(app: &App, action: &Action) -> Option<Scope> {
         Action::Quit | Action::RestartStudio => Some(Scope::Exit),
         Action::OpenFont(name) if app.font_switch_drops(name) => Some(Scope::Font),
         a if leaves_map(app, a) => Some(Scope::Map),
+        Action::CloseDoc(doc) if !app.doc_edits(*doc).is_empty() => Some(Scope::Doc(*doc)),
         _ => None,
     }
 }
@@ -165,6 +172,12 @@ impl App {
         let tools: &[ToolKind] = match scope {
             Scope::Exit => &ToolKind::ALL,
             Scope::Map | Scope::Font => &[ToolKind::Scenario, ToolKind::Textures],
+            Scope::Doc(doc) => {
+                if !self.doc_edits(doc).is_empty() {
+                    out.push(PendingEdit::Doc(doc));
+                }
+                return out;
+            }
         };
         out.extend(tools.iter().copied().filter(|t| self.tool_dirty(*t)).map(PendingEdit::Tool));
         let map = self.loaded_map().or_else(|| self.session.map_name()).map(str::to_owned);
@@ -251,6 +264,23 @@ impl App {
         }
     }
 
+    /// [`Action::SaveStrings`]: Save on the Strings page saves every
+    /// string draft, group by group, and says which group did not.
+    pub(super) fn save_strings(&mut self) {
+        let edits: Vec<_> = self
+            .pending_edits(Scope::Exit)
+            .into_iter()
+            .filter(|e| matches!(e, PendingEdit::Strings { .. }))
+            .collect();
+        match self.save_pending(&edits).first() {
+            Some((edit, why)) => {
+                let label = edit.label(self);
+                self.error(format!("Strings: {label} did not save: {why}"));
+            }
+            None => self.info(format!("Strings: saved {} group{}", edits.len(), if edits.len() == 1 { "" } else { "s" })),
+        }
+    }
+
     /// Save each row that saves here; the rows that did not, with why.
     pub fn save_pending(&mut self, edits: &[PendingEdit]) -> Vec<(PendingEdit, String)> {
         let mut failed = Vec::new();
@@ -269,6 +299,7 @@ impl App {
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {
                 Err("its own editor saves it: Review opens it".into())
             }
+            PendingEdit::Doc(doc) => self.save_doc_edits(*doc),
             PendingEdit::Strings { map, language, package, .. } => {
                 let params = json!({"map": map, "language": language, "package": package});
                 let done = crate::api::Api::new()
@@ -343,6 +374,7 @@ impl App {
                 let _ = super::environment::apply(self);
             }
             PendingEdit::WaterHeight { .. } => self.water.height_draft = None,
+            PendingEdit::Doc(doc) => self.discard_doc_edits(*doc),
         }
     }
 
@@ -360,6 +392,7 @@ impl App {
             PendingEdit::Script(_) => self.bring_tool_forward(ToolKind::Scripts),
             PendingEdit::Font(_) => self.run(Action::OpenFonts),
             PendingEdit::Draft(name) => self.info(format!("{name}: save it in its editor")),
+            PendingEdit::Doc(doc) => self.focus_tab(*doc),
         }
     }
 

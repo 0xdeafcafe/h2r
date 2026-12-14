@@ -34,6 +34,12 @@ pub enum EditOwner {
 impl App {
     /// The owners Undo and Redo try, front first.
     fn edit_chain(&self) -> Vec<EditOwner> {
+        // Home and a link page (Strings, Session, Devices, ...) show no
+        // editor's stack: the tool behind them is not in front, so a step
+        // from it reveals it first ([`Self::edit_run`]).
+        if matches!(self.front_page(), super::shell::Page::Home | super::shell::Page::Link(_)) {
+            return Vec::new();
+        }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
             return vec![EditOwner::Doc(doc)];
@@ -141,12 +147,15 @@ impl App {
     }
 
     /// Take one step from the owner of `undo`, or say why there is none.
-    /// A step from an editor behind the one in front brings that editor
-    /// forward, so the change is in sight, and says whose step it was
-    /// ("Undid in ascension").
+    /// A step from an editor behind the page in front brings that editor
+    /// forward first, so the change happens in sight, and says whose step
+    /// it was ("Undid in ascension").
     pub(super) fn edit_run(&mut self, undo: bool) {
         let owner = self.edit_owner(undo);
         let behind = owner.filter(|o| !self.edit_chain().contains(o));
+        if let Some(owner) = behind {
+            self.bring_owner_forward(owner);
+        }
         match owner {
             Some(EditOwner::Doc(doc)) => self.undo_redo_doc(doc, undo),
             Some(EditOwner::Water) => {
@@ -159,7 +168,6 @@ impl App {
             None => self.edit_nothing(undo),
         }
         if let Some(owner) = behind {
-            self.bring_owner_forward(owner);
             let name = self.edit_owner_name(owner);
             self.info(format!("{} in {name}", if undo { "Undid" } else { "Redid" }));
         }
@@ -174,6 +182,14 @@ impl App {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
+        }
+        // A link page or Home in front still hides it: the one resolver
+        // brings the tool's page forward (World for a level's tools).
+        if matches!(self.front_page(), super::shell::Page::Home | super::shell::Page::Link(_))
+            && let EditOwner::Tool(tool) = owner
+            && let Err(why) = self.go(super::shell::Dest::Tool(tool))
+        {
+            self.error(why);
         }
     }
 
