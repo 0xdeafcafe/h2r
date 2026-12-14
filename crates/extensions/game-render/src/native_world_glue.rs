@@ -65,6 +65,8 @@ use setup::StageReady;
 /// a later frame boundary once its worker-built resources are complete.
 #[derive(Default)]
 pub struct Ready {
+    /// Applied once, when this exact world becomes the drawn BSP.
+    instance_preload: Mutex<Option<crate::instance_draw::Preload>>,
     retire: Option<crate::native_map::RetireQueue>,
     pub(super) sun_world: Option<native_render::sun_casters::SharedWorld>,
     gpu: Mutex<Option<GpuWorld>>,
@@ -492,16 +494,29 @@ impl Host for Glue {
     }
 
     fn begin_frame(&self) {
-        // The live instances of `world.instance.set`, to the bodies' stage.
-        crate::instance_draw::frame();
-        let retired = {
+        let running = crate::native_map::running_name();
+        let incursion = agent::hot::region::is_incursion(running.as_deref());
+        let (retired, world) = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let retired = state.take_stale();
             state.publish();
-            retired
+            let world = state.drawn()
+                .filter(|(key, _)| incursion && running.as_deref() == Some(key.map()))
+                .map(|(_, ready)| Arc::clone(ready));
+            (retired, world)
         };
         if let Some(retired) = retired {
             retired.retire();
+        }
+        if let Some(world) = world {
+            let preload = world.instance_preload.lock().unwrap_or_else(|e| e.into_inner()).take();
+            crate::instance_draw::frame_with_preload(preload);
+        } else if incursion {
+            // No current world yet. Retire the last map's bodies without
+            // starting first-use reads ahead of the BSP's material set.
+            native_render::bodies::publish_instances(Vec::new());
+        } else {
+            crate::instance_draw::frame();
         }
         self.refresh_edits();
     }
@@ -1761,7 +1776,7 @@ fn load_ready(
     } = load::load_world(&mut map, &mut raw, index)?;
     let mut files = raw.0;
     if !key.current() { return Ok(()); }
-    crate::instance_draw::preload_incursion(key, &mut map, &mut files);
+    let instance_preload = crate::instance_draw::preload_incursion(key, &mut map, &mut files);
 
     // Lightmap pages through their palettes, with their mip chains.
     let mut lightmaps = HashMap::new();
@@ -2205,6 +2220,7 @@ fn load_ready(
     let bsp = key.clone();
     let sun_world = Arc::new(sun_world.with_current(move || bsp.current()));
     if !send(StageReady::World(Arc::new(Ready {
+        instance_preload: Mutex::new(instance_preload),
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),
         texaccum: AtomicBool::new(gpu.any_texaccum()),

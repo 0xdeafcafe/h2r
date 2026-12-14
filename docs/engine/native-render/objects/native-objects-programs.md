@@ -66,7 +66,11 @@ The convex solids an editor puts in the level without a map build (`world.instan
 
 The game resolves each starter material through `content/blockout/materials.yaml` (`blockout_build::Starter`). It reads the shader from the running map first, then the set's disc map. Both reads use `instance_draw::picture_from` (`picture_index` over `load::shader_bitmaps`, then `decode_first`). The texture repeats every 2.56 world units along the face's dominant axes (`instance_models::uv`).
 
-On Incursion the BSP worker loads the Forerunner starter set except glass before the first live region can draw (`native_world_glue::load_ready`, `instance_draw::preload_incursion`). It opens the donor map once and publishes the pictures together to the cache shared by instances and terrain. Other materials load on first use, one thread per material. Each completed load triggers a model upload.
+On Incursion the BSP worker loads the Forerunner starter set except glass (`native_world_glue::load_ready`, `instance_draw::preload_incursion`). It opens the donor map once and hands the pictures off with the world.
+
+The game holds Incursion's live bodies until it has a current world to draw. At that world's first frame boundary, instances and terrain receive the same image revision. A swap keeps the old world's bindings until the replacement draws.
+
+Other materials load on first use, one thread per material. Workers queue results for the next frame boundary. A BSP preload takes priority over queued results for its slots and supersedes outstanding requests. A late result cannot replace the preloaded image or advance the revision.
 
 The bodies' stage draws one picture a material: the structure's own programs are the translated guest passes and need a guest record an instance does not have, so a shader's other maps are not drawn, and `dev` (the ruler) and a shader no map holds draw white. The picture is the shader's base map (the first bitmap `load::is_base_map_name` takes). A `detail_blend` template's base map is a tint and blend mask laid over the whole level by the structure's own texture coordinates (Coagulation's ground), which a face tiled by world position cannot place, so there the picture is the first detail map after it (the next bitmap that is no default, bump or fade map), times twice the base map's mean colour, as the level's pass draws detail times base times two (`instance_draw::tinted`; tests `a_detail_blend_shader_draws_its_first_detail_and_any_other_its_base_map`, `a_detail_is_tinted_by_twice_its_base_maps_mean_colour`).
 

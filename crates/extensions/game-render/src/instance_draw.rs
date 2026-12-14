@@ -18,8 +18,7 @@
 //! `dev` or names no shader.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use agent::hot::instances::{self, Instance};
 use blockout_build::Starter;
@@ -145,9 +144,56 @@ enum Slot {
 
 type Images = HashMap<(String, String), Slot>;
 
-static IMAGES: Mutex<Option<Images>> = Mutex::new(None);
-/// How many loads have finished: the models are built again when it moves.
-static IMAGE_VERSION: AtomicU64 = AtomicU64::new(0);
+pub(crate) struct Preload(Images);
+
+#[derive(Default)]
+struct ImageCache {
+    slots: Images,
+    pending: Images,
+    revision: u64,
+}
+
+impl ImageCache {
+    fn begin(&mut self, key: &(String, String)) -> bool {
+        if self.slots.contains_key(key) {
+            return false;
+        }
+        self.slots.insert(key.clone(), Slot::Loading);
+        true
+    }
+
+    // Only a vacant slot can start a request. A BSP preload replaces
+    // Loading with Ready, retiring that request even if its read failed.
+    fn complete(&mut self, key: (String, String), image: Option<Image>) -> bool {
+        if !matches!(self.slots.get(&key), Some(Slot::Loading)) {
+            return false;
+        }
+        self.pending.insert(key, Slot::Ready(image));
+        true
+    }
+
+    // Only the frame boundary changes visible images. A preload wins
+    // over completions queued before it as well as late completions.
+    fn publish(&mut self, preload: Option<Preload>) -> u64 {
+        if !self.pending.is_empty() || preload.is_some() {
+            self.slots.extend(self.pending.drain());
+            if let Some(Preload(pictures)) = preload {
+                self.slots.extend(pictures);
+            }
+            self.revision = self.revision.wrapping_add(1);
+        }
+        self.revision
+    }
+
+    fn image(&self, running: &str, material: &str) -> Option<Image> {
+        match self.slots.get(&(running.to_owned(), material.to_owned()))? {
+            Slot::Ready(image) => image.clone(),
+            Slot::Loading => None,
+        }
+    }
+}
+
+static IMAGES: LazyLock<Mutex<ImageCache>> = LazyLock::new(|| Mutex::new(ImageCache::default()));
 
 /// Which of a shader's bitmaps (`names`, in parameter order) a face draws,
 /// and whether it is a detail: the first that reads as a base map
@@ -226,15 +272,15 @@ fn incursion_pictures(
 }
 
 /// Runs on the BSP worker. Reuse its active map and open each donor once.
-/// Publish together so the instance and terrain caches see the same revision.
+/// The result travels with its world, including across a swap reload.
 pub(crate) fn preload_incursion(
     key: &crate::native_world_glue::BspKey, map: &mut crate::native_map::NativeMap, files: &mut assets::ResourceFiles,
-) {
+) -> Option<Preload> {
     let running = key.map();
     if !agent::hot::region::is_incursion(Some(running)) {
-        return;
+        return None;
     }
-    let Some(starter) = starter() else { return };
+    let starter = starter()?;
     let mut donors = HashMap::new();
     let pictures = incursion_pictures(starter, running, |source, path| {
         let (map, files) = if source == running {
@@ -246,11 +292,7 @@ pub(crate) fn preload_incursion(
         };
         picture_from(map, files, path).map(|(image, _)| image)
     });
-    let mut held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
-    if key.current() {
-        held.get_or_insert_with(HashMap::new).extend(pictures);
-        IMAGE_VERSION.fetch_add(1, Ordering::AcqRel);
-    }
+    Some(Preload(pictures))
 }
 
 /// The mean colour of RGBA8 pixels, 0 to 1; `None` for none.
@@ -291,45 +333,38 @@ pub(crate) fn request(names: &[String], running: Option<&str>) {
     let Some(starter) = starter() else { return };
     let key = running.unwrap_or_default().to_owned();
     let mut held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
-    let all = held.get_or_insert_with(HashMap::new);
     for name in names {
         let slot = (key.clone(), name.clone());
-        if all.contains_key(&slot) {
+        if !held.begin(&slot) {
             continue;
         }
         let Some((path, maps)) = shader_sources(starter, name, running) else {
-            all.insert(slot, Slot::Ready(None));
+            held.slots.insert(slot, Slot::Ready(None));
             continue;
         };
-        all.insert(slot.clone(), Slot::Loading);
         let done = slot.clone();
         let spawned = std::thread::Builder::new().name("instance-material".into()).spawn(move || {
             let image = read_base_map(&path, &maps);
-            if image.is_none() {
-                logging::warn!(target: "instance_draw", "{}: no base map for {path} in {}", done.1, maps.join(", "));
+            let missing = image.is_none();
+            let accepted = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).complete(done, image);
+            if accepted && missing {
+                logging::warn!(target: "instance_draw", "no base map for {path} in {}", maps.join(", "));
             }
-            if let Some(all) = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                all.insert(done, Slot::Ready(image));
-            }
-            IMAGE_VERSION.fetch_add(1, Ordering::AcqRel);
         });
         if spawned.is_err() {
-            all.insert(slot, Slot::Ready(None));
+            held.slots.insert(slot, Slot::Ready(None));
         }
     }
 }
 
-/// How many base map loads have finished.
+/// The image revision published for this frame, shared with terrain.
 pub(crate) fn loads() -> u64 {
-    IMAGE_VERSION.load(Ordering::Acquire)
+    IMAGES.lock().unwrap_or_else(|e| e.into_inner()).revision
 }
 
 pub(crate) fn image_of(material: &str, running: Option<&str>) -> Option<Image> {
     let held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
-    match held.as_ref()?.get(&(running.unwrap_or_default().to_owned(), material.to_owned()))? {
-        Slot::Ready(image) => image.clone(),
-        Slot::Loading => None,
-    }
+    held.image(running.unwrap_or_default(), material)
 }
 
 /// The materials the instances name, once each.
@@ -357,12 +392,16 @@ static BUILT: Mutex<Option<((u64, u64), Vec<(&'static str, InstanceGroup)>)>> = 
 /// the renderer draws them. The sun is the world's, as the frame's sun pass
 /// last noted it; the ambient the level's objects'.
 pub fn frame() {
+    frame_with_preload(None);
+}
+
+pub(crate) fn frame_with_preload(preload: Option<Preload>) {
     instances::consumers().set_drawn(true);
     let (rev, all) = instances::latest();
     let to_sun = native_render::glamour::sun();
     let ambient = instance_models::ambient();
     let running = crate::native_map::running_name();
-    let loads = IMAGE_VERSION.load(Ordering::Acquire);
+    let loads = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).publish(preload);
     let mut held = BUILT.lock().unwrap_or_else(|e| e.into_inner());
     if held.as_ref().is_none_or(|(at, _)| *at != (rev, loads)) {
         request(&materials_of(&all), running.as_deref());
@@ -536,18 +575,54 @@ mod tests {
         assert_eq!(donor_reads, 6);
         let all = ["wall", "panel", "trim", "metal", "floor", "tech", "light"]
             .map(|role| one_box(&format!("starter/forerunner_{role}"), "quick"));
-        let first = groups(1, &all, None, None, &|name| {
-            match pictures.get(&(level.to_owned(), name.to_owned()))? {
-                Slot::Ready(image) => image.clone(),
-                Slot::Loading => panic!("{name} still loading"),
-            }
-        });
+        let mut cache = ImageCache::default();
+        let floor = (level.to_owned(), "starter/forerunner_floor".to_owned());
+        let wall_key = (level.to_owned(), "starter/forerunner_wall".to_owned());
+        assert!(cache.begin(&floor));
+        assert!(!cache.begin(&floor), "a second request shares the in-flight read");
+        assert!(cache.begin(&wall_key));
+        // The wall read ends before the BSP is drawn, the floor read after.
+        assert!(cache.complete(wall_key, None));
+        let revision = cache.publish(Some(Preload(pictures)));
+        assert_eq!(revision, 1);
+        assert!(!cache.begin(&floor), "terrain reuses the preloaded floor");
+        let first = groups(group_rev(1, revision), &all, None, None, &|name| cache.image(level, name));
         let bases = &first[0].1.set.models[0].bases;
         assert_eq!(bases.len(), all.len());
         for (index, image) in bases {
             let material = &first[0].1.materials[usize::from(*index)];
             assert_eq!(image.rgba[0], if material == "starter/forerunner_wall" { 10 } else { 20 });
         }
+        assert!(!cache.complete(floor.clone(), None));
+        assert!(!cache.complete(floor.clone(), Some(Image::solid([99; 4]))));
+        use sim_collision::patches::{Grid, SAMPLES};
+        let patches = [agent::hot::patches::Patch {
+            id: "road".into(),
+            grid: Arc::new(Grid::new([0, 0], 0, vec![0; SAMPLES * SAMPLES], [0; 64]).unwrap()),
+            materials: vec![floor.1],
+            weights: None,
+            solid: true,
+            reveal: 1.0,
+        }];
+        let mut meshes = crate::terrain_draw::Meshes::default();
+        assert!(meshes.refresh(1, cache.revision, &patches, &|name| cache.image(level, name)));
+        let (ground, _) = meshes.group(group_rev(1, cache.revision), &patches, [0., 0., 1.]);
+        assert_eq!(ground.rev, first[0].1.rev);
+        assert_eq!(ground.set.models[0].bases[0].1.rgba[0], 20);
+        assert_eq!(cache.publish(None), revision, "late reads cannot trigger a new upload");
+    }
+
+    #[test]
+    fn a_worker_finishing_between_instance_and_terrain_reads_waits_for_the_next_frame() {
+        let mut cache = ImageCache::default();
+        let key = ("level".to_owned(), "face".to_owned());
+        assert!(cache.begin(&key));
+        let revision = cache.publish(None);
+        assert!(cache.complete(key, Some(Image::solid([42; 4]))));
+        assert_eq!(cache.revision, revision);
+        assert!(cache.image("level", "face").is_none());
+        assert_eq!(cache.publish(None), revision + 1);
+        assert_eq!(cache.image("level", "face").unwrap().rgba[0], 42);
     }
 
     #[test]
