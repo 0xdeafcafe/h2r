@@ -325,11 +325,21 @@ impl Glue {
         // none, so the walk takes the unit's own render model, not the
         // first person's models. Its opaque parts alone join the scene; the
         // plan keeps their draws out of the view (`plan::split_by`).
+        // The walk also takes the unit's attachments, a held weapon's world
+        // model among them: they are the body's, so `own_handles` names each
+        // object it made records for, and they draw in the mirrors alone as
+        // the body does (a first-person owner's weapons draw as first-person
+        // models in its own view).
+        let mut own_handles: HashSet<u32> = HashSet::new();
         if let Some(body) = reflected {
             let mut third = records.clone();
             third.view.first_person_owner = u32::MAX;
             match render_bridge::native_scene_lists::frame_models(mem, &third, body, lod, mounted, &section_parts) {
-                Ok(own) => extracted.extend(own.into_iter().filter(|(object, model, _)| seen.insert((object.handle, *model)))),
+                Ok(own) => {
+                    own_handles.extend(own.iter().map(|(object, _, _)| object.handle));
+                    extracted.retain(|(object, _, _)| !own_handles.contains(&object.handle));
+                    extracted.extend(own.into_iter().filter(|(object, model, _)| seen.insert((object.handle, *model))));
+                }
                 Err(why) => log_gap(body, "(own body for the mirrors)", &why),
             }
         }
@@ -375,8 +385,8 @@ impl Glue {
         let h3_resident = h3_parts.lock().unwrap_or_else(|e| e.into_inner());
         for (object, model, sections) in &extracted {
             let (handle, model) = (object.handle, *model);
-            // The owner's body is drawn in the mirrors alone, and only its opaque parts.
-            let body_only = reflected == Some(handle);
+            // The owner's body and what it holds are drawn in the mirrors alone, and only their opaque parts.
+            let body_only = own_handles.contains(&handle);
             let Some(cover) = coverage.get(&TagId(model)) else {
                 log_render_gap(format!("object {handle:#x} mounted model {model:#x} has no coverage"));
                 note(handle, DrawNote::NotResident { model });
@@ -677,7 +687,7 @@ impl Glue {
             plan,
             view: view_index,
             token,
-            own_body: reflected,
+            own_body: own_handles.iter().copied().collect(),
             layers: super::plan::LayerPlans { passes, entry: layer_entry, sorted_of, sorted },
             h1: h1_opaque,
             world: sim_bridge::frame_world::installed(),
