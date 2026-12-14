@@ -152,11 +152,13 @@ The importer names a missing gameplay tag and skips that role before writing
 any of its assets.
 Malformed tags still fail conversion.
 
-`crates/games/h1-assets/src/models/cast/` caps the Brute's body and hair
-and the Drone's sections at the next lower authored detail level. The
-Brute keeps its close facial detail and rank pieces. Both retain the
-original UVs, markers, animation graph, collision, physics and variant
-order.
+`crates/games/h1-assets/src/models/cast/` uses the Brute's middle hair
+mesh and the next lower detail level for the body, shoulders and sensors.
+The head and helmet stay paired at full detail because the head section
+also carries hand geometry. The Drone uses the next lower detail level.
+
+Both retain the original UVs, markers, animation graph, collision, physics
+and variant order.
 
 Skinning uses the two strongest influences per vertex, normalized
 to sum to one. Empty armour slots stay hidden.
@@ -166,10 +168,14 @@ installed textures through the CE shader converter. Body textures use
 the 256 × 256 mip level. The Drone's wings keep their 256 × 64 alpha
 texture.
 
-The Brute keeps the rank masks on its body and head and the
-transparency of the hair, which uses a single tint. The importer checks
-shader dependencies before publishing each biped. Neither body requires
-a donor level.
+The Brute's diffuse mip chain uses warm midtones and cooler blue armour.
+The importer edits the colour endpoints of each compressed block, preserving
+the hair cutouts, texel selectors and separate rank masks. The plate shaders
+use the CE Elite's dark grey reflection cube when installed. Partial imports
+without that cube use the same matte finish as the fur.
+
+The importer checks shader dependencies before publishing each biped.
+Neither body requires a donor level.
 
 The `character_roster` tests in `h1-convert` check role coverage and
 match the native biped keys against the Halo 1 campaign disc.

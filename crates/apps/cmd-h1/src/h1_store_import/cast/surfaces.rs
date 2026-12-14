@@ -111,6 +111,40 @@ fn texture(repo: &mut dyn TagSource, src: &TagKey, role: Role) -> Result<(Image,
     })
 }
 
+// Brute fur and metal share a UV sheet. Repaint the two RGB565 endpoints
+// of each colour block on every mip. The original selectors retain shading
+// and the separate DXT3/DXT5 alpha still cuts out hair and eyelids.
+fn pigment(rgb: u16) -> u16 {
+    let r = (rgb >> 11) as i32;
+    let g = ((rgb >> 5) & 63) as i32;
+    let b = (rgb & 31) as i32;
+    let [r, g, b] = if b > r + 2 && 2 * b > g + 2 {
+        // Keep the armour blue even in shadow, with cool rim highlights.
+        [r * 7 / 8, g * 9 / 8, b * 5 / 4]
+    } else if (r - b).abs() <= 4 && (g - r * 2).abs() <= 8 {
+        // Broad warm midtones, with the lightest bone highlights intact.
+        let shade = r.min(31 - r);
+        [r - shade / 4, g - shade * 4 / 5, b - shade / 2]
+    } else {
+        [r, g, b]
+    };
+    ((r.clamp(0, 31) as u16) << 11) | ((g.clamp(0, 63) as u16) << 5) | b.clamp(0, 31) as u16
+}
+
+fn paint(img: &Image, px: &mut [u8]) -> Result<()> {
+    ensure!(
+        matches!(img.format, PixelFormat::Dxt3 | PixelFormat::Dxt5),
+        "expected explicit Brute alpha"
+    );
+    for block in px.chunks_exact_mut(16) {
+        for word in block[8..12].chunks_exact_mut(2) {
+            let colour = u16::from_le_bytes([word[0], word[1]]);
+            word.copy_from_slice(&pigment(colour).to_le_bytes());
+        }
+    }
+    Ok(())
+}
+
 fn bitmap(dst: TagKey, img: Image, mut px: Vec<u8>, refs: &Refs) -> Result<Built> {
     let bm = Bitmap {
         kind: 0,
@@ -145,6 +179,7 @@ pub(super) fn materials(
     repo: &mut dyn TagSource,
     role: &str,
     source: &LooseTag,
+    plate_cube: Option<&TagKey>,
 ) -> Result<(Vec<Built>, Vec<TagKey>)> {
     let tree = source.tree().context("missing render model tree")?;
     let slots = &tree.nodes[block(tree, 0, 0x60, 0x20)?];
@@ -192,8 +227,14 @@ pub(super) fn materials(
             let map = if let Some(&map) = bitmaps.get(&key) {
                 map
             } else {
-                let (img, px) = texture(repo, atlas, usage)
+                let (img, mut px) = texture(repo, atlas, usage)
                     .with_context(|| format!("reading {atlas} for {src}"))?;
+                if role == "brute"
+                    && usage == Role::Base
+                    && matches!(name, "brute" | "brute_head" | "brute_hair")
+                {
+                    paint(&img, &mut px)?;
+                }
                 let map = Bound {
                     id: refs.id(&key),
                     scale: [1.; 2],
@@ -205,6 +246,27 @@ pub(super) fn materials(
             };
             bound.insert(usage, map);
         }
+        // Only the dedicated plates reflect. The same bitmap also covers
+        // the torso, where a cube would put metal highlights on the fur.
+        let layout = if role == "brute"
+            && matches!(
+                src.path.rsplit('\\').next(),
+                Some("brute_shoulder_armor" | "brute_honor_armor" | "tartarus_shoulder_armor")
+            )
+            && let Some(cube) = plate_cube
+        {
+            bound.insert(
+                Role::Cube,
+                Bound {
+                    id: refs.id(cube),
+                    scale: [1.; 2],
+                    lod_offset: 0.,
+                },
+            );
+            &shad::TEX_BUMP_ENV
+        } else {
+            layout
+        };
         let root = library.build(layout, &bound)?;
         assets.push(Built::new(dst, &root, &[], None, &refs, None)?);
     }
@@ -214,6 +276,30 @@ pub(super) fn materials(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fur_and_plate_colours_preserve_coverage_and_texel_selectors() -> Result<()> {
+        let mut wire = BitmapImage::decode(&[0; BitmapImage::SIZE])?;
+        wire.depth = 1;
+        wire.width = 4;
+        wire.height = 4;
+        wire.lod_sizes = [16, 0, 0];
+        for format in [PixelFormat::Dxt3, PixelFormat::Dxt5] {
+            wire.format.0 = format.raw();
+            let (_, img) = image(&wire)?;
+            let mut block = [
+                0x36, 1, 2, 3, 4, 5, 6, 7, 0x10, 0x84, 0x10, 0x22, 12, 13, 14, 15,
+            ];
+            let before = block;
+            paint(&img, &mut block)?;
+            assert_eq!(block[..8], before[..8]);
+            assert_eq!(block[12..], before[12..]);
+            let fur = u16::from_le_bytes([block[8], block[9]]);
+            assert!(fur >> 11 > fur & 31);
+            assert!(block[10] & 31 > before[10] & 31);
+        }
+        Ok(())
+    }
 
     #[test]
     fn select_a_complete_mip_tail_and_preserve_aspect_ratio() -> Result<()> {
@@ -260,7 +346,7 @@ mod tests {
 
     #[test]
     #[ignore = "reads the supplied gameplay tags from H2_DATA"]
-    fn gameplay_cast_preserves_material_indices_and_authored_body_mips() -> Result<()> {
+    fn gameplay_cast_preserves_material_indices_and_mip_sizes() -> Result<()> {
         use tags::repo::{TagFormat, TagRepo};
         let data = std::path::PathBuf::from(std::env::var_os("H2_DATA").context("set H2_DATA")?);
         let mut repo =
@@ -271,7 +357,7 @@ mod tests {
                 format!(r"objects\characters\{role}\{role}"),
             );
             let mode = read(&mut repo, &src)?;
-            let (assets, keys) = materials(&mut repo, role, &mode)?;
+            let (assets, keys) = materials(&mut repo, role, &mode, None)?;
             assert_eq!(keys.len(), count);
             assert_eq!(keys.iter().collect::<BTreeSet<_>>().len(), unique);
             assert_eq!(assets.len(), unique + textures);
@@ -289,6 +375,21 @@ mod tests {
                 assert_eq!(keys[3], keys[11]);
                 assert_eq!(keys[6], keys[7]);
                 assert_eq!(keys[6], keys[10]);
+                let cube = key::key(BITM, r"characters\elite\bitmaps\cubemap dark gray")?;
+                let (reflective, _) = materials(&mut repo, role, &mode, Some(&cube))?;
+                let plates: BTreeSet<_> = reflective
+                    .iter()
+                    .filter(|asset| asset.tag.references().contains(&cube))
+                    .map(|asset| asset.tag.key.path.rsplit('\\').next().unwrap())
+                    .collect();
+                assert_eq!(
+                    plates,
+                    BTreeSet::from([
+                        "brute_shoulder_armor",
+                        "brute_honor_armor",
+                        "tartarus_shoulder_armor",
+                    ])
+                );
             }
             let path = format!(r"characters\{role}\bitmaps\{role}");
             let src = read(&mut repo, &TagKey::new(BITM, format!(r"objects\{path}")))?;
@@ -304,7 +405,9 @@ mod tests {
                 .context("missing body")?;
             let raw = &body.tag.tree().unwrap().raws;
             assert_eq!(raw.len(), 1);
-            assert_eq!(raw[0].hash, tree.raws[*index as usize].hash);
+            let original = &tree.raws[*index as usize];
+            assert_eq!(raw[0].len, original.len);
+            assert_eq!(raw[0].hash == original.hash, role == "bugger");
         }
         Ok(())
     }

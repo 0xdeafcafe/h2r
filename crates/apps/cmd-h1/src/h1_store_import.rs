@@ -62,7 +62,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 47;
+pub const LEVEL_CONVERTER: u32 = 48;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -695,16 +695,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     for l in store.memo_bad_lines() {
         say(l.clone());
     }
-    // The CE roster also applies to other games' campaigns. Generate it
-    // once, including for a multiplayer-only import, from loose tags.
     let first_source = wanted[0];
-    if halo2_extracted(&root) && !root.join("maps/single_player_shared.txt").try_exists()? {
-        say("Brute and Drone not generated: campaign gameplay tags are not installed".into());
-    } else if halo2_extracted(&root) {
-        let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign)?;
-        let counts = cast::install(&mut repo, &mut store, first_source, &mut say)?;
-        say(format!("Brute and Drone: {} new, {} reused", counts.new, counts.reused));
-    }
     let mut bases = Bases {
         root: root.clone(),
         modes: HashMap::new(),
@@ -830,6 +821,16 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             .map_err(|e| anyhow!("{e}"))
     })?;
     glyphs.finish(&mut say)?;
+    // The armour pass can bind the CE reflection cube once level assets exist.
+    // The CE roster also applies to other games' campaigns. Generate it
+    // once, including for a multiplayer-only import, from loose tags.
+    if halo2_extracted(&root) && !root.join("maps/single_player_shared.txt").try_exists()? {
+        say("Brute and Drone not generated: campaign gameplay tags are not installed".into());
+    } else if halo2_extracted(&root) {
+        let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign)?;
+        let counts = cast::install(&mut repo, &mut store, first_source, &mut say)?;
+        say(format!("Brute and Drone: {} new, {} reused", counts.new, counts.reused));
+    }
     // Resolve the imported pistol only after all the selected maps have
     // supplied their first-person and world models.
     let pistol = brute_pistol::install(&mut store, first_source)?;

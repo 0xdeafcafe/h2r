@@ -1,6 +1,5 @@
 //! Rebuild the installed Halo 2 character meshes at CE detail levels.
-//! The authored sections share one rig and UV atlas. Keeping the artist's
-//! detail transitions preserves facial animation and moving wing covers.
+//! Each character retains its authored rig, material slots and UVs.
 //! See docs/games/h1/ai/ai-conversion.md.
 
 use super::{Converted, h1, mode};
@@ -15,13 +14,15 @@ fn invalid(s: impl Into<String>) -> Error {
     Error::new(std::io::ErrorKind::InvalidData, s.into())
 }
 
-// Keep the high-detail muzzle and eyes. Most of the triangle cost in
-// the Brute's closest mesh is in its torso and the overlapping hair.
+// The close head includes the fingers and teeth. Pair its helmet to avoid
+// the brow showing through the crown. Use the simpler shoulder
+// contours and one layer of fur cards before sacrificing that silhouette.
 // The Drone's next section retains the separate wing and shell draws.
 fn ceiling(role: &str, region: &str) -> Result<usize> {
     match (role, region) {
-        ("brute", "body" | "hair") | ("bugger", _) => Ok(3),
-        ("brute", _) => Ok(4),
+        ("brute", "head" | "helmet") => Ok(4),
+        ("brute", "hair") => Ok(2),
+        ("brute" | "bugger", _) => Ok(3),
         _ => Err(invalid(format!("unknown character {role}"))),
     }
 }

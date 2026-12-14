@@ -65,3 +65,18 @@ fn drone_keeps_one_close_section_and_rejects_malformed_links() {
     assert!(adapt("bugger", &mut m).is_err());
     assert!(adapt("unsupported", &mut m).is_err());
 }
+
+#[test]
+fn brute_prefers_broad_plates_and_fewer_hair_cards_but_keeps_face_and_hands() {
+    let mut m = model();
+    m.regions = ["body", "hair", "helmet", "sensors", "sh_armor", "head"]
+        .map(|name| region(name, [0, 1, 2, 3, 4]))
+        .to_vec();
+    adapt("brute", &mut m).unwrap();
+    let picks = m
+        .regions
+        .iter()
+        .map(|r| r.permutations[0].lods[4])
+        .collect::<Vec<_>>();
+    assert_eq!(picks, [3, 2, 4, 3, 3, 4]);
+}

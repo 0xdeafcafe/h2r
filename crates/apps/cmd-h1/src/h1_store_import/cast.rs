@@ -36,9 +36,7 @@ impl std::fmt::Display for MissingTag {
 }
 
 fn read(repo: &mut dyn TagSource, key: &TagKey) -> Result<LooseTag> {
-    let tag = repo
-        .read(key)?
-        .with_context(|| MissingTag(key.clone()))?;
+    let tag = repo.read(key)?.with_context(|| MissingTag(key.clone()))?;
     ensure!(
         tag.format() == TagFormat::Halo2,
         "expected a native Halo 2 tag at {key}"
@@ -175,11 +173,15 @@ fn predictions(t: &mut Tree, model: &TagKey, bitmaps: BTreeSet<TagKey>) -> Resul
     Ok(())
 }
 
-fn build(repo: &mut dyn TagSource, role: &str) -> Result<(Vec<Built>, LooseTag)> {
+fn build(
+    repo: &mut dyn TagSource,
+    role: &str,
+    plate_cube: Option<&TagKey>,
+) -> Result<(Vec<Built>, LooseTag)> {
     let src = |group| TagKey::new(group, format!(r"objects\characters\{role}\{role}"));
     let dst = |group| key::key(group, &format!(r"characters\{role}\{role}"));
     let original = read(repo, &src(MODE))?;
-    let (mut assets, shaders) = surfaces::materials(repo, role, &original)?;
+    let (mut assets, shaders) = surfaces::materials(repo, role, &original, plate_cube)?;
     let mode = render_model(repo, role, &original, dst(MODE)?, &shaders)?;
     // mode.templates only lists *external* keys, so take predictions
     // from the actual CE shaders, including their fixed sampler maps.
@@ -231,8 +233,15 @@ pub(super) fn install(
     say: &mut dyn FnMut(String),
 ) -> Result<Counts> {
     let mut counts = Counts::default();
+    // A partial import without Elite assets uses matte plates.
+    let cube = key::key(BITM, r"characters\elite\bitmaps\cubemap dark gray")?;
+    let plate_cube = store.keys().any(|k| k == &cube).then_some(&cube);
     for role in ["brute", "bugger"] {
-        let (assets, biped) = match build(repo, role) {
+        // A later level can supply the Elite cube without changing the
+        // importer version. Promote the reflective shader to the main
+        // file in that case, even if a matte copy is already installed.
+        let version = LEVEL_CONVERTER * 2 + u32::from(role == "brute" && plate_cube.is_some());
+        let (assets, biped) = match build(repo, role, plate_cube) {
             Ok(pair) => pair,
             Err(e) if e.is::<MissingTag>() => {
                 say(format!("CE {role} not generated: {e:#}"));
@@ -252,12 +261,12 @@ pub(super) fn install(
         for built in &assets {
             record(
                 &built.tag.key,
-                store.put_generated_built(source, LEVEL_CONVERTER, built)?,
+                store.put_generated_built(source, version, built)?,
             )?;
         }
         record(
             &biped.key,
-            store.put_generated_halo2_biped(source, LEVEL_CONVERTER, &biped)?,
+            store.put_generated_halo2_biped(source, version, &biped)?,
         )?;
     }
     Ok(counts)
