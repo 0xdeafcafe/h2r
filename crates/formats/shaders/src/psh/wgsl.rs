@@ -848,6 +848,9 @@ fn xps_dl_bump(n: vec3f, wpos: vec3f, buv: vec2f, tn: vec3f) -> vec3f {
     return normalize(t * inv * b.x + bt * inv * b.y + n * b.z);
 }
 
+// The least share of its own ambient a cluster with a probe grid keeps.
+const XPS_GI_FLOOR: f32 = 0.5;
+
 // The live sun's colour through the atmosphere over the fitted one, and its
 // strength (the sun block's info; 1 at the tag's sun).
 fn xps_dl_sun_scale() -> vec3f {
@@ -906,7 +909,12 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
             let sun = k.sun.rgb * xps_dl_sun_scale();
             let b = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 1.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 2.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 3.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 4.0).rgb, n);
             let em = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
-            e = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + h.ground.y * em;
+            // The volume never darkens a cluster under half its own ambient
+            // (`XPS_GI_FLOOR`): that record already has its floor and the shut
+            // share of the sky, which the fill share alone would cut to a
+            // quarter of again, and a room lit by no probe term goes black.
+            let probed = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + h.ground.y * em;
+            e = max(probed, e * XPS_GI_FLOOR);
         }
     }
     let count = min(u32(k.bounce.w), 4u);
@@ -3046,6 +3054,14 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
 
 #[cfg(test)]
 mod tests {
+    /// A cluster with a probe grid never draws under half its own ambient:
+    /// the stage takes the larger of the probe terms and the floor share.
+    #[test]
+    fn the_probe_volume_keeps_a_floor_under_the_clusters_ambient() {
+        assert!(super::DYNAMIC_LIGHT_WGSL.contains("const XPS_GI_FLOOR: f32 = 0.5;"));
+        assert!(super::DYNAMIC_LIGHT_WGSL.contains("e = max(probed, e * XPS_GI_FLOOR);"));
+    }
+
     /// An object in shade under Dynamic keeps its ambient. The diffuse is
     /// `A + D * g` (`g` the face's turn to the sun); the receiver leaves
     /// `A + D * g * lit`, whatever the face: a back face (g 0) is not
