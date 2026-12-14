@@ -1577,7 +1577,13 @@ impl Play {
                 app.log_debug("the kept engine ended: the machine is short of memory");
                 self.release_game(app, WarmEvent::Release);
             }
-        } else if !rests && !self.paused && self.is_paired() && self.warm_pause_at.is_none_or(|due| now >= due) {
+        } else if !rests
+            && !self.paused
+            && self.is_paired()
+            // During a warm Play the session must tick until the move replies.
+            && self.pending_spawn.is_none()
+            && self.warm_pause_at.is_none_or(|due| now >= due)
+        {
             self.warm_pause_at = Some(now + warm::KEEP_PAUSED_EVERY);
             self.pause();
         }
