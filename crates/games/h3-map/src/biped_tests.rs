@@ -2,7 +2,7 @@
 //! disc (the retail values of `docs/games/h3/notes/2026-12-06-h3-bipeds-research.md`,
 //! "Retail data").
 
-use crate::biped::{Biped, DamageInformation, Globals, read_biped, read_damage_information, read_globals};
+use crate::biped::{Biped, DamageInformation, Globals, ModelTarget, read_biped, read_damage_information, read_globals};
 use crate::def;
 use crate::tag::{TagMemory, read_root};
 use crate::tests::image;
@@ -144,6 +144,30 @@ fn damage_information_reads_vitality_stun_recharge_and_sections() {
     assert_eq!(d.sections.len(), 1);
     assert_eq!(d.sections[0].name, 0x77);
     assert!(near(d.sections[0].vitality_percentage, 1.0) && near(d.sections[0].stun_time, 3.0));
+}
+
+#[test]
+fn a_model_s_targets_are_read_in_order() {
+    let mut b = vec![0u8; 0x188 + 2 * 0x20];
+    block(&mut b, 0x94, 2, 0x188);
+    let e = 0x188;
+    word(&mut b, e, 0x31);
+    float(&mut b, e + 0x4, 0.35);
+    float(&mut b, e + 0x8, 0.5);
+    b[e + 0xc..e + 0xe].copy_from_slice(&1i16.to_be_bytes());
+    b[e + 0xe..e + 0x10].copy_from_slice(&(-1i16).to_be_bytes());
+    float(&mut b, e + 0x10, 2.0);
+    word(&mut b, e + 0x18, 0b110);
+    float(&mut b, e + 0x1c, 15.0);
+    word(&mut b, e + 0x20, 0x32);
+    let tag = read(&mut Mem(b), "hlmt");
+    let t = ModelTarget::from_tag(&tag).unwrap();
+    assert_eq!(t.len(), 2);
+    assert_eq!((t[0].marker, t[0].damage_section_index, t[0].variant_index, t[0].lock_on_flags), (0x31, 1, -1, 0b110));
+    assert!(near(t[0].size, 0.35) && near(t[0].cone_angle, 0.5) && near(t[0].targeting_relevance, 2.0) && near(t[0].lock_on_distance, 15.0));
+    assert_eq!(t[1].marker, 0x32);
+    let none = read(&mut Mem(vec![0u8; 0x188]), "hlmt");
+    assert!(ModelTarget::from_tag(&none).unwrap().is_empty());
 }
 
 #[test]
