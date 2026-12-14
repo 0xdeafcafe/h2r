@@ -30,7 +30,7 @@ fn shard(rng: &mut Stream, at: [f32; 3], width: f32, height: f32, mat: &str) -> 
     let base = ring(0.75, -0.68);
     let waist = ring(1., 0.11);
     let cap = ring(rng.range(0.28, 0.68), 0.94);
-    fracture(at, [base, waist, cap], mat)
+    loft(at, [base, waist, cap], mat)
 }
 
 // The long axis follows the wall. The upper lip projects towards the
@@ -57,12 +57,17 @@ fn ledge(rng: &mut Stream, at: [f32; 3], span: f32, rise: f32, mat: &str) -> sit
     let base = ring(0.82, -0.38);
     let lip = ring(1., rng.range(0.66, 0.87));
     let cap = ring(rng.range(0.64, 0.88), 1.);
-    fracture(at, [base, lip, cap], mat)
+    loft(at, [base, lip, cap], mat)
 }
 
-fn fracture(at: [f32; 3], [base, waist, cap]: [[[f32; 3]; 6]; 3], mat: &str) -> site::Hull {
-    let mut faces = Vec::with_capacity(14);
-    let mut planes = Vec::with_capacity(14);
+// Matching convex rings, wound outwards at the last section.
+fn loft<const N: usize, const M: usize>(
+    at: [f32; 3],
+    rings: [[[f32; 3]; N]; M],
+    mat: &str,
+) -> site::Hull {
+    let mut faces = Vec::with_capacity(2 + N * (M - 1));
+    let mut planes = Vec::with_capacity(faces.capacity());
     let mut face = |mut ring: Vec<[f32; 3]>| {
         // Compute the normal before translating into the distant slots.
         let p = ring[0];
@@ -82,15 +87,86 @@ fn fracture(at: [f32; 3], [base, waist, cap]: [[[f32; 3]; 6]; 3], mat: &str) -> 
             material: mat.into(),
         });
     };
-    face(base.into_iter().rev().collect());
-    face(cap.to_vec());
-    for (low, high) in [(base, waist), (waist, cap)] {
-        for i in 0..6 {
-            let j = (i + 1) % 6;
+    face(rings[0].into_iter().rev().collect());
+    face(rings[M - 1].to_vec());
+    for pair in rings.windows(2) {
+        let (low, high) = (&pair[0], &pair[1]);
+        for i in 0..N {
+            let j = (i + 1) % N;
             face(vec![low[i], low[j], high[j], high[i]]);
         }
     }
     site::Hull { faces, planes }
+}
+
+// One buried mechanism in the north wall of the opening canyon. Both
+// exposures follow a single 30-degree cut. The tooth of rock at x=118
+// hides the missing section. Only the upper end retains its inner rail.
+fn buried_arc() -> Vec<site::Hull> {
+    // Counterclockwise in the cliff elevation, extruded towards the road.
+    // Heights are offsets from the bottom edge of the dark channel.
+    fn cut<const N: usize>(mat: &str, front: f32, back: f32, profile: [[f32; 2]; N]) -> site::Hull {
+        let rings =
+            [back, front].map(|y| profile.map(|[x, h]| [x, y, 28. + (x - 98.) / 3_f32.sqrt() + h]));
+        loft([0.; 3], rings, mat)
+    }
+    const CORE: &str = "starter/forerunner_tech";
+    const SHELL: &str = "starter/forerunner_wall";
+    const LIP: &str = "starter/forerunner_panel";
+    vec![
+        // The lower end disappears into the talus behind the lookout.
+        cut(
+            CORE,
+            52.,
+            72.,
+            [[74., -8.], [114., -8.], [111., 8.], [74., 8.]],
+        ),
+        cut(
+            SHELL,
+            47.6,
+            66.,
+            [[77., -13.], [115., -13.], [112., 0.], [77., 0.]],
+        ),
+        cut(
+            LIP,
+            47.,
+            65.,
+            [[71., 7.], [110., 7.], [107., 12.], [71., 12.]],
+        ),
+        // The far bank has sheared away below the channel. Its buried
+        // root reaches back into the ridge. The lip projects over the
+        // shadow slot, exposing its stepped end on the return drive.
+        cut(
+            CORE,
+            52.,
+            82.,
+            [[123., -24.], [148., -32.], [154., 9.], [123., 9.]],
+        ),
+        cut(
+            SHELL,
+            48.,
+            74.,
+            [
+                [121., -27.],
+                [146., -35.],
+                [156., -8.],
+                [152., 0.],
+                [125., 0.],
+            ],
+        ),
+        cut(
+            LIP,
+            47.,
+            71.,
+            [[126., 7.], [151., 7.], [147., 13.], [130., 13.]],
+        ),
+        cut(
+            "starter/forerunner_trim",
+            51.1,
+            52.4,
+            [[128., 5.4], [147., 5.4], [146.5, 6.2], [128., 6.2]],
+        ),
+    ]
 }
 
 impl Layout {
@@ -308,6 +384,12 @@ impl Layout {
                 hulls,
             });
         }
+        if self.index == 0 {
+            kit.items.push(site::Instance {
+                id: format!("{}.buried_arc:0", kit.prefix),
+                hulls: buried_arc(),
+            });
+        }
         Ok(())
     }
 }
@@ -366,7 +448,28 @@ fn cliffs_fit_their_slot_and_leave_the_station_and_pier_clear() {
         };
         layout.rocks(&mut kit, &layout.ground().unwrap()).unwrap();
         let hulls: usize = kit.items.iter().map(|item| item.hulls.len()).sum();
-        assert!(kit.items.len() <= 37 && hulls <= 111);
+        let arc = usize::from(layout.index == 0);
+        assert!(kit.items.len() <= 37 + arc && hulls <= 111 + 7 * arc);
+        let relics = kit.items.iter().filter(|i| i.id == "terrain.buried_arc:0");
+        assert_eq!(relics.clone().count(), arc);
+        for relic in relics {
+            for hull in &relic.hulls {
+                for (face, &[a, b, c, d]) in hull.faces.iter().zip(&hull.planes) {
+                    let distance = |&[x, y, z]: &[f32; 3]| a * x + b * y + c * z - d;
+                    assert!(
+                        face.ring
+                            .iter()
+                            .all(|p| p[1] > 46. && distance(p).abs() < 0.002)
+                    );
+                    assert!(
+                        hull.faces
+                            .iter()
+                            .flat_map(|f| &f.ring)
+                            .all(|p| distance(p) < 0.002)
+                    );
+                }
+            }
+        }
         for item in &kit.items {
             assert!((1..=site::MAX_HULLS).contains(&item.hulls.len()));
             if !item.id.starts_with("terrain.wall:") {
