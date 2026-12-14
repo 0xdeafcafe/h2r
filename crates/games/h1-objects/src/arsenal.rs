@@ -1461,6 +1461,10 @@ pub(crate) fn damage_with_scale(
         Val::Int((map::H1_DAMAGE_CATEGORY | (category >> 16)).into()),
     )?;
     set(&mut r, "h1_death_impulse", Val::Float(f(0x1f4)))?;
+    // The same word is Halo 1's instantaneous acceleration, the blast's
+    // push. Halo 2's damage reads it at `+0x40` (`ReportHost::effect_scale`);
+    // left zero, the impulse step returns before it moves anything.
+    set(&mut r, "instantaneous_acceleration", Val::Float(f(0x1f4)))?;
     // H1 sniper rounds have a distinct category. H2 uses the bullet category.
     let category = if category >> 16 == 5 { (category & 0xffff) | (2 << 16) } else { category };
     word(&mut r, "side_effect", category)?;
