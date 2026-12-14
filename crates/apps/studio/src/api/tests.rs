@@ -64,6 +64,7 @@ mod forge_mode_tests;
 mod forge_tests;
 mod live_account_tests;
 mod mods_tests;
+mod camera_track_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod doc_save_tests;
@@ -208,6 +209,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             crate::app::light_bake::gate::studio_map(&t.path("data"), map);
             app.package_sets.changed();
         }
+        // A look already landed, so the example runs no xcrun.
+        m::DEVICES_LIST => app
+            .device_build
+            .scan
+            .set_for_test(crate::device_discovery::Found::default()),
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
             app.jobs.set_program(std::env::current_exe().unwrap());
@@ -240,7 +246,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SIEGE_SAVE
         | m::VARIANTS_SET
         | m::VARIANTS_SAVE
-        | m::VARIANTS_USE => game_setup_tests::setup(api, app, t, name),
+        | m::VARIANTS_USE
+        | m::GAME_TYPE_SAVE => game_setup_tests::setup(api, app, t, name),
         // A sky package of the test's own and a local root (api/tests/sky_tests.rs).
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
@@ -345,6 +352,23 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The invented tree and the package `kit-test`, which adds a weapon.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
+        }
+        m::CAMERA_TRACK_READ
+        | m::CAMERA_TRACK_SET
+        | m::CAMERA_TRACK_NEW
+        | m::CAMERA_TRACK_IMPORT
+        | m::CAMERA_TRACK_CHECK
+        | m::CAMERA_TRACK_ASSIGN
+        | m::CAMERA_TRACK_SELECT
+        | m::CAMERA_TRACK_SCRUB
+        | m::CAMERA_TRACK_PREVIEW => {
+            // The package `track-test` holding one invented track (item 0),
+            // and an invented JMA at `$OUT/camera.jma`.
+            camera_track_tests::package(&t.path("data/packages/track-test"));
+            camera_track_tests::jma_file(&t.path("out/camera.jma"), 9);
+            if name == m::CAMERA_TRACK_SCRUB {
+                c(m::CAMERA_TRACK_SELECT, json!({"track": "item:track-test:0"}));
+            }
         }
         m::ASSET_FORK | m::ASSET_REVERT => {
             // The invented tree and package `kit-test`, whose edit item
@@ -1894,6 +1918,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::TUNE_APPLY
                         | m::TUNE_KEEP
                         | m::TUNE_DROP
+                        // So does a camera track's preview (tune.plan, tune.apply).
+                        | m::CAMERA_TRACK_PREVIEW
                         // The stage's Game and Diff ask a preview of the game.
                         | m::BENCH_STAGE
                         // No game, so no picture to save.
@@ -2099,6 +2125,11 @@ fn every_method_in_methods_has_a_test() {
             // (`api/films.rs`'s tests make one).
             (None, Err(e)) if d.name == m::FILM_OPEN && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) if d.name == m::FILM_CONTROL && e.code == code::REFUSED => {}
+            // The clips' examples name that film too (`api/films.rs`'s
+            // tests make one and its clips).
+            (None, Err(e))
+                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_DELETE)
+                    && e.code == code::INVALID_PARAMS => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
@@ -2106,6 +2137,8 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No run was left unended here (`gate1_tests` offers a safe start).
             (None, Err(e)) if d.name == m::SESSION_SAFE_START && e.code == code::REFUSED => {}
+            // No session is held here (`gate1_tests` holds one and continues it).
+            (None, Err(e)) if d.name == m::GET_STARTED_CONTINUE && e.code == code::REFUSED => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).

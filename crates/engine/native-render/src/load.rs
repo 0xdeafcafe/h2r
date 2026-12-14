@@ -7,7 +7,8 @@ use std::io::{Read, Seek};
 
 use map::{Map, TagId};
 use tags::geometry::{RawSource, Section, TagView, VertexKind};
-use tags::structure::streams::baked_colors;
+use tags::structure::streams::{baked_colors, stream_lighting_vectors};
+use level_geo::WideSection;
 pub use tags::structure::streams::{
     BucketStreams, bucket_slice, bucket_streams, instance_run, lighting_vectors, program_lighting_vector,
 };
@@ -243,39 +244,96 @@ pub fn bsp_shaders<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Vec<T
         .collect())
 }
 
+/// What [`section_input`] reads of a section, so a retail section is read
+/// in place and not widened (`WideSection::from_retail` copies every
+/// stream) on the load path, and a wide one reads the same way
+/// (docs/engine/wide-geometry.md, "One store, two sources").
+trait SectionSource {
+    fn vertex_count(&self) -> usize;
+    /// Streams in descriptor order: kind, type id, stride and bytes.
+    fn streams(&self) -> impl DoubleEndedIterator<Item = (VertexKind, u8, u8, &[u8])>;
+    fn vertices(&self) -> Option<tags::geometry::Vertices>;
+    /// Every part in order, a part not drawn as no triangles; `None` when
+    /// a part's range is past the indices.
+    fn parts(&self) -> Option<Vec<PartInput>>;
+}
+
+/// A part of `kind` as builder input: a part not drawn has no triangles
+/// and becomes no draw.
+fn part_input(kind: u16, material: u16, drawn: bool, triangles: impl FnOnce() -> Option<Vec<[u32; 3]>>) -> Option<PartInput> {
+    Some(match drawn {
+        true => PartInput { material, transparent: kind == PART_TRANSPARENT, triangles: triangles()? },
+        false => PartInput { material, transparent: false, triangles: Vec::new() },
+    })
+}
+
+impl SectionSource for Section {
+    fn vertex_count(&self) -> usize {
+        Section::vertex_count(self)
+    }
+    fn streams(&self) -> impl DoubleEndedIterator<Item = (VertexKind, u8, u8, &[u8])> {
+        self.vertex_buffers.iter().map(|vb| (vb.kind, vb.type_id, vb.stride, self.data(vb)))
+    }
+    fn vertices(&self) -> Option<tags::geometry::Vertices> {
+        Section::vertices(self, None).ok()
+    }
+    fn parts(&self) -> Option<Vec<PartInput>> {
+        self.parts
+            .iter()
+            .map(|p| part_input(p.kind, p.material, p.is_drawn(), || {
+                Some(self.part_triangles(p).into_iter().map(|t| t.map(u32::from)).collect())
+            }))
+            .collect()
+    }
+}
+
+impl SectionSource for WideSection {
+    fn vertex_count(&self) -> usize {
+        self.vertex_count as usize
+    }
+    fn streams(&self) -> impl DoubleEndedIterator<Item = (VertexKind, u8, u8, &[u8])> {
+        self.streams.iter().map(|s| (s.kind, s.type_id, s.stride, &s.data[..]))
+    }
+    fn vertices(&self) -> Option<tags::geometry::Vertices> {
+        WideSection::vertices(self, None).ok()
+    }
+    fn parts(&self) -> Option<Vec<PartInput>> {
+        self.parts
+            .iter()
+            .map(|p| part_input(p.kind, p.material, p.is_drawn(), || self.part_triangles(p)))
+            .collect()
+    }
+}
+
 /// A decoded section as builder input; `None` when its vertices do not
 /// decode.
 pub fn section_input(s: &Section) -> Option<SectionInput> {
+    input_of(s)
+}
+
+/// A widened section (`level_geo::WideSection`, its counts and indices
+/// past `u16`) as builder input, read as [`section_input`] reads a retail
+/// one; `None` when its vertices do not decode or a part's range is past
+/// its indices.
+pub fn section_input_wide(s: &WideSection) -> Option<SectionInput> {
+    input_of(s)
+}
+
+fn input_of(s: &impl SectionSource) -> Option<SectionInput> {
     let tangent_frame = VertexKind::TangentFrame;
-    if let Some(frame) = s.stream(tangent_frame)
-        && tangent_frame.expected_stride().is_some_and(|stride| frame.stride < stride)
+    if let Some((.., stride, _)) = s.streams().find(|&(kind, ..)| kind == tangent_frame)
+        && tangent_frame.expected_stride().is_some_and(|expected| stride < expected)
     {
         return None;
     }
-    let v = s.vertices(None).ok()?;
+    let v = s.vertices()?;
     if v.positions.len() != s.vertex_count() {
         return None;
     }
     Some(SectionInput {
         // Every part, in the section's order, so a part's position is its
-        // index (what a transparent entry names); a part not drawn has no
-        // triangles and becomes no draw.
-        parts: s
-            .parts
-            .iter()
-            .map(|p| match p.is_drawn() {
-                true => PartInput {
-                    material: p.material,
-                    transparent: p.kind == PART_TRANSPARENT,
-                    triangles: s.part_triangles(p),
-                },
-                false => PartInput {
-                    material: p.material,
-                    transparent: false,
-                    triangles: Vec::new(),
-                },
-            })
-            .collect(),
+        // index (what a transparent entry names).
+        parts: s.parts()?,
         source: None,
         positions: v.positions,
         uvs: v.texcoords,
@@ -283,10 +341,10 @@ pub fn section_input(s: &Section) -> Option<SectionInput> {
         normals: v.normals,
         binormals: v.binormals,
         tangents: v.tangents,
-        lighting: lighting_vectors(s),
+        lighting: s.streams().find_map(|(_, kind, stride, data)| stream_lighting_vectors(kind, stride, data)).unwrap_or_default(),
         bucket_colors: false,
-        baked_colors: s.vertex_buffers.iter().rev().find_map(|vb|
-            baked_colors(vb.type_id, vb.stride, s.data(vb))).unwrap_or_default(),
+        baked_colors: s.streams().rev().find_map(|(_, kind, stride, data)|
+            baked_colors(kind, stride, data)).unwrap_or_default(),
     })
 }
 
@@ -979,5 +1037,151 @@ mod tests {
         let packed = pack_normpacked3(unpack_normpacked3(min));
         assert_eq!(packed, 0x401 | 0x401 << 11 | 0x201 << 22);
         assert_eq!(unpack_normpacked3(packed), [-1.0; 3]);
+    }
+}
+
+#[cfg(test)]
+mod wide_tests {
+    use super::*;
+    use crate::world::light_parts::SourceSection;
+    use level_geo::render::{WidePart, WideStream};
+    use tags::geometry::{BlockResource, GeometryBlockInfo, LoadedBlock, ResourceKind, decode_section};
+    use tags::geometry_write::{ResourceData, SectionData, encode_section};
+    use tags::structure::STRUCTURE_SECTION;
+
+    fn b16(v: &[u16]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+
+    fn b32(v: impl IntoIterator<Item = u32>) -> Vec<u8> {
+        v.into_iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+
+    /// A structure part element: kind 2, `flags`, material 7.
+    fn part(flags: u16, first: u16, count: u16, first_subpart: u16) -> Vec<u8> {
+        let mut p = vec![0u8; 0x48];
+        p[0..2].copy_from_slice(&2u16.to_le_bytes());
+        p[2..4].copy_from_slice(&flags.to_le_bytes());
+        p[4..6].copy_from_slice(&7u16.to_le_bytes());
+        p[6..8].copy_from_slice(&first.to_le_bytes());
+        p[8..10].copy_from_slice(&count.to_le_bytes());
+        p[0xa..0xc].copy_from_slice(&first_subpart.to_le_bytes());
+        p[0xc..0xe].copy_from_slice(&1u16.to_le_bytes());
+        p
+    }
+
+    fn resource(kind: ResourceKind, field: u16, secondary: u16, bytes: Vec<u8>) -> ResourceData {
+        ResourceData { kind, unknown_1: 2, field, secondary, declared_size: bytes.len() as u32, bytes: Some(bytes) }
+    }
+
+    /// An invented structure section of four vertices: a list part of two
+    /// triangles and a strip part, with positions, texture coordinates, a
+    /// tangent frame, lighting vectors (stream `30`) and baked colours.
+    fn retail_section() -> Section {
+        let positions = b32([0.0f32, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 2.0, 0.0, 2.0, 2.0, 0.0].map(f32::to_bits));
+        let uvs = b32([0.0f32, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0].map(f32::to_bits));
+        let frame = b32((0..12).map(|i| 0x0040_0100 + i));
+        let lighting = b32((0..4).map(|i| 0x1234_5678 + i));
+        let colors = (0..16).map(|i| i as u8 * 9).collect();
+        let mut descriptors = vec![0u8; 0xa0];
+        for (slot, (type_id, stride)) in [(0x01, 12), (0x18, 8), (0x1b, 12), (0x30, 4), (0x2e, 4)].into_iter().enumerate() {
+            descriptors[slot * 0x20..slot * 0x20 + 2].copy_from_slice(&[type_id, stride]);
+        }
+        let data = SectionData::new(
+            vec![0; STRUCTURE_SECTION.section_size as usize],
+            vec![
+                resource(ResourceKind::Block, 0, 0x48, [part(0xb, 0, 6, 0), part(0, 6, 4, 1)].concat()),
+                resource(ResourceKind::Block, 8, 8, b16(&[0, 6, 0xffff, 0, 6, 4, 0xffff, 1])),
+                resource(ResourceKind::Block, 0x20, 2, b16(&[0, 1, 2, 1, 3, 2, 0, 1, 2, 3])),
+                resource(ResourceKind::Block, 0x38, 0x20, descriptors),
+                resource(ResourceKind::VertexBuffer, 0x38, 0, positions),
+                resource(ResourceKind::VertexBuffer, 0x38, 1, uvs),
+                resource(ResourceKind::VertexBuffer, 0x38, 2, frame),
+                resource(ResourceKind::VertexBuffer, 0x38, 3, lighting),
+                resource(ResourceKind::VertexBuffer, 0x38, 4, colors),
+            ],
+        );
+        let e = encode_section(&STRUCTURE_SECTION, &data).unwrap();
+        let table: Vec<u8> = e.resources.iter().flat_map(BlockResource::encode).collect();
+        let view = TagView::new(&table, 0x1000);
+        let mut record = vec![0u8; GeometryBlockInfo::SIZE];
+        let mut put = |at: usize, v: u32| record[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        put(0, 0x4000);
+        put(4, e.block.len() as u32);
+        put(8, e.section_size);
+        put(0xc, e.resource_size);
+        put(0x10, e.resources.len() as u32);
+        put(0x14, 0x1000);
+        put(0x18, 0xe100_0004);
+        put(0x20, u32::MAX);
+        let info = GeometryBlockInfo::decode(&view, &record, 0).unwrap();
+        let block = LoadedBlock::parse(&info, e.block.clone()).unwrap();
+        decode_section(block, &STRUCTURE_SECTION, None).unwrap()
+    }
+
+    #[test]
+    fn a_retail_section_builds_the_same_input_widened() {
+        let retail = retail_section();
+        let wide = WideSection::from_retail(&retail);
+        let (a, b) = (section_input(&retail).unwrap(), section_input_wide(&wide).unwrap());
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        // Every stream the input reads is there, so the comparison covers them.
+        assert_eq!(a.positions.len(), 4);
+        assert_eq!((a.uvs.len(), a.normals.len(), a.lighting.len(), a.baked_colors.len()), (4, 4, 4, 4));
+        assert_eq!(a.lighting, lighting_vectors(&retail));
+        assert_eq!(a.parts[0].triangles, [[0, 1, 2], [1, 3, 2]]);
+        assert_eq!(a.parts[1].triangles, [[0, 1, 2], [1, 3, 2]]);
+        let (a, b) = (map_section(&retail, 5).unwrap(), SourceSection::from_wide(5, &wide));
+        assert_eq!(format!("{:?}", a.source.unwrap()), format!("{b:?}"));
+    }
+
+    #[test]
+    fn a_section_past_16_bit_counts_builds_every_triangle() {
+        const VERTICES: u32 = 70_000;
+        let list: Vec<u32> = (0..23_000 * 3).collect();
+        let strip = [69_996, 69_997, 69_998, 69_999];
+        let wide_part = |flags: u16, first: usize, count: usize| WidePart {
+            kind: 2,
+            flags,
+            material: 1,
+            first_index: first as u32,
+            index_count: count as u32,
+            first_subpart: 0,
+            subpart_count: 0,
+            raw: Vec::new(),
+        };
+        let wide = WideSection {
+            vertex_count: VERTICES,
+            streams: vec![WideStream {
+                slot: 0,
+                kind: VertexKind::Position,
+                type_id: 0x01,
+                stride: 12,
+                data: (0..VERTICES).flat_map(|i| [i as f32, (i % 2) as f32, (i % 3) as f32]).flat_map(f32::to_le_bytes).collect(),
+            }],
+            indices: [&list[..], &strip[..]].concat(),
+            parts: vec![wide_part(0x8, 0, list.len()), wide_part(0, list.len(), strip.len())],
+            subparts: Vec::new(),
+        };
+        let mut input = section_input_wide(&wide).expect("a wide section builds");
+        assert_eq!(input.positions.len(), VERTICES as usize);
+        assert_eq!(input.parts[0].triangles.len(), 23_000);
+        assert_eq!(input.parts[0].triangles.last(), Some(&[68_997, 68_998, 68_999]));
+        assert_eq!(input.parts[1].triangles, [[69_996, 69_997, 69_998], [69_997, 69_999, 69_998]]);
+        input.source = Some(SourceSection::from_wide(0, &wide));
+
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &input, &Placement::IDENTITY, None);
+        let world = b.finish();
+        assert_eq!(world.stats.dropped_triangles, 0);
+        let drawn: u32 = world.draws.iter().map(|d| d.index_count).sum();
+        assert_eq!(drawn, 3 * 23_002, "every triangle is drawn");
+        assert!(world.indices.iter().any(|&i| i > 0xffff));
+        assert!(world.light_parts.contains_key(&(Owner::Cluster(0), 1)));
+
+        // A part whose range is past the indices does not build.
+        let mut short = wide.clone();
+        short.parts[1].index_count = 5;
+        assert!(section_input_wide(&short).is_none());
     }
 }

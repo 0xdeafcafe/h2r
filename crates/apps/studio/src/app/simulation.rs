@@ -258,6 +258,43 @@ pub struct Trail {
     pub seen_s: Option<f32>,
 }
 
+impl Trail {
+    /// The trial and phase a report puts the run at, both from one seat:
+    /// the seat on the newest trial (the first of equals), with that seat's
+    /// phase, else the report's `current`, else the phase last seen on the
+    /// same trial. With no seat on a trial, the last trial and phase stay,
+    /// and a phase a seat reports before it has a trial (`joining`) is
+    /// taken only when nothing was seen yet.
+    fn position(&self, report: &VerifyReport) -> (Option<usize>, Option<String>) {
+        let mut lead: Option<(usize, &wire::VerifySeat)> = None;
+        for seat in &report.seats {
+            if let Some(trial) = seat.trial
+                && lead.is_none_or(|(best, _)| trial > best)
+            {
+                lead = Some((trial, seat));
+            }
+        }
+        if let Some((trial, seat)) = lead {
+            let phase = seat
+                .phase
+                .clone()
+                .or_else(|| report.current.clone())
+                .or_else(|| self.phase.clone().filter(|_| self.trial == Some(trial)));
+            return (Some(trial), phase);
+        }
+        if self.trial.is_some() {
+            return (self.trial, self.phase.clone());
+        }
+        let phase = report
+            .seats
+            .iter()
+            .find_map(|s| s.phase.clone())
+            .or_else(|| report.current.clone())
+            .or_else(|| self.phase.clone());
+        (None, phase)
+    }
+}
+
 /// The panel's simulation: its choices and the run's state.
 pub struct Sim {
     pub kind: Kind,
@@ -1185,21 +1222,12 @@ impl App {
         }
         sim.done = report.done;
         sim.total = report.total;
+        let (trial, phase) = sim.trail.position(report);
         sim.trail = Trail {
             job: report.job,
-            trial: report
-                .seats
-                .iter()
-                .filter_map(|s| s.trial)
-                .max()
-                .or(sim.trail.trial),
+            trial,
             tick: report.trace.last().map(|t| t.t).or(sim.trail.tick),
-            phase: report
-                .seats
-                .iter()
-                .find_map(|s| s.phase.clone())
-                .or_else(|| report.current.clone())
-                .or_else(|| sim.trail.phase.clone()),
+            phase,
             done: report.done,
             total: report.total,
             outcome: report.state.clone(),
@@ -1548,6 +1576,81 @@ mod tests {
         assert_eq!(
             plain_failure(""),
             "The run stopped. Press Run to try again."
+        );
+    }
+
+    fn seat(name: &str, trial: Option<usize>, phase: Option<&str>) -> VerifySeat {
+        VerifySeat {
+            name: name.into(),
+            trial,
+            phase: phase.map(str::to_owned),
+            ..VerifySeat::default()
+        }
+    }
+
+    /// The trail's trial and phase come from the one seat on the newest
+    /// trial, not the newest trial of one seat and the phase of another.
+    #[test]
+    fn the_trail_ties_trial_and_phase_to_one_seat() {
+        let report = VerifyReport {
+            state: "running".into(),
+            seats: vec![
+                seat("a", Some(3), Some("release")),
+                seat("b", Some(9), Some("fall")),
+                seat("c", Some(9), Some("after")),
+            ],
+            ..VerifyReport::default()
+        };
+        let (trial, phase) = Trail::default().position(&report);
+        assert_eq!((trial, phase.as_deref()), (Some(9), Some("fall")));
+    }
+
+    /// A lead seat with no phase falls back to the report's `current`, then
+    /// to the last phase only on the same trial; another seat's phase is
+    /// never borrowed.
+    #[test]
+    fn the_trail_never_borrows_another_seats_phase() {
+        let mut report = VerifyReport {
+            state: "running".into(),
+            seats: vec![
+                seat("a", Some(2), Some("release")),
+                seat("b", Some(5), None),
+            ],
+            ..VerifyReport::default()
+        };
+        let prior = Trail {
+            trial: Some(5),
+            phase: Some("in".into()),
+            ..Trail::default()
+        };
+        assert_eq!(prior.position(&report), (Some(5), Some("in".into())));
+        assert_eq!(
+            Trail::default().position(&report),
+            (Some(5), None),
+            "release is seat a's"
+        );
+        report.current = Some("fall".into());
+        assert_eq!(prior.position(&report), (Some(5), Some("fall".into())));
+    }
+
+    /// With no seat on a trial the last trial and phase stay; a seat phase
+    /// before any trial is taken.
+    #[test]
+    fn the_trail_keeps_its_last_position_when_no_seat_has_a_trial() {
+        let report = VerifyReport {
+            state: "running".into(),
+            seats: vec![seat("a", None, Some("joining"))],
+            ..VerifyReport::default()
+        };
+        let prior = Trail {
+            trial: Some(4),
+            phase: Some("after".into()),
+            ..Trail::default()
+        };
+        assert_eq!(prior.position(&report), (Some(4), Some("after".into())));
+        assert_eq!(
+            Trail::default().position(&report),
+            (None, Some("joining".into()))
         );
     }
 

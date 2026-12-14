@@ -169,7 +169,19 @@ impl App {
     ) -> Result<Value, CopyRefusal> {
         let key = self.new_tag_check(Some(package), group, path)?;
         let dir = sound_import::package_dir(&self.data_root(), package)?;
-        write_tag_item(&dir, package, &key, maps, b"fields: {}\n", true)
+        // A camera track starts from the default unit track's points,
+        // flipped so the pitch rises (docs/apps/studio/camera-tracks.md).
+        let (yaml, unseeded) = if group == super::camera_track::TRAK {
+            super::camera_track::new_tag_text(self)
+        } else {
+            (b"fields: {}\n".to_vec(), None)
+        };
+        let mut reply = write_tag_item(&dir, package, &key, maps, &yaml, true)?;
+        if let Some(why) = unseeded {
+            self.info(format!("New camera track {}: it starts empty ({why})", key.path));
+            reply["unseeded"] = json!(why);
+        }
+        Ok(reply)
     }
 
     /// Why a new tag cannot be created, writing nothing: the type, the path,
@@ -270,7 +282,7 @@ impl App {
     }
 }
 
-fn source_asset(data: &Path, package: &str, index: usize) -> Option<SourceAsset> {
+pub(super) fn source_asset(data: &Path, package: &str, index: usize) -> Option<SourceAsset> {
     let dir = sound_import::package_dir(data, package).ok()?;
     let loaded = Loaded::from_dir(&dir).ok()?;
     let item = loaded.package.manifest.items.get(index)?;

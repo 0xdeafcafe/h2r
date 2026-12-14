@@ -57,6 +57,7 @@ pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
 pub mod string_drafts;
+pub mod pending_edits;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -344,8 +345,9 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Content > Lightmaps: the glance at the open level's lightmaps
-    /// (`ui::lightmaps_window`, `lighting.view`).
+    /// Content > Lightmaps: the World's Environment tool on its Bake
+    /// section, each BSP's lightmap and the shading views
+    /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
     /// Content > Sky: the open level's Environment tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
@@ -534,8 +536,10 @@ pub enum Action {
     /// Show another tool.
     SetTool(ToolKind),
     OpenEngineVr,
-    /// The Engine bench (render passes and frame timing), from the Engine menu.
-    OpenEngineBench,
+    /// A page of the strip by its key, as `shell.tabs` lists it
+    /// (`App::open_page`): every menu row that opens a page and
+    /// `shell.open {page}` run this.
+    OpenPage(String),
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -798,11 +802,11 @@ impl Action {
     }
 }
 
-/// Tool saves have a shared command. Independent drafts are saved by
-/// their own editors and can only be discarded together on exit.
+/// Tool saves have a shared command; an exit or a map change asks about
+/// every unsaved edit it drops in one list (`app/pending_edits.rs`).
 enum Unsaved {
     Tool(ToolKind),
-    Drafts(Vec<String>),
+    List(pending_edits::PendingList),
 }
 
 /// The answer to the unsaved-changes prompt.
@@ -1067,7 +1071,7 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
-    /// The Lightmaps window (`ui::lightmaps_window`).
+    /// The BSPs' atlas thumbnails in the Bake section (`app::lightmaps_view`).
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The Environment tool's section (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
@@ -1433,13 +1437,6 @@ impl App {
         }
     }
 
-    pub(crate) fn pending_drafts(&self) -> Option<&[String]> {
-        match &self.pending {
-            Some((_, Unsaved::Drafts(names))) => Some(names),
-            _ => None,
-        }
-    }
-
     /// Drafts can outlive their tabs. Ask about all of them, including
     /// documents outside the current map or the selected editor.
     fn unsaved_drafts(&self) -> Vec<String> {
@@ -1642,16 +1639,14 @@ impl App {
     /// Run an action. One that would drop unsaved edits is held instead,
     /// and [`Self::pending`] asks the user ([`Self::resolve`]).
     pub fn dispatch(&mut self, action: Action) {
+        // Every edit an exit or a map change drops, in one list.
+        if let Some(list) = self.pending_list_for(&action) {
+            self.pending = Some((action, Unsaved::List(list)));
+            return;
+        }
         if let Some(tool) = action.discards(self) {
             self.pending = Some((action, Unsaved::Tool(tool)));
             return;
-        }
-        if matches!(action, Action::Quit | Action::RestartStudio) {
-            let names = self.unsaved_drafts();
-            if !names.is_empty() {
-                self.pending = Some((action, Unsaved::Drafts(names)));
-                return;
-            }
         }
         self.run(action);
     }
@@ -1665,14 +1660,7 @@ impl App {
         };
         let tool = match owner {
             Unsaved::Tool(tool) => tool,
-            Unsaved::Drafts(names) => {
-                if answer == Answer::Discard && action.discards(self).is_none() && names == self.unsaved_drafts() {
-                    self.run(action);
-                } else if answer != Answer::Cancel {
-                    self.dispatch(action);
-                }
-                return;
-            }
+            Unsaved::List(list) => return self.resolve_list(action, list, answer),
         };
         if matches!(answer, Answer::Save)
             && self.edits.uses_target()
@@ -1752,6 +1740,7 @@ impl App {
         let again = matches!(action, Action::OpenAsset { .. } | Action::OpenFields { .. })
             .then(|| action.clone());
         let started = self.loads.generation();
+        let open_before: Vec<Doc> = self.tabs().iter().map(|t| t.doc).collect();
         match action {
             Action::InLevelPanel(inner) => self.run_action(*inner),
             action => self.run_action(action),
@@ -1761,6 +1750,23 @@ impl App {
         }
         self.packages_changed();
         self.sync_tool_tabs(!docked);
+        // A tool's document the action opened and brought to the front is
+        // a page of the strip like any other: Home and the Tags home give
+        // way to it rather than hide it (docs/apps/studio/frame.md, "Pages
+        // and focus"). The map's tab and a tag's are left to their opens.
+        if let Some(front) = self.front_doc()
+            && frame::sync::off_chain(front)
+            && !open_before.contains(&front)
+        {
+            self.frame.home = false;
+            self.frame.repository = false;
+            // As `sync_bench` does once the frame sees it: a document with
+            // no address shows at Here, unless the link in front brought it.
+            if !self.frame.chain.current().is_some_and(|link| frame::sync::brought_by(link, front)) {
+                self.frame.chain.restore(None);
+            }
+        }
+        self.sync_pages();
     }
 
     fn run_action(&mut self, action: Action) {
@@ -1768,7 +1774,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1838,9 +1844,9 @@ impl App {
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::OpenLightmaps => {
-                // The window shades the World: show the World with it.
-                self.bring_world_forward();
-                self.lightmaps_view.open = true;
+                if let Err(why) = self.show_lightmaps() {
+                    self.error(why);
+                }
             }
             Action::OpenSky => {
                 if self.choose_level_tab(level_tab::LevelTab::Environment) {
@@ -2132,24 +2138,10 @@ impl App {
             Action::Concept(a) => self.run_concept(a),
             Action::Look(a) => self.run_look(a),
             Action::OpenCinematicDrafts { create } => self.open_cinematic_drafts(create),
-            Action::OpenText => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "text".into(), rest: "Text".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
-            Action::OpenFonts => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "font".into(), rest: "Fonts".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
+            // The old open actions, translated into the page they open
+            // (`App::open_page`) until each caller names the page.
+            Action::OpenText => self.open_link_page(shell::LinkPage::Strings),
+            Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {
@@ -2161,23 +2153,11 @@ impl App {
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
-            Action::OpenEngineVr => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "game".into(), rest: "vr".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
-            Action::OpenEngineBench => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "game".into(), rest: "session".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
+            Action::OpenEngineVr => self.open_link_page(shell::LinkPage::Vr),
+            Action::OpenPage(key) => {
+                if let Err(why) = self.open_page(&key) {
+                    self.error(why);
+                }
             }
             Action::SetTool(tool) => {
                 self.set_tool(tool);

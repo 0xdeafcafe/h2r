@@ -77,8 +77,8 @@ Lightmaps), **Library** (Tag repo, Strings, Fonts, Films & Screenshots) and
 **Sources** (Games, Imports). The sky and water are the level's Environment
 tool's; **File > New picture** holds the picture generator and its Codex
 settings. **Rules →
-Browse rules** lists scripts for all modes. Selecting Firefight or Siege
-also exposes its map setup. Variants and playlists sit under **Rules**.
+Game content** lists game types, scripts, variants, map variants and films;
+a Firefight or Siege row also has its map setup. Variants and playlists sit under **Rules**.
 
 ### Drawer
 
@@ -183,7 +183,8 @@ in that language (`ui/text.rs`):
 | Preview line | the field's text as the game draws it, each icon as the game font's glyph picture |
 | **Save** | `strings.set`: writes the text as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off, "Nothing changed", while the field says what the row shows. The game shows it after a map reload, which the bar counts and offers |
 | **Revert** | puts the field back to the row's text. Off while nothing changed |
-| Unsaved text | a typed edit is a draft of the app, keyed by map, language, string id and package, and stays through a switch. Changing the language, the map or the write target with drafts left behind asks **Save**, **Discard** or **Cancel** (Cancel keeps them). A line above the search says how many drafts are outside what the pane shows, with **Save all** and **Discard all**. `strings.draft.*` reads and settles the same drafts ([agent-api-extensions.md](agent-api/agent-api-extensions.md)) |
+| Unsaved text | a typed edit is a draft of the app, keyed by the map the listing read (`strings.list`'s `map`, the open scenario), language, string id and package, and stays through a switch. A row with a draft says **unsaved** at its right. Changing the language, the map or the write target with drafts left behind asks **Save**, **Discard** or **Cancel** (Cancel keeps them); a save that fails keeps the question open with the reason. The banner above the search gives the full count and scope ("2 unsaved strings · 1 here, 1 elsewhere") with **Review 2 edits** (each map, language and package: **Show**, **Save**, **Discard**), **Save all**, and **Discard all…** apart from them, which names the groups it would clear and asks first. Quit, Restart and a map change ask about them too ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"). `strings.draft.*` reads and settles the same drafts ([agent-api-extensions.md](agent-api/agent-api-extensions.md)) |
+| Listing identity | Save, Reset and the drafts use the map and package the listing read. Once the open map or the write target changes, the pane lists again before it drafts or writes, and Save and **Use game text** are off with the reason meanwhile; `strings.set` and `strings.reset` refuse a `map` that is not open |
 | **Use game text** | `strings.reset`: takes the override out. Drawn on overridden rows only |
 | **Icons…** | a picker of every private-use glyph the game font has, each drawn as the game's own glyph (`app::glyph_set`, from `font_edit::OpenFont::glyph_rgba`). Hover gives its code and, for the Xbox buttons, its name; a click inserts it at the field's cursor |
 | **Copy** | puts the field's text on the clipboard |

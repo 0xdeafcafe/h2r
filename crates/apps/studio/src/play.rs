@@ -412,6 +412,10 @@ pub struct Play {
     /// `start_failure` is this launch's "never reached its level", cleared
     /// if the level comes up after all.
     menu_failure: bool,
+    /// Retry asked and no game spawned for it yet: the last attempt's
+    /// reason, kept on the World until the new start begins or fails
+    /// (`recovery::Recovery::Retrying`), and when it was asked.
+    retrying: Option<(String, Instant)>,
     /// Keeps the built package override available while its child runs.
     package_preview: Option<launch::PackageMap>,
     script_preview: Option<ScriptPreview>,
@@ -526,6 +530,7 @@ impl Play {
             own_reached: false,
             own_lobby: false,
             menu_failure: false,
+            retrying: None,
             own_forge: false,
             package_preview: None,
             script_preview: None,
@@ -1206,6 +1211,7 @@ impl Play {
                 app.pairing.sim_speed = l.sim_speed;
                 self.menu_failure = false;
                 app.pairing.held = l.hold;
+                self.retrying = None;
                 app.pairing.walkthrough = l.walkthrough;
                 self.own_forge = l.forge;
                 self.package_preview = package;
@@ -1397,6 +1403,10 @@ impl Play {
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
     fn drive_rest(&mut self, app: &mut App, now: Instant) {
+        // A new failure replaces the reason a retry kept.
+        if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() {
+            self.retrying = None;
+        }
         if !app.pairing.live_world || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
         }
@@ -1520,14 +1530,17 @@ impl Play {
         self.rest_due.is_some()
     }
 
-    /// The World's Restart: boot the open map's game again.
+    /// The World's Restart: boot the open map's game again. The last
+    /// attempt's reason moves to [`Self::retrying`], so the World keeps
+    /// saying it until the new start spawns a game or fails in turn.
     pub fn retry_rest(&mut self, app: &mut App) {
         app.pairing.run.resume();
         self.rest_tried = None;
         self.rest_due = None;
         app.pairing.restarts = 0;
+        let why = app.pairing.start_failure.take().or_else(|| app.pairing.exited.take().map(|e| e.why));
         app.pairing.exited = None;
-        app.pairing.start_failure = None;
+        self.retrying = why.map(|why| (why, Instant::now()));
     }
 
     /// The status screen's Retry. A link that is reconnecting or lost is
@@ -1540,6 +1553,36 @@ impl Play {
         if matches!(app.pairing.phase, recovery::Phase::Reconnecting | recovery::Phase::Lost) {
             self.reconnect_now(app, now);
         }
+    }
+
+    /// The status screen's **Reload level** (and **Restart game** on a
+    /// lost link): Studio's own game, alive on its menu after the level
+    /// failed to load or behind a link that will not answer, is ended with
+    /// its link, and the open level starts again at rest. The automatic
+    /// start refuses while that game or link is up, so Retry alone could
+    /// not (docs/apps/studio/game-view.md, "The World's loading and
+    /// recovery screen").
+    pub fn reload_world(&mut self, app: &mut App, now: Instant) {
+        let paired_own = self.is_paired() && self.child_endpoint.is_some() && self.endpoint() == self.child_endpoint.as_ref();
+        let own = self.child.is_some();
+        if own {
+            self.release_game(app, WarmEvent::Release);
+        }
+        if paired_own || (own && !matches!(self.conn, Conn::Off)) || matches!(self.conn, Conn::Reconnecting { .. } | Conn::Lost(_)) {
+            self.link = None;
+            self.disconnect(app);
+        }
+        self.own_game = None;
+        self.own_document = None;
+        self.child_endpoint = None;
+        self.menu_failure = false;
+        app.pairing.live_world = true;
+        self.retry_rest(app);
+        if self.retrying.is_none() {
+            let level = app.session.map_name().unwrap_or("the level").to_owned();
+            self.retrying = Some((format!("Reloading {level}"), now));
+        }
+        Self::back_to_map(app);
     }
 
     /// The status screen's Stop: the own game ends and is not started again
@@ -1562,6 +1605,8 @@ impl Play {
         app.pairing.exited = None;
         app.pairing.start_failure = None;
         app.pairing.restarts = 0;
+        self.retrying = None;
+        self.menu_failure = false;
         Self::back_to_map(app);
     }
 
@@ -2269,6 +2314,7 @@ impl Play {
             load: self.game_load().map(|load| load.describe()),
             shown,
             stopped: app.pairing.run.is_stopped(app.session.map_name()),
+            retrying: self.retrying.as_ref().map(|(why, at)| (why.as_str(), now.saturating_duration_since(*at))),
         }
     }
 

@@ -260,7 +260,7 @@ pub struct SectionInput {
 pub struct PartInput {
     pub material: u16,
     pub transparent: bool,
-    pub triangles: Vec<[u16; 3]>,
+    pub triangles: Vec<[u32; 3]>,
 }
 
 /// How a section is placed: rigid rotation (rows are where local x, y,

@@ -29,6 +29,7 @@ menu_items! {
     OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
+    CloseScenario => ("close-scenario", "File", "Close scenario", ""),
     OpenPackage => ("open-package", "File", "Open package...", ""),
     DeviceBuilds => ("device-builds", "File", "Device builds", ""),
     ExportHud => ("export-hud", "File", "Export map with HUD edits...", ""),
@@ -90,7 +91,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
     use crate::theme::icon as i;
     &[
         bar("maps", "Content", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one"),
-        bar("game-modes", "Rules", i::SWORDS, "Browse rules...", "Choose a script or set up its map"),
+        bar("game-modes", "Rules", i::SWORDS, "Game content", "Game types, scripts, variants, map variants and films"),
         bar("firefight", "Rules", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map"),
         bar("siege", "Rules", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map"),
         bar("rules-script", "Rules", i::TERMINAL, "Script editor", "Write and check a .rules file"),
@@ -360,16 +361,16 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("maps", Action::Row(Row::Maps)),
         ("games", Action::Row(Row::Games)),
         ("all", Action::Row(Row::All)),
-        ("tags", Action::Row(Row::Tags)),
+        ("tags", Action::OpenPage("tags".into())),
         ("lightmaps", Action::Row(Row::Lightmaps)),
         ("imports", Action::Row(Row::Imports)),
         ("playlists", Action::Row(Row::Playlists)),
         ("rules-script", Action::Row(Row::RulesScript)),
-        ("engine-session", Action::Row(Row::EngineSession)),
-        ("engine-rendering", Action::Row(Row::EngineRendering)),
-        ("engine-objects", Action::Row(Row::EngineObjects)),
+        ("engine-session", Action::OpenPage("session".into())),
+        ("engine-rendering", Action::OpenPage("rendering".into())),
+        ("engine-objects", Action::OpenPage("objects".into())),
         ("engine-patches", Action::Row(Row::EnginePatches)),
-        ("engine-vr", Action::OpenEngineVr),
+        ("engine-vr", Action::OpenPage("vr".into())),
         ("game-variants", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants))),
         ("forge", Action::OpenForge),
         ("game-modes", Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true))),
@@ -377,11 +378,11 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("siege", Action::GameSetup(crate::app::game_setup::SetupAction::OpenMode(crate::app::game_setup::MapMode::Siege))),
         ("skulls", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Skulls))),
         ("campaigns", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns))),
-        ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
-        ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
-        ("text", Action::OpenText),
-        ("fonts", Action::OpenFonts),
-        ("films", Action::OpenFilms),
+        ("engine-ui", Action::OpenPage("ui".into())),
+        ("engine-hud", Action::OpenPage("hud".into())),
+        ("text", Action::OpenPage("strings".into())),
+        ("fonts", Action::OpenPage("fonts".into())),
+        ("films", Action::OpenPage("films".into())),
     ] {
         let item = bar_item(id);
         let off = matches!(&action, Action::Row(row) if row.needs_scenario().is_some()) && !app.session.is_open();
@@ -413,8 +414,9 @@ mod tests {
         let app = App::new();
         let rows = listing(&app);
         let find = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
-        assert_eq!(find("new-asset")["bar_menu"], "Content");
-        assert_eq!(find("codex")["menu"], "Content");
+        assert_eq!(find("new-asset")["menu"], "File");
+        assert_eq!(find("new-asset")["bar_menu"], serde_json::Value::Null);
+        assert_eq!(find("codex")["menu"], "File");
         assert_eq!(find("game-modes")["menu"], "Rules");
         assert_eq!(rows.iter().filter(|r| r["menu"] == "Account").count(), 1);
     }
@@ -493,7 +495,7 @@ mod tests {
     }
 
     /// Firefight and Siege are always listed and on: with no multiplayer
-    /// map open they open the Rules browser on the mode, which
+    /// map open they open Game content on the mode, which
     /// says how to get one.
     #[test]
     fn firefight_and_siege_are_listed_and_on_without_a_map() {

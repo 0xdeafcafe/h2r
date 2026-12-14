@@ -94,6 +94,13 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .collect()
 }
 
+/// **Launch**'s words on the World's strip, beside the primary **Walk
+/// here**: what it starts. A campaign mission starts at once; any other
+/// level opens the game type picker first.
+pub(crate) fn launch_label(campaign: bool) -> &'static str {
+    if campaign { "Launch mission" } else { "Launch round\u{2026}" }
+}
+
 /// The World's line while the game asked for in Play is not
 /// shown: why it ended or did not start, the restart under way, or the
 /// level being prepared (`PlayUi::world_note`).
@@ -538,9 +545,12 @@ impl PlayUi {
         if let Some(pick) = walk_picked {
             self.walk_pick(app, pick, None);
         }
-        super::controls::same_line_if_fits(ui, "Launch");
+        // One primary start (Walk here); Launch is the named alternative,
+        // a secondary button that says what it starts.
+        let launch_label = launch_label(campaign);
+        super::controls::same_line_if_fits(ui, launch_label);
         let launch_off = (!view.can_play && !held).then_some("Wait until the live view of the level is ready");
-        if super::controls::primary_action_off(ui, "Launch", "launch-level", launch_off) {
+        if super::controls::action_off(ui, launch_label, "launch-level", launch_off) {
             if campaign {
                 self.launch(app, None);
             } else {
@@ -919,10 +929,19 @@ impl PlayUi {
                 link.paired || link.can_stop,
             );
             let run = app.pairing.run.clone();
-            let screen = recovery::Screen { recovery: &shown, phase: app.pairing.phase, run: &run, map: Some(level), retry_off: off };
+            let screen = recovery::Screen {
+                recovery: &shown,
+                phase: app.pairing.phase,
+                run: &run,
+                map: Some(level),
+                retry_off: off,
+                reload_off: app.pairing.resolver.may_replace_map().err(),
+                own_game: link.can_stop,
+            };
             match recovery::draw(ui, [x, y, w, h], &screen) {
                 Some(recovery::Act::Retry) => self.play.retry_world(app, std::time::Instant::now()),
                 Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
+                Some(recovery::Act::Reload) => self.play.reload_world(app, std::time::Instant::now()),
                 Some(recovery::Act::Stop) => self.play.stop_world(app),
                 None => {}
             }
@@ -1239,5 +1258,13 @@ mod walk_split_tests {
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
         ui.switch_mode(&mut app, false, false);
         assert!(matches!(ui.play.queued_last(), Some(Request::Mode { play: false, here: false })));
+    }
+
+    /// Walk here is the one primary start; Launch beside it names what it
+    /// starts, and only a multiplayer level's opens a picker (…).
+    #[test]
+    fn launch_names_the_game_it_starts() {
+        assert_eq!(launch_label(true), "Launch mission");
+        assert_eq!(launch_label(false), "Launch round\u{2026}");
     }
 }

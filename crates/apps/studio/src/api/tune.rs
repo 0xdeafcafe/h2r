@@ -341,7 +341,7 @@ fn plan_rows(g: &mut Game, epoch: u64, edits: Vec<Edit>) -> Result<Vec<Row>, Rpc
     Ok(rows)
 }
 
-fn plan_call(app: &App, p: &P) -> Reply {
+pub(super) fn plan_call(app: &App, p: &P) -> Reply {
     let edits = edits(p)?;
     let mut g = Game::open(app)?;
     let (epoch, _) = g.epoch()?;
@@ -371,7 +371,7 @@ struct Settled {
 }
 
 impl Tune {
-    fn apply(&mut self, app: &mut App, p: &P) -> Reply {
+    pub(super) fn apply(&mut self, app: &mut App, p: &P) -> Reply {
         let started = Instant::now();
         let edits = edits(p)?;
         let refresh = match p.opt_str("refresh")?.unwrap_or("auto") {

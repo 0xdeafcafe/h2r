@@ -219,6 +219,10 @@ pub struct Died {
 }
 
 impl Died {
+    /// The `phase` of a match whose source said only why: where it got is
+    /// unknown.
+    pub const ENDED: &'static str = "ended";
+
     /// `trial` as the match is named in a report.
     pub fn trial_name(job: &JobId) -> String {
         let leg = if job.swapped { " swapped" } else { "" };
@@ -231,7 +235,7 @@ impl Died {
             run: String::new(),
             trial: Died::trial_name(job),
             tick: None,
-            phase: "ended".into(),
+            phase: Died::ENDED.into(),
             outcome: why.to_owned(),
             wall_s,
         }

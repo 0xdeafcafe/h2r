@@ -326,7 +326,7 @@ fn h3_illum_xform(t: vec4<f32>, k: u32) -> vec4<f32> {
     return o;
 }
 
-// A waterfall layer `k`'s (0 to 2) transform with its animated
+// A detail layer `k`'s (0 to 2) transform with its animated
 // translations added to the offset.
 fn h3_scroll_xform(t: vec4<f32>, k: u32) -> vec4<f32> {
     var o = t;
@@ -882,7 +882,9 @@ fn fs_main(v: V) -> Out {
         if (batch.illum.z < 3.5) {
             let noise_a = h3_degamma(base1.rgb, batch.base_curve.y).x;
             let noise_b = h3_degamma(detail1.rgb, batch.detail_curve.y).x;
-            glow = h3_plasma(noise_a, noise_b, third.a);
+            // A packed Y8/R8 mask has opaque alpha. Its coverage is in red.
+            let mask = select(third.a, third.r, batch.glow_p.w > 0.5);
+            glow = h3_plasma(noise_a, noise_b, mask);
         } else if (batch.illum.z < 4.5) {
             glow = h3_three_channel(h3_degamma(base1.rgb, batch.base_curve.y));
         } else {

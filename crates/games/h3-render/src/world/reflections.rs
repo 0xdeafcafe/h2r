@@ -12,8 +12,7 @@ pub(super) type Group = (u16, Option<[u64; 2]>);
 /// Only charted, opaque two-lobe materials consume a live environment. A
 /// converted map can name one even when it supplies no local probe pair.
 pub(super) fn panel(shader: &super::Halo3Shader, lit: bool) -> bool {
-    lit && shader.page.is_some()
-        && !shader.per_vertex
+    lit && (shader.page.is_some() || shader.per_vertex)
         && shader.blend_mode == h3_tags::shader::BlendMode::OPAQUE
         && shader.phong.is_some_and(|p| {
             p.coefficient > 0.0
@@ -244,9 +243,13 @@ mod tests {
         };
         assert!(panel(&shader, true));
         assert!(!panel(&shader, false), "no uploaded chart");
+        shader.page = None;
+        assert!(!panel(&shader, true), "uncharted");
         shader.per_vertex = true;
-        assert!(!panel(&shader, true), "vertex atlas");
+        assert!(panel(&shader, true), "vertex atlas");
+        assert!(!panel(&shader, false), "missing vertex atlas");
         shader.per_vertex = false;
+        shader.page = Some(0);
         shader.phong.as_mut().unwrap().environment = 0.;
         assert!(!panel(&shader, true), "zero reflection weight");
         shader.phong.as_mut().unwrap().environment = 0.5;

@@ -3,6 +3,8 @@
 //! data root that exists (`app::films::data_roots`); `film.open` plays a
 //! film in Studio's one game session through the theater player, and
 //! `film.control` drives it with the player's `theater.*` methods.
+//! `films.clips.*` lists, plays, makes, renames and deletes Theater's saved
+//! clips (`<data root>/films/theater-clips.json`).
 
 use std::path::PathBuf;
 
@@ -13,7 +15,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::films::{self, CameraRequest, FilmOp, Item, Kind, Phase, Sort};
+use crate::app::films::{self, CameraRequest, Clip, FilmOp, Item, Kind, Phase, Sort};
 
 const FILMS_LIST: MethodDef = def(
     m::FILMS_LIST,
@@ -47,12 +49,54 @@ const FILM_CONTROL: MethodDef = def(
     r#"{"op":"seek","seconds":30}"#,
 );
 
+const CLIPS_LIST: MethodDef = def(
+    m::FILMS_CLIPS_LIST,
+    "Theater's saved clips (titled tick ranges of a film, `<data root>/films/theater-clips.json`, the list Theater's Clips tab shows) from every data root that exists, each with its film resolved. A clip whose film is gone, unreadable or retired, or whose range runs past the film's end, lists with `problem`. `search` keeps clips whose title, map or film id holds it; `path` keeps one film's clips; `root` reads that data root alone",
+    r#"{"search?":"string","path?":"string (a .h2film)","root?":"string (a data root)"}"#,
+    r#"{"roots":"[string]","clips":"[{kind:clip,root,film,film_path,title,saved_title,from_tick,to_tick,from_s,to_s,length_s,map,problem}]","problems":"[{file,why}]"}"#,
+    "{}",
+);
+
+const CLIPS_OPEN: MethodDef = def(
+    m::FILMS_CLIPS_OPEN,
+    "Play a saved clip: its film opens in the player as film.open does (replace to stop a Studio game), seeks to the clip's in once the film answers and pauses at its out. A clip of the film already playing seeks at once. Refuses a clip with a problem. The player's `clip` says the range and whether it ended",
+    r#"{"path":"string (the film)","from_tick":"integer","to_tick":"integer","replace?":"boolean"}"#,
+    r#"{"film":"string","phase":"string|object","tick":"integer","clip":"{root,film,title,from_tick,to_tick,ended}|null"}"#,
+    r#"{"path":"$DATA/films/auto-1765000000.h2film","from_tick":300,"to_tick":900}"#,
+);
+
+const CLIPS_ADD: MethodDef = def(
+    m::FILMS_CLIPS_ADD,
+    "Save a clip of a film in its data root's Theater list: `from_tick` and `to_tick` (or `from_s` and `to_s`, seconds from the start), in before out and inside the film. An empty title takes Theater's \"Clip N\". A range already saved is refused",
+    r#"{"path":"string (a .h2film)","from_tick?":"integer","to_tick?":"integer","from_s?":"number","to_s?":"number","title?":"string"}"#,
+    r#"{"clip":"{kind:clip,root,film,film_path,title,from_tick,to_tick,...}"}"#,
+    r#"{"path":"$DATA/films/auto-1765000000.h2film","from_s":10,"to_s":30,"title":"Triple kill"}"#,
+);
+
+const CLIPS_RENAME: MethodDef = def(
+    m::FILMS_CLIPS_RENAME,
+    "Rename a saved clip, found by its film and range. The title is not empty",
+    CLIPS_RENAME_PARAMS,
+    r#"{"clip":"{kind:clip,root,film,film_path,title,from_tick,to_tick,...}"}"#,
+    r#"{"path":"$DATA/films/auto-1765000000.h2film","from_tick":300,"to_tick":900,"title":"Opening"}"#,
+);
+const CLIPS_RENAME_PARAMS: &str = r#"{"path?":"string (the film)","root?":"string","film?":"string","from_tick":"integer","to_tick":"integer","title":"string"}"#;
+
+const CLIPS_DELETE: MethodDef = def(
+    m::FILMS_CLIPS_DELETE,
+    "Delete a saved clip, found by its film (`path`, or `root` and `film` when the film is gone) and range. The film stays",
+    CLIPS_DELETE_PARAMS,
+    r#"{"deleted":"true","clips":"integer (the film's clips left)"}"#,
+    r#"{"path":"$DATA/films/auto-1765000000.h2film","from_tick":300,"to_tick":900}"#,
+);
+const CLIPS_DELETE_PARAMS: &str = r#"{"path?":"string (the film)","root?":"string","film?":"string","from_tick":"integer","to_tick":"integer"}"#;
+
 /// The provider.
 pub struct Films;
 
 impl Provider for Films {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![FILMS_LIST, SCREENSHOTS_LIST, FILM_OPEN, FILM_CONTROL]
+        vec![FILMS_LIST, SCREENSHOTS_LIST, FILM_OPEN, FILM_CONTROL, CLIPS_LIST, CLIPS_OPEN, CLIPS_ADD, CLIPS_RENAME, CLIPS_DELETE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -62,6 +106,11 @@ impl Provider for Films {
             m::SCREENSHOTS_LIST => list(app, &p, Kind::Shots),
             m::FILM_OPEN => open(app, &p),
             m::FILM_CONTROL => control(app, &p),
+            m::FILMS_CLIPS_LIST => clips_list(app, &p),
+            m::FILMS_CLIPS_OPEN => clip_open(app, &p),
+            m::FILMS_CLIPS_ADD => clip_add(app, &p),
+            m::FILMS_CLIPS_RENAME => clip_rename(app, &p),
+            m::FILMS_CLIPS_DELETE => clip_delete(app, &p),
             _ => return None,
         })
     }
@@ -192,6 +241,132 @@ fn control(app: &mut App, p: &P) -> Reply {
     Ok(app.films.player.json())
 }
 
+/// The film file `path` names: a `.h2film` that is there, read.
+fn film_at(app: &App, path: &str) -> Result<films::FilmRow, RpcError> {
+    let path = PathBuf::from(path);
+    if !path.is_file() {
+        return Err(invalid(format!("{} is not a file", path.display())));
+    }
+    if path.extension().and_then(|e| e.to_str()) != Some("h2film") {
+        return Err(invalid(format!("{} is not a .h2film", path.display())));
+    }
+    Ok(app.films.film(&path).cloned().unwrap_or_else(|| {
+        films::read_film(&path, path.parent().and_then(|d| d.parent()).unwrap_or(&path))
+    }))
+}
+
+/// A clip's identity: its data root and its film and range. `path` names
+/// the film; `root` and `film` name a clip whose film is gone.
+fn clip_key(app: &App, p: &P) -> Result<(PathBuf, Clip), RpcError> {
+    let (from_tick, to_tick) = (p.u64("from_tick")?, p.u64("to_tick")?);
+    let (root, film) = match p.opt_str("path")? {
+        Some(path) => {
+            let row = film_at(app, path)?;
+            (row.root, row.id)
+        }
+        None => match (p.opt_str("root")?, p.opt_str("film")?) {
+            (Some(root), Some(film)) => (PathBuf::from(root), film.to_owned()),
+            _ => return Err(invalid("a clip is named by path, or by root and film, with from_tick and to_tick")),
+        },
+    };
+    Ok((root, Clip { film, from_tick, to_tick, title: String::new() }))
+}
+
+/// A tick given as `<name>_tick`, or as `<name>_s` seconds at `tps`.
+fn tick_of(p: &P, name: &str, tps: u16) -> Result<u64, RpcError> {
+    if let Some(t) = p.opt_u64(&format!("{name}_tick"))? {
+        return Ok(t);
+    }
+    match opt_f64(p, &format!("{name}_s"))? {
+        Some(s) if s >= 0.0 => Ok((s * f64::from(tps.max(1))).round() as u64),
+        Some(s) => Err(invalid(format!("{name}_s {s}: not before the start"))),
+        None => Err(invalid(format!("{name}_tick or {name}_s is needed"))),
+    }
+}
+
+fn clips_list(app: &mut App, p: &P) -> Reply {
+    let search = p.opt_str("search")?.unwrap_or("").to_owned();
+    let film = p.opt_str("path")?.map(PathBuf::from);
+    let mut doc = films::Films::default();
+    let docs = match p.opt_str("root")? {
+        Some(root) => {
+            let root = PathBuf::from(root);
+            if !root.is_dir() {
+                return Err(invalid(format!("{} is not a folder", root.display())));
+            }
+            doc.take(films::scan(&[root]));
+            &doc
+        }
+        None => {
+            let root = app.data_root();
+            app.films.rescan_now(&root);
+            &app.films
+        }
+    };
+    let clips: Vec<Value> = docs
+        .find_clips(&search)
+        .into_iter()
+        .filter(|c| film.as_ref().is_none_or(|f| c.film_path.as_ref() == Some(f)))
+        .map(films::ClipRow::json)
+        .collect();
+    let roots: Vec<String> = docs.roots.iter().map(|r| r.display().to_string()).collect();
+    let problems: Vec<Value> = docs
+        .clip_problems
+        .iter()
+        .map(|(file, why)| json!({"file": file.display().to_string(), "why": why}))
+        .collect();
+    Ok(json!({"roots": roots, "clips": clips, "problems": problems}))
+}
+
+fn clip_open(app: &mut App, p: &P) -> Reply {
+    let row = film_at(app, p.str("path")?)?;
+    let key = Clip { film: row.id.clone(), from_tick: p.u64("from_tick")?, to_tick: p.u64("to_tick")?, title: String::new() };
+    // The film's own root list, read now: the clip need not be under the
+    // active data root.
+    let saved = boot::theater_ui::adapter::load_clips(&films::clips_file(&row.root)).map_err(|e| err(code::FAILED, e))?;
+    let clip = films::resolve_clips(&row.root, saved, std::slice::from_ref(&row))
+        .into_iter()
+        .find(|c| c.clip.same_range(&key))
+        .ok_or_else(|| invalid(format!("{} has no clip from tick {} to {}", row.path.display(), key.from_tick, key.to_tick)))?;
+    if let Some(why) = &clip.problem {
+        return Err(refused(why.clone()));
+    }
+    super::game_link::need_window(app)?;
+    let replace = p.bool("replace")?;
+    let session = app.film_replacement().map_err(refused)?;
+    if session.is_some() && !replace {
+        return Err(refused("Watching this clip would stop Studio’s running game. Set replace to true to continue."));
+    }
+    app.request_clip(&clip, session).map_err(refused)?;
+    Ok(app.films.player.json())
+}
+
+fn clip_add(app: &mut App, p: &P) -> Reply {
+    let row = film_at(app, p.str("path")?)?;
+    let from = tick_of(p, "from", row.tps)?;
+    let to = tick_of(p, "to", row.tps)?;
+    let title = p.opt_str("title")?;
+    let clip = app.films.add_clip(&row.path, from, to, title).map_err(refused)?;
+    Ok(json!({"clip": clip.json()}))
+}
+
+fn clip_rename(app: &mut App, p: &P) -> Reply {
+    let (root, key) = clip_key(app, p)?;
+    let title = p.str("title")?;
+    if title.trim().is_empty() {
+        return Err(invalid("title: not empty"));
+    }
+    let clip = app.films.rename_clip(&root, &key, title).map_err(refused)?;
+    Ok(json!({"clip": clip.json()}))
+}
+
+fn clip_delete(app: &mut App, p: &P) -> Reply {
+    let (root, key) = clip_key(app, p)?;
+    app.films.delete_clip(&root, &key).map_err(refused)?;
+    let left = app.films.clips.iter().filter(|c| c.root == root && c.clip.film == key.film).count();
+    Ok(json!({"deleted": true, "clips": left}))
+}
+
 fn opt_f64(p: &P, k: &str) -> Result<Option<f64>, RpcError> {
     match p.0.get(k) {
         None | Some(Value::Null) => Ok(None),
@@ -315,6 +490,74 @@ mod tests {
         assert!(app.pairing.requests.is_empty());
         // Close needs no game: it ends whatever is left.
         api.call(&mut app, m::FILM_CONTROL, json!({"op": "close"})).unwrap();
+        assert_eq!(app.pairing.requests.len(), 1);
+    }
+
+    #[test]
+    fn clips_are_made_listed_renamed_and_deleted_in_theaters_list() {
+        let dir = root();
+        let film = dir.path().join("films/a.h2film");
+        crate::app::films::tests::write_film(&film, "lockout", 3_000);
+        let mut app = App::default();
+        let mut api = Api::new();
+        let root = dir.path().display().to_string();
+        let made = api.call(&mut app, m::FILMS_CLIPS_ADD, json!({"path": film, "from_s": 10, "to_s": 30})).unwrap();
+        assert_eq!(made["clip"]["title"], "Clip 1");
+        assert_eq!(made["clip"]["from_tick"], 300);
+        assert_eq!(made["clip"]["to_tick"], 900);
+        let again = api.call(&mut app, m::FILMS_CLIPS_ADD, json!({"path": film, "from_tick": 300, "to_tick": 900})).unwrap_err();
+        assert_eq!(again.code, code::REFUSED, "{}", again.message);
+        let past = api.call(&mut app, m::FILMS_CLIPS_ADD, json!({"path": film, "from_tick": 10, "to_tick": 3_001})).unwrap_err();
+        assert_eq!(past.code, code::REFUSED, "{}", past.message);
+        let none = api.call(&mut app, m::FILMS_CLIPS_ADD, json!({"path": film, "from_tick": 10})).unwrap_err();
+        assert_eq!(none.code, code::INVALID_PARAMS);
+        api.call(&mut app, m::FILMS_CLIPS_ADD, json!({"path": film, "from_tick": 1_200, "to_tick": 1_500, "title": "Flag run"})).unwrap();
+        let list = api.call(&mut app, m::FILMS_CLIPS_LIST, json!({"root": root})).unwrap();
+        assert_eq!(list["clips"].as_array().unwrap().len(), 2);
+        assert_eq!(list["clips"][0]["film_path"], film.display().to_string());
+        let found = api.call(&mut app, m::FILMS_CLIPS_LIST, json!({"root": root, "search": "flag"})).unwrap();
+        assert_eq!(found["clips"].as_array().unwrap().len(), 1);
+        let renamed = api
+            .call(&mut app, m::FILMS_CLIPS_RENAME, json!({"path": film, "from_tick": 300, "to_tick": 900, "title": "Opening"}))
+            .unwrap();
+        assert_eq!(renamed["clip"]["title"], "Opening");
+        let missing = api
+            .call(&mut app, m::FILMS_CLIPS_RENAME, json!({"path": film, "from_tick": 1, "to_tick": 2, "title": "x"}))
+            .unwrap_err();
+        assert_eq!(missing.code, code::REFUSED);
+        // Opening needs the window; a range that is not a clip is refused first.
+        let not_clip = api.call(&mut app, m::FILMS_CLIPS_OPEN, json!({"path": film, "from_tick": 1, "to_tick": 2})).unwrap_err();
+        assert_eq!(not_clip.code, code::INVALID_PARAMS);
+        let headless = api.call(&mut app, m::FILMS_CLIPS_OPEN, json!({"path": film, "from_tick": 300, "to_tick": 900})).unwrap_err();
+        assert_eq!(headless.code, code::REFUSED, "{}", headless.message);
+        assert!(app.pairing.requests.is_empty());
+        // A clip is deleted by its film's id when the film file is gone.
+        std::fs::remove_file(&film).unwrap();
+        let gone = api.call(&mut app, m::FILMS_CLIPS_LIST, json!({"root": root})).unwrap();
+        assert!(gone["clips"][0]["problem"].as_str().unwrap().contains("not in"));
+        let deleted = api
+            .call(&mut app, m::FILMS_CLIPS_DELETE, json!({"root": root, "film": "a", "from_tick": 300, "to_tick": 900}))
+            .unwrap();
+        assert_eq!(deleted["deleted"], true);
+        let left = api.call(&mut app, m::FILMS_CLIPS_LIST, json!({"root": root})).unwrap();
+        assert_eq!(left["clips"].as_array().unwrap().len(), 1);
+        assert_eq!(left["clips"][0]["title"], "Flag run");
+    }
+
+    #[test]
+    fn a_clip_opens_its_film_with_the_range_in_a_window() {
+        let dir = root();
+        let film = dir.path().join("films/a.h2film");
+        crate::app::films::tests::write_film(&film, "lockout", 3_000);
+        let mut app = App::default();
+        app.pairing.published = Some(json!({"state":"connected"}));
+        app.pairing.link = Some(std::sync::Arc::new(crate::play::Play::new().link_view(&app)));
+        let mut api = Api::new();
+        api.call(&mut app, m::FILMS_CLIPS_ADD, json!({"path": film, "from_tick": 300, "to_tick": 900})).unwrap();
+        let state = api.call(&mut app, m::FILMS_CLIPS_OPEN, json!({"path": film, "from_tick": 300, "to_tick": 900})).unwrap();
+        assert_eq!(state["phase"], "starting");
+        assert_eq!(state["clip"]["from_tick"], 300);
+        assert_eq!(state["clip"]["to_tick"], 900);
         assert_eq!(app.pairing.requests.len(), 1);
     }
 

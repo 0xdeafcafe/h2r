@@ -38,8 +38,17 @@ fn guardian_authors_its_fog_and_sky() {
     let fog = c.fog.expect("Guardian authors its Halo 2 fog");
     assert!(fog.max_density > 0.0 && fog.start_distance < fog.opaque_distance);
     assert!(c.sky_fallback.iter().all(|c| (0.0..=1.0).contains(c)) && c.sky_fallback != [0.0; 3]);
-    let e = content_of(&content(), "nothere").unwrap_err();
-    assert!(e.contains("nothere.toml"), "{e}");
+}
+
+#[test]
+fn loose_map_uses_source_atmosphere_but_rejects_invalid_overrides() {
+    let dir = tempfile::tempdir().unwrap();
+    let levels = dir.path().join("halo3/levels");
+    std::fs::create_dir_all(&levels).unwrap();
+    let source = content_of(dir.path(), "custom").unwrap();
+    assert_eq!(source, LevelContent { fog: None, sky_fallback: [0.0; 3], clouds: None });
+    std::fs::write(levels.join("custom.toml"), "[fog").unwrap();
+    assert!(content_of(dir.path(), "custom").unwrap_err().contains("custom.toml"));
 }
 
 #[test]

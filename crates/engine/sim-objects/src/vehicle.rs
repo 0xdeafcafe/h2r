@@ -111,8 +111,17 @@ guest_layout::record! {
         hold @ (0x38b - 0x12c): u8,
         /// Body `+35c`: the pose channel weights of `f0760`.
         steer @ (0x35c - 0x12c): f32,
+        /// Body `+360` and `+364`: the front and back wheels' travel
+        /// within the definition's wheel circumference `+20c` (the jeep
+        /// update `f1f80` moves them, the back one not while `+348` bit 5
+        /// holds it); `f0760`'s `ground_speed` and `ground_speed_rear`
+        /// and the tyre exports of `f6d10` divide them by `+20c`.
         thrust @ (0x360 - 0x12c): f32,
         brake @ (0x364 - 0x12c): f32,
+        /// Body `+368` and `+36c`: the left and right treads' travel, which
+        /// the tank update `f1cd0` moves and `f6d10`'s tread exports divide
+        /// by `+20c`.
+        treads @ (0x368 - 0x12c): [f32; 2],
         /// Body `+398`: a byte over 255.
         analog @ (0x398 - 0x12c): u8,
         /// Body `+3bc`, `+3c4`, `+3c8`, `+3cc`: four handles the update
@@ -655,8 +664,8 @@ async fn step_events<H: VehicleHost>(
                 host.step_effect(body, object, position, forward, normal, scale).await
             }
             StepEvent::Blur { on } => set_state(host, body, object, def, on).await,
-            StepEvent::Pose { steering, speed, thrust, brake, suspension } => {
-                pose(body, steering, speed, thrust, brake, &suspension)
+            StepEvent::Pose { steering, speed, thrust, brake, treads, suspension } => {
+                pose(body, steering, speed, [thrust, brake], treads, &suspension)
             }
             // The tail runs once, after every other event.
             StepEvent::Animate => animate = true,
@@ -666,18 +675,21 @@ async fn step_events<H: VehicleHost>(
 }
 
 /// [`StepEvent::Pose`]: the words the vehicle pose `f0760` weighs the
-/// converted graph's channels by ([`crate::vehicle_pose`]): the steering
-/// [`VehiclePart::STEER`] (`steering`), the speed [`VehiclePart::SPEED`]
-/// (`throttle` and the speed ratio), [`VehiclePart::THRUST`]
-/// (`ground_speed`) and [`VehiclePart::BRAKE`] over the definition's
-/// `+20c`, and the suspension levels at body `+398` its list entries read,
-/// one byte per suspension entry (`ff` is full). A level past the eighth
-/// has no byte and is a named gap.
-fn pose(body: &mut ObjectRecord, steering: f32, speed: f32, thrust: f32, brake: f32, suspension: &[u8]) {
+/// graph's channels by ([`crate::vehicle_pose`]) and the vehicle's
+/// function exports (`f6d10`) read: the steering [`VehiclePart::STEER`]
+/// (`steering`), the speed [`VehiclePart::SPEED`] (`throttle` and the
+/// speed ratio), the wheels' travel [`VehiclePart::THRUST`] (front,
+/// `ground_speed`) and [`VehiclePart::BRAKE`] (back, `ground_speed_rear`)
+/// over the definition's `+20c`, the treads' [`VehiclePart::TREADS`], and
+/// the suspension levels at body `+398` its list entries read, one byte
+/// per suspension entry (`ff` is full). A level past the eighth has no
+/// byte and is a named gap.
+fn pose(body: &mut ObjectRecord, steering: f32, speed: f32, wheels: [f32; 2], treads: [f32; 2], suspension: &[u8]) {
     body.set_part_field(VehiclePart::STEER, steering);
     body.set_part_field(VehiclePart::SPEED, speed);
-    body.set_part_field(VehiclePart::THRUST, thrust);
-    body.set_part_field(VehiclePart::BRAKE, brake);
+    body.set_part_field(VehiclePart::THRUST, wheels[0]);
+    body.set_part_field(VehiclePart::BRAKE, wheels[1]);
+    body.set_part_field(VehiclePart::TREADS, treads);
     let n = suspension.len().min(SUSPENSION_LEVELS);
     let (end, len) = (SUSPENSION + n, body.body.len());
     let Some(levels) = body.body.get_mut(SUSPENSION..end) else {

@@ -243,7 +243,8 @@ The window is made of panels that dock together:
 
 - **The document strip** sits below the global bar. Click a tab to show the
   open level, tag or tool document. A `*` marks unsaved changes. Right-click
-  a tab for **Close document**, or middle-click it. **Documents ▾** lists
+  a tab for **Close page**, or middle-click it. World stays: **File > Close
+  scenario** closes the scenario. **Documents ▾** lists
   every open document when the strip overflows. Open a document from the
   Browser, command bar, a link or a Problems row. The **game session** menu
   is at the right of the global bar.
