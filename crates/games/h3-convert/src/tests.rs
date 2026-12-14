@@ -761,6 +761,7 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         losses: Losses::default(),
         left_out: Default::default(),
         scaled_definitions: 0,
+        instance_clusters: Default::default(),
         visibility: Default::default(),
         spill_parents: Vec::new(),
         rewound_portals: 0,
@@ -1264,23 +1265,23 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
     assert!(c.source.triangles > 0 && c.source.vertices > 0);
     // The tags' own count, apart from the decoding.
     assert_eq!(c.source.triangles, want);
-    // Every source triangle is drawn once.
-    assert_eq!(c.triangles(), c.source.triangles + c.decals.triangles);
+    // Every source triangle is drawn once in each cluster it lies in.
+    let copies = c.instance_clusters.copies;
+    assert_eq!(c.triangles(), c.source.triangles + copies + c.decals.triangles);
     assert_eq!(
         c.pieces.iter().map(|p| p.triangles).sum::<usize>(),
-        c.source.triangles
+        c.source.triangles + copies
     );
-    assert_eq!(
-        c.pieces.iter().map(|p| p.vertices).sum::<usize>(),
-        c.source.vertices
-    );
-    // Every placement with a mesh is a piece, and so is every cluster mesh.
-    let instances = c
+    // Every placement with a mesh has a piece in each cluster it lies in.
+    let instances: std::collections::BTreeSet<usize> = c
         .pieces
         .iter()
-        .filter(|p| matches!(p.source, structure::Source::Instance(_)))
-        .count();
-    assert!(instances > 0 && instances <= c.placements.len());
+        .filter_map(|p| match p.source {
+            structure::Source::Instance(i) => Some(i),
+            structure::Source::Cluster(_) => None,
+        })
+        .collect();
+    assert!(!instances.is_empty() && instances.len() <= c.placements.len());
     for s in &c.sections {
         assert!(s.vertices.len() <= 0xffff);
         assert!(s.indices.iter().all(|&i| usize::from(i) < s.vertices.len()));
@@ -1339,7 +1340,13 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
     // The water parts leave the source count with the sections; the
     // decals' triangles join the sections.
     assert_eq!(c.source.triangles + water, want, "source {} water {water}", c.source.triangles);
-    assert_eq!(c.triangles(), c.source.triangles + c.decals.triangles, "drawn: decals {}", c.decals.triangles);
+    assert_eq!(
+        c.triangles(),
+        c.source.triangles + c.instance_clusters.copies + c.decals.triangles,
+        "drawn: decals {}, instance copies {}",
+        c.decals.triangles,
+        c.instance_clusters.copies
+    );
     // Eleven cluster meshes carry the river, every vertex with its water
     // values; no water stream is a loss.
     let clusters: std::collections::BTreeSet<u32> = c.water.iter().map(|w| w.surface.cluster).collect();
