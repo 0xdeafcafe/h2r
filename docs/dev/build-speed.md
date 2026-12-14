@@ -345,7 +345,7 @@ dependencies of the main checkout's target. `scripts/agent-hook seed-target`
 units of packages that come from a registry (a name shared with a workspace
 crate is left out), and clones their fingerprints, build outputs and
 `.rlib`/`.rmeta`/`.dylib`/`.d` files from the main target's `debug` profile
-into the worktree's, with APFS `clonefile`: no disk until a file changes.
+into the worktree's, with `cp -c` (APFS clones, refused across volumes): no disk until a file changes.
 Workspace crates are never copied, so they build from their own sources.
 Nothing is seeded unless the worktree's `target` is a link to a sibling of
 the main target's directory (the layout above) and its profile directory

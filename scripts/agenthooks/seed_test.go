@@ -16,6 +16,15 @@ func writeFile(t *testing.T, p, text string) {
 	}
 }
 
+func copyInto(srcs []string, dstDir string) error {
+	for _, s := range srcs {
+		if err := copyTree(s, filepath.Join(dstDir, filepath.Base(s))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func copyTree(src, dst string) error {
 	st, err := os.Stat(src)
 	if err != nil {
@@ -86,7 +95,7 @@ func TestSeedCopiesOnlyRegistryUnits(t *testing.T) {
 	writeFile(t, filepath.Join(src, "deps", "libserde-"+h+".rlib"), "1")
 	writeFile(t, filepath.Join(src, "deps", "libserde-"+h+".txt"), "1")
 	writeFile(t, filepath.Join(src, "deps", "libgame-fedcba9876543210.rlib"), "1")
-	if err := seedProfile(src, dst, map[string]bool{"serde": true}, copyTree); err != nil {
+	if err := seedProfile(src, dst, map[string]bool{"serde": true}, copyInto); err != nil {
 		t.Fatal(err)
 	}
 	for p, want := range map[string]bool{
@@ -104,19 +113,25 @@ func TestSeedCopiesOnlyRegistryUnits(t *testing.T) {
 	}
 	// A started profile is left alone.
 	writeFile(t, filepath.Join(src, "deps", "libserde-"+h+".d"), "1")
-	if err := seedProfile(src, dst, map[string]bool{"serde": true}, copyTree); err != nil || exists(filepath.Join(dst, "deps", "libserde-"+h+".d")) {
+	if err := seedProfile(src, dst, map[string]bool{"serde": true}, copyInto); err != nil || exists(filepath.Join(dst, "deps", "libserde-"+h+".d")) {
 		t.Errorf("reseeded: %v", err)
 	}
 }
 
-func TestCloneFile(t *testing.T) {
+func TestCloneIntoClonesFilesAndTrees(t *testing.T) {
 	d := t.TempDir()
-	writeFile(t, filepath.Join(d, "a"), "hello")
-	err := cloneFile(filepath.Join(d, "a"), filepath.Join(d, "b"))
-	if err != nil {
-		t.Skipf("no clonefile here: %v", err)
+	writeFile(t, filepath.Join(d, "src", "a"), "hello")
+	writeFile(t, filepath.Join(d, "src", "unit", "f"), "x")
+	if err := os.MkdirAll(filepath.Join(d, "out"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(d, "b")); string(b) != "hello" {
+	if err := cloneInto([]string{filepath.Join(d, "src", "a"), filepath.Join(d, "src", "unit")}, filepath.Join(d, "out")); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(d, "out", "a")); string(b) != "hello" {
 		t.Errorf("%q", b)
+	}
+	if !exists(filepath.Join(d, "out", "unit", "f")) {
+		t.Error("tree not cloned")
 	}
 }

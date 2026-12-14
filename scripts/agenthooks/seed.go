@@ -7,7 +7,7 @@ package main
 // A worktree whose `target` is a symlink to a sibling directory (the
 // Builds volume layout of target-on-builds.sh) gets the registry
 // dependencies of the seed worktree's target (default: the main checkout)
-// cloned into its `<profile>` directory, with APFS clonefile, so the first
+// cloned into its `<profile>` directory, with `cp -c` APFS clones, so the first
 // build there starts warm. Workspace crates are never copied. A profile
 // directory Cargo has already started is left alone.
 // (docs/dev/build-speed.md, "2. Worktrees".)
@@ -16,17 +16,13 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
-	"unsafe"
 )
-
-// sysClonefile is darwin's clonefile(2).
-const sysClonefile = 462
 
 // registryNames are the Cargo.lock packages from a registry, less any name
 // shared with a local package, even at a different version.
@@ -76,20 +72,34 @@ func unquoteTOML(s string) string {
 	return strings.Trim(strings.TrimSpace(s), `"`)
 }
 
-// cloneFile clones src to dst; unlike `cp -c` it never falls back to a full
-// copy on another volume, it fails.
-func cloneFile(src, dst string) error {
-	s, err := syscall.BytePtrFromString(src)
-	if err != nil {
+// cloneInto clones srcs into the directory dstDir with `cp -c` (APFS
+// clones, a few files per process). Unlike a bare `cp -c` it fails when the
+// two sit on different volumes, where cp would silently copy the bytes.
+func cloneInto(srcs []string, dstDir string) error {
+	if len(srcs) == 0 {
+		return nil
+	}
+	var dd syscall.Stat_t
+	if err := syscall.Stat(dstDir, &dd); err != nil {
 		return err
 	}
-	d, err := syscall.BytePtrFromString(dst)
-	if err != nil {
-		return err
+	for _, s := range srcs {
+		var sd syscall.Stat_t
+		if err := syscall.Lstat(s, &sd); err != nil {
+			return err
+		}
+		if sd.Dev != dd.Dev {
+			return fmt.Errorf("%s is on another volume than %s: not cloning", s, dstDir)
+		}
 	}
-	_, _, e := syscall.Syscall(sysClonefile, uintptr(unsafe.Pointer(s)), uintptr(unsafe.Pointer(d)), 0)
-	if e != 0 {
-		return &fs.PathError{Op: "clonefile", Path: src, Err: e}
+	const batch = 400
+	for len(srcs) > 0 {
+		n := min(batch, len(srcs))
+		args := append([]string{"-c", "-R"}, srcs[:n]...)
+		if out, err := exec.Command("cp", append(args, dstDir+"/")...).CombinedOutput(); err != nil {
+			return fmt.Errorf("cp -c: %v: %s", err, strings.TrimSpace(string(out)))
+		}
+		srcs = srcs[n:]
 	}
 	return nil
 }
@@ -105,7 +115,7 @@ func isDir(p string) bool {
 }
 
 // seedProfile publishes a complete profile only if Cargo hasn't started one.
-func seedProfile(src, dst string, packages map[string]bool, copyFn func(src, dst string) error) error {
+func seedProfile(src, dst string, packages map[string]bool, copyFn func(srcs []string, dstDir string) error) error {
 	if exists(dst) || !isDir(filepath.Join(src, ".fingerprint")) {
 		return nil
 	}
@@ -121,6 +131,7 @@ func seedProfile(src, dst string, packages map[string]bool, copyFn func(src, dst
 		}
 	}
 	hashes := map[string]bool{}
+	var prints, builds, libs []string
 	units, err := os.ReadDir(filepath.Join(src, ".fingerprint"))
 	if err != nil {
 		return err
@@ -136,13 +147,9 @@ func seedProfile(src, dst string, packages map[string]bool, copyFn func(src, dst
 			continue
 		}
 		hashes[key] = true
-		if err := copyFn(filepath.Join(src, ".fingerprint", name), filepath.Join(stage, ".fingerprint", name)); err != nil {
-			return err
-		}
+		prints = append(prints, filepath.Join(src, ".fingerprint", name))
 		if b := filepath.Join(src, "build", name); isDir(b) {
-			if err := copyFn(b, filepath.Join(stage, "build", name)); err != nil {
-				return err
-			}
+			builds = append(builds, b)
 		}
 	}
 	deps, err := os.ReadDir(filepath.Join(src, "deps"))
@@ -154,9 +161,15 @@ func seedProfile(src, dst string, packages map[string]bool, copyFn func(src, dst
 		stem := strings.TrimSuffix(e.Name(), ext)
 		i := strings.LastIndex(stem, "-")
 		if (ext == ".rlib" || ext == ".rmeta" || ext == ".dylib" || ext == ".d") && hashes[stem[i+1:]] {
-			if err := copyFn(filepath.Join(src, "deps", e.Name()), filepath.Join(stage, "deps", e.Name())); err != nil {
-				return err
-			}
+			libs = append(libs, filepath.Join(src, "deps", e.Name()))
+		}
+	}
+	for _, c := range []struct {
+		from []string
+		to   string
+	}{{prints, ".fingerprint"}, {builds, "build"}, {libs, "deps"}} {
+		if err := copyFn(c.from, filepath.Join(stage, c.to)); err != nil {
+			return err
 		}
 	}
 	if len(hashes) > 0 && !exists(dst) {
@@ -208,7 +221,7 @@ func seedTarget(worktree, source, profile string) error {
 	if err != nil {
 		return err
 	}
-	return seedProfile(filepath.Join(src, profile), filepath.Join(dst, profile), pkgs, cloneFile)
+	return seedProfile(filepath.Join(src, profile), filepath.Join(dst, profile), pkgs, cloneInto)
 }
 
 func runSeedTarget(args []string) error {
