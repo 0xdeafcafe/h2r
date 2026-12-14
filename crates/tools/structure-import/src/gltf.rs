@@ -1,11 +1,27 @@
-//! A `.glb` or `.gltf` read as a [`Scene`]
+    fn pri            material: uint(p, "material").map(|m| m as u32),
+        }))
+    }itive(&self, p: &Value, at: &str, notes: &mut Vec<String>) -> Result<Read> {
+        let mode = uint(p, "mode").unwrap_or(4);
+        match mode {
+            0 => return Ok(Read::Skip("points".to_owned())),
+            1..=3 => return Ok(Read::Skip("lines".to_owned())),
+            4..=6 => {}
+            _ => return Ok(Read::Skip(format!("mode {mode}"))),
+        }
+        let attributes = p.get("attributes").unwrap_or(&Value::Null);
+        let Some(position) = uint(attributes, "POSITION") else {
+            return Ok(Read::Skip("no positions".to_owned()));
+        };//! A `.glb` or `.gltf` read as a [`Scene`]
 //! (docs/apps/studio/structure-import.md, "What goes in").
 //!
 //! The default scene's node tree is walked (every scene's roots when the
 //! file names no default); each node's world matrix moves its mesh's
 //! positions, and its inverse transpose the normals. A mirroring matrix
-//! flips the triangles' winding so they still face the same way. Only
-//! triangle lists are read; compressed and sparse data is refused.
+//! flips the triangles' winding so they still face the same way. Triangle
+//! lists, strips and fans are read; compressed and sparse data is refused.
+//! A node with no mesh, and a mesh with no triangles (points, lines, no
+//! primitives, no positions), is left out with a note, and a file of
+//! nothing else is [`Error::NoTriangles`].
 
 use std::collections::HashMap;
 use std::path::{Component, Path};
@@ -60,8 +76,16 @@ pub fn read_whole(bytes: &[u8], dir: Option<&Path>) -> Result<(Scene, bool)> {
     };
     let materials = doc.materials(&mut notes);
     let mut meshes = Vec::new();
+    let mut left_out = 0;
     for root in doc.roots() {
-        doc.walk(root, &IDENTITY, 0, &mut meshes, &mut notes)?;
+        doc.walk(root, &IDENTITY, 0, &mut meshes, &mut notes, &mut left_out)?;
+    }
+    if left_out > 0 && meshes.iter().all(|m| m.triangles.is_empty()) {
+        return Err(Error::NoTriangles {
+            file: "the file".to_owned(),
+            left_out,
+            unit: "objects",
+        });
     }
     let scene = Scene {
         up: Up::Y,
@@ -212,6 +236,35 @@ struct Prim {
     material: Option<u32>,
 }
 
+/// What a primitive gives: triangles, or the reason it gives none.
+enum Read {
+    Prim(Prim),
+    Skip(String),
+}
+
+/// A triangle strip as a triangle list: each index after the first two
+/// closes a triangle with the two before it, the winding alternating.
+fn strip(indices: &[u32]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for (k, w) in indices.windows(3).enumerate() {
+        if k % 2 == 0 {
+            out.extend([w[0], w[1], w[2]]);
+        } else {
+            out.extend([w[1], w[0], w[2]]);
+        }
+    }
+    out
+}
+
+/// A triangle fan as a triangle list: every pair after the first index
+/// closes a triangle with it.
+fn fan(indices: &[u32]) -> Vec<u32> {
+    let Some((&first, rest)) = indices.split_first() else {
+        return Vec::new();
+    };
+    rest.windows(2).flat_map(|w| [first, w[0], w[1]]).collect()
+}
+
 struct Doc<'a> {
     json: &'a Value,
     buffers: Vec<Vec<u8>>,
@@ -240,7 +293,18 @@ impl Doc<'_> {
         (0..nodes.len()).filter(|i| !children.contains(i)).collect()
     }
 
-    fn walk(&self, index: usize, parent: &M4, depth: usize, out: &mut Vec<Mesh>, notes: &mut Vec<String>) -> Result<()> {
+    /// Walks node `index` and its children. `left_out` counts the objects
+    /// that give no mesh: a mesh without triangles, and a leaf without a
+    /// mesh (an empty, a camera, a light).
+    fn walk(
+        &self,
+        index: usize,
+        parent: &M4,
+        depth: usize,
+        out: &mut Vec<Mesh>,
+        notes: &mut Vec<String>,
+        left_out: &mut usize,
+    ) -> Result<()> {
         if depth > MAX_DEPTH {
             return Err(read_err("the node tree is too deep (a cycle?)"));
         }
@@ -261,12 +325,15 @@ impl Doc<'_> {
                 })
                 .unwrap_or("")
                 .to_owned();
-            if let Some(mesh) = self.mesh(mesh, &world, name, notes)? {
-                out.push(mesh);
+            match self.mesh(mesh, &world, name, notes)? {
+                Some(mesh) => out.push(mesh),
+                None => *left_out += 1,
             }
+        } else if nodes_of_children(node).is_empty() {
+            *left_out += 1;
         }
         for child in nodes_of_children(node) {
-            self.walk(child, &world, depth + 1, out, notes)?;
+            self.walk(child, &world, depth + 1, out, notes, left_out)?;
         }
         Ok(())
     }
@@ -278,27 +345,43 @@ impl Doc<'_> {
             .ok_or_else(|| read_err(format!("mesh {index} does not exist")))?;
         let (normal_matrix, det) = normal_matrix(world);
         let mut prims = Vec::new();
+        let mut skipped: Vec<String> = Vec::new();
+        if array(mesh, "primitives").is_empty() {
+            skipped.push("no primitives".to_owned());
+        }
         for (k, p) in array(mesh, "primitives").iter().enumerate() {
             let at = format!("mesh {index} primitive {k}");
-            if let Some(mut prim) = self.primitive(p, &at, notes)? {
-                for v in &mut prim.positions {
-                    *v = transform_point(world, *v);
-                }
-                if let Some(normals) = &mut prim.normals {
-                    for n in normals.iter_mut() {
-                        *n = transform_normal(&normal_matrix, *n);
+            let read = self.primitive(p, &at, notes)?;
+            let mut prim = match read {
+                Read::Prim(prim) => prim,
+                Read::Skip(why) => {
+                    if !skipped.contains(&why) {
+                        skipped.push(why);
                     }
+                    continue;
                 }
-                if det < 0.0 {
-                    for t in prim.indices.chunks_exact_mut(3) {
-                        t.swap(1, 2);
-                    }
-                }
-                prims.push(prim);
+            };
+            for v in &mut prim.positions {
+                *v = transform_point(world, *v);
             }
+            if let Some(normals) = &mut prim.normals {
+                for n in normals.iter_mut() {
+                    *n = transform_normal(&normal_matrix, *n);
+                }
+            }
+            if det < 0.0 {
+                for t in prim.indices.chunks_exact_mut(3) {
+                    t.swap(1, 2);
+                }
+            }
+            prims.push(prim);
         }
         if prims.is_empty() {
+            notes.push(format!("mesh {index} ({name}): {}, no triangles: left out", skipped.join(", ")));
             return Ok(None);
+        }
+        if !skipped.is_empty() {
+            notes.push(format!("mesh {index} ({name}): {} left out", skipped.join(", ")));
         }
         let any_normals = prims.iter().any(|p| p.normals.is_some());
         let any_uvs = prims.iter().any(|p| p.uvs.is_some());
@@ -386,11 +469,19 @@ impl Doc<'_> {
             Some(i) => self.accessor(i, 1, &[U8, U16, U32])?.iter().map(|&v| v as u32).collect(),
             None => (0..count as u32).collect(),
         };
+        if let Some(&bad) = indices.iter().find(|&&i| i as usize >= count) {
+            return Err(read_err(format!("{at}: index {bad} of {count} positions")));
+        }
+        match mode {
+            5 => indices = strip(&indices),
+            6 => indices = fan(&indices),
+            _ => {}
+        }
         if indices.len() % 3 != 0 {
             notes.push(format!("{at}: {} indices are not whole triangles; the rest is dropped", indices.len()));
             indices.truncate(indices.len() / 3 * 3);
         }
-        Ok(Some(Prim {
+        Ok(Read::Prim(Prim {
             positions,
             normals,
             uvs,
@@ -434,6 +525,9 @@ impl Doc<'_> {
         };
         let normalized = a.get("normalized").and_then(Value::as_bool) == Some(true);
         let count = uint(a, "count").unwrap_or(0);
+        if count > MAX_COUNT {
+            return Err(read_err(format!("{at}: {count} elements")));
+        }
         let Some(view_index) = uint(a, "bufferView") else {
             return Ok(vec![0.0; count.saturating_mul(ncomp)]);
         };
@@ -450,7 +544,7 @@ impl Doc<'_> {
             .buffers
             .get(uint(view, "buffer").unwrap_or(0))
             .ok_or_else(|| read_err(format!("{at}: the buffer does not exist")))?;
-        let start = uint(view, "byteOffset").unwrap_or(0) + uint(a, "byteOffset").unwrap_or(0);
+        let start = uint(view, "byteOffset").unwrap_or(0).saturating_add(uint(a, "byteOffset").unwrap_or(0));
         let mut out = Vec::with_capacity(count.min(buffer.len()).saturating_mul(ncomp));
         for i in 0..count {
             let from = start.saturating_add(i.saturating_mul(stride));
@@ -558,6 +652,9 @@ impl Doc<'_> {
         picture::decode(&bytes, &name)
     }
 }
+
+/// The most elements an accessor may name, before a buffer is looked at.
+const MAX_COUNT: usize = 1 << 28;
 
 const I8: u64 = 5120;
 const U8: u64 = 5121;

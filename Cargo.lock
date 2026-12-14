@@ -10752,6 +10752,7 @@ dependencies = [
  "content",
  "content-kit",
  "map",
+ "mesh-edit",
  "png 0.18.1",
  "scenario-edit",
  "serde",

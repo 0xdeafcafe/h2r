@@ -31,8 +31,8 @@ A mesh file becomes the structure of a map, and a map's structure becomes a mesh
 | Item | Rule |
 |---|---|
 | Formats | `.glb`, `.gltf`, `.obj` (`structure_import::EXTENSIONS`). Another extension is `Unsupported` |
-| glTF | Default scene's node tree (every scene's roots when none is default); node matrices applied; a mirroring matrix flips the winding. Triangle lists only; compressed or sparse data and a required extension are refused; other extensions are noted and ignored. A `.gltf`'s buffers and images are read from its folder (a path that climbs out is refused) |
-| OBJ | `o` and `g` start a mesh; faces of more than three corners fan from the first; the `.mtl` is read from the folder with each `map_Kd` picture; a missing one is a note |
+| glTF | Default scene's node tree (every scene's roots when none is default); node matrices applied; a mirroring matrix flips the winding. Triangle lists, strips and fans; what is not a triangle is left out (see "What is left out"); compressed or sparse data and a required extension are refused; other extensions are noted and ignored. A `.gltf`'s buffers and images are read from its folder (a path that climbs out is refused) |
+| OBJ | `o` and `g` start a mesh; a face of more than three corners is triangulated (a fan from the first corner when every triangle of it turns the face's way, else ear clipping, `mesh_edit::triangulate`); the `.mtl` is read from the folder with each `map_Kd` picture; a missing one is a note |
 | Pictures | PNG or JPEG, decoded to RGBA8 (`picture::decode`) |
 | Unit | glTF is metres. OBJ has no unit and is read as metres, with a note |
 | World unit | 1 world unit = 3.048 m. The default `scale` is `metres / 3.048`, world units per file unit |
@@ -43,6 +43,36 @@ A mesh file becomes the structure of a map, and a map's structure becomes a mesh
 | Collision mesh | A mesh named `collision` (any case; Blender's `.001` suffix off) is the level's collision: its faces collide as their names say and are never drawn, and a drawn face of any other mesh does not collide. Without one, collision comes from the drawn faces (`build::is_collision_mesh`, `uses`) |
 
 A triangle of area under `1e-8` after scaling is dropped as degenerate and counted in the report.
+
+### What is left out
+
+A scene may hold things that are not triangle meshes: Blender exports curves, loose edges, empties, cameras and lights. The import reads the meshes, notes what it left out in the report's notes (`Report.notes`), and refuses a file only when no triangle is left.
+
+| Object or statement | The import | The note |
+|---|---|---|
+| glTF node with no mesh (empty, camera, light) | Passed over; its children are walked with its transform | none |
+| glTF mesh whose primitives are all points (`mode` 0) | Left out | `mesh N (name): points, no triangles: left out` |
+| glTF mesh whose primitives are all lines (`mode` 1 to 3; a curve or loose edges) | Left out, one note per mesh | `mesh N (name): lines, no triangles: left out` |
+| glTF mesh with no or an empty `primitives` array | Left out | `mesh N (name): no primitives, no triangles: left out` |
+| glTF primitive with no `POSITION` | Left out | `mesh N (name): no positions, no triangles: left out` |
+| glTF mesh with triangles and also points or lines | Triangles read, the rest left out | `mesh N (name): lines left out` |
+| glTF primitive of another `mode` | Left out as above | `mesh N (name): mode M` in the same line |
+| glTF triangle strip (`mode` 5) or fan (`mode` 6) | Read as triangles | none |
+| OBJ `l`, `p`, `cstype`, `curv`, `curv2`, `surf`, `parm`, `trim`, `hole`, `scrv`, `sp`, `end`, `deg`, `bmat`, `step` | Counted, left out | `N line, point or curve statements left out` |
+| OBJ face of fewer than three corners | Counted, left out | `N faces with fewer than 3 corners left out` |
+| A file with no triangle and at least one of the above | Refused with `Error::NoTriangles`, from the reader (`read_kept` names the file) | `<file> holds no triangles: N objects were left out (curves, points or empties)`; an OBJ counts `statements` |
+
+A file with no objects at all is not refused by the reader; the build says `nothing is drawn`.
+
+Odd input does not panic. An error is a refusal of the file; a skip is a note:
+
+| Input | Result |
+|---|---|
+| glTF index past the primitive's positions, an accessor reading past its buffer, an accessor of over 2^28 elements, a non-finite number | `Error::Read` |
+| OBJ position, texture coordinate or normal index of 0 or past the data (negative indices count from the end), a number that is not a finite number, a position with fewer than three numbers | `Error::Read` |
+| glTF primitive with no `POSITION`, an unsupported `mode`, a mesh with no primitives | Skipped with a note |
+| glTF indices that are not whole triangles | The remainder is dropped, with a note |
+| OBJ face of fewer than three corners | Skipped with a note |
 
 ## Materials
 
