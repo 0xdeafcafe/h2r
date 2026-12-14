@@ -379,7 +379,7 @@ fn the_water_composes_scene_refraction_reflection_and_foam() {
 fn a_lamp() -> Lamp {
     Lamp {
         position: [0.0, 0.0, 4.0],
-        axis: [0.0, 0.0, 1.0],
+        axis: [0.0, 0.0, -1.0],
         colour: [1.0, 0.5, 0.25],
         scale: 8.0,
         offset: 4.0,
@@ -402,6 +402,8 @@ fn a_lamp_lights_by_its_reach_cone_and_cosine() {
     // d = 1: reach 8 / 5 - 1 = 0.6, cone 1, cosine 1.
     let e = lamp(&l, [0.0, 0.0, 3.0], [0.0, 0.0, 1.0]);
     assert!((e[0] - 0.6).abs() < 1e-6 && (e[1] - 0.3).abs() < 1e-6 && (e[2] - 0.15).abs() < 1e-6, "{e:?}");
+    // Same reach and cosine behind the lamp, outside its cone.
+    assert_eq!(lamp(&l, [0.0, 0.0, 5.0], [0.0, 0.0, -1.0]), [0.0; 3]);
     // 45 degrees off the axis: the cone term is (1 / sqrt 2)^2 = 0.5 and
     // the cosine to the normal 1 / sqrt 2; d^2 = 2.
     let off = lamp(&l, [1.0, 0.0, 3.0], [0.0, 0.0, 1.0]);

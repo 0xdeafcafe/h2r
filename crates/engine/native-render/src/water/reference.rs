@@ -113,9 +113,10 @@ pub fn with_lamps(fogged: [f32; 3], lamps: [f32; 3], bank: f32, foam_amount: f32
     std::array::from_fn(|i| fogged[i] + lamps[i] * w)
 }
 
-/// A light as the water's dynamic loop reads it: a position, a unit axis,
+/// A light as the water's dynamic loop reads it: a position, a unit axis pointing
+/// from the lamp into the cone,
 /// a colour, the distance falloff `max(scale / (d^2 + offset) + bias, 0)`
-/// and the cone term `max((l . axis) cone_scale + cone_bias, 0)^exponent +
+/// and the cone term `max((-l . axis) cone_scale + cone_bias, 0)^exponent +
 /// cone_add` (the power taken only where the base is positive).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Lamp {
@@ -143,7 +144,8 @@ pub fn lamp(l: &Lamp, point: [f32; 3], n: [f32; 3]) -> [f32; 3] {
     }
     let dir = to.map(|c| c / d2.sqrt());
     let reach = (l.scale / (d2 + l.offset) + l.bias).max(0.0);
-    let c = (dot(dir, l.axis) * l.cone_scale + l.cone_bias).max(0.0);
+    // The cone uses lamp to surface. Lambert uses surface to lamp.
+    let c = (-dot(dir, l.axis) * l.cone_scale + l.cone_bias).max(0.0);
     let cone = l.cone_add + if c > 0.0 { c.powf(l.exponent) } else { 0.0 };
     l.colour.map(|k| (k * (reach * cone * dot(n, dir))).max(0.0))
 }
