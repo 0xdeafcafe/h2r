@@ -43,7 +43,7 @@ use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
 mod view;
-pub use view::{Body, Mismatch, Page};
+pub use view::{Body, LinkPage, Mismatch, Page};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose
@@ -428,6 +428,13 @@ pub struct Tabs {
     /// The body each frame should draw against the one it drew
     /// ([`App::check_body`]).
     check: view::BodyCheck,
+    /// The link pages open in the strip, in the order they opened, each
+    /// with the link it was last on ([`App::sync_pages`]).
+    links: Vec<(LinkPage, super::frame::Link)>,
+    /// The level open in flight (its load generation) and the page in
+    /// front once it started: landing, the map's tab comes to the front
+    /// only while that page still is ([`App::sync_tool_tabs`]).
+    opening: Option<(u64, Page)>,
 }
 
 impl Tabs {
@@ -732,6 +739,11 @@ impl App {
     }
 
     pub(crate) fn sync_tool_tabs(&mut self, focus_new: bool) {
+        // A level that lands late does not take the front: the map's new
+        // tab comes forward only while the page in front is the one in
+        // front when its open started (docs/apps/studio/frame.md, "Pages
+        // and focus").
+        let late = self.tabs.opening.is_some_and(|(_, page)| page != self.front_page());
         for doc in TOOL_DOCS {
             let open = self.tool_doc_open(doc);
             if open && !self.tabs.has(doc) {
@@ -746,7 +758,7 @@ impl App {
                 // A map opened to show one of its tags (Open in a map, the
                 // edit line's map pick) leaves that tag's tab in front.
                 let for_tag = doc == Doc::Map && matches!(self.tabs.front, Some(Doc::Tag(_)));
-                if focus_new && !for_tag {
+                if focus_new && !for_tag && !(doc == Doc::Map && late) {
                     self.tabs.set_front(Some(doc));
                     if doc == Doc::Rules {
                         self.set_tool(ToolKind::Playlists);
@@ -802,6 +814,16 @@ impl App {
             }
         }
         self.sync_scope();
+        // The page in front once a level's open is under way (Home and the
+        // Tags home have given way to it by then); forgotten when it ends.
+        if self.loads.busy() {
+            let generation = self.loads.generation();
+            if self.tabs.opening.is_none_or(|(started, _)| started != generation) {
+                self.tabs.opening = Some((generation, self.front_page()));
+            }
+        } else {
+            self.tabs.opening = None;
+        }
     }
 
     /// Keep a preview tab open: the next preview no longer replaces it
@@ -1172,8 +1194,10 @@ impl App {
         if !self.tabs.has(doc) {
             return;
         }
+        // Home in front is `frame.home`; Home's layout alone (left by a
+        // jump to an editor that did not move the front tab) is not.
         let project = self.home_front();
-        let home = self.frame.home || project;
+        let home = self.frame.home;
         if doc == Doc::Forge && self.doc_dirty(doc) {
             return self.error(
                 "the map variant has unsaved edits: save it, or undo them, before closing",
