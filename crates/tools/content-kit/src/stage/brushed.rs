@@ -4,10 +4,13 @@
 //! the faces are drawn with. `blockout-build` makes one; [`kit::install_with`]
 //! writes it as the level's structure BSP and lightmap.
 //!
-//! The faces are a [`Mesh`] of one bay, so [`crate::stage::light::bake`] lights
+//! The faces are a [`Mesh`] of one bay. [`Brushed::lighting`] says how the
+//! page is lit: [`Lighting::Quick`] has [`crate::stage::light::bake`] light
 //! them with the layout's sun and sky fill, shadows included, as it does
-//! the stage's. Each face's `surface` is a placeholder; its material is
-//! `material[i]`.
+//! the stage's (the block-out build); [`Lighting::Flat`] gives every face
+//! the one shared flat cell and casts no ray (the structure import, whose
+//! level Studio's GPU bake lights). Each face's `surface` is a
+//! placeholder; its material is `material[i]`.
 //!
 //! [`kit::install_with`]: crate::stage::kit::install_with
 
@@ -130,6 +133,18 @@ impl Zones {
     }
 }
 
+/// How a brushed structure's lightmap page is lit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lighting {
+    /// The content stage's quick light: the layout's sun, shadow rays cast
+    /// on the CPU, and the sky fill ([`crate::stage::light::bake`]).
+    #[default]
+    Quick,
+    /// Every face reads one shared flat cell (`lights.flat`, as a bay of
+    /// `Light::Flat`); no ray is cast. For a level a later bake lights.
+    Flat,
+}
+
 /// A structure made of brushes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Brushed {
@@ -150,6 +165,8 @@ pub struct Brushed {
     pub collision: Bsp,
     /// Its rooms; `None`: one cluster, no portals.
     pub zones: Option<Zones>,
+    /// How its lightmap page is lit.
+    pub lighting: Lighting,
 }
 
 impl Brushed {

@@ -235,7 +235,10 @@ fn structure_command(app: &mut App, dialogs: bool, item: WindowItem) {
                 }
             };
             match done {
-                Ok(()) => app.info(format!("building a map from {}", file.display())),
+                Ok(()) => {
+                    app.bake_when_built();
+                    app.info(format!("building a map from {}", file.display()))
+                }
                 Err(why) => app.error(why.to_string()),
             }
         }

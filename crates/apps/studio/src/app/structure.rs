@@ -11,6 +11,7 @@ use structure_import::Options;
 use structure_import::level::ExportOptions;
 
 use super::App;
+use super::light_bake::{BakeAsk, Bsps, DEFAULT_TIER};
 use super::problems::Problem;
 use crate::api::checks::Severity;
 
@@ -59,6 +60,38 @@ pub struct ExportSummary {
     pub pictures: usize,
     pub bytes: usize,
     pub notes: Vec<String>,
+}
+
+/// What an import did about the level's lighting. The import lights the
+/// level flat (`content_kit::stage::brushed::Lighting::Flat`); Studio's
+/// GPU bake (`App::light_bake_start`) lights it after.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ImportBake {
+    /// The bake's background job.
+    Job(u64),
+    /// Why no bake started; the import stands, lit flat.
+    Skipped(String),
+}
+
+impl ImportBake {
+    /// `{job}` or `{skipped}`, as `structure.import` answers it.
+    pub fn json(&self) -> serde_json::Value {
+        match self {
+            ImportBake::Job(job) => serde_json::json!({"job": job}),
+            ImportBake::Skipped(why) => serde_json::json!({"skipped": why}),
+        }
+    }
+}
+
+/// The map a written package serves, as the bake names it: its manifest's
+/// map, bare; the package's name when the manifest does not read.
+fn written_map(w: &super::new_map::Written) -> String {
+    std::fs::read_to_string(w.dir.join(content::manifest::MANIFEST_FILE))
+        .ok()
+        .and_then(|text| content::Manifest::from_toml(&text).ok())
+        .map(|m| level_packs::lightmap_recipe::bare_map(&m.base.map))
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| w.name.clone())
 }
 
 /// The package's `report.json`, null when it has none.
@@ -117,6 +150,41 @@ impl App {
                 at: None,
             })
             .collect()
+    }
+
+    /// Starts the GPU bake of the structure an import wrote: BSP 0 of the
+    /// package's map at the Bake button's tier ([`DEFAULT_TIER`]), at the
+    /// full share (not `background`). Skipped, with why, when the gate
+    /// refuses the map, a bake is running, or the job's process does not
+    /// start (no `h2` to run).
+    pub fn bake_imported(&mut self, w: &super::new_map::Written) -> ImportBake {
+        let ask = BakeAsk {
+            map: written_map(w),
+            bsps: Bsps::One(0),
+            tier: DEFAULT_TIER.to_owned(),
+            pages: Vec::new(),
+            background: false,
+            memory: None,
+            resume: false,
+        };
+        let job = match self.light_bake_start(ask) {
+            Ok(job) => job,
+            Err(why) => return ImportBake::Skipped(why),
+        };
+        // A job whose process did not spawn has ended already.
+        match self.light_bake_status(job) {
+            Ok(s) if s.done && s.failed => {
+                ImportBake::Skipped(s.error.unwrap_or_else(|| "the bake did not start".into()))
+            }
+            _ => ImportBake::Job(job),
+        }
+    }
+
+    /// The window's import bakes when its build is done (`finish_new_map`).
+    pub fn bake_when_built(&mut self) {
+        if let Some(r) = self.new_map.as_mut() {
+            r.bake = true;
+        }
     }
 
     /// Why File > New map from mesh can't run, if it can't.
@@ -308,6 +376,48 @@ mod tests {
     #[test]
     fn no_open_package_has_no_import_problems() {
         assert!(App::new().structure_problem_rows().is_empty());
+    }
+
+    /// An import of a map the gate takes starts the Bake button's bake of
+    /// BSP 0; a second while it runs is skipped with why.
+    #[cfg(unix)]
+    #[test]
+    fn an_imported_map_starts_the_gpu_bake_of_bsp_0() {
+        use std::os::unix::fs::PermissionsExt;
+        use super::super::light_bake::gate;
+        let t = tempfile::tempdir().unwrap();
+        let script = t.path().join("h2");
+        std::fs::write(&script, "#!/bin/sh\nsleep 2\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let data = t.path().join("data");
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        app.jobs.set_program(script);
+        let dir = gate::studio_map(&data, "yard");
+        let w = super::super::new_map::Written {
+            name: "yard".into(),
+            kind: starter_map::Kind::Multiplayer,
+            dir,
+            map_id: "yard".into(),
+            scenario: r"levels\yard\yard".into(),
+        };
+        let ImportBake::Job(job) = app.bake_imported(&w) else { panic!("no bake started") };
+        let run = app.light_bake.run(job).unwrap();
+        assert_eq!(
+            run.ask,
+            BakeAsk {
+                map: "yard".into(),
+                bsps: Bsps::One(0),
+                tier: DEFAULT_TIER.into(),
+                pages: Vec::new(),
+                background: false,
+                memory: None,
+                resume: false,
+            }
+        );
+        let ImportBake::Skipped(why) = app.bake_imported(&w) else { panic!("a second bake started") };
+        assert!(why.contains("is running"), "{why}");
+        app.light_bake_stop(job).unwrap();
     }
 
     #[test]
