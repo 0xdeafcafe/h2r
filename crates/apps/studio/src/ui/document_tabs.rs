@@ -215,8 +215,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         let mut start = ui.cursor_screen_pos();
         if plan.note {
             let _font = ui.push_font(fonts.bold);
-            let y = start[1] + ((height - ui.text_line_height()) * 0.5).round();
-            ui.set_cursor_screen_pos([start[0], y]);
+            // Center the title inside the control row. Moving the line
+            // itself down also displaces every SameLine after World.
+            ui.align_text_to_frame_padding();
             controls::readout(ui, &note_text, Some(theme::TEXT));
             ui.set_item_tooltip(scenario.as_deref().unwrap_or_default());
             start[0] += note_w;
