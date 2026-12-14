@@ -584,12 +584,22 @@ mod tests {
                                 "{design:?} blocks {x},{y},{z}"
                             );
                         };
-                        for i in 0..=42 {
-                            // The narrowest opening on each level is its end door.
-                            let x = 107. + i as f32 * 0.5;
-                            for dz in [0.17, 0.9, 1.6] {
-                                clear(x, y, DECK + dz);
+                        // Stores continues straight through the east door.
+                        // Upstairs, turn before the guard and follow the
+                        // landing around to the crest of the back ramp.
+                        for dz in [0.17, 0.9, 1.6] {
+                            for i in 0..=42 {
+                                let x = 107. + i as f32 * 0.5;
                                 clear(x, y, BED + dz);
+                                if x < 126.75 {
+                                    clear(x, y, DECK + dz);
+                                }
+                            }
+                            for i in 0..=15 {
+                                clear(126.75, y + s * (i as f32 * 0.5), DECK + dz);
+                            }
+                            for i in 1..=5 {
+                                clear(126.75 - i as f32 * 0.25, y + s * 7.5, DECK + dz);
                             }
                         }
                         for i in 0..=15 {

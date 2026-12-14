@@ -107,6 +107,15 @@ impl World<'_> {
         }
         Ok(steepest)
     }
+
+    fn walk_both_ways(&self, line: &[Point], [out, back]: [&str; 2]) -> Result<f32, String> {
+        let forward = self.path(line, false).map_err(|e| format!("{out}: {e}"))?;
+        let reverse: Vec<_> = line.iter().rev().copied().collect();
+        let backward = self
+            .path(&reverse, false)
+            .map_err(|e| format!("{back}: {e}"))?;
+        Ok(forward.max(backward))
+    }
 }
 
 // Stay on the dispatch side of the lane all the way back to the dismount.
@@ -237,21 +246,15 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             }
         }
     }
-    let mut escape = None;
-    if !place.arrivals.is_empty() {
+    let (escape, max_walk_grade_deg) = if place.arrivals.is_empty() {
+        (None, None)
+    } else {
         // The encounter can start before the gate opens. Include its
         // collision on foot, unlike the through-drive above.
         world.solids.extend_from_slice(&world.gate);
-        world.path(&place.to_deck, false)?;
-        let mut route = east_return(place);
-        world
-            .path(&route, false)
-            .map_err(|e| format!("east descent: {e}"))?;
-        escape = Some(route);
-        route.reverse();
-        world
-            .path(&route, false)
-            .map_err(|e| format!("east ascent: {e}"))?;
+        let front = world.walk_both_ways(&place.to_deck, ["front ascent", "front descent"])?;
+        let route = east_return(place);
+        let east = world.walk_both_ways(&route, ["east descent", "east ascent"])?;
         for &[x, y, z] in &place.arrivals {
             world.clear([x, y, z], 1., 2.)?;
             for u in [-1., 0., 1.] {
@@ -265,11 +268,17 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         let [x, y, z] = place.entry;
         world.clear([x, y, z], 1., 2.)?;
         world.clear([x + 5., y, z], 2., 2.5)?;
-    }
-    Ok(
-        json!({"seams":seams,"max_grade_deg":main.max(alternate),"arrival_sites":place.arrivals.len(),
-        "walking_markers":place.to_deck.len(),"east_return":escape,"exit_sealed":!world.gate.is_empty()}),
-    )
+        (Some(route), Some(front.max(east)))
+    };
+    Ok(json!({
+        "seams": seams,
+        "max_grade_deg": main.max(alternate),
+        "max_walk_grade_deg": max_walk_grade_deg,
+        "arrival_sites": place.arrivals.len(),
+        "walking_markers": place.to_deck.len(),
+        "east_return": escape,
+        "exit_sealed": !world.gate.is_empty(),
+    }))
 }
 
 /// Equality of the complete edge, including both shoulders, lets any
@@ -406,8 +415,16 @@ pub(in crate::director::live) fn sweep(opening: &Place) -> Result<Value, String>
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Design, MAX_INDEX, Scale, Side, build};
+    use super::super::{Design, MAX_INDEX, Scale, Side, build, canyon};
     use super::*;
+
+    #[test]
+    fn canyon_reports_only_a_driving_grade() {
+        let place = canyon().unwrap();
+        let checks = &place.report["checks"];
+        assert!(checks["max_grade_deg"].as_f64().unwrap() > 0.);
+        assert_eq!(checks.get("max_walk_grade_deg"), Some(&Value::Null));
+    }
 
     #[test]
     fn east_door_loops_through_stores_without_the_front_ramp_or_an_open_gate() {
@@ -427,7 +444,11 @@ mod tests {
             let alt: Vec<Point> =
                 serde_json::from_value(place.report["alternative"].clone()).unwrap();
             let route = east_return(&place);
-            assert_eq!(place.report["checks"]["east_return"], json!(route));
+            let checks = &place.report["checks"];
+            assert_eq!(checks["east_return"], json!(route));
+            let walk = checks["max_walk_grade_deg"].as_f64().unwrap();
+            assert!((walk - (3.5_f64 / 17.).atan().to_degrees()).abs() < 0.001);
+            assert_eq!(checks["max_grade_deg"].as_f64(), Some(0.));
             assert_eq!(route.first(), Some(&place.deck));
             assert_eq!(route.last(), Some(&place.yard));
             assert!(route[1][0] > place.deck[0] + 6.);
