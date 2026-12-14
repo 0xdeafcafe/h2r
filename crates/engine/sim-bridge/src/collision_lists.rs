@@ -3,9 +3,9 @@
 //! (`0x1ddea0`) and the volume plane-tree walk (`0x1de220`)
 //! (docs/engine/sim-collision/collision-queries.md, "Reference lists" and
 //! "Volume search"). Each body replays
-//! retail register for register; its guest calls (the node pool, the heads'
-//! array, the list manager's vtable and the leaf handler) resume at
-//! their retail sites. The sphere walk batches its own recursive calls.
+//! retail register for register. Pool, array, vtable and segment calls
+//! resume at retail sites. The plane walk owns the surface callback.
+//! The sphere walk batches its own recursive calls.
 use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
@@ -28,7 +28,7 @@ macro_rules! port {
 }
 
 port!(volume_search_body, "COLLISION_VOLUME_SEARCH", volume_search::run, volume_search::SITES);
-port!(volume_walk_body, "COLLISION_VOLUME_WALK", volume_walk::advance, volume_walk::NATIVE_SITES);
+port!(volume_walk_body, "COLLISION_VOLUME_WALK", volume_walk::advance, volume_walk::SITES);
 port!(list_init, "COLLISION_LIST_INIT", lists::init::run, lists::init::SITES);
 port!(list_reset, "COLLISION_LIST_RESET", lists::reset::run, lists::reset::SITES);
 port!(list_push, "COLLISION_LIST_PUSH", lists::push_front::run, lists::push_front::SITES);
@@ -49,8 +49,8 @@ fn resume_tree(
     mut batch: volume_tree::Batch,
 ) -> Result<TransferAbi, GuestFault> {
     let transfer = batch.advance_native(cpu, &mut *ctx.memory(), pc)?;
-    let sites = if volume_walk::NATIVE_SITES.contains(&transfer.resume_pc) {
-        volume_walk::NATIVE_SITES
+    let sites = if volume_walk::SITES.contains(&transfer.resume_pc) {
+        volume_walk::SITES
     } else {
         volume_tree::SITES
     };
@@ -70,7 +70,6 @@ pub(crate) fn install(b: &mut Builder) {
         (lists::POOL_FIND, "collision-pool-find"),
         (lists::POOL_UNLINK, "collision-pool-unlink"),
         (lists::POOL_FREE, "collision-pool-free"),
-        (volume_walk::LEAF, "collision-volume-leaf"),
     ] {
         b.calls_guest_at(addr, name);
     }
