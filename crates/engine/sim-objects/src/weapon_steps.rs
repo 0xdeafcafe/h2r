@@ -320,7 +320,7 @@ mod tests {
         let mut steps = WeaponSteps::default();
         steps.register(Arc::new(Fake(MovementModel::Halo3)));
         steps.register(Arc::new(Fake(MovementModel::Halo3)));
-        assert_eq!(steps.0.len(), 1);
+        assert_eq!(steps.steps.len(), 1);
         let step = steps.for_model(MovementModel::Halo3).unwrap();
         assert_eq!(step.heat(1, &[], &mut NoHost), Err("fake"));
         assert_eq!(step.charge(1, 0, &mut NoHost), Ok(ChargeRule::default()));
