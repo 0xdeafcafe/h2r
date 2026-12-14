@@ -44,8 +44,8 @@ fn campaign_sandbox_keeps_all_seven_choices_and_their_help_in_view() {
         spec.focus = focus;
         let view = from.view(&spec, "sandbox").unwrap();
         assert_eq!(view.widget("row.0.label").unwrap().text(), Some("Review Mission"));
-        assert_eq!(view.widget("row.5.label").unwrap().text(), Some("AI Characters"));
-        assert_eq!(view.widget("row.7.value").unwrap().text(), Some("Follow Sandbox"));
+        assert_eq!(view.widget("row.7.label").unwrap().text(), Some("AI Characters"));
+        assert_eq!(view.widget("row.7.value").unwrap().text(), Some("Native"));
         let report = check(&view, from.source(), &Rules::for_spec(&spec));
         assert!(report.issues.is_empty(), "row {focus}: {:?}", report.issues);
     }

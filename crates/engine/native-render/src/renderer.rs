@@ -792,7 +792,7 @@ mod tests {
                 ([0.0, 0.0, 0.0, 1.0], [1.1, 0.0, 0.0], [-0.7, 0.9, 0.4, -0.6]),
             ],
         };
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         let queued = Drawn {
             sample: Sample { draw_pose: pose, local_pose: pose, extent: (1200, 1600), encoded: (1200, 1600), generation: 4, overscan_degrees: 9.0, received_at: now, inset: None },
             at: now,

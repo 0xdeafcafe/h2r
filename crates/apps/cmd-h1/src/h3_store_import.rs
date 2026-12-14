@@ -68,9 +68,11 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Revision 198 gives units and vehicles Halo 3's aim-assist targets and
-/// weapons Halo 3's magnetism as the aim pull.
-pub const CONVERTER: u32 = 198;
+/// Revision 199 writes a converted projectile's impact effects into its
+/// material effects `foot` (`obje +0x54`), where Halo 2 reads them; 198 gave
+/// units and vehicles Halo 3's aim-assist targets and weapons Halo 3's
+/// magnetism as the aim pull.
+pub const CONVERTER: u32 = 199;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
