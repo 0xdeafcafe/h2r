@@ -581,8 +581,8 @@ row objects_before_physics                    self: driver Rust, store copies
 | Frame | Opens | Closes | Key |
 |---|---|---|---|
 | row | each `SYSTEMS` row in `sim_tick::run_table`; `phantom_build` around one seat's `sample_checked` | the row's end | row name |
-| `guest` | a Rust body's guest call: `hooks::entry::transfer`, `sim_bridge::port_callout::finish`, the phantom builder's `exec.call` | the callee's return to the body | target address |
-| `rust` | an async Rust entry (`hooks::entry::start_with`); a phantom input-stage piece | the body's return | entry address |
+| `guest` | a Rust body's guest call: `hooks::entry::transfer`, `sim_bridge::port_callout::finish`, the phantom builder's `exec.call`; a phantom seat's call made in place, and the original a declined segment runs (`retail_input::body::drive`) | the callee's return to the body | target address |
+| `rust` | an async Rust entry (`hooks::entry::start_with`); a phantom input-stage piece; a phantom seat's segment, keyed by the seat's entry, and the typed spatial visit `bb050` (`retail_input::body`) | the body's return | entry address |
 
 Exclusive time is inclusive time less the frames directly below. Per row,
 `self_ms_per_tick + guest_ms_per_tick + rust_ms_per_tick = ms_per_tick`.
@@ -597,7 +597,10 @@ What the split cannot see:
 - Guest code reaching guest code directly is one frame: a guest target's
   exclusive time includes its own guest callees.
 - In `phantom_build` the row's own time includes guest code the second
-  executor runs outside a named call.
+  executor runs outside a named call. The guest frame `186ab0` (the
+  builder's `exec.call`) keeps as its own time what no seat frame claims:
+  the dispatch into the seats and the calls left to the runner
+  (`wall.phantom_handoffs_per_tick`), which run outside `drive`.
 - Render entries move between threads and are never framed.
 - `nest.lost` counts frames closed out of order. Nonzero means some time
   stayed in a parent frame.

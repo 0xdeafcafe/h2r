@@ -138,7 +138,7 @@ pub fn walkthrough_level(kind: boot::level_boot::Kind) -> Result<()> {
     Ok(())
 }
 
-/// `--editor-size WxH`: the size of the hidden window, in points, and so of
+/// `--editor-size WxH`: the size of the hidden window, in pixels, and so of
 /// the picture the tool reads.
 pub fn size(text: &str) -> Result<(u32, u32)> {
     let bad = || anyhow::anyhow!("--editor-size {text}: WIDTHxHEIGHT, each 64 to 8192");

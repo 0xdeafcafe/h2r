@@ -1770,10 +1770,9 @@ impl Studio {
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
                 // The strip's menus act as one: see `controls::Bar`.
                 let strip_menus = controls::Bar::begin();
-                let world_size = ui.content_region_avail();
                 let map_visible = map_is_visible(app);
                 let has_run = app.session.map_name().is_some();
-                self.play.preview_header(ui, app, world_size);
+                self.play.preview_header(ui, app);
                 // The document tab already names the World. Use the space
                 // left by this map's actual run commands, including Setup.
                 let right = r.pos[0] + r.size[0] - theme::STRIP_INSET_X;
@@ -1849,6 +1848,7 @@ impl Studio {
                 let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
                 let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
                 ui.set_cursor_pos([0.0, below]);
+                play.size_world(ui, app);
                 if engine_picture {
                     let cancel = !self.popup_was_open
                         && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)

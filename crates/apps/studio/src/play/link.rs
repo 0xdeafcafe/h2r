@@ -70,7 +70,7 @@ pub enum Purpose {
     Subject(u64),
     Control(&'static str),
     /// The Spartan read before an unmount (`play::figure`).
-    Figure(super::figure::Then),
+    Figure(u64),
     /// The script editor's `rules.reload`.
     Rules,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).

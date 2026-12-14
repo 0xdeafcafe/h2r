@@ -16,6 +16,34 @@ use crate::viewport::{GizmoOp, GizmoSurface, Pointer, Press, ViewportView, gizmo
 
 const ASPECT: f32 = 16.0 / 9.0;
 
+#[test]
+fn frame_wait_excludes_the_hold_but_warns_if_play_never_draws() {
+    let mut wait = FrameWait::default();
+    let t = Instant::now();
+    let second = Duration::from_secs(1);
+    assert_eq!(wait.observe(1, true, None, t), Some(String::new()));
+    assert_eq!(wait.observe(1, false, None, t + second), None);
+    assert_eq!(wait.age(60 * second, t + second), second);
+    assert_eq!(wait.age(62 * second, t + 3 * second), 3 * second);
+    assert_eq!(wait.age(second, t + 3 * second), second);
+    wait.observe(2, false, None, t + 3 * second);
+    assert_eq!(wait.age(60 * second, t + 3 * second), 60 * second);
+}
+
+#[test]
+fn frame_wait_requires_fresh_load_updates_even_when_held() {
+    let mut wait = FrameWait::default();
+    let t = Instant::now();
+    let step = Duration::from_secs(3);
+    let mut load = agent_proto::LoadState { stage: "sets".into(), fraction: 0.8, elapsed_ms: 1000 };
+    let line = Some("Preparing graphics · 80%".to_owned());
+    assert_eq!(wait.observe(1, true, Some(&load), t), line);
+    load.elapsed_ms += 3000;
+    assert_eq!(wait.observe(1, true, Some(&load), t + step), line);
+    assert_eq!(wait.observe(1, true, Some(&load), t + 2 * step), None);
+    assert_eq!(wait.age(5 * step, t + 2 * step), step);
+}
+
 fn open(name: &str) -> (Temp, App) {
     let temp = Temp::new(name);
     let mut app = App::new();

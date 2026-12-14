@@ -341,6 +341,21 @@ One game session per Studio instance, launched or connected locally or through a
   picture, and for a path inside a Git checkout. The picture is opened when
   the session learns the game offers `render.picture.open`, and again when
   the game closed it; it ends with the session.
+  `game.wait_frame {timeout_ms, level?, after_frames?, min_tick?}` waits for a
+  real picture without polling: the first frame (frames taken past 0),
+  with `after_frames` (the `frames` of an earlier answer, exclusive) a
+  frame taken after that many, and with `min_tick` one the game drew at
+  that tick or later (a playing picture). With `level: true` the frame must also pass the World pane’s check for the open scenario, excluding load and menu frames. It answers `{ready, frames,
+  tick, state, elapsed_ms}`; `ready` is false when `timeout_ms` (at most
+  120000, `game_wait::MAX_WAIT_MS`) passes first, and `state` is the
+  picture's (`none` with no session). From the socket the call is held as
+  `review.wait` is (`api::game_wait::Parked`, `Api::settle_waits`): each
+  settle, between the window's frames and each turn of `h2-editor
+  --serve`, marks the picture shown and polls it, so the frame is the one
+  the game published whether or not the panel is on screen, and other
+  calls go on on another connection. A direct call answers at once.
+  `frames` belongs to one picture: a new session or a reopened picture
+  counts from 0 again. Agent sessions are not admitted to it.
 - **Pogo animation.** `game.pogo {}` reads the paired game's `pogo.state`
   including the current tick, riders, supported tricks and chase camera.
   In Studio's own Superbounce game, equip the stick. While it runs, send
