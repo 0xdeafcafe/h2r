@@ -1724,6 +1724,7 @@ fn zone(
                 .collect();
             let idle: Vec<usize> = z.idle.iter().copied().filter(|&s| s < inputs.len()).collect();
             let count = portals.len();
+            let pockets = open.pocket.iter().filter(|p| **p).count();
             return Ok(Zoning {
                 collision: collider.finish(z.compiled.bsp, materials),
                 zones: Zones {
@@ -1740,7 +1741,7 @@ fn zone(
                 cut: placed.cut,
                 unplaced: placed.unplaced,
                 folded: found.folded,
-                pockets: open.pocket.iter().filter(|p| **p).count(),
+                pockets,
             });
         }
         let worst = over.iter().map(|&r| load[r]).max().unwrap_or(0);
