@@ -764,8 +764,10 @@ mod tests {
         );
         h.step(&mut app, &click("Debug###device-task-3")).unwrap();
         assert!(h.scene.find("##device-destination").is_ok());
-        h.step(&mut app, &click("Home###workspace-home-back"))
-            .unwrap();
+        // Devices is a page of the strip: Home is the bar's, and the menu
+        // brings the one Devices page back as it was left.
+        app.dispatch(crate::app::Action::ShowHome);
+        h.capture(&mut app, 2).unwrap();
         assert!(h.scene.find("Device builds###home-devices").is_ok());
         app.window_menus.queued.push(WindowItem::DeviceBuilds);
         h.capture(&mut app, 3).unwrap();
