@@ -145,9 +145,12 @@ AI-made art and may go in the repository with its provenance; every PNG
 there is stored in LFS.
 
 **The source.** `imagegen::ImageSource` makes the picture.
-Studio selects the OpenAI Images API when the macOS Keychain has a generic
-password for the service `openai`. Otherwise it selects Codex. The source,
-OpenAI model and quality are configurable in [switches](../../../runtime/switches.md).
+Studio uses Codex unless `H2_IMAGEGEN` names another source
+(`imagegen::source_named`). OpenAI runs only when `H2_IMAGEGEN=openai`
+or a `concept.*` call passes `source: "openai"`; a key in the Keychain never picks it.
+Codex signed out is refused with `unauthenticated` and a message naming
+`codex login`; nothing falls back to OpenAI. The source, OpenAI model and
+quality are configurable in [switches](../../../runtime/switches.md).
 
 - **OpenAI** sends prompt-only requests to the image generations endpoint.
   Edits send the source bitmap, a PNG mask and any references to the image
