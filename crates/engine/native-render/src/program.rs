@@ -8271,7 +8271,7 @@ mod tests {
             usage, view_formats: &[],
         });
         let color = texture(F::Rgba8Unorm, U::RENDER_ATTACHMENT | U::COPY_SRC);
-        let frame = |gpu: &mut GpuWorld, guest: &[(Owner, u8)], depth: &wgpu::Texture| {
+        let frame = |gpu: &mut GpuWorld, guest: &[(Owner, u32)], depth: &wgpu::Texture| {
             let selection = gpu.select_unculled(guest).unwrap();
             assert!(gpu.prepare_selection(&ctx.device, F::Rgba8Unorm, F::Depth32Float, &selection));
             let (cv, dv) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));

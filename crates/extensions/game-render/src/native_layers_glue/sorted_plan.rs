@@ -29,7 +29,7 @@ pub(crate) struct TransparentsPlan {
     pub(super) view: u8,
     pub(super) token: u64,
     pub(super) ready: Option<Arc<Ready>>,
-    pub(super) world: Vec<(Owner, u8)>,
+    pub(super) world: Vec<(Owner, u32)>,
     pub(super) keys: Vec<SortKey>,
     pub(super) camera: [f32; 3],
     pub(super) objects: ObjectTransparents,

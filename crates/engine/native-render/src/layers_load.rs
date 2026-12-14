@@ -61,7 +61,7 @@ fn modulate_sky(bytes: &mut [u8; shaders::psh::PSDEF_SIZE]) -> bool {
     true
 }
 
-pub type Part = ((Owner, u8), (u32, u32, Option<LightmapKey>, u16));
+pub type Part = ((Owner, u32), (u32, u32, Option<LightmapKey>, u16));
 
 /// The plan's view of the load's resolved shaders: each material as the
 /// load resolved it, with its instance. A per-draw resolution (a pass
@@ -113,7 +113,7 @@ pub fn refusal_name(r: &LayerRefusal) -> &'static str {
 #[derive(Default)]
 pub struct LayerData {
     /// Parts with a declared layer whose material or streams could not be loaded.
-    pub unavailable: Vec<(Owner, u8, u16, &'static str)>,
+    pub unavailable: Vec<(Owner, u32, u16, &'static str)>,
     /// Each material's compiled passes, in draw order.
     pub programs: HashMap<u16, Vec<FogProgram>>,
     /// Each material's own fog words, resolved over the device's at the ask.
@@ -121,10 +121,10 @@ pub struct LayerData {
     /// The parts the set draws, in the world's draw order.
     pub parts: Vec<Part>,
     /// Each drawn part with its material index and shader datum.
-    pub part_set: HashMap<(Owner, u8), (u16, u32)>,
+    pub part_set: HashMap<(Owner, u32), (u16, u32)>,
     /// The planned parts the GPU set then refused, with why
     /// ([`fog_gpu::FogSet::refusal`]); they are not in `part_set`.
-    pub dropped: HashMap<(Owner, u8), &'static str>,
+    pub dropped: HashMap<(Owner, u32), &'static str>,
     /// Whether any pass's state writes depth.
     pub writes_depth: bool,
     /// Why each material that has passes of the layer does not draw, with
@@ -138,7 +138,7 @@ pub struct LayerData {
     /// that is one horizontal plane ([`WaterPlane::of`]): the lakes and
     /// pools the frame graph mirrors (`frame_graph::lake`), whose passes
     /// compile with the mirror's fallback (`program::lake_scope`).
-    pub water: HashMap<(Owner, u8), WaterPlane>,
+    pub water: HashMap<(Owner, u32), WaterPlane>,
 }
 
 impl LayerData {
@@ -436,9 +436,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
 /// vertices are one horizontal plane ([`WaterPlane::of`]), by part.
 pub fn water_planes(
     world: &World,
-    parts: &HashMap<(Owner, u8), (u16, u32)>,
+    parts: &HashMap<(Owner, u32), (u16, u32)>,
     water: &HashSet<u16>,
-) -> HashMap<(Owner, u8), WaterPlane> {
+) -> HashMap<(Owner, u32), WaterPlane> {
     if water.is_empty() {
         return HashMap::new();
     }
@@ -1057,7 +1057,7 @@ pub type Fogs = HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>;
 pub struct StaticSet {
     pub set: fog_gpu::FogSet,
     /// The parts the set draws, in the world's draw order.
-    pub selected: Vec<(Owner, u8)>,
+    pub selected: Vec<(Owner, u32)>,
     /// Fog off for every drawn material: the game-free run state has no
     /// fog, and [`plan_without_game`] refused the materials whose own
     /// words enable it.
@@ -1124,7 +1124,7 @@ pub fn upload_static_data(
     if let Some(image) = view.default_texture.and_then(|b| images.get(&(b, 0))) {
         set.set_default_texture(crate::gpu::texture(device, queue, image, "native layers default texture"));
     }
-    let selected: Vec<(Owner, u8)> = plan
+    let selected: Vec<(Owner, u32)> = plan
         .parts
         .iter()
         .map(|&(k, _)| k)
@@ -1318,7 +1318,7 @@ mod tests {
         let (pool, glass) = (4u16, 5u16);
         let water: HashSet<u16> = [pool].into();
         let flat = Aabb { min: [0.0, -40.0, 0.0], max: [60.0, 40.0, 0.004] };
-        let part = |part: u8, material: u16, bounds: Aabb| TransparentDraw {
+        let part = |part: u32, material: u16, bounds: Aabb| TransparentDraw {
             owner: Owner::Cluster(0),
             part,
             material,
@@ -1336,7 +1336,7 @@ mod tests {
             ],
             ..World::default()
         };
-        let parts: HashMap<(Owner, u8), (u16, u32)> =
+        let parts: HashMap<(Owner, u32), (u16, u32)> =
             [2, 3, 4].map(|p| ((Owner::Cluster(0), p), (if p == 4 { glass } else { pool }, 0xe000_0000 | u32::from(p)))).into();
         let planes = water_planes(&world, &parts, &water);
         assert_eq!(planes.len(), 1, "only the flat water_pool part: {planes:?}");
