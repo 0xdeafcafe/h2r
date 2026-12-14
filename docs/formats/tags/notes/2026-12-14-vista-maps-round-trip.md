@@ -1,6 +1,6 @@
 # Vista maps: round trip, and against the Xbox tag store
 
-Date: 2026-12-14. Commit: the one that adds this note (`crates/formats/pc-tags/src/disc_tests.rs`).
+Date: 2026-12-14. Commit: `4fb63be26a` (tests in `crates/formats/pc-tags/src/disc_tests.rs`).
 Maps: the three Halo 2 Vista maps of `disc/h2pc/` (`mainmenu`, and the two
 multiplayer maps Vista added), read only. Store: the owner's installed Xbox
 tag store (`<data>/tags`, 39 maps), read only.
