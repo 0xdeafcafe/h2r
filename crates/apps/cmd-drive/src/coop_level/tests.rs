@@ -1,4 +1,5 @@
 use super::*;
+use content::campaign_list::MANIFEST_FILE;
 
 fn manifest(key: &str, order: Option<i32>, maps: &[(&str, &str)]) -> CampaignManifest {
     let mut text = format!("format = 1\n\n[campaign]\nkey = \"{key}\"\nname = \"{key}\"\n");
@@ -57,24 +58,28 @@ fn an_unknown_level_or_a_missing_campaign_says_what_there_is() {
 }
 
 #[test]
-fn installed_reads_manifests_and_adds_halo_1_for_extras() {
+fn installed_reads_manifests_as_the_runtime_lists_them_and_adds_halo_1_for_extras() {
     let dir = std::env::temp_dir().join(format!("h2-coop-level-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
-    let at = dir.join("campaigns").join("halo3");
-    std::fs::create_dir_all(&at).unwrap();
-    std::fs::write(
-        at.join(MANIFEST_FILE),
-        lists()[0].to_text().unwrap(),
-    )
-    .unwrap();
+    let write = |key: &str, m: &CampaignManifest| {
+        let at = dir.join("campaigns").join(key);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(at.join(MANIFEST_FILE), m.to_text().unwrap()).unwrap();
+    };
+    // On the disc: kept. Only some of its levels have a map: the rest are
+    // filtered out, as the game's picker does.
+    write("mine", &manifest("mine", Some(90), &[("m1", "One"), ("m2", "Two")]));
+    // No level on the disc or in the store: not installed.
+    write("empty", &manifest("empty", Some(91), &[("e1", "E")]));
     // A manifest in a folder of another name is not installed.
-    let wrong = dir.join("campaigns").join("other");
-    std::fs::create_dir_all(&wrong).unwrap();
-    std::fs::write(wrong.join(MANIFEST_FILE), lists()[1].to_text().unwrap()).unwrap();
+    write("other", &manifest("mine2", None, &[("m1", "One")]));
+    let disc = |m: &str| m == "m1";
     let keys = |v: Vec<CampaignManifest>| v.into_iter().map(|m| m.campaign.key).collect::<Vec<_>>();
-    assert_eq!(keys(installed(&dir, false)), ["halo3"]);
-    assert_eq!(keys(installed(&dir, true)), ["halo3", "halo1"]);
-    assert!(installed(&dir.join("none"), false).is_empty());
+    let got = installed(&dir, &disc, false);
+    assert_eq!(keys(got.clone()), ["mine"]);
+    assert_eq!(got[0].levels.len(), 1);
+    assert_eq!(keys(installed(&dir, &disc, true)), ["mine", "halo1"]);
+    assert!(installed(&dir.join("none"), &disc, false).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

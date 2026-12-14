@@ -144,6 +144,8 @@ pub struct Vehicle {
     pub alternate_fire: bool,
     /// Model half-width and height, in world units.
     pub hull: Option<[f32; 2]>,
+    /// Its own gun's handling (projectile speed and reach), when it reads.
+    pub gun: Option<crate::arms::Profile>,
     /// The vehicle this one is mounted on.
     pub on: Option<u32>,
     pub seats: Vec<Seat>,

@@ -70,6 +70,7 @@ Studio if you switch pages.
 | none | `just ios maps=external` | Build without installing |
 | `-install` | `just ipad-install` | Build, sign, install and launch |
 | `-run` | `just tvos-run` | Launch an installed app |
+| `-check` | `just quest-check` | Check H2 Standalone files and its last launch over USB without starting the app |
 | `-debug` | `just xbox-debug` | Xbox diagnostics, Apple launch console, or logs from a running Quest app |
 | `-data` | `just ios-data` | Send a separate ISO and optional Map Pack to Apple, or sync an existing standalone Quest pack |
 | `-reload` | `just iphone-reload screen=content/ui/screens/skulls.mp.yaml` | Preview one menu screen in a running Apple or Xbox build |
@@ -98,10 +99,9 @@ Only enable the Xbox agent on a trusted network.
   writes Cargo's compilation timeline and prints its path.
 - `out=DIR` passes the existing game image directory to `h2 play`. Reusing
   it with the same tier and optimisation lets play check the existing stamp.
-- `module=build|skip` (default `build`): `skip` keeps the existing game
-  module (`build.sh --no-module`). The module build is the slow part, a
-  full-image lift, emit and clang; rebuild it whenever the generator, the
-  runtime ABI or `Cargo.lock` changes, or the app refuses the stamp.
+- `module=build|skip` defaults to `build`. Reuse requires a matching
+  module stamp and boot analysis. The default rebuilds missing or stale
+  output. On Apple and Xbox, `skip` stops instead (`build.sh --no-module`).
 - `maps=all` is the default. Use `maps=demo` to limit the disc to the
   menu, shared files, The Heretic and Zanzibar. Apple also accepts
   `maps=external`.
@@ -149,7 +149,7 @@ An executable change or a different game build requires another install.
   purged. Repeat Data if the disc disappears.
 
 **Map Pack.** Use `mappack=PATH` with a full build or the Data step.
-`h2 import-mappack --no-update --disk-only` writes the [nine title
+`device-mappack` shares the converter with `h2 import-mappack` and writes the [nine title
 offers](../../formats/content/map-pack.md) in the device disk layout.
 The guest thread copies only these offers into `h2data/disk/Partition1/TDATA/4D530064/$c`.
 Profiles and saves stay separate. The optional disc is unnecessary for
@@ -161,7 +161,8 @@ a headset. For streaming only, `just quest-viewer-setup` skips Rust. The
 build recipes run setup automatically.
 
 `just quest-install` sends the signed APK and extracted game files
-separately. Close H2 Standalone and use `just quest-data`
+separately, then checks for the first local game frame.
+Close H2 Standalone and use `just quest-data`
 to resume an interrupted copy. The streaming viewer uses no disc.
 `just quest-kit` prepares a [private installer](../h2host/quest.md#install-from-another-mac)
 for use without a build toolchain on the receiving Mac.
@@ -185,6 +186,24 @@ one that is missing:
 - **Disk**: 12 GB free for the repository (a `maps=all` device build) and
   5 GB in `$TMPDIR` (the generated C and objects). `just clean-device-builds`
   and deleting `$TMPDIR/h2*-gen` free most of it.
+
+## Device packaging
+
+Quest, Apple and Xbox build `device-pack` on the Mac. It needs only the
+clang image generator, the guest instruction boundaries and the disc
+reader. The game runtime builds for the device.
+
+A matching module and analysis skip lifting, C generation, compilation
+and linking on a repeat build. Disc selection and file comparison still run.
+
+The packer and device both call `device_pack::register_image_entries`.
+This selects the complete image for the process, including functions
+the [desktop build prunes](../../recompiler/emit/lift-pruning.md). The
+extra code takes space in the generated module and avoids a second game
+build on the Mac.
+
+The optional Map Pack has its own helper. Selecting Halo 1 or Halo 3
+also builds the desktop CLI and conversion tools.
 
 ## Target directories
 
@@ -310,4 +329,4 @@ cancels its older run on the same branch.
 repository whose build scripts, cargo, xcodebuild and xcrun only print what
 they were asked to do, and checks the arguments each recipe passes on. The
 packer's `maps` logic (subset, seed, prune) is unit-tested in
-`crates/apps/h2host/src/maps.rs`.
+`crates/apps/device-pack/src/maps.rs`.

@@ -171,6 +171,11 @@ quest *args:
 quest-install *args:
     @scripts/device.sh quest install "$@"
 
+# Check the standalone installation and last game frame over USB [device=]
+[group('quest')]
+quest-check *args:
+    @scripts/device.sh quest check "$@"
+
 # Launch the installed app on H2 Standalone for Quest [device=]
 [group('quest')]
 quest-run *args:

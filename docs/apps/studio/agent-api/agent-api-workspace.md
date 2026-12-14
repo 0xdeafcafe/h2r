@@ -115,6 +115,11 @@ Build creates an Apple app (unsigned unless `team` is supplied), a signed
 Quest APK or a signed Xbox package. Install builds, signs, deploys and
 launches. Without `team`, an Apple install uses `Local.xcconfig`.
 
+For standalone Quest, Install succeeds when the game process is running
+and its [launch report](../../h2host/quest.md#the-build-chain) confirms a
+first frame. An unconfirmed launch leaves the installed app in place.
+Check the job log, then use **Check Quest apps** with the headset awake.
+
 Only the local user can start Setup from the panel or terminal. The API
 can preview it. Quest builds and installs also prepare missing tools
 automatically.

@@ -243,3 +243,33 @@ fn a_retail_level_ignores_the_providers() {
     );
     assert_eq!(spawn_colour_in(&g, p2, &providers).unwrap(), None);
 }
+
+/// A fake game that names a starting profile for seat 0 only.
+struct Profiled;
+
+impl RosterProvider for Profiled {
+    fn name(&self) -> &'static str {
+        "profiled"
+    }
+    fn seat(&self, _m: &dyn GuestMemory, _seat: u16, _hero: u32) -> Option<SeatLook> {
+        None
+    }
+    fn profile(&self, _m: &dyn GuestMemory, seat: u16, hero: u32) -> Option<i16> {
+        (hero == 0xdead_beef && seat == 0).then_some(3)
+    }
+}
+
+#[test]
+fn a_provider_names_the_seats_starting_profile() {
+    let providers = Providers::new();
+    providers.register(Arc::new(Profiled));
+    let mut g = world(0xdead_beef);
+    let p0 = put_player(&mut g, 0);
+    let p1 = put_player(&mut g, 1);
+    assert_eq!(spawn_profile_in(&g, p0, &providers).unwrap(), Some(3));
+    assert_eq!(spawn_profile_in(&g, p1, &providers).unwrap(), None);
+    // A retail level keeps its own profile.
+    let mut g = world(HERO_05A);
+    let p0 = put_player(&mut g, 0);
+    assert_eq!(spawn_profile_in(&g, p0, &providers).unwrap(), None);
+}

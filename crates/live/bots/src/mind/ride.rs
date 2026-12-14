@@ -20,7 +20,6 @@
 use super::*;
 use crate::arms::Gun;
 use crate::brain::Me;
-use crate::tactics::Pull;
 use crate::vehicle::{
     Class, Going, SeatRole, Sight, Wheels, drive, flight,
     lock::{self, Locking},
@@ -159,7 +158,22 @@ impl Mind {
             } else {
                 let band_far = crate::arms::Role::Unknown.band().1;
                 let hold = tactics::hold_pattern(dist, band_far, aim.burst, spray);
-                (Pull::Hold(hold), dist < FIRE_RANGE, SHOT_SPEED)
+                // The mounted gun's own projectile: its speed leads the
+                // aim, its reach is the range, its trigger is worked as
+                // that weapon's is. Not read: the constants.
+                let gun = part.gun.or(root.gun).unwrap_or_default();
+                let reach = if gun.damage_reach > 0.0 {
+                    gun.damage_reach
+                } else {
+                    FIRE_RANGE
+                };
+                let speed = if gun.shot_speed > 0.0 {
+                    gun.shot_speed
+                } else {
+                    SHOT_SPEED
+                };
+                let pull = tactics::pull_for(&gun, crate::arms::Role::Unknown, &style, hold);
+                (pull, dist < reach, speed)
             };
             let projected = add(target, scale(vel, aim.lead * dist / speed_of_shot));
             let clear = |at| map.is_none_or(|m| m.walls.clear(eye, at));

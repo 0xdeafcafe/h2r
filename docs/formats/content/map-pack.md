@@ -6,7 +6,7 @@ To install it: put the map pack ISO next to `halo2.iso` as `mappack.iso`.
 Status: Partly built. `h2 import-mappack` and the automatic install are
 built; playing the maps in the game on 1.0 is open ([Not verified](#not-verified)),
 and running the title update is design only.
-Code: `crates/apps/cmd-live/src/mappack_cmd.rs` (`h2 import-mappack`), `crates/formats/content/src/patch_lvl.rs` (`v2_from_v3`), `crates/runtime/kernel/src/content.rs` (`sign`). Tests: `mappack_cmd::tests`, `crates/runtime/kernel/tests/misc.rs`, `crates/runtime/vfs/tests/storage.rs`.
+Code: `crates/apps/cmd-live/src/mappack_cmd.rs` (`h2 import-mappack`), `crates/apps/map-pack/src/lib.rs` (shared offer conversion), `crates/formats/content/src/patch_lvl.rs` (`v2_from_v3`), `crates/runtime/kernel/src/content.rs` (`sign`). Tests: `mappack_cmd::tests`, `crates/runtime/kernel/tests/misc.rs`, `crates/runtime/vfs/tests/storage.rs`.
 Switch: `H2_MAPPACK` (on) and `--no-mappack`, listed in [switches.md](../../runtime/switches.md).
 
 `h2 import-mappack` installs the nine maps as nine content packages, one

@@ -6,33 +6,29 @@
 use std::path::Path;
 
 use bots::autonav::{Region, Source};
+use cmd_drive::bots_nav::{StoreApi, StoreLevel};
 
 /// Registers the store's levels with `h2 bots nav` and `h2 sim`.
 pub fn register() {
-    cmd_drive::bots_nav::set_store_maps(store_maps);
+    cmd_drive::bots_nav::set_store(StoreApi { list: store_levels, build: build_level });
 }
 
-/// Each multiplayer store level, built as the game builds it and written to
-/// `scratch/<name>.map`. A level that will not build is told on stderr and
-/// left out; the nav worker then names nothing for it.
-fn store_maps(data: &Path, scratch: &Path) -> Vec<Box<dyn Source>> {
+/// The store's multiplayer levels: listed, nothing built.
+fn store_levels(data: &Path) -> Vec<StoreLevel> {
+    boot::sandbox::store_levels(data)
+        .into_iter()
+        .filter(|l| l.kind == boot::level_boot::Kind::Multiplayer)
+        .map(|l| StoreLevel { folder: l.folder.to_owned(), stem: l.stem.clone(), map: l.map().to_owned() })
+        .collect()
+}
+
+/// One store level, built as the game builds it and written to
+/// `scratch/<name>.map`. A level that will not build is the error, named by
+/// the caller, who counts it a failure.
+fn build_level(data: &Path, scratch: &Path, level: &StoreLevel) -> Result<Box<dyn Source>, String> {
     let (packages, _) = boot::packages::baked();
-    let mut out: Vec<Box<dyn Source>> = Vec::new();
-    for level in boot::sandbox::store_levels(data) {
-        if level.kind != boot::level_boot::Kind::Multiplayer {
-            continue;
-        }
-        let name = level.map().to_owned();
-        match boot::store_status::level_map_bytes(data, &packages, &name) {
-            Ok(bytes) => {
-                let path = scratch.join(format!("{name}.map"));
-                match std::fs::write(&path, bytes) {
-                    Ok(()) => out.push(Box::new(Region::file(path))),
-                    Err(e) => eprintln!("h2 bots nav: {name}: {}: {e}", path.display()),
-                }
-            }
-            Err(e) => eprintln!("h2 bots nav: {name}: {e}"),
-        }
-    }
-    out
+    let bytes = boot::store_status::level_map_bytes(data, &packages, &level.map).map_err(|e| e.to_string())?;
+    let path = scratch.join(format!("{}.map", level.map));
+    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Box::new(Region::file(path)))
 }

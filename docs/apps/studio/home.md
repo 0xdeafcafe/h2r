@@ -50,7 +50,7 @@ For Xbox, set up Device Portal in Developer Mode.
 |---|---|
 | Setup | Checks Xcode or Android tooling and installs missing components. Follow any sign-in, license or first-launch prompts locally. |
 | Build | Creates an Apple app, a Quest APK or a signed Xbox MSIX. No device needed. |
-| Install | Builds, signs, installs and launches. Choose an Apple team or use the project team. Allow USB debugging on Quest. |
+| Install | Builds, signs, installs and launches. Choose an Apple team or use the project team. Allow USB debugging on Quest. Keep the headset awake while Standalone checks for a first frame. |
 | Run | Launches the installed app without rebuilding. |
 | Debug | Launches the installed Apple app with its console. On Quest, open the app first to follow its logs. Xbox reads the package, startup report and available runtime diagnostics. |
 | Data | Transfers Apple disc images or the standalone Quest pack. The installed app stays in place. |

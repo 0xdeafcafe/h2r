@@ -1224,3 +1224,51 @@ fn a_reverts_aftermath_says_whether_the_slot_was_taken() {
         "revert aftermath: reverted tick ?, refused ?, resaved ?"
     );
 }
+
+#[test]
+fn the_hash_line_names_the_tick_and_the_whole_block() {
+    assert_eq!(hash_line(120, 0xab), "sim hash at tick 120: 00000000000000ab");
+}
+
+#[test]
+fn a_hash_is_logged_every_sixty_ticks_and_after_an_event() {
+    assert!(says_hash(0, false));
+    assert!(says_hash(120, false));
+    assert!(!says_hash(61, false));
+    assert!(says_hash(61, true), "the tick after a checkpoint or BSP event");
+}
+
+#[test]
+fn a_guest_gets_its_own_ids_for_the_hosts_level_and_the_host_keeps_its_own() {
+    let local = Want { campaign: 14, map: 0x2001, ..want() };
+    let guest = |c, m| Session {
+        host_peer: 1,
+        local_peer: 0,
+        campaign: c,
+        map: m,
+        difficulty: 1,
+        ..lobby(2, 2)
+    };
+    // The session holds the host's ids: ours go over them.
+    assert_eq!(local_fix(&guest(9, 0x1001), &local), Some((14, 0x2001)));
+    // Already ours, not a campaign, not live: left alone.
+    assert_eq!(local_fix(&guest(14, 0x2001), &local), None);
+    assert_eq!(local_fix(&Session { difficulty: NO_DIFFICULTY, ..guest(9, 1) }, &local), None);
+    assert_eq!(local_fix(&Session { state: 0, ..guest(9, 1) }, &local), None);
+    // The host's own session is never rewritten.
+    assert_eq!(local_fix(&Session { host_peer: 0, ..guest(9, 1) }, &local), None);
+    // Written into memory.
+    let mut m = Fake::default();
+    assert!(Gm::set_u32(&mut m, S + layout::CAMPAIGN, 9));
+    assert!(Gm::set_u32(&mut m, S + layout::MAP, 0x1001));
+    assert!(write_local(&mut m, &guest(9, 0x1001), &local));
+    assert_eq!((m.u32(S + layout::CAMPAIGN), m.u32(S + layout::MAP)), (Some(14), Some(0x2001)));
+    // The arm hands it out while armed and drops it on disarm.
+    let arm = Arm::session();
+    arm.set_local(Some(local.clone()));
+    assert_eq!(arm.local(), None, "not armed yet");
+    arm.arm(None);
+    assert_eq!(arm.local(), Some(local));
+    arm.disarm();
+    assert_eq!(arm.local(), None);
+}

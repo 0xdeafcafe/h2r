@@ -66,8 +66,11 @@ params = "tuning/aggressive.toml"
   (`halo3_guardian-halo1-s1`), and the run's match file has `sandbox` set
   ([Sandbox](sim-match-setup.md#sandbox)). Omit the axis to use the match
   file's own `sandbox`, if any, with ids as before. Maps may be disc maps
-  (`lockout`) or imported levels by the name the game opens them by
-  (`halo1_a10`, `halo3_guardian`). Build every map's nav first with
+  (`lockout`, `halo2/lockout`) or imported levels (`halo1/a10`,
+  `halo3_guardian`; a bare name two sources share is an error).
+  `maps = "all-mp"` (alone or among names) is every multiplayer map there
+  is: the disc's and the imported store's, listed once by `h2 sim batch`
+  (`level_boot::multiplayer_names`; qualified `halo1/<stem>`). Build every map's nav first with
   `h2 bots nav all --sandboxes all`; a run that finds none builds its map's
   mesh itself before booting
   ([every map, every sandbox](#every-map-every-sandbox)).
@@ -84,23 +87,38 @@ params = "tuning/aggressive.toml"
   `verdict.txt`) a verdict from the reports alone (`sim_bench::verdict`):
   a run is flagged when its report's `nav` is `missing`, when a bot's
   `stuck_ticks` pass 20% of the match's ticks, or when a bot has no
-  kills, shots or damage dealt (the report has no distance; a bot that
-  went nowhere does none of these). A run with no report is named too.
-  The verdict does not change the exit code.
+  kills, shots or damage dealt. A run with no report is named too. The
+  verdict does not change the exit code unless the batch sets
+  `acceptance = true`.
+- **Acceptance.** `acceptance = true` judges every run by
+  `verdict::judge_acceptance` as well: the expected phantom roster is in
+  the game (as many bots as the match lists), the match played to its end
+  (`game_over`, or `tick_limit` with at least 95% of `max_ticks`), the nav
+  is `loaded`, every bot's `distance` (world units travelled alive, in the
+  player report) is at least 100, the bots together have at least one kill
+  and 100 damage, and the `effective_sandbox` is the `sandbox` asked for. A
+  flagged or missing report makes `h2 sim batch` exit non-zero (after the
+  summary, naming `verdict.txt`).
 
 ### Every map, every sandbox
 
 [`all-maps-all-sandboxes.toml`](../../runtime/sim-examples/all-maps-all-sandboxes.toml)
-(with its match file `ffa-4-bots.toml`: four Clankers, free-for-all
-Slayer, two minutes) plays each disc map and imported level under each
-sandbox. Build the meshes once, then run it:
+(with its match file `ffa-4-bots.toml`: four Clankers, two minutes) plays
+every multiplayer map, the disc's and the store's (`maps = "all-mp"`), under
+each sandbox, in Slayer and in CTF, with seeds 1 to 3: maps x 4 sandboxes
+x 3 seeds x 2 game types runs, 43 x 4 x 3 x 2 = 1032 with 12 disc maps and
+31 imported levels. It sets `acceptance = true`. Build the meshes once (the
+store's levels are listed and built once, whatever the sandboxes; a level that
+will not build is counted a failed map and `h2 bots nav` exits non-zero), then
+run it:
 
 ```sh
 h2 bots nav all --sandboxes all
 h2 sim batch docs/runtime/sim-examples/all-maps-all-sandboxes.toml
 ```
 
-Read the verdict at the end of the summary.
+Read the verdict at the end of the summary; the exit code says whether every
+run was accepted.
 
 ### Arm swaps
 
@@ -124,46 +142,74 @@ How to read it and the rule for which model stays are in
 
 `h2 sim sweep` with `target = "bot"` tunes `BotParams` fields
 ([sim-match-setup.md](sim-match-setup.md#bot-parameters-from-a-file)) by
-arm swaps (`sim_bench::tune`, tested; the CLI is `sim_cmd/tune.rs`). The
-bounce sweep ([sim-bounce.md](sim-bounce.md)) is the default target and
-unchanged.
+arm swaps in stages (`sim_bench::tune`, tested; the CLI is
+`sim_cmd/tune.rs`). The bounce sweep ([sim-bounce.md](sim-bounce.md)) is
+the default target and unchanged.
 
 ```sh
 H2_OPT=2 h2 sim sweep docs/runtime/sim-examples/tune-bots.toml --disc disc/halo2.iso --parallel 3 --pace unpaced --out-params tuned.toml
 ```
 
-- **Axes.** Any of `reaction`, `error`, `lead`, `gain`, `fire_cone_deg`,
-  `burst_on`, `burst_off`, `grenades_per_minute`, `awareness`,
-  `aggression`, `caution`, `teamwork`, `objective_focus`,
-  `perception_ticks`, `motor_ticks`, `button_sigma_ms`, `stick_step`,
-  each with the values to try (ranges as `BotParams` checks them).
-- **Candidates.** Each is arm B of an `arm_swap` batch built from the
-  sweep's `batch` (its maps, seeds, skills and match); arm A, named `base`,
-  is the baseline: `bot_base` (default: nothing) over the batch's arm A
-  tuning. The sweep sets the mode and the seeds. `method = "coordinate"`
-  (default) plays, a round, every axis value alone over the baseline;
-  `grid` and `random` (`samples`) play one round from `bot_base`.
-- **Score** (`objective = "win_kd"`): the candidate's mean win rate less
-  0.5, plus `kd_weight` (0.1) times its K/D less the baseline's. Its lower
-  bound takes the Welch 95% half widths of both differences
-  ([`compare.rs`](../../../crates/live/sim-bench/src/compare.rs)) off:
-  the win difference's halved, the K/D's whole. With too few runs for an
-  interval a candidate has no bound and cannot win.
-- **Rejection.** A candidate whose `stuck_s` mean is over the baseline's
-  mean plus its 95% half width is rejected, however well it scores.
-- **Rounds.** After a round the best ranked candidate with a lower bound
-  over `min_lower` (0) becomes the baseline; if none is, the baseline
-  stays. Each round draws fresh seeds (`seeds_per_round`, default the
-  batch's count) from `seed` and the round number, the same for all of
-  the round's candidates. `rounds` defaults to 4.
-- **Holdout.** `holdout_maps` lists maps no round played. After the last
-  round the final baseline plays the starting one there (arm swap, fresh
-  seeds), reported in `sweep.json` and `sweep.md`; it changes nothing.
-- **Results.** `<out>/rounds/rNN/<candidate>/` has each batch,
-  `sweep.json`, `sweep.csv`, `sweep.md` the ranked rounds, and
-  `best-params.toml`, the best as a `BotParams` TOML (also copied to
-  `--out-params FILE`). Use it as a bot's `params` file or an arm's.
-  `--dry-run` writes round 1's batch files and stops.
+| stage | plays | passes on |
+|---|---|---|
+| 0 A/A | the baseline against itself, `aa_seeds` (12) pairs | fails the run when the mean's interval excludes 0, a pair is missing or a report has no nav mesh |
+| 1 | every candidate, `stage_seeds[0]` (12) pairs | the top `stage_keep[0]` (4) by paired mean |
+| 2 | the survivors, fresh seeds, 18 pairs | the top 2 |
+| 3 | the survivors, fresh seeds, 24 pairs | the top 1: the finalist |
+| confirm | the finalist against the original baseline on `confirm_maps`, `confirm_seeds` (24) pairs | promoted only over the bound below |
+
+- **Candidates.** `[[candidates]]` lists them: each a `BotParams` table
+  laid over `bot_base` (default: nothing). Any of `reaction`, `error`,
+  `lead`, `gain`, `fire_cone_deg`, `burst_on`, `burst_off`,
+  `grenades_per_minute`, `awareness`, `aggression`, `caution`, `teamwork`,
+  `objective_focus`, `perception_ticks`, `motor_ticks`, `button_sigma_ms`,
+  `stick_step` (ranges as `BotParams` checks them). Without a list,
+  `axes` with `method = "grid"` (default) or `"random"` (`samples`) draw
+  them. A candidate equal to the baseline or to an earlier one is an
+  error. `rounds`, `seeds_per_round`, `holdout_maps` and
+  `method = "coordinate"` are gone: a fixed baseline keeps every stage
+  comparable.
+- **Matches.** Each candidate is arm B of an `arm_swap` batch built from
+  the sweep's `batch` (its maps, skills and match); arm A, named `base`,
+  is the baseline: `bot_base` over the batch's arm A tuning. A pair is one
+  (map, seed) played twice, both arms in every seat. A stage's pair count
+  is spread over the batch's maps as a whole number of seeds a map, rounded
+  up (12 pairs over 5 maps is 3 seeds a map, 15 pairs).
+  `confirm_maps` must not be among the batch's maps. The CLI prints the
+  planned match count first; the shipped example plans about 580.
+- **Seeds.** One pool is drawn from `seed` up front
+  (`sweep::seed_pool`) and cut into the A/A, stage and confirmation
+  slices in that order, so no seed is played twice. The batch's own
+  `seeds` are replaced.
+- **Score** (`objective = "win_kd"`): per leg, the candidate's win (a draw
+  is a half) less 0.5, plus `kd_weight` (default 0: K/D is a diagnostic)
+  times its K/D less the baseline's. The two legs of a pair are averaged,
+  and the stage reports the mean over pairs with the interval
+  `mean +- t * sd / sqrt(pairs)` ([`Paired`](../../../crates/live/sim-bench/src/compare.rs)),
+  the pair, not the run, being the sample. Two or more pairs give an
+  interval.
+- **Stuck guard.** Per pair, `stuck_s` of the candidate less the
+  baseline's; the mean's upper bound must be at most
+  `max_stuck_regression_s` (default 2.0 seconds a bot). A pair without the
+  metric, or too few pairs for a bound, rejects.
+- **Exclusion.** A candidate that lacks any planned pair after one replay
+  of its batch, or whose reports lack the nav mesh, is excluded from
+  ranking and from every later stage.
+- **Promotion.** The finalist's confirmation passes when it is not
+  excluded or stuck-rejected and its lower bound is over `min_lower` (0).
+  Only then is the finalist written to `best-params.toml` and
+  `--out-params`; otherwise both hold the original baseline and
+  `sweep.json` (`promoted = false`, `reason`) and `sweep.md` say why. A
+  failed A/A writes the same and exits with an error.
+- **Diagnostics.** Per candidate and baseline: grenades and shots a minute
+  alive, in the tables and `sweep.csv`. The reports carry no distance
+  travelled, so there is no movement figure. None enter the score.
+- **Results.** `<out>/stages/s<N>/<candidate>/` has each batch (`s0/aa`
+  the A/A), `<out>/confirm/` the confirmation, and `sweep.json`
+  (`h2-sim-sweep-bot/2`), `sweep.csv`, `sweep.md` and `best-params.toml`
+  (a `BotParams` TOML, also copied to `--out-params FILE`; use it as a
+  bot's `params` file or an arm's). `h2 lab sim` reads `sweep.json` for
+  its summary. `--dry-run` writes stage 1's batch files and stops.
 - `objective_ticks` (ticks in an objective activity, a mean a bot) is in
   the comparison's metrics for any batch.
 

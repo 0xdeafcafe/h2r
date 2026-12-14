@@ -32,6 +32,7 @@ pub mod learn;
 pub mod lobby;
 pub mod los;
 pub mod mind;
+pub mod movement;
 pub mod moves;
 pub mod name_profile;
 pub mod nav;

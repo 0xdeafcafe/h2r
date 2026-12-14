@@ -20,6 +20,7 @@ struct FakeLive {
     reported: Option<u16>,
     advertised: Mutex<Vec<Option<u16>>>,
     slots: Mutex<Vec<live_hle::SessionSlots>>,
+    gate: Mutex<Option<live_hle::JoinGate>>,
 }
 
 impl Live for FakeLive {
@@ -52,6 +53,9 @@ impl Live for FakeLive {
     }
     fn set_coop_ping(&self, ms: Option<u16>) {
         self.advertised.lock().unwrap().push(ms);
+    }
+    fn set_join_gate(&self, gate: Option<live_hle::JoinGate>) {
+        *self.gate.lock().unwrap() = gate;
     }
 }
 
@@ -308,6 +312,7 @@ fn the_host_arms_co_op_and_advertises_its_campaign_and_skulls() {
         campaign: None,
         name: Some("First Level".into()),
         difficulty: 0,
+        fingerprint: None,
     };
     assert_eq!(
         live.coop.lock().unwrap().last().cloned(),
@@ -471,6 +476,7 @@ fn coop_session(skulls: Option<Vec<u8>>) -> live_proto::session::Session {
                 campaign: None,
                 name: Some("Outskirts".into()),
                 difficulty: 2,
+                fingerprint: None,
             }),
             ping_ms: None,
             variant_ext: None,
@@ -1527,10 +1533,10 @@ fn only_the_observed_live_host_supplies_slots() {
 
 // ---- imported campaigns ----
 
-fn built_halo1() -> Vec<content::campaign_list::Built> {
+fn built_zeta() -> Vec<content::campaign_list::Built> {
     let names = |n: &str| std::array::from_fn(|_| n.to_owned());
     vec![content::campaign_list::Built {
-        key: "halo1".into(),
+        key: "zeta".into(),
         campaign_id: 9,
         order: None,
         names: names("Halo"),
@@ -1539,7 +1545,7 @@ fn built_halo1() -> Vec<content::campaign_list::Built> {
             content::campaign_list::BuiltLevel {
                 map: "a10".into(),
                 map_id: 0x1001,
-                scenario: "scenarios\\solo\\halo1_a10\\halo1_a10".into(),
+                scenario: "scenarios\\solo\\zeta_a10\\zeta_a10".into(),
                 names: names("Pillar of Autumn"),
                 descriptions: names(""),
                 picture: None,
@@ -1547,7 +1553,7 @@ fn built_halo1() -> Vec<content::campaign_list::Built> {
             content::campaign_list::BuiltLevel {
                 map: "a30".into(),
                 map_id: 0x1002,
-                scenario: "halo1_a30".into(),
+                scenario: "zeta_a30".into(),
                 names: names(" "),
                 descriptions: names(""),
                 picture: None,
@@ -1558,20 +1564,20 @@ fn built_halo1() -> Vec<content::campaign_list::Built> {
 
 fn lobby_with_imported() -> Arc<Lobby> {
     let mut all = levels_fixture();
-    all.extend(imported_levels(&built_halo1()));
+    all.extend(imported_levels(&built_zeta()));
     Arc::new(Lobby::new(all, None, None, Box::new(|_| Vec::new())))
 }
 
 #[test]
 fn imported_levels_carry_their_campaign_key_ids_and_names() {
-    let l = imported_levels(&built_halo1());
+    let l = imported_levels(&built_zeta());
     assert_eq!(l.len(), 2);
-    assert_eq!(l[0].stem, "halo1_a10");
+    assert_eq!(l[0].stem, "zeta_a10");
     assert_eq!(l[0].label(), "Pillar of Autumn");
     assert_eq!((l[0].campaign, l[0].map), (9, 0x1001));
-    assert_eq!(l[0].campaign_key.as_deref(), Some("halo1"));
+    assert_eq!(l[0].campaign_key.as_deref(), Some("zeta"));
     assert_eq!(l[1].name, None, "a blank name falls back to the stem");
-    assert_eq!(l[1].label(), "halo1_a30");
+    assert_eq!(l[1].label(), "zeta_a30");
 }
 
 #[test]
@@ -1580,8 +1586,8 @@ fn the_host_advertises_an_imported_level_with_its_campaign_key() {
     // Levels 0 and 1 are Halo 2's; 2 is the first imported.
     lobby.lock().level = 2;
     let c = lobby.campaign().unwrap();
-    assert_eq!(c.campaign.as_deref(), Some("halo1"));
-    assert_eq!(c.level, "halo1_a10");
+    assert_eq!(c.campaign.as_deref(), Some("zeta"));
+    assert_eq!(c.level, "zeta_a10");
     c.validate().unwrap();
     assert_eq!(lobby.want().map(|w| (w.campaign, w.map)), Some((9, 0x1001)));
     // A Halo 2 level carries no key.
@@ -1597,13 +1603,14 @@ fn a_guest_resolves_an_imported_level_by_key_and_stem_and_refuses_otherwise() {
         campaign: key.map(Into::into),
         name: None,
         difficulty: 1,
+        fingerprint: None,
     };
-    assert!(lobby.resolve_level(&c(Some("halo1"), "halo1_a30")).is_ok());
+    assert!(lobby.resolve_level(&c(Some("zeta"), "zeta_a30")).is_ok());
     assert!(lobby.resolve_level(&c(None, "03a_oldmombasa")).is_ok());
-    let missing_level = lobby.resolve_level(&c(Some("halo1"), "halo1_b40")).unwrap_err();
-    assert!(missing_level.contains("halo1_b40"), "{missing_level}");
-    let missing_campaign = lobby.resolve_level(&c(Some("halo3"), "halo1_a30")).unwrap_err();
-    assert!(missing_campaign.contains("halo3"), "{missing_campaign}");
+    let missing_level = lobby.resolve_level(&c(Some("zeta"), "zeta_b40")).unwrap_err();
+    assert!(missing_level.contains("zeta_b40"), "{missing_level}");
+    let missing_campaign = lobby.resolve_level(&c(Some("omega"), "zeta_a30")).unwrap_err();
+    assert!(missing_campaign.contains("omega"), "{missing_campaign}");
 }
 
 #[test]
@@ -1611,10 +1618,11 @@ fn a_guest_without_the_hosts_campaign_does_not_join_and_says_why() {
     let (lobby, arm) = lobby_with(Arc::default());
     let mut session = coop_session(None);
     session.advertisement.campaign = Some(Campaign {
-        level: "halo1_a30".into(),
-        campaign: Some("halo1".into()),
+        level: "zeta_a30".into(),
+        campaign: Some("zeta".into()),
         name: None,
         difficulty: 1,
+        fingerprint: None,
     });
     let j = live_hle::Joined::Known { session: Box::new(session), refreshed: true };
     assert!(!lobby.joined(&j), "no join: the campaign is not installed here");
@@ -1626,4 +1634,168 @@ fn a_guest_without_the_hosts_campaign_does_not_join_and_says_why() {
     // Leaving the session clears the refusal.
     assert!(!lobby.joined(&live_hle::Joined::NotJoined));
     assert!(!lobby.line_ours());
+}
+
+#[test]
+fn the_loaded_level_line_names_the_campaign_and_stem_of_the_scenario() {
+    let lv = |stem: &str, key: Option<&str>| Level {
+        stem: stem.into(),
+        campaign: 0,
+        map: 0,
+        name: None,
+        campaign_key: key.map(Into::into),
+    };
+    let levels = [lv("03a_oldmombasa", None), lv("a30", Some("halo1")), lv("sierra117", Some("halo3"))];
+    assert_eq!(
+        loaded_level_line(&levels, "scenarios\\solo\\03a_oldmombasa\\03a_oldmombasa"),
+        "level loaded: campaign halo2 stem 03a_oldmombasa (scenario scenarios\\solo\\03a_oldmombasa\\03a_oldmombasa)"
+    );
+    assert!(loaded_level_line(&levels, "levels\\a30\\halo1_a30").starts_with("level loaded: campaign halo1 stem a30 "));
+    assert!(loaded_level_line(&levels, "x/Halo3_Sierra117").starts_with("level loaded: campaign halo3 stem sierra117 "));
+    assert!(loaded_level_line(&levels, "levels\\zz\\zz").starts_with("level loaded: campaign ? stem zz "));
+}
+
+// ---- the same level on both consoles ----
+
+/// A lobby holding the fictional `zeta` campaign, whose levels' content
+/// fingerprints are `prints` (stem, fingerprint).
+fn lobby_with_prints(prints: &[(&str, &str)]) -> (Arc<Lobby>, Arc<Arm>, Arc<FakeLive>) {
+    let live = Arc::new(FakeLive::default());
+    let arm = Arm::session();
+    let mut all = levels_fixture();
+    all.extend(imported_levels(&built_zeta()));
+    let lobby = Arc::new(Lobby::new(
+        all,
+        Some(Arc::clone(&arm)),
+        Some(Arc::clone(&live) as Arc<dyn Live>),
+        Box::new(|_| Vec::new()),
+    ));
+    let prints: std::collections::BTreeMap<String, String> =
+        prints.iter().map(|(s, f)| ((*s).to_owned(), (*f).to_owned())).collect();
+    lobby.set_fingerprints(Arc::new(move |stem: &str| prints.get(stem).cloned()));
+    (lobby, arm, live)
+}
+
+fn zeta_campaign(stem: &str, print: Option<&str>) -> Campaign {
+    Campaign {
+        level: stem.into(),
+        campaign: Some("zeta".into()),
+        name: None,
+        difficulty: 1,
+        fingerprint: print.map(Into::into),
+    }
+}
+
+fn joined_to(c: Campaign) -> live_hle::Joined {
+    let mut session = coop_session(None);
+    session.advertisement.campaign = Some(c);
+    live_hle::Joined::Known { session: Box::new(session), refreshed: true }
+}
+
+#[test]
+fn the_wire_names_a_level_by_key_and_stem_and_each_console_finds_its_own_ids() {
+    let (host, _, _) = lobby_with_prints(&[("zeta_a10", "aa01")]);
+    host.lock().level = 2;
+    let c = host.campaign().unwrap();
+    let wire = serde_json::to_value(&c).unwrap();
+    assert_eq!(wire["campaign"], "zeta");
+    assert_eq!(wire["level"], "zeta_a10");
+    let text = wire.to_string();
+    assert!(!text.contains("4097") && !text.contains("0x1001"), "no local id on the wire: {text}");
+    // A guest with the campaign installed at other ids resolves the same
+    // level to its own.
+    let mut other = built_zeta();
+    other[0].campaign_id = 14;
+    other[0].levels[0].map_id = 0x2001;
+    let guest = Lobby::new(imported_levels(&other), None, None, Box::new(|_| Vec::new()));
+    let want = guest.local_want(&c).unwrap();
+    assert_eq!((want.campaign, want.map), (14, 0x2001));
+    assert_eq!(host.local_want(&c).map(|w| (w.campaign, w.map)), Some((9, 0x1001)));
+    assert_eq!(want.difficulty, u16::from(c.difficulty), "the guest plays the host's difficulty");
+    // Not installed here: no ids to set up.
+    assert!(guest.local_want(&zeta_campaign("zeta_zz", None)).is_none());
+}
+
+#[test]
+fn the_host_advertises_the_fingerprint_of_an_imported_level_only() {
+    let (host, _, _) = lobby_with_prints(&[("zeta_a10", "aa01")]);
+    host.lock().level = 2;
+    assert_eq!(host.campaign().unwrap().fingerprint.as_deref(), Some("aa01"));
+    host.lock().level = 0;
+    assert_eq!(host.campaign().unwrap().fingerprint, None, "the disc's own level has none");
+}
+
+#[test]
+fn a_level_with_other_content_is_refused_naming_the_level() {
+    let (guest, _, _) = lobby_with_prints(&[("zeta_a10", "aa01")]);
+    assert!(guest.resolve_level(&zeta_campaign("zeta_a10", Some("aa01"))).is_ok());
+    assert!(guest.resolve_level(&zeta_campaign("zeta_a10", None)).is_ok(), "a host with none says nothing");
+    let why = guest.resolve_level(&zeta_campaign("zeta_a10", Some("bb02"))).unwrap_err();
+    assert!(why.contains("zeta_a10") && why.contains("differs"), "{why}");
+    let mut named = zeta_campaign("zeta_a10", Some("bb02"));
+    named.name = Some("Pillar of Autumn".into());
+    let (_, line) = guest.check_join(&named).unwrap_err();
+    assert!(line.contains("Pillar of Autumn") && line.contains("differs"), "{line}");
+    // A console that cannot name its own build cannot say they match.
+    let (blind, _, _) = lobby_with_prints(&[]);
+    let why = blind.resolve_level(&zeta_campaign("zeta_a10", Some("aa01"))).unwrap_err();
+    assert!(why.contains("zeta_a10"), "{why}");
+}
+
+#[test]
+fn the_join_gate_refuses_before_the_guest_is_admitted_and_leaves_no_join_state() {
+    let live = Arc::new(FakeLive::default());
+    let (guest, arm, _) = lobby_with_prints(&[("zeta_a10", "aa01")]);
+    // Install the gate as `install` does.
+    live.set_join_gate(Some({
+        let weak = Arc::downgrade(&guest);
+        Arc::new(move |session: &str, c: &Campaign| match weak.upgrade() {
+            Some(l) => l.refuse_join(session, c),
+            None => Ok(()),
+        })
+    }));
+    let gate = live.gate.lock().unwrap().clone().unwrap();
+    let bad = zeta_campaign("zeta_a10", Some("bb02"));
+    assert!(gate("5eed", &bad).unwrap_err().contains("zeta_a10"));
+    assert_eq!(guest.role(), Role::Idle);
+    assert!(!arm.active(), "the hooks never armed");
+    assert!(!guest.take_open_join(), "no join screen is pending");
+    assert!(guest.line_ours(), "the lobby line says why");
+    assert!(guest.guest().is_none());
+    // The same session once the content matches.
+    assert!(gate("5eed", &zeta_campaign("zeta_a10", Some("aa01"))).is_ok());
+    assert!(!guest.line_ours());
+}
+
+#[test]
+fn a_join_that_got_past_the_gate_leaves_the_guest_role_and_the_join_screen() {
+    let (guest, arm, _) = lobby_with_prints(&[("zeta_a10", "aa01")]);
+    assert!(guest.joined(&joined_to(zeta_campaign("zeta_a10", Some("aa01")))));
+    assert!(matches!(guest.role(), Role::Guest(_)));
+    // The host moves to a copy that differs: refused, state cleared.
+    assert!(!guest.joined(&joined_to(zeta_campaign("zeta_a10", Some("bb02")))));
+    assert_eq!(guest.role(), Role::Idle);
+    assert!(!arm.active());
+    assert!(!guest.take_open_join(), "the pending join screen is dropped");
+    assert_eq!(guest.ping(), None);
+    assert!(guest.line_ours());
+    // Leaving the session clears the refusal.
+    assert!(!guest.joined(&live_hle::Joined::NotJoined));
+    assert!(!guest.line_ours());
+}
+
+#[test]
+fn a_guest_with_other_installed_ids_arms_its_own_for_the_hosts_level() {
+    let mut other = built_zeta();
+    other[0].campaign_id = 14;
+    other[0].levels[0].map_id = 0x2001;
+    let arm = Arm::session();
+    let guest = Lobby::new(imported_levels(&other), Some(Arc::clone(&arm)), None, Box::new(|_| Vec::new()));
+    assert!(guest.joined(&joined_to(zeta_campaign("zeta_a10", None))));
+    assert_eq!(arm.want(), None, "a guest sets no level");
+    let local = arm.local().expect("the hooks hold the guest's own ids");
+    assert_eq!((local.name.as_str(), local.campaign, local.map), ("zeta_a10", 14, 0x2001));
+    // Leaving drops them.
+    assert!(!guest.joined(&live_hle::Joined::NotJoined));
+    assert_eq!(arm.local(), None);
 }

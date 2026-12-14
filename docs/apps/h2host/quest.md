@@ -47,16 +47,32 @@ just quest-install
 ```
 
 `just quest-run` launches the installed game. `just quest-debug` follows
-its logs. Studio exposes the same actions under **Home → Device builds**.
+its logs. If it has already closed, the same command shows up to 80
+matching launch and crash lines retained by Android. Studio exposes the same actions under **Home → Device builds**.
 
 To check the package without a headset, run
 `python3 ship/platform/quest/test/verify_native.py`. To resume an
 interrupted data transfer, close the game and run `just quest-data`.
 
+The installer creates the disc and staged boot cache directories with
+`adb shell` before copying files. This avoids the Quest sync service's
+`remote secure_mkdirs failed` error on nested paths. After a successful
+APK install, `just quest-data` followed by `just quest-run` needs no rebuild.
+
 The installer compares SHA-256 hashes for each disc and boot cache file
 on the Mac and headset. It recopies mismatches once and checks again.
 A failed check leaves the game locked until a successful transfer.
 Each successful transfer clears the launch report shown in Studio.
+
+Keep the headset awake after **Install**. The installer checks that the
+app is running and the Rust host recorded its first game frame. If the
+frame is pending, it waits up to 45 seconds for a process-specific log
+event, then reads the report again. The log alone cannot confirm a launch.
+
+For an unconfirmed launch, open H2 Standalone and run `make quest-check`.
+It checks the app, install stamp, executable and menu on the selected Quest,
+then reports the last launch time or failure, even after the app closes.
+Use `device=SERIAL` to select one of several headsets.
 
 Open **H2 Standalone**. The app reads the installation from the headset.
 It needs no stream, reverse route or paired computer.
@@ -102,10 +118,13 @@ The receiving Mac verifies the APK against the receipt and checks the
 module stamp against the disc before installing. The receipt detects
 corruption in transit. Only use a kit you built or trust.
 
+Open `check.command` in the standalone folder to read the same status as
+`make quest-check` over USB. This leaves the app and game data untouched.
+
 ### The emit target
 
-The Mac packer (`crates/apps/h2host/examples/pack.rs`, `--platform quest`)
-uses `boot::build` with the Android target. `emit::compile::Arch::Arm64Android`
+The Mac packer (`crates/apps/device-pack/src/main.rs`, `--platform quest`)
+uses `recomp::build` with the Android target. `emit::compile::Arch::Arm64Android`
 selects NDK clang and the API 32 sysroot. The module is an arm64 ELF shared
 library with a 16 KiB maximum page size. Its default optimisation level is
 2 on both the builder and the device. See [switches](../../runtime/switches.md)
@@ -114,7 +133,11 @@ for `H2_ANDROID_NDK`, `H2_EMIT_TARGET` and the shared object cache.
 ### The Rust runtime
 
 `native.sh` builds the host packer first, then cross-compiles the Rust
-runtime. CMake links the activity against it. Android extracts native
+runtime. The linker receives the NDK compiler-rt archive for arm64
+atomic operations. The APK verifier rejects unresolved `__aarch64_`
+helper imports before installation.
+
+CMake links the activity against the runtime. Android extracts native
 libraries into the installed app's library directory.
 
 | APK path | Purpose |

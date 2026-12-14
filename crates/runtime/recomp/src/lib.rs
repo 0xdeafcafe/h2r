@@ -31,7 +31,7 @@ pub mod x87;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-#[cfg(feature = "desktop-runtime")]
+#[cfg(feature = "clang-build")]
 use emit::usage::Stage;
 
 use anyhow::{Context, Result};
@@ -48,7 +48,7 @@ pub const BRIDGE_X87: &str = concat!(
 pub const H2ABI_H: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../runtime/runtime/include/h2abi.h");
 /// Install the ABI header that matches this executable, even when the
 /// source checkout it was built from is absent on the player's machine.
-#[cfg(feature = "desktop-runtime")]
+#[cfg(feature = "clang-build")]
 pub fn install_abi_header(dir: &Path) -> Result<PathBuf> {
     const HEADER: &[u8] = include_bytes!("../../runtime/include/h2abi.h");
     let path = dir.join("h2abi.h");
@@ -361,18 +361,18 @@ fn discover_cached(x: &xbe::Xbe, cache: Option<&Path>) -> Result<(analyze::Analy
 }
 
 /// Lift, emit and compile the image for the target selected by `H2_EMIT_TARGET`.
-#[cfg(feature = "desktop-runtime")]
+#[cfg(feature = "clang-build")]
 pub fn build(xbe_bytes: &[u8], out: &Path, jobs: usize) -> Result<PathBuf> {
     build_for(xbe_bytes, out, jobs, emit::compile::Arch::target()?)
 }
 
 /// Compile and stamp the image for the explicitly selected target.
-#[cfg(feature = "desktop-runtime")]
+#[cfg(feature = "clang-build")]
 pub fn build_for(xbe_bytes: &[u8], out: &Path, jobs: usize, arch: emit::compile::Arch) -> Result<PathBuf> {
     build_selected(xbe_bytes, out, jobs, arch, None)
 }
 
-#[cfg(feature = "desktop-runtime")]
+#[cfg(feature = "clang-build")]
 pub fn build_slim(
     xbe_bytes: &[u8],
     out: &Path,
@@ -384,7 +384,7 @@ pub fn build_slim(
     build_selected(xbe_bytes, out, jobs, arch, Some(coverage))
 }
 
-#[cfg(feature = "desktop-runtime")]
+#[cfg(feature = "clang-build")]
 fn build_selected(
     xbe_bytes: &[u8],
     out: &Path,

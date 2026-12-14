@@ -907,8 +907,8 @@ fn launch(r: &Remote, mut req: RunReq, src: &Source) -> Result<(Conn, Value)> {
     Ok((c, v))
 }
 
-/// `h2 lab sim`: uploads a match or batch file (with the tuning files it
-/// names) as a sim benchmark job. With `--wait`, fetches the run and prints
+/// `h2 lab sim`: uploads a match, batch or sweep file (with the batch, match
+/// and tuning files it names) as a sim benchmark job. With `--wait`, fetches the run and prints
 /// its summary (`simbench`).
 fn sim_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     let mut src = Source::default();
@@ -927,6 +927,7 @@ fn sim_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     req.data = simbench::bot_data(&loaded.maps, &root)?;
     req.file = loaded.file;
     req.batch = loaded.batch;
+    req.sweep = loaded.sweep;
     req.files = loaded.files;
     // Refuse what the host would before syncing anything.
     proto::validate_sim(&SimReq {

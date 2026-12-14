@@ -36,12 +36,18 @@ printf 'quest_setup() { echo "setup $1"; }\n' >"$repo/ship/platform/quest/setup.
 stub "$repo/ship/platform/quest/kit.sh" "quest/kit.sh"
 stub "$repo/ship/platform/quest/build.sh" "quest/build.sh"
 stub "$repo/ship/platform/quest/push-game.sh" "quest/push-game.sh"
+cp "$root/ship/platform/quest/check_launch.py" "$repo/ship/platform/quest/"
 cat >"$work/bin/adb" <<'EOF'
 #!/bin/sh
 case "$*" in
   "-d get-serialno") echo SERIAL ;;
   "shell getprop ro.product.model") echo "${MODEL:-Quest 3}" ;;
-  "shell pidof -s "*) echo 321 ;;
+  "shell pidof -s "*) [ -z "${CLOSED:-}" ] || exit 1; echo 321 ;;
+  "logcat -d "*)
+    echo "E AndroidRuntime: unrelated app error"
+    echo "E AndroidRuntime: dlopen failed for libquest_host.so (__aarch64_cas4_acq_rel)" ;;
+  "shell "*quest-launch.txt*)
+    printf 'since=1000\npid=321\n%s\n' "${LAUNCH:-frame 1234}" ;;
   *) echo "adb ${ANDROID_SERIAL:-none} $*" ;;
 esac
 EOF
@@ -171,9 +177,15 @@ expect "Quest viewer skips Rust" "setup viewer" -- quest-viewer
 expect "Quest debug skips SDK" "setup adb" -- quest-debug
 expect "Quest builds all content" "quest/build.sh --native $disc/halo2.iso --maps all" -- quest
 expect "Quest install transfers files" "quest/push-game.sh --install" -- quest-install
+expect "Quest install confirms first frame" "game frame in 1.23 s" -- quest-install
+LAUNCH="failed 55" EXPECTED_RC=1 expect "Quest start error fails install" "startup or runtime error" -- quest-install
+NOT_WANT="quest/build.sh" expect "Quest check skips the build" "game frame in 1.23 s" -- quest-check
+RUNNER=make NOT_WANT="quest/push-game.sh" expect "make Quest check only reads" "App is running." -- quest-check device=second
+EXPECTED_RC=2 expect "Quest check rejects ISO" "unknown argument" -- quest-check iso=bad
 expect "Quest standalone launch" "adb SERIAL shell am start -W -n com.h2recomp.quest.game/android.app.NativeActivity" -- quest-run
 expect "Quest viewer install" "adb second install -r ship/platform/quest/app/build/manual/h2quest.apk" -- quest-viewer-install device=second
 expect "Quest debug follows the process" "adb SERIAL logcat --pid=321" -- quest-debug
+CLOSED=1 NOT_WANT="unrelated app error" expect "Quest debug reads a closed app's linker failure" "__aarch64_cas4_acq_rel" -- quest-debug
 EXPECTED_RC=2 expect "Quest viewer rejects game options" "unknown argument 'iso'" -- quest-viewer iso=bad
 MODEL=Phone EXPECTED_RC=2 expect "refuse non-Quest devices" "not a Quest" -- quest-viewer-install
 EXPECTED_RC=2 expect "xbox is guarded until merged" "ship/platform/xbox is not on this checkout yet" -- xbox

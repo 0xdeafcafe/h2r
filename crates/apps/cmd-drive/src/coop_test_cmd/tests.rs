@@ -667,10 +667,11 @@ fn the_level_resolves_against_the_hosts_campaigns() {
         "format = 1\n[campaign]\nkey = \"halo3\"\nname = \"Halo 3\"\norder = 30\n\n[[level]]\nmap = \"sierra117\"\nname = \"Sierra 117\"\n",
     )
     .unwrap();
+    // The runtime lists an imported campaign only once its levels are built
+    // in the store, so a manifest alone is refused, as the game would.
     let o = opts(&["test", "--game", "halo3", "--extras"]);
-    let t = resolve_target(&o, &dir).unwrap().unwrap();
-    // Halo 1 (extras), Halo 2, then Halo 3.
-    assert_eq!((t.map.as_str(), t.campaign_row), ("sierra117", 2));
+    let e = resolve_target(&o, &dir).unwrap_err().to_string();
+    assert!(e.contains("no `halo3` campaign"), "{e}");
     let _ = fs::remove_dir_all(&dir);
 }
 

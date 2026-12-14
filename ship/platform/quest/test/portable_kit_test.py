@@ -66,6 +66,18 @@ class PortableKitTest(unittest.TestCase):
              mock.patch.object(subprocess, "Popen", side_effect=AssertionError("offline verification ran a tool")):
             verify.main()
 
+    def test_unresolved_ndk_builtin_stops_installation(self):
+        lib = self.kit / "libquest_host.so"
+        info = "Machine: AArch64\nType: DYN\nLOAD segment 0x4000\n"
+        info += "".join(f"1: 000100 16 FUNC GLOBAL DEFAULT 11 {name}\n"
+                        for name in verify.LIBS[lib.name])
+        info += "2: 000000 0 FUNC GLOBAL DEFAULT UND __aarch64_cas4_acq_rel\n"
+        with mock.patch.object(subprocess, "check_output", return_value=info):
+            with self.assertRaisesRegex(SystemExit, "__aarch64_cas4_acq_rel"):
+                verify.verify_elf(lib, self.kit)
+        with mock.patch.object(subprocess, "check_output", return_value=info.replace(" UND ", " 11 ")):
+            verify.verify_elf(lib, self.kit)
+
     def test_receipt_requires_full_verification(self):
         with mock.patch.object(sys, "argv", self.args + ["--write-sidecar"]), \
              mock.patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "apksigner")), \
@@ -103,7 +115,7 @@ class PortableKitTest(unittest.TestCase):
 
     def test_installer_pins_the_selected_headset_through_launch(self):
         self.sign_fixture()
-        for script in ["install.command", "setup.sh", "push-game.sh", "verify_transfer.py"]:
+        for script in ["install.command", "check.command", "check_launch.py", "setup.sh", "push-game.sh", "verify_transfer.py"]:
             shutil.copy2(ROOT / script, self.kit)
         (self.kit / "test").mkdir()
         shutil.copy2(ROOT / "test/verify_native.py", self.kit / "test")
@@ -122,7 +134,11 @@ if args == ['-d', 'get-serialno']:
     print('fixture-quest')
     sys.exit(0)
 assert os.environ['ANDROID_SERIAL'] == 'fixture-quest'
-if args[:2] == ['shell', 'getprop']:
+if args[0] == 'shell' and 'head -c 48' in args[1]:
+    print('since=1700000000')
+    print('pid=909')
+    print(os.environ.get('MARKER', 'frame 1452'))
+elif args[:2] == ['shell', 'getprop']:
     print('Quest 3')
 elif args[:2] == ['shell', 'pidof']:
     sys.exit(1)
@@ -152,7 +168,18 @@ elif args[0] == 'install' and os.environ.get('REFUSE'):
         self.assertEqual(log.count("-d get-serialno"), 1)
         self.assertIn(f"install -r {self.apk}", log)
         self.assertIn("mv -f libh2game.so.stamp.pending libh2game.so.stamp", "\n".join(log))
-        self.assertEqual(log[-1], "shell am start -W -n com.h2recomp.quest.game/android.app.NativeActivity")
+        self.assertIn("shell am start -W -n com.h2recomp.quest.game/android.app.NativeActivity", log)
+        self.assertIn("game frame in 1.45 s", result.stdout)
+
+        result, log = run(MARKER="failed 23")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("startup or runtime error", result.stderr)
+        calls.write_text("")
+        report = subprocess.run([self.kit / "check.command"], env={**env, "ANDROID_SERIAL": "fixture-quest"},
+                                capture_output=True, text=True, check=True)
+        self.assertIn("game frame in 1.45 s", report.stdout)
+        self.assertFalse(any(line.startswith(("install ", "push ", "shell am ", "logcat "))
+                             for line in calls.read_text().splitlines()))
 
         result, log = run(ANDROID_SERIAL="fixture-quest", REFUSE="1")
         self.assertNotEqual(result.returncode, 0)

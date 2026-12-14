@@ -22,9 +22,9 @@ a separate ISO. Use `maps=demo` for a smaller build.
 | Piece | What it is | Built by |
 | --- | --- | --- |
 | `crates/apps/uwp-host` (`h2uwp.exe`) | the app: a `CoreApplication` view (no XAML) whose render loop runs `h2host::start_in`, the same shell and `boot::run_hosted` the Apple apps use | `cargo build -Zbuild-std --target x86_64-pc-windows-msvc`, static CRT, `/APPCONTAINER` |
-| `h2game.dll` (+ `h2game.dll.stamp`) | the generated module, loaded with `LoadPackagedLibrary` | `boot::build` with `H2_EMIT_TARGET=windows` (`h2host` `pack --platform xbox`) |
-| `disc/` | the disc files the app needs (`h2host::layout::DISC_FILES`), served as D: by `vfs::DirDiscBackend` | `pack` |
-| `bootcache/` | the XBE's analysis for this build, copied to LocalState on first launch | `pack` |
+| `h2game.dll` (+ `h2game.dll.stamp`) | the generated module, loaded with `LoadPackagedLibrary` | `recomp::build` with `H2_EMIT_TARGET=windows` (`device-pack --platform xbox`) |
+| `disc/` | the disc files the app needs (`h2host::layout::DISC_FILES`), served as D: by `vfs::DirDiscBackend` | `device-pack` |
+| `bootcache/` | the XBE's analysis for this build, copied to LocalState on first launch | `device-pack` |
 | `AppxManifest.xml`, `Assets/` | the package manifest (`uwp_host::manifest`) and the app icon's tile, logo and splash images, embedded from `ship/platform/xbox/Assets` ([content/app-icon](../../../content/app-icon/README.md)) | `uwp-host` `package` example |
 
 ### The package images
@@ -206,8 +206,8 @@ ship/platform/xbox/build.sh /abs/path/to/disc/halo2.iso --maps all --mappack /ab
 `--maps all` is the default. `--maps demo` packs the menu, The Heretic
 and Zanzibar (about 1 GB). The optional `--mappack ISO` requires all maps.
 
-The build calls `h2 import-mappack` with `--disc`, `--no-update` and
-`--disk-only` in a fresh directory. Only its `disk/` with nine content
+The build runs `device-mappack` in a fresh directory. It uses the same
+converter as `h2 import-mappack`. Only its `disk/` with nine content
 packages goes into `bootcache/h2data/`. This avoids adding a desktop tag
 store or unrelated player data.
 

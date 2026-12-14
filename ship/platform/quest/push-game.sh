@@ -73,6 +73,7 @@ incoming=.h2-pack-$(python3 -I -c 'import uuid; print(uuid.uuid4().hex)')
 stage=$files/$incoming
 "$adb" shell "mkdir -p $files && mkdir $stage && if [ -f $files/$stamp ]; then mv -f $files/$stamp $files/$stamp.pending; fi"
 trap '"$adb" shell "rm -rf $stage" || true' EXIT
+python3 -I "$root/verify_transfer.py" "$adb" "$files" "$pack" "$incoming" prepare
 "$adb" push --sync "$pack/disc" "$files/"
 "$adb" push "$pack/bootcache" "$stage/"
 python3 -I "$root/verify_transfer.py" "$adb" "$files" "$pack" "$incoming"

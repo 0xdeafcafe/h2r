@@ -300,9 +300,9 @@ pub const CHIEF: Player = Player {
     ..SPARTAN
 };
 
-/// The Arbiter's player body in a co-op campaign seat (the AI Arbiter's biped,
-/// which the player seat shares).
-pub const ARBITER_SEAT_BIPED: &str = r"objects\characters\dervish\dervish_ai";
+/// The Arbiter's player body in a co-op campaign seat: the player biped
+/// `dervish`, not the AI Arbiter's `dervish_ai`.
+pub const ARBITER_SEAT_BIPED: &str = r"objects\characters\dervish\dervish";
 
 /// The body a retail Halo 3 co-op seat plays, as its biped tag path under the
 /// import prefix: seat 0 the Chief, seat 1 the Arbiter, seats 2 and 3 the
@@ -313,6 +313,12 @@ pub fn h3_coop_seat_body(seat: usize) -> &'static str {
         1 => ARBITER_SEAT_BIPED,
         _ => ELITE.biped,
     }
+}
+
+/// The tag key a seat's biped has in the store and so in the loaded map's
+/// tag names: its path under the Halo 3 import prefix.
+pub fn h3_coop_seat_key(seat: usize) -> String {
+    format!("{}{}", h1_store::key::Game::Halo3.prefix(), h3_coop_seat_body(seat))
 }
 
 /// The role a start's `campaign_player_type` (0 Chief, 1 Arbiter, 4 Elite)

@@ -323,6 +323,13 @@ pub struct Campaign {
     /// The level's name as the game shows it, when the host knows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// A fingerprint of the level's built map content (lower-case hex), for
+    /// an imported level: the key and stem name the level, this proves both
+    /// machines hold the same bytes of it. Absent for Halo 2's own levels
+    /// and from a host that could not compute one. A guest whose own
+    /// fingerprint differs refuses the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
     /// 0 easy, 1 normal, 2 heroic, 3 legendary ([`DIFFICULTIES`]).
     pub difficulty: u8,
 }
@@ -340,11 +347,16 @@ impl Campaign {
                 && k.bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         });
+        let print_ok = self.fingerprint.as_ref().is_none_or(|f| {
+            !f.is_empty()
+                && f.len() <= 128
+                && f.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        });
         let name_ok = self
             .name
             .as_ref()
             .is_none_or(|n| !n.is_empty() && n.chars().count() <= 64 && !n.contains('\0'));
-        if !stem_ok || !key_ok || !name_ok || usize::from(self.difficulty) >= DIFFICULTIES.len() {
+        if !stem_ok || !key_ok || !print_ok || !name_ok || usize::from(self.difficulty) >= DIFFICULTIES.len() {
             return Err("invalid campaign level, name or difficulty".into());
         }
         Ok(())
@@ -1213,6 +1225,7 @@ mod tests {
             campaign: None,
             name: Some("Outskirts".into()),
             difficulty: 2,
+            fingerprint: None,
         };
         let mut n = NewSession {
             flags: COOP.into(),
@@ -1272,6 +1285,27 @@ mod tests {
         }
     }
     #[test]
+    fn a_campaign_fingerprint_is_optional_lower_case_hex() {
+        let c = Campaign {
+            level: "zeta_a10".into(),
+            campaign: Some("zeta".into()),
+            name: None,
+            difficulty: 1,
+            fingerprint: Some("00ab9f".into()),
+        };
+        c.validate().unwrap();
+        let wire = serde_json::to_value(&c).unwrap();
+        assert_eq!(wire["fingerprint"], "00ab9f");
+        let old: Campaign =
+            serde_json::from_value(json!({"level": "zeta_a10", "campaign": "zeta", "difficulty": 1}))
+                .unwrap();
+        assert_eq!(old.fingerprint, None, "a host without one still parses");
+        for bad in ["", "ABC", "xyz", &"a".repeat(129)] {
+            let c = Campaign { fingerprint: Some(bad.into()), ..c.clone() };
+            assert!(c.validate().is_err(), "{bad:?}");
+        }
+    }
+    #[test]
     fn an_update_turns_a_lobby_into_coop_and_back() {
         let mut s = session("observed", "203.0.113.9", Visibility::Friends);
         let c = Campaign {
@@ -1279,6 +1313,7 @@ mod tests {
             campaign: None,
             name: None,
             difficulty: 1,
+            fingerprint: None,
         };
         let u = Update {
             campaign: Some(c.clone()),

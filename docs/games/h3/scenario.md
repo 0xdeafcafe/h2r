@@ -79,7 +79,11 @@ A `bipd` or another game's character with the same name cannot fill a missing `c
 | Squad `+0x48` starting locations | Each of the six fireteams places all its starts. Both difficulty counts use the sum. Each location carries its effective character and two weapon indices, name, variants, flags, position, yaw and pitch. |
 | `+0x178` characters and `+0x98` weapons | Direct references under `halo3\`. Existing weapon placements keep their indices. |
 
-Co-op keeps the four player starts (types 0, 1, 4, 4: Chief, Arbiter, two Elites). `campaign::write_starts` refuses an opening with fewer, and appends one scripting point per seat to the `set_chief_crater` set: `coop0_chief_p<row>` (the row is the `chief_coop_initial` profile seat 0 starts with in co-op), `coop1_arbiter`, `coop2_elite`, `coop3_elite`. `characters::h3_coop_seat_body` gives each seat's biped (Chief, `dervish_ai`, `mp_elite`). `squads::placed` evaluates a placement's condition: the AI Arbiter squad is solo only, since seat 1 plays him in co-op, and the Marines place for at most two players.
+Co-op keeps the four player starts (types 0, 1, 4, 4: Chief, Arbiter, two Elites). `campaign::write_starts` refuses an opening with fewer. Each start carries the converter's own co-op binding (`scenario::coop_start`): the signed word at `+0x2e`, after `player_type`, is the index of the scenario starting profile its seat applies (seat 0 the `chief_coop_initial` row, the others `-1`). One scripting point per seat in the `set_chief_crater` set names its role (`coop0_chief`, `coop1_arbiter`, `coop2_elite`, `coop3_elite`). `characters::h3_coop_seat_key` gives each seat's biped (Chief, the player Arbiter `dervish`, `mp_elite`).
+
+At run time `h3_sim::coop_roster` registers a roster provider with the engine's co-op roster seam (`game_core::coop_roster`): a seat of a campaign level whose map holds those bipeds spawns as that biped, and the spawn and every respawn replace the profile passed to `UNIT_PROFILE_APPLY` with the start's bound one, read from the loaded scenario's starting locations (`+0x100`) and checked against its profile count (`+0xf8`). A map without the Halo 3 bipeds is left to the stock roster.
+
+`squads::placed` evaluates a placement's condition: the AI Arbiter squad is solo only, since seat 1 plays him in co-op, and the Marines place for at most two players.
 
 The returned bindings retain the source expressions, solo and player-count conditions, activities, roll and AI objective references alongside the remapped indices.
 

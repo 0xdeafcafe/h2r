@@ -1596,7 +1596,9 @@ dependencies = [
  "cmd-h1",
  "cmd-live",
  "content",
+ "game-core",
  "host-dirs",
+ "level-store",
  "libc",
  "live-hle",
  "live-proto",
@@ -1725,6 +1727,7 @@ dependencies = [
  "live-proto",
  "live-server",
  "map",
+ "map-pack",
  "native-render",
  "png",
  "rules",
@@ -2704,6 +2707,16 @@ name = "dev-texture"
 version = "0.1.0"
 dependencies = [
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "device-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "guest-layout",
+ "recomp",
+ "xiso",
 ]
 
 [[package]]
@@ -4725,6 +4738,7 @@ dependencies = [
  "audio",
  "boot",
  "cloud-saves",
+ "device-pack",
  "input",
  "kernel",
  "level-store",
@@ -4826,6 +4840,10 @@ dependencies = [
 name = "h3-sim"
 version = "0.1.0"
 dependencies = [
+ "game-core",
+ "guest-layout",
+ "h3-convert",
+ "sim-bridge",
  "sim-collision",
  "sim-objects",
  "sim-tags",
@@ -6449,6 +6467,18 @@ name = "map"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "map-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cli-common",
+ "content",
+ "kernel",
+ "vfs",
+ "xiso",
 ]
 
 [[package]]

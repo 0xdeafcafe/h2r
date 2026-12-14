@@ -34,14 +34,15 @@ export H2_OBJ_CACHE="${H2_OBJ_CACHE:-$HOME/Library/Caches/h2recomp/obj}"
 # Keep any implicit data writes isolated too. Never read desktop tags,
 # saves or settings as a source for the device.
 export H2_DATA="$data" H2_DISC="$iso"
-set -- -p cli --bin h2
-if [ -n "$halo1$halo3" ]; then set -- "$@" -p h2-tools --bin h2-tools; fi
+set --
+if [ -n "$mappack" ]; then set -- -p map-pack --bin device-mappack; fi
+if [ -n "$halo1$halo3" ]; then set -- "$@" -p cli --bin h2 -p h2-tools --bin h2-tools; fi
 (cd "$repo" && scripts/agent-build cargo build --locked --release --target-dir "$target" "$@")
 h2=$target/release/h2
 
 if [ -n "$mappack" ]; then
   echo "Packaging Multiplayer Map Pack from $mappack"
-  "$h2" import-mappack "$mappack" --disc "$iso" --data "$data" --no-update --disk-only
+  "$target/release/device-mappack" "$mappack" "$data"
   offers="disk/Partition1/TDATA/4D530064/\$c"
   [ -d "$data/$offers" ] || { echo 'Map Pack has no offers' >&2; exit 1; }
   mkdir -p "$stage/${offers%/*}"

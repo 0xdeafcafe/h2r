@@ -736,6 +736,30 @@ fn an_imported_campaign_is_picked_before_xbox_live() {
 }
 
 #[test]
+fn game_picker_retries_count_across_the_trips_through_boot() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(2, 1)));
+    let late = d.step_ms + 1;
+    d.start_pick(0);
+    for n in 1..TRIES {
+        let Step::PickGame { at, tries, phase } = d.step.clone() else {
+            panic!("not picking: {:?}", d.step);
+        };
+        assert_eq!(tries, n - 1);
+        d.plan_pick_game(late * u64::from(n), at, tries, phase);
+        assert_eq!(d.step, Step::Boot, "retry {n}");
+        assert_eq!(d.pick_tries, n);
+        d.start_pick(late * u64::from(n));
+    }
+    // The last allowed try times out: the driver gives up instead of
+    // starting the count over.
+    let Step::PickGame { at, tries, phase } = d.step.clone() else {
+        panic!("not picking: {:?}", d.step);
+    };
+    d.plan_pick_game(late * 10, at, tries, phase);
+    assert_eq!(d.step, Step::Stuck);
+}
+
+#[test]
 fn halo_2_and_guests_press_no_picker() {
     for with in [None, Some(target(0, 0))] {
         let role = if with.is_some() { Role::Guest } else { Role::Host { lobby: vec![] } };
