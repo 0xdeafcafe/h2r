@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { roomLaunch } from "../../src/halo2/liftedRun";
 import { AGENT_PATH, agentUrl, bindAgent, bootOptions, connectAgent, decodeRecords, type AgentRuntime, type AgentSocket } from "../../src/halo2/agentLink";
 
 test("only a page on this machine asks for the agent", () => {
@@ -8,6 +9,16 @@ test("only a page on this machine asks for the agent", () => {
   for (const hostname of ["live.forbes.red", "192.168.1.20", "localhost.example", "example.com"]) {
     expect(agentUrl({ protocol: "https:", hostname, host: hostname })).toBeNull();
   }
+});
+
+test("opening the disc keeps the requested level after the room URL changes", () => {
+  const page = new URL("http://localhost:5174/couch?level=halo1%2Fbloodgulch&nocache&pace=off&agent=1");
+  const launch = roomLaunch(page.search);
+  page.href = new URL("/couch/halo2", page).href;
+  expect(page.search).toBe("");
+  expect(launch).toEqual({ level: "halo1/bloodgulch", liftCache: false });
+  expect(bootOptions("", true, launch.level)).toBe("agent=1 level=halo1/bloodgulch");
+  expect(bootOptions("", false, launch.level)).toBe("");
 });
 
 test("a qualified level only reaches a local agent boot", () => {

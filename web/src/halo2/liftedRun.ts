@@ -82,6 +82,15 @@ export function liftCacheWanted(search: string): boolean {
   return !new URLSearchParams(search).has("nocache");
 }
 
+/** Capture the room's launch options before entering the game changes the URL.
+ * The worker still requires its local agent relay for a level request. */
+export function roomLaunch(search: string) {
+  return {
+    level: new URLSearchParams(search).get("level") ?? undefined,
+    liftCache: liftCacheWanted(search),
+  };
+}
+
 /** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), how far
  * the download and the build have got, the first picture, the end, or the game quitting to the dashboard. */
 export type GameReply =

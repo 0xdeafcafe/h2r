@@ -15,7 +15,7 @@ import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
 import { addedDiscs } from "./extraDiscs";
-import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
+import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, type roomLaunch, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
 import { accountsFromFile, gameLiveOptions } from "./gameLive";
 import { identity } from "../state/identity";
 import { padPorts } from "./padPorts";
@@ -33,6 +33,7 @@ export type InstallReport = Extract<GameReply, { kind: "download" | "build" }>;
 
 export function LiftedGame(props: {
   opened: Opened;
+  launch: ReturnType<typeof roomLaunch>;
   /** Each stage as the game reaches it. */
   onStage?: (stage: GameStage) => void;
   /** The download's bytes and the build's states as they come. */
@@ -224,8 +225,7 @@ export function LiftedGame(props: {
         lifter: abs(lifter.url),
         lifterSha256: lifter.sha256 ?? undefined,
         options: live,
-        level: new URLSearchParams(location.search).get("level") ?? undefined,
-        liftCache: liftCacheWanted(location.search),
+        ...props.launch,
         canvas: offscreen,
         render: "",
         ...pixels(),

@@ -128,8 +128,10 @@ fn stage_map(
 ) -> Result<(), Error> {
     let bad = |why: String| Error::Bundle(format!("maps/{}.map: {why}", map.key));
     let header = MapHeader::parse(&map.header).map_err(bad)?;
+    // The nav key: an imported level's carries its game (`cache::nav_key`).
+    let name = cache::source_key(&map.key, &header.name);
     let hint = "`h2 bots nav all --disc <disc> --data <data>` builds it";
-    let status = autonav::status(dir, &header.name, header.fingerprint);
+    let status = autonav::status(dir, &name, header.fingerprint);
     if status.stale() {
         return Err(bad(format!(
             "no current bot nav mesh in {} ({}); {hint}",
@@ -139,7 +141,7 @@ fn stage_map(
     }
     let stamp = Stamp::now(header.fingerprint);
     for bsp in 0.. {
-        let nav_name = cache::file_name(&header.name, bsp);
+        let nav_name = cache::file_name(&name, bsp);
         let Some(nav) = copy_in(&dir.join(&nav_name), &out.join(&nav_name))? else {
             if bsp == 0 {
                 return Err(bad(format!("{nav_name} is missing; {hint}")));
@@ -158,7 +160,7 @@ fn stage_map(
         };
         push(payload, &nav_name, nav)?;
 
-        let vis_name = vis::file_name(&header.name, bsp);
+        let vis_name = vis::file_name(&name, bsp);
         let Some(grid) = copy_in(&dir.join(&vis_name), &out.join(&vis_name))? else {
             return Err(bad(format!("{vis_name} is missing; {hint}")));
         };

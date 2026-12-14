@@ -2497,7 +2497,7 @@ the HUD canvas, and the same code runs in the host test.
 
 | Piece | Behaviour |
 |---|---|
-| Menu | The left Menu button's tap (no longer the game's Start) opens and closes a 1.2 m wide panel (Halo 2 Quick Options, [vr-menu-panel.md](vr-menu-panel.md#the-apps-own-screens)), 1.4 m ahead where the head looked, world-locked; the controller laser points, the trigger or A selects, B closes. While it is up the game gets no pad. The hold still recentres |
+| Menu | The left Menu button's tap (no longer the game's Start) opens and closes a 0.8 m panel, 1.4 m ahead where the head looked, world-locked; the controller laser points, the trigger selects. While it is up the game gets no pad. The hold still recentres |
 | Rows | Pause or Resume game, Recenter, Reconnect, Stats on or off, Quality (Auto, Sharp, Fast), Game menu (the game's own pause menu: a Start edge and `POST /app {op: menu}`, which a game Studio holds takes as its one Start press), Back to flat screen, Quit app |
 | Offline | The card shows USB setup and the A button shortcut. Reconnect becomes Ask to switch to VR. The game controls dim and ignore presses. Recenter, Stats and Quit still work |
 | Switch request | A controller press sends the knock. HTTP 204 confirms receipt only. The card points to the Mac for the switch prompt and the Display setting. No route or missing confirmation shows troubleshooting and the retry countdown |

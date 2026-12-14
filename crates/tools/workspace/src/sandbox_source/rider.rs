@@ -70,7 +70,7 @@ pub(super) fn complete(
     let mut candidates = Vec::new();
     for variant in variants {
         let path = repo.path_of(&graph.key, variant);
-        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let bytes = hostfs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let tag = tags::repo::format::decode(&bytes).map_err(|e| e.to_string())?;
         let Some(tree) = tag.tree() else { continue };
         if tag.key != graph.key || tree.format != base.format || skeleton(tree) != Some(original) {

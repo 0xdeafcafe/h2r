@@ -25,7 +25,7 @@ pub(super) fn assigned(assignment_id: &str, bots: &[String]) -> bool {
 /// leased map's nav mesh: a sim never builds one. The lease names the map
 /// by its file name, in any case (`sim_bench::config::MatchConfig::map`).
 pub(super) fn require_nav(files: &[String], map: &str) -> Result<()> {
-    let mesh = bots::cache::file_name(map, 0);
+    let mesh = bots::cache::file_name(&bots::cache::nav_key_of(map), 0);
     ensure!(
         files.iter().any(|file| file.eq_ignore_ascii_case(&mesh)),
         "the host data has no bot nav mesh for {map} ({mesh}); rebuild it with `h2 host bundle`"

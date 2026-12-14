@@ -391,8 +391,10 @@ fn the_world_caches_by_pointer_and_header_and_drops_on_the_epoch() {
     let world = CollisionWorld::new(&EPOCH);
     let mut img = image(&wall(0));
     let consts = || Ok(CONSTS);
+    let before = CollisionWorld::thread_bsp_decodes();
     let a = world.bsp(&img, AT, consts).unwrap();
     let b = world.bsp(&img, AT, || panic!("no second decode")).unwrap();
+    assert_eq!(CollisionWorld::thread_bsp_decodes() - before, 1);
     assert!(std::sync::Arc::ptr_eq(&a, &b));
 
     // The same pointer with another header rebuilds.

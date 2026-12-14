@@ -154,19 +154,6 @@ or a stand-in with the native API that reports the service as absent.
 | `SystemTime::now()` | `timeline::host_clock::system_now()`, or `since_unix_epoch()` for a duration |
 | `std::process::id()` | `timeline::process_id()` (a temp file's name) |
 
-A `clippy.toml` in each crate of the browser's graph makes the three
-`disallowed-methods` (`cargo clippy -p <crate>` warns, CI's `-D warnings`
-fails). The crates without one run on a host only or keep std clocks on
-purpose: `audio` (device output), `game-vr` (the headset's servers and
-encoders), `live-proto` (its benchmark), `live-telemetry` (the socket
-server), `locate`, `perf`, `scenario-edit`, `movies` (child processes),
-`emit` (native compile), `mem-watch` (process sampling), `host-dirs` (a
-formats crate cannot depend on `timeline`), `hostfs` and `timeline`. To
-read a std clock in a guarded crate that really runs on a host only, put
-`#[allow(clippy::disallowed_methods)]` on that item with a comment saying
-why it never runs in the browser; a test may do the same. A crate that
-gains browser code adds the same `clippy.toml` (copy any guarded crate's).
-
 ## Rules and limits
 
 - A crate in the wasm32 check stays clean: a change that breaks its wasm32

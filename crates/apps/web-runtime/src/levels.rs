@@ -256,7 +256,7 @@ pub fn serve(data: &Path, set: &crate::content::Packages) -> Result<vfs::level_m
         log(&l);
     }
     let offered = levels.offered();
-    log(&format!("Store sandboxes: {}", offered.join(", ")));
+    log(&format!("Store sandboxes: {offered:?}"));
     game::sandbox::set_offered(offered);
     let levels = levels.package_reports(set.strict.clone(), Default::default());
     let levels = levels.on_served(std::sync::Arc::new(|name, entry| {
@@ -266,6 +266,7 @@ pub fn serve(data: &Path, set: &crate::content::Packages) -> Result<vfs::level_m
             halo1_hud: e.hud == "halo1",
             halo3_hud: e.hud == "halo3",
             movement: e.movement.clone(),
+            game: game::sandbox::store_game_of(name),
             formats: e.format_table().unwrap_or_else(|why| {
                 log(&format!("level {}: format table: {why}", e.level));
                 Default::default()

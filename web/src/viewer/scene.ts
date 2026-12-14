@@ -58,6 +58,7 @@ import { easeAngle, mountedTurrets, pickTurret, type TurretAim } from "./turrets
 import { findTurrets, poseTurret, turretWant, type TurretObj } from "./turrets3d";
 import { BOOST, FLY_KEYS, MOUSE_LOOK, PAD_LOOK, TOUCH_LOOK, addMoves, anglesOf, approach, keyBoost, keyMove, lookStep, looksWith, moveIsIdle, padInput, pointerLook, speedLabel, speedStep, twoFingerMove, type FlyMove } from "./flycam";
 import { cameraFit, eyeView, followDistance, markerScale, orbitDirection, type Box3 } from "./camera";
+import { StaticShadow } from "./shadowcache";
 import { cutHeight, cutRange, meshRole, seeTargets, takesSeeThrough, type SeeMode } from "./cutaway";
 import { declutter, type TagIn, type TagState } from "./declutter";
 import { easeOutExpo, playableBounds, type CameraStart } from "./start";
@@ -237,7 +238,7 @@ export class ViewerScene {
   texturesReady: Promise<void> = Promise.resolve();
   /** The scenario's placed objects (scenario3d.ts): what frames move by
    *  `find(kind, index)` or `apply(objects)`. */
-  readonly scenarioObjects = new ScenarioObjects(() => { this.dirty = true; });
+  readonly scenarioObjects = new ScenarioObjects(() => { this.dirty = true; this.shadowVersion++; });
   /** The frames' moved and gone scenario objects, applied to those. */
   private readonly frameObjects = new FrameObjects(this.scenarioObjects);
   private features: MapFeatures | null = null;
@@ -284,6 +285,9 @@ export class ViewerScene {
   /** Which zone is in play (viewer/zones.ts). */
   private zone = new ZoneFollower();
   private dirty = true;
+  /** Counts what changes the level's shadows (the sun's box, zones shown, pictures with holes in them, a new level). */
+  private shadowVersion = 0;
+  private staticShadow!: StaticShadow;
   /** A model's clip moved on its own since the last draw: worth a frame at the ambient rate, not at once. */
   private ambient = false;
   /** When the last frame was drawn (performance.now()). */
@@ -330,7 +334,7 @@ export class ViewerScene {
     scene.fog = new THREE.FogExp2(HAZE, 0.002);
     this.gradient = skyTexture();
     scene.background = this.gradient;
-    this.look = new LevelLook(scene, this.gradient, () => { this.dirty = true; });
+    this.look = new LevelLook(scene, this.gradient, () => { this.dirty = true; this.shadowVersion++; });
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.22;
@@ -344,6 +348,7 @@ export class ViewerScene {
     sun.shadow.radius = 3;
     scene.add(sun, sun.target);
     this.sun = sun;
+    this.staticShadow = new StaticShadow(renderer, sun, scene, this.camera);
     const fill = new THREE.DirectionalLight(0x9fc0ff, 0.25);
     fill.position.set(...gameToGl(-SUN_GAME[0], -SUN_GAME[1], 0.4));
     scene.add(fill);
@@ -487,12 +492,14 @@ export class ViewerScene {
             this.cutaway.attach(m, takesSeeThrough(role, vehicle), role === "machine" || vehicle ? "objects" : "level");
           }
           mesh.castShadow = solid;
+          if (solid && role === "level" && !vehicle) statics.push(mesh);
           mesh.receiveShadow = true;
           if (!aside) box.expandByObject(mesh);
         }
         for (const c of o.children) walk(c, path, aside, vehicle);
       };
       const used = new Set<THREE.Material>();
+      const statics: THREE.Mesh[] = [];
       let wet = false;
       root.updateWorldMatrix(true, true);
       walk(root, []);
@@ -505,6 +512,7 @@ export class ViewerScene {
       this.look.wet = wet;
       this.textures.adopt(pairs);
       this.scenarioObjects.adopt(root, this.textures);
+      this.staticShadow.setCasters([...statics, ...this.scenarioObjects.meshes()]);
       if (this.sweepEnabled) root.traverse(o => {
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) this.cutaway.attachShadow(mesh);
@@ -552,6 +560,7 @@ export class ViewerScene {
       for (const t of texturesSharing(p.texture, used)) { t.image = picture; t.needsUpdate = true; }
       this.textures.refresh();
       plasma.refresh();
+      this.shadowVersion++;
       this.dirty = true;
     }, { concurrency: PICTURES_AT_ONCE, stopped: () => this.disposed || gen !== this.mapGen, progress: this.onSurfaceProgress }).then(() => { if (gen === this.mapGen) mark("h2-viewer:textured"); });
   }
@@ -568,7 +577,7 @@ export class ViewerScene {
   }
 
   /** Surface pictures on (the default) or the flat class colours. */
-  setTextures(on: boolean) { if (this.textures.set(on)) this.dirty = true; }
+  setTextures(on: boolean) { if (this.textures.set(on)) { this.dirty = true; this.shadowVersion++; } }
   /** Whether the level has any pictures to turn off. */
   hasTextures(): boolean { return this.textures.has(); }
   /** The kinds of placed object the level has (scenario3d.ts's names). */
@@ -747,6 +756,8 @@ export class ViewerScene {
   }
 
   private clearMap() {
+    this.staticShadow?.setCasters([]);
+    this.shadowVersion++;
     if (!this.map) return;
     for (const t of this.mapTextures) {
       t.dispose();
@@ -830,6 +841,7 @@ export class ViewerScene {
   /** Sizes the lights, shadows, fog, ground and camera limits to a box
    *  (game coordinates). */
   private setBounds(b: Box3, real: boolean) {
+    this.shadowVersion++;
     this.bounds = this.frameBox = b;
     const fit = cameraFit(b, this.camera.fov, this.camera.aspect);
     const r = fit.radius;
@@ -2107,8 +2119,13 @@ export class ViewerScene {
     this.scene.updateMatrixWorld();
     this.scene.matrixWorldAutoUpdate = false;
     try {
-      if (this.composer && this.aoWanted) this.composer.render();
-      else this.renderer.render(this.scene, this.camera);
+      this.staticShadow.begin(`${this.shadowVersion}|${this.cutPlane.constant}|${this.cutaway.revealKey()}`);
+      try {
+        if (this.composer && this.aoWanted) this.composer.render();
+        else this.renderer.render(this.scene, this.camera);
+      } finally {
+        this.staticShadow.end();
+      }
       this.labels.render(this.scene, this.camera);
       this.layoutTags(now);
     } finally {
@@ -2199,6 +2216,7 @@ export class ViewerScene {
     this.projectiles.dispose();
     this.filmWorld.dispose();
     this.cutaway.dispose();
+    this.staticShadow.dispose();
     this.library.dispose();
     this.look.dispose();
     disposeTree(this.scene);

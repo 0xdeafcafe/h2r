@@ -19,11 +19,10 @@
 //! | the tag's entry in [`LevelSet::payloads`] (a level `unic`'s rows) | the payload, a raw resource no field names |
 //! | a BSP descriptor | `Value::Bsp` over its three words |
 //!
-//! The scenario's words are read untyped, as [`crate::scratch`] reads them:
-//! its script nodes hold datums in plain words. A datum the set does not hold
-//! is an error naming the tag and the field, never a null reference. A Halo 1
-//! tag of a group the build reads a payload from ([`h1_store::PAYLOAD_GROUPS`])
-//! put without one is an error at the import, not at the build.
+//! The scenario's script nodes hold datums in plain words. The untyped scan
+//! skips recorded control streams, which contain only input events.
+//! An unresolved datum reports the tag and field. Import also rejects a
+//! Halo 1 tag missing a payload required by [`h1_store::PAYLOAD_GROUPS`].
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -35,6 +34,15 @@ use tags::schema::{Schema, Struct};
 
 use crate::scratch::{BUILT_HERE, child_struct, datum_words, key_of};
 use crate::{Error, Result};
+
+/// Halo 2 `scnr` recorded animations block (E: `0x001fb360` bounds a
+/// recording index by `scnr +0x110` and reads `0x34`-byte elements at
+/// `+0x114`; no retail scenario holds one).
+pub const H2_RECORDINGS: u32 = 0x110;
+/// Size of each recorded animation row in the scenario.
+pub const H2_RECORDING_LEN: usize = 0x34;
+/// Data descriptor in `recorded_animation.txt`.
+const RECORDING_STREAM: usize = 0x2c;
 
 /// Reserve the exported keys in the same order as the object and shader
 /// converters, then allocate the level's own IDs. Only references to keys
@@ -287,6 +295,16 @@ impl Rewrite<'_> {
         let mut fixups = std::mem::take(&mut b.fixups);
         for f in &mut fixups {
             match &mut f.kind {
+                // A control stream can contain aligned input bytes that look
+                // like 0xfc00xxxx template datums. Keep the data relocation
+                // and leave the event bytes exactly as the converter wrote them.
+                FixupKind::Data(_)
+                    if self.untyped
+                        && self.path.as_slice() == [H2_RECORDINGS]
+                        && f.offset as usize % H2_RECORDING_LEN == RECORDING_STREAM =>
+                {
+                    continue;
+                }
                 FixupKind::Block { child, .. }
                 | FixupKind::Data(child)
                 | FixupKind::Pointer(child) => {
