@@ -1185,7 +1185,8 @@ impl Studio {
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
-                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list));
+                let dialogs = self.dialogs;
+                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list, dialogs));
             }
             (Address::Other { kind, rest }, _) if kind == "cine" && rest == "drafts" => {
                 let window = pinned(ui.window("Cinematic drafts###bench-cinematic-drafts"), r, WindowFlags::empty());

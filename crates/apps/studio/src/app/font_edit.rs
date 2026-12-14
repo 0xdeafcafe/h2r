@@ -39,6 +39,10 @@ pub const SLANT: f32 = 0.2;
 pub const PAGE: usize = 256;
 /// Undo steps kept.
 const UNDO: usize = 64;
+/// Why the open font cannot be saved with no output file, and where to
+/// name one: the unsaved-edits list's row and the header say it.
+pub const NO_OUTPUT: &str =
+    "it has no output file yet: Review opens the font, where Save as\u{2026} in its header or the Output field names one";
 
 /// Where the fonts are read from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -961,15 +965,27 @@ impl crate::App {
     }
 
     /// Save the open font to its output file: the editor's output field,
-    /// else where it was last saved. The list's Save all runs this.
+    /// else where it was last saved. The list's Save all runs this; with
+    /// neither, the refusal says where to name one ([`NO_OUTPUT`]).
     pub fn save_font_draft(&mut self) -> Result<(), String> {
         let fe = &mut self.font_edit;
         let font = fe.open.as_mut().ok_or("no font is open")?;
         let out = match fe.save_path.trim() {
-            "" => font.saved.clone().ok_or("it has no output file yet: Review opens it")?,
+            "" => font.saved.clone().ok_or(NO_OUTPUT)?,
             path => PathBuf::from(path),
         };
         font.save(&out)
+    }
+
+    /// The Font editor's **Save as…**: `out` becomes the output file and
+    /// the open font is written there, as [`Self::save_font_draft`] writes
+    /// it. A refused save leaves the output field as it was.
+    pub fn save_font_draft_as(&mut self, out: &Path) -> Result<(), String> {
+        let fe = &mut self.font_edit;
+        let font = fe.open.as_mut().ok_or("no font is open")?;
+        font.save(out)?;
+        fe.save_path = out.display().to_string();
+        Ok(())
     }
 
     /// [`crate::app::Action::OpenFont`], run once the list is answered (or

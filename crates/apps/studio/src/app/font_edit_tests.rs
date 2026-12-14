@@ -473,3 +473,37 @@ fn a_saved_font_reopens_as_it_was_saved() {
     assert_eq!(o.font().kerning(B, A), 2);
     assert_eq!(count_changes(&o.bytes, &invented()), 2, "against the original: A and the kerning");
 }
+
+/// A draft with no output file is never stranded: the list's row says
+/// where to name one (Save as… or the Output field), and Save as… names
+/// it and writes the font, after which the held quit saves and goes on.
+#[test]
+fn a_draft_with_no_output_file_says_how_to_name_one_and_save_as_does() {
+    use crate::app::pending_edits::PendingEdit;
+    use crate::app::{Action, Answer};
+    let t = Temp::new("save-as");
+    let mut app = app_over(&t, &["one-8"]);
+    app.dispatch(Action::OpenFont("one-8".into()));
+    app.font_edit.open.as_mut().unwrap().set_metrics(A, Some(6), None, None).unwrap();
+    assert!(app.font_edit.save_path.is_empty());
+    app.dispatch(Action::Quit);
+    let row = PendingEdit::font("one-8");
+    assert!(app.pending_list().is_some_and(|l| l.edits.contains(&row)));
+    app.save_pending_row(&row);
+    let why = app.pending_list().and_then(|l| l.failure(&row)).expect("the row says why").to_owned();
+    assert!(why.contains("Save as") && why.contains("Output"), "{why}");
+    assert!(!app.should_quit());
+
+    // Save as… a folder inside a Git checkout is refused and names nothing.
+    std::fs::create_dir_all(t.0.join("repo").join(".git")).unwrap();
+    assert!(app.save_font_draft_as(&t.0.join("repo").join("one-8")).is_err());
+    assert!(app.font_edit.save_path.is_empty());
+
+    let out = t.0.join("out").join("one-8");
+    app.save_font_draft_as(&out).unwrap();
+    assert_eq!(app.font_edit.save_path, out.display().to_string());
+    assert!(!app.font_edit.open.as_ref().unwrap().unsaved());
+    assert_eq!(std::fs::read(&out).unwrap(), app.font_edit.open.as_ref().unwrap().bytes);
+    app.resolve(Answer::Save);
+    assert!(app.should_quit(), "nothing is left unsaved");
+}
