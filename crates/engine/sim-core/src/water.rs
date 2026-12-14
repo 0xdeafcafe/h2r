@@ -16,6 +16,9 @@
 
 use std::sync::{Arc, OnceLock, RwLock};
 
+mod grid;
+use grid::{EDGE, Grid, barycentric};
+
 /// Game ticks a second (the sim's fixed rate).
 pub const TICKS_PER_SECOND: u32 = 30;
 
@@ -254,19 +257,13 @@ impl WaveSurface {
     /// vertex by `n * up + side * across + t * forward`; a horizontal
     /// shift of the surface does not change a point's height to first
     /// order, so only the normal's share of the rise is taken.
-    fn height_near(&self, x: f32, y: f32, z: f32, seconds: f32) -> Option<f32> {
+    fn height_near(&self, grid: Option<&Grid>, x: f32, y: f32, z: f32, seconds: f32) -> Option<f32> {
         let mut best: Option<f32> = None;
-        for t in &self.triangles {
+        let candidates = grid.and_then(|g| g.candidates(x, y)).unwrap_or(&self.triangles);
+        for t in candidates {
             let c = t.map(|k| &self.corners[k as usize]);
-            let (a, b, d) = (c[0].position, c[1].position, c[2].position);
-            let det = (b[1] - d[1]) * (a[0] - d[0]) + (d[0] - b[0]) * (a[1] - d[1]);
-            if det.abs() < 1e-12 {
-                continue;
-            }
-            let l0 = ((b[1] - d[1]) * (x - d[0]) + (d[0] - b[0]) * (y - d[1])) / det;
-            let l1 = ((d[1] - a[1]) * (x - d[0]) + (a[0] - d[0]) * (y - d[1])) / det;
+            let Some([l0, l1]) = barycentric(c, x, y) else { continue };
             let l2 = 1.0 - l0 - l1;
-            const EDGE: f32 = -1e-5;
             if l0 < EDGE || l1 < EDGE || l2 < EDGE {
                 continue;
             }
@@ -301,14 +298,39 @@ pub trait WaveSurfaces: Send + Sync {
     fn sample(&self, position: [f32; 3], tick: u32) -> Option<Sample>;
 }
 
+struct IndexedBody {
+    body: WaveBody,
+    grids: Vec<Option<Grid>>,
+}
+
+impl WaveSurfaces for IndexedBody {
+    fn sample(&self, position: [f32; 3], tick: u32) -> Option<Sample> {
+        self.body.query(&self.grids, position, tick)
+    }
+}
+
 impl WaveSurfaces for WaveBody {
     fn sample(&self, position: [f32; 3], tick: u32) -> Option<Sample> {
+        self.query(&[], position, tick)
+    }
+}
+
+impl WaveBody {
+    /// Index the level's immutable surfaces once. Taking ownership prevents
+    /// subsequent mesh edits from leaving the triangle lists stale.
+    pub fn indexed(self) -> impl WaveSurfaces {
+        let grids = self.surfaces.iter().map(Grid::new).collect();
+        IndexedBody { body: self, grids }
+    }
+
+    fn query(&self, grids: &[Option<Grid>], position: [f32; 3], tick: u32) -> Option<Sample> {
         let seconds = game_seconds(tick);
         let [x, y, z] = position;
         let height = |px: f32, py: f32| -> Option<f32> {
             self.surfaces
                 .iter()
-                .filter_map(|s| s.height_near(px, py, z, seconds))
+                .enumerate()
+                .filter_map(|(i, s)| s.height_near(grids.get(i).and_then(Option::as_ref), px, py, z, seconds))
                 .min_by(|a, b| (a - z).abs().total_cmp(&(b - z).abs()))
         };
         let h = height(x, y)?;
@@ -405,6 +427,56 @@ mod tests {
             corners: vec![corner(0.0, 0.0), corner(8.0, 0.0), corner(0.0, 8.0), corner(8.0, 8.0)],
             triangles: vec![[0, 1, 2], [3, 2, 1]],
         }
+    }
+
+    #[test]
+    fn indexed_queries_keep_winding_edge_tolerance_ties_and_normal_taps() {
+        let mut s = surface(Texels::new(1, 1, 2, vec![0, 0, 0, 255, 0, 0, 255, 255], true).unwrap());
+        let mut v = s.corners[0];
+        s.corners.clear();
+        s.triangles.clear();
+        for j in 0..=16 {
+            for i in 0..=16 {
+                v.position = [i as f32, j as f32, (i * j) as f32 * 0.1];
+                s.corners.push(v);
+                if i != 0 && j != 0 {
+                    let k = j * 17 + i;
+                    s.triangles.extend([[k - 18, k - 17, k - 1], [k, k - 17, k - 1]]);
+                }
+            }
+        }
+        s.triangles.push([0, 0, 0]);
+        let g = Grid::new(&s).expect("index this sheet");
+        assert!(g.candidates(7.0, 7.0).unwrap().len() < s.triangles.len() / 4);
+        assert!(g.candidates(f32::MAX, 4.0).is_none());
+        let mut upper = s.clone();
+        for c in &mut upper.corners {
+            c.position[2] += 10.0;
+        }
+        let direct = WaveBody { surfaces: vec![s, upper] };
+        let indexed = direct.clone().indexed();
+        for x in [-1.0, -0.000005, 0.0, 1.99, 2.0, 2.01, 7.5, 8.0, 12.0, 16.0, 16.000005, 17.0] {
+            for y in [0.0, 0.25, 4.0, 7.5, 8.01, 16.0] {
+                for z in [-5.0, 5.0, 30.0] {
+                    for tick in [0, 73] {
+                        let p = [x, y, z];
+                        assert_eq!(indexed.sample(p, tick), direct.sample(p, tick), "{p:?} at {tick}");
+                    }
+                }
+            }
+        }
+        assert!(indexed.sample([-0.000005, 0.25, 0.0], 0).is_some());
+    }
+
+    #[test]
+    fn tiny_and_heavily_overlapping_sheets_keep_the_full_walk() {
+        let mut s = surface(flat([0, 0, 0, 255]));
+        assert!(Grid::new(&s).is_none());
+        s.triangles = s.triangles.repeat(64);
+        assert!(Grid::new(&s).is_none());
+        let direct = WaveBody { surfaces: vec![s] };
+        let indexed = direct.clone().indexed();
+        assert_eq!(indexed.sample([4.0, 4.0, 6.0], 9), direct.sample([4.0, 4.0, 6.0], 9));
     }
 
     #[test]

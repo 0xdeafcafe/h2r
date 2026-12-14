@@ -98,7 +98,7 @@ pub fn body(pack: &Pack, textures: &Textures) -> (WaveBody, usize) {
 pub fn register(pack: &Pack, textures: &Textures) -> usize {
     let (body, skipped) = body(pack, textures);
     if !body.surfaces.is_empty() {
-        bodies().register(Arc::new(body));
+        bodies().register(Arc::new(body.indexed()));
     }
     skipped
 }

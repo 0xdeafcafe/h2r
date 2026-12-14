@@ -45,6 +45,9 @@ macro_rules! steps {
 
 steps! {
     Tick => "tick",
+    Buoyancy => "buoyancy",
+    TickPoses => "tick_poses",
+    TickSound => "tick_sound",
     SceneBegin => "scene_begin",
     Import => "import",
     FrameCopy => "frame_copy",
