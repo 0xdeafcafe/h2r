@@ -198,7 +198,10 @@ impl Start {
         // The rally caption sits below the artwork, after all six possible
         // sandbox overrides, even when the mix fits a single line.
         fields.resize(FIELDS.len() - 1, String::new());
-        fields.push(text_fit::line(&crate::campaign_menu::rally::selected_label(), 220));
+        fields.push(text_fit::line(
+            &crate::campaign_menu::rally::selected_label(),
+            220,
+        ));
         fields
     }
 }
@@ -492,14 +495,23 @@ mod tests {
                         || t.rect[0] < skulls_menu::PICTURE_BOX[2]),
                 "{t:?}"
             );
+            // The guest strips line breaks and wraps at the widget edge.
+            // Measure the lines the player sees, including each single-row cell.
+            let width = i32::from(t.rect[3] - t.rect[1]);
+            let wrapped = crate::ui_kit::spec::wrap(&t.text, width, &text_fit::width);
+            if t.id == "text.level" {
+                assert_eq!(wrapped.len(), 2);
+                assert_eq!(
+                    wrapped.join(" "),
+                    "A long mission title that needs two lines of space"
+                );
+            }
             assert!(
-                t.text
-                    .lines()
-                    .all(|line| text_fit::width(line) <= i32::from(t.rect[3] - t.rect[1])),
+                wrapped.iter().all(|line| text_fit::width(line) <= width),
                 "{t:?}"
             );
             assert!(
-                t.text.lines().count() * 20 <= (t.rect[0] - t.rect[2]) as usize,
+                wrapped.len() * 20 <= (t.rect[0] - t.rect[2]) as usize,
                 "{t:?}"
             );
         }
