@@ -1234,7 +1234,10 @@ fn the_branch_program_holds_both_arms_and_validates() {
         assert!(ps.body.contains("@group(1) @binding(29) var<uniform> xps_dl"));
         assert!(ps.body.contains("@group(1) @binding(28) var<storage, read> xps_dl_clusters"));
         assert!(ps.body.contains("@group(1) @binding(22) var<uniform> xps_lm"), "the arm block keeps its binding");
-        assert!(ps.body.contains("var xps_tex1:"), "the page is bound for the other values");
+        assert!(ps.body.contains("var xps_tex1:"));
+        let sample = if explicit_lod { "textureSampleLevel" } else { "textureSampleBias" };
+        assert!(ps.body.contains(&format!("let dl_page = {sample}(xps_tex1,")));
+        assert!(ps.body.contains("mix(dl_live, dl_mix.rgb, dl_detail), dl_page.a"));
         assert_eq!(ps.body.contains("xps_dl_bump(dl_n, wpos, (i.t0.xy / i.t0.w)"), !explicit_lod, "the bump stage turns the normal");
     }
 }
@@ -1260,7 +1263,11 @@ fn the_dynamic_stage_shades_with_the_smooth_normal() {
         assert!(ps.module().contains("@location(9) n: vec3f"));
         assert!(ps.body.contains("xps_n = v.n;"));
         assert!(ps.body.contains("let dl_n = xps_dl_smooth(dl_g, xps_n, dl_eye);"));
-        assert!(ps.body.contains("xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye)"));
+        if options.dynamic_branch {
+            assert!(ps.body.contains("xps_sun_lift(dl_g, dl_n, dl_eye)"));
+        } else {
+            assert!(ps.body.contains("xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye)"));
+        }
     }
     let retail = psh::translate(&def(), &options(Some(ARM)));
     assert!(!retail.world_normal && !retail.module().contains("@location(9)"));
