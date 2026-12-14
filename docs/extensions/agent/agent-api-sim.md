@@ -132,9 +132,9 @@ live collision.
 | Method | Access | Params |
 |---|---|---|
 | `incursion.status` | read | `{epoch, index}` |
-| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, squad_size, target, objective, sequence?, traversal?}` |
+| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, squad_size, target, objective, sequence?, traversal?, native?}` |
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
-| `incursion.encounter` | act | `{epoch, index, action: "stop"}` or `{epoch, index, action: "status"}` |
+| `incursion.encounter` | act | `{epoch, index, action: "stop", commit?}` or `{epoch, index, action: "status"}` |
 
 `index` increases with each place. Finish the current objective or stop
 its encounter before starting another. `target` and `objective` each
@@ -163,8 +163,24 @@ between calls.
 
 **Traversal** (`traversal: true`) requires zero Clankers. Omit `arrivals`
 or pass `[]`. The host keeps `squad_size` (1–4) and `target` as design
-intent, deploys nobody and refuses redirects. Both modes reject unsupported
-fields, including requests for native actors.
+intent, deploys nobody and refuses redirects.
+
+**Native crews** require `native_ready`. Check `native_refusal` if unavailable.
+Use `traversal: true` to disable the bot pilot, `squad_size: 1`, no arrivals,
+the six solved `to_deck` points and `native: {commit, generation, start, deck}`.
+Use the commit of the last acknowledged portal removal and the generation
+and endpoints from the destination's original `walk` receipt. The host checks
+the live binding, open kit, local player, empty phantom roster and idle wave
+runtime. It places one ally at the seam approach and one defender on dispatch.
+Their fixed slots are `2 * (index - 1)` and the following slot.
+
+Start acknowledges both verified members. Stop requires their original
+`commit` even after the next region publishes. It erases only owned squads
+and waits for cleanup. `native.actors` lists each role, slot, scenario squad,
+palette row, character index, salted actor and unit IDs, team, opposition
+to the local player, position and living state. `native.mobile` stays false.
+Native AI uses its own perception. No wave, redirect or patrol order runs.
+Failed placement stops the encounter without substituting a bot.
 
 **Opposing bot pilot** (`traversal: false`, the default) requires one to
 four distinct `arrivals`, at least `squad_size` (1–4). The host checks the
@@ -192,8 +208,8 @@ Status reports `ready` and `refusal` for host admission. `traversal_ready`
 requires both `ready` and an empty phantom roster. An unmatched index
 returns `phase: "inactive"`. A matching encounter reports
 
-- `mode` (`traversal` or `opposing_bot_pilot`), `traversal`, `phase`
-  (`traversal`, `cue`, `arriving`, `active`, `cleared`, `stopped` or `failed`) and `error`.
+- `mode` (`native`, `traversal` or `opposing_bot_pilot`), `traversal`, `phase`
+  (`placing`, `traversal`, `cue`, `arriving`, `active`, `cleared`, `stopping`, `stopped` or `failed`) and `error`.
 - `sequence`, `objective` (current zone, or last captured on completion),
   `secured` (zone strings in capture order) and `progress` (0–1 for the current hold).
 - `objective_complete`, `reward` (`exit` once earned) and `overshield_awarded`.

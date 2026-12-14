@@ -20,6 +20,64 @@ use std::{collections::VecDeque, sync::mpsc::SyncSender};
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
 
+fn require_native(status: &Value, commit: u64) -> Result<(), String> {
+    let n = &status["native"];
+    if status["mode"] == "native"
+        && status["phase"] == "active"
+        && n["phase"] == "active"
+        && n["commit"] == commit
+        && n["mobile"] == false
+        && n["actors"].as_array().is_some_and(|a| a.len() == 2)
+    {
+        return Ok(());
+    }
+    let reason = status["error"]
+        .as_str()
+        .or_else(|| status["native_refusal"].as_str())
+        .or_else(|| status["phase"].as_str())
+        .unwrap_or("missing roster or receipt");
+    Err(format!("Native Incursion unavailable: {reason}"))
+}
+
+fn stop_request(epoch: u64, index: u32, commit: Option<u64>) -> Value {
+    let mut request = json!({"action":"stop","epoch":epoch,"index":index});
+    if let Some(commit) = commit {
+        request["commit"] = json!(commit);
+    }
+    request
+}
+
+fn native_intent(place: &Place, counts: &Value, index: u32) -> Result<Value, String> {
+    let corridor = &place.report["checks"]["native_corridor"];
+    let walk = &counts["walk"];
+    let commit = counts["commit"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("missing final native region receipt")?;
+    let generation = walk["generation"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or("missing native walk generation")?;
+    if walk["index"] != index || walk["y"] != place.deck[1] as i32 {
+        return Err("wrong native walk binding".into());
+    }
+    for key in ["start", "deck"] {
+        let point = |data: &Value| {
+            serde_json::from_value::<[f32; 3]>(data[key].clone())
+                .map_err(|_| format!("missing native {key}"))
+        };
+        let a = point(walk)?;
+        let b = point(corridor)?;
+        if a.into_iter()
+            .zip(b)
+            .any(|(x, y)| !x.is_finite() || !y.is_finite() || (x - y).abs() > 0.06)
+        {
+            return Err(format!("native {key} does not match solved ground"));
+        }
+    }
+    Ok(json!({"commit":commit,"generation":generation,"start":walk["start"],"deck":walk["deck"]}))
+}
+
 fn require_traversal(status: &Value) -> Result<(), String> {
     if status["phase"] == "traversal"
         && status["traversal"] == true
@@ -168,6 +226,8 @@ fn open_portal(
 struct Run {
     epoch: u64,
     traversal: bool,
+    native: bool,
+    native_commit: Option<u64>,
     revision: u64,
     index: u32,
     place: Place,
@@ -188,6 +248,8 @@ impl Run {
         Ok(Self {
             epoch,
             traversal,
+            native: false,
+            native_commit: None,
             revision: 0,
             index: 0,
             journey_counts: Counts::default().including(&place)?,
@@ -327,7 +389,7 @@ impl Run {
         let mut obs = json!({
             "run":config.run_id,"epoch":self.epoch,"revision":self.revision,
             "observation":id,"tick":tick,"index":self.index,"observe_only":config.observe_only,
-            "mode":config.mode(),"traversal":self.traversal,
+            "mode":config.mode(),"traversal":self.traversal && !self.native,"native":self.native,
             "player":{"position":sample.pos,"in_vehicle":sample.in_vehicle,"dead":sample.dead,"zone":zone},
             "place":if config.observe_only {json!("pad")} else if self.index == 0 {json!("canyon")}
                 else {self.place.report["design"].clone()},
@@ -479,7 +541,9 @@ impl Run {
             return Ok(());
         }
         let status = link.call(STATUS, json!({"epoch":self.epoch,"index":self.index}))?;
-        if self.traversal {
+        if let Some(commit) = self.native_commit {
+            require_native(&status, commit)?;
+        } else if self.traversal {
             require_traversal(&status)?;
         }
         if matches!(
@@ -618,6 +682,7 @@ impl Run {
         // replies. The next frame may be delayed or cancelled, but that
         // cannot undo this commit. No fallible calls before accounting.
         let retiring = self.live().then_some(self.index);
+        let retiring_commit = self.native_commit.take();
         let why = if self.index == 0 {
             "canyon_exit"
         } else if self.encounter["objective_complete"] == true {
@@ -688,7 +753,7 @@ impl Run {
         if let Some(previous) = retiring {
             link.call(
                 ENCOUNTER,
-                json!({"action":"stop","epoch":self.epoch,"index":previous}),
+                stop_request(self.epoch, previous, retiring_commit),
             )?;
         }
         if !settled? || !shared.lock().unwrap().active() {
@@ -705,14 +770,22 @@ impl Run {
         } else {
             self.place.arrivals.as_slice()
         };
-        let result = link.call(
-            ENCOUNTER,
-            json!({"action":"start","epoch":self.epoch,"index":index,
+        let mut request = json!({"action":"start","epoch":self.epoch,"index":index,
             "yard":self.place.yard,"deck":self.place.deck,"exit":self.place.exit,
             "arrivals":arrivals,"to_deck":deck_route(&self.place, self.traversal),"squad_size":plan.squad_size,
             "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
-            "traversal":self.traversal}),
-        );
+            "traversal":self.traversal});
+        if self.native {
+            let intent = native_intent(&self.place, &counts, index)?;
+            self.native_commit = intent["commit"].as_u64();
+            request["native"] = intent;
+            request["squad_size"] = json!(1);
+        }
+        if !shared.lock().unwrap().active() {
+            self.native_commit = None;
+            return Ok(());
+        }
+        let result = link.call(ENCOUNTER, request);
         self.encounter = match result {
             Ok(status) => status,
             Err(error) => {
@@ -721,7 +794,9 @@ impl Run {
                 let status = link.call(STATUS, json!({"epoch":self.epoch,"index":index}))?;
                 if status["phase"] == "inactive" {
                     if self.traversal {
-                        return Err(format!("Incursion traversal {index} refused: {error}"));
+                        self.native_commit = None;
+                        let mode = if self.native { "native" } else { "traversal" };
+                        return Err(format!("Incursion {mode} {index} refused: {error}"));
                     }
                     shared
                         .lock()
@@ -740,7 +815,9 @@ impl Run {
                 }
             }
         };
-        if self.traversal {
+        if let Some(commit) = self.native_commit {
+            require_native(&self.encounter, commit)?;
+        } else if self.traversal {
             require_traversal(&self.encounter)?;
         }
         Ok(())
@@ -769,6 +846,12 @@ pub(super) fn drive(
                 .unwrap_or("Start a fresh private Incursion host")
                 .into());
         }
+        if config.native && host["native_ready"] != true {
+            return Err(host["native_refusal"]
+                .as_str()
+                .unwrap_or("Host lacks native Incursion support")
+                .into());
+        }
         if config.traversal && host["traversal_ready"] != true {
             return Err(
                 "Traversal needs a compatible private Incursion host with zero Clankers".into(),
@@ -787,6 +870,7 @@ pub(super) fn drive(
         }
     }
     let mut run = Run::new(epoch, config.traversal)?;
+    run.native = config.native;
     run.director = config.neural_seed.map(|_| Director::default());
     let first = driver::sample(link, epoch, None)?;
     if !config.observe_only
@@ -831,11 +915,8 @@ pub(super) fn drive(
     }
     let result = run.play(link, shared, config, &tx, first.tick);
     // Only retire this run's encounter. Keep every committed surface.
-    if run.live() {
-        let stopped = link.call(
-            ENCOUNTER,
-            json!({"action":"stop","epoch":epoch,"index":run.index}),
-        );
+    if run.live() || run.native_commit.is_some() {
+        let stopped = link.call(ENCOUNTER, stop_request(epoch, run.index, run.native_commit));
         if let Err(error) = stopped {
             shared
                 .lock()

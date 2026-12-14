@@ -207,6 +207,8 @@ enum Fault {
     RejectSecondStart,
     DefeatedThenRefused,
     EndFirst(&'static str),
+    Native,
+    MissingWebCommit,
 }
 
 struct Game {
@@ -217,6 +219,8 @@ struct Game {
     handover: bool,
     fresh_position: bool,
     bytes: usize,
+    staged: Vec<u8>,
+    webs: usize,
     commits: usize,
     starts: Vec<Value>,
     redirects: usize,
@@ -232,7 +236,7 @@ impl Game {
         let obs = state.observation.clone();
         if state.info["source"] == "neural" {
             assert!(!state.session_open && state.push.is_none());
-            assert_eq!(obs["traversal"], true);
+            assert_eq!(obs["traversal"], state.info["native"] != true);
             assert_eq!(obs["can_redirect"], false);
             if self.tick == 42 {
                 assert_eq!(obs["index"], 2);
@@ -272,7 +276,7 @@ impl Game {
                 assert_eq!(obs["index"], 1);
                 assert_eq!(obs["tick"], 106);
                 assert_eq!(obs["encounter"]["at"]["map_ticks"], 103);
-                assert_eq!(obs["player"]["position"][0].as_f64(), Some(169.0));
+                assert_eq!(obs["player"]["position"][0].as_f64(), Some(209.0));
                 let events = obs["events"].as_array().unwrap();
                 assert!(
                     events
@@ -417,9 +421,9 @@ impl GameLink for Game {
                     6 => 26,
                     12 => 60,
                     18 => 90,
-                    24 => 160,
-                    42.. if self.fault == Fault::DefeatedThenRefused => 700,
-                    _ => 430,
+                    24 => 200,
+                    42.. if self.fault == Fault::DefeatedThenRefused => 712,
+                    _ => 456,
                 };
                 let x = if self.fresh_position { x + 9 } else { x };
                 let parent = (self.tick == 6).then_some("0x0002");
@@ -442,13 +446,31 @@ impl GameLink for Game {
             }
             "world.instances" => json!({"instances":[]}),
             "edit.stage.put" => {
-                self.bytes += STANDARD
-                    .decode(params["bytes"].as_str().unwrap())
-                    .unwrap()
-                    .len();
+                let chunk = STANDARD.decode(params["bytes"].as_str().unwrap()).unwrap();
+                self.bytes += chunk.len();
+                if matches!(self.fault, Fault::Native | Fault::MissingWebCommit) {
+                    self.staged.extend_from_slice(&chunk);
+                }
                 json!({"stage":1,"len":self.bytes})
             }
             "world.region.set" => {
+                if let Some(ids) = params["remove_instances"].as_array() {
+                    assert_eq!(
+                        ids,
+                        &[json!(format!(
+                            "live.{}.web.{}:0",
+                            self.commits - 2,
+                            self.webs % 3
+                        ))]
+                    );
+                    self.webs += 1;
+                    let mut receipt = json!({"at":{"map_ticks":now+71},"removed_instances":1,
+                        "commit":self.commits*10+self.webs%3+if self.webs%3==0{3}else{0}});
+                    if self.fault == Fault::MissingWebCommit && self.webs == 3 {
+                        receipt["commit"] = Value::Null;
+                    }
+                    return Ok(receipt);
+                }
                 self.bytes = 0;
                 if self.fault == Fault::StopAtProbe && self.commits == 1 {
                     return Err("proposal refused before Stop".into());
@@ -459,7 +481,23 @@ impl GameLink for Game {
                 }
                 self.commits += 1;
                 self.handover = self.commits > 1;
-                json!({"live_patches":self.commits,"at":{"map_ticks":now+if self.handover {71} else {0}}})
+                let mut receipt = json!({"live_patches":self.commits,"commit":self.commits*10,
+                    "at":{"map_ticks":now+if self.handover {71} else {0}}});
+                if !self.staged.is_empty() {
+                    let staged: Value =
+                        serde_json::from_slice(&std::mem::take(&mut self.staged)).unwrap();
+                    if self.handover {
+                        let index = self.commits - 1;
+                        assert_eq!(staged["walk"]["index"], index);
+                        let y = staged["walk"]["y"].as_i64().unwrap();
+                        let x = 224 + 256 * (index - 1);
+                        receipt["walk"] = json!({"index":index,"generation":index,"y":y,
+                            "start":[x+63,y,4.0],"deck":[x+116,y,7.5]});
+                    } else {
+                        assert!(staged.get("walk").is_none());
+                    }
+                }
+                receipt
             }
             "incursion.status" | "incursion.encounter" => {
                 assert_eq!(params["epoch"], 17);
@@ -471,7 +509,7 @@ impl GameLink for Game {
                             .last()
                             .is_none_or(|start| start["index"] != index) =>
                     {
-                        return Ok(json!({"phase":"inactive","ready":true,
+                        return Ok(json!({"phase":"inactive","ready":true,"native_ready":true,
                             "traversal_ready":self.fault != Fault::Occupied}));
                     }
                     "status" if index == 1 && self.fault == Fault::DefeatedThenRefused => {
@@ -495,11 +533,25 @@ impl GameLink for Game {
                     }
                     "start" => self.starts.push(params.clone()),
                     "redirect" => self.redirects += 1,
-                    "stop" => self.stops.push(index),
+                    "stop" => {
+                        if self.fault == Fault::Native {
+                            assert_eq!(
+                                params["commit"],
+                                self.starts.last().unwrap()["native"]["commit"]
+                            );
+                        }
+                        self.stops.push(index)
+                    }
                     "status" => {}
                     _ => panic!(),
                 }
                 let plan = self.starts.last().unwrap();
+                if self.fault == Fault::Native {
+                    return Ok(json!({"mode":"native","phase":"active","traversal":false,
+                        "native":{"commit":plan["native"]["commit"],"phase":"active","mobile":false,"actors":[{},{}]},
+                        "objective":plan["objective"],"sequence":plan["sequence"],"secured":[],
+                        "objective_complete":self.tick>=36 && index==1,"alive":2,"at":{"map_ticks":now}}));
+                }
                 let traversal = plan["traversal"] == true;
                 let relay = plan["sequence"] == "relay" && self.tick >= 30;
                 let complete = self.tick >= 36 && self.starts.len() == 1;
@@ -515,6 +567,25 @@ impl GameLink for Game {
             _ => panic!("unexpected game call {method}"),
         })
     }
+}
+
+#[test]
+fn native_handover_uses_last_web_commit_and_retires_each_original_nonce() {
+    let (game, _, result) = trial_source(false, Fault::Native, true, Some(42));
+    result.unwrap();
+    assert_eq!(game.webs, 6);
+    assert_eq!(game.stops, [1, 2]);
+    assert_eq!(game.starts.len(), 2);
+    for (i, p) in game.starts.iter().enumerate() {
+        assert_eq!(p["native"]["commit"], 23 + i * 10);
+        assert_eq!(p["native"]["generation"], i + 1);
+        assert_eq!(p["squad_size"], 1);
+        assert_eq!(p["arrivals"], json!([]));
+    }
+    let (game, _, result) = trial_source(false, Fault::MissingWebCommit, true, Some(42));
+    assert!(result.unwrap_err().contains("missing native region commit"));
+    assert!(game.starts.is_empty());
+    assert_eq!(game.commits, 2);
 }
 
 fn trial(observe_only: bool, fault: Fault) -> (Game, Vec<Value>) {
@@ -547,6 +618,7 @@ fn trial_source(
         dir: dir.path().to_owned(),
         observe_only,
         traversal,
+        native: matches!(fault, Fault::Native | Fault::MissingWebCommit),
         scripted: neural_seed.is_none(),
         neural_seed,
         ..Default::default()
@@ -559,6 +631,8 @@ fn trial_source(
         handover: false,
         fresh_position: false,
         bytes: 0,
+        staged: Vec::new(),
+        webs: 0,
         commits: 0,
         starts: vec![],
         redirects: 0,

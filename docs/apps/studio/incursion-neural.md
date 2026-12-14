@@ -1,6 +1,6 @@
 # Incursion neural traversal
 
-Status: Studio composes routes offline and runs active traversal on a paired private host. Native actors and standalone play remain [design targets](director.md#incursion-design-target).
+Status: Studio composes routes offline and runs traversal or native encounters on a prepared private host. Native travel remains a [design target](director.md#incursion-design-target).
 Code: [Composition and observations](../../../crates/apps/studio/src/director/live/creative.rs), [policy](../../../crates/apps/studio/src/director/live/creative/policy.rs) and [publication](../../../crates/apps/studio/src/director/live/play.rs).
 Tests: `incursion_compose_replays_checked_geometry_offline` and `incursion_neural_requires_seeded_live_traversal` in `crates/apps/studio/src/api/director.rs`.
 Switch: none.
@@ -9,6 +9,7 @@ Switch: none.
 |---|---|
 | `{"action":"compose","seed":42,"signals":[[1,1,0,0,0,0],[0,0,1,0,1,1]]}` | Solve two destinations offline. The first responds to a high drive, the second to exploration on foot and a return to the deck. |
 | `{"action":"start","source":"neural","seed":42}` | Publish the canyon, observe the player and plan the next place during play. |
+| `{"action":"start","source":"neural","seed":42,"population":"native"}` | Require an open kit and bind a local crew member and a defender to each published crossing. |
 | `{"action":"status"}` | Read the seed, mode, evidence, current and pending plans, and the source of the last published place. |
 | `{"action":"stop"}` | End the run and leave the published ground in place. |
 
@@ -17,8 +18,12 @@ with zero Clankers. Studio requires `incursion.status.traversal_ready`.
 The [host](../../extensions/agent/agent-api-sim.md#incursion-encounters)
 runs captures and rewards. Studio opens the earned gates.
 
-The neural source always plays traversal. It sends no opponents or redirects,
-opens no Rush session or match socket and calls no language model.
+The neural source defaults to traversal. Native play requires `native_ready`
+and a matching walk receipt. The host verifies both actor identities,
+class and team before acknowledging the encounter. Each handover retires
+the previous pair with their original commit. A placement failure ends the
+run. The two sides use native perception without a scripted patrol.
+Neither mode opens a Rush session or match socket or calls a language model.
 Both `start` and `compose` require an unsigned 32-bit seed.
 
 ## What informs a proposal
