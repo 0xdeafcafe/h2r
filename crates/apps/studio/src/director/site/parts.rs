@@ -15,15 +15,15 @@ const EPS: f64 = 1.0e-7;
 /// Corners closer than this are one corner.
 const MERGE: f64 = 1.0e-6;
 /// The floor slab's top above the lowest ground under a room.
-pub const FLOOR_TOP: f64 = 0.1;
+pub const FLOOR_TOP: f64 = 0.03;
 /// Roof and platform slab thickness of a room and a tower.
-const SLAB: f64 = 0.3;
+const SLAB: f64 = 0.1;
 /// A tower's parapet: height and thickness; its leg: a side.
-const PARAPET_H: f64 = 1.0;
-const PARAPET_T: f64 = 0.2;
-const LEG: f64 = 0.5;
+const PARAPET_H: f64 = 0.35;
+const PARAPET_T: f64 = 0.08;
+const LEG: f64 = 0.2;
 /// The gap a tower's parapet leaves at its south-east corner.
-const GAP: f64 = 2.0;
+const GAP: f64 = 0.7;
 /// The most doors a room has.
 pub const MAX_DOORS: usize = 8;
 /// The most faces a rock has, and the fewest.
@@ -320,17 +320,27 @@ pub struct Door {
     /// Along the side, from its middle, as a part of its length.
     #[serde(default)]
     pub offset: f32,
+    #[serde(default = "door_width")]
     pub width: f32,
-    /// Default 2.4 wu, or the room's height less 0.3.
+    /// Default 0.95 wu, or the room's height less 0.1.
     #[serde(default)]
     pub height: Option<f32>,
 }
 
 fn thick() -> f32 {
-    0.4
+    0.15
 }
 fn slab_thick() -> f32 {
-    0.3
+    0.1
+}
+fn door_width() -> f32 {
+    0.7
+}
+fn cover_height() -> f32 {
+    0.4
+}
+fn room_height() -> f32 {
+    1.3
 }
 fn yes() -> bool {
     true
@@ -347,6 +357,7 @@ pub enum Part {
         #[serde(default)]
         yaw_deg: f32,
         length: f32,
+        #[serde(default = "cover_height")]
         height: f32,
         #[serde(default = "thick")]
         thick: f32,
@@ -357,6 +368,7 @@ pub enum Part {
         #[serde(default)]
         yaw_deg: f32,
         size: [f32; 2],
+        #[serde(default = "room_height")]
         height: f32,
         #[serde(default = "thick")]
         wall: f32,
@@ -402,10 +414,10 @@ fn door_plan(size: [f32; 2], wall: f32, height: f32, doors: &[Door]) -> Result<[
     for (i, door) in doors.iter().enumerate() {
         let name = |f: &str| format!("doors[{i}].{f}");
         num(&name("offset"), door.offset, -0.5, 0.5)?;
-        num(&name("width"), door.width, 1.5, 8.0)?;
-        let top = height - 0.3;
-        let h = door.height.unwrap_or(top.min(2.4));
-        num(&name("height"), h, 1.8, top)?;
+        num(&name("width"), door.width, 0.5, 8.0)?;
+        let top = height - 0.1;
+        let h = door.height.unwrap_or(top.min(0.95));
+        num(&name("height"), h, 0.8, top)?;
         let (k, len, lo, hi) = match door.side {
             Side::N => (0, w, -w / 2.0, w / 2.0),
             Side::E => (1, d, -d / 2.0 + t, d / 2.0 - t),
@@ -414,15 +426,15 @@ fn door_plan(size: [f32; 2], wall: f32, height: f32, doors: &[Door]) -> Result<[
         };
         let c = f64::from(door.offset) * len;
         let half = f64::from(door.width) / 2.0;
-        if c - half < lo + 0.3 || c + half > hi - 0.3 {
+        if c - half < lo + 0.1 || c + half > hi - 0.1 {
             return Err(format!("doors[{i}]: does not fit inside its wall; narrow it or move its offset"));
         }
         by[k].push(Span { a: c - half, b: c + half, h: f64::from(h) });
     }
     for (k, side) in by.iter_mut().enumerate() {
         side.sort_by(|x, y| x.a.total_cmp(&y.a));
-        if side.windows(2).any(|p| p[1].a < p[0].b + 0.3) {
-            return Err(format!("doors: two on side {} are closer than 0.3 wu", ["n", "e", "s", "w"][k]));
+        if side.windows(2).any(|p| p[1].a < p[0].b + 0.1) {
+            return Err(format!("doors: two on side {} are closer than 0.1 wu", ["n", "e", "s", "w"][k]));
         }
     }
     Ok(by)
@@ -447,8 +459,8 @@ impl Part {
             Part::Wall { from, to, height, thick } => {
                 pos("from", *from)?;
                 pos("to", *to)?;
-                num("height", *height, 0.5, 12.0)?;
-                num("thick", *thick, 0.2, 2.0)?;
+                num("height", *height, 0.2, 12.0)?;
+                num("thick", *thick, 0.1, 2.0)?;
                 if (to[0] - from[0]).hypot(to[1] - from[1]) < 0.2 {
                     return Err("from and to: at least 0.2 wu apart".to_owned());
                 }
@@ -456,22 +468,22 @@ impl Part {
             Part::Cover { at, yaw_deg, length, height, thick } => {
                 pos("at", *at)?;
                 num("yaw_deg", *yaw_deg, -3600.0, 3600.0)?;
-                num("length", *length, 1.0, 8.0)?;
-                num("height", *height, 0.6, 1.6)?;
-                num("thick", *thick, 0.2, 2.0)?;
+                num("length", *length, 0.5, 8.0)?;
+                num("height", *height, 0.25, 1.6)?;
+                num("thick", *thick, 0.1, 2.0)?;
             }
             Part::Slab { at, size, z, thick } => {
                 pos("at", *at)?;
-                size.iter().try_for_each(|v| num("size", *v, 1.0, 40.0))?;
+                size.iter().try_for_each(|v| num("size", *v, 0.5, 40.0))?;
                 num("z", *z, 0.0, 30.0)?;
-                num("thick", *thick, 0.1, 2.0)?;
+                num("thick", *thick, 0.05, 2.0)?;
             }
             Part::Room { at, yaw_deg, size, height, wall, doors, .. } => {
                 pos("at", *at)?;
                 num("yaw_deg", *yaw_deg, -3600.0, 3600.0)?;
-                size.iter().try_for_each(|v| num("size", *v, 4.0, 40.0))?;
-                num("height", *height, 2.5, 8.0)?;
-                num("wall", *wall, 0.2, 2.0)?;
+                size.iter().try_for_each(|v| num("size", *v, 2.0, 40.0))?;
+                num("height", *height, 1.0, 8.0)?;
+                num("wall", *wall, 0.1, 2.0)?;
                 if *wall > size[0].min(size[1]) / 4.0 {
                     return Err("wall: at most a quarter of the room's smaller side".to_owned());
                 }
@@ -484,24 +496,24 @@ impl Part {
                 from.iter().chain(to).try_for_each(|v| num("from and to", *v, -LOCAL, LOCAL))?;
                 num("from z", from[2], -5.0, 30.0)?;
                 num("to z", to[2], -5.0, 30.0)?;
-                num("width", *width, 1.5, 10.0)?;
+                num("width", *width, 0.6, 10.0)?;
                 let run = (to[0] - from[0]).hypot(to[1] - from[1]);
-                if !(1.0..=80.0).contains(&run) {
-                    return Err(format!("from and to: {run} wu apart in x and y, outside 1 to 80"));
+                if !(0.5..=80.0).contains(&run) {
+                    return Err(format!("from and to: {run} wu apart in x and y, outside 0.5 to 80"));
                 }
             }
             Part::Tower { at, size, height, .. } => {
                 pos("at", *at)?;
-                size.iter().try_for_each(|v| num("size", *v, 3.0, 20.0))?;
-                num("height", *height, 3.0, 14.0)?;
+                size.iter().try_for_each(|v| num("size", *v, 1.2, 20.0))?;
+                num("height", *height, 1.0, 14.0)?;
             }
             Part::Rocks { at, radius, count, size } => {
                 pos("at", *at)?;
-                num("radius", *radius, 2.0, 40.0)?;
+                num("radius", *radius, 1.0, 40.0)?;
                 if !(1..=24).contains(count) {
                     return Err(format!("count: {count} is outside 1 to 24"));
                 }
-                size.iter().try_for_each(|v| num("size", *v, 0.5, 6.0))?;
+                size.iter().try_for_each(|v| num("size", *v, 0.2, 6.0))?;
                 if size[0] > size[1] {
                     return Err("size: [min, max] with min at most max".to_owned());
                 }
@@ -619,10 +631,10 @@ fn ramp(ctx: &Ctx<'_>, from: [f32; 3], to: [f32; 3], width: f32, out: &mut Vec<S
     let base = ctx.probe.at(a)?;
     let (zf, zt) = (base + f(from[2]), base + f(to[2]));
     let bottom = g - ctx.sink;
-    if zf.min(zt) < bottom + 0.1 {
-        return Err("its low end is not 0.1 wu above where its base sinks; raise its z".to_owned());
+    if zf.min(zt) < bottom + 0.05 {
+        return Err("its low end is not 0.05 wu above where its base sinks; raise its z".to_owned());
     }
-    let top = zf.max(zt) + 1.0;
+    let top = zf.max(zt) + 0.3;
     let block = r.solid(bottom, top, Role::Floor).poly;
     // The slope's plane: z = zf + (zt - zf) * s / run along the ramp.
     let slope = (zt - zf) / run;

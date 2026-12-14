@@ -643,7 +643,7 @@ fn the_new_limits_are_refused() {
     refused(&with(road(&pts[..1], 6.0)), "points");
     refused(&with(road(&[[0.0, 0.0]; 17], 6.0)), "points");
     refused(&with(road(&[[1.0, 1.0], [1.0, 1.0]], 6.0)), "differ");
-    refused(&with(r(2.9, 3.0, 12.0)), "width");
+    refused(&with(r(1.9, 3.0, 12.0)), "width");
     refused(&with(r(16.5, 3.0, 12.0)), "width");
     refused(&with(r(6.0, -1.0, 12.0)), "shoulder");
     refused(&with(r(6.0, 3.0, 31.0)), "grade_deg");
@@ -685,7 +685,7 @@ fn the_new_features_read_from_json_with_their_defaults() {
     }))
     .unwrap();
     let Feature::Road { shoulder, grade_deg, z, .. } = &s.features[0] else { panic!() };
-    assert_eq!((*shoulder, *grade_deg, *z), (3.0, 12.0, None));
+    assert_eq!((*shoulder, *grade_deg, *z), (2.0, 12.0, None));
     assert!(s.relief.ridged && s.materials.peak_z == Some(9.0));
     assert!(serde_json::from_value::<Spec>(
         json!({"features": [{"kind": "road", "points": [[0, 0], [9, 0]], "width": 4, "camber": 1}]})
