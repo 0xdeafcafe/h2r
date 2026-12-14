@@ -518,7 +518,7 @@ pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
 /// One hop along the chain from the bench in front, through the one
 /// resolver ([`App::hop_to`]).
 pub(super) fn hop(app: &mut App, a: Address) {
-    app.hop_to(a, "primary");
+    app.hop_lens_to(a, "primary");
 }
 
 /// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,

@@ -269,7 +269,7 @@ fn speed(app: &App) -> f32 {
 /// The page key of a tag of the open map (`tag:<group>:<path>`).
 fn tag_key(app: &App, id: map::TagId) -> String {
     let t = app.tags.tag(id).unwrap();
-    format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name)
+    format!("tag:{}:{}", ::tags::defs::fourcc_text(t.group), t.name)
 }
 
 /// A drag on a number row writes every frame with the row's merge key

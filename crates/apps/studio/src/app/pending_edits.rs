@@ -583,7 +583,7 @@ impl App {
     /// action stays held and the list says why under the row.
     pub fn review_pending(&mut self, edit: &PendingEdit) {
         let held = self.pending.take();
-        let Err(why) = self.review_go(edit) else {
+        let Err(why) = self.review_row_go(edit) else {
             return;
         };
         // A page that asked a question of its own keeps it.
@@ -597,7 +597,7 @@ impl App {
 
     /// Go to `edit`'s draft: its page ([`App::open_page`]) and the draft
     /// on it. `Err` says why it cannot be shown now.
-    fn review_go(&mut self, edit: &PendingEdit) -> Result<(), String> {
+    fn review_row_go(&mut self, edit: &PendingEdit) -> Result<(), String> {
         match edit {
             PendingEdit::Tool(tool) => self.bring_tool_forward(*tool),
             PendingEdit::Strings { map, language, package, .. } => {

@@ -2125,16 +2125,6 @@ impl Cx<'_, '_> {
         }));
     }
 
-    /// **Show bytes**: element `i`'s bytes in the Bytes lens, opened once.
-    fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
-        self.st.bytes = Some(Element {
-            tag: self.tag,
-            at: list.address + i * child.size,
-            layout: child.clone(),
-        });
-        self.st.open_bytes.set(true);
-    }
-
     /// The fields of element `i`, under its path.
     fn open_element(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
         let _id = self.ui.push_id(i as usize);
