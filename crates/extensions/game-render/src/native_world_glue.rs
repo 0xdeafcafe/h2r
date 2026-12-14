@@ -1281,7 +1281,7 @@ impl native_render::stage::Stage for WorldPass {
 
     fn layer(&self) -> Option<u8> { Some(3) }
 
-    fn mirrors(&self) -> bool { true }
+    fn mirrors(&self) -> bool { self.work == WorldWork::Geometry }
 
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
@@ -1292,6 +1292,7 @@ impl native_render::stage::Stage for WorldPass {
     /// The accumulation target when the view's selection samples it, or a
     /// reflection of this world may ([`world_samples`]).
     fn samples(&self) -> Vec<frame_types::TargetRef> {
+        if self.work == WorldWork::SunOnly { return Vec::new(); }
         world_samples(
             self.selection.texaccum.is_some(),
             self.ready.texaccum.load(Ordering::Relaxed),
@@ -1307,7 +1308,7 @@ impl native_render::stage::Stage for WorldPass {
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
         // The Halo 3 surfaces drawn after it in the view take its lights.
-        h3_render::lights::set_view(self.view);
+        if self.work == WorldWork::Geometry { h3_render::lights::set_view(self.view); }
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world: geometry not uploaded at the stage") };
         if self.work == WorldWork::SunOnly {
@@ -1441,6 +1442,8 @@ impl WorldPass {
     fn record_sun(
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, request: &ViewInputs,
     ) -> native_render::stage::StageWork {
+        // Retail has no moving map to update. Keep its no-world light notes.
+        if t.lighting != gfx::external::Lighting::Dynamic { return skipped(); }
         let view = ViewInputs { size: t.size, ..*request };
         let Some(sun) = self.sun_frame(gpu, t, &view) else { return skipped() };
         let writes: Vec<_> = sun.writes.iter().map(|(dst, offset, bytes)| {
