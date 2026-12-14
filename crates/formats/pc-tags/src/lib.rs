@@ -27,6 +27,8 @@ mod disc_tests;
 /// A tag's raw resources between the Xbox and PC forms ([`raws::to_xbox`],
 /// [`raws::to_pc`]).
 pub mod raws;
+#[cfg(test)]
+mod raws_tests;
 /// A PC map's tags read into position-free trees ([`source::PcSource`]).
 pub mod source;
 #[cfg(test)]

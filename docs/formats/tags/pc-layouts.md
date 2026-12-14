@@ -1,7 +1,7 @@
 # Halo 2 PC tag layouts (`pc-tags`)
 
-Status: Partly built. The table, the PC schemas, element and whole-tag conversion, reading a map into tag trees and laying tags out as a map are built and checked on the owner's Vista maps; the MCC edits are not verified, and no laid-out map has been loaded by a PC engine.
-Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/convert.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/convert_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`, `crates/formats/pc-tags/src/disc_tests.rs`.
+Status: Partly built. The table, the PC schemas, element and whole-tag conversion, Vista raw-resource conversion, reading a map into tag trees and laying tags out as a map are built and checked on the owner's Vista maps; the MCC edits are not verified, MCC raw resources are refused, and no laid-out map has been loaded by a PC engine.
+Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/convert.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/raws.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/convert_tests.rs`, `crates/formats/pc-tags/src/raws_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`, `crates/formats/pc-tags/src/disc_tests.rs`.
 Switch: none.
 
 Halo 2 Vista and Halo 2 in MCC keep most Xbox tag layouts. `pc-tags` writes
@@ -202,12 +202,42 @@ to_xbox(Mcc)   MCC  --undo mcc-----> Vista --undo vista-> Xbox
 | `jmad` | Vista step through `tags::pc_anim` (`to_pc`, `from_pc`); MCC edits after it |
 | `replace` group other than `jmad` (`spas`, `vrtx`, `mcsr`; MCC also `snd!`, `ugh!`) | refused, naming the group: the PC form is not a conversion, take the tag from the target |
 | Group with no entry, alias body | returned unchanged |
-| Raw resources | bytes not converted (bitmap and geometry raws keep their Xbox form); `Value::Raw` fields move like any field |
+| Raw resources | bytes not converted here (bitmap and geometry raws keep their form); `Value::Raw` fields move like any field. [Converting raw resources](#converting-raw-resources) is the step after |
 
 `to_pc` then `to_xbox` gives the tree back, less what an edit does not
 copy (**Test**: `to_pc_then_to_xbox_restores_the_tree`,
 `a_dropped_field_loses_its_subtree`, `jmad_round_trips_through_pc_anim`
 in `src/convert_tests.rs`).
+
+## Converting raw resources
+
+`raws::to_pc(tag, kind, raw)` and `raws::to_xbox(tag, kind, raw)`
+(`src/raws.rs`) take a tag already in the target layout and put its
+resource bytes in the target form. `raw` reads a resource the tree names.
+The result is a `Resources`: the tag, and each resource made with the
+`RawRes` the tree names.
+
+| Group | Resource | Xbox to Vista | Vista to Xbox | Fields written |
+|---|---|---|---|---|
+| `bitm` | each image's LODs (`+0x44` elements, pointers `+0x1c`, sizes `+0x34`) | `pc_bitmap::to_pc`, then `pack_vista` | `unpack_vista`, then `pc_bitmap::from_pc` | each LOD's size; format `+0xc`, flags `+0xe`, `mip_count` `+0x14` from LOD 0 |
+| `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | each geometry block info (raw pointer, then a table of 16-byte resources `+0x10` after it) whose bytes start `blkh` | `pc_geometry::to_pc` | `pc_geometry::from_pc`; `mode` sections (`+0x24`) give `Packing` from their flags `+0x1a`, others `Packing::NONE` | block size `+4`, section size `+8`, resource area size `+0xc`, the table and its count `+0x10` |
+
+| Case | Result |
+|---|---|
+| LOD `n` of an image | the chain from level `n`: dimensions halved `n` times, `mip_count - n` |
+| Image with no LOD 0 resource | left as it is |
+| P8 bump to Vista | refused, naming the tag: the game's bump palette is not given |
+| A vertex kind `pc_geometry` refuses | refused, naming the tag, the block and the kind |
+| A resource `raw` cannot read (a shared cache not given) | refused, naming the tag, the raw and its file |
+| A converted resource | a new `RawRes` (`Origin::Local`, length, SHA-256) at the same index of `tree.raws` |
+| Unchanged bytes, a raw that is not a geometry block, a group outside the six, a tag with no raws, an alias | left as it is |
+| `PcKind::Mcc` with resources in the six groups | refused, naming MCC: MCC's bitmap storage is not settled ([pc-bitmaps.md](pc-bitmaps.md)), and `pc_geometry` is Vista's |
+| A raw longer than its size field | cut to the size first |
+
+`to_pc` then `to_xbox` gives the tree and bytes back for pictures that
+need no widening and for every stream `pc_geometry` converts; a widened
+picture (A4R4G4B4 to A8R8G8B8) stays wide on the way back (**Test**:
+`src/raws_tests.rs`).
 
 ## Checked on the owner's maps
 
@@ -220,6 +250,7 @@ The ignored tests of `src/disc_tests.rs` run on the maps of `H2_PC_MAPS`
 | `the_owners_maps_lay_out_again_as_the_same_tags` | read, `to_pc_set`, build, parse, read | every tag the same (**V**) |
 | `the_owners_tags_convert_to_the_xbox_layout_and_back` | `to_xbox` then `to_pc` on every own tag | none fails; 1911 tags of 2062 convert, 1136 come back the same, 775 lose only the bytes and fields Vista added (`bitm`, `shad`, `hudg`); 150 `spas` and `vrtx` and the `mcsr` are refused (**V**) |
 | `the_owners_maps_against_the_xbox_tag_store` | with `H2_TAGS`, the Xbox tag store: the shared tags each map names, and each own tag in the Xbox layout against the store's tag of its name | a measurement, in the note |
+| `the_owners_resources_convert_to_xbox` | `convert::to_xbox`, then `raws::to_xbox`, on every own `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | a measurement: per group converted, resources made, refused with the first reason; not yet run |
 
 ## Left out
 
@@ -234,6 +265,7 @@ The ignored tests of `src/disc_tests.rs` run on the maps of `H2_PC_MAPS`
 
 ## Not verified
 
+- Whether Halo 2 Vista draws a picture or section converted by `raws::to_pc`, and whether `raws::to_xbox` succeeds on the owner's maps (`the_owners_resources_convert_to_xbox` has not run).
 - Every MCC edit: no MCC map has been read.
 - `DECR` and the `scnr` decorator cache blocks on Vista.
 - Whether the havok size and count words hold the same values on MCC.
