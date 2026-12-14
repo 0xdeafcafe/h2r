@@ -632,7 +632,8 @@ impl MapCache {
 /// `map_image` through `maps`, else its default in `d`), the four SH
 /// layers `sh` and the SH sampler; with the material's moving colours
 /// ([`crate::colour_fns::Live`]) when it has any, for the caller to write
-/// each frame.
+/// each frame. Charted panels also retain the handles needed to bind a
+/// live cube in place of the local pair.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn batch_group(
     device: &wgpu::Device,
@@ -645,7 +646,7 @@ pub(crate) fn batch_group(
     map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
     reflection_keys: Option<[u64; 2]>,
     uniform: impl FnOnce([[Curve; 2]; LAYERS], [bool; LAYERS]) -> [f32; BATCH_FLOATS],
-) -> (wgpu::BindGroup, Option<crate::colour_fns::Live>, wgpu::Buffer) {
+) -> (wgpu::BindGroup, Option<crate::colour_fns::Live>, wgpu::Buffer, Option<reflections::Panel>) {
     let (white, grey, flat) = (&d.white, &d.grey, &d.flat);
     // A map the pack lacks reads the default, which is stored
     // linear-to-gamma-2 like the maps it stands for.
@@ -759,6 +760,16 @@ pub(crate) fn batch_group(
     let mut cube_view = |key: Option<u64>| key.and_then(|key| maps.cube(device, queue, key, map_image)).unwrap_or_else(|| d.cube.clone());
     let cube = cube_view(first);
     let second_cube = cube_view(reflection_keys.map(|k| k[1]));
+    if u[PHONG + 15] > 0.0 {
+        // Preserve the authored limit on blur even though the live cube
+        // has a complete mip chain. Without local probes, use all levels.
+        let levels = if reflection_keys.is_some() {
+            cube.texture().mip_level_count().max(second_cube.texture().mip_level_count())
+        } else {
+            native_render::frame_graph::probe::LEVELS
+        };
+        u[ENV + 11] = (levels - 1) as f32;
+    }
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("h3 batch"),
         size: (BATCH_FLOATS * 4) as u64,
@@ -772,15 +783,30 @@ pub(crate) fn batch_group(
         }
     }
     queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&u));
+    let group = material_group(device, layouts, &buffer, &views, &d.clamped, &cube, &second_cube);
+    let live = crate::colour_fns::Live::of(s, &buffer);
+    let panel = (u[PHONG + 15] > 0.0).then(|| reflections::Panel {
+        buffer: buffer.clone(), views, clamped: d.clamped.clone(),
+    });
+    (group, live, buffer, panel)
+}
+
+fn material_group(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    buffer: &wgpu::Buffer,
+    views: &[wgpu::TextureView],
+    clamped: &wgpu::Sampler,
+    cube: &wgpu::TextureView,
+    second_cube: &wgpu::TextureView,
+) -> wgpu::BindGroup {
     let tv = wgpu::BindingResource::TextureView;
     let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
     entries.extend(views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
-    entries.push(wgpu::BindGroupEntry { binding: ENV_BINDING, resource: tv(&cube) });
-    entries.push(wgpu::BindGroupEntry { binding: ENV_SECOND, resource: tv(&second_cube) });
-    entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries });
-    let live = crate::colour_fns::Live::of(s, &buffer);
-    (group, live, buffer)
+    entries.push(wgpu::BindGroupEntry { binding: ENV_BINDING, resource: tv(cube) });
+    entries.push(wgpu::BindGroupEntry { binding: ENV_SECOND, resource: tv(second_cube) });
+    entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(clamped) });
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries })
 }
 
 /// The floats of the per-batch uniform block.
@@ -1131,6 +1157,7 @@ pub struct H3World {
     /// batches' and its transparent parts'. Index 0 reads the level's own
     /// bundle, index 1 ours (empty when ours is not baked).
     material_groups: [HashMap<Group, wgpu::BindGroup>; 2],
+    panels: reflections::Panels,
     /// The materials whose self-illumination colours move with time: their
     /// batch blocks, written each frame ([`H3World::frame_write`]).
     lives: Vec<crate::colour_fns::Live>,
@@ -1298,7 +1325,8 @@ impl H3World {
         // Each bundle's groups: the level's own (Halo 3's converted
         // bundle) and ours, which the Lighting row picks between
         // ([`H3World::bound`]).
-        let mut groups_of = |bundle: Option<&Bundle>| {
+        let mut panels = reflections::Panels::default();
+        let mut groups_of = |bundle: Option<&Bundle>, index: usize| {
             let mut material_groups = HashMap::with_capacity(drawn.len());
             let mut lives: Vec<crate::colour_fns::Live> = Vec::new();
             let mut cameras: Vec<(wgpu::Buffer, Vec<h3_tags::shader::Atmosphere>)> = Vec::new();
@@ -1335,10 +1363,14 @@ impl H3World {
                 if reads_change_colours(s) {
                     logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
                 }
-                let (group, live, buffer) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, keys, |curves, bumps| {
+                let (group, live, buffer, panel) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, keys, |curves, bumps| {
                     let mut u = batch_uniform(s, lit, curves, bumps);
                     if let Some(phong) = s.phong {
                         u[PHONG..COOK].copy_from_slice(phong.rows().as_flattened());
+                        if let Some(tint) = phong.dynamic && reflections::panel(s, lit) {
+                            u[PHONG + 15] = 1.0;
+                            u[ENV + 4..ENV + 8].copy_from_slice(&tint);
+                        }
                         if let (Some(tint), Some(pair)) = (phong.dynamic, pair) {
                             reflections::put(&mut u, tint, pair);
                         }
@@ -1347,6 +1379,9 @@ impl H3World {
                     u
                 });
                 lives.extend(live);
+                if let Some(panel) = panel {
+                    panels.insert(index, (m, keys), panel);
+                }
                 // A material that follows the camera's cluster takes its
                 // slot's setting each frame ([`H3World::frame_write`]).
                 if fog == LevelFog::Halo3 && s.camera_atmospheres.len() > 1 {
@@ -1356,10 +1391,10 @@ impl H3World {
             }
             (material_groups, lives, cameras)
         };
-        let (own, mut lives, mut cameras) = groups_of(bundle);
+        let (own, mut lives, mut cameras) = groups_of(bundle, 0);
         let ours = match ours {
             Some(o) => {
-                let (groups, more, more_cameras) = groups_of(Some(o));
+                let (groups, more, more_cameras) = groups_of(Some(o), 1);
                 lives.extend(more);
                 cameras.extend(more_cameras);
                 groups
@@ -1367,13 +1402,14 @@ impl H3World {
             None => HashMap::new(),
         };
         let material_groups = [own, ours];
-        Some(Self { looks, layouts, frame, frame_groups, material_groups, lives, cameras, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
+        Some(Self { looks, layouts, frame, frame_groups, material_groups, panels, lives, cameras, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
 
     /// Binds the view group again when the device's sun or the latest
     /// published local lights are other objects than the group's
     /// ([`crate::lights::Bound`]).
     fn rebind(&mut self, device: &wgpu::Device) {
+        self.panels.rebind(device, &self.layouts);
         let now = crate::lights::Bound::now(device, &self.lights.fallback);
         if now != self.lights.bound {
             self.lights.bound = now;
@@ -1419,9 +1455,14 @@ impl H3World {
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
         let s = &self.looks.get(&key.0)?.shader;
         let pipeline = self.pipelines.get(&(s.family, s.blend_mode, color, depth, stencil.clone()))?;
-        let ours = crate::bundles::now(!self.material_groups[1].is_empty()) == crate::bundles::Pick::Ours;
-        let group = if ours { self.material_groups[1].get(&key) } else { None };
-        Some((pipeline, &self.frame_groups[wrap_index()], group.or_else(|| self.material_groups[0].get(&key))?))
+        let index = self.bundle_index();
+        let group = self.panels.bound(index, &key).or_else(|| self.material_groups[index].get(&key))
+            .or_else(|| self.material_groups[0].get(&key))?;
+        Some((pipeline, &self.frame_groups[wrap_index()], group))
+    }
+
+    fn bundle_index(&self) -> usize {
+        usize::from(crate::bundles::now(!self.material_groups[1].is_empty()) == crate::bundles::Pick::Ours)
     }
 
     /// The view block's buffer, offset and bytes for `view` (Halo 1's
@@ -1431,7 +1472,11 @@ impl H3World {
     pub fn view_write(&self, view: &ViewInputs) -> (wgpu::Buffer, u64, Vec<u8>) {
         let mut bytes = bytemuck::cast_slice(&native_render::family::frame_bytes(view)).to_vec();
         bytes.resize(EYE_OFFSET as usize, 0);
-        bytes.extend_from_slice(bytemuck::cast_slice(&eye_of(view)));
+        let mut eye = eye_of(view);
+        if self.panels.active {
+            eye[3] = -1.0;
+        }
+        bytes.extend_from_slice(bytemuck::cast_slice(&eye));
         (self.frame.clone(), 0, bytes)
     }
 
@@ -1473,6 +1518,10 @@ impl H3World {
 }
 
 impl ShaderFamily for H3World {
+    fn live_probe(&self, material: u16) -> bool {
+        self.panels.requested(self.bundle_index(), material)
+    }
+
     fn name(&self) -> &'static str {
         NAME
     }

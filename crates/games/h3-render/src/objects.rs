@@ -698,7 +698,7 @@ impl H3Objects {
             }
             None => &mut self.maps,
         };
-        let (group, live, _) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, keys, |curves, bumps| {
+        let (group, live, _, _) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, keys, |curves, bumps| {
             let mut u = object_uniform(&shader, curves, bumps, colours);
             if let (Some(pair), Some(row)) = (pair, shader.cook.and_then(|c| c.dynamic)) {
                 // Standard objects share the terrain's unused environment rows.

@@ -213,13 +213,15 @@ For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping a
 
 `h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.
 
-Under [Dynamic lighting](dynamic-lighting.md), analytical Phong and Cook–Torrance evaluate the residual dominant at its original angle and the visible sun at the live angle, with the green-channel energy test limited to the residual. Phong area and environment terms exchange the captured and live rays in the first two spherical harmonic bands. Terrain uses diffuse irradiance along the reflection vector. Cook–Torrance scales blended HDR cubemap radiance by the area light’s sky tint, preserving the original reflection at the authored sun and dimming it at night without repeating the direct shadow.
+Under [Dynamic lighting](dynamic-lighting.md), analytical Phong and Cook–Torrance evaluate the residual dominant at its original angle and the visible sun at the live angle, with the green-channel energy test limited to the residual. Phong area and imported environment terms exchange the captured and live rays in the first two spherical harmonic bands. Terrain uses diffuse irradiance along the reflection vector. Cook–Torrance scales blended HDR cubemap radiance by the area light’s sky tint, preserving the original reflection at the authored sun and dimming it at night without repeating the direct shadow.
 
 `world::split_reflections` selects the nearest two valid probes at each opaque part’s bounding-box centre. It splits batches where the pair changes, preserving draw order and lightmap pages. The pixel blends the two cube samples by distance to the probe positions.
 
 The shader requests mip `4 × max(0.01, 1.01 − 0.005 × power) × env_roughness_scale`. The two dam probes have 128, 64 and 32 pixel faces. The dam's power of 10 and scale of 1 request mip 3.84, which clamps to the 32 pixel faces at level 2. `world::cube_texture` exposes exactly the [imported mip levels](lighting.md#reflection-probes).
 
-This selection approximates the retail probe selector. A missing probe set leaves the analytical and area terms intact. The terrain reflection and object Cook–Torrance paths keep their own uniforms.
+With Dynamic lighting and Planar or Full reflections, a visible panel with nonzero environment weight requests the [live probe](../../engine/native-render/post/graphics-options.md#the-probe). The cube approximates the scene from the camera position. `world::reflections::Panels` caches its bindings across split-screen views and reuses the material’s existing cube slots. Retail, replays and views without a complete cube use the imported pair.
+
+The live path samples once at `(R.x, R.y, −R.z)` and caps blur at the last mip supplied by the local pair. It reverses the display transfer and camera exposure before applying the environment tint, Phong lobe tint, material weights and diffuse alpha. The captured scene already carries the moving light and shadows. With no local pair the live path can use all mips and the fallback keeps the analytical and area terms. Terrain and object Cook–Torrance keep their own uniforms.
 
 | What the family leaves out | Drawn instead |
 |---|---|
