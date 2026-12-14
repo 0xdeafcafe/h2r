@@ -71,6 +71,52 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 | Drawer panels, the Inspector | tabs of the dock's places |
 | The viewport's own controls | the World toolbar, inside the World panel |
 
+### Pages and focus
+
+The window shows one page at a time (`app/shell.rs`, `app/shell/view.rs`).
+
+| Page | Key | Body it draws |
+|---|---|---|
+| Home | `home` | Home's page (`first_start`) |
+| Devices | `devices` | over Home's area (`first_start`) |
+| World | `world` | the dock. Pinned: first in the strip, there with no level open, never closed. The map's tab is this page |
+| Tags | `tags` | the dock, with the tag tree |
+| Scripts, Cinematics | `scripts`, `cinematics` | their own body, while a level is open and the map is in front on that tool |
+| A document | its tab's key | `bench` (full width) for playlists, a script, game setup, a screen, a HUD or a package; else the dock |
+
+A tab's key stays the same for the tab's whole life (`App::doc_key`):
+
+| Tab | Key |
+|---|---|
+| The map | `world` |
+| A tool's document | its tool id: `playlists`, `ui`, `hud`, `rules`, `voice`, `game-setup`, `forge`, `package` |
+| A tag | `tag:<map>:<group>:<path>`, the map it was opened on |
+| A package item shown from its source | `source:<item id>`, so two packages' items of one name are two keys |
+
+The tab store keeps the order tabs were last in front (`Tabs::history`):
+
+| Event | Front |
+|---|---|
+| A tab comes to the front | it is the most recently used; a tab opened twice is one tab, in the history once |
+| The front tab closes | the most recently used tab left open, then World; with neither, Home |
+| A tab behind the front closes | the front stays |
+| A tab closes while Home is in front | Home stays |
+| The unsaved-changes prompt is cancelled | nothing changes, the history included |
+| `shell.close {doc: "world"}` | refused: World is pinned; the scenario closes as `map` |
+
+**One frame description.** Before `ui/frame.rs` picks the body a frame
+draws, it reads the front page and the body that page draws
+(`App::front_page`, `App::page_body`). Once the body is drawn it compares the
+two (`App::check_body`, `Frame::body_drawn`). A frame that draws another
+body is a mismatch: written to stderr once when it starts, and kept, the
+newest 32. The body is still picked by `ui/frame.rs`'s own rules; the
+description is the check on them.
+
+`shell.tabs` answers the description under `frame`: `front` (the page's
+key), `body`, `drawn` (the last frame's), `agrees`, `strip` (each page's
+`key`, `title`, `pinned` and `front`), `history` (tab keys, least recent
+first) and `mismatches` (`count` since the start, `kept`). Each tab also
+answers its `key`.
 
 ### Docking
 

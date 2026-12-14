@@ -22,6 +22,8 @@ use crate::app::{Action, Doc, Refused};
 
 /// The name the Home tab answers to.
 pub const HOME: &str = "home";
+/// The pinned World page's key (`frame.strip` of `shell.tabs`).
+pub const WORLD: &str = "world";
 
 /// The tabs, in order, and the one in front. `front` is null when the Home
 /// tab is in front. A pure read: it does not sync the tabs (the window's
@@ -36,6 +38,7 @@ pub fn tabs(app: &App) -> Value {
         "tool": super::tool_name(app.tool),
         "scope": app.scope().id(),
         "tabs": tabs,
+        "frame": app.frame_view(),
     })
 }
 
@@ -276,6 +279,13 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             answer(app, doc, log)
         }
         m::SHELL_CLOSE => {
+            // World is pinned: closing the scenario is `map`'s.
+            if tab_param(p)? == Some(WORLD) {
+                return Err(err(
+                    code::REFUSED,
+                    "World is pinned and never closes: close the scenario with shell.close {\"doc\": \"map\"}",
+                ));
+            }
             let doc = doc_param(app, p)?;
             let log = run(app, Action::CloseDoc(doc), p.bool("discard")?)?;
             app.sync_tabs();
