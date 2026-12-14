@@ -392,6 +392,10 @@ fn every_way_back_to_the_game_at_rest_follows_the_camera() {
     let (_t, game, mut app, mut play, views) = at_rest_with_views("render-follows");
     // The map's game at rest, left on Player by something earlier.
     app.pairing.view.choose(camera::Mode::Player, None);
+    play.update(&mut app);
+    assert!(play.spartan.is_none(), "a held game never showed the player's eye");
+    play.update(&mut app);
+    assert!(app.pairing.flight.is_none(), "a stale selection must not start a fly-out");
     moves_the_game(&mut play, &mut app, &views, [1.0, 2.0, 3.0]);
     assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
 
