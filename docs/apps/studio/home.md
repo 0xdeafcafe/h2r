@@ -1,21 +1,71 @@
-# Studio Home
+# Studio Get Started
 
-Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only.
-Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/workspace/devices.rs` (Device builds), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
+Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only. Not verified in a window: the picker's empty state and Continue's way back after a failed open (tests cover both headless).
+Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Get Started), `ui/workspace.rs` (`first_start`, the Maps page), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` (Devices), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `app/restore.rs`, `app/level_catalog_tests.rs` (`get_started_counts_…`), `ui/workspace.rs` (`get_started_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`), `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`.
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
-Home offers **Tags**, **Content Packages**, **Rules**, **Maps** and **Device builds**.
-**Continue** and **Recent** reopen levels here. A restored editor session
-keeps its active document. Imported levels reopen from their tag store,
-using the disc only for shared data. A loose map of the same name keeps
-its own source.
+## Get Started
 
-**Workspace → Home** brings the page back while the map and its edits stay open.
+Every ordinary launch opens here. A first-time user reaches a level
+without knowing about tags, packages or scenarios.
 
-## Device builds
+```text
+ Get Started
+ [====------] Opening ascension (4.2 s): the structure        Cancel
+ ! Studio did not close properly last time. ...               Start safe
+ 2 sources are found and not imported yet. Open level to import them.
+
+ [ Open level ]  New scenario…                       Return to editor
+
+ Recent levels
+ Continue · ascension
+ halo2.iso · Scenario · 2 level tabs · layout
+ Checked: everything it reopens is there. No game starts.
+ Left out: The game's own window: press Play to start the game.
+ [ Continue ]  Forget
+ [ Lockout ] [ Midship ] [ Zanzibar ] ...
+
+ More
+ Devices · Game content · Rules · Tag repo · Disc and maps
+```
+
+| Part | Does |
+|---|---|
+| Opening | An open in flight past 750 ms: its bar, the level, the time and the stage it waits on, and **Cancel**. It stays until the open ends |
+| Safe start | After a run that did not end: the warning and **Start safe**. With no session left it says so, and the offer is withdrawn |
+| Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing |
+| **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path or **Choose** and opens the source |
+| **New scenario** | The New scenario dialog |
+| **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`) |
+| Recent levels | The levels last opened, as the picker's cards (`app::tags_side::resolve`) |
+| More | **Devices**, **Game content** (packages), **Rules**, **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below) |
+
+### Continue
+
+| Check | Result |
+|---|---|
+| The source is gone, the level is not in the open source or the tag store, the package is not in the data folder, the file is not a session | A blocker: **Continue** is off with why, and nothing applies |
+| An unknown tool, an unreadable navigation history, a cinematic draft no longer saved, the game's own window | Left out and named; the rest applies |
+
+Continue never starts the game or reopens its window. The session stays
+held, and on disk, until its level lands. A level that does not land
+brings Get Started back with why (`App::settle_continue`, each frame),
+so Continue can be tried again. **Forget** drops the held session.
+Opening anything else makes that the session saved at the next close.
+
+A start that names what to show (`--map`, `--disc`, `--tool`, ...) skips
+Get Started. A restart's `--restore` applies at once. Agents read the
+page with `get_started.read` and run Continue with `get_started.continue`
+([agent API](agent-api/agent-api.md#get_startedread-and-get_startedcontinue)).
+The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-start).
+
+**Workspace → Home** brings Get Started back while the map and its edits
+stay open. Imported levels reopen from their tag store, using the disc
+only for shared data. A loose map of the same name keeps its own source.
+
 
 **Devices** in the global bar opens this workspace from anywhere in Studio. You can
-also use **Home → Device builds**, **File → Device builds** or **Quest
+also use **Get Started → Devices**, **File → Device builds** or **Quest
 builds** in VR status. **Return to editor** keeps the active document and
 its unsaved edits.
 
@@ -100,13 +150,13 @@ the same job from the Studio agent API.
 
 ## The Maps page
 
-The Maps page shows what `h2 import` finds in the disc folder, grouped by
+**Disc and maps** opens the Maps page. It shows what `h2 import` finds in the disc folder, grouped by
 game, and opens any map Studio can read. **Install** or **Update** runs
 the same installer as `h2 import`. **Content → Imports...** lists Halo 1
 and Halo 3 maps with their state, errors and gaps ([imports.md](imports.md)).
 
 ```text
- Maps   < Home
+ Maps   < Get Started
  New map        Open file   Open folder
  [ Path to a map, disc image, or maps folder        ] Open path
  [ Search maps                                             ]
@@ -234,4 +284,4 @@ App::content() -> ui::content_home::draw
 - [import](../cli/import.md): the scan, the kinds and the installs.
 - [loading.md](loading.md): levels read off the UI thread.
 - [studio-console.md](studio-console.md): the background jobs.
-- [frame.md](frame.md): the frame Home leads into.
+- [frame.md](frame.md): the frame Get Started leads into, the session and the safe start.
