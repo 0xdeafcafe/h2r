@@ -1,6 +1,6 @@
 //! Encode a sound header and append its samples to a map's sound gestalt.
 
-use map::build::{Block, TagPayload, TagSet};
+use map::build::{Block, RawId, TagPayload, TagSet};
 use map::converted::Converted;
 use map::{FourCC, TagId};
 use std::collections::HashSet;
@@ -156,7 +156,7 @@ impl ConvertedSound {
             })
             .transpose()?;
         let promotion = self.promotion.clone();
-        let mut sound = self.add_samples(gestalt, set)?;
+        let mut sound = self.add_samples(gestalt, set, TagSet::add_raw)?;
         if let Some(promotion) = promotion {
             write_promotion(&mut sound.root, &promotion, target);
         }
@@ -167,6 +167,7 @@ impl ConvertedSound {
         self,
         gestalt: &mut SoundGestalt,
         set: &mut TagSet,
+        mut add_chunk: impl FnMut(&mut TagSet, Vec<u8>, u32) -> RawId,
     ) -> Result<Converted> {
         let mut header = self.header;
         let playback = gestalt.push(blocks::PLAYBACKS, &self.playback, true);
@@ -222,7 +223,7 @@ impl ConvertedSound {
                 let count = index16("chunk count", p.chunks.len())?;
                 for c in p.chunks {
                     let len = c.len() as u32;
-                    let raw = set.add_raw(c, CHUNK_ALIGN);
+                    let raw = add_chunk(set, c, CHUNK_ALIGN);
                     gestalt.chunks.push(Chunk {
                         pointer: ChunkPointer::Local(raw),
                         size: len,
@@ -295,7 +296,7 @@ pub fn install_sounds(
             None => {
                 let promotion = sound.promotion.take();
                 let converted = sound
-                    .add_samples(&mut gestalt, set)
+                    .add_samples(&mut gestalt, set, TagSet::add_raw)
                     .map_err(|e| Error::Invalid(format!("{name}: {e}")))?;
                 let id = install_named(converted, set, &name)?;
                 if let Some(promotion) = promotion {
