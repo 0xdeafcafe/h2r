@@ -44,9 +44,12 @@ workspace_library(
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:thiserror",
         "//crates/formats/content:content",
+        "//crates/formats/map:map",
         "//crates/formats/tags:tags",
+        "//crates/platform/assets:assets",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
+        "//crates/tools/scenario-edit:scenario-edit",
     ],
 )
 
@@ -66,8 +69,11 @@ workspace_test(
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:thiserror",
         "//crates/formats/content:content",
+        "//crates/formats/map:map",
         "//crates/formats/tags:tags",
+        "//crates/platform/assets:assets",
         "//crates/tools/collision-build:collision-build",
         "//crates/tools/content-kit:content-kit",
+        "//crates/tools/scenario-edit:scenario-edit",
     ],
 )

@@ -13,11 +13,13 @@
 //!   that `content_kit::stage::kit::install_with` writes as the level's
 //!   structure BSP.
 //! - [`glb`]: a scene written as a GLB, materials and pictures included.
+//! - [`level`]: one structure BSP of a Halo 2 map read into a scene.
 #![forbid(unsafe_code)]
 
 pub mod build;
 pub mod glb;
 pub mod gltf;
+pub mod level;
 pub mod names;
 pub mod obj;
 pub mod picture;
