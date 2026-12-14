@@ -257,7 +257,7 @@ fn properties(
 ) -> Result<Vec<Record>> {
     let mut rows = Vec::new();
     for (index, source) in block(src, field)?.iter().enumerate() {
-        // Keep opaque H2 bytes (notably the trailing perception words)
+        // Keep the three Halo 2 perception timings and opaque fields
         // where the exact template has this difficulty row.
         let mut row = match template {
             Some(Val::Block(r)) => r.get(index).cloned(),
@@ -269,6 +269,13 @@ fn properties(
                 continue;
             }
             let name = f.name.as_str();
+            // H3 has one perception_time, not independently authored times
+            // for the three H2 states. The surprise distance still maps by name.
+            if field == "perception" && matches!(
+                name, "combat_perception_time" | "guard_perception_time" | "non_combat_perception_time"
+            ) {
+                continue;
+            }
             let value = match source.get(name) {
                 Some(Value::Int(n)) if name == "flags" => {
                     // H2 names only the first four general bits. In

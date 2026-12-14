@@ -60,7 +60,7 @@ The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_el
 | `elite`, `elite_major` | `elite\elite` | `ai\generic` for Elite, `elite` for Major |
 | `ai\generic` | none | none |
 
-The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
+The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent. The surprise distance moves from `+0x28` to `+0x30`, while matching template rows keep the three Halo 2 perception times because Halo 3 only supplies one.
 
 `characters/actor_colours.rs` copies named AI colour palettes from `bipd +0xd4` to Halo 2’s `unit.obje.change_colors` at `+0xac`. The [object shader](material-inputs.md#change-colours) receives the Brute’s two channels of twelve ranks and the Jackal’s three channels of minor and major colours. Each channel keeps its permutation order, names, weights and RGB bounds. Players and actors without named permutations keep their template channels.
 
