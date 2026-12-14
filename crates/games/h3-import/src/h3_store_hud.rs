@@ -121,6 +121,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
     let mut ramps: BTreeMap<(u32, u8, bool), (TagKey, u32)> = BTreeMap::new();
     let mut pages = h3_map::bitmap::Pages::default();
     let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
+    let mut backings: BTreeMap<(u32, u8, u32), TagKey> = BTreeMap::new();
     // The colours of `ui\chud\globals`; with none, every sprite is drawn in
     // Halo 2's colour and named.
     let palette = match hud::palette(&mut set.main) {
@@ -219,6 +220,34 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 tints.insert((bitmap.0, p.sequence, tname), tkey);
             }
             step.untinted.extend(untinted.into_iter().map(|u| format!("{name}: {u}")));
+            // One backing a row sprite and unfilled alpha
+            // (`hud::backing_texels`); a sprite that does not decode leaves
+            // its row's backing out, named.
+            for p in plan.pieces.iter().filter(|p| p.role.backing()) {
+                let (Some(bitmap), Ok(unfilled)) = (p.bitmap, hud::unfilled_alpha(&p.render)) else { continue };
+                if backings.contains_key(&(bitmap.0, p.sequence, unfilled.to_bits())) {
+                    continue;
+                }
+                let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
+                let bm = h3_map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
+                let (w, h, texels) = match hud::sprite_texels(set, &mut pages, &bm, bitmap, p.sequence) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        unshaped.push(format!("{}: its backing: the art did not decode: {e}", p.name));
+                        continue;
+                    }
+                };
+                let art = set.main.tag_name(bitmap).unwrap_or("?").to_owned();
+                let percent = (unfilled * 100.0).round() as u32;
+                let bkey = h3_convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_backing{}_{percent}", p.sequence));
+                let c = h3_assets::ramp::baked(w, h, &hud::backing_texels(&texels, unfilled)).map_err(|e| e.to_string())?;
+                let b = Built::new_in(Game::Halo3, bkey.clone(), &c.root, &c.raw, Some(h3_convert::objects::SELF_ID), &Refs::new(), None)
+                    .map_err(|e| e.to_string())?;
+                let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
+                note_variant(variants, &b.tag.key, &o);
+                step.tints.add(&o);
+                backings.insert((bitmap.0, p.sequence, unfilled.to_bits()), bkey);
+            }
             let ramp = |p: &hud::Piece| {
                 ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p.role) == h3_assets::ramp::Shader::Legacy))
             };
@@ -228,6 +257,9 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &shaders, |p, _| {
                 if p.role.meter() {
                     ramp(p).map(|(key, _)| key.clone())
+                } else if p.role.backing() {
+                    let unfilled = hud::unfilled_alpha(&p.render).ok()?;
+                    backings.get(&(p.bitmap?.0, p.sequence, unfilled.to_bits())).cloned()
                 } else {
                     let t = hud::tint(p, &palette).ok()?;
                     tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned()
