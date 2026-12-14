@@ -37,6 +37,7 @@ A mesh file becomes the structure of a map, and a map's structure becomes a mesh
 | Up axis | glTF and OBJ are Y up. `up` is `y` or `z` and replaces the file's. Y up turns `(x, y, z)` to `(x, -z, y)`; Z up is the game's |
 | `max_picture` | Largest side of a material's picture, a power of two from 4 to 2048, default 1024 |
 | Winding | Counter-clockwise from the front, right-handed (`scene.rs`) |
+| Collision mesh | A mesh named `collision` (any case; Blender's `.001` suffix off) is the level's collision: its faces collide as their names say and are never drawn, and a drawn face of any other mesh does not collide. Without one, collision comes from the drawn faces (`build::is_collision_mesh`, `uses`) |
 
 A triangle of area under `1e-8` after scaling is dropped as degenerate and counted in the report.
 
@@ -143,7 +144,7 @@ The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `auto_p
 |---|---|---|
 | `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?` | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report) |
 | `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
-| `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `materials`, `pictures`, `bytes`, `notes` |
+| `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes` |
 
 `structure.import` waits for the build. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name. It is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
 
@@ -170,7 +171,9 @@ The hidden shaders are left out of the shader match, so a material named for a s
 
 | Part | Rule |
 |---|---|
-| Meshes | Each cluster section is `cluster_<i>`, each placed instance `instance_<i>`; drawn parts only, so collision-only faces are not exported |
+| Meshes | Each cluster section is `cluster_<i>`, each placed instance `instance_<i>`: the drawn parts |
+| Collision | `collision`: the structure's collision surfaces and each rigid instance's, a fan a surface, wound as it faces. A surface is named by its collision material's shader path plus its flags as symbols: `%` `0x01`, `@` `0x02`, `^` `0x04`, `>` `0x20`, and `-` for `0x08` on a two-sided surface. One with no material is `+seamsealer`. A flag no symbol carries is counted in a note. Off with `collision: false` (`level::collision_name`) |
+| Portals | `portals`: each portal's polygon as a fan, named `+portal` plus `&` `0x1`, `\|` `0x4`, `~` `0x8`, `}` `0x20`, and `<` for a one-way portal, wound so the import reads the closed side back. Off with `portals: false` (`level::portal_name`) |
 | Materials | One per distinct shader, named by its tag path, pictured by its base map (the first of its bitmaps whose name reads as a diffuse map). A shader without a decodable base map has no picture and adds a note |
 | Transparent parts | Kept |
 | Units and axes | Metres, Y up: the game's Z-up positions and normals turn `(x, y, z)` to `(x, z, -y)` and scale by 3.048; the winding is kept |
@@ -201,9 +204,11 @@ structure.import {file, map, placements: keep}  <------------+
 
 Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix, the collection prefix and the symbols above are read from the name.
 
+The file holds three kinds of mesh: the drawn ones, `collision` and `portals`. Edit the collision with the drawn mesh where they should agree, or delete the `collision` mesh to have collision made from the drawn faces. Delete or redraw `+portal` faces to change the rooms; a level over the room cap is cut further by itself.
+
 The disc test sends a level out and back this way: every material finds its shader again and the triangle count is unchanged ([the run](notes/2026-12-14-structure-import-disc-run.md)).
 
-The export writes the drawn mesh only: no portal faces and no separate collision. A level made with portals goes back as one mesh, and a level as dense as a large retail one does not import again, since collision derived from its drawn mesh passes the collision limits ([the rooms run](notes/2026-12-14-structure-import-rooms-run.md)).
+A level's rooms come back from its portals where they close their openings against the collision; one that does not is a problem row and its rooms merge. The sky a cluster shows, breakable surfaces and conveyors are not carried ([the rooms run](notes/2026-12-14-structure-import-rooms-run.md)).
 
 ## Package files
 
@@ -223,7 +228,7 @@ The export writes the drawn mesh only: no portal faces and no separate collision
 | `.blend`, `.3ds` | Not read; export a `.glb` |
 | Door portals (`\|`), `+sky1` and up | Read, with a note; a scenario holds one sky |
 | Weather polyhedra, fog planes, media, breakable and conveyor surfaces, lightmap parameters | Read from the name; the structure writer has no input for them |
-| Portals and collision on export | The export writes the drawn mesh; portal faces and the level's own collision are not written |
+| Per-cluster sky, breakable and conveyor surfaces on export | Not carried: every room of a reimported level shows the sky |
 | A second BSP in one scenario | One structure per import |
 | Replacing a retail map's structure | Only a map made by `map.new` |
 | Instanced geometry on import | The importer reads meshes; a placed instance is not rebuilt as an instance |
