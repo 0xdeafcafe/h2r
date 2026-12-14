@@ -397,7 +397,7 @@ pub fn sky() -> BuiltLight {
 }
 
 fn box_near(a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3])) -> bool {
-    (0..2).all(|k| a.0[k] - REACH <= b.1[k] && a.1[k] + REACH >= b.0[k])
+    (0..2).all(|k| a.0[k] - REACH < b.1[k] && a.1[k] + REACH > b.0[k])
 }
 
 fn instance_box(i: &Instance) -> ([f32; 3], [f32; 3]) {
