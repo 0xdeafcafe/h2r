@@ -64,6 +64,7 @@ pub struct FaceUi {
     implied: Option<(GraphKey, Option<(TagId, ActorSource)>)>,
     shown: Option<(ShotKey, Result<Shot, String>)>,
     upload: Option<Upload>,
+    visible: bool,
 }
 
 impl FaceUi {
@@ -73,6 +74,14 @@ impl FaceUi {
             let _ = gpu.renderer.unregister_external_texture(u.id);
         }
         self.shown = None;
+    }
+
+    /// The sound can disappear without drawing another take (closing a
+    /// tab, switching lenses, or opening an entirely different tool).
+    pub(super) fn end_frame(&mut self, gpu: &mut Gpu<'_>) {
+        if !std::mem::take(&mut self.visible) && self.shown.is_some() {
+            self.clear(gpu);
+        }
     }
 
     pub(super) fn reset_take(&mut self) {
@@ -296,7 +305,8 @@ pub fn face(
     playing: Option<u64>,
     width: f32,
 ) {
-    let width = width.max(96.0);
+    st.visible = true;
+    let width = width.max(1.0);
     let ms = match playing {
         Some(ms) => {
             st.tick = (ms * u64::from(MOUTH_HZ) / 1000).min(i32::MAX as u64) as i32;
