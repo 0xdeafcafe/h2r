@@ -26,7 +26,7 @@ group jpt! 0xe8 retail=0xc8 h1=0xdc
   0x34 f32 stun -- D: Halo 2's own word, zero in retail H2; Halo 3's `stun` (jpt! +0x34) is this field
   0x38 f32 maximum_stun -- D: Halo 2's own word, zero in retail H2; Halo 3's `maximum_stun` (jpt! +0x38) is this field
   0x3c f32 stun_time
-  0x40 f32 instantaneous_acceleration
+  0x40 f32 instantaneous_acceleration -- D: a Halo 1 tag's is Halo 1's `+0x1f4` (the blast's push), copied as it stands by h1-objects; also kept in h1_death_impulse
   0x44 f32 rider_direct_damage_scale
   0x48 f32 rider_maximum_transfer_damage_scale
   0x4c f32 rider_minimum_transfer_damage_scale
