@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 /// Eye frames the GPU may have queued or running at once.
 pub const CAP: usize = 2;

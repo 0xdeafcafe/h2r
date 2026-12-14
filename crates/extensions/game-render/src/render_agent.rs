@@ -524,7 +524,7 @@ fn write_probe(path: &Path, image: TargetImage) -> Result<agent_proto_render::Re
 
 /// Writes `image` as `target-<seq>.png` under `dir` and describes it.
 fn write_target(dir: &Path, seq: u64, image: TargetImage) -> Result<agent_proto_render::RenderTargetReply, RpcError> {
-    let path = dir.join(format!("target-{}-{seq}.png", std::process::id()));
+    let path = dir.join(format!("target-{}-{seq}.png", timeline::process_id()));
     let (width, height) = image.size;
     agent_proto_render::compare::write_png(&path, &agent_proto_render::compare::Rgba { width, height, pixels: image.rgba })
         .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
@@ -555,7 +555,7 @@ fn write_mask(
     lit: &[u8],
     skipped: u32,
 ) -> Result<agent_proto_render::RenderLightsMaskReply, RpcError> {
-    let path = dir.join(format!("lights-{}-{seq}.png", std::process::id()));
+    let path = dir.join(format!("lights-{}-{seq}.png", timeline::process_id()));
     let (width, height) = size;
     let pixels: Vec<u8> = lit.iter().flat_map(|&l| [l, l, l, 255]).collect();
     agent_proto_render::compare::write_png(&path, &agent_proto_render::compare::Rgba { width, height, pixels })
@@ -604,7 +604,7 @@ fn write_sun_tiles(
 ) -> Result<(), RpcError> {
     for png in pngs {
         let Some(tile) = answer.tiles.iter_mut().find(|t| t.id == png.id) else { continue };
-        let path = dir.join(format!("sun-tile-{}-{seq}-{:x}.png", std::process::id(), png.id));
+        let path = dir.join(format!("sun-tile-{}-{seq}-{:x}.png", timeline::process_id(), png.id));
         let (width, height) = png.size;
         let pixels: Vec<u8> = png.gray.iter().flat_map(|&g| [g, g, g, 255]).collect();
         agent_proto_render::compare::write_png(&path, &agent_proto_render::compare::Rgba { width, height, pixels })
@@ -1087,8 +1087,8 @@ impl FrameCapture {
             bound: None,
             scene_hash: None,
             path: dir.join(match target {
-                Some(tick) => format!("capture-{}-{seq}-tick-{tick}.png", std::process::id()),
-                None => format!("capture-{}-{seq}-boot.png", std::process::id()),
+                Some(tick) => format!("capture-{}-{seq}-tick-{tick}.png", timeline::process_id()),
+                None => format!("capture-{}-{seq}-boot.png", timeline::process_id()),
             }),
             source: p.game_id.clone().map(|game_id| CaptureSourceJob {
                 game_id,
@@ -1599,7 +1599,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
             Some(out) => std::path::PathBuf::from(out),
             None => agent_proto::cache_dir()
                 .join("frames")
-                .join(format!("probe-{}-{}.png", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1)),
+                .join(format!("probe-{}-{}.png", timeline::process_id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1)),
         };
         // Wall time, as render.target: the answer is the render thread's.
         ctx.defer_host_wall(std::time::Duration::from_secs(30), move || {

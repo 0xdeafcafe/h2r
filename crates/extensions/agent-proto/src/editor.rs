@@ -17,7 +17,8 @@ pub mod method {
 /// request ([`take`]) and lets a short Start press through to one pad.
 pub mod pause_menu {
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration};
+use timeline::host_clock::Instant;
 
     /// Pad polls a request holds Start down for: long enough for the game's
     /// edge read, short enough that the menu is not closed again by it.

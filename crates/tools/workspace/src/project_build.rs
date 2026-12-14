@@ -885,7 +885,7 @@ pub fn build_levels(
     let mut out = Vec::new();
     for l in levels {
         let item = l.item.unwrap_or_default();
-        let started = std::time::Instant::now();
+        let started = timeline::host_clock::Instant::now();
         let (level, file, result) = match &l.project {
             Err(why) => (format!("item {item}"), None, Err(invalid(why.clone()))),
             Ok(p) => {

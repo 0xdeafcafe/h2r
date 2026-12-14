@@ -171,7 +171,14 @@ pub(crate) fn bar_item(id: &str) -> &'static BarItem {
 #[derive(Default)]
 pub(crate) struct WindowMenus {
     pub enabled: Vec<WindowItem>,
+    pub disabled: Vec<(WindowItem, &'static str)>,
     pub queued: Vec<WindowItem>,
+}
+
+impl WindowMenus {
+    fn reason(&self, item: WindowItem) -> Option<&'static str> {
+        self.disabled.iter().find(|(id, _)| *id == item).map(|(_, why)| *why)
+    }
 }
 
 /// The Live account menu's id: it holds sign-in fields, so it is the
@@ -194,6 +201,7 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
             json!({
                 "id": id, "menu": menu, "label": label, "shortcut": item.shortcut(app),
                 "kind": "window", "enabled": app.window_menus.enabled.contains(&item),
+                "reason": app.window_menus.reason(item),
             })
         })
         .collect();
@@ -297,7 +305,7 @@ pub(crate) fn request(app: &mut App, window: bool, p: &P) -> Reply {
     if !app.window_menus.enabled.contains(&item) {
         return Err(err(
             code::REFUSED,
-            format!("{} is unavailable", item.info().2),
+            format!("{} — {}", item.info().2, app.window_menus.reason(item).unwrap_or("Wait for the Studio window")),
         ));
     }
     app.window_menus.queued.push(item);
@@ -555,7 +563,10 @@ mod tests {
         );
         assert_eq!(app.window_menus.queued, [WindowItem::OpenSource]);
         app.window_menus.enabled.clear();
-        assert!(request(&mut app, true, &P(params)).is_err());
+        let why = "Open a Studio window to choose files";
+        app.window_menus.disabled.push((WindowItem::OpenSource, why));
+        assert_eq!(listing(&app).iter().find(|r| r["id"] == "open-source").unwrap()["reason"], why);
+        assert!(request(&mut app, true, &P(params)).unwrap_err().message.contains(why));
         assert_eq!(app.window_menus.queued.len(), 1);
     }
 }

@@ -423,8 +423,8 @@ pub fn screen_now() -> Option<Screen> {
 }
 
 fn clock() -> f64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
+    static START: std::sync::OnceLock<timeline::host_clock::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(timeline::host_clock::Instant::now).elapsed().as_secs_f64()
 }
 
 /// One headset sample through the process's panel ([`MenuPanel::step`]),

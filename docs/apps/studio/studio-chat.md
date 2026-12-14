@@ -29,7 +29,7 @@ A button that sends one bounded edit of what the owner is looking at to the Chat
 
 | Subject | Where | The message asks the session to |
 |---|---|---|
-| The tag in front (its tab, else the Tags tool's selection), when it can be edited | `ui::console::ask_about_tag` | read it, stage with `tag.set`, show `doc.diff` (and `package.diff` with an edit target), run `check.run`, stop at `review.add` |
+| The tag in front (its tab, else the Tags tool's selection), when it can be edited | `ui::console::TagRequest` | read it, stage with `tag.set`, show `doc.diff` (and `package.diff` with an edit target), run `check.run`, stop at `review.add` |
 | The selected squad, or a selected spawn's squad | the [Encounters](encounters.md) inspector | read it with `encounters.list`, stage with `encounters.edit`, show the diff, run `encounters.check`, stop at `review.add` |
 
 A box opened on one subject does not send once another is in front (another tag, squad, map or package): it says what is in front now and offers to ask about that instead.

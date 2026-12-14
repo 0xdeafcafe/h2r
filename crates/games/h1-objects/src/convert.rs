@@ -1002,10 +1002,9 @@ pub fn weapon_model_rounds(source: &H1Map) -> (HashMap<h1_map::TagId, i16>, Vec<
     (out, errors)
 }
 
-/// The `hlmt` field a rebuilt biped's converted dialogue goes in: the
-/// model's dialogue (`+0x8c`, `udlg`; V: where retail models name theirs,
-/// `docs/formats/tags/objects.md`).
-pub const DIALOGUE_FIELD: &str = "udlg_ref_8c";
+/// Model-level voice at +0x8c. Record writes use the dynamic field name in
+/// `tag-defs-data/defs/hlmt.txt`. The disc layout labels the same slot separately.
+pub const DIALOGUE_FIELD: &str = "default_dialogue";
 
 /// A rebuilt unit's material effects (`obje +0x54`, `foot`).
 pub const FOOT_FIELD: &str = "unit.obje.material_effects";

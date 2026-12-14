@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use std::panic::AssertUnwindSafe;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use guest_layout::points::{self, Point};
 use runtime::executor::{CallOutcome, ExecutorError, SecondExecutor};

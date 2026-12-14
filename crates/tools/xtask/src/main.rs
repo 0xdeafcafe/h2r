@@ -312,6 +312,16 @@ fn check_commands(ws: &Workspace) -> Vec<(String, Command)> {
     vec![("check cli".into(), desktop), ("check cli, host features".into(), host)]
 }
 
+/// Studio's web build on the host (docs/apps/studio-web/web-editor.md,
+/// "Building it"): `native` off, `web` on. Nothing else compiles that
+/// feature set, so a native-only module reached from the shell, the theme
+/// or `h2-web` shows here, long before the wasm32 build is tried.
+fn studio_web_check(ws: &Workspace) -> (String, Command) {
+    let mut c = proc::cargo(&ws.root);
+    c.args(["check", "--locked", "-p", "studio", "--no-default-features", "--features", "web"]);
+    ("check studio, web features".into(), c)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Tier {
     Normal,
@@ -649,7 +659,10 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
         }
     }
 
-    let checks = if sel.packages.contains("cli") { check_commands(ws) } else { Vec::new() };
+    let mut checks = if sel.packages.contains("cli") { check_commands(ws) } else { Vec::new() };
+    if sel.packages.contains("studio") {
+        checks.push(studio_web_check(ws));
+    }
     let docs = if filter.is_some() { BTreeSet::new() } else { doc_packages(ws, &to_run) };
     let disc_dir = git::disc_dir(&ws.root);
     let fixtures = oracle_fixtures(disc_dir.as_deref());
@@ -916,6 +929,7 @@ fn cmd_check(ws: &Workspace, o: &Opts) -> Result<bool> {
         c
     };
     let mut cmds = check_commands(ws);
+    cmds.push(studio_web_check(ws));
     cmds.push(("crate rules".into(), python(&["scripts/crate-graph.py", "layers", "--check"])));
     cmds.push(("crate table".into(), python(&["scripts/crate-table.py", "--check"])));
     if !docs.is_empty() {

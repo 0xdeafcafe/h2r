@@ -45,6 +45,7 @@ workspace_library(
         "//crates/formats/map:map",
         "//crates/formats/tags:tags",
         "//crates/games/h1-map:h1-map",
+        "//crates/runtime/timeline:timeline",
         "//crates/tools/level-sources:level-sources",
     ],
 )
@@ -70,6 +71,7 @@ workspace_test(
         "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/games/h1-map:h1-map",
+        "//crates/runtime/timeline:timeline",
         "//crates/tools/level-sources:level-sources",
     ],
 )
@@ -95,6 +97,7 @@ workspace_test(
         "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/games/h1-map:h1-map",
+        "//crates/runtime/timeline:timeline",
         "//crates/tools/level-sources:level-sources",
         ":h1-store",
     ],

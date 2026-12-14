@@ -47,6 +47,7 @@ workspace_library(
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/input:input",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -65,6 +66,7 @@ workspace_test(
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/input:input",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -83,6 +85,7 @@ workspace_test(
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/input:input",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/timeline:timeline",
         ":input-hands",
     ],
 )
@@ -102,6 +105,7 @@ workspace_test(
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/input:input",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/timeline:timeline",
         ":input-hands",
     ],
 )

@@ -15,7 +15,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use timeline::host_clock::Instant;
 
 /// How long the newest sample counts as live; the same window as the
 /// head's (`head_pose_server::HELD_FOR`).

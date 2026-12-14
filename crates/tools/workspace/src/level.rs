@@ -394,7 +394,7 @@ pub(crate) fn put_raw(raw_root: &Path, bytes: &[u8]) -> Result<String, String> {
 /// Mark an image used now, for [`trim`].
 pub(crate) fn touch(path: &Path) {
     if let Ok(f) = std::fs::File::options().append(true).open(path) {
-        let _ = f.set_modified(std::time::SystemTime::now());
+        let _ = f.set_modified(timeline::host_clock::system_now());
     }
 }
 

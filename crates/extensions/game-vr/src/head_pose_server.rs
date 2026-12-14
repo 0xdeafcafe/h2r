@@ -39,7 +39,8 @@ mod eye_wire_serve;
 
 use std::net::{TcpListener, TcpStream};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use serde::Deserialize;
 
@@ -196,8 +197,8 @@ fn parse_immersive_body(body: &[u8]) -> Option<ImmersiveBody> {
 
 struct PoseState {
     held: Option<ImmersivePose>,
-    last_taken: Option<std::time::Instant>,
-    cleared_at: Option<std::time::Instant>,
+    last_taken: Option<timeline::host_clock::Instant>,
+    cleared_at: Option<timeline::host_clock::Instant>,
 }
 
 static IMMERSIVE: std::sync::Mutex<PoseState> =
@@ -240,7 +241,7 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
 }
 
 fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> bool {
-    let now = std::time::Instant::now();
+    let now = timeline::host_clock::Instant::now();
     #[cfg(feature = "gpu")]
     let projection = crate::xr_projection::project(next.eyes.map(|eye| eye.fov));
 
@@ -329,7 +330,7 @@ fn draw_sample(
     fovs: ::xr_projection::EyeFovs,
     generation: u32,
     overscan_degrees: f32,
-    received_at: std::time::Instant,
+    received_at: timeline::host_clock::Instant,
 ) -> native_render_pose::Sample {
     let [w, h] = eye_extent(overscan_extent(next.extent, next.eyes[0].fov));
     let stream = vr_tuning::get().stream;
@@ -554,7 +555,7 @@ pub fn clear_immersive() {
     state.held = None;
     // A projection that began before this clear must not republish.
     state.last_taken = None;
-    state.cleared_at = Some(std::time::Instant::now());
+    state.cleared_at = Some(timeline::host_clock::Instant::now());
     input_hands::hands::clear();
     input::pointer::global().set_hand_samples(Default::default());
     crate::menu_panel::reset();
@@ -1159,7 +1160,7 @@ struct Running {
     port: u16,
     lan: bool,
     opened_by: &'static str,
-    since: std::time::Instant,
+    since: timeline::host_clock::Instant,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -1256,7 +1257,7 @@ pub fn open(port: u16, lan: bool, opened_by: &'static str) -> Result<(), String>
     eprintln!(
         "head pose: listening on http://{host}:{port}/ (adb reverse tcp:{port} tcp:{port})"
     );
-    *state = Some(Running { port, lan, opened_by, since: std::time::Instant::now(), stop });
+    *state = Some(Running { port, lan, opened_by, since: timeline::host_clock::Instant::now(), stop });
     Ok(())
 }
 
@@ -1589,7 +1590,7 @@ pub mod tests {
         // a metre ahead of the head at the recentre (its -Z, turned by yaw)
         let ahead = [o.p[0] - yaw.sin(), o.p[1], o.p[2] - yaw.cos()];
         pose.eyes[0].p = ahead;
-        let r = draw_sample(&pose, pose.eyes.map(|eye| overscan_fov(eye.fov)), 0, 12.0, std::time::Instant::now()).draw_pose;
+        let r = draw_sample(&pose, pose.eyes.map(|eye| overscan_fov(eye.fov)), 0, 12.0, timeline::host_clock::Instant::now()).draw_pose;
         let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
         assert!(near(&r.head.0, &[0.0, 0.0, 0.0, 1.0]), "{:?}", r.head.0);
         assert!(near(&r.head.1, &[0.0, 0.0, 0.0]), "{:?}", r.head.1);

@@ -667,7 +667,7 @@ fn ram_image_path(snapshot: &Path) -> PathBuf {
 fn write_ram_image(path: &Path, ram: &[u8]) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom, Write};
     const PAGE: usize = 4096;
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let tmp = path.with_extension(format!("tmp-{}", timeline::process_id()));
     let mut out = std::fs::File::create(&tmp)?;
     let mut at = 0usize;
     while at < ram.len() {

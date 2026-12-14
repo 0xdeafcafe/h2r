@@ -47,6 +47,7 @@ workspace_library(
         "//crates/engine/sim-core:sim-core",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/mopp:mopp",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -69,5 +70,6 @@ workspace_test(
         "//crates/engine/sim-core:sim-core",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/mopp:mopp",
+        "//crates/runtime/timeline:timeline",
     ],
 )

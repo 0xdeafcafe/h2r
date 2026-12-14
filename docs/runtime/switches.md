@@ -345,7 +345,7 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 | `H2_ISO` | `just iso=PATH` default: the disc image, else `H2_DISC`, else `disc/halo2.iso` (`justfile`). |
 | `H2_IMAGE_LIB`, `H2_CENSUS_COMMIT` | `scripts/crash-census.py`: the image module whose pruned table the guest callouts are looked up in (default the agent image's fast module), and the commit label printed in the report (default `the working tree`). |
 | `H2_PARITY_BOOT_SECS`, `H2_PARITY_CALL_SECS` | `scripts/render-parity`: the bound on the game reaching gameplay (default 420) and on each other call (default 60), in seconds. |
-| `H2_BIN` | An existing `h2` binary for `ship/deploy/host/build.sh` and `scripts/h1-parity.sh`, instead of building one. |
+| `H2_BIN` | Studio’s game executable. `h2 studio` sets it to the launching CLI. An existing `h2` binary for `ship/deploy/host/build.sh` and `scripts/h1-parity.sh`, instead of building one. |
 | `H2_OPT_VALUE` | The `H2_OPT` a Buck module rule exports to the build (`ship/platform/linux/BUCK`). |
 | `H2_MAKEMSIX`, `H2_XBSYMDB` | Paths to the `makemsix` tool (`scripts/doctor.sh`) and the XbSymbolDatabase checkout (`crates/recompiler/symbols/src/lib.rs`, default `.tools/XbSymbolDatabase`). |
 | `H2_APPLE_TARGET_DIR`, `H2_APPLE_HOST_TARGET_DIR`, `H2_WINDOWS_TARGET_DIR` | Cargo target directories for the tvOS and iOS cross build, its host-side packer, and the Windows cross build ([building.md](../apps/cli/building.md)). |

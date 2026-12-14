@@ -315,7 +315,7 @@ impl GraphRecording {
             let result = result.and_then(|rgba| {
                 let name = format!(
                     "{prefix}-{}-{}-frame-{}-pass-{pass}.png",
-                    std::process::id(),
+                    timeline::process_id(),
                     r.arming.seq,
                     self.stats.present
                 );

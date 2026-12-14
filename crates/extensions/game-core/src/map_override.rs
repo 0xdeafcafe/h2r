@@ -523,7 +523,7 @@ pub mod tests {
                 .unwrap_or_else(std::env::temp_dir);
             let p = base.join(format!(
                 "h2-boot-map-override-{}-{}",
-                std::process::id(),
+                timeline::process_id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             std::fs::create_dir_all(p.join("maps")).unwrap();

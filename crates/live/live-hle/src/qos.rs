@@ -476,7 +476,7 @@ fn query_once(address: SocketAddrV4, kid: [u8; 8], probes: u16, local: u16) -> i
         return decode_reply(&reply?, nonce, probes, local);
     }
     #[cfg(target_arch = "wasm32")]
-    let reply = crate::tunnel_client::qos_lookup(address, &request)?;
+    let reply = &crate::tunnel_client::qos_lookup(address, &request)?;
     #[cfg(not(target_arch = "wasm32"))]
     let mut response = [0; LOOKUP_REPLY_HEADER + MAX_LOOKUP_DATA + 3];
     #[cfg(not(target_arch = "wasm32"))]

@@ -10,13 +10,12 @@ windows. The front document determines which editor the window draws.
 Follow the [editor guide](guide/editor-guide.md) for the weapon, voice and
 game type walkthroughs.
 
-Nothing in the editor contains game data. Map names and everything else
-it shows come from your own disc at run time.
+The editor reads game data from your own disc at run time.
 
 Agents drive the editor through its agent API, [agent-api.md](agent-api/agent-api.md):
 every edit the window makes as a JSON method on a local socket, answered
 by the open window (the user sees the edits land) or by `h2-editor
---serve` with no window; `h2 studio` is the client.
+--serve` with no window. Use `h2 studio <method>` as the client.
 
 ## Pages
 
@@ -29,6 +28,7 @@ by the open window (the user sees the edits land) or by `h2-editor
 
 ## Running it
 
+[Open Studio and prepare the game](editor-play.md#launching-studio) with `h2 studio`, or run the editor directly:
 ```
 cargo run --release -p studio -- [--disc <iso> | --map <file.map> | --folder <maps dir>] [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--hopper <file>|default] [--data <dir>]
 ```
@@ -243,11 +243,10 @@ the links, editor choices and read problems over the socket.
 | **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
 | **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs` |
 
-Edit's **Revert** is disabled. **Copy into package...** writes a tag recipe and
-leaves the source tab in front. Opening the copy requires a map that
-contains it. The **Packages** root lists packages and their items.
-Package check, build and play are socket methods. See
-[Packages](agent-api/agent-api.md#packages).
+**Revert** is disabled. **Copy into package…** writes a tag recipe and
+keeps the source tab in front. To open the copy, load a map containing it.
+The **Packages** root lists packages and items, with [socket methods](agent-api/agent-api.md#packages)
+for checking, building and playing them.
 
 ### Not verified
 
@@ -572,8 +571,9 @@ A target (`studio::script`) is a point `x,y`, a window `win:<name>`
 (`win:###inspector`, `win:##Menu`, `win:##Tooltip`, `win:##Combo`,
 `win:##Popup`), or a widget by label, `[<window>>]<label>[#n]` (`View`,
 `Rotate (E)`, `##setting-2`, `###playlists-entries>###playlist-entry-edit#0`), each optionally
-`@dx,dy` from its top left rather than its centre. Widgets are found by
-label through Dear ImGui's test-engine hooks (`studio::probe`; the
+`@dx,dy` from its top left rather than its centre.
+
+Widgets are found by label through Dear ImGui's test-engine hooks (`studio::probe`; the
 `test-engine` feature of `dear-imgui-rs`): `ItemAdd` gives each item's
 rectangle and window, `ItemInfo` its label. Combos never report a label,
 so the labels a script names are also hashed on each item's window ID
