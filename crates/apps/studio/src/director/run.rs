@@ -1643,7 +1643,7 @@ impl Core {
     /// Writes the `Score` row and answers `director.stop`.
     fn finish(&mut self) -> Value {
         lock(&self.shared).snapshot.state = State::Stopping;
-        let mut score = score_of(&self.rows);
+        let score = score_of(&self.rows);
         self.put(Row::Score(score.clone()));
         let out = json!({
             "run": self.run,
