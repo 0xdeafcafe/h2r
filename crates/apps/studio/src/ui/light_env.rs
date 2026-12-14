@@ -85,6 +85,55 @@ const BALL: f32 = 96.0;
 /// The elevation graph's height.
 const PATH_HEIGHT: f32 = 44.0;
 
+/// The narrowest and widest a preset tile grows, and the gap between tiles
+/// (`controls::thumbnail_grid`'s). A tile's picture keeps [`TILE`]'s shape.
+const TILE_MIN: f32 = 64.0;
+const TILE_MAX: f32 = 96.0;
+const TILE_GAP: f32 = 6.0;
+
+/// The columns `n` tiles `w` wide take in `avail`, so that their rows
+/// are even: five at most three a row are 3 and 2, never 4 and 1.
+fn even_columns(n: usize, avail: f32, w: f32) -> usize {
+    let fit = (((avail + TILE_GAP) / (w + TILE_GAP)).floor() as usize).max(1);
+    let n = n.max(1);
+    n.div_ceil(n.div_ceil(fit))
+}
+
+/// The tile width the time and the cloud rows share in `avail`: the
+/// longest row (`most` tiles) spread over its even columns, so both rows
+/// line up under the sky bar, [`TILE_MIN`] to [`TILE_MAX`].
+fn tile_width(most: usize, avail: f32) -> f32 {
+    let cols = even_columns(most, avail, TILE_MIN);
+    ((avail - TILE_GAP * (cols - 1) as f32) / cols as f32).floor().clamp(TILE_MIN, TILE_MAX)
+}
+
+/// The width the preset rows lay out in: the sky bar's.
+fn rows_width(ui: &Ui) -> f32 {
+    ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX)
+}
+
+/// Preset tiles `w` wide in even rows (each row its own grid, so none
+/// wraps to leave one tile alone). The index clicked.
+fn preset_rows(
+    ui: &Ui,
+    tiles: &[Thumb],
+    selected: Option<usize>,
+    w: f32,
+    mut picture: impl FnMut(&theme::Paint, usize, [f32; 2], [f32; 2]),
+) -> Option<usize> {
+    let size = [w, (w * TILE[1] / TILE[0]).round()];
+    let cols = even_columns(tiles.len(), rows_width(ui), w);
+    let mut picked = None;
+    for (r, row) in tiles.chunks(cols).enumerate() {
+        let first = r * cols;
+        let on = selected.and_then(|s| s.checked_sub(first)).filter(|s| *s < row.len());
+        if let Some(i) = controls::thumbnail_grid(ui, row, on, size, |dl, i, a, b| picture(dl, first + i, a, b)) {
+            picked = Some(first + i);
+        }
+    }
+    picked
+}
+
 /// The cloud covers offered as tiles: a name and the share of sky.
 pub(super) const COVERS: [(&str, f32); 4] = [("Clear", 0.0), ("Scattered", 0.3), ("Broken", 0.6), ("Overcast", 1.0)];
 
@@ -141,7 +190,8 @@ pub(super) fn day(ui: &Ui, app: &mut App, clock: &mut Clock) {
         } else {
             None
         };
-        controls::thumbnail_grid(ui, &tiles, selected, TILE, |dl, i, a, b| match env::PRESETS.get(i) {
+        let w = tile_width(tiles.len().max(COVERS.len()), rows_width(ui));
+        preset_rows(ui, &tiles, selected, w, |dl, i, a, b| match env::PRESETS.get(i) {
             Some((_, h)) => controls::sky_thumb(dl, a, b, h / 24.0, cover),
             None => {
                 controls::sky_thumb(dl, a, b, 0.5, cover);
@@ -190,7 +240,8 @@ pub(super) fn cloud_presets(ui: &Ui, app: &mut App) {
         })
         .collect();
     let selected = cover.and_then(|c| preset_at(&COVERS, c, 0.05));
-    let picked = controls::thumbnail_grid(ui, &tiles, selected, TILE, |dl, i, a, b| {
+    let w = tile_width((env::PRESETS.len() + 1).max(COVERS.len()), rows_width(ui));
+    let picked = preset_rows(ui, &tiles, selected, w, |dl, i, a, b| {
         controls::sky_thumb(dl, a, b, hour / 24.0, COVERS[i.min(COVERS.len() - 1)].1);
     });
     if let Some(i) = picked {
@@ -400,6 +451,30 @@ mod tests {
         assert_eq!(preset_at(&env::PRESETS, 12.4, 0.01), None);
         assert_eq!(preset_at(&COVERS, 0.62, 0.05), Some(2));
         assert_eq!(preset_at(&COVERS, 0.45, 0.05), None);
+    }
+
+    /// The time and cloud rows share one tile width and wrap evenly: one column
+    /// fewer would need another row, and a row never overruns its width.
+    #[test]
+    fn the_preset_rows_wrap_evenly_at_one_tile_width() {
+        let times = env::PRESETS.len() + 1;
+        // Wide: the five time tiles fill the bar in one row, at most TILE_MAX.
+        let w = tile_width(times, WIDTH_MAX);
+        assert_eq!(w, TILE_MAX);
+        assert_eq!((even_columns(times, WIDTH_MAX, w), even_columns(COVERS.len(), WIDTH_MAX, w)), (5, 4));
+        // Room for four at the smallest: 3 and 2, and the covers 2 and 2.
+        let avail = 4.0 * TILE_MIN + 3.0 * TILE_GAP;
+        let w = tile_width(times, avail);
+        assert_eq!(even_columns(times, avail, w), 3);
+        assert_eq!(even_columns(COVERS.len(), avail, w), 2);
+        for (n, at) in [(times, avail), (COVERS.len(), avail), (times, 160.0), (times, 300.0), (COVERS.len(), 300.0)] {
+            let w = tile_width(times, at);
+            let cols = even_columns(n, at, w);
+            assert!(cols as f32 * w + (cols - 1) as f32 * TILE_GAP <= at.max(TILE_MIN), "{n} tiles in {at}");
+            // Even: one column fewer would need another row.
+            assert!((cols - 1) * n.div_ceil(cols) < n, "{n} tiles in {at}: {cols} columns leave a short last row");
+        }
+        assert_eq!(even_columns(0, 300.0, TILE_MIN), 1);
     }
 
     #[test]
