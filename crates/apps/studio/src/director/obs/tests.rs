@@ -264,13 +264,15 @@ fn actors_land_in_zones_classes_and_the_threat() {
         // An ally on the player's team.
         actor(0, 0, 5, [5.0, 0.0, 0.0]),
     ];
+    // Squads 0 and 1 are kit slots; the director filled only squad 1.
+    b.mine_squads = [1u16].into_iter().collect();
     let o = at(&mut b, &mut g, 0);
     assert_eq!(
         o.zones.iter().map(|z| z.actors).collect::<Vec<_>>(),
         [1, 1, 1]
     );
     assert_eq!(o.threat.engaging, 1);
-    assert_eq!(o.threat.mine, 2);
+    assert_eq!(o.threat.mine, 1);
     assert_eq!(o.threat.far, 1);
     assert_eq!(o.threat.nearest_wu, Some(10.0));
     assert_eq!(o.threat.by_class.get("grunt"), Some(&1));

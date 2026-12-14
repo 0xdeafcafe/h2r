@@ -215,6 +215,10 @@ pub struct Builder {
     pub inputs: Inputs,
     /// Scenario squads with a live actor in the latest sample.
     pub live_squads: BTreeSet<u16>,
+    /// The scenario squads the director itself filled, set by the loop
+    /// before each sample (`gate::slots`): what `threat.mine` counts. The
+    /// game's own script fills the other slots.
+    pub mine_squads: BTreeSet<u16>,
     pace: PaceTracker,
     start_ms: Option<u64>,
     tracks: BTreeMap<u8, Track>,
@@ -238,6 +242,7 @@ impl Builder {
             gate: GateTuning::default(),
             inputs: Inputs::default(),
             live_squads: BTreeSet::new(),
+            mine_squads: BTreeSet::new(),
             pace: PaceTracker::new(tuning),
             start_ms: None,
             tracks: BTreeMap::new(),
@@ -268,9 +273,14 @@ impl Builder {
             return Err(format!("the paired game does not list {}", ff::STATE));
         }
         used += 1;
-        let state: State = serde_json::from_value(link.call(ff::STATE, Value::Null)?)
+        let raw = link.call(ff::STATE, Value::Null)?;
+        // The reply's stamp is the game's tick; the log's is its last entry's.
+        let at_tick = raw["at"]["tick"].as_u64();
+        let state: State = serde_json::from_value(raw)
             .map_err(|e| format!("{} answered something else: {e}", ff::STATE))?;
-        let tick = state.log.as_ref().map_or(0, |l| u64::from(l.tick));
+        let tick = at_tick
+            .or_else(|| state.log.as_ref().map(|l| u64::from(l.tick)))
+            .unwrap_or(0);
         let Some(dir) = state.director.as_ref() else {
             return Err(state
                 .refused
@@ -612,7 +622,7 @@ impl Builder {
         }
         let mine = enemies
             .iter()
-            .filter(|a| a.squad.is_some_and(|s| self.catalogue.slots.contains(&s)))
+            .filter(|a| a.squad.is_some_and(|s| self.mine_squads.contains(&s)))
             .count();
         let engaging = enemies.iter().filter(|a| a.status >= FIGHTING_FROM).count();
         let player_pts: Vec<[f32; 3]> = spots.iter().map(|(p, _)| *p).collect();

@@ -1076,6 +1076,10 @@ impl Core {
             since_action: next_t.saturating_sub(self.last_action_t.unwrap_or(0)),
             withdrawn: 0,
         };
+        self.builder.mine_squads = (0..SLOTS)
+            .filter(|slot| self.gate.slots.mine(*slot).is_some_and(|m| m.alive))
+            .filter_map(|slot| self.slot_squads.get(usize::from(slot)).copied().flatten())
+            .collect();
         let mut obs = match self.builder.sample(&mut *self.link, now_ms) {
             Ok(o) => {
                 self.errors = 0;
@@ -1171,6 +1175,11 @@ impl Core {
                 self.policy
                     .step(&self.plans[self.plan_idx], &obs, reach, min_wu)
             {
+                let action = super::policy::fit_class(
+                    action,
+                    &self.gate.catalogue.classes,
+                    &self.gate.tuning.class_cost,
+                );
                 self.policy_decision(&format!("rule:{i}"), action, &obs);
             }
             self.maybe_ask(&obs);

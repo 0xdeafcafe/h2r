@@ -1,6 +1,8 @@
 //! The local policy: a plan's rules, once a second, and the triggers that
 //! decide when a brain is asked. Pure over the observation.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::actions::Action;
 use super::obs::{Obs, Phase};
 use super::plan::{Plan, ZoneWord};
@@ -74,6 +76,41 @@ impl Policy {
             self.fired[*i] = Some(obs.t);
         }
         pick
+    }
+}
+
+/// A plan names classes the map's kit may not carry (a built-in kit has the
+/// Elite alone). A rule's squad of a missing class becomes the kit's class
+/// nearest in cost (the cheaper on a tie), with the count scaled so the
+/// squad costs no more than the rule asked; at least one. An action that
+/// names a class the kit has, or no class, comes back unchanged.
+pub fn fit_class(
+    action: Action,
+    classes: &BTreeSet<String>,
+    cost: &BTreeMap<String, u16>,
+) -> Action {
+    let Action::SpawnSquad { class, count, zone, arrival, weapon_tier } = action else {
+        return action;
+    };
+    if classes.contains(&class) || classes.is_empty() {
+        return Action::SpawnSquad { class, count, zone, arrival, weapon_tier };
+    }
+    let of = |c: &str| cost.get(c).copied().unwrap_or(1).max(1);
+    let asked = of(&class);
+    let Some(fit) = classes
+        .iter()
+        .min_by_key(|c| (of(c).abs_diff(asked), of(c)))
+        .cloned()
+    else {
+        return Action::SpawnSquad { class, count, zone, arrival, weapon_tier };
+    };
+    let scaled = u16::from(count) * asked / of(&fit);
+    Action::SpawnSquad {
+        class: fit,
+        count: u8::try_from(scaled.max(1)).unwrap_or(u8::MAX),
+        zone,
+        arrival,
+        weapon_tier,
     }
 }
 

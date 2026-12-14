@@ -534,3 +534,31 @@ fn the_chat_is_refused_the_three_owner_only_methods() {
         );
     }
 }
+
+#[test]
+fn a_rule_squad_takes_the_kits_nearest_class() {
+    use super::policy::fit_class;
+    use std::collections::{BTreeMap, BTreeSet};
+    let cost: BTreeMap<String, u16> = [("grunt", 1), ("jackal", 2), ("elite", 4), ("hunter", 8)]
+        .into_iter()
+        .map(|(c, n)| (c.to_owned(), n))
+        .collect();
+    let squad = |class: &str, count: u8| Action::SpawnSquad {
+        class: class.to_owned(),
+        count,
+        zone: 5,
+        arrival: Arrive::Pod,
+        weapon_tier: 0,
+    };
+    let kit = |names: &[&str]| names.iter().map(|c| (*c).to_owned()).collect::<BTreeSet<_>>();
+    // A class the kit has is left alone.
+    assert_eq!(fit_class(squad("grunt", 3), &kit(&["grunt", "elite"]), &cost), squad("grunt", 3));
+    // Three grunts on an Elite-only kit are one Elite, never none.
+    assert_eq!(fit_class(squad("grunt", 3), &kit(&["elite"]), &cost), squad("elite", 1));
+    // Two hunters are four Elites; the nearer class wins, the cheaper on a tie.
+    assert_eq!(fit_class(squad("hunter", 2), &kit(&["elite", "grunt"]), &cost), squad("elite", 4));
+    assert_eq!(fit_class(squad("jackal", 2), &kit(&["grunt", "elite"]), &cost), squad("grunt", 4));
+    // Anything else passes through.
+    let lives = Action::GiveLives { add: 1 };
+    assert_eq!(fit_class(lives.clone(), &kit(&["elite"]), &cost), lives);
+}
