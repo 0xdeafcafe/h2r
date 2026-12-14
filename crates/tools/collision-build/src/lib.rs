@@ -73,7 +73,7 @@ pub mod verify;
 pub mod zones;
 
 pub use disjoint::{Disjoint, disjoint};
-pub use zones::{ZonePortal, Zoned, build_zoned};
+pub use zones::{Idle, Leak, OpenLink, PortalCross, ZonePortal, Zoned, build_zoned};
 
 use tags::collision::{Bsp, Plane, Surface, Vertex};
 

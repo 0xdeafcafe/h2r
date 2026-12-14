@@ -1,9 +1,13 @@
 //! Live specimens for shell.capture. Only the layout and sample data live
-//! here. Each control draws through the same entry point as an editor.
-use dear_imgui_rs::{Condition, StyleColor, Ui, WindowFlags};
+//! here. Each control draws through the same entry point as an editor. The
+//! data-view kit draws at three fixed widths, with what it replaces.
+use dear_imgui_rs::{ChildFlags, Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
-use super::{action_group, field_column, field_row, list_row, note, segmented, toggle};
-use crate::theme::{self, ButtonKind, Density};
+use super::{
+    HeadAction, PageHead, ViewState, WriteChip, action_group, action_row, fact_row, field_column, field_note, field_row, list_row, note,
+    page_header, page_section, row_label, section_column, segmented, toggle, value_row, view_state,
+};
+use crate::theme::{self, ButtonKind, Density, ValueBar};
 
 pub(crate) fn draw(ui: &Ui, density: Density) {
     let _density = theme::density(ui, density);
@@ -25,7 +29,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
             let across = width >= 680.0;
             let column = if across { ((width - space.item_spacing[0]) * 0.5).floor() } else { width };
             let _panel = ui.push_style_color(StyleColor::ChildBg, theme::PANEL);
-            theme::inset_pane(ui, "##choices", [column, if across { 0.0 } else { 11.0 * space.control_h }], || {
+            kit_pane(ui, "##choices", column, || {
                 theme::group_header(ui, "Selection");
                 let _ = segmented(ui, &["Path", "Related", "Similar"], "catalogue-tabs", 0);
                 theme::search(ui, "catalogue-search", "Search tags", &mut String::new(), ui.content_region_avail()[0]);
@@ -39,7 +43,7 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
             if across {
                 ui.same_line();
             }
-            theme::inset_pane(ui, "##commands", [0.0; 2], || {
+            kit_pane(ui, "##commands", 0.0, || {
                 theme::group_header(ui, "Inspector");
                 let labels = [("Exposure", "EV"), ("Transition", "s")];
                 let column = field_column(ui, &labels);
@@ -65,5 +69,188 @@ pub(crate) fn draw(ui: &Ui, density: Density) {
                     theme::badge(ui, colour, label);
                 }
             });
+            data_views(ui, space);
         });
+}
+
+/// A pane `width` wide (0 for the rest of the row) as tall as what it
+/// holds, with the pane inset.
+fn kit_pane(ui: &Ui, id: &str, width: f32, body: impl FnOnce()) {
+    let _pad = ui.push_style_var(StyleVar::WindowPadding(theme::space().window_padding));
+    ui.child_window(id)
+        .size([width, 0.0])
+        .child_flags(ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .build(ui, body);
+}
+
+/// The widths every data-view specimen is drawn at.
+const WIDTHS: [(&str, f32); 3] = [("narrow", 260.0), ("intermediate", 440.0), ("production form", 900.0)];
+
+/// The data-view kit (docs/apps/studio/design-standards.md, "Data
+/// views"): one page and its states at three widths, with long names, a
+/// huge number and an invalid value, then what the kit replaces.
+fn data_views(ui: &Ui, space: theme::Space) {
+    theme::section(ui, "Data views");
+    note(ui, "One page and its states at three widths: long names, a huge number, an invalid value.", None);
+    let gap = space.item_spacing[0];
+    for (row, body) in [("page", page_specimen as fn(&Ui, usize)), ("states", states_specimen)] {
+        let mut x = 0.0;
+        for (i, (name, width)) in WIDTHS.into_iter().enumerate() {
+            flow(ui, &mut x, width, gap);
+            ui.group(|| {
+                verdict(ui, true, &format!("{name}, {width:.0} pt"));
+                kit_pane(ui, &format!("##kit-{row}-{i}"), width, || body(ui, i));
+            });
+        }
+    }
+    let mut x = 0.0;
+    for (i, (why, body)) in [
+        ("a fixed column cuts the label", bad_fixed_column as fn(&Ui)),
+        ("a value cut, not wrapped", bad_cut_value),
+        ("an error with no cause or next step", bad_error),
+        ("save words of the view's own", bad_own_save),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        flow(ui, &mut x, WIDTHS[0].1, gap);
+        ui.group(|| {
+            verdict(ui, false, why);
+            kit_pane(ui, &format!("##kit-bad-{i}"), WIDTHS[0].1, || body(ui));
+        });
+    }
+}
+
+/// Put the next specimen `width` wide beside the last when the row has
+/// room, else under it; `x` is how far the row has run.
+fn flow(ui: &Ui, x: &mut f32, width: f32, gap: f32) {
+    if *x > 0.0 && *x + gap + width <= ui.content_region_avail()[0] {
+        ui.same_line_with_spacing(0.0, gap);
+        *x += gap + width;
+    } else {
+        *x = width;
+    }
+}
+
+/// A specimen's caption: **Do** in the good tone or **Don't** in the
+/// error tone, then what it shows.
+fn verdict(ui: &Ui, good: bool, what: &str) {
+    let _caption = theme::push_caption(ui);
+    let (word, colour) = if good { ("Do", theme::OK) } else { ("Don't", theme::ERROR) };
+    ui.text_colored(colour, word);
+    ui.same_line_with_spacing(0.0, 4.0);
+    ui.text_colored(theme::DIM, format!("· {what}"));
+}
+
+const LONG_NAME: &str = "ivory_tower_dusk_overcast_sky_with_extra_cloud_layers";
+const LONG_PATH: &str = r"scenarios\skies\ivory_tower\ivory_tower_dusk_overcast_sky_with_extra_cloud_layers";
+
+/// A page: its header, a section of facts and a section of values with
+/// an invalid one and the section's commands.
+fn page_specimen(ui: &Ui, i: usize) {
+    let id = |s: &str| format!("kit-{s}-{i}");
+    let (save, revert) = (id("save"), id("revert"));
+    let actions = [
+        HeadAction { text: "Save", id: &save, kind: ButtonKind::Primary, off: None },
+        HeadAction { text: "Revert", id: &revert, kind: ButtonKind::Secondary, off: Some("Nothing has changed") },
+    ];
+    let _ = page_header(ui, &PageHead {
+        glyph: theme::type_glyph::tag(map::FourCC(*b"sky ")),
+        title: LONG_NAME,
+        kind: "sky",
+        path: LONG_PATH,
+        write: Some(WriteChip::To { package: "ivory_tower_overhaul", scope: "This map", unsaved: 3 }),
+        actions: &actions,
+    });
+    if page_section(ui, &id("identity"), "Identity", None, true) {
+        let facts = [
+            ("Name", "", "Ivory Tower, dusk"),
+            ("Source", "", LONG_PATH),
+            ("Size", "bytes", "1,234,567,890,123"),
+            ("Render model used at a distance", "", "A sentence long enough to wrap onto a second line."),
+        ];
+        let column = section_column(ui, &facts.map(|(label, unit, _)| (label, unit)));
+        for (label, unit, value) in facts {
+            fact_row(ui, label, unit, value, column, None);
+        }
+    }
+    if page_section(ui, &id("light"), "Lighting and fog, as the sky sets them", Some(3), true) {
+        let names = [("Exposure", ""), ("Sun intensity, global multiplier", ""), ("Fog start", "m")];
+        let column = section_column(ui, &names);
+        let (mut exposure, mut sun, mut fog) = (0.5, 125_000.0, -5.0);
+        let bar = |lo, hi, decimals, unit| ValueBar { label: "", lo, hi, decimals, unit };
+        value_row(ui, &id("exposure"), names[0].0, &mut exposure, bar(-4.0, 4.0, 2, "EV"), column);
+        value_row(ui, &id("sun"), names[1].0, &mut sun, bar(0.0, 200_000.0, 1, "lx"), column);
+        field_row(ui, names[2].0, names[2].1, column, |width| {
+            theme::number_f32(ui, &format!("##kit-fog-{i}"), &mut fog, width.min(160.0), 0.1, 1);
+        });
+        field_note(ui, "Fog start must be 0 m or more.", column, Some(theme::ERROR));
+        action_row(ui, column, |row| {
+            row.ghost("Reset section", &id("reset"));
+            row.ghost("Copy values", &id("copy"));
+            row.ghost("Paste values", &id("paste"));
+        });
+    }
+    if page_section(ui, &id("look"), "Appearance", Some(2), true) {
+        let names = [("Weather", ""), ("Cloud layer", "")];
+        let column = section_column(ui, &names);
+        field_row(ui, names[0].0, names[0].1, column, |width| {
+            theme::field_button(ui, &id("weather"), "Overcast", theme::Trail::Chevron, width.min(220.0));
+        });
+        field_row(ui, names[1].0, names[1].1, column, |width| {
+            theme::field_button(ui, &id("clouds"), LONG_PATH, theme::Trail::Ellipsis, width);
+        });
+        field_note(ui, "Changed. The map shipped with none.", column, None);
+    }
+}
+
+/// The states a view names, each with its next step.
+fn states_specimen(ui: &Ui, i: usize) {
+    let id = |s: &str| format!("kit-{s}-{i}");
+    let _ = page_header(ui, &PageHead {
+        glyph: theme::type_glyph::tag(map::FourCC(*b"sky ")),
+        title: "ivory_tower_dusk",
+        kind: "sky",
+        path: r"scenarios\skies\ivory_tower\ivory_tower_dusk",
+        write: Some(WriteChip::ReadOnly("Shipped tags are read-only. Copy it to a package to change it.")),
+        actions: &[],
+    });
+    view_state(
+        ui,
+        ViewState::Failed,
+        "Couldn't read the sky",
+        "The file ends 412 bytes before its last block. Open the source to see the bytes.",
+        Some(("Open source", id("open").as_str())),
+    );
+    ui.spacing();
+    view_state(ui, ViewState::Stale, "Showing the last good read", "The tag changed on disk after this view loaded.", Some(("Reload", id("reload").as_str())));
+    ui.spacing();
+    view_state(ui, ViewState::ReadOnly, "Shipped tag, read-only", "Copy it to a package to change it.", Some(("Copy to package", id("copy-package").as_str())));
+    view_state(ui, ViewState::NoMatches, "No fields match \u{201c}fogg\u{201d}", "Check the spelling, or search every section.", Some(("Clear search", id("clear").as_str())));
+}
+
+/// What [`value_row`] and [`fact_row`] replace: a fixed column that cuts.
+fn bad_fixed_column(ui: &Ui) {
+    let mut v = 125_000.0;
+    row_label(ui, "Sun intensity, global multiplier", 104.0);
+    theme::number_f32(ui, "##kit-bad-fixed", &mut v, ui.content_region_avail()[0], 1.0, 1);
+}
+
+fn bad_cut_value(ui: &Ui) {
+    ui.align_text_to_frame_padding();
+    ui.text_colored(theme::DIM, "Source");
+    ui.same_line();
+    ui.text(theme::fit(ui, LONG_PATH, ui.content_region_avail()[0]));
+}
+
+fn bad_error(ui: &Ui) {
+    ui.text_colored(theme::ERROR, "Error");
+}
+
+/// What the write chip replaces: a view's own save word, which can go
+/// stale and says nothing of where the edit goes.
+fn bad_own_save(ui: &Ui) {
+    theme::badge(ui, theme::OK, "Saved");
+    ui.same_line();
+    super::action(ui, "Save", "kit-bad-save");
 }

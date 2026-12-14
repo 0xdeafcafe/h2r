@@ -92,7 +92,7 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
 /// [`draw_with`] on a level whose fog is `fog`. The triangle lies in the
 /// plane `z = 0` around the origin, the eye at the origin.
 fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2], fog: LevelFog) -> Option<[u8; 4]> {
-    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None, [0, 1, 2], None, false)
+    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None, [0, 1, 2], None, TestView::Normal)
 }
 
 /// A live cube with a single green face at the dam's last authored mip.
@@ -119,6 +119,13 @@ fn panel_cube(ctx: &gfx::GfxContext) -> wgpu::TextureView {
     tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
 }
 
+#[derive(Clone, Copy)]
+enum TestView {
+    Normal,
+    Live,
+    Mirror(f32),
+}
+
 fn draw_packed(
     shader: Halo3Shader,
     bundle: Option<&Bundle>,
@@ -129,8 +136,9 @@ fn draw_packed(
     pack: Option<&level_packs::texture_pack::Pack>,
     order: [usize; 3],
     sky: Option<([f32; 3], f32)>,
-    live: bool,
+    camera: TestView,
 ) -> Option<[u8; 4]> {
+    let live = matches!(camera, TestView::Live);
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -187,6 +195,13 @@ fn draw_packed(
     let view = ViewInputs { eye_view: false, constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: z, w_clip: Some(([0.0, z], false)) };
     for (buffer, offset, bytes) in h3.frame_write(&view) {
         ctx.queue.write_buffer(&buffer, offset, &bytes);
+    }
+    if let TestView::Mirror(z) = camera {
+        let mut reflected = view;
+        reflected.constants[7][2] = z;
+        for (buffer, offset, bytes) in h3.replay_write(&reflected) {
+            ctx.queue.write_buffer(&buffer, offset, &bytes);
+        }
     }
     if let Some((horizon, _)) = sky {
         // Exercise the sky view with the same standard fragment stage.
@@ -265,7 +280,7 @@ fn h3_world_additive_sheet_lights_only_its_front() {
     };
     let Some(front) = draw(shader.clone(), Some(&b), &m) else { return };
     assert!(front[..3].iter().any(|&v| v > 0), "front face should light the target");
-    let back = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, None, [0, 2, 1], None, false).unwrap();
+    let back = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, None, [0, 2, 1], None, TestView::Normal).unwrap();
     assert_eq!(&back[..3], &[0; 3], "back face should leave the target clear");
 }
 
@@ -380,7 +395,7 @@ fn h3_world_phong_blends_two_probes_at_the_last_authored_mip() {
         ..Default::default()
     };
     let m = maps([Curve::Linear; 2]);
-    let Some([r, g, blue, _]) = draw_packed(shader.clone(), Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2], None, false)
+    let Some([r, g, blue, _]) = draw_packed(shader.clone(), Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2], None, TestView::Normal)
         else { return };
     assert!(r > 20 && blue > 20 && g <= 1 && r.abs_diff(blue) <= 1, "reflection RGB {r}, {g}, {blue}");
 
@@ -392,7 +407,7 @@ fn h3_world_phong_blends_two_probes_at_the_last_authored_mip() {
     let phong = panel.phong.as_mut().unwrap();
     phong.coefficient = 1.;
     phong.dynamic = Some([1., 0.5, 1., 1.]);
-    let live = draw_packed(panel, Some(&b), &m, 0.25, [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2], None, true).unwrap();
+    let live = draw_packed(panel, Some(&b), &m, 0.25, [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2], None, TestView::Live).unwrap();
     let captured = 2. * ((128.0_f32 / 255.).powi(2).asin() / 3.).sin();
     let green = (255. * reference::to_screen(captured * 0.25)).round() as u8;
     close(live, [0, green, 0], "masked live reflection");
@@ -413,7 +428,7 @@ fn sky_horizon_tints_only_the_opaque_depth_the_sky_pass_misses() {
     assert!(day[..3].iter().all(|&c| c > 4 && c < 255), "unclipped reference {day:?}");
     let tint = [0.75, 0.5, 0.25];
     let sky = |colour, scale| {
-        draw_packed(shader.clone(), Some(&b), &maps, 1.0, [0.5; 2], LevelFog::Halo2, None, [0, 1, 2], Some((colour, scale)), false).unwrap()
+        draw_packed(shader.clone(), Some(&b), &maps, 1.0, [0.5; 2], LevelFog::Halo2, None, [0, 1, 2], Some((colour, scale)), TestView::Normal).unwrap()
     };
     assert_eq!(sky(tint, 1.0), day, "the dome keeps its one fullscreen tint");
     assert_eq!(sky([1.0; 3], 4.0), day, "authored daylight is unchanged");
@@ -623,6 +638,26 @@ fn opaque_fragments_match_the_general_entry_at_zero_and_partial_layer_weights() 
         close(fast, [full[0], full[1], full[2]], "opaque entry");
         assert_eq!(fast[3], full[3]);
     }
+}
+
+#[test]
+fn reflected_terrain_uses_the_full_normal_nearby_and_mesh_normal_in_the_distance() {
+    let b = bundle(&[SH], 1);
+    let mut m = maps([Curve::Linear; 2]);
+    m.insert(12, ([240, 160, 255, 255], Curve::Linear));
+    m.insert(90, ([255, 0, 0, 0], Curve::Linear));
+    let terrain = |bump| Halo3Shader {
+        family: Family::Terrain, page: Some(0), blend: Some(90),
+        layers: vec![standard(bump, 1.0, KEYS.map(Some))],
+        ..Default::default()
+    };
+    let Some(full) = draw(terrain(true), Some(&b), &m) else { return };
+    let flat = draw(terrain(false), Some(&b), &m).unwrap();
+    assert_ne!(full, flat, "test lighting must distinguish the two normals");
+    let reflected = |z| draw_packed(terrain(true), Some(&b), &m, 1.0, [0.5; 2], LevelFog::Halo2, None,
+        [0, 1, 2], None, TestView::Mirror(z)).unwrap();
+    assert_eq!(reflected(6.0), full);
+    assert_eq!(reflected(40.0), flat);
 }
 
 #[test]
@@ -1226,7 +1261,8 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     assert_eq!(replay.writes.len(), 1, "only the view block changes");
     let (_, offset, bytes) = &replay.writes[0];
     assert_eq!(*offset, 0);
-    assert!(bytes.ends_with(bytemuck::bytes_of(&mirror.constants[7])), "mirror eye");
+    let [x, y, z, _] = mirror.constants[7];
+    assert!(bytes.ends_with(bytemuck::bytes_of(&[x, y, z, 0.0])), "mirror eye and replay marker");
 }
 
 /// The family's maps read through a sampler whose anisotropy follows the

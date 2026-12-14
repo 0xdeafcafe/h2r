@@ -2,6 +2,7 @@
 //! faces wound towards the room, rooms in a row along x joined by
 //! doorways through walls half a unit thick.
 
+use crate::zones::{Idle, Leak};
 use crate::{Options, Polygon, Zoned, build_with, build_zoned, verify};
 
 /// Room `i` spans x in `[4.5 i, 4.5 i + 4]`, y in `[0, 4]`, z in `[0, 3]`.
@@ -304,4 +305,141 @@ fn links_match_the_reference_on_rooms_and_a_level_of_boxes() {
     assert_links_match_reference(&level, &portals);
     let z = build_zoned(&level, &portals, &Options::default()).expect("compiles");
     assert!(verify::check(&z.compiled.bsp, 1).is_empty());
+}
+
+/// Two rooms like `rooms(2)`, the wall between them cut by each doorway
+/// in `holes` (y span, top z), sorted by y and apart.
+fn rooms_with_holes(holes: &[([f32; 2], f32)]) -> Vec<Polygon> {
+    let wall = |at: f32, up: bool, out: &mut Vec<Polygon>| {
+        let mut y = 0.0;
+        for &([y0, y1], top) in holes {
+            out.push(face(0, at, up, [0.0, y, 0.0], [0.0, y0, 3.0]));
+            out.push(face(0, at, up, [0.0, y0, top], [0.0, y1, 3.0]));
+            y = y1;
+        }
+        out.push(face(0, at, up, [0.0, y, 0.0], [0.0, ROOM, 3.0]));
+    };
+    let mut out = Vec::new();
+    for i in 0..2 {
+        let [x0, x1] = room_x(i);
+        out.push(face(2, 0.0, true, [x0, 0.0, 0.0], [x1, ROOM, 0.0]));
+        out.push(face(2, 3.0, false, [x0, 0.0, 0.0], [x1, ROOM, 0.0]));
+        out.push(face(1, 0.0, true, [x0, 0.0, 0.0], [x1, 0.0, 3.0]));
+        out.push(face(1, ROOM, false, [x0, 0.0, 0.0], [x1, 0.0, 3.0]));
+        if i == 0 {
+            out.push(face(0, x0, true, [0.0, 0.0, 0.0], [0.0, ROOM, 3.0]));
+            wall(x1, false, &mut out);
+            let t = [x1, x1 + WALL];
+            for &([y0, y1], top) in holes {
+                out.push(face(2, 0.0, true, [t[0], y0, 0.0], [t[1], y1, 0.0]));
+                out.push(face(2, top, false, [t[0], y0, 0.0], [t[1], y1, 0.0]));
+                out.push(face(1, y0, true, [t[0], 0.0, 0.0], [t[1], 0.0, top]));
+                out.push(face(1, y1, false, [t[0], 0.0, 0.0], [t[1], 0.0, top]));
+            }
+        } else {
+            wall(x0, true, &mut out);
+            out.push(face(0, x1, false, [0.0, 0.0, 0.0], [0.0, ROOM, 3.0]));
+        }
+    }
+    out
+}
+
+/// `source`'s leak, which it must have.
+fn leak(z: &Zoned, source: usize) -> Leak {
+    match z.idle_why(source) {
+        Some(Idle::Leak(l)) => l,
+        other => panic!("portal {source}: {other:?}"),
+    }
+}
+
+/// Whether `p` is in the box `lo..hi` grown by `slack`.
+fn within(p: [f32; 3], lo: [f32; 3], hi: [f32; 3], slack: f32) -> bool {
+    (0..3).all(|a| p[a] >= lo[a] - slack && p[a] <= hi[a] + slack)
+}
+
+#[test]
+fn a_portal_that_closes_its_doorway_is_not_idle() {
+    let z = zone(&rooms(2), &[door_portal(0, DOOR_Y[1])]);
+    assert_eq!(z.idle_why(0), None);
+    assert!(z.idle_whys().is_empty());
+    assert!(!z.open_links.is_empty());
+    assert!(z.portal_links.iter().all(|p| p.source == 0));
+    // Each portal link's centre is on the portal, in the doorway.
+    let x = door_x(0);
+    for p in &z.portal_links {
+        assert!(within(p.centre, [x, DOOR_Y[0], 0.0], [x, DOOR_Y[1], DOOR_TOP], 1e-3), "{p:?}");
+    }
+}
+
+#[test]
+fn a_portal_short_of_one_side_leaks_through_the_gap() {
+    // The portal stops 0.3 short of the doorway's far side in y.
+    let top = DOOR_Y[1] - 0.3;
+    let z = zone(&rooms(2), &[door_portal(0, top)]);
+    assert_eq!(z.idle, vec![0]);
+    let l = leak(&z, 0);
+    assert!((1..=3).contains(&l.links), "{l:?}");
+    assert_eq!(l.path.len(), l.links + 2);
+    assert_eq!(l.path.first(), l.path.last());
+    // Area over perimeter of the 0.3 by 2 gap is about half its width.
+    let gap = DOOR_Y[1] - top;
+    assert!(l.narrowest > 0.3 * gap && l.narrowest < 0.6 * gap, "{l:?}");
+    assert!(within(l.at, [room_x(0)[1], top, 0.0], [room_x(1)[0], DOOR_Y[1], DOOR_TOP], 1e-3), "{l:?}");
+    // The gap is the only way round, so it is the widest one too.
+    assert!(l.widest > 0.3 * gap && l.widest < 0.6 * gap, "{l:?}");
+    assert!(within(l.widest_at, [room_x(0)[1], top, 0.0], [room_x(1)[0], DOOR_Y[1], DOOR_TOP], 1e-3), "{l:?}");
+    assert_eq!(z.idle_whys(), vec![(0, Idle::Leak(l))]);
+}
+
+#[test]
+fn a_portal_inside_a_wall_lies_in_solid() {
+    // Beside the doorway, between the two faces of the wall.
+    let buried = face(0, door_x(0), true, [0.0, 0.3, 0.5], [0.0, 1.2, 1.5]).points;
+    let z = zone(&rooms(2), &[door_portal(0, DOOR_Y[1]), buried]);
+    assert_eq!(z.idle, vec![1]);
+    assert_eq!(z.idle_why(0), None);
+    assert_eq!(z.idle_why(1), Some(Idle::Solid));
+    assert!(z.portal_links.iter().all(|p| p.source == 0));
+}
+
+#[test]
+fn rooms_joined_by_a_second_doorway_leak_round_through_it() {
+    // Doorway A is closed by a portal; doorway B, small and unportalled,
+    // joins the rooms, and is the narrowest place on the way round.
+    let b = ([3.2, 3.4], 0.3);
+    let polys = rooms_with_holes(&[(DOOR_Y, DOOR_TOP), b]);
+    let z = zone(&polys, &[door_portal(0, DOOR_Y[1])]);
+    assert_eq!(z.clusters, 1);
+    assert_eq!(z.idle, vec![0]);
+    let l = leak(&z, 0);
+    assert!(l.links >= 2, "{l:?}");
+    assert!(within(l.at, [room_x(0)[1], b.0[0], 0.0], [room_x(1)[0], b.0[1], b.1], 1e-3), "{l:?}");}
+
+#[test]
+fn the_widest_way_round_is_through_the_larger_of_two_holes() {
+    // Doorway A is closed by a portal. Two unportalled holes join the
+    // rooms: C, 0.8 by 1.0, and B, 0.2 by 0.3. Leaving out gaps as wide
+    // as B still leaves C, so C's width is what closes the portal.
+    let c = ([0.2, 1.0], 1.0);
+    let b = ([3.2, 3.4], 0.3);
+    let polys = rooms_with_holes(&[c, (DOOR_Y, DOOR_TOP), b]);
+    let z = zone(&polys, &[door_portal(0, DOOR_Y[1])]);
+    assert_eq!(z.idle, vec![0]);
+    let l = leak(&z, 0);
+    assert!(l.widest >= l.narrowest, "{l:?}");
+    // Area over perimeter: 0.8 / 3.6 for C, 0.06 / 1.0 for B.
+    assert!(l.widest > 0.15 && l.widest < 0.3, "{l:?}");
+    assert!(within(l.widest_at, [room_x(0)[1], c.0[0], 0.0], [room_x(1)[0], c.0[1], c.1], 1e-3), "{l:?}");
+}
+
+#[test]
+fn leaks_depend_only_on_the_input() {
+    let polys = rooms_with_holes(&[(DOOR_Y, DOOR_TOP), ([3.2, 3.4], 0.3)]);
+    let portals = [door_portal(0, DOOR_Y[1])];
+    let a = zone(&polys, &portals);
+    let b = zone(&polys, &portals);
+    assert_eq!(a.open_links, b.open_links);
+    assert_eq!(a.portal_links, b.portal_links);
+    assert_eq!(a.idle_whys(), b.idle_whys());
+    assert_eq!(a.idle_whys().len(), a.idle.len());
 }

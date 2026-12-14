@@ -594,6 +594,51 @@ fn a_portal_floating_in_a_room_joins_nothing() {
     let rows: Vec<&String> = b.report.problems.iter().filter(|p| p.contains("joins no two rooms")).collect();
     assert_eq!(rows.len(), 1, "{:?}", b.report.problems);
     assert!(rows[0].starts_with("portal at (2.00, 2.00, 1.50)"), "{}", rows[0]);
+    assert!(rows[0].contains("the space meets round it through a gap about"), "{}", rows[0]);
+    let notes = &b.report.idle_leaks;
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0].portal, 0);
+    assert!(!notes[0].solid && notes[0].links >= 1, "{notes:?}");
+}
+
+#[test]
+fn a_portal_short_of_its_doorway_says_where_the_gap_is_in_the_files_units() {
+    // The portal stops 0.3 short of the doorway's far side in y. The
+    // file is read at two scales: the note's numbers stay the file's.
+    let top = DOOR_Y[1] - 0.3;
+    let short = (rect(0, door_x(), true, [0.0, DOOR_Y[0], 0.0], [0.0, top, DOOR_TOP]), M_PORTAL);
+    let mut quads = two_rooms([M_WALL; 2]);
+    quads.push(short);
+    for metres in [METRES_PER_UNIT, 2.0 * METRES_PER_UNIT] {
+        let mut scene = quad_scene(&ROOM_MATERIALS, &quads);
+        scene.metres = Some(metres);
+        let b = build(&scene, &Options::default(), &any_shader).expect("builds");
+        assert_eq!(b.report.idle_portals, 1);
+        let notes = &b.report.idle_leaks;
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        let n = &notes[0];
+        assert!(!n.solid && (1..=3).contains(&n.links), "{n:?}");
+        // Area over perimeter of the 0.3 by 2 gap: about half its width.
+        assert!(n.narrowest > 0.09 && n.narrowest < 0.18, "{n:?}");
+        let (lo, hi) = ([room_x(0)[1], top, 0.0], [room_x(1)[0], DOOR_Y[1], DOOR_TOP]);
+        assert!((0..3).all(|a| n.at[a] >= lo[a] - 1e-3 && n.at[a] <= hi[a] + 1e-3), "{n:?}");
+        let row = b.report.problems.iter().find(|p| p.contains("joins no two rooms")).expect("a problem row");
+        assert!(row.contains("the space meets round it through a gap about 0."), "{row}");
+    }
+}
+
+#[test]
+fn a_portal_inside_a_wall_is_said_to_lie_in_solid() {
+    let mut quads = two_rooms([M_WALL; 2]);
+    quads.push(door_portal(M_PORTAL));
+    quads.push((rect(0, door_x(), true, [0.0, 0.3, 0.5], [0.0, 1.2, 1.5]), M_PORTAL));
+    let b = build_rooms(&quads);
+    assert_eq!(b.report.idle_portals, 1);
+    let notes = &b.report.idle_leaks;
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].solid && notes[0].links == 0, "{notes:?}");
+    let row = b.report.problems.iter().find(|p| p.contains("joins no two rooms")).expect("a problem row");
+    assert!(row.contains("it lies in solid"), "{row}");
 }
 
 #[test]
@@ -707,6 +752,8 @@ fn zoned_of(b: &Built) -> Zoned {
         idle: Vec::new(),
         facing: Vec::new(),
         behind: Vec::new(),
+        open_links: Vec::new(),
+        portal_links: Vec::new(),
     }
 }
 
@@ -1040,6 +1087,8 @@ fn a_portal_naming_a_pocket_makes_no_room() {
         idle: Vec::new(),
         facing: vec![10.0, 10.0, 1.0],
         behind: vec![0.0, 0.5, 4.0],
+        open_links: Vec::new(),
+        portal_links: Vec::new(),
     };
     let open = Open::new(&z);
     assert_eq!(open.pocket, [false, false, true]);
