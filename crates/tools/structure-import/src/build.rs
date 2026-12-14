@@ -1067,8 +1067,9 @@ fn coplanar(n: [f32; 3], origin: [f32; 3], p: &[[f32; 3]; 3]) -> bool {
 
 /// The portal triangles as polygons. Per material, edge-joined coplanar
 /// triangles whose outline is one convex loop of at most
-/// [`PORTAL_CORNERS`] corners are one polygon; otherwise each triangle is
-/// one. In order of each group's first triangle.
+/// [`PORTAL_CORNERS`] corners are one polygon; otherwise the group is
+/// split into convex pieces (see [`convex_pieces`]). In order of each
+/// group's first triangle.
 fn portal_polygons(tris: &[PortalTri]) -> Vec<InPortal> {
     let mut edges: HashMap<([u32; 3], [u32; 3]), Vec<usize>> = HashMap::new();
     for (i, (_, p)) in tris.iter().enumerate() {
@@ -1103,8 +1104,44 @@ fn portal_polygons(tris: &[PortalTri]) -> Vec<InPortal> {
         let pts: Vec<[[f32; 3]; 3]> = group.iter().map(|&j| tris[j].1).collect();
         match outline(&pts, n) {
             Some(points) => out.push(InPortal { res, points }),
-            None => out.extend(pts.iter().map(|p| InPortal { res, points: p.to_vec() })),
+            None => out.extend(convex_pieces(&pts, n).into_iter().map(|points| InPortal { res, points })),
         }
+    }
+    out
+}
+
+/// A group of edge-joined coplanar triangles as convex pieces, grown
+/// greedily in the group's order: a piece starts at the first unused
+/// triangle and takes the lowest unused one that shares an edge with it
+/// while its outline stays one convex loop (see [`outline`]). A piece of
+/// one triangle is that triangle.
+fn convex_pieces(tris: &[[[f32; 3]; 3]], n: [f32; 3]) -> Vec<Vec<[f32; 3]>> {
+    let edges: Vec<[([u32; 3], [u32; 3]); 3]> =
+        tris.iter().map(|t| std::array::from_fn(|k| undirected(t[k], t[(k + 1) % 3]))).collect();
+    let touches = |i: usize, j: usize| edges[i].iter().any(|e| edges[j].contains(e));
+    let mut used = vec![false; tris.len()];
+    let mut out = Vec::new();
+    for first in 0..tris.len() {
+        if used[first] {
+            continue;
+        }
+        used[first] = true;
+        let mut piece = vec![first];
+        let mut ring = tris[first].to_vec();
+        loop {
+            let grown = (0..tris.len()).find_map(|j| {
+                if used[j] || !piece.iter().any(|&i| touches(i, j)) {
+                    return None;
+                }
+                let with: Vec<[[f32; 3]; 3]> = piece.iter().copied().chain(std::iter::once(j)).map(|i| tris[i]).collect();
+                outline(&with, n).map(|r| (j, r))
+            });
+            let Some((j, r)) = grown else { break };
+            used[j] = true;
+            piece.push(j);
+            ring = r;
+        }
+        out.push(ring);
     }
     out
 }
