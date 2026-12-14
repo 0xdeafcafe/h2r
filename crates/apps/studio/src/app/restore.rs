@@ -11,6 +11,39 @@ use super::frame::{Chain, Drawer, Link, PanelLayout, Scope};
 use super::graph::Address;
 use super::{Action, App, ToolKind};
 
+const SESSION: &str = "session.json";
+const SESSION_LAST_GOOD: &str = "session.last-good.json";
+/// Written at the start of a window run and removed at its clean exit: one
+/// that is left means the run did not end.
+const RUNNING: &str = "running.marker";
+
+/// A safe start on offer after a run that did not end: Home over the
+/// default layout, no game launched, and the session the crashed run left
+/// held back until it is asked for ([`App::restore_after_crash`]).
+#[derive(Debug, Default)]
+pub struct SafeStart {
+    pub(super) snapshot: Option<Value>,
+}
+
+/// A process with this id is running.
+fn process_alive(pid: u32) -> bool {
+    // Process 0 and negative ids name groups: never signal them.
+    if pid == 0 || pid > i32::MAX as u32 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: signal 0 sends nothing; it only checks the process.
+        let alive = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
+        alive || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
 impl App {
     /// The source, level and chain, as a restart keeps them.
     pub fn restore_snapshot(&self) -> Value {
@@ -54,21 +87,113 @@ impl App {
         })
     }
 
-    pub fn load_session_snapshot(&mut self) {
-        let path = self.data_root().join("studio").join("session.json");
-        match std::fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(snapshot) => self.apply_restore(&snapshot),
-                Err(why) => self.error(format!("Studio session was not restored: {why}")),
+    /// Where the session and its companions live: `<data>/studio/`.
+    fn session_dir(&self) -> PathBuf {
+        self.data_root().join("studio")
+    }
+
+    /// Read the session: `session.json`, else the last good copy when it is
+    /// not readable JSON. `None` when neither exists. A damaged file is
+    /// logged and the copy used.
+    fn read_session(&mut self) -> Option<Value> {
+        let dir = self.session_dir();
+        let parse = |name: &str| -> Result<Option<Value>, String> {
+            match std::fs::read(dir.join(name)) {
+                Ok(bytes) => serde_json::from_slice(&bytes).map(Some).map_err(|e| e.to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e.to_string()),
+            }
+        };
+        match parse(SESSION) {
+            Ok(found) => found,
+            Err(why) => match parse(SESSION_LAST_GOOD) {
+                Ok(Some(good)) => {
+                    self.error(format!("Studio session was damaged ({why}); the last good copy was used"));
+                    Some(good)
+                }
+                _ => {
+                    self.error(format!("Studio session was not restored: {why}"));
+                    None
+                }
             },
-            Err(why) if why.kind() == std::io::ErrorKind::NotFound => self.frame.home = true,
-            Err(why) => self.error(format!("Studio session was not read: {why}")),
         }
     }
 
+    /// Restore the last session. With a safe start offered
+    /// ([`Self::begin_run`]) nothing is applied: Home shows over the
+    /// default layout, and the session waits for [`Self::restore_after_crash`].
+    pub fn load_session_snapshot(&mut self) {
+        let snapshot = self.read_session();
+        if let Some(offer) = self.frame.safe_start.as_mut() {
+            offer.snapshot = snapshot;
+            self.frame.home = true;
+            return;
+        }
+        match snapshot {
+            Some(snapshot) => self.apply_restore(&snapshot),
+            None => self.frame.home = true,
+        }
+    }
+
+    /// Write the session atomically (a temporary file, then a rename) and
+    /// keep the one it replaces, when readable, as `session.last-good.json`.
+    /// While a safe start is still on offer the session on disk is the one
+    /// the crashed run left and stays as it is.
     pub fn save_session_snapshot(&self) -> std::io::Result<()> {
-        let path = self.data_root().join("studio").join("session.json");
-        content::store::write_atomic(&path, self.restore_snapshot().to_string().as_bytes())
+        if self.frame.safe_start.is_some() {
+            return Ok(());
+        }
+        let dir = self.session_dir();
+        if let Ok(old) = std::fs::read(dir.join(SESSION))
+            && serde_json::from_slice::<Value>(&old).is_ok()
+        {
+            content::store::write_atomic(&dir.join(SESSION_LAST_GOOD), &old)?;
+        }
+        content::store::write_atomic(&dir.join(SESSION), self.restore_snapshot().to_string().as_bytes())
+    }
+
+    /// The start of a window run: a marker left by a run that did not end
+    /// (and whose process is gone) offers a safe start when `offer` (the
+    /// session would load), then the marker is written for this run.
+    /// [`Self::end_run`] removes it on a clean exit.
+    pub fn begin_run(&mut self, offer: bool) {
+        let path = self.session_dir().join(RUNNING);
+        let left = std::fs::read_to_string(&path).ok().map(|t| t.trim().parse::<u32>().ok());
+        let other_alive = matches!(left, Some(Some(pid)) if pid != std::process::id() && process_alive(pid));
+        if left.is_some() && !other_alive && offer {
+            self.frame.safe_start = Some(SafeStart::default());
+        }
+        if !other_alive
+            && let Err(why) = content::store::write_atomic(&path, std::process::id().to_string().as_bytes())
+        {
+            self.error(format!("Studio could not write its run marker: {why}"));
+        }
+    }
+
+    /// A clean exit: remove this run's marker.
+    pub fn end_run(&self) {
+        let path = self.session_dir().join(RUNNING);
+        let mine = std::fs::read_to_string(&path).is_ok_and(|t| t.trim() == std::process::id().to_string());
+        if mine {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// The safe start is taken: the default layout stays and no game is
+    /// launched. The session written at exit replaces the saved one, which
+    /// stays as `session.last-good.json`.
+    pub fn keep_safe_start(&mut self) {
+        self.frame.safe_start = None;
+    }
+
+    /// The safe start is declined: restore the session the crashed run
+    /// left, as a normal start does.
+    pub fn restore_after_crash(&mut self) {
+        if let Some(offer) = self.frame.safe_start.take()
+            && let Some(snapshot) = offer.snapshot
+        {
+            self.apply_restore(&snapshot);
+        }
     }
 
     /// Open what [`Self::restore_snapshot`] kept. A source or level that
@@ -256,5 +381,85 @@ mod tests {
         let mut app = App::new();
         app.apply_restore(&json!({"chain": bad}));
         assert!(app.frame.chain.links.is_empty());
+    }
+    /// An app over a fresh data root with a UI-screens session saved.
+    fn saved(data: &std::path::Path) -> App {
+        let mut app = App::new();
+        app.set_data_root(data.to_owned());
+        app.dispatch(Action::SetTool(ToolKind::UiScreens));
+        app.save_session_snapshot().unwrap();
+        app
+    }
+
+    #[test]
+    fn a_save_keeps_the_session_it_replaces_and_a_damaged_one_falls_back_to_it() {
+        let data = tempfile::tempdir().unwrap();
+        let mut app = saved(data.path());
+        let dir = data.path().join("studio");
+        assert!(!dir.join(SESSION_LAST_GOOD).exists(), "nothing to keep on the first save");
+        app.dispatch(Action::SetTool(ToolKind::Hud));
+        app.save_session_snapshot().unwrap();
+        let kept: Value = serde_json::from_slice(&std::fs::read(dir.join(SESSION_LAST_GOOD)).unwrap()).unwrap();
+        assert_eq!(kept["tool"], ToolKind::UiScreens.title());
+        // No temporary file is left beside them.
+        assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
+
+        std::fs::write(dir.join(SESSION), b"{\"tool\": ").unwrap();
+        let mut next = App::new();
+        next.set_data_root(data.path().to_owned());
+        next.load_session_snapshot();
+        assert_eq!(next.tool, ToolKind::UiScreens, "the last good copy was used");
+    }
+
+    #[test]
+    fn a_run_that_did_not_end_offers_a_safe_start_and_a_clean_one_does_not() {
+        let data = tempfile::tempdir().unwrap();
+        let marker = data.path().join("studio").join(RUNNING);
+        saved(data.path());
+
+        // A clean run: the marker goes down and is removed again.
+        let mut clean = App::new();
+        clean.set_data_root(data.path().to_owned());
+        clean.begin_run(true);
+        assert!(clean.frame.safe_start.is_none());
+        assert!(marker.exists());
+        clean.end_run();
+        assert!(!marker.exists());
+
+        // A run that left its marker (no live process owns it).
+        std::fs::write(&marker, "not a process").unwrap();
+        let mut crashed = App::new();
+        crashed.set_data_root(data.path().to_owned());
+        crashed.begin_run(true);
+        assert!(crashed.frame.safe_start.is_some());
+        crashed.load_session_snapshot();
+        assert_ne!(crashed.tool, ToolKind::UiScreens, "the session is held back");
+        assert!(crashed.frame.home);
+        // The session on disk stays while the offer is open.
+        let before = std::fs::read(data.path().join("studio").join(SESSION)).unwrap();
+        crashed.save_session_snapshot().unwrap();
+        assert_eq!(std::fs::read(data.path().join("studio").join(SESSION)).unwrap(), before);
+        crashed.restore_after_crash();
+        assert!(crashed.frame.safe_start.is_none());
+        assert_eq!(crashed.tool, ToolKind::UiScreens);
+        crashed.end_run();
+        assert!(!marker.exists());
+
+        // Taking the safe start leaves the defaults and drops the held session.
+        std::fs::write(&marker, "not a process").unwrap();
+        let mut safe = App::new();
+        safe.set_data_root(data.path().to_owned());
+        safe.begin_run(true);
+        safe.load_session_snapshot();
+        safe.keep_safe_start();
+        assert!(safe.frame.safe_start.is_none());
+        assert_ne!(safe.tool, ToolKind::UiScreens);
+
+        // A start that would not load the session offers nothing.
+        std::fs::write(&marker, "not a process").unwrap();
+        let mut named = App::new();
+        named.set_data_root(data.path().to_owned());
+        named.begin_run(false);
+        assert!(named.frame.safe_start.is_none());
     }
 }

@@ -143,3 +143,14 @@ fn a_locked_layout_is_refused() {
     assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, json!({"move": {"panel": "tags", "window": "right"}}))), code::REFUSED);
     assert_eq!(call(&mut api, &mut app, m::LAYOUT_GET, json!({}))["locked"], true);
 }
+
+#[test]
+fn the_world_cannot_be_closed() {
+    let t = Temp::new("layout-world");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let refused = code_of(api.call(&mut app, m::LAYOUT_SET, json!({"close": "world"})));
+    assert_eq!(refused, code::REFUSED);
+    let g = call(&mut api, &mut app, m::LAYOUT_GET, json!({}));
+    assert_eq!(panel(&g, "world")["open"], true);
+}

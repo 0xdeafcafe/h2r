@@ -186,6 +186,22 @@ header's **Undo** and **Redo** and the editors' own buttons all run
 `Action::UndoDoc` and `Action::RedoDoc` on their document, as Cmd+Z and Shift+Cmd+Z do: no editor has an undo that its
 document's does not take.
 
+**One owner for the front edit.** Cmd/Ctrl+Z, Edit's **Undo** and
+**Redo** (and the command bar's text for them), `doc.undo` and `doc.redo`
+without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
+(`app/edit_owner.rs`), so they cannot disagree. The owner of a direction is
+the first with a step of: the document in front (a tag tab, the bitmap on
+the Textures canvas), Water, the Environment tab, then the active tool's
+stack (the plan draft, block-out document, edit-mode target or scenario
+session). When none has a step and some editor is dirty, the stacks the
+map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
+and the other dirty tools follow. Undo is enabled exactly when an owner
+exists, and the menu says which ("Undo in example"). With no step to take,
+the text says "Nothing to undo" and, while any editor is dirty, names
+those editors and that Discard drops their changes (`App::dirty_names`).
+The prompt for one tool lists the others with unsaved changes ("Also
+unsaved: ..."), since Discard drops that tool only and asks again.
+
 **Revert** puts the document back to the edit target's saved state and
 is one undo step. **Export...** (a `.map`, a `.h2variant`, a WAV, a PNG)
 is the one way a file leaves the edit target, and is in the File menu

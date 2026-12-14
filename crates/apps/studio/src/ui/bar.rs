@@ -17,6 +17,9 @@ use crate::play::pair::Request;
 use crate::theme::{self, Fonts, icon};
 use crate::update::Restart;
 
+/// Why the World's rows in the Workspace menu are off (`Panel::closable`).
+const WORLD_OPEN: &str = "The World is always open";
+
 /// The window's padding at its left and right edges.
 pub(super) const EDGE: f32 = theme::BAR_PAD_X;
 
@@ -486,7 +489,7 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
                 .row(),
             MenuItem::new(Pane::Browser, "workspace-browser", icon::TREE, browser, about)
                 .checked(dock.is_open(home))
-                .off(locked)
+                .off(locked.or((!home.closable()).then_some(WORLD_OPEN)))
                 .row(),
             MenuItem::new(Pane::Inspector, "workspace-inspector", icon::SLIDERS, "Inspector", "Show the selection's fields and tools")
                 .checked(dock.is_open(Panel::Bench))
@@ -516,6 +519,7 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
         rows.extend(Panel::ALL.into_iter().map(|p| {
             MenuItem::new(Pane::Panel(p), format!("workspace-panel-{}", p.id()), panel_icon(p), p.label(), "Show or close this panel")
                 .checked(dock.is_open(p))
+                .off((!p.closable()).then_some(WORLD_OPEN))
                 .row()
         }));
         rows
@@ -533,6 +537,7 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
         }
         Pane::Lock => app.frame.panels[index].locked = !app.frame.panels[index].locked,
         Pane::Browser => {
+            // The World never closes; in the map workspace this row is off.
             let home = if index == 0 { Panel::Library } else { Panel::World };
             let dock = &mut app.frame.docks[index];
             let on = dock.is_open(home);

@@ -135,6 +135,7 @@ pub(super) fn first_start(
             st.devices.draw(ui, app, fonts, dialogs);
             return;
         }
+        crash_offer(ui, app);
         let title = match st.page {
             Page::Home => "Home",
             Page::Extract => "Set up Tags",
@@ -168,6 +169,26 @@ pub(super) fn first_start(
         };
     });
     exit
+}
+
+/// The safe start offered after a run that did not end
+/// (`App::begin_run`): the default layout and no game, or the last session.
+fn crash_offer(ui: &Ui, app: &mut App) {
+    if app.frame.safe_start.is_none() {
+        return;
+    }
+    ui.text_wrapped(
+        "Studio did not close properly last time. Start safe with the default layout and no game, or restore the last session.",
+    );
+    if controls::action(ui, "Start safe", "workspace-safe-start") {
+        app.keep_safe_start();
+        return;
+    }
+    controls::same_line_if_fits(ui, "Restore last session");
+    if controls::action(ui, "Restore last session", "workspace-safe-restore") {
+        app.restore_after_crash();
+    }
+    ui.spacing();
 }
 
 fn destinations(

@@ -233,6 +233,31 @@ struct SimLink {
     paused: bool,
 }
 
+/// Where the run last was, kept past a failure so a crash names where the
+/// game died: the job, the trial the seats ran, the trial's last tick and
+/// phase, and how the run ended (docs/apps/studio/playtest.md, "Where a run
+/// died").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trail {
+    /// The game's job number.
+    pub job: Option<u32>,
+    /// The newest trial a seat ran.
+    pub trial: Option<usize>,
+    /// The trial's last tick (`superbounce.verify_status` `trace`), when the
+    /// game reported one.
+    pub tick: Option<u32>,
+    /// The seat or trial phase last seen.
+    pub phase: Option<String>,
+    /// Trials finished and planned at the last report.
+    pub done: usize,
+    pub total: usize,
+    /// `running`, `done`, `cancelled`, or `failed: <why>`; empty before a
+    /// start.
+    pub outcome: String,
+    /// Seconds from the run's start to the last report.
+    pub seen_s: Option<f32>,
+}
+
 /// The panel's simulation: its choices and the run's state.
 pub struct Sim {
     pub kind: Kind,
@@ -268,6 +293,8 @@ pub struct Sim {
     pub done: usize,
     pub total: usize,
     pub saved: Option<String>,
+    /// Where the run last was; survives a failure.
+    pub trail: Trail,
     /// The mode was asked for this run (or the game started in it), so the
     /// scan is being waited for and not asked for again.
     mode_asked: bool,
@@ -312,6 +339,7 @@ impl Default for Sim {
             done: 0,
             total: 0,
             saved: None,
+            trail: Trail::default(),
             mode_asked: false,
             scan_started: false,
             inflight: None,
@@ -373,8 +401,11 @@ impl Sim {
     fn fail(&mut self, why: impl Into<String>) {
         self.want = None;
         self.inflight = None;
+        let why = why.into();
+        self.trail.outcome = format!("failed: {why}");
+        self.trail.seen_s = self.started.map(|t| t.elapsed().as_secs_f32());
         self.phase = Phase::Failed;
-        self.status = why.into();
+        self.status = why;
         self.spartans.clear();
     }
 }
@@ -785,6 +816,7 @@ impl App {
         sim.spartans.clear();
         sim.done = 0;
         sim.total = 0;
+        sim.trail = Trail::default();
         sim.saved = None;
         sim.misses = 0;
         sim.last = None;
@@ -1144,6 +1176,26 @@ impl App {
         }
         sim.done = report.done;
         sim.total = report.total;
+        sim.trail = Trail {
+            job: report.job,
+            trial: report
+                .seats
+                .iter()
+                .filter_map(|s| s.trial)
+                .max()
+                .or(sim.trail.trial),
+            tick: report.trace.last().map(|t| t.t).or(sim.trail.tick),
+            phase: report
+                .seats
+                .iter()
+                .find_map(|s| s.phase.clone())
+                .or_else(|| report.current.clone())
+                .or_else(|| sim.trail.phase.clone()),
+            done: report.done,
+            total: report.total,
+            outcome: report.state.clone(),
+            seen_s: sim.started.map(|t| t.elapsed().as_secs_f32()),
+        };
         sim.spartans = report
             .seats
             .iter()

@@ -183,6 +183,7 @@ in that language (`ui/text.rs`):
 | Preview line | the field's text as the game draws it, each icon as the game font's glyph picture |
 | **Save** | `strings.set`: writes the text as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off, "Nothing changed", while the field says what the row shows. The game shows it after a map reload, which the bar counts and offers |
 | **Revert** | puts the field back to the row's text. Off while nothing changed |
+| Unsaved text | a typed edit is a draft of the app, keyed by map, language, string id and package, and stays through a switch. Changing the language, the map or the write target with drafts left behind asks **Save**, **Discard** or **Cancel** (Cancel keeps them). A line above the search says how many drafts are outside what the pane shows, with **Save all** and **Discard all**. `strings.draft.*` reads and settles the same drafts ([agent-api-extensions.md](agent-api/agent-api-extensions.md)) |
 | **Use game text** | `strings.reset`: takes the override out. Drawn on overridden rows only |
 | **Icons…** | a picker of every private-use glyph the game font has, each drawn as the game's own glyph (`app::glyph_set`, from `font_edit::OpenFont::glyph_rgba`). Hover gives its code and, for the Xbox buttons, its name; a click inserts it at the field's cursor |
 | **Copy** | puts the field's text on the clipboard |
