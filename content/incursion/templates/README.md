@@ -47,7 +47,9 @@ origin at its south-west corner, x east, y north.
 
 A material is `starter/<name>` or a role the hub map resolves:
 `role:ground.grass`, `ground.dirt`, `ground.sand`, `ground.snow`,
-`ground.rock`, `cliff.rock`, `road.dirt`.
+`ground.rock`, `cliff.rock`, `road.dirt`. The hub is the map built from
+[`content/new-map/incursion.yaml`](../../new-map/incursion.yaml); its
+`multiplayer.roles` names the shader of each role its base has one for.
 
 The terrain and site fields and their limits are in
 [the Director page](../../../docs/apps/studio/director.md#terrain).
