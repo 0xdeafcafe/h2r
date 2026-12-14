@@ -65,7 +65,7 @@ impl Tab {
             Tab::Sky => "Sky",
             Tab::Clouds => "Clouds",
             Tab::World => "World",
-            Tab::Bounce => "Bounce",
+            Tab::Bounce => "Lightmaps",
             Tab::Bake => "Bake",
             Tab::More => "More",
         }
@@ -96,8 +96,8 @@ impl Tab {
             Tab::Sun => "Where the sun stands and the light it gives",
             Tab::Sky => "The level's sky: original or 3D, and its atmosphere",
             Tab::Clouds => "The cloud layer: styles, cover and wind",
-            Tab::World => "The world's moon, stars and horizon, and its water",
-            Tab::Bounce => "The lightmap dials",
+            Tab::World => "What the map stands on (a planet or a ring), its night, exposure and water",
+            Tab::Bounce => "How bright the level's baked light is, and which set it shows",
             Tab::Bake => "Bake the level's lightmaps and edit their recipe",
             Tab::More => "Every other value, and A/B compare",
         }
@@ -372,7 +372,7 @@ fn rows(ui: &Ui, app: &mut App, list: &[&Dial], all: &[Dial]) {
 pub(super) fn dial_or_colour(ui: &Ui, app: &mut App, d: &Dial, all: &[Dial], quick: bool) {
     let Some(rgb) = triple(d, all) else {
         if quick {
-            dial_as(ui, app, d, &format!("quick-{}", d.name), &d.name, false);
+            dial_as(ui, app, d, &format!("quick-{}", d.name), &d.label, false);
         } else {
             dial_as(ui, app, d, &format!("dial-{}", d.name), &d.label, true);
         }
@@ -388,7 +388,7 @@ pub(super) fn dial_or_colour(ui: &Ui, app: &mut App, d: &Dial, all: &[Dial], qui
 fn colour(ui: &Ui, app: &mut App, rgb: [&Dial; 3], quick: bool) {
     let stem = channel(&rgb[0].name).map_or(rgb[0].name.as_str(), |(s, _)| s);
     let id = format!("{}-{stem}", if quick { "quick" } else { "dial" });
-    let name = if quick { stem } else { channel(&rgb[0].label).map_or(rgb[0].label.as_str(), |(n, _)| n) };
+    let name = channel(&rgb[0].label).map_or(rgb[0].label.as_str(), |(n, _)| n);
     let now = rgb.map(|d| d.value.unwrap_or(0.0) as f32);
     let (mut shown, scale) = swatch_scale(now);
     if controls::swatch(ui, &id, &mut shown, &format!("{name}: click to pick")) {
@@ -423,7 +423,8 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
         Control::Slider { min, max } => {
             let width = (ui.content_region_avail()[0] - room).clamp(80.0, BAR_MAX);
             let mut v = value as f32;
-            let bar = ValueBar { label, lo: *min as f32, hi: *max as f32, decimals: decimals(*min, *max), unit: "" };
+            let unit = look::unit_of(&d.name);
+            let bar = ValueBar { label, lo: *min as f32, hi: *max as f32, decimals: decimals(*min, *max), unit };
             if controls::value_bar(ui, id, &mut v, width, bar) {
                 set = Some(f64::from(v));
             }
