@@ -223,6 +223,14 @@ waiting for a match, Studio shows the game picture and the reason.
 
 ### Frames
 
+The hidden editor game has no swapchain to pace it. Its presenter
+(`app::GuestHost::presenter`) submits the current frame, then waits for
+the previous frame’s GPU completion before drawing another. This keeps
+at most two frames in flight in normal operation. The picture worker
+can copy a recent frame without waiting behind a backlog of scene draws.
+The handoff lock is free during the wait. A two-second timeout reports
+a stalled GPU and lets the render thread service shutdown.
+
 The World, game window and film stage mark their feed visible while drawing.
 A new frame wakes one draw. User input keeps its own full-rate interval.
 
