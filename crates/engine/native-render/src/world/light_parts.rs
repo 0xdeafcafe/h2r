@@ -6,7 +6,9 @@ use crate::subpart_map::TriangleMap;
 use frame_scene::{LightStream, Topology};
 use std::{collections::BTreeMap, ops::Range};
 #[cfg(feature = "gpu")]
-use tags::geometry::{Section, list_triangles};
+use tags::geometry::{Section, list_triangles, list_triangles_of};
+#[cfg(feature = "gpu")]
+use level_geo::WideSection;
 
 #[derive(Clone, Debug)]
 pub struct SourceSection {
@@ -38,6 +40,25 @@ impl SourceSection {
                 as_list: (!list && part.is_drawn() && part.index_count > 3)
                     .then(|| list_triangles(source.part_indices(part)).into_iter().map(|t| t.map(u32::from)).collect()),
                 raw: source.part_indices(part).iter().map(|&i| u32::from(i)).collect(),
+            }
+        }).collect();
+        Self { section, parts }
+    }
+
+    /// [`Self::from_section`] for a widened section (`level_geo::WideSection`):
+    /// its ranges and indices as they are. A part whose range is past the
+    /// indices has none.
+    #[cfg(feature = "gpu")]
+    pub fn from_wide(section: u32, source: &WideSection) -> Self {
+        let parts = source.parts.iter().map(|part| {
+            let list = part.is_triangle_list();
+            let raw = source.part_indices(part).unwrap_or_default();
+            SourcePart {
+                first: part.first_index,
+                count: part.index_count,
+                topology: if list { Topology::List } else { Topology::Strip },
+                as_list: (!list && part.is_drawn() && part.index_count > 3).then(|| list_triangles_of(raw)),
+                raw: raw.to_vec(),
             }
         }).collect();
         Self { section, parts }
@@ -265,7 +286,7 @@ mod tests {
         let raw: Vec<u16> = vec![0, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 9, 10, 11];
         let section = SectionInput {
             positions: vec![[0.; 3]; 11],
-            parts: vec![PartInput { material: 0, transparent: false, triangles: strip_triangles(&raw) }],
+            parts: vec![PartInput { material: 0, transparent: false, triangles: strip_triangles(&raw).into_iter().map(|t| t.map(u32::from)).collect() }],
             source: Some(SourceSection { section: 3, parts: vec![SourcePart {
                 first: 40, count: raw.len() as u32, topology: Topology::Strip,
                 as_list: Some(list_triangles(&raw).into_iter().map(|t| t.map(u32::from)).collect()),
