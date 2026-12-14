@@ -169,3 +169,60 @@ fn a_mixed_vehicles_prompts_are_the_hud_sandboxs_vehicles() {
     assert_eq!(own.1[0], text("h3_driver"));
     assert_eq!(filled(&src), 0);
 }
+
+/// Under Halo 3's HUD the HUD globals' `unic` is still Halo 2's, so every
+/// vehicle's prompt ids must be ones Halo 2's vehicles name: Halo 2's
+/// Warthog keeps its own, Halo 3's takes its Halo 2 role's, and a Halo 3
+/// vehicle with no Halo 2 role keeps its own and is a named step of the
+/// report (rung `none`), not a silent miss.
+#[test]
+fn under_halo3s_hud_every_prompt_id_is_one_the_string_list_holds() {
+    let h2 = k(b"vehi", r"v\warthog");
+    let h3 = k(b"vehi", r"h3\v\mongoose");
+    let h3_only = k(b"vehi", r"h3\v\mauler");
+    let tags = vec![
+        vehicle(&h2, "flip_warthog", &[(DRIVER, "enter_driver"), (0, "enter_passenger"), (GUNNER, "enter_gunner")]),
+        vehicle(&h3, "h3_flip", &[(DRIVER, "h3_driver"), (0, "h3_passenger")]),
+        vehicle(&h3_only, "h3_mauler_flip", &[(DRIVER, "h3_mauler")]),
+        LooseTag { key: k(b"bipd", "unit"), body: Body::Tree(Default::default()) },
+        LooseTag { key: k(b"bipd", r"h3\unit"), body: Body::Tree(Default::default()) },
+    ];
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let extra = format!("  vehicle.prowler: {{ group: vehi, path: '{}' }}\n", h3_only.path);
+    let set = vec![
+        sandbox("aa", "", "halo2", &h2.path, ""),
+        sandbox("h3", r"h3\", "halo3", &h3.path, &extra),
+    ];
+    let mut r = resolve(set, &held).unwrap();
+    // Halo 3's HUD with Halo 3's vehicles; Halo 2's string list.
+    let m = mix("h3", "h3");
+    r.add_mix(&m).unwrap();
+    let report = crate::facets::explain(&r, &m.id(), false).unwrap();
+    let kept: Vec<_> = report
+        .steps
+        .iter()
+        .filter(|s| s.facet == "vehicle.prompts" && s.rung == Rung::Absent)
+        .map(|s| s.object.clone())
+        .collect();
+    assert_eq!(kept, vec![h3_only.clone()]);
+
+    let mut src = SandboxSource::new(Mem(tags.clone()), r, &m.id(), scnr, matg).unwrap();
+    // The string list: every id Halo 2's vehicles name.
+    let list: Vec<Val> = [&h2].iter().flat_map(|k| {
+        let (flip, seats) = prompts_of(&Mem(tags.clone()).read(k).unwrap().unwrap());
+        flip.into_iter().chain(seats.into_iter().flatten()).collect::<Vec<_>>()
+    }).collect();
+    let in_list = |v: &Option<Val>| v.as_ref().is_some_and(|v| list.contains(v));
+    for key in [&h2, &h3] {
+        let (flip, seats) = prompts_of(&src.read(key).unwrap().unwrap());
+        assert!(in_list(&flip), "{key}: flip prompt");
+        assert!(seats.iter().all(in_list), "{key}: seat prompts {seats:?}");
+    }
+    assert_eq!(
+        prompts_of(&src.read(&h3).unwrap().unwrap()),
+        (text("flip_warthog"), vec![text("enter_driver"), text("enter_passenger")])
+    );
+    assert_eq!(prompts_of(&src.read(&h3_only).unwrap().unwrap()).0, text("h3_mauler_flip"));
+}
