@@ -63,8 +63,8 @@ use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Store sky light RGB and power at the Xbox offsets read by object lighting.
-pub const CONVERTER: u32 = 247;
+/// Scroll the water's main wave by its displacement array's translation.
+pub const CONVERTER: u32 = 248;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
