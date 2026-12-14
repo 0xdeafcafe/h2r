@@ -129,6 +129,10 @@ impl GameLink for Game {
             "edit.map" => json!({"epoch":17,"name":"incursion","at":{"phase":"gameplay"},
                 "session":{"kind":"mp_host","writes":true},"incursion_local":true}),
             "session.when" => {
+                if params["until"]["ticks"] == 3 {
+                    assert_eq!(params["until"]["phase"], "gameplay");
+                    return Ok(json!({}));
+                }
                 if self.tick == 30 && !self.paused_once {
                     self.paused_once = true;
                     return Err("session.when: timed out before the condition held".into());

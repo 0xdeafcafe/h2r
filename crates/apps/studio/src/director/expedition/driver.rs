@@ -18,16 +18,33 @@ pub(in crate::director) struct Sample {
 
 pub(in crate::director) fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
     let map = link.call("edit.map", json!({}))?;
+    let epoch = identity(&map)?;
+    require_gameplay(&map)?;
+    Ok(epoch)
+}
+
+fn require_gameplay(map: &Value) -> Result<(), String> {
+    if map["at"]["phase"] != "gameplay" {
+        return Err(format!(
+            "Incursion needs gameplay, got {} at tick {} (epoch {})",
+            map["at"]["phase"], map["at"]["map_ticks"], map["epoch"]
+        ));
+    }
+    Ok(())
+}
+
+fn identity(map: &Value) -> Result<u64, String> {
     let name = map["name"]
         .as_str()
         .unwrap_or_default()
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or_default();
-    if !(name.eq_ignore_ascii_case("incursion") || name.eq_ignore_ascii_case("incursion.map"))
-        || map["at"]["phase"] != "gameplay"
-    {
-        return Err("Start gameplay on the Incursion map".into());
+    if !(name.eq_ignore_ascii_case("incursion") || name.eq_ignore_ascii_case("incursion.map")) {
+        return Err(format!(
+            "Expected Incursion, got {} (epoch {})",
+            map["name"], map["epoch"]
+        ));
     }
     // The host attests that the only remote seats are local Phantom bots.
     let solo = (map["session"]["kind"] == "local"
@@ -43,13 +60,63 @@ pub(in crate::director) fn epoch(link: &mut dyn GameLink) -> Result<u64, String>
 }
 
 fn check(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
-    let current = epoch(link)?;
+    let map = check_identity(link, expected)?;
+    if map["at"]["phase"] == "loading" {
+        // A slow frame also reports loading. Only resume on a new tick
+        // after checking the authoritative map, epoch and session again.
+        link.call(
+            "session.when",
+            json!({"until":{"phase":"gameplay","ticks":1,"paused":false},"timeout_ms":5000}),
+        )?;
+        return require_gameplay(&check_identity(link, expected)?);
+    }
+    require_gameplay(&map)
+}
+
+fn check_identity(link: &mut dyn GameLink, expected: u64) -> Result<Value, String> {
+    let map = link.call("edit.map", json!({}))?;
+    let current = identity(&map)?;
     if current != expected {
         return Err(format!(
             "Incursion changed epoch from {expected} to {current}"
         ));
     }
-    Ok(())
+    Ok(map)
+}
+
+/// A region commits at a tick boundary, before its first rendered frame.
+/// The agent reports a loading slice if that frame takes over 500 ms.
+/// Wait through the next frame before starting a vehicle or encounter.
+pub(in crate::director) fn after_publish(
+    link: &mut dyn GameLink,
+    expected: u64,
+    active: impl Fn() -> bool,
+) -> Result<bool, String> {
+    while active() {
+        let result = link.call(
+            "session.when",
+            json!({
+                "until":{"ticks":3,"phase":"gameplay","paused":false},"timeout_ms":1500
+            }),
+        );
+        if !active() {
+            return Ok(false);
+        }
+        let elapsed = match result {
+            Ok(_) => true,
+            Err(e) if e == "session.when: timed out before the condition held" => false,
+            Err(e) => return Err(e),
+        };
+        let map = check_identity(link, expected)?;
+        if map["at"]["phase"] == "loading" || map["at"]["paused"] == true {
+            continue;
+        }
+        require_gameplay(&map)?;
+        if elapsed {
+            return Ok(active());
+        }
+    }
+    Ok(false)
 }
 
 fn handle(v: &Value) -> Option<&str> {
@@ -368,6 +435,55 @@ mod tests {
         assert_eq!(link.objects[2]["position"], json!([5.5, 0.0, 0.8_f32]));
         start(&mut link, 1).unwrap();
         assert_eq!(link.spawn_count, 2);
+    }
+
+    #[test]
+    fn slow_first_frame_is_not_a_map_change_but_reloads_and_host_loss_are() {
+        struct FirstFrame {
+            waits: u32,
+            epoch: u64,
+            private: bool,
+        }
+        impl GameLink for FirstFrame {
+            fn has(&self, _: &str) -> bool {
+                true
+            }
+            fn call(&mut self, method: &str, p: Value) -> Result<Value, String> {
+                match method {
+                    "session.when" => {
+                        self.waits += 1;
+                        assert_eq!(p["until"]["phase"], "gameplay");
+                        assert!(self.waits <= 5);
+                        if self.waits <= 4 {
+                            return Err("session.when: timed out before the condition held".into());
+                        }
+                        Ok(json!({}))
+                    }
+                    "edit.map" => Ok(json!({
+                        "epoch":self.epoch,"name":"incursion",
+                        "incursion_local":self.private,"session":{"kind":"mp_host","writes":true},
+                        "at":{"phase":if self.waits<=4 {"loading"} else {"gameplay"},"map_ticks":329}
+                    })),
+                    _ => panic!("unexpected {method}"),
+                }
+            }
+        }
+        let mut game = FirstFrame {
+            waits: 0,
+            epoch: 3,
+            private: true,
+        };
+        assert!(after_publish(&mut game, 3, || true).unwrap());
+        assert_eq!(game.waits, 5);
+        game.waits = 0;
+        assert!(after_publish(&mut game, 4, || true).is_err());
+        assert_eq!(game.waits, 1);
+        game.waits = 0;
+        game.private = false;
+        assert!(after_publish(&mut game, 3, || true).is_err());
+        assert_eq!(game.waits, 1);
+        assert!(!after_publish(&mut game, 3, || false).unwrap());
+        assert_eq!(game.waits, 1);
     }
 
     #[test]
