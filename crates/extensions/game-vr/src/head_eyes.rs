@@ -1734,7 +1734,7 @@ mod encoder {
     use crate::render_record::RenderRecord;
     use std::collections::VecDeque;
     use std::sync::Mutex;
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
 
     /// The records of the frames the live sidecar was fed and has not
     /// yet answered, oldest first.

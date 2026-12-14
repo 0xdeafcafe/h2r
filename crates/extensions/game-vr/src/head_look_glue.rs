@@ -985,7 +985,7 @@ mod tests {
     fn vr_hands_set_then_read_round_trips_and_clear_forgets() {
         // The hands and pad slots are shared with the pose server's tests.
         let _g = crate::head_pose_server::tests::IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         vr_hands_set(VrHandsSetParams { clear: true, ..Default::default() }, now).unwrap();
         let none = vr_hands(now);
         assert!(!none.live && none.hands.is_none() && none.pad.is_none() && !none.pad_live);
@@ -1109,7 +1109,7 @@ mod tests {
         vr_stream_start(VrStreamStartParams { port: Some(port), lan: false }).unwrap();
         let at = VrPose { q: [0.0, 0.0, 0.0, 1.0], p: [0.1, 1.0, -0.2] };
         let hand = VrHand { grip: at, aim: at, v: [0.0; 3], w: [0.0; 3], ok: 3 };
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         vr_hands_set(
             VrHandsSetParams { hands: Some([hand, hand]), pad: Some(VrPad { b: 1, rt: 1.0, ..Default::default() }), clear: false },
             now,
@@ -1117,7 +1117,7 @@ mod tests {
         .unwrap();
         assert!(vr_hands(now).live && vr_hands(now).pad_live);
         vr_stream_stop();
-        let held = vr_hands(std::time::Instant::now());
+        let held = vr_hands(timeline::host_clock::Instant::now());
         assert!(!held.live && held.hands.is_none() && held.pad.is_none() && !held.pad_live, "{held:?}");
     }
 }

@@ -211,7 +211,7 @@ pub use glue::{Frame, drive, install};
 #[cfg(feature = "gpu")]
 mod glue {
     use std::sync::{Arc, Mutex};
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
 
     use guest_layout::{GuestMemory, MemFault};
     use hooks::{Builder, Feature, Manifest, Registry};
