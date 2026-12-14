@@ -302,7 +302,17 @@ pub struct Driver {
     campaign_since: u64,
     /// The campaign view (its `campaign_since`) a press was planned on.
     campaign_acted: Option<u64>,
+    /// The lobby mode the game last set (the main menu's is
+    /// [`MAIN_MENU_MODE`]).
+    lobby_mode: Option<u32>,
+    /// The Live menu's screen address, learnt from the first window 5
+    /// screen after A on the players' screen.
+    live_screen: Option<u32>,
+    learn_live: bool,
 }
+
+/// The main menu's lobby mode (-1).
+pub const MAIN_MENU_MODE: u32 = u32::MAX;
 
 impl Driver {
     pub fn new(tag: &str, role: Role) -> Self {
@@ -341,6 +351,9 @@ impl Driver {
             campaign: None,
             campaign_since: 0,
             campaign_acted: None,
+            lobby_mode: None,
+            live_screen: None,
+            learn_live: false,
         }
     }
 
@@ -395,8 +408,31 @@ impl Driver {
             if text.starts_with("ui: screen ") {
                 self.ui_since = Some(now);
                 self.dialog = crate::bots_drive::line_dialog(text).and_then(|(_, id)| id);
+                if let Some(n) = crate::bots_drive::none_line(text)
+                    && self.learn_live
+                    && n.window == 5
+                    && n.pending.is_none_or(|p| p == 0)
+                    && n.active.is_some()
+                {
+                    self.live_screen = n.active;
+                    self.learn_live = false;
+                }
             }
-            if let Some((screen, row, mode)) = parse_screen(text) {
+            if let Some((mut screen, mut row, mode)) = parse_screen(text) {
+                // The Live menu reads as no screen (run 20261214-153656):
+                // the window 5 screen learnt after A on the players' screen,
+                // under the main menu's lobby mode (the lobby reuses its
+                // address), its cursor in the list value's low 16 bits.
+                if screen.is_none()
+                    && self.lobby_mode == Some(MAIN_MENU_MODE)
+                    && let Some(n) = crate::bots_drive::none_line(text)
+                    && n.window == 5
+                    && n.active.is_some()
+                    && n.active == self.live_screen
+                {
+                    screen = Some(LIVE_MENU);
+                    row = n.value.map(|v| v & 0xffff);
+                }
                 self.mode = mode;
                 self.main_menu_rows = inserted_rows(text);
                 if screen != self.screen {
@@ -408,8 +444,9 @@ impl Driver {
                 self.live_row = row;
                 return;
             }
-            if text.starts_with("coop-live: lobby mode ") {
+            if let Some(m) = text.strip_prefix("coop-live: lobby mode ") {
                 self.menu_seen = true;
+                self.lobby_mode = m.split(' ').next().and_then(|m| m.parse().ok());
             }
             if text.starts_with("coop-auto: accepting ") {
                 self.accepted = Some(now);
@@ -543,6 +580,7 @@ impl Driver {
                 press("a", "Xbox Live"),
             ],
             (false, Some(MODE_LIVE) | None) => {
+                self.learn_live = true;
                 vec![press(
                     "a",
                     "the players' screen for Xbox Live: on to the Live menu",
