@@ -46,6 +46,7 @@ xapi = { path = "../../platform/xapi" }
 input = { path = "../../platform/input", default-features = false }
 # The retail object types and their scenario placement/palette layout.
 tags.workspace = true
+pathfind = { path = "../../formats/pathfind" }
 # Hot iteration: live tag edits and render overrides (src/hot.rs).
 hot-render = { path = "../../platform/hot-render", optional = true }
 hot-tags = { path = "../hot-tags" }

@@ -825,6 +825,7 @@ pub fn build(src: &mut dyn TagSource, base: &Base, project: &Project) -> Result<
             brushed: None,
             sky: None,
             volume: None,
+            live_surfaces: None,
         },
     )
 }
@@ -902,6 +903,8 @@ pub struct Over {
     /// structure's world box reaches it ([`kit::world_box`]), so bodies
     /// live on ground far from the built faces. `None`: the faces' box.
     pub volume: Option<[f32; 6]>,
+    /// Append surface records for live queries after compiling the static tree.
+    pub live_surfaces: Option<kit::LiveSurfaces>,
 }
 
 /// What [`rebuild_over`] lays out: a new structure for a map this build
@@ -1085,6 +1088,8 @@ pub fn rebuild_over(
             key,
             brushed: Some(brushed),
             sky,
+            volume: None,
+            live_surfaces: None,
             hidden,
         },
     )
@@ -1108,6 +1113,7 @@ pub fn build_over(
         brushed,
         sky,
         volume,
+        live_surfaces,
     } = over;
     let roots = extra_roots(base, &keys, brushed.as_ref(), sky.as_ref(), roots, |p| {
         keys_free_with(base, &keys, p)
@@ -1132,6 +1138,8 @@ pub fn build_over(
             key,
             brushed,
             sky,
+            volume,
+            live_surfaces,
             hidden,
         },
     )
@@ -1175,6 +1183,8 @@ struct Tail {
     key: String,
     brushed: Option<Brushed>,
     sky: Option<TagKey>,
+    volume: Option<[f32; 6]>,
+    live_surfaces: Option<kit::LiveSurfaces>,
     hidden: HashSet<TagKey>,
 }
 
@@ -1193,6 +1203,8 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
         key,
         brushed,
         sky,
+        volume,
+        live_surfaces,
         hidden,
     } = tail;
     let own = HashMap::from([
@@ -1284,7 +1296,9 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
         )));
     }
 
-    let installed = kit::install_with(&mut set, &layout, &facts, &keys, brushed.as_ref(), volume)?;
+    let installed = kit::install_with_surfaces(
+        &mut set, &layout, &facts, &keys, brushed.as_ref(), volume, live_surfaces,
+    )?;
     if let Some(k) = &sky {
         name_base_sky(&mut set, &keys, k)?;
     }

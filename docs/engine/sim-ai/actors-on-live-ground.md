@@ -1,6 +1,8 @@
 # Actors on live ground
 
-Status: Partly built. The sector rule is built and tested on synthetic records; no game run has shown an actor pathing over live ground, a destination buried under it is not handled, and live ground over no level sector gives no path ("Squads with no zone").
+Status: Incursion binds checked live hits to packed sectors. Actor travel
+and arrival on those sectors still need a game run.
+
 Code: `crates/engine/sim-collision-bridge/src/queries/query.rs` (`beneath`, `Record::carry_keys`). Tests: `query::extra_tests`.
 Switch: none.
 
@@ -17,14 +19,13 @@ Switch: none.
      sector 41      its surface (+0x50) and instance (+0x3c) go into the hit
 ```
 
-Live ground is ground the level's collision does not hold: the terrain
-patches and the live hulls, answered by the extra arm of the whole
-collision query ([collision-queries.md](../sim-collision/collision-queries.md),
-"Extra hulls"). The AI names an actor's sector from the surface, the
-instance or the object of the hit under it, and a live hit has none of
-them. The rule: a live hit of a cast that carries the pathfinding flag
-takes the surface and the instance placement of the level straight
-beneath it, and keeps its own position.
+Live ground consists of the patches and hulls in the whole collision
+query's extra arm ([collision-queries.md](../sim-collision/collision-queries.md),
+"Extra hulls"). The diagram shows the default rule. A pathfinding cast
+keeps the live position and borrows keys from the level beneath it.
+
+A bound Incursion strip uses its own surface records. The winning patch
+or hull supplies the position and plane in both cases.
 
 ## Incursion corridor
 
@@ -65,12 +66,39 @@ within this sample.
 The report lists the five clipped surfaces in key order, the sector
 sequences and the measured points. A failed check rejects the proposal.
 
-**Offline only.** No live cast returns these keys, no active BSP receives
-the tables and no squad executes the route. The check excludes the rest
-of the yard, the other descent and moving obstructions. AI path search,
-smoothing, body contact and arrival remain unverified.
+### Binding a published flight
+
+The Studio report stays offline. A native destination sends its
+`checks.native_corridor.walk` object with the region. The request names
+the destination and its signed lateral offset, for example
+`{"walk":{"index":1,"y":23}}`.
+
+| Stage | Check |
+|---|---|
+| Starter | `crates/tools/starter-map/src/incursion.rs` packs the pad and all 16 strips after the Open kit trims unreachable sectors. The pad tree and MOPP contain no path to a strip. |
+| Before the swap | `crates/extensions/agent/src/hot/region/navigation.rs` compares the active collision rows and loaded navigation blocks with the checked layout. It checks the candidate's cells, support faces and clearance. |
+| At the swap | `world.region.set` returns a commit nonce. A requested walk adds its generation, five global surfaces, five global sectors and measured start, deck and stores points. |
+| On a hit | `crates/engine/sim-collision/src/live_floor.rs` checks the collision snapshot, winning source, plane, footprint and height. Only the supported crossing paint and control plate can supply shallow detail. |
+
+The host binds a walk only on a successful swap. A failed check leaves
+the previous region intact. Removing a portal web updates the commit
+nonce and rechecks the surviving walk under its original generation.
+
+A new checked destination rechecks earlier strips. Other region changes,
+standalone collision edits and map resets retire the bindings. The host
+looks up a current walk by map epoch and destination.
+
+For a matched place cast or alternate biped cast (`0x800001`), the query
+sets `+0x50` to the flight's global surface. Instance and object stay
+empty. An unmatched live hit in the bound layout gets no keys.
+
+The check excludes the rest of the yard, the other descent and moving
+obstructions. The Open kit supplies no area orders. A walk receipt
+establishes floor bindings only.
 
 ## How it works
+
+The following describes the default lookup outside a bound layout.
 
 Three routines turn a point into a sector. Each casts down with the
 whole query `0x1697c0` and hands the hit's words to the sector lookup
@@ -126,6 +154,9 @@ and `0xdfdb0` casts every tick. With no live ground published the query
 is untouched.
 
 ## Interfaces
+
+The default record fields follow. The Incursion exception is described
+under [Binding a published flight](#binding-a-published-flight).
 
 | Word of the record | A live hit of a pathfinding cast | A live hit of any other cast |
 |---|---|---|
@@ -207,33 +238,12 @@ do, by what each need reads:
 | a path to anywhere | the actor's own sector: `0x2713f0` through `0x2715a0` | a path, when the actor has a sector | **none**: the path start is refused, `0x1f8a70` runs `0x1f8750` and leaves the move state (`+0x504`) at 3. A ground actor has no straight-to-goal move; the path kind without sectors (1, `0x29e730`) is taken only by an actor with byte `+0x229` set |
 | a place to fire from | the zone's firing positions | none to choose; whether it fires from where it stands is not read | the same |
 
-So a squad with no zone stands where it is placed, knows the players
-and, where the level has sectors under its live ground (the rule
-above), can path. Where the level has none it does not walk. The
-Incursion map has level collision under its start pad alone, so a squad
-placed on a patch anywhere else stays on its starts.
+Incursion has static ground only at the pad. On a published flight an
+actor can obtain a sector from live ground. Elsewhere the path start
+still needs a valid sector. The native crew uses local perception.
 
-Firing positions sampled around the point do not change that: a firing
-position is a destination, and the path to it starts from the actor's
-sector. Sectors under the live ground come first. Neither design below
-is built.
-
-| | A floor of sectors | Sectors of the patches |
-|---|---|---|
-| What | the open kit authors one flat collision surface with a lattice of sectors across the play volume's floor; the rule above then gives every live hit within 128 world units of it a sector | the patch's cells become sectors in the pathfinding data the structure names (`[[0x4e0348] + 0xc8]`), and a live hit carries a key `0x1fa3a0` reads as one |
-| Where | `firefight-kit` (`nav`, the structure's collision and pathfinding blocks), nothing at run time | `sim-collision-bridge` (`Record::write_extra`), a writer of guest pathfinding blocks on each patch change, a lookup arm in `0x1fa3a0` |
-| Path points | on the floor, up to 128 below the ground the actor stands on | on the live ground |
-| Open before it is built | the arrival test `0x1f8780` is 3D within about 0.7, so each waypoint and destination is lifted to the live ground over it, at the smoothing (`path/smooth.rs:739`) and at the goal cast (`0x26d100`), or the actor never arrives; a floor is level collision, so an object dropped through a gap in the patches lands on it and is not deleted below the volume | the sector, link and vertex blocks have no spare rows in a built map, so the kit reserves them (tag headroom) or the writer moves the blocks; the search (`0x271630`) caches per sector what a moved patch makes stale |
-| Size | the kit change is small; the lift is two sites and needs a run to place | large |
-
-A zone for such a squad then follows from either: the open kit authors
-one zone a slot (`ff_field_NN`, one area, 8 blank firing positions, the
-count of a slot's starts), and `place_squad_around` writes the sampled
-starts into its slot's firing positions and the zone into the squad,
-the reverse of what `place_squad` does with a kit zone's positions.
-When the engine reads a firing position's sector (once at load, or at
-each use through `0x26d100`) is not read, and decides whether a
-position written after load is found.
+An area order would also need a zone and firing positions at the
+actual floor height. The open kit leaves these empty.
 
 ## Evidence
 
