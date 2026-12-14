@@ -6061,6 +6061,7 @@ dependencies = [
 name = "level-geo"
 version = "0.1.0"
 dependencies = [
+ "tag-defs-data",
  "tags",
 ]
 
@@ -10043,6 +10044,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "host-dirs",
+ "level-geo",
  "memmap2",
  "mopp",
  "sha2 0.10.9",

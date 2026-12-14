@@ -69,6 +69,25 @@ structure slot. Its root is small; every array is a raw resource
 (`TagSet::add_raw`), so it costs none of the tag metadata bound
 ([map-builder.md](../formats/map/map-builder.md)).
 
+The root (`defs/wgeo.txt`, `level_geo::wgeo::Root`, 0x58 bytes, every
+field a little-endian `u32`):
+
+| Offset | Field |
+|---|---|
+| `0x0` | version, 1 |
+| `0x4..0x2c` | the `GeoLimits` fields, in their order |
+| `0x2c` | section count |
+| `0x30`, `0x34` | `render` block: raw pointer, size |
+| `0x38..0x58` | four reserved raw pointer and size pairs, none (`-1`, 0) |
+
+The `render` block (`level_geo::wgeo::encode_render`, `decode_render`)
+holds offsets from its own start: a section table (offset, vertex,
+index, part, subpart and stream counts), then per section its parts and
+subparts with `u32` ranges, its `u32` indices and its vertex streams as
+`tags::geometry` decodes them (type, stride, bytes). `decode_render`
+checks every offset and count against the block's length and the
+root's limits.
+
 | Block | Holds | Ids |
 |---|---|---|
 | `limits` | the `GeoLimits` the map needs | |

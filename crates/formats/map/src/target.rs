@@ -269,8 +269,8 @@ pub fn retail_groups() -> Vec<TagGroup> {
 }
 
 /// Whether retail Halo 2 has the group `class`. A tag of any other group is
-/// this engine's own (`clds`, `wrld`, a converter's store entry), and no
-/// retail build reads it.
+/// this engine's own (`clds`, `wrld`, `wgeo`, a converter's store entry),
+/// and no retail build reads it.
 pub fn is_retail_group(class: FourCC) -> bool {
     RETAIL_GROUP_ROWS.binary_search_by(|row| row.0.cmp(&class.0)).is_ok()
 }
@@ -296,7 +296,7 @@ mod tests {
         for class in [*b"scnr", *b"matg", *b"sky ", *b"hmt ", *b"$#!+", *b"wphi"] {
             assert!(is_retail_group(FourCC(class)), "{}", FourCC(class));
         }
-        for class in [*b"clds", *b"wrld", *b"h1mv", *b"rmsh", *b"pixl"] {
+        for class in [*b"clds", *b"wrld", *b"wgeo", *b"h1mv", *b"rmsh", *b"pixl"] {
             assert!(!is_retail_group(FourCC(class)), "{}", FourCC(class));
         }
     }

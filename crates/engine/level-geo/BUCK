@@ -33,7 +33,10 @@ workspace_library(
     crate = "level_geo",
     crate_root = "crates/engine/level-geo/src/lib.rs",
     description = "Level geometry with no guest and no GPU: typed 32-bit ids, the retail limits and the widened render sections a structure holds (docs/engine/wide-geometry.md); the renderer and the sim crates both read it",
-    features = [],
+    features = [
+        "default",
+        "sections",
+    ],
     manifest = "crates/engine/level-geo",
     package = "level-geo",
     tree = ":lib-tree",
@@ -48,12 +51,16 @@ workspace_test(
     crate = "level_geo",
     crate_root = "crates/engine/level-geo/src/lib.rs",
     description = "Level geometry with no guest and no GPU: typed 32-bit ids, the retail limits and the widened render sections a structure holds (docs/engine/wide-geometry.md); the renderer and the sim crates both read it",
-    features = [],
+    features = [
+        "default",
+        "sections",
+    ],
     manifest = "crates/engine/level-geo",
     package = "level-geo",
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
     ],
 )

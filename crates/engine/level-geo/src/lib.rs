@@ -11,18 +11,28 @@
 //! - [`limits`]: [`GeoLimits`], the counts a level may reach, and
 //!   [`GeoLimits::RETAIL`].
 //! - [`render`]: render sections with `u32` indices and ranges.
+//! - [`wgeo`]: the `wgeo` tag's root and its `render` block.
 
 pub mod ids;
 pub mod limits;
+#[cfg(feature = "sections")]
 pub mod render;
+#[cfg(feature = "sections")]
+pub mod wgeo;
+
+// The tag definitions for `wgeo`'s test of the `wgeo` file.
+#[cfg(all(test, feature = "sections"))]
+tag_defs_data::install_for_tests!();
 
 pub use ids::{
     ClusterId, EdgeId, LeafId, Narrow, PlacementId, PlaneId, SectionId, SurfaceId, VertexId,
 };
 pub use limits::GeoLimits;
+#[cfg(feature = "sections")]
 pub use render::WideSection;
 
 /// A structure's geometry and the limits it is held to.
+#[cfg(feature = "sections")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct LevelGeo {
     pub limits: GeoLimits,
@@ -30,6 +40,7 @@ pub struct LevelGeo {
     pub sections: Vec<WideSection>,
 }
 
+#[cfg(feature = "sections")]
 impl LevelGeo {
     /// An empty level held to `limits`.
     pub fn new(limits: GeoLimits) -> Self {
@@ -60,7 +71,7 @@ impl LevelGeo {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "sections"))]
 mod tests {
     use super::*;
 

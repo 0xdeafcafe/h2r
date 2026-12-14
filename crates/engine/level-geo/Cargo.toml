@@ -6,7 +6,18 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
-tags = { path = "../../formats/tags" }
+# The retail section decode `render::WideSection::from_retail` widens (the `sections` feature).
+tags = { path = "../../formats/tags", optional = true }
+
+[dev-dependencies]
+# The `wgeo` definition file against `wgeo::LAYOUT` (wgeo.rs tests).
+tag-defs-data.workspace = true
+
+[features]
+# Render sections and `LevelGeo`. Off, the crate is the ids and limits alone, with no dependency:
+# what the sim crates take.
+default = ["sections"]
+sections = ["dep:tags"]
 
 [lints]
 workspace = true

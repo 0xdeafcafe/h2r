@@ -7,6 +7,7 @@
 //! 40-byte context and the result record R. Here the walk runs over the
 //! decoded arrays with the same tests in the same order, and the context
 //! and R updates are returned in [`Outcome`] for the adapter to write.
+use super::boundary::{self, SURFACE};
 use super::{BAD_CHILD, BAD_PLANE, Bsp, LEAF, MAX_DEPTH, NONE, Node, above, non_negative};
 use crate::Bail;
 use crate::mem::GuestRead;
@@ -388,7 +389,7 @@ impl<G: GuestRead> Walk<'_, G> {
             }
             let (a, b) = (non_negative(fp, s0), non_negative(fp, s1));
             let d = PlaneDistances { distance: dist, delta, start: s0, end: s1 };
-            let plane = n.plane_index as i16 as i32 as u32;
+            let plane = n.plane_index;
             let node = child & 0x7f_ffff;
             if a == b {
                 if let Some(straight) = &mut self.out.straight {
@@ -479,7 +480,7 @@ impl<G: GuestRead> Walk<'_, G> {
                         plane_addr: self.bsp.plane_addr(self.out.plane),
                         leaf: lookup,
                         surface: s,
-                        plane: surface.plane as i16 as i32 as u32,
+                        plane: boundary::plane_word(surface.plane, surface.flipped())?,
                         flags: surface.flags,
                         breakable: surface.breakable,
                         material: surface.material,
@@ -506,7 +507,7 @@ impl<G: GuestRead> Walk<'_, G> {
         let first = l.first();
         for r in first..first + u32::from(l.ref_count) {
             let rf = *self.bsp.refs.get(r as usize).ok_or(Bail::Data)?;
-            if (u32::from(rf.plane) & 0x7fff) != self.out.plane {
+            if rf.plane != self.out.plane {
                 continue;
             }
             let [u_axis, v_axis] = self.bsp.row_axes(rf.row)?;
@@ -542,21 +543,18 @@ impl<G: GuestRead> Walk<'_, G> {
     }
 
     /// `0x296520`: front child when `(b*v + a*u) - d >= 0`; a child with
-    /// bit 15 set ends the walk (`0xffff` none, else the surface).
-    fn walk_2d(&mut self, root: u16, u: u32, v: u32) -> Result<u32, Bail> {
-        let mut x = root as i16;
+    /// [`SURFACE`] set ends the walk ([`NONE`] none, else the surface; the
+    /// guest's bit 15).
+    fn walk_2d(&mut self, root: u32, u: u32, v: u32) -> Result<u32, Bail> {
+        let mut x = root;
         let mut steps = 0;
-        while x >= 0 {
+        while x & SURFACE == 0 {
             steps += 1;
             if steps > self.bsp.nodes_2d.len() {
                 // A cycle: the guest would never return.
                 return Err(Bail::Data);
             }
-            let n = *self
-                .bsp
-                .nodes_2d
-                .get((x & 0x7fff) as usize)
-                .ok_or(Bail::Data)?;
+            let n = *self.bsp.nodes_2d.get(x as usize).ok_or(Bail::Data)?;
             let fp = &mut self.fp;
             let bv = fp.mul(n.b, v);
             let au = fp.mul(n.a, u);
@@ -565,9 +563,9 @@ impl<G: GuestRead> Walk<'_, G> {
             if !fp.exact() {
                 return Err(Bail::Float);
             }
-            x = n.child[usize::from(non_negative(fp, value))] as i16;
+            x = n.child[usize::from(non_negative(fp, value))];
         }
-        Ok(if x == -1 { NONE } else { (x & 0x7fff) as u32 })
+        Ok(if x == NONE { NONE } else { x & !SURFACE })
     }
 
     /// `0x1debd0`: a breakable surface whose bit is clear is never inside;
