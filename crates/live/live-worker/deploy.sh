@@ -133,10 +133,10 @@ echo "deploy.sh: $env_name: server id $server_id, bucket $bucket"
 # Generate a per-deployment sibling of wrangler.toml so image and asset paths
 # resolve as usual. Both homes use LIVE_MAX_HOSTS for lease admission.
 if [ "$no_hosts" = 1 ]; then
-    config=$(python3 "$here/host_capacity.py" --deploy-file --no-hosts)
+    config=$(go -C "$here/host-capacity" run . --config "$here/wrangler.toml" --deploy-file --no-hosts)
     echo "deploy.sh: --no-hosts: no host containers, LIVE_MAX_HOSTS 0"
 else
-    config=$(python3 "$here/host_capacity.py" --deploy-file)
+    config=$(go -C "$here/host-capacity" run . --config "$here/wrangler.toml" --deploy-file)
 fi
 trap 'rm -f "$config"; stty echo 2>/dev/null || true' EXIT
 trap 'exit 1' HUP INT TERM
@@ -389,7 +389,7 @@ sys.exit(0 if any(i.get("name") == "h2-live-host" and tag in i.get("tags", []) f
     fi
     image="registry.cloudflare.com/$account/h2-live-host:$host_tag"
     rm -f "$config"
-    config=$(python3 "$here/host_capacity.py" --deploy-file --host-image "$image")
+    config=$(go -C "$here/host-capacity" run . --config "$here/wrangler.toml" --deploy-file --host-image "$image")
     echo "containers run $image (commit $git_sha)"
 fi
 
