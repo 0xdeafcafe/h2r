@@ -171,11 +171,12 @@ The read leaves the Tags inspector and World clear. After the read,
 frame replaces it (`play::world_cut`, [game-view.md](game-view.md),
 "No loading screens").
 
-With Live World on, the interactive window starts one held game while
-there is no level or paired session. It initializes graphics, registers
+With Live World on, the interactive window starts one held game once it
+opens the game disc, while there is no level or paired session. Headless
+tools and `--no-disc` sessions skip this. The game initializes graphics, registers
 the module and builds the map catalogue. It waits before mounting any
 preview, without running a menu or simulation. This idle time is part of
-`Studio preview` in the game's launch timeline. Headless tools skip it.
+`Studio preview` in the game's launch timeline.
 
 For a direct disc or store level with a default setup, `Play::prepare_opening`
 claims the game for one open generation. If the game is absent Studio
