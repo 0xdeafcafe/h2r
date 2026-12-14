@@ -4,6 +4,8 @@
 use super::{BED, CONCRETE, DECK, Kind, Kit, Layout, Part, STEEL, TRIM, site, slab, wall};
 use site::Side::{E, N, S, W};
 
+mod fittings;
+
 const PLATE: &str = "starter/human_floor";
 const METAL: &str = "starter/human_metal";
 const LAMP: &str = "starter/human_light";
@@ -82,19 +84,14 @@ fn watch_room(kit: &mut Kit, x: f32, y: f32, s: f32, kind: Option<Kind>) -> Resu
         vec![
             slab([x, y - s * (reach + 0.5)], [13.2, 1.1], 1.88, 0.2),
             slab([x, y - shift], [13., depth + 0.7], height + 0.34, 0.24),
-            slab([x + 1., y + s * 2.42], [3.2, 1.2], 0.42, 0.42),
-            slab([x + 1., y + s * 2.72], [2., 0.5], 1.14, 0.72),
         ],
     )?;
     kit.add(
         "watch_light",
         LAMP,
-        vec![
-            slab([x + 1., y + s * 2.415], [1.55, 0.5], 0.99, 0.42),
-            slab([x - 4., y], [0.6, 3.2], height, 0.1),
-            slab([x - 6.26, y], [0.53, 2.4], 2.19, 0.14),
-        ],
+        vec![slab([x - 4., y], [0.6, 3.2], height, 0.1)],
     )?;
+    fittings::station(kit, x, y, s, height)?;
     // The centre aisle and both window recesses stay open.
     match kind {
         Some(Kind::Freight) => {
@@ -279,6 +276,7 @@ impl Layout {
                 wall([113., -s * 7.], [118., -s * 7.], 0.52, 1.3),
             ],
         )?;
+        self.service_yard(kit)?;
         match self.design.kind {
             Kind::Freight => self.freight(kit),
             Kind::Shore => self.pier(kit),
@@ -512,67 +510,88 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::director::live::place::{Design, Scale, Side};
+    use crate::director::live::place::{Approach, Design, Scale, Side};
 
     #[test]
     fn outposts_fit_both_shelves_and_leave_both_storeys_open() {
         for kind in [Kind::Freight, Kind::Landing, Kind::Shore] {
             for side in [Side::North, Side::South] {
                 for scale in [Scale::Compact, Scale::Wide] {
-                    let design = Design {
-                        kind,
-                        side,
-                        scale,
-                        ..Default::default()
-                    };
-                    let layout = Layout {
-                        index: 1,
-                        x: 0.,
-                        len: 256.,
-                        design,
-                    };
-                    let mut kit = Kit {
-                        prefix: "pilot".into(),
-                        origin: [0., 0., BED],
-                        items: vec![],
-                    };
-                    layout.facility(&mut kit).unwrap();
-                    assert!(kit.items.len() <= 70);
-                    let hulls = kit.items.iter().flat_map(|i| &i.hulls).collect::<Vec<_>>();
-                    assert!(hulls.len() <= 115);
-                    let s = layout.side();
-                    let y = s * layout.depth();
-                    let clear = |x, y, z| {
-                        assert!(
-                            !hulls.iter().any(|h| h
-                                .planes
-                                .iter()
-                                .all(|&[a, b, c, d]| a * x + b * y + c * z <= d)),
-                            "{design:?} blocks {x},{y},{z}"
-                        );
-                    };
-                    for i in 0..=42 {
-                        // The narrowest opening on each level is its end door.
-                        let x = 107. + i as f32 * 0.5;
-                        for dz in [0.17, 0.9, 1.6] {
-                            clear(x, y, DECK + dz);
-                            clear(x, y, BED + dz);
-                        }
-                    }
-                    for i in 0..=15 {
-                        clear(111.4, y - s * (i as f32 * 0.5), BED + 1.);
-                    }
-                    // Sight from a standing observer at either sill to a
-                    // player in the yard. A rail in front of the window
-                    // or too much balcony can hide the target entirely.
-                    for x in [113., 119.] {
-                        for i in 0..=512 {
-                            let t = i as f32 / 512.;
-                            clear(
-                                x + (96. - x) * t,
-                                (y - s * 5.86) * (1. - t),
-                                DECK + 0.6 + (BED - DECK) * t,
+                    for approach in [Approach::Split, Approach::Switchback] {
+                        let design = Design {
+                            kind,
+                            side,
+                            scale,
+                            approach,
+                            ..Default::default()
+                        };
+                        let layout = Layout {
+                            index: 1,
+                            x: 0.,
+                            len: 256.,
+                            design,
+                        };
+                        let mut kit = Kit {
+                            prefix: "pilot".into(),
+                            origin: [0., 0., BED],
+                            items: vec![],
+                        };
+                        layout.facility(&mut kit).unwrap();
+                        assert!(kit.items.len() <= 85);
+                        let hulls = kit.items.iter().flat_map(|i| &i.hulls).collect::<Vec<_>>();
+                        assert!(hulls.len() <= 190);
+                        assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
+                        let s = layout.side();
+                        let y = s * layout.depth();
+                        let clear = |x, y, z| {
+                            assert!(
+                                !hulls.iter().any(|h| h
+                                    .planes
+                                    .iter()
+                                    .all(|&[a, b, c, d]| a * x + b * y + c * z <= d)),
+                                "{design:?} blocks {x},{y},{z}"
                             );
+                        };
+                        for i in 0..=42 {
+                            // The narrowest opening on each level is its end door.
+                            let x = 107. + i as f32 * 0.5;
+                            for dz in [0.17, 0.9, 1.6] {
+                                clear(x, y, DECK + dz);
+                                clear(x, y, BED + dz);
+                            }
+                        }
+                        for i in 0..=15 {
+                            clear(111.4, y - s * (i as f32 * 0.5), BED + 1.);
+                        }
+                        // Dismount and cut back from the apron to the service
+                        // ramp. Check both edges of the path around the kiosk.
+                        for i in 0..=60 {
+                            let t = i as f32 / 60.;
+                            for edge in [-0.6, 0.6] {
+                                clear(76. - 14. * t, y * (0.4 + 0.6 * t) + edge, BED + 0.45);
+                                clear(96. - 20. * t, y * 0.4 * t + edge, BED + 0.45);
+                            }
+                        }
+                        // The arrival portal leaves six units on either side.
+                        for x in 136..=144 {
+                            for v in -6..=6 {
+                                for h in [0.15, 1.5, 3.] {
+                                    clear(x as f32, v as f32, BED + h);
+                                }
+                            }
+                        }
+                        // Sight from a standing observer at either sill to a
+                        // player in the yard. A rail in front of the window
+                        // or too much balcony can hide the target entirely.
+                        for x in [113., 119.] {
+                            for i in 0..=512 {
+                                let t = i as f32 / 512.;
+                                clear(
+                                    x + (96. - x) * t,
+                                    (y - s * 5.86) * (1. - t),
+                                    DECK + 0.6 + (BED - DECK) * t,
+                                );
+                            }
                         }
                     }
                 }
