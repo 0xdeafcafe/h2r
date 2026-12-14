@@ -26,7 +26,7 @@ without knowing about tags, packages or scenarios.
  [ Lockout ] [ Midship ] [ Zanzibar ] ...
 
  More
- Devices · Game content · Rules · Tag repo · Disc and maps
+ Devices · Packages · Game content · Tag repo · Disc and maps
 ```
 
 | Part | Does |
@@ -38,7 +38,7 @@ without knowing about tags, packages or scenarios.
 | **New scenario** | The New scenario dialog |
 | **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`) |
 | Recent levels | The levels last opened, as the picker's cards (`app::tags_side::resolve`) |
-| More | **Devices**, **Game content** (packages), **Rules**, **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below) |
+| More | **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below) |
 
 ### Continue
 

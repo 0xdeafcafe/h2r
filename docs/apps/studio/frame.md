@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Game content**, **Rules**, **Tag repo** and **Disc and maps**.
+Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag repo** and **Disc and maps**.
 
 **Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
 
