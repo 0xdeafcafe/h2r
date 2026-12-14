@@ -673,6 +673,7 @@ fn combine(
         a.leaf_clusters.extend(b.leaf_clusters);
         a.definitions.extend(b.definitions);
         a.scaled_definitions += b.scaled_definitions;
+        a.instance_clusters.add(b.instance_clusters);
         a.placements.extend(b.placements);
         a.materials.extend(b.materials);
         a.collision_materials.extend(b.collision_materials);
