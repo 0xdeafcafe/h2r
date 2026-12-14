@@ -11,8 +11,28 @@ pub const ROUTE: &str = "campaign.route";
 /// the last revert stamp at a campaign tick.
 pub const CHECKPOINT: &str = "campaign.checkpoint";
 
+/// `campaign.revert`: request the last completed save through the game loop.
+pub const REVERT: &str = "campaign.revert";
+
 /// The methods above.
-pub const ALL: &[&str] = &[ROUTE, CHECKPOINT];
+pub const ALL: &[&str] = &[ROUTE, CHECKPOINT, REVERT];
+
+/// Identify the checkpoint observed by the caller. The game chooses the
+/// current slot. These parameters cannot select an older slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevertParams {
+    pub activation: u64,
+    pub slot: u16,
+    pub last_save_tick: u32,
+}
+
+/// Acknowledgement of a request, before the game consumes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevertReply {
+    pub requested_at: i32,
+    pub slot: u16,
+}
 
 /// `campaign.checkpoint` accepts no arguments.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -116,7 +136,12 @@ mod tests {
         let p: RouteParams = serde_json::from_value(json!({"saves": false})).unwrap();
         assert_eq!(p.saves, Some(false));
         assert!(serde_json::from_value::<RouteParams>(json!({"save": 1})).is_err());
-        assert_eq!(ALL, [ROUTE, CHECKPOINT]);
+        assert_eq!(ALL, [ROUTE, CHECKPOINT, REVERT]);
+        let mut args = json!({"activation": 1, "slot": 0, "last_save_tick": 17});
+        assert!(serde_json::from_value::<RevertParams>(args.clone()).is_ok());
+        args["force"] = json!(true);
+        assert!(serde_json::from_value::<RevertParams>(args).is_err());
+        assert!(serde_json::from_value::<RevertParams>(json!({})).is_err());
         assert!(serde_json::from_value::<CheckpointParams>(json!({})).is_ok());
         assert!(serde_json::from_value::<CheckpointParams>(json!({"revert": true})).is_err());
     }

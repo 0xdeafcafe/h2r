@@ -7,6 +7,10 @@ use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, refer
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
+#[path = "squads_ark.rs"]
+mod ark;
+pub use ark::{BOWL_SNIPERS, read_ark_bowl};
+
 #[path = "squads_grunt.rs"]
 mod grunt;
 pub use grunt::{GRUNT_CAMP, read_grunt_camp};
@@ -14,6 +18,10 @@ pub use grunt::{GRUNT_CAMP, read_grunt_camp};
 #[path = "squads_path_a.rs"]
 mod path_a;
 pub use path_a::{PATH_A, read_path_a};
+
+#[path = "squads_substation.rs"]
+mod substation;
+pub use substation::{SUBSTATION, read_substation};
 
 #[path = "squads_storm.rs"]
 mod storm;
@@ -28,12 +36,25 @@ pub use summit::{Summit, SummitAction, SummitGate, read_summit};
 #[path = "squads_tower.rs"]
 pub mod tower;
 
+#[path = "squads_cell_c.rs"]
+pub mod cell_c;
+
 #[path = "squads_workertown.rs"]
 mod workertown;
 pub use workertown::{
     CombatWaves, read_floodgate_combat, FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown, WorkertownWaves,
     read_floodgate_wave, read_lakebed_pure, read_warehouse_room, read_workertown, read_workertown_waves,
 };
+
+/// A validated world-space command target.
+pub struct CommandPoint {
+    /// Name within its point set.
+    pub name: String,
+    /// World coordinates.
+    pub position: [f32; 3],
+    /// Yaw and pitch.
+    pub facing: [f32; 2],
+}
 
 /// The source condition enclosing one ai_place call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +204,8 @@ pub struct Start {
     pub actor_variant: String,
     /// Initial movement distance in source world units.
     pub movement_distance: f32,
+    /// Authored initial movement mode, including flying Drone starts.
+    pub movement_mode: i16,
     /// Number of swarm members at this location.
     pub swarm_count: i16,
     /// Placement script index, or -1.
@@ -383,7 +406,7 @@ struct Reader<'a, R> {
     map: &'a H3Map<R>,
     scenario: &'a Struct,
     members: &'a [super::ZoneMember],
-    floodgate_world_starts: bool,
+    allow_world_starts: bool,
 }
 
 impl<R: Read + Seek> Reader<'_, R> {
@@ -481,7 +504,11 @@ impl<R: Read + Seek> Reader<'_, R> {
         let camp = self.map.header().name == "010_jungle"
             && self.members.iter().map(|m| m.bsp_index).eq([2, 3, 4])
             && grunt::patrol(row)?;
-        if !camp && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
+        let station = self.map.header().name == "010_jungle"
+            && self.members.iter().map(|m| m.bsp_index).eq([4, 5, 6, 10, 12])
+            && substation::patrol(row)?;
+        let bowl = self.map.header().name == "070_waste" && ark::patrol(row)?;
+        if !camp && !station && !bowl && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
             return Err(invalid("unexpected patrol route in fireteam or start"));
         }
         Ok(index)
@@ -492,10 +519,13 @@ impl<R: Read + Seek> Reader<'_, R> {
         let bsp = number(row, "bsp_index")?;
         let roll = f.f32("roll")?;
         let movement_distance = f.f32("initial_movement_distance")?;
+        let movement_mode = number(row, "initial_movement_mode")?;
+        let interior = self.map.header().name == "100_citadel"
+            && self.members.iter().map(|m| m.bsp_index).eq([5, 6, 7]);
         let swarm_count = number(row, "swarm_count")?;
-        // Room A's swarm and Lakebed A's first stalker lack a BSP hint.
-        // Both readers check the precise squad, BSP and swarm size after decoding.
-        let world_start = self.floodgate_world_starts && bsp == -1;
+        // Floodgate and the Substation rear Jackals have starts without a BSP hint.
+        // The encounter readers check the precise squad and BSP after decoding.
+        let world_start = self.allow_world_starts && bsp == -1;
         if !world_start && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {
             return Err(invalid(format!(
                 "start {index} lies outside its encounter in BSP {bsp}"
@@ -507,8 +537,8 @@ impl<R: Read + Seek> Reader<'_, R> {
             || movement_distance < 0.0
             || swarm_count < 0
             || (self.map.header().name != "050_floodvoi"
-                && (movement_distance != 0.0 || swarm_count != 0))
-            || number(row, "initial_movement_mode")? != 0
+                && ((!interior && movement_distance != 0.0) || swarm_count != 0))
+            || (movement_mode != 0 && !(interior && bsp == 7 && movement_mode == 2))
             || number(row, "emitter_vehicle_index")? != -1
             || number(row, "giant_body_index")? != -1
             || number(row, "biped_body_index")? != -1
@@ -522,6 +552,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             bsp,
             roll,
             movement_distance,
+            movement_mode,
             swarm_count,
             name: self.string(row, "name")?,
             name_sid: f.u32("name")?,
@@ -540,7 +571,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         })
     }
 
-    fn fireteam(&self, index: usize, row: &Struct) -> Result<Fireteam> {
+    fn fireteam(&self, index: usize, row: &Struct, allow_empty: bool) -> Result<Fireteam> {
         let f = fields(row);
         let count = number(row, "normal_difficulty_count")?;
         let starts = f
@@ -550,7 +581,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             .map(|(i, start)| self.start(i, start))
             .collect::<Result<Vec<_>>>()?;
         let loadout = self.loadout(row)?;
-        if count <= 0
+        if count < 0 || (count == 0 && !allow_empty)
             || count as usize > starts.len()
             || starts
                 .iter()
@@ -573,7 +604,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         })
     }
 
-    fn squad(&self, index: usize, condition: Condition, expression: TagId) -> Result<Squad> {
+    fn squad(&self, index: usize, condition: Condition, expression: TagId, empty: Option<(usize, usize)>) -> Result<Squad> {
         let scenario = fields(self.scenario);
         let row = scenario
             .block("squads")?
@@ -614,7 +645,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             .block("fire_teams")?
             .iter()
             .enumerate()
-            .map(|(i, team)| self.fireteam(i, team))
+            .map(|(i, team)| self.fireteam(i, team, empty == Some((index, i))))
             .collect::<Result<Vec<_>>>()?;
         if fireteams.is_empty() {
             return Err(invalid(format!("squad {index} has no fireteams")));
@@ -714,22 +745,35 @@ pub(super) fn read_calls<R: Read + Seek>(
     read_zone_calls(map, mission, &opening.members, calls, false)
 }
 
-fn read_zone_calls<R: Read + Seek>(
+pub(super) fn read_zone_calls<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
     members: &[super::ZoneMember],
     calls: Vec<(usize, Condition, TagId)>,
-    floodgate_world_starts: bool,
+    allow_world_starts: bool,
+) -> Result<Allies> {
+    read_calls_with_empty(map, mission, members, calls, allow_world_starts, None)
+}
+
+// Read an explicitly known zero-quota row, preserving its starts so
+// the caller can validate it before lowering to single-count H2 rows.
+fn read_calls_with_empty<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    members: &[super::ZoneMember],
+    calls: Vec<(usize, Condition, TagId)>,
+    allow_world_starts: bool,
+    empty: Option<(usize, usize)>,
 ) -> Result<Allies> {
     let reader = Reader {
         map,
         scenario: &mission.scenario.root,
         members,
-        floodgate_world_starts,
+        allow_world_starts,
     };
     let squads = calls
         .into_iter()
-        .map(|(i, cond, id)| reader.squad(i, cond, id))
+        .map(|(i, cond, id)| reader.squad(i, cond, id, empty))
         .collect::<Result<Vec<_>>>()?;
     let source = fields(reader.scenario);
     let all = source

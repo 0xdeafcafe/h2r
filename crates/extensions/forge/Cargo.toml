@@ -6,6 +6,8 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# The host clock and process number (`timeline::host_clock`, `process_id`): std's panic in the browser.
+timeline = { path = "../../runtime/timeline" }
 content-hash.workspace = true
 content.workspace = true
 forge-doc.workspace = true

@@ -2,7 +2,10 @@
 //! needs the *driver* of one of four specific Hornets and a player volume.
 //! Keep these bindings distinct from a player's current collision slot.
 use super::*;
-use crate::campaign::{reference, squads::tower::FLAG};
+use crate::campaign::{
+    reference,
+    squads::{self, Allies, CommandPoint, Condition, tower::FLAG},
+};
 
 fn bad() -> Error {
     invalid("unexpected Covenant Hornet flight binding")
@@ -15,7 +18,7 @@ fn active(expr: &Expr, zone: usize) -> bool {
                 && id.kind == Kind::Literal(zone as u32))
 }
 
-fn point(m: &Mission, arg: &Expr, name: &str, bsp: i64) -> Result<()> {
+fn point(m: &Mission, arg: &Expr, name: &str, bsp: i64) -> Result<CommandPoint> {
     let Some((set, point)) = name.split_once('/') else {
         return Err(bad());
     };
@@ -45,10 +48,24 @@ fn point(m: &Mission, arg: &Expr, name: &str, bsp: i64) -> Result<()> {
     {
         return Err(bad());
     }
-    Ok(())
+    let facing: [f32; 2] = row
+        .floats("facing_direction")
+        .and_then(|v| v.try_into().ok())
+        .ok_or_else(bad)?;
+    if !facing.iter().all(|x| x.is_finite()) {
+        return Err(bad());
+    }
+    Ok(CommandPoint {
+        name: point.into(),
+        position: row
+            .floats("position")
+            .and_then(|v| v.try_into().ok())
+            .ok_or_else(bad)?,
+        facing,
+    })
 }
 
-fn driver<R: Read + Seek>(
+fn driver_check<R: Read + Seek>(
     map: &H3Map<R>,
     m: &Mission,
     test: &Expr,
@@ -139,7 +156,8 @@ fn validate_pickup<R: Read + Seek>(
     p: &Program,
     spawn: &Expr,
     gate: &Expr,
-) -> Result<()> {
+) -> Result<[Vec<CommandPoint>; 2]> {
+    let mut points = [Vec::new(), Vec::new()];
     let sc = fields(&m.scenario.root);
     let volumes = sc.block("trigger_volumes")?;
     let seats = gate.arg(0)?;
@@ -150,21 +168,13 @@ fn validate_pickup<R: Read + Seek>(
     {
         return Err(bad());
     }
-    for (i, name) in [
-        "cell_b_hornets01a",
-        "cell_b_hornets01b",
-        "cell_b_hornets_3player",
-        "cell_b_hornets_4player",
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (i, name) in AIRCRAFT.into_iter().take(4).enumerate() {
         if i >= 2 {
             let branch = spawn.arg(33 + i)?;
             let cond = branch.arg(0)?;
             let actions = branch.arg(1)?;
             let res = actions.arg(1)?;
-            let (raw, unit) = driver(map, m, seats.arg(i)?, actions.arg(0)?, name, false)?;
+            let (raw, unit) = driver_check(map, m, seats.arg(i)?, actions.arg(0)?, name, false)?;
             if !branch.builtin("if")
                 || branch.args.len() != 2
                 || !cond.builtin(if i == 2 { ">=" } else { "=" })
@@ -180,7 +190,7 @@ fn validate_pickup<R: Read + Seek>(
             reserve(m, res, unit)?;
             continue;
         }
-        let (raw, unit) = driver(map, m, seats.arg(i)?, spawn.arg(i)?, name, true)?;
+        let (raw, unit) = driver_check(map, m, seats.arg(i)?, spawn.arg(i)?, name, true)?;
         let run = spawn.arg(2 + i)?;
         let suffix = ["a", "b"][i];
         let cmd = p.script(
@@ -224,11 +234,24 @@ fn validate_pickup<R: Read + Seek>(
             return Err(bad());
         }
         reserve(m, body.arg(6)?, unit)?;
-        point(m, by.arg(0)?, &format!("beach_pts/hornet01{suffix}b"), 0)?;
-        point(m, face.arg(1)?, "cell_b_pts/pelican01", 1)?;
-        point(m, land.arg(0)?, &format!("beach_pts/hornet01{suffix}a"), 0)?;
+        points[0].push(point(
+            m,
+            by.arg(0)?,
+            &format!("beach_pts/hornet01{suffix}b"),
+            0,
+        )?);
+        let target = point(m, face.arg(1)?, "cell_b_pts/pelican01", 1)?;
+        if i == 0 {
+            points[1].push(target);
+        }
+        points[0].push(point(
+            m,
+            land.arg(0)?,
+            &format!("beach_pts/hornet01{suffix}a"),
+            0,
+        )?);
     }
-    Ok(())
+    Ok(points)
 }
 
 /// The beach is reactivated by locka02_start. The subsequent change comes
@@ -299,4 +322,206 @@ pub(super) fn waterfront<R: Read + Seek>(
     }
     validate_pickup(map, m, p, &p.scripts[air].root, body.arg(0)?)?;
     Ok(flight)
+}
+
+/// Driver-predicate order followed by the solo-only escort. The escort
+/// never satisfies the player's seat predicate.
+pub const AIRCRAFT: [&str; 5] = [
+    "cell_b_hornets01a",
+    "cell_b_hornets01b",
+    "cell_b_hornets_3player",
+    "cell_b_hornets_4player",
+    "cell_b_hornets02",
+];
+
+/// Each command is bound by script index and by name.
+pub const COMMANDS: [&str; 4] = [
+    "cell_b_hornet01a_init_cs",
+    "cell_b_hornet01b_init_cs",
+    "cell_b_hornet_init_cs",
+    "abort",
+];
+
+/// Only the beach pickup and its return-to-seat orders. No generic squad
+/// placement pass may start these aircraft outside their original branches.
+pub struct Hornets<'a> {
+    /// Two piloted craft, two driverless co-op starts and the solo escort.
+    pub actors: Allies,
+    /// In command order. The second set contains the shared facing target.
+    pub points: [Vec<CommandPoint>; 2],
+    /// The validated source statement lists for the three dormant scripts.
+    pub spawn: &'a Expr,
+    pub flight: &'a Expr,
+    pub load: &'a Expr,
+    /// Pilot approaches, escort hold and its release.
+    pub commands: [&'a Expr; 4],
+}
+
+fn cooperative(e: &Expr, expected: bool) -> bool {
+    e.builtin("if")
+        && matches!(e.args.as_slice(), [cond,_]
+        if cond.builtin("=") && matches!(cond.args.as_slice(), [coop,value]
+            if coop.builtin("game_is_cooperative") && coop.args.is_empty()
+            && matches!(value.kind,Kind::Literal(v) if v>>24==u32::from(expected))))
+}
+
+/// Validate the source start graph, command scripts and release conditions
+/// before exposing any bindings to the scenario writer.
+pub fn read_hornets<'a, R: Read + Seek>(
+    map: &H3Map<R>,
+    m: &Mission,
+    p: &'a Program,
+) -> Result<Hornets<'a>> {
+    if map.header().name != "100_citadel" {
+        return Err(bad());
+    }
+    let dormant =
+        |name: &str| -> Result<&'a Expr> { Ok(&p.scripts[p.script(name, "dormant")?].root) };
+    let spawn = dormant("spawn_air_forces")?;
+    let flight = dormant("cellb_start")?;
+    let load = dormant("cell_b_hornet_loadup")?;
+    let points = validate_pickup(map, m, p, spawn, flight.arg(0)?)?;
+    let commands = COMMANDS
+        .map(|name| p.script(name, "command_script"))
+        .into_iter()
+        .collect::<Result<Vec<_>>>()?;
+    let solo = spawn.arg(4)?;
+    let escort = solo.arg(1)?;
+    let release = flight.arg(29)?;
+    let coop = load.arg(5)?;
+    let shared = coop.arg(1)?;
+    let volume = shared.arg(0)?;
+    let body = load.arg(1)?.arg(1)?;
+    let sleep = |e: &Expr, ticks: i16| {
+        e.builtin("sleep") && matches!(e.args.as_slice(),[t] if t.short()==Some(ticks))
+    };
+    if !cooperative(solo, false)
+        || !escort.builtin("begin")
+        || !escort.arg(2)?.builtin("cs_run_command_script")
+        || escort.arg(2)?.arg(1)?.kind != Kind::Script(commands[2])
+        || !flight
+            .arg(10)?
+            .wakes(p.script("cell_b_hornet_loadup", "dormant")?)
+        || !release.builtin("cs_run_command_script")
+        || release.arg(1)?.kind != Kind::Script(commands[3])
+        || !cooperative(flight.arg(38)?, false)
+        || !flight.arg(38)?.arg(1)?.builtin("game_save")
+        || !cooperative(flight.arg(39)?, true)
+        || !sleep(load.arg(0)?, 90)
+        || !cooperative(load.arg(1)?, false)
+        || !body.builtin("begin")
+        || body.args.len() != 7
+        || load.args.len() != 12
+        || !sleep(body.arg(3)?, 1)
+        || !sleep(load.arg(2)?, 1)
+        || !sleep(load.arg(4)?, 1)
+        || !cooperative(coop, true)
+        || !shared.builtin("sleep_until")
+        || shared.arg(1)?.short() != Some(5)
+        || !volume.builtin("volume_test_players_all")
+        || volume.arg(0)?.kind != flight.arg(20)?.arg(0)?.arg(0)?.kind
+        || !sleep(load.arg(9)?, 1)
+    {
+        return Err(invalid("unexpected Hornet pickup or pilot release"));
+    }
+    for i in [5, 10, 21, 26] {
+        if !sleep(spawn.arg(i)?, 1) {
+            return Err(bad());
+        }
+    }
+    let mut calls = Vec::new();
+    for (i, place) in [
+        spawn.arg(0)?,
+        spawn.arg(1)?,
+        spawn.arg(35)?.arg(1)?.arg(0)?,
+        spawn.arg(36)?.arg(1)?.arg(0)?,
+        escort.arg(0)?,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let operand = place.arg(0)?;
+        let Kind::Literal(raw) = operand.kind else {
+            return Err(bad());
+        };
+        if !place.builtin("ai_place") || raw >> 16 != 0x2000 || !operand.named(AIRCRAFT[i]) {
+            return Err(bad());
+        }
+        // The enclosing player-count branches are lowered as trees, so
+        // each selected ai_place is unconditional within its own begin.
+        calls.push((raw as u16 as usize, Condition::Always, place.id));
+    }
+    let actors = squads::read_zone_calls(map, m, &m.zone_members(2)?, calls, false)?;
+    for (i, s) in actors.squads.iter().enumerate() {
+        let [team] = s.fireteams.as_slice() else {
+            return Err(bad());
+        };
+        let [driver] = team.starts.as_slice() else {
+            return Err(bad());
+        };
+        let character = if i == 4 {
+            r"objects\characters\marine\ai\marine"
+        } else {
+            r"objects\characters\marine\ai\marine_pilot"
+        };
+        if s.name != AIRCRAFT[i]
+            || s.team != 0
+            || s.flags != 0
+            || s.task != -1
+            || s.objective != 0
+            || team.count != 1
+            || team.loadout.vehicle.as_ref().map(|v| v.path.as_str())
+                != Some(r"objects\vehicles\hornet\hornet")
+            || team.loadout.character.as_ref().map(|v| v.path.as_str()) != Some(character)
+            || driver.loadout.character.as_ref().map(|x| x.path.as_str())
+                != (i == 4).then_some(r"objects\characters\marine\ai\marine_pilot")
+            || driver.loadout.vehicle.is_some()
+            || driver.name != "driver01"
+            || driver.bsp != 0
+            || driver.seat != [3, 3, 6, 6, 0][i]
+        {
+            return Err(invalid(format!("unexpected Hornet crew for {}", s.name)));
+        }
+        let start = Kind::Literal(0x8000_0000 | (s.index as u32) << 16);
+        if i == 4 {
+            if escort.arg(2)?.arg(0)?.kind != start
+                || release.arg(0)?.kind != Kind::Literal(0x2000_0000 | s.index as u32)
+            {
+                return Err(bad());
+            }
+        } else if i < 2 {
+            let cmd = &p.scripts[commands[i]].root;
+            let taken = cmd.arg(8)?;
+            let tests = taken.arg(0)?;
+            if !cmd.arg(0)?.builtin("cs_enable_pathfinding_failsafe")
+                || !taken.builtin("sleep_until")
+                || !tests.builtin("or")
+                || tests.args.len() != 2
+                || !sleep(cmd.arg(9)?, [30, 60][i])
+            {
+                return Err(bad());
+            }
+            for j in 0..2 {
+                driver_check(map, m, tests.arg(j)?, spawn.arg(j)?, AIRCRAFT[j], true)?;
+            }
+            for order in [body.arg(i + 4)?, load.arg(i + 10)?] {
+                if !order.builtin("ai_vehicle_enter")
+                    || order.arg(0)?.kind != start
+                    || order.arg(1)?.arg(0)?.kind != start
+                    || !order.arg(2)?.named("hornet_d")
+                    || order.arg(2)?.kind != cmd.arg(6)?.arg(1)?.kind
+                {
+                    return Err(invalid("unexpected Hornet reboarding order"));
+                }
+            }
+        }
+    }
+    Ok(Hornets {
+        actors,
+        points,
+        spawn,
+        flight,
+        load,
+        commands: std::array::from_fn(|i| &p.scripts[commands[i]].root),
+    })
 }

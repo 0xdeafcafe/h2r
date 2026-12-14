@@ -66,7 +66,7 @@ store tag (H2TG flags: format) ──build──> image + entry.formats {datum: 
 - **Names with evidence.** A field the simulation reads is named in the `.txt` with the disassembly address that reads it, as **E** evidence. The first set is in `unit.txt` and `obje.txt` (`0x000c49b0`, `0x000c5eb0`, `0x000c48f0`, `0x000c6990`, `0x000d1080`, `0x000c60c0`, `0x000bdef0`).
 - **Stops by name.** A tag that is not the group a reader needs, or a seat past the block, stops with the tag and the type (`UnitCalls::record`, `vehicle_seat`); retail reads whatever lies there.
 - **Generated file.** `generated_file_is_current` fails when `generated.rs` differs from `tags::rustgen`'s output. Run `cargo xtask tags-gen` after changing a definition; `cargo xtask tags-gen --check` only says whether it is stale.
-- **Ratchet.** `raw_tag_reads_do_not_grow` counts the lines per crate under `crates/engine` that call `tag_data(`. `crates/engine/sim-tags/raw-tag-sites.toml` holds each crate's ceiling; a count above it fails, a crate with none left must lose its line.
+- **Ratchet.** `raw_tag_reads_do_not_grow` counts the lines per crate under `crates/engine` that call `tag_data(`. A separate `tests.rs` declared by a `#[cfg(test)]` module is excluded. `crates/engine/sim-tags/raw-tag-sites.toml` holds each crate's ceiling; a count above it fails, a crate with none left must lose its line.
 - **Layer boundaries.** `sim-tags` depends on `sim-core` and `tags` (for `TagFormat` and `FormatTable`), nothing guest-side. The bridge crates implement `TagBytes`.
 
 ## Migration

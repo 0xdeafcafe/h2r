@@ -7,7 +7,7 @@
 # leaves that word out (tags::schema::infer::ENGINE_DATA), so it is copied
 # as bytes.
 group nhdt 0x28 align 4
-  0x0 unknown 0x8
+  0x0 u8[8] parent_hud reserved=1 -- V inactive descriptor in Xbox caches
   0x8 block bitmap_widgets 0x64 align 4 -- E 0x0013a532: +0x08 count, +0x0c address; drawn by 0x0022aff1
     0x0 string name -- D the widget's name, a string ID; nothing found reads it in the draw
     0x4 u8 input_1 applies=frame -- E 0x0013ad48: the HUD input the widget's shader reads as hud_input1 (16 shield, 17 body, 20 and 21 grenade counts, 0x31 heat, 0x36 rounds, 0x38 battery)
@@ -16,7 +16,7 @@ group nhdt 0x28 align 4
     0x7 u8 input_4 applies=frame -- E 0x0013ad48: hud_input4
     0x8 flags16 show_when_a bits=_|_|frag_selected|plasma_selected|_|_|unzoomed applies=frame -- E 0x0013ac87: drawn when any show word meets its state word and no hide word does; V the named bits (retail grenade widgets and scope masks)
     0xa u16 show_when_b applies=frame -- E 0x0013ac87: show word B
-    0xc u16 show_when_c applies=frame -- E 0x0013ac87: show word C (bits 0x08, 0x10, 0x20 from the weapon state against the thresholds at +0x18)
+    0xc u16 show_when_c label="Show when C" applies=frame -- E 0x0013ac87: show word C (bits 0x08, 0x10, 0x20 from the weapon state against the thresholds at +0x18)
     0xe u16 show_when_d applies=frame -- E 0x0013ac87: show word D
     0x10 flags16 hide_when_a bits=_|_|frag_selected|plasma_selected|_|_|unzoomed applies=frame -- E 0x0013ac87: hide word A
     0x12 u16 hide_when_b applies=frame -- E 0x0013ac87: hide word B
@@ -42,20 +42,26 @@ group nhdt 0x28 align 4
     0x50 f32[2] registration_quarter applies=frame -- E 0x0022b0b7: quarter screen
     0x58 block effects 0x68 align 4 -- E 0x0022bcaf: widget animation (hud-edit/src/effects.rs)
       0x0 flags32 scale_flags bits=scale|rotate|offset -- E 0x22bcaf
-      0x4 string string_4
-      0x8 unknown 0x8
-      0x10 data block_10 align 4
-      0x18 string string_18
-      0x1c unknown 0x8
-      0x24 data block_24 align 4
-      0x2c string string_2c
-      0x30 unknown 0x8
-      0x38 data block_38 align 4
-      0x40 unknown 0xc
-      0x4c data block_4c align 4
-      0x54 string string_54
-      0x58 unknown 0x8
-      0x60 data block_60 align 4
+      0x4 string horizontal_scale_input
+      0x8 u32 horizontal_scale_range reserved=1 -- V unused string ID
+      0xc f32 horizontal_scale_period
+      0x10 data horizontal_scale_function align 4 view=function -- retail reference mapping function
+      0x18 string vertical_scale_input
+      0x1c u32 vertical_scale_range reserved=1 -- V unused string ID
+      0x20 f32 vertical_scale_period
+      0x24 data vertical_scale_function align 4 view=function -- retail reference mapping function
+      0x2c string rotation_input
+      0x30 u32 rotation_range reserved=1 -- V unused string ID
+      0x34 f32 rotation_period
+      0x38 data rotation_function align 4 view=function -- retail reference mapping function
+      0x40 u32 horizontal_offset_input reserved=1 -- V unused string ID
+      0x44 u32 horizontal_offset_range reserved=1 -- V unused string ID
+      0x48 f32 horizontal_offset_period
+      0x4c data horizontal_offset_function align 4 view=function -- retail reference mapping function
+      0x54 string vertical_offset_input
+      0x58 u32 vertical_offset_range reserved=1 -- V unused string ID
+      0x5c f32 vertical_offset_period
+      0x60 data vertical_offset_function align 4 view=function -- retail reference mapping function
     0x60 u16 special applies=frame -- E 0x0022b2d0: 5 the shield meter (fills by the shield); bit 0x0100 our digit widget (tags::hud_digit)
     0x62 i16 h1_frame_period -- D converted warning sprite period, in seconds
   0x10 block text_widgets 0x54 align 4 -- E 0x0013a532: +0x10 count, +0x14 address; drawn by 0x0022aa16
@@ -66,7 +72,7 @@ group nhdt 0x28 align 4
     0x7 u8 input_4 applies=frame -- E 0x0013ad48
     0x8 flags16 show_when_a bits=_|_|frag_selected|plasma_selected|_|_|unzoomed applies=frame -- E 0x0013ac87: as the bitmap widgets'
     0xa u16 show_when_b applies=frame -- E 0x0013ac87
-    0xc u16 show_when_c applies=frame -- E 0x0013ac87
+    0xc u16 show_when_c label="Show when C" applies=frame -- E 0x0013ac87
     0xe u16 show_when_d applies=frame -- E 0x0013ac87
     0x10 flags16 hide_when_a bits=_|_|frag_selected|plasma_selected|_|_|unzoomed applies=frame -- E 0x0013ac87
     0x12 u16 hide_when_b applies=frame -- E 0x0013ac87
@@ -81,40 +87,55 @@ group nhdt 0x28 align 4
     0x20 tagref shader applies=frame -- E 0x0022aa2f: no shader, no text
     0x28 string text applies=frame -- E 0x0022a871: the string shown (no string, no text)
     0x2c enum16 justification values=start|centre|end applies=frame -- E 0x0022ac0b: the text starts at the point, is centred on it, or ends at it
-    0x2e unknown 0x2
+    0x2e pad 0x2 -- V zero on Xbox
     0x30 i8 font_full applies=frame -- E 0x0022a85b: 0 engine font 6, 1 engine font 8, else no text; fullscreen
     0x31 i8 font_half applies=frame -- E 0x0022a85b: half screen
     0x32 i8 font_quarter applies=frame -- E 0x0022a85b: quarter screen
-    0x33 unknown 0x1
-    0x34 unknown 0xc
+    0x33 pad 0x1 -- V zero on Xbox
+    0x34 f32 fullscreen_scale
+    0x38 f32 halfscreen_scale
+    0x3c f32 quarterscreen_scale
     0x40 i16[2] offset_full applies=frame -- E 0x0022ab46: x, y in HUD pixels from the anchor (the text's top), fullscreen
     0x44 i16[2] offset_half applies=frame -- E 0x0022ab38: half screen
     0x48 i16[2] offset_quarter applies=frame -- E 0x0022ab2a: quarter screen
     0x4c block effects 0x68 align 4 -- E 0x0022bcaf: text animation (hud-edit/src/effects.rs)
-      0x0 unknown 0x10
-      0x10 data block_10 align 4
-      0x18 unknown 0xc
-      0x24 data block_24 align 4
-      0x2c unknown 0xc
-      0x38 data block_38 align 4
-      0x40 unknown 0xc
-      0x4c data block_4c align 4
-      0x54 string string_54
-      0x58 unknown 0x8
-      0x60 data block_60 align 4
-  0x18 unknown 0x8
+      0x0 flags16 flags bits=apply_scale|apply_theta|apply_offset
+      0x2 pad 0x2
+      0x4 u32 horizontal_scale_input reserved=1 -- V unused string ID
+      0x8 u32 horizontal_scale_range reserved=1 -- V unused string ID
+      0xc f32 horizontal_scale_period
+      0x10 data horizontal_scale_function align 4 view=function -- retail reference mapping function
+      0x18 u32 vertical_scale_input reserved=1 -- V unused string ID
+      0x1c u32 vertical_scale_range reserved=1 -- V unused string ID
+      0x20 f32 vertical_scale_period
+      0x24 data vertical_scale_function align 4 view=function -- retail reference mapping function
+      0x2c u32 rotation_input reserved=1 -- V unused string ID
+      0x30 u32 rotation_range reserved=1 -- V unused string ID
+      0x34 f32 rotation_period
+      0x38 data rotation_function align 4 view=function -- retail reference mapping function
+      0x40 u32 horizontal_offset_input reserved=1 -- V unused string ID
+      0x44 u32 horizontal_offset_range reserved=1 -- V unused string ID
+      0x48 f32 horizontal_offset_period
+      0x4c data horizontal_offset_function align 4 view=function -- retail reference mapping function
+      0x54 string vertical_offset_input
+      0x58 u32 vertical_offset_range reserved=1 -- V unused string ID
+      0x5c f32 vertical_offset_period
+      0x60 data vertical_offset_function align 4 view=function -- retail reference mapping function
+  0x18 i16 low_clip_cutoff
+  0x1a i16 low_ammo_cutoff
+  0x1c f32 age_cutoff
   0x20 block screen_effects 0x50 align 4 -- E 0x0013a57d: gated before the bitmap and text widgets
-    0x0 unknown 0x4
+    0x0 u32 effect_name reserved=1 -- V empty in all Xbox maps
     0x4 u8[4] inputs applies=frame -- E 0x0013a5b5
     0x8 u16[4] show_when
     0x10 u16[4] hide_when
     0x18 u8[4] thresholds
     0x1c u16 anchor
-    0x1e unknown 0x2
+    0x1e flags16 flags
     0x20 tagref bitmap groups=bitm applies=frame -- E 0x0022b949
     0x28 tagref effect_full groups=egor applies=frame -- E 0x0022b91a
     0x30 tagref effect_half groups=egor applies=frame -- E 0x0022b915
     0x38 tagref effect_quarter groups=egor applies=frame -- E 0x0022b910
     0x40 i8[3] sequences applies=frame -- E 0x0022b929: fullscreen, half screen, quarter screen
-    0x43 unknown 0x1
+    0x43 pad 0x1 -- V zero on Xbox
     0x44 i16[6] offsets

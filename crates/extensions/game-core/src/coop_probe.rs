@@ -675,6 +675,25 @@ pub enum Setup {
     Due,
 }
 
+/// The `(campaign, map)` ids to write over a guest's retail session, which
+/// holds the host's ids: this console's own for the same level
+/// ([`Arm::local`]). `None` when the session is not a live campaign one,
+/// this console hosts it, or it already holds them.
+pub fn local_fix(s: &Session, local: &Want) -> Option<(u32, u32)> {
+    let wrong = s.campaign != local.campaign || s.map != local.map;
+    (s.live() && s.is_campaign() && !s.is_host() && wrong).then_some((local.campaign, local.map))
+}
+
+/// Writes [`local_fix`] into the session at guest memory; whether it did.
+fn write_local<M: Gm + ?Sized>(mem: &mut M, s: &Session, local: &Want) -> bool {
+    let Some((campaign, map)) = local_fix(s, local) else {
+        return false;
+    };
+    let a = Gm::set_u32(&mut *mem, s.addr.wrapping_add(layout::CAMPAIGN), campaign);
+    let b = Gm::set_u32(&mut *mem, s.addr.wrapping_add(layout::MAP), map);
+    a && b
+}
+
 pub fn host_setup(s: &Session, want: &Want, max: u32) -> Setup {
     if !s.live() {
         return Setup::Wait(format!("session state {}", s.state));
@@ -871,6 +890,22 @@ pub fn tick_lines(
 const BLOCK_LEN: u32 = 0x003f_e000;
 /// Flush the log this often (ticks), so a crash loses little.
 const FLUSH_EVERY: u32 = 300;
+/// The whole-block hash goes to the game's own log (and so the co-op test's
+/// merged log) every this many ticks, and at the first tick after a
+/// checkpoint save or revert or a BSP switch, so `h2 coop verdict` can
+/// compare the peers' simulation state tick by tick.
+const SAY_HASH_EVERY: u32 = 60;
+
+/// The log line holding a tick's whole-block hash.
+pub fn hash_line(tick: u32, whole: u64) -> String {
+    format!("sim hash at tick {tick}: {whole:016x}")
+}
+
+/// Whether a tick's hash goes to the log: every [`SAY_HASH_EVERY`] ticks,
+/// or when an event asked for the next one.
+pub fn says_hash(tick: u32, event_pending: bool) -> bool {
+    event_pending || tick.is_multiple_of(SAY_HASH_EVERY)
+}
 
 struct HashLog {
     out: BufWriter<File>,
@@ -879,6 +914,8 @@ struct HashLog {
     base: u32,
     buf: Vec<u8>,
     ticks: u32,
+    /// A checkpoint or BSP event happened: the next tick's hash is logged.
+    say_next: bool,
 }
 
 impl HashLog {
@@ -887,7 +924,7 @@ impl HashLog {
         let secs = timeline::host_clock::system_now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let path = dir.join(format!("{secs}-{}-{role}.hashes", std::process::id()));
+        let path = dir.join(format!("{secs}-{}-{role}.hashes", timeline::process_id()));
         let mut out = BufWriter::new(File::create(&path)?);
         writeln!(out, "{}", lockstep::pools::LOG_HEADER)?;
         for h in header {
@@ -900,6 +937,7 @@ impl HashLog {
             base: 0,
             buf: vec![0; BLOCK_LEN as usize],
             ticks: 0,
+            say_next: false,
         })
     }
 
@@ -930,6 +968,9 @@ impl HashLog {
         }
         let hashes = lockstep::pools::hash_pools(&self.buf, &self.pools);
         let whole = lockstep::pools::hash_block(&self.buf);
+        if says_hash(tick, std::mem::take(&mut self.say_next)) {
+            say(&hash_line(tick, whole));
+        }
         self.out
             .write_all(tick_lines(tick, whole, &self.pools, &hashes).as_bytes())
             .map_err(|e| e.to_string())?;
@@ -1009,6 +1050,9 @@ pub struct Arm {
     forced: bool,
     on: AtomicBool,
     want: Mutex<Option<Want>>,
+    /// A guest's translation of the host's level to this console's own
+    /// retail ids ([`Arm::set_local`]); the host's ids are never used here.
+    local: Mutex<Option<Want>>,
     /// The host's co-op player limit (`coop.max_players`), 2 to
     /// [`CEILING`].
     max_players: AtomicU32,
@@ -1020,6 +1064,7 @@ impl Default for Arm {
             forced: false,
             on: AtomicBool::new(false),
             want: Mutex::new(None),
+            local: Mutex::new(None),
             max_players: AtomicU32::new(CEILING),
         }
     }
@@ -1053,8 +1098,22 @@ impl Arm {
         }
         self.on.store(true, Ordering::SeqCst);
     }
+    /// A guest: the level the host named, as this console's retail ids
+    /// have it. The hooks write these over the ids the retail session
+    /// carried from the host ([`local_fix`]).
+    pub fn set_local(&self, want: Option<Want>) {
+        *self.local.lock().unwrap_or_else(|e| e.into_inner()) = want;
+    }
+    /// The guest's own ids for the host's level, when armed.
+    pub fn local(&self) -> Option<Want> {
+        if !self.active() {
+            return None;
+        }
+        self.local.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
     /// Back to retail (a forced arm stays on).
     pub fn disarm(&self) {
+        *self.local.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if !self.forced {
             *self.want.lock().unwrap_or_else(|e| e.into_inner()) = None;
             self.on.store(false, Ordering::SeqCst);
@@ -1199,6 +1258,7 @@ fn event(state: &Mutex<State>, g: &runtime::Guest, what: &str) {
     if let (Some(t), Some(log)) = (tick, lock(state).log.as_mut()) {
         log.note(&format!("tick {t} {what}"));
         let _ = log.out.flush();
+        log.say_next = true;
     }
 }
 
@@ -1232,6 +1292,14 @@ impl hooks::Feature for Probe {
                 say(&format!("session start: cannot read the session at {addr:#x}"));
                 return Ok(Flow::Continue);
             };
+            if let Some(local) = arm.local()
+                && write_local(&mut *mem, &s, &local)
+            {
+                say(&format!(
+                    "session start: the host's level {} is campaign {} map {} here (the session held {} / {})",
+                    local.name, local.campaign, local.map, s.campaign as i32, s.map as i32
+                ));
+            }
             say(&format!("session start: {}", s.describe()));
             match start_bypass(&s, arm.limit_for(&s), arm.solo_start()) {
                 Bypass::Retail(why) => say(&format!("session start: retail ({why})")),
@@ -1433,7 +1501,10 @@ impl hooks::Feature for Probe {
                 .before("host lobby setup", move |c| {
                     match arm.want() {
                         Some(want) => lobby_setup(&st, &want, arm.max_players(), c),
-                        None => Ok(hooks::TickFlow::Continue),
+                        None => {
+                            guest_local(&arm, c);
+                            Ok(hooks::TickFlow::Continue)
+                        }
                     }
                 })
                 // Our skulls' calls re-enter the tick; the setup runs
@@ -1555,6 +1626,22 @@ fn restore_counts<M: Gm + ?Sized>(m: &mut M, p: Pending, when: &str) -> Vec<Stri
 /// Ticks between two setup attempts, and attempts in all.
 const SETUP_EVERY: u32 = 60;
 const SETUP_ATTEMPTS: u32 = 3;
+
+/// A guest's tick: the session holds the host's ids once its parameters
+/// arrive; put this console's own for the level there (the host's ids mean
+/// another level, or none, when the installed campaigns differ).
+fn guest_local(arm: &Arm, c: &mut hooks::TickCall) {
+    let Some(local) = arm.local() else { return };
+    let rt = Arc::clone(c.ctx.runtime());
+    let mut mem = rt.memory();
+    let Some(s) = read_session(&*mem) else { return };
+    if write_local(&mut *mem, &s, &local) {
+        say(&format!(
+            "guest: the host's level {} is campaign {} map {} here (the session held {} / {})",
+            local.name, local.campaign, local.map, s.campaign as i32, s.map as i32
+        ));
+    }
+}
 
 fn lobby_setup(
     st: &Arc<Mutex<State>>,

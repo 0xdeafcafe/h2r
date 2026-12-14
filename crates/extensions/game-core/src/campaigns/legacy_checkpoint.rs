@@ -124,7 +124,7 @@ fn copy_once(source: &mut File, dest: &Path) -> io::Result<()> {
     static SERIAL: AtomicU64 = AtomicU64::new(0);
     let temp = dest.with_extension(format!(
         "{}-{}.tmp",
-        std::process::id(),
+        timeline::process_id(),
         SERIAL.fetch_add(1, Ordering::Relaxed)
     ));
     let mut out = File::create_new(&temp)?;

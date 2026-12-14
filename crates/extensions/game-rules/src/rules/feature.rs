@@ -377,7 +377,8 @@ impl hooks::Feature for Rules {
             .after_feature(crate::skulls_custom::FEATURE)
             .after_feature(crate::coop_probe::ID)
             .after_feature(crate::coop_probe::LIVE_ID)
-            .after_feature(crate::coop_live::FEATURE);
+            .after_feature(crate::coop_live::FEATURE)
+            .after_feature(crate::feature_ids::MIDDLE_FINGER);
         let s = Arc::clone(&self.shared);
         b.raw()
             .observe_before(&guest_layout::points::PLAYER_KILLED, "rules: on kill", move |o| {

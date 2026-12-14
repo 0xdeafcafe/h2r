@@ -34,11 +34,8 @@ pub(crate) fn write_player_targets(
         set(&mut target, "marker", Val::text(marker))?;
         set(&mut target, "radius", Val::Float(radius))?;
         set(&mut target, "cone_angle", Val::Float(cone_angle))?;
-        set(
-            &mut target,
-            "unknown_c",
-            Val::Bytes(u32::MAX.to_le_bytes().to_vec()),
-        )?;
+        set(&mut target, "damage_section_index", Val::Int(-1))?;
+        set(&mut target, "variant_index", Val::Int(-1))?;
         set(&mut target, "weight", Val::Float(1.0))?;
         set(&mut target, "flags", Val::Int(flags))?;
         set(&mut target, "lock_on_distance", Val::Float(15.0))?;
@@ -59,7 +56,7 @@ pub(crate) fn write_player_damage_sections(
     for (i, material) in materials.iter().enumerate() {
         set(
             model,
-            &format!("block_58[{i}].damage_section"),
+            &format!("materials[{i}].damage_section"),
             Val::Int(i64::from(material[0x20] & 1)),
         )?;
     }
@@ -87,9 +84,9 @@ mod tests {
         let def = defs::Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
         let mut model = defs::default_record(def);
         let mut damage = defs::default_record(def.child("new_damage_info").unwrap());
-        let material = defs::default_record(def.child("block_58").unwrap());
+        let material = defs::default_record(def.child("materials").unwrap());
         model
-            .set("block_58", Val::Block(vec![material; 3]))
+            .set("materials", Val::Block(vec![material; 3]))
             .unwrap();
         let body = [0; 0x48];
         let mut weak_point = body;
@@ -103,9 +100,9 @@ mod tests {
             &[&body, &weak_point, &other_flag],
         )
         .unwrap();
-        assert_eq!(model.at("block_58[0].damage_section"), Some(&Val::Int(0)));
-        assert_eq!(model.at("block_58[1].damage_section"), Some(&Val::Int(1)));
-        assert_eq!(model.at("block_58[2].damage_section"), Some(&Val::Int(0)));
+        assert_eq!(model.at("materials[0].damage_section"), Some(&Val::Int(0)));
+        assert_eq!(model.at("materials[1].damage_section"), Some(&Val::Int(1)));
+        assert_eq!(model.at("materials[2].damage_section"), Some(&Val::Int(0)));
         assert_eq!(
             damage.at("damage_sections[1].flags"),
             Some(&Val::Flags(0x80))

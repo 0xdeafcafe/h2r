@@ -12,9 +12,9 @@ real arm64 Apple TV on tvOS 17 or later. Level performance is experimental.
 | Piece | What it is | Built by |
 | --- | --- | --- |
 | `crates/apps/h2host` | the runtime as a static library (`libh2host.a`), shared with the iOS app ([ios.md](ios.md)): `boot::run_hosted` as `h2 play` runs it, inside `app::embedded::Embedded`, the shell for a host that owns the window | `cargo build -Zbuild-std --target aarch64-apple-tvos` |
-| `h2game.framework` | the generated module (`libh2game.dylib` built for `arm64-apple-tvos17.0`), embedded and signed by Xcode, loaded with `dlopen` as on the Mac | `boot::build` with `H2_EMIT_TARGET=tvos` (`crates/apps/h2host/examples/pack.rs --platform tvos`) |
-| `disc/` | the disc files the app needs, as a directory (`vfs::DirDiscBackend` serves it as D:) | `pack` (`h2host::layout::DISC_FILES`) |
-| `bootcache/` | the XBE's analysis, copied to Caches on first launch so the fallback interpreter need not redo it | `pack` |
+| `h2game.framework` | the generated module (`libh2game.dylib` built for `arm64-apple-tvos17.0`), embedded and signed by Xcode, loaded with `dlopen` as on the Mac | `recomp::build` with `H2_EMIT_TARGET=tvos` (`crates/apps/device-pack/src/main.rs --platform tvos`) |
+| `disc/` | the disc files the app needs, as a directory (`vfs::DirDiscBackend` serves it as D:) | `device-pack` (`h2host::layout::DISC_FILES`) |
+| `bootcache/` | the XBE's analysis, copied to Caches on first launch so the fallback interpreter need not redo it | `device-pack` |
 | `ship/platform/tvos/H2TV` | a UIKit host: a `GCEventViewController` whose view is a `CAMetalLayer`; a 30 Hz `CADisplayLink` calls `h2host_redraw` | Xcode |
 | `H2TV/Assets.xcassets` | the app icon and Top Shelf images: `App Icon & Top Shelf Image.brandassets`, with the layered App Icon (400x240 @1x/@2x) and App Store (1280x768) stacks, Front, Middle and Back, and Top Shelf Image and Top Shelf Image Wide at @1x/@2x ([content/app-icon](../../../content/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
 
@@ -30,11 +30,30 @@ space, so saves can disappear. The pipeline cache goes to
 
 ## Building
 
-You need Xcode with the tvOS SDK, the Rust toolchain the repository pins with
-its `rust-src` component (`rustup component add rust-src`; Homebrew's `rust`
-ships it), and the disc image. `aarch64-apple-tvos` is a tier 3 Rust target:
-`build.sh` (a wrapper for `ship/platform/apple/build.sh tvos`) builds `std` from source with `-Zbuild-std` and
-`RUSTC_BOOTSTRAP=1`, on the pinned compiler. The Mac build is unaffected.
+Prepare the Mac for Apple TV from the repository root. Setup needs no
+disc, signing team or paired device.
+
+```sh
+just tvos-setup
+```
+
+Setup installs Git LFS through Homebrew if needed. Setup and Build restore
+missing app icons and embedded game assets from Git LFS before compilation.
+With those files present, the asset check works offline.
+
+As in [iOS setup](ios.md#building), `ship/platform/apple/setup.sh`
+selects Xcode 16 or newer for this command and checks Rust and `rust-src`.
+If Xcode is missing, Setup opens the App Store. Install Xcode, open it to
+review the license and administrator prompts, and repeat Setup.
+
+For a missing SDK, Setup requests tvOS through
+`xcodebuild -downloadPlatform tvOS`. This can include a simulator runtime.
+If the device SDK remains unavailable, install tvOS Platform Support in
+[Xcode Settings → Components](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
+
+With the disc available, build the app. The Rust target
+`aarch64-apple-tvos` is tier 3, so `ship/platform/apple/build.sh` builds
+`std` from source with `-Zbuild-std` and `RUSTC_BOOTSTRAP=1`.
 
 ```sh
 just tvos

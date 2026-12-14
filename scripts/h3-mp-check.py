@@ -129,15 +129,16 @@ def capture(call, case, path):
     return info
 
 
-def check_first_person(fp, primary_rgb=None):
-    """Check the native arm and held model at an ordinary Halo 3 spawn."""
+def check_first_person(fp, primary_rgb=None, sandbox="halo3"):
+    """Require the selected sandbox’s arms and held model on an armed spawn."""
     if fp["outcome"] != "drawn" or not fp["submitted"]:
         raise ValueError(f"first-person frame missing: {fp['outcome']}")
     seen = set()
     for instance in fp["instances"]:
-        if instance.get("family") != "halo3":
-            continue
         path = (instance.get("model_path") or "").lower().replace("/", "\\")
+        family = "translated" if sandbox == "halo1" else "halo3"
+        if instance.get("family") != family or not path.startswith(sandbox + "\\"):
+            continue
         if "\\characters\\" in path and "\\fp\\" in path:
             role = "arms"
         elif "\\weapons\\" in path:
@@ -278,6 +279,102 @@ def last_resort_ledges(call, captures):
         raise ValueError(", ".join(failures))
 
 
+# Last Resort's device group 0, "gate", starts at zero and changes once.
+# scnr machine slots 1 and 2 share it with control slot 0. Slot 0 of the
+# machine list is the wheel; compare complete definitions, not order.
+GATE_TAGS = r"halo3\objects\levels\multi\zanzibar"
+GATE_CONTROL = GATE_TAGS + r"\gate_control\house_gate_control"
+GATE_MACHINES = {
+    "house_gate": [7.097287, -24.665037, 2.105722],
+    "zan_barricade": [15.424292, -27.152880, 2.128611],
+}
+
+
+def gate_devices(page, endpoint, previous=None):
+    """Identify the exact placements and read normalized travel on live animation channels."""
+    if page.get("more"):
+        raise ValueError("incomplete Last Resort device list")
+    ids = {}
+    for name, pos in GATE_MACHINES.items():
+        path = f"{GATE_TAGS}\\{name}\\{name}"
+        matches = [m for m in page["objects"] if m["kind"] == "machine" and m.get("tag_name") == path]
+        if len(matches) != 1:
+            raise ValueError(f"expected one Last Resort {name}, got {len(matches)}")
+        machine = matches[0]
+        ids[name] = machine["id"]
+        if previous is None:
+            if not math.dist(machine["pos"], pos) < 0.05:
+                raise ValueError(f"wrong {name} placement")
+        elif ids[name] != previous[name]:
+            raise ValueError(f"{name} was replaced during gate operation")
+        # world.query only publishes position for a placed machine with a
+        # position graph and animation. Its world origin need not move.
+        value = machine.get("position")
+        if type(value) not in (int, float) or not 0 <= value <= 1 or abs(value - endpoint) > 0.001:
+            raise ValueError(f"{name} travel {value}, expected {endpoint}")
+    if len(set(ids.values())) != len(ids):
+        raise ValueError("gate and barricade have the same handle")
+    return ids
+
+
+def last_resort_gate(call, case, captures):
+    """Set up the approach, then use the local player's ordinary action button."""
+    sandbox = case.split(":")[0]
+    evidence = dict(case=case)
+    try:
+        # Neutralize velocity from the spawn walk. Disc BSP surface 1976
+        # is at z=5.10, just north of the panel on the upper walkway.
+        call("probe.move", player=0, ticks=40, steps=[{"ticks": 40}])
+        pos = [0.897056, -23.2326, 5.125]
+        call("sim.state.set", player="player.0", pos=pos, exact=True)
+        call("session.wait", until={"ticks": 30}, timeout_ms=90000)
+        page = evidence["control"] = call("world.query", kind=["control"], tag=GATE_CONTROL)
+        if page["total"] != 1 or page["objects"][0].get("tag_name") != GATE_CONTROL:
+            raise ValueError("expected one Last Resort gate control")
+        switch = page["objects"][0]
+        if not math.dist(switch["pos"], [0.897056, -23.782600, 5.359110]) < 0.05:
+            raise ValueError("wrong gate control placement")
+        # ctrl bounding sphere (+0x08), radius 0.25. Aim from this
+        # sandbox's actual eye so a change of player model is harmless.
+        target = list(switch["pos"])
+        target[2] += 0.25
+        approach = evidence["approach"] = call("sim.interaction", user=0)
+        eye = approach.get("eye")
+        if not eye or not 0.1 < math.dist(eye, target) < 0.85:
+            raise ValueError("player did not settle in front of the gate control")
+        distance = math.dist(eye, target)
+        facing = [(v - p) / distance for v, p in zip(target, eye)]
+        call("sim.state.set", player="player.0", facing=facing)
+        call("session.wait", until={"ticks": 10}, timeout_ms=90000)
+        before = evidence["before"] = call("world.query", kind=["machine"], tag=GATE_TAGS)
+        machines = gate_devices(before, 0)
+        selected = evidence["selected"] = call("sim.interaction", user=0)
+        record = selected.get("record") or {}
+        if (not selected.get("unit") or selected["unit"] != approach.get("unit") or record.get("kind") != 3
+                or "control." + record["object"][2:].lower() != switch["id"].lower()):
+            raise ValueError("player did not select the Last Resort gate control")
+        if captures:
+            shutil.copyfile(call("render.capture")["path"], captures / f"{sandbox}-last-resort-switch.png")
+        try:
+            pad = evidence["pad"] = call("input.pad", player=0, steps=[dict(buttons=["x"], ticks=45)])
+            if not pad["open"]:
+                raise ValueError("player zero has no open pad")
+            # Both machines travel at 0.25 per second. Allow a full four
+            # seconds after the 45-tick hold, plus half a second to settle.
+            call("session.wait", until={"ticks": 180}, timeout_ms=180000)
+        finally:
+            call("input.release", player=0)
+        after = evidence["after"] = call("world.query", kind=["machine"], tag=GATE_TAGS)
+        gate_devices(after, 1, machines)
+        settled = evidence["settled"] = call("sim.interaction", user=0)
+        if settled.get("unit") != selected["unit"] or (settled.get("record") or {}).get("object") == record["object"]:
+            raise ValueError("player changed or the one-use control is still offered")
+        print(f"{case}\tgate\thouse_gate=1 zan_barricade=1", flush=True)
+    finally:
+        if captures:
+            (captures / f"{sandbox}-last-resort-gate.json").write_text(json.dumps(evidence, indent=2) + "\n")
+
+
 def check_loadout(path, campaign, player):
     # The command centre starts with both profile item references null.
     unarmed = campaign and path.lower() == r"halo3\levels\solo\020_base\020_base"
@@ -344,7 +441,9 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
         shutil.copyfile(info["frame"]["path"], captures / f"{name}.png")
         destination = captures / f"{name}.json"
         destination.write_text(json.dumps(info, indent=2) + "\n")
-        if first_person:
+        if first_person and sandbox == "halo1":
+            check_first_person(info["first_person"], sandbox=sandbox)
+        elif first_person:
             timing = idle_timing(call)
             info["idle_timing"] = timing
             destination.write_text(json.dumps(info, indent=2) + "\n")
@@ -406,6 +505,15 @@ def check_sierra_teams(squads, actors, calls):
             raise ValueError(f"{name}: expected team {expected[name]}, got {teams}")
 
 
+def check_jungle_rank(squads, actors, characters):
+    """Use the spawned actor's char datum, not the squad default inherited by a start."""
+    indices = {s["index"] for s in squads if s["name"] in ("sq_jw_u_cov_01", "sq_jw_u_cov_01_heroic")}
+    expected = r"halo3\objects\characters\brute\ai\brute_captain_major_no_grenade"
+    ranks = [characters.get(a["character"]) for a in actors if a["squad"] in indices]
+    if ranks != [expected]:
+        raise ValueError(f"Jungle Walk expected one Captain Major, got {ranks}")
+
+
 def check_jungle_support(readings):
     """Use unambiguous floors. Pathfinding populates the sector on demand."""
     verified = 0
@@ -441,7 +549,30 @@ def check_jungle_floor(call, centre, readings):
         raise ValueError("Jungle Walk 03: instance trace passed through the structure")
 
 
-def sierra_route(call, case, captures):
+def crater_revert(call, saved, moved, sample):
+    """Restore the first save after advancing to the next objective."""
+    cp = saved["checkpoint"]
+    if (cp["slot"] is None or cp["last_save_tick"] is None
+            or saved["objectives"].get("g_cc_obj_control") != 1
+            or moved["objectives"].get("g_cc_obj_control") != 2
+            or math.dist(saved["player"]["pos"], moved["player"]["pos"]) < 2):
+        raise ValueError("Crater revert requires distinct positions and objectives 1 and 2")
+    moved["revert"] = call("campaign.revert", activation=cp["at"]["activation"],
+                           slot=cp["slot"], last_save_tick=cp["last_save_tick"])
+    call("session.wait", until={"ticks": 15}, timeout_ms=30000)
+    restored = sample("tv_cc_01_restored")
+    after = restored["checkpoint"]
+    if (after["revert_requested"] or after["revert_refused"]
+            or after["reverted_tick"] < 0
+            or after["reverted_tick"] == moved["checkpoint"]["reverted_tick"]
+            or after["at"]["map"] != cp["at"]["map"]
+            or restored["objectives"] != saved["objectives"]
+            or not math.dist(saved["player"]["pos"], restored["player"]["pos"]) < 1):
+        raise ValueError("Crater revert did not restore the checkpoint stamp, player and objectives")
+    return restored
+
+
+def sierra_route(call, case, captures, *, revert=False):
     """Exercise the exported script gates without claiming a traversal."""
     route = call("campaign.route")
     centres = {r["trigger"]: r["centre"] for r in route["route"]}
@@ -466,6 +597,7 @@ def sierra_route(call, case, captures):
             if trigger == "start":
                 evidence["alliances"] = call("hs.calls", builtin="ai_allegiance")["calls"]
             elif case.startswith("halo3:"):
+                row["characters"] = {t["tag"]: t["name"] for t in call("edit.tags", group="char", limit=512)["tags"]}
                 row["support"] = {}
                 for actor in row["ai"]["actors"]:
                     if actor["team"] == 7:
@@ -476,6 +608,7 @@ def sierra_route(call, case, captures):
         if "ai" in row:
             check_sierra_teams(squads, row["ai"]["actors"], evidence["alliances"])
         if "support" in row:
+            check_jungle_rank(squads, row["ai"]["actors"], row["characters"])
             check_jungle_support(row["support"])
         if not row["player"] or row["player"].get("health", 0) <= 0:
             raise ValueError(f"{trigger}: player died during route probe")
@@ -492,11 +625,15 @@ def sierra_route(call, case, captures):
         if not start["actors"].get(squad):
             raise ValueError(f"no living actors in {squad} at spawn")
     gates = [(f"tv_cc_{n:02}", "g_cc_obj_control", n) for n in range(1, 12)]
+    if revert:
+        # After the restore, reaching gate 02 a second time checks that
+        # the restored objective thread can still advance.
+        gates.insert(2, gates[1])
     gates.append(("tv_enc_jungle_walk", None, 0))
     gates.extend(("tv_jw_06a" if n == 6 else f"tv_jw_{n:02}", "g_jw_obj_control", n)
                  for n in range(1, 9))
     row = start
-    for trigger, control, expected in gates:
+    for step, (trigger, control, expected) in enumerate(gates):
         if trigger not in centres:
             raise ValueError(f"script route lacks {trigger}")
         # A trigger's centre can be inside collision. Let the engine find
@@ -505,11 +642,17 @@ def sierra_route(call, case, captures):
         # the player land instead of moving a falling unit a second time.
         placed = control is None or row["objectives"].get(control, -1) < expected
         if placed:
-            call("sim.state.set", player="player.0", pos=centres[trigger])
+            # The centre of 02 is obstructed for the Halo 1 player.
+            # BSP 0 sector 159 is inside 02 alone, before the zone change.
+            pos = [-38.292, 165.065, 8.983] if trigger == "tv_jw_02" else centres[trigger]
+            call("sim.state.set", player="player.0", pos=pos)
         # The source wait at 05 has a 30-tick polling period.
         settle = {"tv_cc_01": 45, "tv_jw_03": 42, "tv_jw_05": 42}.get(trigger, 9)
         call("session.wait", until={"ticks": settle}, timeout_ms=30000)
         row = sample(trigger, placed)
+        if placed:
+            row["requested_position"] = pos
+            destination.write_text(json.dumps(evidence, indent=2) + "\n")
         if trigger == "tv_cc_01":
             if row["checkpoint"]["save_level"] or row["checkpoint"]["saving"]:
                 call("session.wait", until={"ticks": 215}, timeout_ms=30000)
@@ -518,6 +661,12 @@ def sierra_route(call, case, captures):
             # Keep testing the independent script gates even on a failed save.
         if control and row["objectives"].get(control, -1) < expected:
             raise ValueError(f"{trigger}: {control} did not reach {expected}")
+        if revert and step == 1:
+            if not checkpoint_written(start, first_save):
+                raise ValueError("Crater revert needs a completed first checkpoint")
+            row = crater_revert(call, first_save, row, sample)
+            print(f"{case}  Crater checkpoint restored, replaying 02", flush=True)
+            continue
         if trigger == "tv_jw_03":
             actors = row["actors"]
             if not actors.get("sq_jw_u_cov_01_grunts") or not any(
@@ -644,6 +793,25 @@ def warehouse_route(call, case, captures, opening_doors=()):
 
     evidence["opening_doors"] = opening_doors
 
+    # Several trigger centres sit in solid leaves, below a floor, or over
+    # a deep drop. Use a retained H3 navigation sector inside the same box,
+    # raised 0.15 above it. Check the loaded collision before placing.
+    # Keep these separate from centres so a missing script wait still fails.
+    landings = {
+        "switch_0_1": [-76.675, -16.213, -0.35],       # BSP 0 sector 133, volume 4
+        "tv_enc_warehouse": [-66.933, -17.242, 0.15],  # BSP 1 sector 44
+        "switch_2_3": [-48.002, 26.736, 0.95],         # BSP 2 sector 51, volume 8
+        "tv_lb_01": [-43.76, 17.314, -1.35],           # BSP 3 sector 3684
+        "tv_lb_02": [-38.058, 12.836, -1.35],          # BSP 3 sector 3683
+        "tv_enc_factory_arm_b": [26.375, -15.966, -1.38],  # BSP 4 sector 230
+        "tv_fb_01": [31.521, -15.102, -1.35],          # BSP 4 sector 237
+        "tv_fb_03": [10.7, -19.2, -0.35],              # BSP 4 sector 1104
+        "switch_4_5": [-13.878, -18.736, -1.556],      # BSP 4 sector 1079, volume 12
+        "tv_la_01a": [-7.922, -40.606, -2.706],        # BSP 5 sector 10643, also LA2
+        "tv_la_02": [-7.922, -40.606, -2.706],
+        "tv_la_09": [20.208, -79.961, 0.034],          # BSP 5 sector 9192
+    }
+
     def sample(label):
         state = call("sim.view", roots=["player", "at"])
         controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
@@ -666,6 +834,13 @@ def warehouse_route(call, case, captures, opening_doors=()):
         return row
 
     def place(label, pos):
+        if label in landings:
+            pos = landings[label]
+            hit = call("collision.trace", start=pos, delta=[0, 0, -0.4], flags=1)
+            evidence.setdefault("landings", {})[label] = dict(pos=pos, hit=hit)
+            destination.write_text(json.dumps(evidence, indent=2) + "\n")
+            if not hit["hit_type"] or not 0 <= hit["fraction"] <= 1:
+                raise ValueError(f"{label}: missing retained collision floor")
         call("sim.state.set", player="player.0", pos=pos)
         call("session.wait", until={"ticks": 60}, timeout_ms=90000)
         return sample(label)
@@ -924,7 +1099,58 @@ def grunt_camp(call, crossing, alternate):
                     raise ValueError(f"{label}: no living actors in {squad}")
 
 
-def sierra_dam(call, case, captures, alternate, *, camp=False):
+# Navigation sector centres on Path A (BSP 4) and Substation (BSP 5).
+# The last two pairs of Substation volumes overlap on walkable ground.
+# One placement advances both, so require the second value each time.
+PATH_A = [
+    (0, [-49.289, 58.611, 4.261]),
+    (1, [-51.375, 60.436, 3.475]),
+    (2, [-48.110, 51.593, 3.967]),
+    (3, [-62.234, 44.603, 4.470]),
+    (4, [-68.113, 51.741, 5.276]),
+    (5, [-77.601, 53.103, 3.640]),
+    (6, [-84.032, 47.483, 5.439]),
+    (7, [-79.639, 39.149, 5.366]),
+    (8, [-70.302, 44.457, 2.934]),
+    (9, [-66.109, 42.759, 3.822]),
+]
+SUBSTATION = [
+    (0, [-58.204, 37.450, 6.948]),
+    (1, [-43.921, 31.022, 4.129]),
+    (2, [-52.910, 7.476, 2.202]),
+    (3, [-38.435, 25.399, 3.191]),
+    (4, [-35.023, 22.433, 3.864]),
+    (5, [-31.868, 15.554, -0.532]),
+    (6, [-21.503, 27.420, 1.791]),
+    (8, [-9.953, 18.344, 1.547]),
+    (10, [-9.463, 9.707, 0.874]),
+]
+
+
+def sierra_encounter(call, crossing, prefix, slot, gates, waves):
+    control = f"g_{prefix}_obj_control"
+    for expected, pos in gates:
+        label = f"tv_{prefix}_{expected:02}" if expected else (
+            "tv_enc_path_a" if prefix == "pa" else "tv_enc_substation")
+        row, save = crossing(label, pos, {slot: (slot,)})
+        row["control"] = next((g["value"]["number"] for g in call("hs.globals")["globals"]
+                               if g["name"] == control), None)
+        row["saves"] = call("hs.calls", builtin="game_save")["calls"]
+        row["checkpoint"] = call("campaign.checkpoint")
+        squads = call("sim.ai.squads")["squads"]
+        row["actors"] = {s["name"]: s["actors"] for s in squads
+                         if s["name"].startswith(f"sq_{prefix}_")}
+        save()
+        if row["control"] != expected:
+            raise ValueError(f"{label}: expected {control}={expected}, got {row['control']}")
+        for squad in waves.get(expected, ()):
+            # An authored squad may split into difficulty-specific H2 fireteams.
+            if not any(live and (key == squad or key.startswith(squad + "_ft"))
+                       for key, live in row["actors"].items()):
+                raise ValueError(f"{label}: no living actors in {squad}")
+
+
+def sierra_dam(call, case, captures, alternate, *, camp=False, station=False):
     """Probe either set of late automatic triggers from the opening spawn."""
     route, crossing = retained_crossings(call, case, captures,
                                          "sierra-alt" if alternate else "sierra-dam", (9,))
@@ -948,9 +1174,93 @@ def sierra_dam(call, case, captures, alternate, *, camp=False):
         raise ValueError(f"unexpected Sierra switches: {changes}")
     for origin, (volume, pos) in enumerate(gates):
         crossing(f"volume-{volume}", pos, {origin: (origin + 1,)})
-        if camp and volume == 7:
+        if (camp or station) and volume == 7:
             grunt_camp(call, crossing, alternate)
+        if station and volume == 11:
+            sierra_encounter(call, crossing, "pa", 4, PATH_A,
+                             {0: ("sq_pa_cov_01",), 3: ("sq_pa_cov_02",)})
+        if station and volume == 13:
+            sierra_encounter(call, crossing, "ss", 5, SUBSTATION,
+                             {0: ("sq_ss_cov_01", "sq_ss_cov_02", "sq_ss_cov_03"),
+                              4: ("sq_ss_cov_04", "sq_ss_cov_05")})
     print(f"{case}  Sierra 117 ground checks reached the dam via volume {gates[-1][0]}", flush=True)
+
+
+# (script gate or crossing, source BSP, navigation sector, floor + 0.15, from, to).
+# The last cavern gates overlap the first commit boxes. Enter the next
+# member in each paired zone before testing the next transfer.
+TSAVO_STEPS = (
+    ("tv_elev_oc1", 0, 0, [241.590, -169.371, -13.093], 0, 0),
+    ("tv_elev_oc2", 0, 51, [234.773, -171.378, -12.850], 0, 0),
+    ("tv_elev_oc3", 0, 20, [225.056, -166.988, -12.850], 0, 0),
+    ("tv_cav_oc1", 1, 2151, [212.782, -164.978, -12.850], 0, 0),
+    ("tv_cav_oc2", 1, 267, [189.321, -176.004, -13.274], 0, 0),
+    ("tv_cav_oc3", 1, 273, [155.213, -180.993, -18.820], 0, 0),
+    ("tv_cav_oc4", 1, 828, [161.774, -217.973, -28.056], 0, 0),
+    ("tv_cav_oc5", 1, 1244, [159.763, -237.454, -24.635], 0, 0),
+    ("tv_cav_oc6", 1, 2012, [178.864, -261.984, -26.984], 0, 0),
+    ("tv_cav_oc7", 1, 2104, [170.566, -274.515, -27.956], 0, 1),
+    ("tv_cav_oc8", 1, 731, [148.087, -278.691, -27.142], 1, 1),
+    ("bc_seam", 2, 1908, [130.103, -281.289, -27.181], 1, 2),
+    ("cd", 2, 2881, [-18.639, -201.215, -1.446], 2, 3),
+    ("cd_seam", 3, 1271, [-0.901, -157.626, 0.891], 3, 4),
+    ("de", 3, 67, [84.097, -55.524, -2.834], 4, 5),
+)
+
+
+def tsavo_route(call, case, captures):
+    """Exercise the scripted opening and the three forward zone changes on foot."""
+    route, crossing = retained_crossings(call, case, captures, "tsavo", (7,))
+    transfers = sorted((s["volume"], s["from"], s["to"], s.get("clusters"))
+                       for s in route["switches"] if s["centre"] is not None)
+    expected = [(v, 0, 1, [2, 8]) for v in (0, 1)]
+    expected += [(v, origin, 3, [6, 13]) for v in (2, 3) for origin in (1, 2)]
+    expected += [(4, origin, 5, [7, 23]) for origin in (3, 4)]
+    pairs = sorted((s["from"], s["to"]) for s in route["switches"]
+                   if s["centre"] is None and s.get("clusters"))
+    if transfers != expected or pairs != [(1, 2), (2, 1), (3, 4), (4, 3), (5, 6), (6, 5)]:
+        raise ValueError("incomplete Tsavo automatic switches")
+    waits = {item["trigger"] for item in route["route"]}
+    previous = None
+    for label, bsp, sector, pos, start, end in TSAVO_STEPS:
+        if label.startswith("tv_") and label not in waits:
+            raise ValueError(f"missing Tsavo script wait {label}")
+        row, save = crossing(label, pos, {start: (end,)})
+        row.update(source_bsp=bsp, sector=sector)
+        save()
+        if abs(row["before"] - (pos[2] - 0.15)) > 0.01:
+            raise ValueError(f"{label}: unexpected Tsavo floor")
+        if not label.startswith("tv_"):
+            continue
+        if label == "tv_elev_oc3":
+            # Remain outside tv_elev_nokill for the lineup and button
+            # delays. The title's independent save must settle before OC1.
+            call("session.wait", until={"ticks": 300}, timeout_ms=220000)
+            row["button"] = call("hs.calls", script="sc_elevator_start", builtin="device_set_power")["calls"]
+        controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
+        row.update(insertion=controls.get("s_insertion_index"), elevator=controls.get("s_elevator_obj_control"),
+                   cavern=controls.get("s_cavern_obj_control"), saves=call("hs.calls", builtin="game_save")["calls"],
+                   checkpoint=call("campaign.checkpoint"))
+        if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
+            call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+            row["checkpoint"] = call("campaign.checkpoint")
+        save()
+        n = int(label[-1])
+        goal = (n, 0) if label.startswith("tv_elev") else (3, n)
+        if row["insertion"] != 1 or (row["elevator"], row["cavern"]) != goal:
+            raise ValueError(f"{label}: unexpected Tsavo objective")
+        if label == "tv_elev_oc1" and not any(c["script"] == "sc_elevator_start" for c in row["saves"]):
+            raise ValueError("missing Tsavo elevator save request")
+        if label == "tv_elev_oc3" and (not row["button"] or row["checkpoint"]["saving"]
+                                       or row["checkpoint"]["save_level"]):
+            raise ValueError("Tsavo entrance or checkpoint did not settle")
+        if label in ("tv_cav_oc1", "tv_cav_oc5"):
+            prior = {c["seq"] for c in previous["saves"]}
+            requested = any(c["script"] == "sc_cavern_start" and c["seq"] not in prior for c in row["saves"])
+            if not requested or not checkpoint_written(previous, row):
+                raise ValueError(f"{label}: no new Tsavo cavern checkpoint")
+        previous = row
+    print(f"{case}  Tsavo opening controls, cavern checkpoints and transfers through de confirmed", flush=True)
 
 
 def covenant_route(call, case, captures):
@@ -1047,27 +1357,228 @@ def floodgate_exit(call, case, captures):
     print(f"{case}  Cortana switch activated, game_won and The Ark loaded with {sandbox}", flush=True)
 
 
+# Source navigation sector centres. The landing-zone middle overlaps cave 0,
+# so enter the cave separately first to exercise the wait on LZ progress 30.
+# Trigger index, expected LZ and Bowl controls, position, rebuilt zone_0 floor.
+ARK_GATES = (
+    (136, 10, 0, (119.091, 362.639, 17.245), 17.0948),
+    (139, 10, 10, (109.716, 362.337, 17.296), 17.1262),
+    (137, 20, 10, (104.379, 367.746, 17.290), 17.1402),
+    (274, 30, 10, (91.449, 372.079, 16.681), 16.5031),
+    (275, 40, 10, (85.800, 371.801, 17.482), 17.3242),
+    (138, 40, 20, (75.629, 361.606, 17.759), 17.6089),
+    (140, 40, 30, (74.397, 347.327, 19.192), 19.0425),
+    (273, 40, 32, (64.068, 350.898, 19.565), 19.4399),
+    (215, 40, 35, (67.658, 364.258, 18.198), 18.0478),
+    (141, 40, 40, (59.557, 355.374, 18.117), 17.9670),
+)
+
+# game.load defaults to Normal. The second sniper is Heroic and Legendary only.
+ARK_ROWS = (
+    ("cov_b1_ini", 5, 5), ("cov_b1_ini_grunts_0", 5, 3),
+    ("cov_b1_ini_brutes_0", 2, 2), ("cov_b1_ini_jackals_0", 2, 2),
+    ("cov_b1_ini_jackals_1", 2, 2), ("cov_b1_ini_jackals_2", 1, 1),
+    ("cov_b1_ini_jackals_2_ft1", 1, 0), ("cov_b1_watchtower", 2, 2),
+)
+
+
+def ark_flights(events):
+    """Require independent successful bindings and live playback at touchdown."""
+    units = set()
+    for i, delay in enumerate((570, 690)):
+        script = f"cs_lz_pelican_{i}_landing"
+        calls = [c for c in events if c["script"] == script]
+        starts = [c for c in calls if c["index"] == 203]
+        if len(starts) != 1 or starts[0]["result"] != {"type": "boolean", "value": True}:
+            raise ValueError(f"{script}: missing successful relative animation")
+        start = starts[0]
+        unit = start["args"][0]
+        if unit in units or unit in ("none", "0xffffffff"):
+            raise ValueError(f"{script}: missing distinct aircraft")
+        units.add(unit)
+        playing = {c["tick"] for c in calls if c["index"] == 207 and c["args"] == [unit]
+                   and c["result"] == {"type": "boolean", "value": True}}
+        if not any(c["index"] == 199 and c["args"] == [unit] and c["tick"] in playing
+                   and c["tick"] - start["tick"] >= delay and (c["result"] or {}).get("value", 0) > 0
+                   for c in calls):
+            raise ValueError(f"{script}: missing live touchdown frame")
+
+
+def ark_actors(sample, orders):
+    """Compare script operands, live squad totals and distinct AI units."""
+    ai = sample["ai"]
+    if not (ai["globals"] and ai["globals"]["on"] and ai["globals"]["initialised"]):
+        raise ValueError("Bowl 1 AI is inactive")
+    squads = {s["name"]: s for s in sample["squads"]}
+    expected = []
+    units = set()
+    for name, starts, count in ARK_ROWS:
+        s = squads.get(name)
+        if not s or (s["starts"], s["actors"]) != (starts, count):
+            raise ValueError(f"{name}: expected {count} actors from {starts} starts, got {s}")
+        if count:
+            expected.append(s["index"])
+        live = [a["unit"] for a in ai["actors"] if a["squad"] == s["index"] and a["unit"]]
+        if len(live) != count or len(set(live) - units) != count:
+            raise ValueError(f"{name}: missing or repeated live AI unit")
+        units.update(live)
+    if ([int(c["args"][0], 0) for c in orders] != expected
+            or any(c["script"] != "bowl_1" or c["index"] != 290 for c in orders)
+            or any(b["tick"] - a["tick"] != 1 for a, b in zip(orders, orders[1:]))):
+        raise ValueError("wrong Bowl 1 placement sequence or spacing")
+
+
+def ark_bowl(call, case, captures):
+    """Read a fresh Ark opening, moving only player zero between safe floors."""
+    prefix = case.split(":")[0] + "-ark-"
+    destination = captures / (prefix + "bowl.json")
+    at = call("session.status")["at"]
+    if at["mode"] != "campaign" or at["phase"] != "gameplay":
+        raise ValueError("expected live Ark campaign")
+    scenario = check_scenario(call, "halo3/070_waste", at["map"])
+    events = []
+    samples = []
+    evidence = dict(case=case, scenario=scenario, method="controlled player placements",
+                    events=events, samples=samples, complete=False)
+    cursor = 0
+
+    def save():
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+
+    def sample(label, controls):
+        nonlocal cursor
+        player = call("sim.view", roots=["player"])["player"].get("0")
+        state = {g["name"]: g["value"] for g in call("hs.globals")["globals"]}
+        page = call("hs.calls", since=cursor, limit=4096)
+        if [c["seq"] for c in page["calls"]] != list(range(cursor, page["next"])) or page["next"] < cursor:
+            raise ValueError(f"{label}: lost Ark call history")
+        cursor = page["next"]
+        # Keep every successful volume hit, including an unexpected rear bypass.
+        events.extend(c for c in page["calls"] if c["index"] in (199, 203, 290, 291, 588, 751)
+                      or c["index"] in (33, 207) and (c["result"] or {}).get("value") is True)
+        row = dict(label=label, player=player, state=state, faults=call("hs.faults")["faults"],
+                   checkpoint=call("campaign.checkpoint"), saves=[c for c in events if c["index"] == 588])
+        samples.append(row)
+        save()
+        if (not player or player["health"] <= 0 or row["faults"] or row["checkpoint"]["revert_requested"]
+                or samples[0]["player"]["unit"] != player["unit"]
+                or len(samples) > 1 and samples[-2]["checkpoint"]["tick"] > row["checkpoint"]["tick"]):
+            raise ValueError(f"{label}: lost player, script fault or revert")
+        values = tuple(state.get(k, {}).get("number") for k in
+                       ("g_insertion_index", "s_lz_progression", "s_b1_progression"))
+        if values != (1, *controls):
+            raise ValueError(f"{label}: unexpected Ark controls {values}")
+        return row
+
+    def wait(ticks):
+        call("session.wait", until={"ticks": ticks}, timeout_ms=400000)
+
+    def checkpoint(start, row, script, controls):
+        if not checkpoint_written(start, row):
+            wait(215)
+            row = sample(script + "-settled", controls)
+        if (not checkpoint_written(start, row) or len(row["saves"]) != len(start["saves"]) + 1
+                or row["saves"][-1]["script"] != script):
+            raise ValueError(f"{script}: missing fresh completed checkpoint")
+        return row
+
+    def frame(label):
+        shutil.copyfile(call("render.capture")["path"], captures / (prefix + label + ".png"))
+
+    def floor(pos, expected):
+        start = [pos[0], pos[1], pos[2] + 0.5]
+        hit = call("collision.trace", start=start, delta=[0, 0, -1], flags=1)
+        if (not hit["hit_type"] or not 0 <= hit["fraction"] <= 1
+                or not math.isclose(start[2] - hit["fraction"], expected, abs_tol=0.025)):
+            raise ValueError(f"{pos}: unexpected active collision floor")
+        return start[2] - hit["fraction"]
+
+    try:
+        start = sample("insertion", (0, 0))
+        flags = [f"b_lz_pelican_{i}_arrived" for i in range(2)]
+        if start["saves"] or any(start["state"].get(k, {}).get("boolean") is not False for k in flags):
+            raise ValueError("expected fresh Ark flights before the chapter save")
+        # Drain before the per-tick cave poll can evict the intro bindings.
+        wait(350)
+        sample("approach", (0, 0))
+        wait(500)
+        chapter = checkpoint(start, sample("arrival", (0, 0)), "070_chapter_installation", (0, 0))
+        ark_flights(events)
+        if any(chapter["state"][k].get("boolean") is not True for k in flags):
+            raise ValueError("both arrival flags required")
+        shown = [c for c in events if c["index"] == 751]
+        if (len(shown) != 1 or shown[0]["script"] != "070_chapter_installation"
+                or shown[0]["args"] != ["0"] or shown[0]["seq"] <= chapter["saves"][0]["seq"]):
+            raise ValueError("missing Ark objective zero after chapter save")
+        frame("chapter")
+        for volume, lz, bowl, pos, height in ARK_GATES:
+            before = floor(pos, height)
+            since = cursor
+            call("sim.state.set", player="player.0", pos=list(pos), exact=True)
+            wait(45 if volume in (139, 274) else 20)
+            row = sample(str(volume), (lz, bowl))
+            row.update(target=pos, before=before, after=floor(pos, height))
+            player = row["player"]
+            if (player["physics"]["airborne"] or abs(row["after"] - before) > 0.01
+                    or not math.dist(player["pos"], [*pos[:2], row["after"]]) <= 0.35):
+                raise ValueError(f"{volume}: player did not land on verified floor")
+            script = "lz_player_progression" if volume in (136, 137, 274, 275) else "b1_player_progression"
+            hits = [c for c in events if c["seq"] >= since and c["index"] == 33 and c["script"] == script]
+            if [int(c["args"][0], 0) for c in hits] != [volume]:
+                raise ValueError(f"{volume}: missing or unexpected positive volume test")
+            orders = [c for c in events if c["index"] in (290, 291)]
+            if lz < 30:
+                row["squads"] = call("sim.ai.squads")["squads"]
+                if any(s["actors"] for s in row["squads"] if s["name"].startswith("cov_b1_")):
+                    raise ValueError("live Bowl 1 actors before LZ control 30")
+                if orders or row["saves"] != chapter["saves"]:
+                    raise ValueError("Bowl 1 started before LZ control 30")
+            elif volume == 274:
+                row.update(ai=call("world.ai"), squads=call("sim.ai.squads")["squads"])
+                ark_actors(row, orders)
+                frame("defenders")
+                written = checkpoint(chapter, row, "bowl_1", (lz, bowl))
+                if not hits[0]["seq"] < written["saves"][-1]["seq"] < orders[0]["seq"]:
+                    raise ValueError("incorrect Bowl 1 trigger, save and placement order")
+            elif len(orders) != 7 or len(row["saves"]) != 2:
+                raise ValueError("unexpected extra Bowl 1 save or placement")
+        frame("rear")
+        evidence["complete"] = True
+    finally:
+        save()
+    print(f"{case}  Ark flights, two checkpoints, 17 Normal defenders and Bowl 1 rear", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
+    parser.add_argument("--gate", action="store_true", help="operate Last Resort's gate and check both machines")
     parser.add_argument("--ledges", action="store_true", help="compare walking and jumping onto two Last Resort ledges")
     parser.add_argument("--jump", action="store_true", help="measure standing jump height and landing at spawn")
-    parser.add_argument("--first-person", action="store_true", help="check Halo 3 spawn draws and transform scales")
+    parser.add_argument("--first-person", action="store_true", help="check Halo 1 or Halo 3 spawn draws and transform scales")
     parser.add_argument("--campaign", action="store_true", help="check campaign mode instead of Slayer")
     sierra = parser.add_mutually_exclusive_group()
     sierra.add_argument("--sierra-dam", choices=("main", "alternate"),
                         help="probe automatic changes from the crater to the dam over retained ground")
+    parser.add_argument("--substation", action="store_true",
+                        help="exercise Grunt Camp, Path A and Substation on the chosen --sierra-dam route")
     parser.add_argument("--grunt-camp", action="store_true",
                         help="exercise the camp actors and controls on the chosen --sierra-dam route")
     sierra.add_argument("--sierra-route", action="store_true",
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
+    parser.add_argument("--sierra-revert", action="store_true",
+                        help="restore the first checkpoint on --sierra-route and replay the second objective")
     parser.add_argument("--workertown-route", action="store_true",
                         help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--crows-nest-route", action="store_true",
                         help="check the Command Center, Cave A and Highway A via controlled placements")
+    parser.add_argument("--tsavo-route", action="store_true",
+                        help="check Tsavo Highway controls, cavern saves and automatic changes through de")
     parser.add_argument("--covenant-route", action="store_true",
                         help="check the beach and first tower changes on The Covenant")
+    parser.add_argument("--ark-bowl", action="store_true",
+                        help="verify Normal Ark flights and Bowl 1 directly or after --floodgate-exit")
     parser.add_argument("--floodgate-exit", action="store_true",
                         help="continue the Warehouse route, press the Cortana control and check The Ark loads")
     parser.add_argument("--warehouse-route", action="store_true",
@@ -1077,10 +1588,14 @@ def main():
     parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
     if args.first_person and (not args.captures or not args.cases or
-                             any(not c.startswith("halo3:") for c in args.cases)):
-        parser.error("--first-person requires --captures and explicit Halo 3 sandbox cases")
+                             any(not c.startswith(("halo1:", "halo3:")) for c in args.cases)):
+        parser.error("--first-person requires --captures and explicit Halo 1 or Halo 3 sandbox cases")
+    if args.substation and not args.sierra_dam:
+        parser.error("--substation needs --sierra-dam main or alternate")
     if args.grunt_camp and not args.sierra_dam:
         parser.error("--grunt-camp needs --sierra-dam main or alternate")
+    if args.sierra_revert and not args.sierra_route:
+        parser.error("--sierra-revert needs --sierra-route")
     if args.sierra_route or args.sierra_dam:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
@@ -1091,10 +1606,21 @@ def main():
                 c.partition(":")[2] not in ("halo3/020_base", "halo3_020_base") for c in args.cases):
             parser.error("--crows-nest-route needs --captures and explicit sandbox:halo3/020_base cases")
         args.campaign = True
+    if args.tsavo_route:
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in ("halo3/030_outskirts", "halo3_030_outskirts") for c in args.cases):
+            parser.error("--tsavo-route needs --captures and explicit sandbox:halo3/030_outskirts cases")
+        args.campaign = True
     if args.covenant_route:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/100_citadel", "halo3_100_citadel") for c in args.cases):
             parser.error("--covenant-route needs --captures and explicit sandbox:halo3/100_citadel cases")
+        args.campaign = True
+    if args.ark_bowl:
+        stem = "050_floodvoi" if args.floodgate_exit else "070_waste"
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in (f"halo3/{stem}", f"halo3_{stem}") for c in args.cases):
+            parser.error(f"--ark-bowl needs --captures and explicit sandbox:halo3/{stem} cases")
         args.campaign = True
     if args.floodgate_exit:
         args.warehouse_route = True
@@ -1110,6 +1636,12 @@ def main():
             parser.error("--ledges needs the Halo 3 sandbox on Last Resort")
         if not args.cases:
             args.cases = ["halo3:halo3/zanzibar"]
+    if args.gate:
+        cases = [f"{s}:halo3/zanzibar" for s in ("halo3", "halo2", "halo1")]
+        if args.campaign or args.launchers or any(c.replace("halo3_", "halo3/") not in cases for c in args.cases):
+            parser.error("--gate requires Halo 3 Last Resort in multiplayer")
+        if not args.cases:
+            args.cases = cases
     if args.campaign and not args.cases:
         parser.error("--campaign requires an explicit sandbox:level")
     if args.launchers:
@@ -1136,12 +1668,14 @@ def main():
     for case in args.cases or CASES:
         try:
             z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
+            if args.tsavo_route:
+                tsavo_route(call, case, args.captures)
             if args.covenant_route:
                 covenant_route(call, case, args.captures)
             if args.sierra_dam:
-                sierra_dam(call, case, args.captures, args.sierra_dam == "alternate", camp=args.grunt_camp)
+                sierra_dam(call, case, args.captures, args.sierra_dam == "alternate", camp=args.grunt_camp, station=args.substation)
             if args.sierra_route:
-                sierra_route(call, case, args.captures)
+                sierra_route(call, case, args.captures, revert=args.sierra_revert)
             if args.crows_nest_route:
                 crows_nest_route(call, case, args.captures)
             if args.warehouse_route:
@@ -1152,8 +1686,12 @@ def main():
                 warehouse_route(call, case, args.captures, opening_doors)
             if args.floodgate_exit:
                 floodgate_exit(call, case, args.captures)
+            if args.ark_bowl:
+                ark_bowl(call, case, args.captures)
             if args.ledges:
                 last_resort_ledges(call, args.captures)
+            if args.gate:
+                last_resort_gate(call, case, args.captures)
             if args.launchers:
                 guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)

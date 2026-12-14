@@ -28,13 +28,13 @@ pub const SUMMARY_JSON: &str = "sim-summary.json";
 pub(crate) static HELP_SIM: Help = Help {
     name: "h2 lab sim",
     usage: &["h2 lab sim <FILE> [OPTIONS]"],
-    summary: "Benchmark `h2 sim run` or `h2 sim batch` on the host's image, one run after another.",
+    summary: "Benchmark `h2 sim run` or `h2 sim batch` on the host's image, one run after another, or run an `h2 sim sweep`.",
     commands: &[],
     options: &[
         ("--name <TEXT>", "the job's label (default: sim and the file's name)"),
-        ("--repeat <N>", "runs per arm (default 1)"),
-        ("--arm <NAME=FEATURES>", "an arm with its H2_FEATURES; empty keeps the default (repeatable)"),
-        ("--parallel <N>", "batch matches run at once, 1 to 64 (default 1; batch files only)"),
+        ("--repeat <N>", "runs per arm (default 1; a sweep runs once)"),
+        ("--arm <NAME=FEATURES>", "an arm with its H2_FEATURES; empty keeps the default (repeatable; a sweep takes one)"),
+        ("--parallel <N>", "batch matches run at once, 1 to 64 (default 1; batch and sweep files only)"),
         ("--env <KEY=VALUE>", "an environment variable for every run (repeatable)"),
         ("--mem-limit <SIZE>", "cap the sim process's memory footprint (default: the host's)"),
         ("--note <TEXT>", "a note kept in the run's metadata"),
@@ -43,13 +43,14 @@ pub(crate) static HELP_SIM: Help = Help {
         ("--to <DIR>", "with --wait, where to fetch (default: $RUSH_KEEP/lab, else ./lab)"),
     ],
     sections: &[
-        ("ARGUMENTS", &[("<FILE>", "a match.toml or batch.toml; the tuning files it names are uploaded too")]),
+        ("ARGUMENTS", &[("<FILE>", "a match.toml, batch.toml or sweep.toml; the batch, match and tuning files it names are uploaded too")]),
         ("BUILD SOURCE", crate::client::SOURCE),
         ("BUILD", crate::client::BUILD),
         ("CONNECTION", crate::client::CONNECT),
     ],
     examples: &[
         "h2 lab sim --host mac match.toml --wait",
+        "h2 lab sim --host mac tune-bots.toml --parallel 3 --wait",
         "h2 lab sim --host mac batch.toml --repeat 5 --arm base= --arm fast=sim_fast --wait",
     ],
     see: &["docs/apps/cli/lab.md"],
@@ -150,8 +151,11 @@ pub fn parse_args(args: Vec<String>) -> Result<Parsed> {
 pub struct Loaded {
     pub file: String,
     pub batch: bool,
+    /// The entry file is a sweep file (`h2 sim sweep`): `batch` is false.
+    pub sweep: bool,
     pub files: BTreeMap<String, String>,
-    /// The maps the run plays: a batch's `maps`, else the match's `map`.
+    /// The maps the run plays: a batch's `maps`, else the match's `map`;
+    /// a sweep adds its `confirm_maps`.
     pub maps: Vec<String>,
 }
 
@@ -172,6 +176,13 @@ fn parse_value(text: &str, json: bool) -> Result<Value> {
 /// Whether a parsed file is a batch: only a batch file has a `match` key.
 fn is_batch(v: &Value) -> bool {
     v.get("match").is_some_and(Value::is_string)
+}
+
+/// Whether a parsed file is a sweep file (`h2 sim sweep`): it names a
+/// `batch` and no `match`, or says its `target`.
+fn is_sweep(v: &Value) -> bool {
+    (v.get("batch").is_some_and(Value::is_string) && !is_batch(v))
+        || v.get("target").is_some_and(Value::is_string)
 }
 
 fn str_at<'a>(v: &'a Value, path: &[&str]) -> Option<&'a str> {
@@ -196,6 +207,9 @@ fn strings_at(v: &Value, key: &str) -> Vec<String> {
 /// bot's tuning file.
 fn references(v: &Value) -> Vec<&str> {
     let mut out = Vec::new();
+    if is_sweep(v) {
+        out.extend(str_at(v, &["batch"]));
+    }
     if is_batch(v) {
         out.extend(str_at(v, &["match"]));
         for arm in ["a", "b"] {
@@ -208,14 +222,14 @@ fn references(v: &Value) -> Vec<&str> {
     out
 }
 
-/// A batch's results directory must stay inside the job's step directory.
+/// A batch's (or sweep's) results directory must stay inside the job's step directory.
 pub fn check_batch_out(out: &str) -> Result<()> {
     let p = Path::new(out);
     ensure!(
         !out.is_empty()
             && p.components()
                 .all(|c| matches!(c, Component::Normal(_) | Component::CurDir)),
-        "a lab batch's out = {out:?} must be a relative path with no `..` (results land in the job's directory)"
+        "a lab batch's or sweep's out = {out:?} must be a relative path with no `..` (results land in the job's directory)"
     );
     Ok(())
 }
@@ -223,12 +237,31 @@ pub fn check_batch_out(out: &str) -> Result<()> {
 /// The host's own check of an uploaded batch file's `out`: the client
 /// checked it too, but the host acts on what it receives.
 pub fn check_entry(req: &SimReq) -> Result<()> {
-    if !req.batch {
+    if !req.batch && !req.sweep {
         return Ok(());
     }
     let text = req.files.get(&req.file).context("no entry file")?;
     let v = parse_value(text, is_json(Path::new(&req.file)))?;
-    check_batch_out(str_at(&v, &["out"]).context("a batch file needs `out`")?)
+    check_batch_out(str_at(&v, &["out"]).context("a batch or sweep file needs `out`")?)
+}
+
+/// Whether the uploaded sweep file has `target = "bot"`: only that sweep
+/// writes best parameters (`h2 sim sweep --out-params`).
+pub fn sweep_is_bot(req: &SimReq) -> bool {
+    req.sweep
+        && req.files.get(&req.file).is_some_and(|text| {
+            parse_value(text, is_json(Path::new(&req.file)))
+                .is_ok_and(|v| str_at(&v, &["target"]).is_some_and(|t| t.trim() == "bot"))
+        })
+}
+
+/// The directory a sweep's results land in: its `out`, relative to the
+/// sweep file, under the step's `in/`.
+pub fn sweep_out_dir(req: &SimReq, inputs: &Path) -> Option<PathBuf> {
+    let text = req.files.get(&req.file)?;
+    let v = parse_value(text, is_json(Path::new(&req.file))).ok()?;
+    let out = str_at(&v, &["out"])?;
+    Some(inputs.join(&req.file).parent()?.join(out))
 }
 
 /// Reads `path` and every file it names. Keys are paths relative to the
@@ -239,6 +272,8 @@ pub fn load_files(path: &Path) -> Result<Loaded> {
     let entry = fs::canonicalize(path).with_context(|| format!("{}", path.display()))?;
     let mut todo = vec![entry.clone()];
     let mut batch = false;
+    let mut sweep = false;
+    let mut holdout: Vec<String> = Vec::new();
     let mut batch_maps: Vec<String> = Vec::new();
     let mut file_maps: Vec<String> = Vec::new();
     while let Some(file) = todo.pop() {
@@ -252,11 +287,18 @@ pub fn load_files(path: &Path) -> Result<Loaded> {
         let base = file.parent().context("a file with no directory")?;
         if file == entry {
             batch = is_batch(&v);
-            if batch {
-                let out = str_at(&v, &["out"]).context("a batch file needs `out`")?;
+            sweep = !batch && is_sweep(&v);
+            if batch || sweep {
+                let out = str_at(&v, &["out"]).context("a batch or sweep file needs `out`")?;
                 check_batch_out(out)?;
-                batch_maps = strings_at(&v, "maps");
             }
+            if sweep {
+                holdout = strings_at(&v, "confirm_maps");
+            }
+        }
+        // A sweep plays its batch's maps, so that batch's `maps` count.
+        if is_batch(&v) {
+            batch_maps.extend(strings_at(&v, "maps"));
         }
         file_maps.extend(str_at(&v, &["map"]).map(str::to_owned));
         // Tuning files name nothing further; match files name tunings.
@@ -299,9 +341,11 @@ pub fn load_files(path: &Path) -> Result<Loaded> {
     Ok(Loaded {
         file: key(&entry)?,
         batch,
+        sweep,
         files,
         maps: if batch_maps.is_empty() { file_maps } else { batch_maps }
             .into_iter()
+            .chain(holdout)
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect(),
@@ -796,6 +840,96 @@ impl Summary {
     }
 }
 
+// ---- a sweep's summary ----
+
+/// The summary of a sweep job (one step): each round's winner line from the
+/// sweep's `sweep.json` (`out_dir`), the best parameters and the confirmation,
+/// as text (`sim-summary.txt`) and JSON (`sim-summary.json`). A sweep that
+/// didn't finish has no `sweep.json`; the text says so and gives the
+/// step's error.
+pub fn sweep_summary(req: &SimReq, step: &StepResult, out_dir: &Path) -> (String, Value) {
+    use sim_bench::tune::{self, BotResult};
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    let state = step
+        .error
+        .as_deref()
+        .map_or("finished".to_owned(), |e| format!("failed, {e}"));
+    let _ = writeln!(text, "sim sweep {}: {state}", req.name);
+    let mut rounds = Vec::new();
+    let mut best = None;
+    let result = fs::read(out_dir.join("sweep.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<BotResult>(&b).ok());
+    match result {
+        Some(r) => {
+            for round in &r.rounds {
+                let stage = if round.round == 0 { "A/A".to_owned() } else { format!("stage {}", round.round) };
+                let line = match &round.winner {
+                    Some(w) => match round.candidates.iter().find(|c| &c.id == w || &c.key == w) {
+                        Some(c) => format!(
+                            "{stage}: leader {w} (win {:.3}, K/D diff {:+.3}, score {:+.3}, lower {}, {}/{} pairs)",
+                            c.win,
+                            c.kd_diff,
+                            c.score,
+                            c.lower.map_or("-".to_owned(), |l| format!("{l:+.3}")),
+                            c.pairs,
+                            c.planned
+                        ),
+                        None => format!("{stage}: leader {w}"),
+                    },
+                    None => format!("{stage}: no candidate kept"),
+                };
+                let _ = writeln!(text, "{line}");
+                rounds.push(serde_json::json!({"round": round.round, "winner": round.winner, "kept": round.kept, "line": line}));
+            }
+            let _ = writeln!(
+                text,
+                "best: {}",
+                if r.best_key.is_empty() { "the starting baseline" } else { &r.best_key }
+            );
+            if !r.promoted {
+                let _ = writeln!(text, "not promoted: {}; best-params.toml is the original baseline", r.reason);
+            }
+            if let Some(h) = &r.confirmation {
+                let _ = writeln!(
+                    text,
+                    "confirmation ({}): win {:.3}, score {:+.3}, lower {}, {}",
+                    h.maps.join(", "),
+                    h.score.win,
+                    h.score.score,
+                    h.score.lower.map_or("-".to_owned(), |l| format!("{l:+.3}")),
+                    if h.promoted { "promoted" } else { "not promoted" }
+                );
+            }
+            if let Ok(toml) = tune::params_toml(&r.best) {
+                let _ = write!(text, "best params (best-params.toml):\n{toml}");
+                best = Some(toml);
+            }
+        }
+        None => match fs::read_to_string(out_dir.join("sweep.md")) {
+            // A bounce sweep: its own table.
+            Ok(md) => {
+                for l in md.lines().take(24) {
+                    let _ = writeln!(text, "{l}");
+                }
+            }
+            Err(_) => {
+                let _ = writeln!(text, "no sweep.json in the sweep's out directory");
+            }
+        },
+    }
+    let json = serde_json::json!({
+        "name": req.name,
+        "sweep": true,
+        "ok": step.ok,
+        "error": step.error,
+        "rounds": rounds,
+        "best_params": best,
+    });
+    (text, json)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1247,5 +1381,107 @@ mod tests {
         let ok = BTreeMap::from([("report.json".to_owned(), report(1.0, 2.0, &[]))]);
         let log = "bots: lockout: nav mesh none yet (bots walk straight until built with `h2 bots nav lockout`)\n";
         assert!(nav_problem(&ok, log).unwrap().contains("none yet"));
+    }
+
+    fn sweep_tree(d: &Path, target: &str) {
+        fs::create_dir_all(d.join("tuning")).unwrap();
+        fs::write(d.join("tuning/base.toml"), "skill = 1\n").unwrap();
+        fs::write(d.join("match.toml"), "map = \"lockout\"\n[[bot]]\nparams = \"tuning/base.toml\"\n").unwrap();
+        fs::write(
+            d.join("batch.toml"),
+            "out = \"b\"\nmatch = \"match.toml\"\nmaps = [\"midship\", \"lockout\"]\n[a]\nparams = \"tuning/base.toml\"\n",
+        )
+        .unwrap();
+        fs::write(
+            d.join("sweep.toml"),
+            format!(
+                "out = \"results/tune\"\nbatch = \"batch.toml\"\n{target}confirm_maps = [\"warlock\", \"lockout\"]\n[axes]\naggression = [0.2, 0.4]\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_sweep_brings_its_batch_match_tunings_and_confirm_maps() {
+        let d = scratch("sweep");
+        sweep_tree(&d, "target = \"bot\"\n");
+        let l = load_files(&d.join("sweep.toml")).unwrap();
+        assert!(l.sweep && !l.batch);
+        assert_eq!(l.file, "sweep.toml");
+        let keys: Vec<_> = l.files.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["batch.toml", "match.toml", "sweep.toml", "tuning/base.toml"]);
+        // The batch's maps and the confirmation maps, once each.
+        assert_eq!(l.maps, ["lockout", "midship", "warlock"]);
+        // No `target`: still a sweep, by its `batch` and no `match`.
+        sweep_tree(&d, "");
+        assert!(load_files(&d.join("sweep.toml")).unwrap().sweep);
+        // A batch and a match are not sweeps.
+        assert!(!load_files(&d.join("batch.toml")).unwrap().sweep);
+        assert!(!load_files(&d.join("match.toml")).unwrap().sweep);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_sweeps_out_is_held_inside_the_job_and_its_batch_must_be_there() {
+        let d = scratch("sweepbad");
+        sweep_tree(&d, "");
+        fs::write(d.join("sweep.toml"), "out = \"../x\"\nbatch = \"batch.toml\"\n[axes]\n").unwrap();
+        let e = format!("{:#}", load_files(&d.join("sweep.toml")).unwrap_err());
+        assert!(e.contains("no `..`"), "{e}");
+        fs::write(d.join("sweep.toml"), "out = \"o\"\nbatch = \"gone.toml\"\n[axes]\n").unwrap();
+        let e = format!("{:#}", load_files(&d.join("sweep.toml")).unwrap_err());
+        assert!(e.contains("gone.toml"), "{e}");
+        let host = SimReq {
+            sweep: true,
+            file: "s.toml".into(),
+            files: BTreeMap::from([("s.toml".to_owned(), "out = \"/abs\"\nbatch = \"b.toml\"\n".to_owned())]),
+            ..SimReq::default()
+        };
+        assert!(check_entry(&host).is_err());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn only_a_bot_sweep_is_asked_for_best_params_and_its_out_is_beside_the_file() {
+        let mk = |text: &str| SimReq {
+            sweep: true,
+            file: "d/s.toml".into(),
+            files: BTreeMap::from([("d/s.toml".to_owned(), text.to_owned())]),
+            ..SimReq::default()
+        };
+        assert!(sweep_is_bot(&mk("out = \"o\"\nbatch = \"b.toml\"\ntarget = \"bot\"\n")));
+        assert!(!sweep_is_bot(&mk("out = \"o\"\nbatch = \"b.toml\"\n")));
+        assert!(!sweep_is_bot(&mk("out = \"o\"\nbatch = \"b.toml\"\ntarget = \"bounce\"\n")));
+        let r = mk("out = \"res/o\"\nbatch = \"b.toml\"\n");
+        assert_eq!(sweep_out_dir(&r, Path::new("/step/in")), Some(PathBuf::from("/step/in/d/res/o")));
+    }
+
+    #[test]
+    fn a_sweeps_summary_gives_each_rounds_winner_and_the_best_params() {
+        use sim_bench::tune::{BotResult, BotScore, Round};
+        let d = scratch("sweepsum");
+        let cand = BotScore { key: "aggression=0.4".into(), win: 0.6, kd_diff: 0.1, score: 0.11, lower: Some(0.02), ..BotScore::default() };
+        let result = BotResult {
+            rounds: vec![
+                Round { round: 1, winner: Some("aggression=0.4".into()), candidates: vec![cand], ..Round::default() },
+                Round { round: 2, winner: None, ..Round::default() },
+            ],
+            promoted: true,
+            best_key: "aggression=0.4".into(),
+            ..BotResult::default()
+        };
+        fs::write(d.join("sweep.json"), serde_json::to_vec(&result).unwrap()).unwrap();
+        let req = SimReq { name: "tune".into(), sweep: true, ..SimReq::default() };
+        let step = StepResult { arm: 0, repeat: 0, ok: true, error: None, reports: BTreeMap::new() };
+        let (text, json) = sweep_summary(&req, &step, &d);
+        assert!(text.contains("stage 1: leader aggression=0.4 (win 0.600"), "{text}");
+        assert!(text.contains("stage 2: no candidate kept"), "{text}");
+        assert!(text.contains("best: aggression=0.4") && text.contains("best-params.toml"), "{text}");
+        assert_eq!(json["rounds"].as_array().unwrap().len(), 2);
+        // A sweep that never wrote its results says so and names the failure.
+        let failed = StepResult { ok: false, error: Some("exit 1".into()), ..step };
+        let (text, _) = sweep_summary(&req, &failed, &d.join("nowhere"));
+        assert!(text.contains("failed, exit 1") && text.contains("no sweep.json"), "{text}");
+        let _ = fs::remove_dir_all(&d);
     }
 }

@@ -18,7 +18,7 @@ pub(super) use opening::{objectives, player_wait, wait};
 pub use opening::{Dependencies, GruntCamp, JungleRoute, Objective, OpeningScripts, Wait, sierra_117_scripts};
 pub use progression::{EncounterStage, MissionRoute, ScriptSite, ZoneAction, ZoneTrigger};
 
-/// An objective in the upper Jungle Walk encounter after its first placements.
+/// A direct objective in a Sierra 117 encounter.
 #[derive(Debug)]
 pub struct JungleObjective {
     /// Salted datum of the sleep_until expression.

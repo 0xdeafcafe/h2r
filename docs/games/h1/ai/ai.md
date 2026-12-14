@@ -72,7 +72,7 @@ decoded on all 15 campaign levels with `check_indices` clean).
 | `178` | character palette: a `char` reference each | `8` |
 | `1a0` | Legacy conversation field, unused by the converted scripts | |
 | `1d8` | scripting data, one element: point sets at `00` | `80` |
-| `240` | orders | `7c` |
+| `240` | orders and [task area sets](ai-conversion.md#squad-area-sets) | `7c` |
 
 These fit the field order of the scenario definition, anchored by the
 structure BSP block at `210` ([pathfinding.md](../../../formats/tags/pathfinding.md)) and the
@@ -95,8 +95,9 @@ initially created") is set; on the ten levels almost all are set (a30:
 21 of 22, b40: 74 of 75), so Halo 1's scripts place them. Halo 2 has no
 such default: no squad on any retail campaign map sets a placement flag
 (survey `squad_flag_bits`: only bits 8, 9 and 13, on a few squads), and
-retail scripts place every squad with `ai_place`. So `h1-campaign` adds a
-helper, `h1_initial_encounters`, called first by the earliest authored
+retail scripts place every squad with `ai_place`.
+
+`h1-campaign` adds a helper, `h1_initial_encounters`, called first by the earliest authored
 startup script (or registered as startup when there is none). It places the group of every
 encounter with bit 0 clear (a30: `mid_cliff_1`), and Halo 1's own
 `ai_place` calls keep one argument, as most retail calls do
@@ -120,5 +121,4 @@ out in `0xfe618`.
 | Firing position flag bits (`0x1 0x2 0x4 0x8 0x40`), area set types 0..2 | meaning unknown | census |
 | Extra cluster bits in retail area masks (05a: 666 area/cluster pairs, 1,528 extra bits) | converter writes only evidenced clusters | `h1_campaign::ai::convert` |
 | Trailing `i16`s that are `-1` on retail (squad `70`, start `60`) | order fields found in [ai-control.md](../../h1-runtime/ai-control.md) | |
-| Search, guard, pursue group masks | unused; the scripted defend order uses the defending mask | `h1_campaign::ai::convert` |
 | Vehicle actor variants (warthog gunner, banshee pilot) | plain characters; H2 seats need the vehicle palette | `h1_campaign::ai::convert` |

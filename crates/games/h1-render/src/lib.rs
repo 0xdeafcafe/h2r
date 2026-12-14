@@ -175,7 +175,7 @@ mod tests {
     #[test]
     fn a_converted_level_builds_its_own_cluster_inputs() {
         use native_render::cluster_light::{AuthoredSky, ClusterGeom, ClusterSource, LevelFacts, PlacedLight};
-        let clusters = [ClusterGeom { bounds: Some([0.0, 10.0, 0.0, 10.0, 0.0, 4.0]), sees_sky: true }];
+        let clusters = [ClusterGeom { bounds: Some([0.0, 10.0, 0.0, 10.0, 0.0, 4.0]), sees_sky: true, sky_view: None }];
         let live = PlacedLight { id: 1, position: [5.0, 5.0, 2.0], colour: [1.0; 3], range: 6.0, bake_only: false };
         let facts = LevelFacts {
             map: "a10",

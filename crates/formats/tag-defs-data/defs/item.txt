@@ -17,7 +17,7 @@ struct item 0x12c
   0xe8 string plural_quantity_message
   0xec string switch_to_message
   0xf0 string switch_to_from_ai_message
-  0xf4 tagref ref_f4 groups=foot -- V: material effects in the item layer
+  0xf4 tagref item_material_effects groups=foot -- V: material effects in the item layer
   0xfc tagref collision_sound -- V: snd! on retail items (docs/games/h1/objects/objects.md, "Weapon effects and sounds")
   0x104 block predicted_bitmaps 0x8 align 4
     0x0 tagref bitmap
@@ -28,8 +28,8 @@ struct item 0x12c
 group weap 0x3a0 retail=0x31c
   0x0 struct item item -- the item layer
   0x12c u32 weapon_flags -- E: bit 16 suppresses binocular zoom (0xc89c1..0xc89df), bits 22 and 23 permit the off hand (0xcd8a8..0xcd8d7, 0xcdaee..0xcdb0d)
-  0x130 unknown 0x4
-  0x134 enum16 secondary_trigger_mode
+  0x130 u32 legacy_string_id reserved=1 -- zero on Xbox without a string relocation
+  0x134 enum16 secondary_trigger_mode values=normal|slaved_to_primary|inhibits_primary|loads_alternate_ammunition|loads_multiple_primary_ammunition
   0x136 i16 maximum_alternate_shots_loaded
   0x138 f32 turn_on_time
   0x13c f32 ready_time
@@ -63,21 +63,18 @@ group weap 0x3a0 retail=0x31c
   0x1e4 tagref n3rd_hit_melee_response
   0x1ec tagref lunge_melee_damage
   0x1f4 tagref lunge_melee_response
-  0x1fc enum8 melee_damage_reporting_type
-  0x1fd unknown 0x1
+  0x1fc enum8 melee_damage_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum_pistol|plasma_pistol|needler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|rocket_launcher|flak_cannon|brute_shot|disintegrator|brute_plasma_rifle|energy_sword|frag_grenade|plasma_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|human_turret|plasma_turret|banshee|ghost|mongoose|scorpion|spectre_driver|spectre_gunner|warthog_driver|warthog_gunner|wraith|tank|sentinel_beam|sentinel_rpg|teleporter
+  0x1fd pad 0x1
   0x1fe i16 magnification_levels -- E: 0x1010cd bounds the scoped zoom level, 0xc89ca chooses between scoped and binocular zoom
   0x200 f32[2] magnification_range -- E: 0x101103 and 0x10111c read the lower and upper zoom magnification
   0x208 f32 autoaim_angle unit=degrees
   0x20c f32 autoaim_range
-  0x210 unknown 0x4
-  0x214 unknown 0x4
+  0x210 f32 aim_magnetism_angle unit=degrees
+  0x214 f32 aim_magnetism_range
   0x218 f32 deviation_angle unit=degrees
-  0x21c unknown 0x4
-  0x220 unknown 0x4
-  0x224 unknown 0x4
-  0x228 unknown 0x4
-  0x22c enum16 movement_penalized
-  0x22e unknown 0x2
+  0x21c pad 0x10 -- zero on Xbox, aim assist padding
+  0x22c enum16 movement_penalized values=always|when_zoomed|when_zoomed_or_reloading
+  0x22e pad 0x2
   0x230 f32 forward_movement_penalty
   0x234 f32 sideways_movement_penalty
   0x238 f32 ai_scariness
@@ -94,69 +91,59 @@ group weap 0x3a0 retail=0x31c
   0x274 tagref zoom_out_sound -- E/V: docs/games/h1/objects/objects.md, "Weapon effects and sounds"
   0x27c f32 active_camo_ding
   0x280 f32 active_camo_regrowth_rate
-  0x284 unknown 0x4
+  0x284 u32 handle_node_id reserved=1 -- node name, zero on Xbox without a string relocation
   0x288 string weapon_class
   0x28c string weapon_name
   0x290 i16 multiplayer_weapon_type -- E/V: 0 ordinary, 1 flag or bomb, 2 ball, 4 juggernaut powerup (0x101280, Zanzibar)
   0x292 i16 weapon_type -- E/V: shotgun 1 (shell reload at 0x10271d), needler 2, plasma pistol 3, plasma rifle 4
-  0x294 enum16 tracking_type
-  0x296 unknown 0x2
-  0x298 unknown 0x4
-  0x29c unknown 0x4
-  0x2a0 unknown 0x4
-  0x2a4 unknown 0x4
+  0x294 enum16 tracking_type values=no_tracking|human_tracking|plasma_tracking
+  0x296 pad 0x2
+  0x298 pad 0x10 -- zero on Xbox, shared interface padding
   0x2a8 block first_person 0x10 align 4 -- V: one element per player character (retail: the Chief's, then the Arbiter's)
     0x0 tagref model groups=mode -- V: the weapon's first-person render model (retail fp_<weapon>, the same in both elements)
     0x8 tagref animations groups=jmad -- V: the first-person animation graph (retail characters\masterchief\fp\weapons\..., characters\dervish\fp\...)
   0x2b0 tagref hud groups=nhdt -- V: the weapon's HUD interface (retail ui\hud\<weapon>)
   0x2b8 block predicted_resources 0x8 align 4
-    0x0 enum16 type
+    0x0 enum16 type values=bitmap|sound|render_model_geometry|cluster_geometry|cluster_instanced_geometry|lightmap_geometry_object_buckets|lightmap_geometry_instance_buckets|lightmap_cluster_bitmaps|lightmap_instance_bitmaps
     0x2 i16 resource_index
     0x4 datum tag_index
   0x2c0 block magazines 0x5c align 4 -- V2 (docs/games/h1/objects/objects.md): magazine elements, stride 0x5c
-    0x0 flags32 flags
+    0x0 flags32 flags bits=wastes_rounds_when_reloaded|every_round_must_be_chambered
     0x4 i16 rounds_recharged
     0x6 i16 rounds_total_initial -- V: equals Halo 1's magazine +0x6 on the retail pairs (weapon_rebuild_disc)
     0x8 i16 rounds_total_maximum -- V: equals Halo 1's magazine +0x8 on the retail pairs
     0xa i16 rounds_loaded_maximum -- V: equals Halo 1's magazine +0xa on five retail pairs (pistol and magnum, sniper rifles, rocket launchers, shotguns, ...)
     0xc i16 rounds_inventory_maximum
-    0xe unknown 0x2
+    0xe pad 0x2
     0x10 f32 reload_time -- V: seconds; equals Halo 1's magazine +0x14 on the retail pairs
     0x14 i16 rounds_reloaded -- V: equals Halo 1's magazine +0x18 on four retail pairs (one round at a time on both shotguns)
-    0x16 unknown 0x2
+    0x16 pad 0x2
     0x18 f32 chamber_time
-    0x1c unknown 0x4
-    0x20 unknown 0x4
-    0x24 unknown 0x4
-    0x28 unknown 0x4
-    0x2c unknown 0x4
-    0x30 unknown 0x4
+    0x1c pad 0x18 -- zero on Xbox, magazine padding
     0x34 tagref reloading_effect -- V: effe on retail's SMG; Halo 1 magazine +0x38
-    0x3c unknown 0x4
-    0x40 unknown 0x4
+    0x3c u32[2] reloading_damage_effect_reference reserved=1 -- jpt! and a null datum on Xbox, no relocation
     0x44 tagref chambering_effect -- S: between two jpt! group words like the reloading effect's; Halo 1 magazine +0x48
-    0x4c unknown 0x4
-    0x50 unknown 0x4
+    0x4c u32[2] chambering_damage_effect_reference reserved=1 -- jpt! and a null datum on Xbox, no relocation
     0x54 block magazine_equipment 0xc align 4
       0x0 i16 rounds
-      0x2 unknown 0x2
+      0x2 pad 0x2
       0x4 tagref equipment
   0x2c8 block triggers 0x40 align 4
-    0x0 flags32 flags
-    0x4 enum16 input
-    0x6 enum16 behavior
+    0x0 flags32 flags bits=autofire_single_action_only
+    0x4 enum16 input values=right_trigger|left_trigger|melee_attack|automated_fire
+    0x6 enum16 behavior values=spew|latch|latch_autofire|charge|latch_zoom|latch_rocketlauncher
     0x8 i16 primary_barrel_index
     0xa i16 secondary_barrel_index
-    0xc enum16 prediction
-    0xe unknown 0x2
+    0xc enum16 prediction values=none|spew|charge
+    0xe pad 0x2
     0x10 f32 autofire_time
     0x14 f32 autofire_throw
-    0x18 enum16 secondary_action
-    0x1a enum16 primary_action
+    0x18 enum16 secondary_action values=fire|charge|track|fire_other
+    0x1a enum16 primary_action values=fire|charge|track|fire_other
     0x1c f32 charging_time
     0x20 f32 charged_time
-    0x24 enum16 overcharged_action
-    0x26 unknown 0x2
+    0x24 enum16 overcharged_action values=none|explode|discharge
+    0x26 pad 0x2
     0x28 f32 charged_illumination
     0x2c f32 spew_time
     0x30 tagref charging_effect
@@ -178,25 +165,25 @@ group weap 0x3a0 retail=0x31c
     0x30 string optional_barrel_marker_name
     0x34 i16 prediction_type -- E/V: multiplayer firing at 0x10429b; continuous 1, discrete 2 on the SMG and shotgun
     0x36 i16 firing_noise -- V: equals Halo 1's trigger +0x2e (the AI's hearing of a shot: silent, medium, loud, ...) on eight retail pairs
-    0x38 unknown 0x4
-    0x3c unknown 0x4
+    0x38 f32 error_acceleration_time
+    0x3c f32 error_deceleration_time
     0x40 f32[2] damage_error
-    0x48 unknown 0x4
-    0x4c unknown 0x4
-    0x50 unknown 0x4
-    0x54 unknown 0x4
+    0x48 f32 dual_error_acceleration_time
+    0x4c f32 dual_error_deceleration_time
+    0x50 f32 runtime_dual_error_acceleration_rate runtime=1
+    0x54 f32 runtime_dual_error_deceleration_rate runtime=1
     0x58 f32 minimum_error unit=degrees
     0x5c f32[2] error_angle unit=degrees
     0x64 f32 dual_wield_damage_scale
-    0x68 enum16 distribution_function
+    0x68 enum16 distribution_function values=point|horizontal_fan
     0x6a i16 projectiles_per_shot
     0x6c f32 distribution_angle unit=degrees
-    0x70 unknown 0x4
-    0x74 unknown 0x4
-    0x78 unknown 0x4
+    0x70 f32 dual_minimum_error unit=degrees
+    0x74 f32 dual_error_angle_min unit=degrees
+    0x78 f32 dual_error_angle_max unit=degrees
     0x7c f32[3] first_person_offset
-    0x88 enum8 damage_effect_reporting_type
-    0x89 unknown 0x3
+    0x88 enum8 damage_effect_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum_pistol|plasma_pistol|needler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|rocket_launcher|flak_cannon|brute_shot|disintegrator|brute_plasma_rifle|energy_sword|frag_grenade|plasma_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|human_turret|plasma_turret|banshee|ghost|mongoose|scorpion|spectre_driver|spectre_gunner|warthog_driver|warthog_gunner|wraith|tank|sentinel_beam|sentinel_rpg|teleporter
+    0x89 pad 0x3
     0x8c tagref projectile -- V2 (halo1/objects.md): a proj reference on every barrel that fires one
     0x94 tagref damage_effect groups=jpt! -- E: 0x1053f6 reads its datum after the projectile loop and skips -1
     0x9c f32 ejection_port_recovery_time
@@ -207,8 +194,8 @@ group weap 0x3a0 retail=0x31c
     0xb0 f32[2] angle_change_per_shot unit=degrees
     0xb8 f32 angle_change_acceleration_time
     0xbc f32 angle_change_deceleration_time
-    0xc0 enum16 angle_change_function
-    0xc2 unknown 0x2
+    0xc0 enum16 angle_change_function values=linear|early|very_early|late|very_late|cosine|one|zero
+    0xc2 pad 0x2
     0xc4 f32 angle_change_acceleration_rate
     0xc8 f32 angle_change_deceleration_rate
     0xcc f32 illumination_recovery_rate
@@ -250,7 +237,7 @@ group weap 0x3a0 retail=0x31c
   0x34c tagref clang_effect groups=effe beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x32c
   0x354 block h3_triggers 0x2c align 4 beside=triggers -- D engine extension: the Halo 3 trigger fields Halo 2's 0x40-byte trigger lacks, one element per trigger (docs/games/h3/weapon-sim.md, choice 2)
     0x0 enum16 behavior_h3 values=spew|latch|latch_autofire|charge|latch_zoom|latch_rocketlauncher|spew_charge|sword_charge -- D Halo 3 new_triggers +0x6, 0 to 7; the retail behavior keeps the nearest Halo 2 value
-    0x2 unknown 0x2
+    0x2 pad 0x2
     0x4 tagref charging_continuous_damage_response groups=jpt! -- D Halo 3 new_triggers +0x50; retail names a damage response (drdf), which Halo 2 lacks: the converter leaves it null and names the loss
     0xc f32 charged_drain_rate -- D Halo 3 new_triggers +0x60, per second
     0x10 tagref discharge_effect groups=effe -- D Halo 3 new_triggers +0x64
@@ -264,7 +251,7 @@ group weap 0x3a0 retail=0x31c
     0x8 f32 full_error_look_pitch_rate unit=degrees_per_second -- D Halo 3 barrels +0x4c, radians a second
     0xc f32 look_pitch_error_power -- D Halo 3 barrels +0x50
     0x10 enum8 h3_damage_effect_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum|plasma_pistol|needler|mauler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|assault_rifle|spiker|fuel_rod_cannon|missile_pod|rocket_launcher|spartan_laser|brute_shot|flamethrower|sentinel_gun|energy_sword|gravity_hammer|frag_grenade|plasma_grenade|spike_grenade|firebomb_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|machinegun_turret|plasma_cannon|plasma_mortar|plasma_turret|banshee|ghost|mongoose|scorpion|scorpion_gunner|spectre|spectre_gunner|warthog|warthog_gunner|warthog_gauss_turret|wraith|wraith_gunner|tank|chopper|hornet|mantis|prowler|sentinel_beam|sentinel_rpg|teleporter|tripmine|elephant_turret -- D Halo 3 barrels +0x94, whose list runs past Halo 2's
-    0x11 unknown 0x3
+    0x11 pad 0x3
   0x364 flags32 h3_water_flags bits=buoyant beside=weapon_flags -- D engine extension: bit 0 says the water values below are set (h3_convert::object_water): Halo 3's water_density class (weap +0x1b) gave a floating density
   0x368 f32 water_density beside=weapon_flags -- D engine extension: the body's density against water's (1; under 1 floats): the class's value of the body's material's water drag (matg +0x24 element: super floater .. super sinker at +0x10..+0x20)
   0x36c f32[3] water_drag beside=weapon_flags -- D engine extension: the same material's water drag k, q, e (matg water_drag_properties +0x0, +0x4, +0x8)

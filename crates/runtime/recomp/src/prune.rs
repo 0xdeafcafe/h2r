@@ -10,18 +10,28 @@ use emit::pruned::{Replaced, Table};
 /// What the composition root says the lift may leave out.
 pub type ReplacedFn = fn() -> Replaced;
 
-static REPLACED: OnceLock<ReplacedFn> = OnceLock::new();
+static REPLACED: OnceLock<Option<ReplacedFn>> = OnceLock::new();
 static DECLARED: OnceLock<Replaced> = OnceLock::new();
 
 /// Register the replaced list (`boot::registration::lift_replaced`), as
 /// [`crate::register_retail_entries`] registers the instruction entries.
 /// Idempotent; with none registered the build lifts everything.
 pub fn register_lift_replaced(f: ReplacedFn) {
-    let _ = REPLACED.set(f);
+    let _ = REPLACED.set(Some(f));
+}
+
+/// Device packages carry the whole image. Select this before validating
+/// the bundle so later boot registration cannot change its stamp. A process
+/// uses one policy for its lifetime, just as it uses one retail entry list.
+pub fn register_full_image() {
+    assert!(
+        REPLACED.get_or_init(|| None).is_none(),
+        "recomp: a pruning registry was already selected for this process"
+    );
 }
 
 fn declared() -> Option<&'static Replaced> {
-    let f = *REPLACED.get()?;
+    let f = (*REPLACED.get()?)?;
     Some(DECLARED.get_or_init(f))
 }
 
@@ -31,7 +41,7 @@ pub(super) fn stamp_digest() -> u64 {
     match emit::pruned::enabled() {
         Ok(false) => crate::fallback::fnv64(&[0]),
         Ok(true) => {
-            if REPLACED.get().is_none() {
+            if REPLACED.get().is_none_or(Option::is_none) {
                 return crate::fallback::fnv64(&[1]);
             }
             kept_digest().unwrap_or_else(|| declared().map_or(0, declared_digest))

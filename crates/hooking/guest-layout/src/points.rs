@@ -2759,6 +2759,8 @@ points! { ALL;
     SOUND_PROMOTION_BANK @ 0x0021_94a0: [fn(tag: eax) -> eax ret 0]; "docs/engine/sim-sound/sound-instances.md";
     /// Bind the sound instance to the speaking biped's mouth animation.
     BIPED_DIALOGUE_LIP_SYNC @ 0x0010_9220: [fn(unit: ebx, sound: stack 0, instance: stack 1) ret 8]; "docs/live/actor-net/ai-networking.md";
+    /// Checks one cache header, preserving ESI and returning success in AL.
+    CACHE_VALIDATE_HEADER @ 0x0012_2870: [fn(header: esi) -> al ret 0]; "docs/runtime/cache-slots.md";
     /// Per-type file bound called by the cache header validator (0x1228b8).
     CACHE_TYPE_LIMIT @ 0x0021_4ed0: [fn(kind: ecx) -> eax ret 0]; "docs/games/h1/assets/sounds.md";
     /// Apply the unit control packet (EAX unit datum, ECX control). The

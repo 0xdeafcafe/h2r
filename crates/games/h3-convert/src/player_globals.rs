@@ -14,7 +14,7 @@
 //! | `falling_damage`: harmful distance, maximum distance | `+0x140`: `harmful_falling_distance`, `maximum_falling_distance` | retail |
 //! | `falling_damage`: maximum velocity, damage velocity bounds | `+0x140` `+0x5c` (maximum, harmful low, harmful high) | `maximum_falling_velocity`, `harmful_falling_velocity` |
 //! | `damage_table`: damage groups and their armour modifiers | `damage_table` (`+0xd0`) | retail: the table, group name, armour name and multiplier |
-//! | `player_information` idle timing | `block_130` | the two idle-time bounds and skip fraction |
+//! | `player_information` idle timing | `player_information` | the two idle-time bounds and skip fraction |
 //! | `player_information` movement | none | the `h3` extension (`h3_walking_speed` to `h3_maximum_stun_time`) |
 //! | `falling_damage`: the six damage effects | none | the extension (`h3_falling_damage` to `h3_distance_damage`), the `jpt!` converted as an item's |
 //! | the Spartan's `bipd` movement numbers (jump velocity, landing times and velocities, stun duration, crouch transition velocity, slope scales and angles, adhesion, airborne reaction time, gravity scale) | none | the `h3_biped_movement` block, one element ([`MOVEMENT`]): what a biped without Halo 3's data moves by under the Halo 3 movement model (docs/games/h3/bipeds.md, "Which objects") |
@@ -112,12 +112,12 @@ pub fn sheet_record(
     set(&mut r, "player_control", Val::Block(vec![e]))?;
 
     let f = &g.falling_damage;
-    let mut e = defs::default_record(d.child("block_140").expect("matg falling damage"));
+    let mut e = defs::default_record(d.child("falling_damage").expect("matg falling damage"));
     set(&mut e, "harmful_falling_distance", Val::floats(&[f.harmful_falling_distance.0, f.harmful_falling_distance.1]))?;
     set(&mut e, "maximum_falling_distance", Val::Float(f.maximum_falling_distance))?;
     set(&mut e, "maximum_falling_velocity", Val::Float(f.maximum_falling_velocity))?;
     set(&mut e, "harmful_falling_velocity", Val::floats(&[f.damage_velocity_bounds.0, f.damage_velocity_bounds.1]))?;
-    set(&mut r, "block_140", Val::Block(vec![e]))?;
+    set(&mut r, "falling_damage", Val::Block(vec![e]))?;
 
     let td = d.child("damage_table").expect("matg damage table");
     let gd = d.child("damage_table.damage_groups").expect("matg damage groups");
@@ -147,11 +147,11 @@ pub fn sheet_record(
     let p = &g.player_information;
     // The Xbox idle-to-posing transition reads the level's player row
     // directly (0x1674cb..0x167566), even with a separate movement tag.
-    let mut info = defs::default_record(d.child("block_130").expect("matg player information"));
+    let mut info = defs::default_record(d.child("player_information").expect("matg player information"));
     let (min, max) = p.first_person_idle_time;
     set(&mut info, "first_person_idle_time", Val::floats(&[min, max]))?;
     set(&mut info, "first_person_skip_fraction", Val::Float(p.first_person_skip_fraction))?;
-    set(&mut r, "block_130", Val::Block(vec![info]))?;
+    set(&mut r, "player_information", Val::Block(vec![info]))?;
 
     for (path, v) in [
         ("h3_walking_speed", p.walking_speed),

@@ -691,3 +691,29 @@ fn shell_capture_opens_a_ribbon_in_the_capture_only() {
         assert_eq!(popup, name != "closed", "{name}: {}", got["windows"]);
     }
 }
+
+#[test]
+fn shell_capture_draws_the_native_component_catalogue_without_touching_a_document() {
+    let t = Temp::new("component-gallery");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let scope = app.scope();
+    for args in [
+        json!({"components":"invalid"}),
+        json!({"components":"compact","menu":"rules"}),
+        json!({"components":"comfortable","chat":100}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::SHELL_CAPTURE, args)), code::INVALID_PARAMS);
+    }
+    for density in ["comfortable", "compact"] {
+        let args = json!({"size":[900,640], "out":t.path("controls.png"), "components":density});
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, args) {
+            Ok(v) => v,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        assert!(got["windows"].as_array().unwrap().iter()
+            .any(|w| w["name"].as_str().unwrap().contains("studio-components")), "{got}");
+        assert_eq!(app.scope(), scope);
+    }
+}

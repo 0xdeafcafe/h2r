@@ -511,3 +511,58 @@ fn a_teammate_crossing_a_lined_up_plasma_throw_cancels_lt() {
     let h = hand.step(&m, &Floor(-2.0), Skill::Easy);
     assert!(!h.throw && !hand.busy());
 }
+
+#[test]
+fn the_flight_reads_from_the_globals_grenade_projectiles() {
+    use guest_layout::{points, testing::FakeGuest};
+    const GLOBALS_TAG: u32 = 0x004e_034c;
+    const WORLD_GRAVITY: u32 = 0x0044_55d8;
+    let (index, entries, matg, rows) = (0x0068_0000, 0x0068_1000, 0x1000, 0x2000);
+    let tag = |i: u32| 0xe100_0000 | i;
+    let mut g = FakeGuest::new();
+    g.put_u32(points::TAG_INDEX.base, index)
+        .map(index, 0x40)
+        .put_u32(index + 0x18, 2)
+        .put_u32(points::TAG_ENTRIES.base, entries)
+        .map(entries, 0x100)
+        .put_u32(GLOBALS_TAG, matg)
+        .put_u32(matg + 0x100, 2)
+        .put_u32(matg + 0x104, rows)
+        .put_u32(rows + 0x28, tag(0))
+        .put_u32(rows + 0x2c + 0x28, tag(1))
+        .put_f32(WORLD_GRAVITY, 4.0);
+    assert!(read_flight(&FakeGuest::new()).is_none(), "no globals, nothing read");
+    // Nothing resolves yet: the assumed values.
+    assert!(read_flight(&g).is_none());
+    for (i, at) in [(0u32, 0x0069_0000u32), (1, 0x0069_1000)] {
+        let e = entries + 0x10 * i;
+        g.put_u32(e, u32::from_be_bytes(*b"proj"))
+            .put_u32(e + 4, tag(i))
+            .put_u32(e + 8, at)
+            .map(at, 0x400);
+    }
+    // The frag: 8 a second, full gravity, a timer of 1.5 to 2.5, bounces.
+    let (frag, plasma) = (0x0069_0000, 0x0069_1000);
+    g.put_f32(frag + PROJ_INITIAL_VELOCITY, 8.0)
+        .put_f32(frag + PROJ_AIR_GRAVITY_SCALE, 1.0)
+        .put_f32(frag + PROJ_TIMER, 1.5)
+        .put_f32(frag + PROJ_TIMER + 4, 2.5)
+        // The plasma: 7 a second, half gravity, attaches on its second
+        // material.
+        .put_f32(plasma + PROJ_INITIAL_VELOCITY, 7.0)
+        .put_f32(plasma + PROJ_AIR_GRAVITY_SCALE, 0.5)
+        .put_u32(plasma + PROJ_RESPONSES, 2)
+        .put_u32(plasma + PROJ_RESPONSES + 4, plasma + 0x200)
+        .put_u16(plasma + 0x200 + 2, 0)
+        .put_u16(plasma + 0x200 + RESPONSE_STRIDE + 2, 3);
+    let [f, p] = read_flight(&g).expect("the projectiles read");
+    assert_eq!((f.speed, f.gravity, f.fuse, f.sticks), (8.0, 4.0, 2.0, false));
+    assert_eq!((p.speed, p.gravity, p.sticks), (7.0, 2.0, true));
+    // What is not read stays assumed.
+    assert_eq!((f.restitution, f.radius), (FRAG.restitution, FRAG.radius));
+    assert_eq!(p.fuse, PLASMA.fuse, "no timer: the assumed fuse");
+    // A speed no hand throws is not a read.
+    g.put_f32(frag + PROJ_INITIAL_VELOCITY, 4000.0);
+    let [f, _] = read_flight(&g).unwrap();
+    assert_eq!(f.speed, FRAG.speed);
+}

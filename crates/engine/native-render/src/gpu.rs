@@ -279,8 +279,8 @@ impl SurfaceLook {
 /// Seconds since the first frame, wrapped, for the shimmer (cosmetic: it
 /// feeds no game state).
 fn shimmer_clock() -> f32 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    (START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()) % 600.0
+    static START: std::sync::OnceLock<timeline::host_clock::Instant> = std::sync::OnceLock::new();
+    (START.get_or_init(timeline::host_clock::Instant::now).elapsed().as_secs_f32()) % 600.0
 }
 
 /// The colour a materialising surface takes when its average is not known:
@@ -956,6 +956,15 @@ impl GpuWorld {
         light
     }
 
+    /// Dynamic's probe volume follows the live sun: a finished background bake
+    /// of its sun bounce is written, and one starts when the sun has moved
+    /// ([`ProgramSet::volume_frame`]). Every Dynamic frame calls it.
+    pub fn volume_frame(&self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let Some(programs) = self.programs.as_ref() else { return };
+        let tag = crate::sun_live::noted_tag().unwrap_or(crate::sky_visibility::STAND_IN_SUN);
+        programs.volume_frame(device, queue, crate::sun_live::light(tag).to_sun);
+    }
+
     /// Under Lighting Dynamic on a world with no sun at all (no bundle, no
     /// sun split, no family's sun and none in its sky: [`Self::sun_frame`]
     /// answers `None`),
@@ -988,6 +997,9 @@ impl GpuWorld {
             for (buffer, offset, bytes) in programs.cluster_writes(crate::sky_visibility::day_scale(), crate::cluster_light::night_now().as_ref()) {
                 queue.write_buffer(&buffer, offset, &bytes);
             }
+            // The probe volume's sun bounce follows the sun in the
+            // background, written when a bake lands.
+            programs.volume_frame(device, queue, light.to_sun);
         }
         light
     }

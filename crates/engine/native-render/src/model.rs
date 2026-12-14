@@ -198,7 +198,14 @@ impl Model {
             let base = m.vertices.len() as u32;
             for i in 0..n {
                 let (nodes, weights) = if skinned {
-                    let w = s.node_weights[i];
+                    // Packed weights are rounded independently. Their sum
+                    // can be 254/255 or 256/255. Skinning world points with
+                    // that sum scales the object's translation as well.
+                    let mut w = s.node_weights[i];
+                    let sum = w.iter().sum::<f32>();
+                    if sum > 0.0 && sum.is_finite() && sum != 1.0 {
+                        w = w.map(|weight| weight / sum);
+                    }
                     let mut nodes = [0u8; 4];
                     for k in 0..4 {
                         // A zero weight's index is padding: do not count it.
@@ -426,6 +433,32 @@ mod tests {
         assert_eq!(m.transparents, vec![ModelDraw { material: 1, first_index: 3, index_count: 3 }], "after the opaque part");
         assert_eq!(m.transparent_materials(), vec![1]);
         assert_eq!(m.indices.len(), 6);
+    }
+
+    #[test]
+    fn quantized_weights_keep_the_caster_shape_far_from_the_origin() {
+        let mut input = arm();
+        let section = &mut input.sections[0];
+        section.node_weights[0] = [128.0 / 255.0, 128.0 / 255.0, 0.0, 0.0];
+        section.node_weights[1] = [178.0 / 255.0, 76.0 / 255.0, 0.0, 0.0];
+        let m = Model::build(&input);
+        let palette = m.palette_vertices();
+        assert_eq!(palette[0].weights, [0.5, 0.5, 0.0, 0.0]);
+        assert!((palette[1].weights[0] - 178.0 / 254.0).abs() < 1e-6);
+        assert_eq!(palette[2].weights, [1.0, 0.0, 0.0, 0.0]);
+
+        // Even the distorted triangle would fit inside the rejection
+        // radius. Test the actual positions, not just the triangle count.
+        let center = [100.0, -64.0, 12.0];
+        let root = NodeMatrix { position: center, ..NodeMatrix::IDENTITY };
+        let arm = NodeMatrix { position: [101.0, -64.0, 12.0], ..root };
+        let cast = crate::sun_casters::skin_within(&m, &[root, arm], Some((center, 2.0)));
+        assert_eq!(cast.mesh.indices, [0, 1, 2]);
+        for (corner, vertex) in cast.mesh.positions.iter().zip(&m.vertices) {
+            for axis in 0..3 {
+                assert!((corner[axis] - center[axis] - vertex.position[axis]).abs() < 2e-5, "{corner:?}");
+            }
+        }
     }
 
     #[test]

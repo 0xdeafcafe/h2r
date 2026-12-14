@@ -16,6 +16,16 @@ pub fn lod(distance: f32, damping: f32) -> f32 {
     (distance / damping.max(1e-6)).max(1.0)
 }
 
+/// Paired signed XY normals. Only the base supplies Z for the combined
+/// slope. Each map independently limits its XY length to one.
+pub fn paired_slope(base: [f32; 2], detail: [f32; 2]) -> [f32; 2] {
+    let squared = |v: [f32; 2]| v[0] * v[0] + v[1] * v[1];
+    let limited = |v: [f32; 2]| v.map(|x| x / squared(v).max(1.0).sqrt());
+    let z = (1.0 - squared(base).min(1.0)).sqrt().max(0.01);
+    let (a, b) = (limited(base), limited(detail));
+    [(a[0] + b[0]) / z, (a[1] + b[1]) / z]
+}
+
 /// The tangent-space normal of slopes `s` (x, y) at `lod`:
 /// `normalize(s / lod, 1)`.
 pub fn slope_normal(s: [f32; 2], lod: f32) -> [f32; 3] {

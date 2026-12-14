@@ -113,6 +113,12 @@ pub enum RegistrationError {
     /// differs from a module already registered is refused.
     #[error("generated module features {module:#x}: its clock differs from the registered modules' ({registered:#x})")]
     MixedClock { module: u32, registered: u32 },
+    /// Modules that keep different floating-point exception flags exact
+    /// (`FEATURE_SSE_FLAGS_UNREAD`, `FEATURE_X87_FLAGS_UNREAD`) leave
+    /// different state from the same guest code: one dispatch runs one
+    /// choice.
+    #[error("generated module features {module:#x}: its FP flag forms differ from the registered modules' ({registered:#x})")]
+    MixedFpFlags { module: u32, registered: u32 },
     /// A table pointer is null while its count is not zero.
     #[error("generated module {0} table is null with a non-zero count")]
     NullTable(ModuleTable),

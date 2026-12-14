@@ -99,6 +99,30 @@ fn walking_replaces_a_route_for_a_changed_goal_off_phase() {
 }
 
 #[test]
+fn direct_orders_keep_steering_inside_the_ordinary_stopping_radius() {
+    use crate::brain::Order;
+    let map = MapData {
+        nav: floor(),
+        ..Default::default()
+    };
+    let goal = [15.0, 5.0, 0.0];
+    let p = Perception {
+        me: me([14.8, 5.0, 0.0], X),
+        tick: 1,
+        ..Default::default()
+    };
+    for nav in [Some(&map), None] {
+        for order in [Order::Go(goal), Order::GoUntilCleared(goal)] {
+            let mut mind = Mind::new(Skill::Normal, 1);
+            mind.decisions.set_order(Some(order));
+            let pad = mind.step(&p, nav);
+            assert_eq!(mind.doing, Doing::Play(Goal::Go(goal)));
+            assert_eq!(pad.left_stick.1 > 0.0, order == Order::GoUntilCleared(goal));
+        }
+    }
+}
+
+#[test]
 fn an_outside_hold_order_is_the_goal_and_plans_to_the_zone() {
     use crate::brain::Order;
     let map = MapData {
@@ -540,6 +564,129 @@ use crate::arms::{Ammo, Arms, Gun, Pickup};
 
 const RIFLE: u32 = 0xa001_0001;
 const PISTOL: u32 = 0xa002_0002;
+
+#[test]
+fn navigation_only_uses_the_coop_mesh_and_ignores_combat_and_pickups() {
+    use crate::brain::Order;
+    let board = std::sync::Mutex::new(crate::radio::Radio::default());
+    let make = || {
+        let mut b = crate::Brain::new(Skill::Legendary, 42)
+            .without_warmup()
+            .with_tuning(crate::tuning::Tuning {
+                perception_ticks: Some(0),
+                motor_ticks: Some(0),
+                button_sigma_ms: Some(0.0),
+                ..Default::default()
+            });
+        b.epoch = crate::radio::lock(&board).epoch;
+        b.mind.set_coop(Some(Default::default()));
+        b
+    };
+    let map = MapData {
+        nav: floor(),
+        ..Default::default()
+    };
+    let mut walking = make();
+    let mut fighting = make();
+    let destination = [15.0, 5.0, 0.0];
+    let actor = crate::firefight::ACTOR_ID_BASE;
+    let mut p = Perception {
+        me: Some(Me {
+            position: [2.0, 5.0, 0.0],
+            arms: Some(armed(rounds(36, 36), None)),
+            ..Default::default()
+        }),
+        others: vec![enemy(actor, [8.0, 5.0, 0.0])],
+        teams: true,
+        tick: 1,
+        ..Default::default()
+    };
+    walking.set_order(Some(Order::Go(destination)));
+    walking.set_engage(false);
+    fighting.play(&p, Some(&map), &[], &board);
+    assert_eq!(fighting.mind.target.map(|t| t.0), Some(actor));
+    p.pickups.push(Pickup {
+        id: 10,
+        position: [2.0, 5.2, 0.0],
+        gun: Gun {
+            def: PISTOL,
+            ammo: rounds(36, 36),
+            ..Default::default()
+        },
+    });
+    for tick in 1..=12 {
+        p.tick = tick;
+        if tick == 4 {
+            let me = p.me.as_mut().unwrap();
+            me.shield = 0.0;
+            me.arms = Some(armed(rounds(0, 0), None));
+        }
+        walking.set_engage(false);
+        let pad = walking.play(&p, Some(&map), &[], &board);
+        assert_eq!(walking.mind.target, None);
+        assert_eq!(walking.mind.doing, Doing::Play(Goal::Go(destination)));
+        assert_eq!(
+            walking.mind.follower.as_ref().and_then(Follower::goal),
+            Some(destination)
+        );
+        assert!(pad.left_stick.1 > 0.0, "{pad:?}");
+        assert_eq!((pad.left_trigger, pad.right_trigger), (0.0, 0.0));
+        assert_eq!(pad.buttons.bits(), 0);
+        assert!(walking.mind.decisions.report.is_none());
+    }
+    // The caller can ask for a tighter arrival radius than the ordinary
+    // navigator. Keep steering through the final 0.2 units in both modes.
+    let mut closing = Perception {
+        me: me([14.8, 5.0, 0.0], X),
+        tick: 13,
+        ..Default::default()
+    };
+    for nav in [Some(&map), None] {
+        walking.mind.invalidate_routes();
+        let pad = walking.play(&closing, nav, &[], &board);
+        assert!(pad.left_stick.1 > 0.0, "short final approach: {pad:?}");
+        closing.tick += 1;
+    }
+    // Changing mode on a live seat drops the previous tick's intent,
+    // including a repeated sample for that same tick.
+    fighting.set_engage(false);
+    p.tick = 1;
+    assert_eq!(
+        fighting.play(&p, Some(&map), &[], &board),
+        HostPadState::default()
+    );
+    assert_eq!(fighting.mind.target, None);
+    fighting.set_engage(true);
+    p.pickups.clear();
+    p.me.as_mut().unwrap().arms = Some(armed(rounds(36, 36), None));
+    p.tick = 13;
+    fighting.play(&p, Some(&map), &[], &board);
+    assert_eq!(fighting.mind.target.map(|t| t.0), Some(actor));
+}
+
+#[test]
+fn navigation_only_survives_a_new_mind_and_waits_without_a_movement_order() {
+    let board = std::sync::Mutex::new(crate::radio::Radio::default());
+    let mut brain = crate::Brain::default().without_warmup();
+    brain.set_engage(false);
+    brain.reset_mind();
+    brain.epoch = crate::radio::lock(&board).epoch;
+    brain.set_order(Some(crate::brain::Order::Attack(1)));
+    let mut p = Perception {
+        me: Some(Me::default()),
+        others: vec![enemy(1, [1.5, 0.0, 0.0])],
+        ..Default::default()
+    };
+    for tick in 1..=45 {
+        p.tick = tick;
+        if tick == 20 {
+            brain.set_order(None);
+        }
+        assert_eq!(brain.play(&p, None, &[], &board), HostPadState::default());
+        assert_eq!(brain.mind.doing, Doing::Idle);
+        assert!(brain.mind.target.is_none());
+    }
+}
 
 fn rounds(loaded: i16, reserve: i16) -> Ammo {
     Ammo::Rounds {

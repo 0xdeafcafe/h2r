@@ -28,8 +28,17 @@ static EMITTED: AtomicBool = AtomicBool::new(true);
 /// `flashlight.spot`: the first-person flashlight drawn as a spot
 /// (docs/engine/native-render/lighting/flashlight-spot.md), 1 on (the default).
 static SPOT: AtomicBool = AtomicBool::new(true);
+/// `lights.budget`: how many of the game's own lights a Dynamic view ranks at
+/// full weight (retail fades all but three out; the default is [`DEFAULT_BUDGET`]).
+static BUDGET: AtomicU32 = AtomicU32::new(DEFAULT_BUDGET);
 /// The light numbers glow lights drew under.
 static NUMBERS: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
+
+/// The default `lights.budget`: enough for a firefight's muzzle flashes and a
+/// blast beside the placed lamps.
+pub const DEFAULT_BUDGET: u32 = 20;
+/// The most `lights.budget` takes (the ranking's history holds 32 rows).
+pub const MAX_BUDGET: u32 = 32;
 
 /// Whether frames drawn under `lighting` draw glow lights: Dynamic. Retail, and the relight review values,
 /// stay retail: no light the game did not make.
@@ -102,6 +111,21 @@ pub fn spot_active() -> bool {
     spot_enabled() && LAST_EMITS.load(Ordering::Relaxed)
 }
 
+/// `lights.budget`: a count from 3 (retail's) to [`MAX_BUDGET`]; anything
+/// else (NaN, under 3) is retail's 3 and a larger one is the most.
+pub fn set_budget(v: f32) {
+    let n = if v.is_nan() { 3 } else { (v.clamp(3.0, MAX_BUDGET as f32)) as u32 };
+    BUDGET.store(n, Ordering::Relaxed);
+}
+
+/// The ranking's limit for the next frame's lights: the `lights.budget`
+/// while the last walk drew Dynamic, else 0 (retail's three). Gunfire and
+/// explosion lights are the game's own (`ligh` effect parts and attachments),
+/// so this only stops the ranking fading them out.
+pub fn budget() -> usize {
+    if LAST_EMITS.load(Ordering::Relaxed) { BUDGET.load(Ordering::Relaxed) as usize } else { 0 }
+}
+
 /// The frame graph's walk notes the Lighting it draws under.
 pub fn note_lighting(lighting: Lighting) {
     LAST_EMITS.store(emits(lighting), Ordering::Relaxed);
@@ -171,7 +195,17 @@ mod tests {
             note_lighting(lighting);
             assert!(active() && emitted_active() && spot_active(), "{lighting:?} makes all");
         }
+        // The ranking's budget: retail's three (0) outside Dynamic, the param inside.
+        set_budget(f32::NAN);
+        assert_eq!(budget(), 3, "NaN is retail's");
+        set_budget(1.0);
+        assert_eq!(budget(), 3, "under retail's three is retail's");
+        set_budget(100.0);
+        assert_eq!(budget(), MAX_BUDGET as usize);
+        set_budget(DEFAULT_BUDGET as f32);
+        assert_eq!(budget(), 20);
         note_lighting(Lighting::Retail);
+        assert_eq!(budget(), 0, "Retail ranks as retail does");
         mark(4_000_001);
         assert!(is_glow(4_000_001) && !is_glow(4_000_002));
     }

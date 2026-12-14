@@ -5,7 +5,7 @@
 //! "Collision edits"). Three documents make them:
 //!
 //! * a solid added to a structure's level collision
-//!   (`Modeling::level_collision`);
+//!   (`GeometrySession::collision_boxes`);
 //! * a sculpted structure cluster, whose level collision the stroke
 //!   rebuilt (`geometry_edit::GeometrySession::live_collision`);
 //! * an edited `coll` BSP, compiled again the same way.
@@ -45,7 +45,7 @@
 //! The Modeling tool's collision box makes the edits
 //! (`ModelAction::AddCollisionBox`, `geometry.collision.add_box`;
 //! docs/tools/mesh-edit/modeling.md) through `App::set_level_collision`; with
-//! `Modeling::level_collision` empty and no collision in the geometry
+//! `GeometrySession::collision_boxes` empty and no collision in the geometry
 //! session nothing is sent.
 
 use std::collections::hash_map::DefaultHasher;
@@ -405,7 +405,8 @@ impl CollisionSync {
     fn wants(&mut self, app: &App) -> Arc<Vec<CollisionWant>> {
         let rev = doc_rev(app);
         if self.wants.0 != Some(rev) {
-            let mut list: Vec<CollisionWant> = app.modeling.level_collision.values().map(CollisionWant::of).collect();
+            let mut list: Vec<CollisionWant> = app.modeling.session.collision_boxes()
+                .values().map(|edit| CollisionWant::of(edit)).collect();
             let mut refused = None;
             match app.modeling.session.live_collision() {
                 Ok(live) => {

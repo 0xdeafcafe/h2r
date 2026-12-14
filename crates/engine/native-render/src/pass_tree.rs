@@ -22,7 +22,8 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use timeline::host_clock::Instant;
 
 use crate::passes::{self, Pass};
 

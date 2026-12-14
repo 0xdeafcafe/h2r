@@ -86,7 +86,7 @@ This pause/reopen test does not terminate and relaunch the whole runner.
 
 ## Converted campaign slots
 
-At boot any installed store campaign reserves 520 MiB each for slots 4
+At boot any installed store campaign reserves 640 MiB each for slots 4
 and 5. This includes Halo 2 scenarios rebuilt from loose tags and imported
 levels loaded directly without a campaign menu manifest. For Halo 2,
 `boot::store_status::campaign_headers` reads the type and internal header
@@ -95,10 +95,24 @@ name from the scenario manifest via `TagRepo::scenario_identity`.
 Loose converted Halo 1 campaigns reserve the largest required size
 rounded up to a MiB, between 280 and 520 MiB.
 
-Both the allocator and the selector read the
-campaign row at `0x448fc8`. The header validator reads the new capacity
-for registered campaign header names and converted Halo 1 headers.
-Unregistered campaign headers retain the 280 MiB limit.
+Both the allocator and the selector read the campaign row at `0x448fc8`.
+The validator checks its absolute 520 MiB bound before the type-specific
+call.
+
+The campaign hook at `CACHE_VALIDATE_HEADER` runs on return from
+`0x122870`, with the original header in ESI. Only a failed check of a
+campaign over 520 MiB can change AL. The hook checks both signatures,
+version 8, type 0, a terminated name in the 32-byte field, registration
+at boot and both the slot capacity and `NATIVE_STORE_CAMPAIGN_FILE_LIMIT`.
+
+An oversized loose override excludes its internal name from this extension.
+Editor file reloads keep the 520 MiB maximum. Unregistered campaigns
+outside the loose Halo 1 set retain the 280 MiB limit.
+
+With a store multiplayer level and both store campaign slots, N: holds
+200 + 520 + 2 × 640 = 2,000 MiB in a 2,030 MiB partition. Each file
+remains below the 30-bit raw offset boundary. The tag memory limit applies
+independently to the loaded metadata.
 
 The VFS adds two slots' worth of growth to each selectable utility partition and
 accounts for the extra space in the synthetic disk geometry. The size
@@ -135,7 +149,7 @@ rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 | shared | `0x448fa4` | 0 | `0x0b400000` | the same |
 | single-player shared | `0x448fb0` | 1 | `0x20800000` | the same |
 | multiplayer | `0x448fbc` | 3 | `0x05000000` | `0x0c800000`, or `0x20800000` with a store multiplayer level |
-| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x20800000` ([above](#converted-campaign-slots)) |
+| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x28000000` for store campaigns ([above](#converted-campaign-slots)) |
 
 | Limit | Where | Multiplayer |
 |---|---|---|
@@ -147,7 +161,7 @@ rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
 
 **Disk.** Each slot is its own file, sized to its capacity at boot, so
 slots do not overlap. N: holds slots 2-5 and every utility partition grows
-by slot 2's and slot 3's 120 MiB each past retail plus both campaign slots' growth
+by slot 2's 120 MiB, slot 3's 120 or 440 MiB and both campaign slots' growth
 (`vfs::Config::extra_cache_bytes`), keeping retail's 30 MiB spare on N:;
 the raw disk grows by three times that. Z: (slots 0-1, 700 MiB) is
 unchanged. A `cache003.map` left at retail's size by an earlier build is
@@ -218,8 +232,11 @@ thing checked.
 
 **The fix: the `map-slots` feature** (`crates/extensions/game-core/src/map_slots.rs`).
 
-- **When it runs.** After `RENDER_FRAME`, on the main thread, where the
-  copy machine `0x2141f0` also runs, at most every 500 ms.
+- **When it runs.** The main thread checks slots after the sound service
+  following `RENDER_FRAME`, leaving at least 500 ms between sweeps. Active
+  campaign frames skip this work. Resolving an inactive level can read
+  hundreds of tags and variant tables. The queue hook checks all eligible
+  slots before campaign transitions and restarts.
 - **What it checks.** Only while the copy machine is idle (`0x55bd04` is
   0), and only for slots 3-5 that are not the current map's (`0x55aca8`).
   It translates the disc or content path to its VFS name and asks

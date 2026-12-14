@@ -1,7 +1,7 @@
 # Public API changes from the independent runtime review
 
 The original review below used ABI_VERSION 1; the current generated-code
-contract is ABI v3 (see emit/RUNTIME-CONTRACT.md). CpuAbi, X87Abi, TransferAbi, GuestFn and all existing C
+contract is ABI v4 (see emit/RUNTIME-CONTRACT.md). CpuAbi, X87Abi, TransferAbi, GuestFn and all existing C
 accessor signatures retain their layouts and calling convention. Existing root
 exports and paths under runtime::exec remain available except the aliases named
 below. No files in crates/runtime/kernel were changed by this work.
@@ -477,6 +477,11 @@ on from it; `ExecCtx::discard_fault` and `ExecCtx::open_fault_pc` go with it
 faults leave EFLAGS inexact; `Runtime::module_features` reports the
 registered modules' bits, and the census counts going on from such a fault
 as `continued_imprecise`.
+`generated::FEATURE_SSE_FLAGS_UNREAD` (256) and
+`generated::FEATURE_X87_FLAGS_UNREAD` (512) mark a module whose native
+arithmetic skips floating-point exception flags no live guest code reads;
+registration refuses mixing them in one dispatch
+(`RegistrationError::MixedFpFlags`, docs/recompiler/emit/fp-unread-flags.md).
 
 ## One call at a handler's exit
 

@@ -83,7 +83,8 @@ pub(crate) static HELP_RUN: Help = Help {
         ("--own-data", "the host Mac's own data root, accounts and settings"),
         ("--mem-limit <SIZE>", "cap the game's memory footprint (default: the host's)"),
         ("--note <TEXT>", "a note kept in the run's metadata"),
-        ("--serve", "no frame limit; drive it with agent until stop (not with --wait)"),
+        ("--serve", "no frame limit; drive it with agent until stop (not with --wait); a --level game never ends by itself"),
+        ("--time-limit <SECS>", "with --level, the game's time limit; 0 for none and no score to win (default for --serve)"),
         ("--wait", "wait for the job, fetch it and print where it went"),
         ("--to <DIR>", "with --wait, where to fetch (default: $RUSH_KEEP/lab, else ./lab)"),
     ],
@@ -96,7 +97,7 @@ pub(crate) static HELP_RUN: Help = Help {
                 ("--dedicated", "a headless System Link host until stop, driven by agent (not with --wait)"),
                 ("--host-bots", "let the host accept phantom bots"),
                 ("--map <MAP>", "open a lobby on this map"),
-                ("--variant <NAME>", "the lobby's game variant (needs --map; default Slayer)"),
+                ("--variant <NAME>", "the lobby's game variant (needs --map; default Slayer); with --level, the stock game type played"),
                 ("--max-players <N>", "the lobby's player limit, 1 to 16 (default 8)"),
                 ("--base-port <PORT>", "XNet base UDP port (default 3174; never 3074-3080)"),
             ],
@@ -793,6 +794,10 @@ fn parse_run_args(args: Vec<String>) -> Result<RunArgs> {
             "--own-data" => req.own_data = true,
             "--note" => req.note = Some(val()?),
             "--serve" => req.serve = true,
+            "--time-limit" => {
+                req.time_limit =
+                    Some(val()?.parse().context("--time-limit needs a number of seconds, 0 for none")?)
+            }
             "--dedicated" => dedicated = true,
             "--bots" => {
                 bots = Some(
@@ -822,8 +827,16 @@ fn parse_run_args(args: Vec<String>) -> Result<RunArgs> {
             !wait,
             "a --dedicated host runs until `h2 lab stop`; --wait would wait forever"
         );
-    } else if let Some(opt) = host_opts.first() {
-        bail!("{opt} sets up a --dedicated host; add --dedicated");
+    } else {
+        // Without --dedicated, --variant is the game type a --level run plays.
+        if host_opts.contains(&"--variant") {
+            req.variant = req.dedicated.as_mut().and_then(|d| d.variant.take());
+            host_opts.retain(|o| *o != "--variant");
+        }
+        if let Some(opt) = host_opts.first() {
+            bail!("{opt} sets up a --dedicated host; add --dedicated");
+        }
+        req.dedicated = None;
     }
     if let Some(count) = bots {
         ensure!(!dedicated, "--bots is a game of its own; --dedicated is a host without one");
@@ -894,8 +907,8 @@ fn launch(r: &Remote, mut req: RunReq, src: &Source) -> Result<(Conn, Value)> {
     Ok((c, v))
 }
 
-/// `h2 lab sim`: uploads a match or batch file (with the tuning files it
-/// names) as a sim benchmark job. With `--wait`, fetches the run and prints
+/// `h2 lab sim`: uploads a match, batch or sweep file (with the batch, match
+/// and tuning files it names) as a sim benchmark job. With `--wait`, fetches the run and prints
 /// its summary (`simbench`).
 fn sim_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     let mut src = Source::default();
@@ -914,6 +927,7 @@ fn sim_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     req.data = simbench::bot_data(&loaded.maps, &root)?;
     req.file = loaded.file;
     req.batch = loaded.batch;
+    req.sweep = loaded.sweep;
     req.files = loaded.files;
     // Refuse what the host would before syncing anything.
     proto::validate_sim(&SimReq {
@@ -1905,6 +1919,31 @@ mod tests {
         assert_eq!(req.dedicated, Some(proto::Dedicated::default()));
         let (req, ..) = parse_run_args(words("--name Join --serve")).unwrap();
         assert!(req.dedicated.is_none());
+    }
+
+    #[test]
+    fn a_level_run_takes_variant_and_time_limit() {
+        let (req, ..) = parse_run_args(words(
+            "--name Tune --level zanzibar --serve --variant ctf --time-limit 0",
+        ))
+        .unwrap();
+        assert_eq!(req.variant.as_deref(), Some("ctf"));
+        assert_eq!(req.time_limit, Some(0));
+        assert!(req.dedicated.is_none());
+        proto::validate_run(&req).unwrap();
+        assert_eq!(proto::variant_args(&req), ["--variant", "ctf", "--endless"]);
+
+        // --variant alone is the level game's, not a dedicated host's.
+        let (req, ..) = parse_run_args(words("--name Tune --level zanzibar --variant king")).unwrap();
+        assert!(req.dedicated.is_none() && req.variant.as_deref() == Some("king"));
+        // A time limit needs a level and a number.
+        let (req, ..) = parse_run_args(words("--name Tune --serve --time-limit 60")).unwrap();
+        assert!(proto::validate_run(&req).is_err());
+        assert!(parse_run_args(words("--name Tune --level x --time-limit soon")).is_err());
+        // A dedicated host keeps --variant for its lobby.
+        let (req, ..) = parse_run_args(words("--name J --dedicated --map lockout --variant slayer")).unwrap();
+        assert!(req.variant.is_none());
+        assert_eq!(req.dedicated.unwrap().variant.as_deref(), Some("slayer"));
     }
 
     #[test]

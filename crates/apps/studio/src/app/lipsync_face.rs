@@ -17,11 +17,11 @@
 //! - **Framing.** The bounds of the vertices the head node (or a node under
 //!   it) weights most, else a box about the head node, else the top of the
 //!   model ([`Framing`]), seen from an orbit ([`FaceView`]).
-//! - **Picture.** Drawn at [`SUPERSAMPLE`] times the asked size and box
-//!   filtered down. On a GPU the native object renderer draws the textured
-//!   model, unlit, and a key, fill and rim light computed here per pixel
-//!   from the skinned normals multiplies it ([`light_buffer`]); without
-//!   one the same light shades a grey surface on the CPU.
+//! - **Picture.** Studio keeps the textured model and render targets on
+//!   the GPU. PNG exports read the same native lighting back at twice the
+//!   requested dimensions and box filter it down. Without a GPU the CPU
+//!   shades a grey surface with key, fill and rim lights.
+use std::sync::Arc;
 use std::collections::HashMap;
 
 use map::TagId;
@@ -35,6 +35,8 @@ use super::anim::{AnimError, FacePose, PoseModel};
 /// The picture is drawn this many times larger on each side, then
 /// filtered down.
 pub const SUPERSAMPLE: u32 = 2;
+/// The minimum inspection resolution, also the default PNG side.
+pub const PORTRAIT_PX: u32 = 1080;
 /// The largest side drawn (before filtering down).
 pub const MAX_DRAWN: u32 = 4096;
 /// The clear, sRGB 0..1: the Model tab's.
@@ -97,8 +99,8 @@ pub struct FaceView {
 impl Default for FaceView {
     fn default() -> Self {
         Self {
-            yaw: 0.35,
-            pitch: 0.06,
+            yaw: 0.0,
+            pitch: 0.0,
             zoom: 1.0,
         }
     }
@@ -324,7 +326,7 @@ pub fn head_frame(
 
 /// The camera that frames `bounds` from `view` for a `size` picture.
 pub fn face_camera(bounds: ([f32; 3], [f32; 3]), view: &FaceView, size: [u32; 2]) -> Camera {
-    let mut camera = preview::framing_fill(bounds, view.yaw, view.pitch.clamp(-1.4, 1.4), size, 0.82);
+    let mut camera = preview::framing_fill(bounds, view.yaw, view.pitch.clamp(-1.4, 1.4), size, 0.97);
     camera.distance *= view.zoom.clamp(0.2, 8.0);
     camera
 }
@@ -427,18 +429,6 @@ pub fn light_buffer(
     light
 }
 
-/// `rgba` with each covered pixel scaled by its light (at most 1.3).
-pub fn apply_light(rgba: &mut [u8], light: &[f32]) {
-    for (px, &l) in rgba.chunks_exact_mut(4).zip(light) {
-        if l > 0.0 {
-            let l = l.min(1.3);
-            for c in &mut px[..3] {
-                *c = (f32::from(*c) * l).round().clamp(0.0, 255.0) as u8;
-            }
-        }
-    }
-}
-
 /// The CPU picture: [`SURFACE`] grey by the light, the clear elsewhere.
 pub fn grey(light: &[f32]) -> Vec<u8> {
     let bg = BACKGROUND.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8);
@@ -479,31 +469,72 @@ pub fn downsample(rgba: &[u8], size: [u32; 2], by: u32) -> (Vec<u8>, u32, u32) {
     (out, w, h)
 }
 
-/// The skinned positions and normals of `model`'s vertices under `nodes`,
-/// and the node each vertex is weighted to most.
-#[allow(clippy::type_complexity)]
-fn skinned(model: &PoseModel) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<Option<usize>>) {
-    let m = &model.piece.model.model;
-    let reach = (model.sphere.1 * 1e-3).max(1e-5);
-    let mut world = Vec::with_capacity(m.vertices.len());
-    let mut normals = Vec::with_capacity(m.vertices.len());
+/// Fix the camera to the authored rest geometry. A moving jaw or brow
+/// must never cause the head to zoom or drift while a line plays.
+fn rest_frame(piece: &preview::Piece) -> (([f32; 3], [f32; 3]), Framing) {
+    let m = &piece.model.model;
+    let rest = scenario_edit::native_view::rest_nodes(m, &Matrix::IDENTITY);
+    let parents: Vec<_> = piece.skeleton.iter().map(|n| n.parent).collect();
+    let mut positions = Vec::with_capacity(m.vertices.len());
     let mut dominant = Vec::with_capacity(m.vertices.len());
     for v in &m.vertices {
-        let p = m.skin(v, &model.nodes);
-        let mut tip = *v;
-        tip.position = geometry::add(v.position, geometry::scale(v.normal, reach));
-        let n = geometry::normalize(geometry::sub(m.skin(&tip, &model.nodes), p));
         let mut most: Option<(usize, f32)> = None;
         m.influences(v, |i, w| {
             if most.is_none_or(|(_, b)| w > b) {
                 most = Some((i, w));
             }
         });
-        world.push(p);
-        normals.push(if n.iter().all(|c| c.is_finite()) { n } else { [0.0; 3] });
+        positions.push(v.position);
         dominant.push(most.map(|(i, _)| i));
     }
-    (world, normals, dominant)
+    head_frame(&piece.node_names, &parents, &rest, &positions, &dominant)
+}
+
+/// Geometry and render targets shared by all the ticks of one actor.
+pub struct FaceRenderer {
+    piece: Arc<preview::Piece>,
+    bounds: ([f32; 3], [f32; 3]),
+    portrait: preview::Portrait,
+}
+
+impl FaceRenderer {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, model: &PoseModel, size: [u32; 2]) -> Self {
+        Self {
+            piece: Arc::clone(&model.piece),
+            bounds: rest_frame(&model.piece).0,
+            portrait: preview::Portrait::new(device, queue, &model.piece, size),
+        }
+    }
+
+    pub fn matches(&self, model: &PoseModel, size: [u32; 2]) -> bool {
+        Arc::ptr_eq(&self.piece, &model.piece)
+            && [self.texture().width(), self.texture().height()] == size
+    }
+
+    pub fn texture(&self) -> &wgpu::Texture {
+        self.portrait.texture()
+    }
+
+    pub fn render(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, model: &PoseModel, view: &FaceView) {
+        let camera = face_camera(self.bounds, view, [self.texture().width(), self.texture().height()]);
+        self.portrait.render(device, queue, &model.nodes, model.sphere, &camera, lights(&camera)[0].0, BACKGROUND);
+    }
+}
+
+fn shaded(model: &PoseModel, camera: &Camera, drawn: [u32; 2]) -> Vec<u8> {
+    let m = &model.piece.model.model;
+    let reach = (model.sphere.1 * 1e-3).max(1e-5);
+    let mut world = Vec::with_capacity(m.vertices.len());
+    let mut normals = Vec::with_capacity(m.vertices.len());
+    for v in &m.vertices {
+        let p = m.skin(v, &model.nodes);
+        let mut tip = *v;
+        tip.position = geometry::add(v.position, geometry::scale(v.normal, reach));
+        let n = geometry::normalize(geometry::sub(m.skin(&tip, &model.nodes), p));
+        world.push(p);
+        normals.push(if n.iter().all(|c| c.is_finite()) { n } else { [0.0; 3] });
+    }
+    grey(&light_buffer(&m.indices, &world, &normals, camera, drawn))
 }
 
 /// The size a face of `size` is drawn at before filtering down, the size
@@ -524,25 +555,12 @@ pub fn draw(
     notes: &mut Vec<String>,
 ) -> (Vec<u8>, u32, u32, [u32; 2], bool, Framing) {
     let (_, drawn) = sizes(size);
-    let (world, normals, dominant) = skinned(model);
-    let parents: Vec<i16> = model.piece.skeleton.iter().map(|n| n.parent).collect();
-    let (bounds, framing) = head_frame(&model.piece.node_names, &parents, &model.nodes, &world, &dominant);
+    let (bounds, framing) = rest_frame(&model.piece);
     let camera = face_camera(bounds, view, drawn);
-    let light = light_buffer(&model.piece.model.model.indices, &world, &normals, &camera, drawn);
     let textured = gpu.and_then(|(device, queue)| {
-        let texture = preview::render_posed(
-            device,
-            queue,
-            &[preview::Posed {
-                piece: &model.piece,
-                nodes: &model.nodes,
-                sphere: model.sphere,
-            }],
-            &camera,
-            drawn,
-            BACKGROUND,
-        );
-        match crate::headless::read_texture(device, queue, &texture) {
+        let mut portrait = preview::Portrait::new(device, queue, &model.piece, drawn);
+        portrait.render(device, queue, &model.nodes, model.sphere, &camera, lights(&camera)[0].0, BACKGROUND);
+        match crate::headless::read_texture(device, queue, portrait.texture()) {
             Ok(rgba) if rgba.len() == (drawn[0] * drawn[1] * 4) as usize => Some(rgba),
             Ok(_) => {
                 notes.push("the textured picture read back at another size: drawn shaded".into());
@@ -558,13 +576,7 @@ pub fn draw(
         notes.push("drawn grey on the CPU: no GPU given".into());
     }
     let on_gpu = textured.is_some();
-    let big = match textured {
-        Some(mut rgba) => {
-            apply_light(&mut rgba, &light);
-            rgba
-        }
-        None => grey(&light),
-    };
+    let big = textured.unwrap_or_else(|| shaded(model, &camera, drawn));
     let (rgba, w, h) = downsample(&big, drawn, SUPERSAMPLE);
     (rgba, w, h, drawn, on_gpu, framing)
 }

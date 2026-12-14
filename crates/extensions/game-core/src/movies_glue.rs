@@ -18,6 +18,26 @@ pub const ATTRACT_VFS_PATH: &str = "\\Device\\CdRom0\\bink\\attract_60.bik";
 pub const INTRO_NAME: &str = "intro_60";
 pub const CREDITS_NAME: &str = "credits_60";
 
+/// The full-screen player can run outside a scenario and between sim
+/// ticks. An initialised wrapper alone does not mean it has a movie open.
+pub fn playing(m: &dyn guest_layout::GuestMemory) -> Result<bool, guest_layout::MemFault> {
+    use bink_hle::addr::{ST_ACTIVE, ST_BINK};
+    Ok(m.u32(ST_BINK)? != 0 && m.u8(ST_ACTIVE)? != 0)
+}
+
+#[cfg(test)]
+#[test]
+fn movie_requires_an_active_wrapper_and_an_open_handle() {
+    use bink_hle::addr::{ST_ACTIVE, ST_BINK};
+    use guest_layout::testing::FakeGuest;
+
+    let mut g = FakeGuest::new();
+    for (handle, active, live) in [(0, 1, false), (7, 0, false), (7, 1, true), (0, 0, false)] {
+        g.put_u32(ST_BINK, handle).put_u8(ST_ACTIVE, active);
+        assert_eq!(playing(&g).unwrap(), live);
+    }
+}
+
 /// The disc's movies in the order retail needs them: the intro at boot
 /// (over the initial load), the attract clip when the menu idles, the
 /// credits at the campaign's end.
@@ -313,7 +333,7 @@ mod tests {
 
     #[test]
     fn off_and_none_installed_skip() {
-        let dir = std::env::temp_dir().join(format!("boot-movies-glue-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("boot-movies-glue-{}", timeline::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let disc = dir.join("no-such.iso");
@@ -354,7 +374,7 @@ mod tests {
 
     #[test]
     fn the_disc_movies_play_before_any_transcode() {
-        let dir = std::env::temp_dir().join(format!("boot-movies-glue-disc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("boot-movies-glue-disc-{}", timeline::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let disc = dir.join("no-such.iso");

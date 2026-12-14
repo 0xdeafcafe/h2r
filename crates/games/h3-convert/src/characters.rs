@@ -27,6 +27,8 @@ use crate::objects::{
 use crate::structure::key;
 use crate::{Result, animation, invalid, model};
 
+pub(crate) mod actor_colours;
+pub use actor_colours::ActorColours;
 pub mod actor_variants;
 
 /// The Spartan's third-person render model.
@@ -213,6 +215,9 @@ pub struct BipedSource {
     /// Halo 3's movement numbers ([`biped_numbers`]); `None` leaves the
     /// template's (a test's).
     pub numbers: Option<Biped>,
+    /// H2 colour channels keyed by the source actor's model variants.
+    /// Players and actors without named permutations keep their template.
+    pub actor_colours: Option<ActorColours>,
     /// The Halo 2 global material names of the living and dead bodies
     /// (`living_global_material_name`, `dead_global_material_name`), the
     /// Halo 3 names resolved through the conversion's list; `None` keeps
@@ -334,8 +339,22 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     },
 ];
 
-/// The first generator's two source units share H2 Brute behaviour.
-pub const TOWER_ACTORS: [Character<'static>; 2] = [
+/// The Covenant's tower defenders and post-crash combat forms.
+pub const TOWER_ACTORS: [Character<'static>; 10] = [
+    FLOODGATE_ACTORS[0],
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
+    SUMMIT_ACTORS[2],
+    ELITE_ACTOR,
+    Character::Actor {
+        biped: r"objects\characters\hunter\hunter",
+        halo2_template: r"objects\characters\hunter\hunter",
+    },
+    Character::Actor {
+        biped: r"objects\characters\bugger\bugger",
+        halo2_template: r"objects\characters\bugger\bugger",
+    },
+    MARINE_ACTOR,
     JUNGLE_ACTORS[1],
     Character::Actor {
         biped: r"objects\characters\brute\brute_chieftain",
@@ -428,6 +447,38 @@ pub const CHIEF: Player = Player {
     ..SPARTAN
 };
 
+/// The Arbiter's player body in a co-op campaign seat: the player biped
+/// `dervish`, not the AI Arbiter's `dervish_ai`.
+pub const ARBITER_SEAT_BIPED: &str = r"objects\characters\dervish\dervish";
+
+/// The body a retail Halo 3 co-op seat plays, as its biped tag path under the
+/// import prefix: seat 0 the Chief, seat 1 the Arbiter, seats 2 and 3 the
+/// Elites (N'tho and Usze). A seat past the fourth plays an Elite.
+pub fn h3_coop_seat_body(seat: usize) -> &'static str {
+    match seat {
+        0 => CHIEF.biped,
+        1 => ARBITER_SEAT_BIPED,
+        _ => ELITE.biped,
+    }
+}
+
+/// The tag key a seat's biped has in the store and so in the loaded map's
+/// tag names: its path under the Halo 3 import prefix.
+pub fn h3_coop_seat_key(seat: usize) -> String {
+    format!("{}{}", h1_store::key::Game::Halo3.prefix(), h3_coop_seat_body(seat))
+}
+
+/// The role a start's `campaign_player_type` (0 Chief, 1 Arbiter, 4 Elite)
+/// plays; `None` for any other value.
+pub fn coop_seat_role(player_type: u16) -> Option<&'static str> {
+    match player_type {
+        0 => Some("chief"),
+        1 => Some("arbiter"),
+        4 => Some("elite"),
+        _ => None,
+    }
+}
+
 /// The multiplayer Elite (V: every multiplayer map on the disc holds
 /// these, scripts/h3-sandbox-inventory.py): `mp_elite`, its hands and body
 /// models, the first-person graphs under the Arbiter's (`dervish`) folder,
@@ -443,7 +494,7 @@ pub const ELITE: Player = Player {
 
 /// What a unit shows while camouflaged, shot at through its shield,
 /// overshielded, or while its shield falls and recharges: Halo 2 draws all of
-/// it from the unit's `hlmt` (`shad_ref_94`, the camouflage shader, and the
+/// it from the unit's `hlmt` (`active_camo_shader`, the camouflage shader, and the
 /// damage information's shield and overshield shaders and effects). Halo 3
 /// holds the same looks in shaders and effects of its own that do not convert
 /// to Halo 2's passes, so a converted player's `hlmt` names Halo 2's own for
@@ -510,7 +561,7 @@ pub fn apply_shield_looks(r: &mut Record, refs: &mut Refs, looks: &ShieldLooks, 
         let id = refs.id(&TagKey::new(FourCC(*group), tag.to_owned()));
         r.set(path, Val::tag(FourCC(*group), id)).map_err(|e| invalid(format!("hlmt {path}: {e}")))
     };
-    put(r, "shad_ref_94", b"shad", looks.camo)?;
+    put(r, "active_camo_shader", b"shad", looks.camo)?;
     if damage {
         let at = "new_damage_info[0]";
         put(r, &format!("{at}.shield_damaged_first_person_shader"), b"shad", looks.hit_fp)?;
@@ -795,7 +846,8 @@ pub fn convert_character<R: Read + Seek>(
         losses.push((k, "Halo 3's physics model is not read: the biped's is built from its collision (by design: the biped dies and ragdolls on Halo 2's physics model, which Halo 2 builds from the collision model's regions; Halo 3's rigid bodies and joints are not a Halo 2 ragdoll)".to_owned()));
     }
 
-    let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
+    let actor = (!matches!(character, Character::Player(_))).then_some(hlmt);
+    let (mode_key, m) = crate::objects::render_model_with_attachments(set, render, prefix, &mut losses, actor)?;
     let (h1, extra) = model::to_halo1_skinned(&m, false)?;
     materials.extend(m.materials.iter().map(|x| x.key.clone()));
 
@@ -900,6 +952,12 @@ pub fn convert_character<R: Read + Seek>(
             },
         },
         numbers: Some(numbers),
+        actor_colours: match character {
+            Character::Player(_) => None,
+            Character::Actor { .. } | Character::Sandbox(_) => {
+                actor_colours::read(&root, |id| set.main.string_id(id).map(str::to_owned))?
+            }
+        },
         materials: materials_of,
         melee,
         melee_empty,
@@ -1056,6 +1114,10 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     put(&mut r, "unit.obje.model", Val::Ref { group: FourCC(*b"hlmt").as_u32(), target: Target::Key(src.hlmt.clone()) })?;
     put(&mut r, "unit.obje.bounding_radius", Val::Float(src.bounding_radius))?;
     put(&mut r, "unit.obje.bounding_offset", Val::floats(&src.bounding_offset))?;
+    if let Some(colours) = &src.actor_colours {
+        put(&mut r, "unit.obje.default_variant", Val::text(&colours.default_variant))?;
+        put(&mut r, "unit.obje.change_colors", Val::Block(colours.channels.clone()))?;
+    }
     let pd = d.child("unit.obje.predicted_resources").expect("bipd predicted resources");
     let mut p = defs::default_record(pd);
     put(&mut p, "type", Val::Enum(2))?;

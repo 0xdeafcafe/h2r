@@ -11,6 +11,7 @@ publish = false
 cli-help = { path = "../cli-help" }
 # The default disc, opening it and its maps, and no-clobber output: `crate::default_disc` and its siblings.
 cli-common = { path = "../cli-common", optional = true }
+map-pack = { path = "../map-pack", optional = true }
 # The lower command crate whose modules answer to `crate::x` here.
 cmd = { path = "../cmd", default-features = false }
 # The lower command crate whose modules answer to `crate::x` here.
@@ -26,6 +27,8 @@ shaders = { path = "../../formats/shaders", optional = true }
 font = { path = "../../formats/font", optional = true }
 assets = { workspace = true, optional = true }
 map = { workspace = true, optional = true }
+# The bounce colour and glow a shader gives (`native_render::level_world::materials`), shared with the renderer.
+native-render = { path = "../../engine/native-render", optional = true }
 xiso = { workspace = true, optional = true }
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
 gfx = { path = "../../platform/gfx", default-features = false, optional = true }
@@ -77,7 +80,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop"]
+desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:native-render", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "dep:map-pack", "cmd/desktop", "cmd-h1/desktop"]
 
 [dev-dependencies]
 tag-defs-data.workspace = true

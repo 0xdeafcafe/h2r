@@ -248,8 +248,12 @@ fn guardian_restores_from_the_store_before_following_its_scenario_link() {
 #[test]
 fn imports_and_documents_open_the_store_without_the_conversion_disc() {
     let t = Temp::new("store-only");
-    let mut app = app(&t, Invented { held: vec!["guardian"], fail: None });
-    app.set_content_for_test(Found::for_test(t.0.clone(), cmd_import::Scan::default(), vec![]));
+    let fresh = || {
+        let mut editor = app(&t, Invented { held: vec!["guardian"], fail: None });
+        editor.set_content_for_test(Found::for_test(t.0.clone(), cmd_import::Scan::default(), vec![]));
+        editor
+    };
+    let mut app = fresh();
     let levels = content::store::tags_root(&app.data_root()).join("halo3/levels");
     std::fs::create_dir_all(&levels).unwrap();
     std::fs::write(levels.join("guardian.toml"),
@@ -262,8 +266,13 @@ scenario = 'scnr:halo3\levels\multi\guardian\guardian'
     app.imports_open(Game::Halo3, "guardian").unwrap();
     app.wait_loads();
     assert_eq!(app.loaded_map(), Some("halo3_guardian"));
+
+    // A direct Api::call has no socket pump to hold and replay a worker
+    // load. Use the synchronous path on an independent, unopened session.
+    let mut app = fresh();
+    app.loads.background = false;
     let mut api = crate::api::Api::new();
-    api.call(&mut app, studio_proto::method::DOC_OPEN, serde_json::json!({"level":"halo3:guardian"})).unwrap();
-    app.wait_loads();
+    let opened = api.call(&mut app, studio_proto::method::DOC_OPEN, serde_json::json!({"level":"halo3:guardian"})).unwrap();
+    assert_eq!(opened["name"], "halo3_guardian");
     assert_eq!(app.session.source().unwrap().store_name(), Some("halo3_guardian"));
 }

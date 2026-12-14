@@ -36,7 +36,7 @@ pub const DIR: &str = "content/sky";
 
 /// The map's bare name: `ascension` for `maps/Ascension.map`, or for
 /// `maps\ascension` (the cache header's name is already bare).
-pub(crate) fn bare(map: &str) -> String {
+pub fn bare(map: &str) -> String {
     let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
     file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
 }
@@ -206,6 +206,112 @@ pub fn ensure_for_level(map: &str, generation: u64, package: PathBuf, cycle: imp
         Some(Installed { map: map.to_owned(), generation, package, loaded, environment });
 }
 
+/// The agent's sky for the running game (`render.environment`), held over
+/// the map's saved environment across loads of the same map: a reload brings
+/// the level up under it, its preset's far items loaded with the level. The
+/// user's environment file is never written. A load of another map, or
+/// [`release`], drops it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hold {
+    /// The map (bare name) it was put for.
+    pub map: String,
+    pub sky: Option<sky_light::environment::SkyChoice>,
+    /// A preset pick (`None` the map's own) with the owner's edits over it.
+    pub selection: Option<(Option<String>, Vec<sky_light::selection::BodyEdit>)>,
+    /// The 3D sky's own bodies; the selection and these replace each other.
+    pub bodies: Option<Vec<sky_light::sky3d::Body>>,
+}
+
+static HELD: Mutex<Option<Hold>> = Mutex::new(None);
+
+impl Hold {
+    /// `newer` over `self`: what it gives replaces what `self` gave.
+    pub fn merged(mut self, newer: Hold) -> Hold {
+        self.map = newer.map;
+        if newer.sky.is_some() {
+            self.sky = newer.sky;
+        }
+        if newer.selection.is_some() {
+            self.selection = newer.selection;
+            self.bodies = None;
+        }
+        if newer.bodies.is_some() {
+            self.bodies = newer.bodies;
+            self.selection = None;
+        }
+        self
+    }
+
+    /// The saved [`Start`] with this hold over its sky, preset, edits and bodies.
+    pub fn over(&self, mut start: Start) -> Start {
+        use sky_light::environment::SkyChoice;
+        if let Some(sky) = self.sky {
+            start.sky = sky;
+        }
+        if let Some((pick, edits)) = &self.selection {
+            start.preset = pick.clone();
+            start.edits = edits.clone();
+            start.bodies.clear();
+        }
+        if let Some(bodies) = &self.bodies {
+            start.preset = None;
+            start.edits.clear();
+            start.bodies = bodies.clone();
+        }
+        if (self.selection.is_some() || self.bodies.is_some()) && self.sky.is_none() {
+            start.sky = SkyChoice::Threed;
+        }
+        start
+    }
+}
+
+/// Holds `hold` over the map's saved environment for this running game,
+/// merged over what was held for the same map.
+pub fn hold(hold: Hold) {
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let merged = match held.take() {
+        Some(old) if old.map == hold.map => old.merged(hold),
+        _ => hold,
+    };
+    *held = Some(merged);
+}
+
+/// The map the agent's sky is held for, if any.
+pub fn held_map() -> Option<String> {
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|h| h.map.clone())
+}
+
+/// Drops the held sky: the next load of the map reads its saved environment alone.
+pub fn release() {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The saved start of `map` with the held sky over it; a hold for another map is dropped.
+fn held_over(map: &str, start: Start) -> Start {
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    match held.as_ref() {
+        Some(h) if h.map == map => h.over(start),
+        Some(_) => {
+            *held = None;
+            start
+        }
+        None => start,
+    }
+}
+
+/// Puts the saved environment of the map in force again, no hold over it
+/// (`render.environment {reset:true}`): [`release`] first. `false` when no map is installed.
+pub fn reapply(level: &Level) -> bool {
+    let Some(i) = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return false };
+    let environment = start_for_level(
+        &content::store::default_data_root(), &i.map, Some(i.package.as_path()), false, level, level.bound.then_some(i.generation),
+    );
+    if let Some(now) = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        now.environment = environment;
+    }
+    true
+}
+
 /// The cloud fields the last map load set from its saved environment, so
 /// the next map without them gives the layer's own back.
 static CLOUDS_SET: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -305,6 +411,7 @@ fn start_for_level(
             Start::default()
         }
     };
+    let start = held_over(&map, start);
     let plan = preset_at(&start, &map, package, crate::sky_preset_package::At { game: level.game.as_deref(), slot: None });
     // The preset's layers and air, for a preset picked: its atmosphere dials
     // as the one overlay over the map's own item, the eye, the cloud layer
@@ -455,6 +562,29 @@ mod tests {
     const MANIFEST: &str = "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n\
         [[item]]\nkind = \"sky-light\"\nsource = \"all.light.yaml\"\nmaps = \"multiplayer\"\n\n\
         [[item]]\nkind = \"sky-light\"\nsource = \"ascension.light.yaml\"\nmaps = [\"ascension\"]\n";
+
+    #[test]
+    fn a_held_sky_goes_over_the_saved_start_and_another_map_drops_it() {
+        use sky_light::environment::SkyChoice;
+        let _turn = CLOUD_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = Start::default();
+        assert_eq!(saved.sky, SkyChoice::Original);
+        let a = Hold { map: "coagulation".into(), selection: Some((Some("temple_storm".into()), Vec::new())), ..Hold::default() };
+        let over = a.over(saved.clone());
+        assert_eq!((over.sky, over.preset.as_deref()), (SkyChoice::Threed, Some("temple_storm")));
+        // Bodies replace the selection; a sky given later stands beside it.
+        let b = Hold { map: "coagulation".into(), bodies: Some(Vec::new()), sky: Some(SkyChoice::Original), ..Hold::default() };
+        let m = a.merged(b);
+        assert!(m.selection.is_none() && m.bodies.is_some());
+        assert_eq!(m.over(saved.clone()).sky, SkyChoice::Original);
+        release();
+        hold(Hold { map: "coagulation".into(), selection: Some((Some("x".into()), Vec::new())), ..Hold::default() });
+        assert_eq!(held_over("coagulation", saved.clone()).preset.as_deref(), Some("x"));
+        assert_eq!(held_over("coagulation", saved.clone()).preset.as_deref(), Some("x"), "held across loads");
+        assert_eq!(held_over("ascension", saved.clone()), saved);
+        assert_eq!(held_map(), None, "a different map drops it");
+        release();
+    }
 
     #[test]
     fn a_map_takes_the_last_item_that_names_it_and_others_the_scope_item() {

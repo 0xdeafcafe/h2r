@@ -1,6 +1,6 @@
 # Rich editors: shaders, colours, curves, effects, scripts, sounds and recordings
 
-Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys, the lipsync face and the Music window, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms of `obje`, `deca`, `lens` and `sky ` (C2), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
+Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys, the lipsync face and the Music window, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms and gradient controls (C2, C3), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
 Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/preview.rs`, `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/fields/fx/look.rs`, `crates/apps/studio/src/viewport/decals.rs` and `crates/apps/studio/src/api/fx.rs` (E1), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-edit/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/scripts.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `app/fx/tests.rs`, `api/fx/tests.rs` and `fields::rich::tests` (E1), `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/anim.rs` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
 Switch: none.
 
@@ -133,13 +133,19 @@ channels are labelled **R**, **G**, **B**, and **A** when present.
 Packed values are shown in hex. Click the swatch to open the picker,
 which has a saturation and value square, a hue bar, an alpha bar over
 a checkerboard when the field has alpha, RGB, HSV and hex entry, the
-original and current values as `#aarrggbb`.
+original and current values as `#aarrggbb`. **Set hex** or Enter applies
+`#aarrggbb` or opaque `#rrggbb` in the same order as `tag.set`.
 
 Click a recent or saved swatch to apply it. **Save colour** adds a
 swatch to the palette and **Remove from saved** removes it. In the
 swatch's right-click menu, **Copy** and **Paste** carry a `#aarrggbb`
 string between colour fields. A form without alpha drops that channel
 and an `hdr_rgb` field keeps its intensity.
+
+The field previews changes live. **Done** keeps them. **Cancel**, Escape
+and closing the picker restore the value present when the picker opened,
+including unsaved edits. An intervening edit from outside the picker
+becomes the new starting value.
 
 Each drag in the picker creates one undo step and adds the result to
 recent colours. The 12 recent colours and 24 saved colours in
@@ -175,17 +181,16 @@ only with evidence of its form: the engine's reader (**E**), a disc check
 (**V**) or the retail reference of
 [notes/tag-field-names.md](../../tools/workspace/notes/tag-field-names.md).
 
-**Gradients.** Where a tag holds a colour that changes over an input, the
-row is a gradient strip: the colour function sampled left to right,
-opening the curve editor below with the strip under the plot. The reader (**E**, the engine's colour
-property at `0x0013bc00`, `docs/engine/sim-objects/object-update.md`) is
-`Function::output_colour`: the flags' high nibble picks grey, one to four
-packed ARGB stops (the two range words and the two words of header
-`+0xc`) or white, blended in 14-bit fractions. `function.colours` returns
-the mode, stops and a sampled strip ([agent-api.md](agent-api/agent-api.md)). The
-header does not say a function is a colour, so a field's `view=` will
-name it; until a definition does, colour functions show as scalar curves
-with the sentence `The colours this curve blends are not read yet.`
+**Gradients.** In a direct-output curve the range words can store
+packed ARGB instead of scalar limits. For modes 1 through 4 the curve
+dialog shows a gradient and one picker per stop. It samples
+`Function::output_colour` over 0 to 1, just like `function.colours`.
+Only a colour property uses that interpretation.
+
+A two-stop gradient
+uses the first and last words of the header's colour area. Editing a
+stop preserves unused words, flags and both curve sets.
+`function.set` accepts the same stops in display order.
 
 **Preview.** None of its own. A colour change redraws whatever shows the
 tag: the Shader preview, the viewport, and a connected game when the
@@ -200,16 +205,13 @@ field and refuses channels outside 0 to 1, an intensity below 0, and an
 intensity on a form other than `hdr_rgb`; numbers still set the stored
 values as for any field.
 
-**Forms on the definitions (C2).** `view=rgb` is on `obje`'s
-`change_colors` bounds (both blocks: the retail reference's RGB float
-triplets, and the engine's interpolation at `0xbe9a7` for the functions
-block), `deca`'s `colour_lower` and `colour_upper` (**V** 0 to 1),
-`lens` `reflections[].tint_colour` (**V** 0 to 1) and `sky `
-`fog_a[].color` (**E** `0x001301c0` clamps it to 0 to 1). The `defs`
-suite checks that every `view=` line cites **E**, **V** or the retail
-reference (`builtin_view_lines_cite_their_source`). No packed or
-four-float colour has a word yet: `hudg`'s packed colours and `jpt!`'s
-four floats wait for the engine read of their byte order.
+**Forms on the definitions (C2).** Object colour bounds, light
+colours, fog, probes and interface text use RGB triplets. HUD messages,
+antenna vertices, player responses and interface tints use alpha-first
+floats. HUD flashes and shader constants use packed ARGB. Waypoint
+arrows and decorator tints keep the unused high byte. The help text
+rest colour is a packed schema word at `hudg +0xa4`.
+`builtin_view_lines_cite_their_source` checks the evidence on each view.
 
 ### Curves (function data)
 
@@ -230,9 +232,12 @@ are picker rows.
 approximation. `Property::evaluate` maps the result onto the header
 range.
 
-Function fields are data references named `function*` in the
-definitions (`effe`, `ligh`, `lens`, `prt3`, `shad`, `pmov`, `obje`);
-`view=function` marks them. Types 6 and 8 have no evaluator in the
+The definitions mark mapping functions with `view=function`, including
+effect properties, beam and light animation, flare curves, shader
+animation, object defaults and player vibration. Empty or malformed
+references show a reason in the data row.
+
+Types 6 and 8 have no evaluator in the
 engine and an unknown type has no layout, so all three are shown
 read-only with `The game evaluates this type as 0.` The per-type payload
 has typed accessors: `Function::set_values` reads a set's own words
@@ -755,11 +760,12 @@ codec tables from a verified `default.xbe` (`wma::VerifiedImage`). Gaps:
   and a click on the waveform or the track. The overlay is looked up as
   the engine looks one up, mode, weapon class and weapon type each exact
   then `any`, from `combat:any:any` (**Design**: a model in the editor
-  has no mode or weapon; a converted biped keeps `talk` there). It
-  blends over the `idle` action the same lookup finds, at frame zero,
-  else the rest pose. The unit's onset and release weights are not
-  applied, and a `talk` in an inherited graph is refused by name.
-  `sound.face` gives the same pose and picture;
+  has no mode or weapon). **Sound** and `lipsync.face` blend over the
+  rest pose. For an inherited `talk`, the portrait samples the named
+  parent graph and matches channels to the actor's nodes by name.
+  The separate `sound.face` model preview uses frame zero of the local
+  `idle` action if present and requires local animations. Neither view
+  applies onset or release smoothing.
 - a WMA sound without the executable is refused: `This sound needs the
   game's executable to decode.` The mouth track still shows.
 
@@ -874,11 +880,16 @@ straight lines redraw it within 2% of full scale
 (`sound_edit::lipsync::keys_from_curve`). Under the keys, a strip of
 mouth-shape glyphs, one per tick (closed, narrow, mid, open).
 
-- A click on the key track adds a key, a drag moves one, and a right
-  click removes one. Each is one write of the whole curve at its stored
-  length through `App::sound_mouth_write`, so it is a mouth redraw: one
-  undo step, saved with the map, refused where a redraw is refused
-  (`App::lipsync_set`, `lipsync.set`).
+- Click a key to select it without redrawing the mouth. Double-click
+  empty space to add a key. Drag a key to move it between its neighbours.
+  Release to apply the preview or press Escape to cancel.
+- Right-click a key to remove it, or press Delete or Backspace with a
+  key selected and the pointer over the track. The last key stays.
+  Switching takes or replacing the curve clears the selection and drag.
+- Each changed curve is one undo step, saved with the map.
+  `ui/lipsync.rs` writes the whole curve at its stored length through
+  `App::lipsync_set` and `App::sound_mouth_write`, with the same checks
+  as `lipsync.set`.
 - **Auto from audio** (`App::lipsync_auto`, `lipsync.auto`) draws the
   curve from the permutation's audio, from a file, or from a line the
   Voices batch said for this sound (**Auto from the new line**). A cloned
@@ -901,21 +912,24 @@ loudest, times the gain, smoothed).
 
 #### Lipsync face
 
-Pick a dialogue take with mouth data in **Sound**. The **Actor** row
-above the mouth track selects the head whose mouth follows the curve.
+**Sound** shows the face, actor picker and keys only for takes with mouth
+ticks. A flat track remains editable. Switching takes resets the camera
+and scrub position.
+
+Search **Actor** by name or path above the track, or choose **From the sound** to restore automatic matching.
 The track controls wrap within their column beside the head. Below 720
 pixels of available width the face sits under the keys (`ui/lipsync_face.rs`,
 `app/lipsync_face.rs`, `lipsync.face`).
 
 ```
-Actor [marine v]  named in the sound's path
+Actor [marine v]  From sound path
 mouth  __/^^\__/^^^\____/^\/^^\__    +--------------+
 keys   o----o---o----o---o-----o    |  the head,   |
 glyphs ..||..|||.....|.||.....      |  mouth at    |
 [Auto from audio]                   |  the tick    |
                                     +--------------+
                                     weight 0.42  tick 31 of 63
-                                    talk  combat:any:any:talk  framed on head
+                                    combat:any:any:talk
                                     Tick [=====o======]
 ```
 
@@ -926,17 +940,21 @@ glyphs ..||..|||.....|.||.....      |  mouth at    |
 | Mouth | the `talk` overlay, frame zero, at the tick's byte over 255 (the face preview above) | **E** |
 | No `talk` | a node named like `jaw` turned up to 20° about its local y axis by the weight; the picture says "schematic jaw" | **Schematic**: the game is not known to do this |
 | Neither | the face drawn unmoved, with a note | |
-| Unavailable | over the picture, in the warning colour, when the take has no mouth track or a flat one, or nothing can move the actor's mouth (`ui::lipsync_face::unavailable`); the sound window says a take with no track and an actor not picked | |
+| Unavailable | a warning above the picture for a flat track or an actor without an animated mouth (`ui::lipsync_face::unavailable`) | |
 | Curve | the one drawn this frame: a stroke on the track or a key being dragged shows before it is written | |
 | Time | the playhead while the permutation plays, else **Tick** | |
-| Model | the variant's permutations, each region at its highest detail level (`model_load::pick_sections`) | |
-| Framing | the bounds of the vertices the `head` node (or a node under it) weights most; else a box about the node a tenth of the model high; else the model's top fifth | |
+| Model | the rest pose with the mouth overlay at the highest detail level. Separate helmet, hat and headgear regions are hidden only if the selected head has geometry. The game and Model tab keep their original variants | |
+| Framing | the fixed rest bounds of the vertices the `head` node (or a node under it) weights most; else a box about the node a tenth of the model high; else the model's top fifth | |
 | View | drag orbits, the wheel zooms, a double click goes back to the front (0° is +x, the face) | |
-| Picture | twice the panel's pixels (framebuffer scale included), box filtered down; textured by the native object renderer, which is unlit, times a key, fill and rim light from the skinned normals; grey on the CPU without a GPU | |
+| Picture | front view, twice the physical panel width, bounded to 1080–4096 pixels. The native GPU renderer provides textured shading and a camera-relative key light. | |
 
-A picture is drawn once per aperture byte, view and size and kept (the
-last 48), so playback redraws only bytes not yet seen. The onset and
-release weights are not applied, as in the face preview.
+The editor holds one GPU render target and reuses the actor's mesh and
+textures while playing and scrubbing. A change to the aperture, actor,
+view or resolution redraws the picture.
+
+PNGs default to 1080 × 1080,
+filtered from 2160 × 2160. CPU exports use shaded grey geometry.
+The preview uses the stored weights without onset or release smoothing.
 
 `lipsync.read` and `lipsync.set` take `actor` (a biped; null or `""`
 goes back to the default) and answer `actor` `{tag, source}` with source
@@ -1296,7 +1314,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `tag.set` (extended) | a colour row's `value` may be `"#aarrggbb"`, `"#rrggbb"` or `{rgba, intensity?}` | as built |
 | `tag.colours` | `{tag}` | every colour row of the tag, every list walked as `tag.find` walks: `{colours: [{path, label, form, by, hex, rgba, intensity?}], truncated}` |
 | `function.read` | `{tag, path}` | `{type, ranged, sub_types, range, length, sets: [...], editable, read_only}` |
-| `function.set` | `{tag, path, type?, ranged?, range?, sets?}` | the new `function.read`; one undo step; refusals as "Curves" |
+| `function.set` | `{tag, path, type?, ranged?, range?, stops?, sets?}` | the new `function.read`; one undo step; refusals as "Curves" |
 | `function.sample` | `{tag, path, inputs: [x], range_input?}` | `{outputs}` from `Function::evaluate` |
 | `shader.read` | `{tag, time?}` | `{tag, template, lod, lods, bitmaps, colours, vectors, time, clock_length, animations, passes, used_by, names_known, names, read_only, refusals}`; each slot `{kind, index, path, label, value, used_by}`, each animation `{index, input, period, function_bytes, path, drives, kinds, refusal, value, no_value}` |
 | `shader.set` | `{tag, slot: {kind: bitmap\|colour\|vector, index}, value}` | the slot as `shader.read` lists it; the write, undo step and refusals are the `tag.set` it stands for |
@@ -1393,7 +1411,7 @@ the first one whose needs are met.
 |---|---|---|---|---|
 | X1 (built) | **The seam**: `fields::rich`, the `view=` attribute and its parser, tag-view tabs, `view` on `tag.fields` rows | S | T2, T4 | an invented group with one `view=` word of each kind lists them; an unknown word fails the `defs` suite |
 | C1 (built) | **Colour picker**: the five forms, the dialog, recent and saved colours, hex in `tag.set`, `tag.colours` | M | X1, T6 | headless: pick a colour through the dialog on an invented tag of each form; the bytes equal the picked value after quantisation; a drag is one undo step |
-| C2 (built for `obje`, `deca`, `lens`, `sky `; repeatable) | **Colour forms for a group** (repeatable): `view=` on a group's colour fields with evidence | S each | X1 | the group's colour rows in `tag.colours` rise; each line cites its source |
+| C2 (built for `obje`, `deca`, `lens`, `sky `, `spas`, `hmt ` and other colour-bearing groups) | **Colour forms for a group** (repeatable): `view=` on a group's colour fields with evidence | S each | X1 | the group's colour rows in `tag.colours` rise; each line cites its source |
 | A1 | **Sound audition**: decode, the host output, waveform, play and scrub, `sound.read`, `sound.play` | M | X1 | an invented ADPCM sound plays through the headless sink to its sample count; a WMA sound without the executable is refused by name |
 | F1 | **Curve editor, same length**: typed payload accessors, the plot, handles, `function.*` | M | X1 | `function.sample` equals `Function::evaluate` for every type on invented blobs; an edit round-trips through `to_bytes`; types 6 and 8 are read-only |
 | H1 | **Scripts, read**: the Scripts tool, the catalogue from the source's executable, source with links, `script.list`, `script.source`, `script.uses` | M | P4 | an invented scenario's scripts list and decompile; a link to an object name selects the placement; without the executable the tool refuses by name |

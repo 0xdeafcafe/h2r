@@ -39,7 +39,8 @@ mod eye_wire_serve;
 
 use std::net::{TcpListener, TcpStream};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use serde::Deserialize;
 
@@ -196,8 +197,8 @@ fn parse_immersive_body(body: &[u8]) -> Option<ImmersiveBody> {
 
 struct PoseState {
     held: Option<ImmersivePose>,
-    last_taken: Option<std::time::Instant>,
-    cleared_at: Option<std::time::Instant>,
+    last_taken: Option<timeline::host_clock::Instant>,
+    cleared_at: Option<timeline::host_clock::Instant>,
 }
 
 static IMMERSIVE: std::sync::Mutex<PoseState> =
@@ -240,7 +241,7 @@ pub fn apply_immersive(next: ImmersivePose) -> bool {
 }
 
 fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> bool {
-    let now = std::time::Instant::now();
+    let now = timeline::host_clock::Instant::now();
     #[cfg(feature = "gpu")]
     let projection = crate::xr_projection::project(next.eyes.map(|eye| eye.fov));
 
@@ -260,6 +261,14 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
     }
     if took {
         state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
+        // Use the same aspect for ray hits, the panel and the image. The
+        // periphery and asymmetric overscan can change the nominal eye shape.
+        #[cfg(feature = "gpu")]
+        let sample = draw_sample(&next, projection.eyes, projection.generation, projection.degrees, now);
+        #[cfg(feature = "gpu")]
+        let extent = [sample.extent.0, sample.extent.1];
+        #[cfg(not(feature = "gpu"))]
+        let extent = next.extent;
         // A menu is a panel in the world: the dominant controller's ray
         // against it is the pointer, the trigger its click
         // (`crate::menu_panel`). The panel is placed from this sample's head
@@ -268,9 +277,9 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
             crate::menu_panel::screen_now(),
             next.epoch,
             (next.head.p, next.head.q),
-            next.extent,
+            extent,
             next.hands.as_ref(),
-            next.pad.map_or([0.0; 2], |p| [p.lt, p.rt]),
+            next.pad.map_or([f32::NAN; 2], |p| [p.lt, p.rt]),
         ));
         // Hands, head and right stick go to the sim as one admitted sample
         // (`input_hands::hand_admit`); the hands latch below is the renderer's
@@ -308,7 +317,6 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
         #[cfg(feature = "gpu")]
         {
             projection.accept();
-            let sample = draw_sample(&next, projection.eyes, projection.generation, projection.degrees, now);
             native_render::immersive::set_sample(Some(sample));
             drive_look(&sample.draw_pose);
         }
@@ -322,7 +330,7 @@ fn draw_sample(
     fovs: ::xr_projection::EyeFovs,
     generation: u32,
     overscan_degrees: f32,
-    received_at: std::time::Instant,
+    received_at: timeline::host_clock::Instant,
 ) -> native_render_pose::Sample {
     let [w, h] = eye_extent(overscan_extent(next.extent, next.eyes[0].fov));
     let stream = vr_tuning::get().stream;
@@ -547,7 +555,7 @@ pub fn clear_immersive() {
     state.held = None;
     // A projection that began before this clear must not republish.
     state.last_taken = None;
-    state.cleared_at = Some(std::time::Instant::now());
+    state.cleared_at = Some(timeline::host_clock::Instant::now());
     input_hands::hands::clear();
     input::pointer::global().set_hand_samples(Default::default());
     crate::menu_panel::reset();
@@ -1152,7 +1160,7 @@ struct Running {
     port: u16,
     lan: bool,
     opened_by: &'static str,
-    since: std::time::Instant,
+    since: timeline::host_clock::Instant,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -1249,7 +1257,7 @@ pub fn open(port: u16, lan: bool, opened_by: &'static str) -> Result<(), String>
     eprintln!(
         "head pose: listening on http://{host}:{port}/ (adb reverse tcp:{port} tcp:{port})"
     );
-    *state = Some(Running { port, lan, opened_by, since: std::time::Instant::now(), stop });
+    *state = Some(Running { port, lan, opened_by, since: timeline::host_clock::Instant::now(), stop });
     Ok(())
 }
 
@@ -1355,6 +1363,9 @@ pub mod tests {
         // The panel is placed 2 m ahead of the head (1.6 m up) on the first
         // sample; the right hand's ray straight ahead lands on its centre,
         // 0.4 m left of centre lands left of the middle.
+        assert!(apply_immersive_sample(with(0, 0, 0.9, [0.0, 1.6, 0.0]), &[]));
+        assert!(!pointer::take_edges(PointerId::Hand(1)).primary_pressed, "a held trigger cannot open a menu item");
+        assert!(apply_immersive_sample(with(1, 0, 0.0, [0.0, 1.6, 0.0]), &[]));
         assert!(apply_immersive_sample(with(2, 0, 0.9, [0.0, 1.6, 0.0]), &[]));
         assert_eq!(pointer::pos(PointerId::Hand(1)), Some([0.5, 0.5]));
         assert!(pointer::take_edges(PointerId::Hand(1)).primary_pressed);
@@ -1392,6 +1403,11 @@ pub mod tests {
         assert_eq!(hands[1].ok, 3);
         let pad = pose.pad.expect("pad");
         assert_eq!((pad.b, pad.edge, pad.rt), (1, 2, 1.0));
+        assert_eq!(pad.touch, 0, "a headset app that sends no touch reads none");
+        // The capacitive touch rides the pad (the middle-finger gesture's).
+        let touched = body.replace(r#""rg":0.9}"#, r#""rg":0.9,"touch":3}"#);
+        let pad = parse_immersive(touched.as_bytes()).expect("parses with touch").pad.expect("pad");
+        assert_eq!(pad.touch, input_hands::headset::touch::LEFT_TRIGGER | input_hands::headset::touch::LEFT_THUMB);
         // Old headsets post neither.
         let plain = parse_immersive(BODY.as_bytes()).unwrap();
         assert_eq!((plain.hands, plain.pad), (None, None));
@@ -1574,7 +1590,7 @@ pub mod tests {
         // a metre ahead of the head at the recentre (its -Z, turned by yaw)
         let ahead = [o.p[0] - yaw.sin(), o.p[1], o.p[2] - yaw.cos()];
         pose.eyes[0].p = ahead;
-        let r = draw_sample(&pose, pose.eyes.map(|eye| overscan_fov(eye.fov)), 0, 12.0, std::time::Instant::now()).draw_pose;
+        let r = draw_sample(&pose, pose.eyes.map(|eye| overscan_fov(eye.fov)), 0, 12.0, timeline::host_clock::Instant::now()).draw_pose;
         let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
         assert!(near(&r.head.0, &[0.0, 0.0, 0.0, 1.0]), "{:?}", r.head.0);
         assert!(near(&r.head.1, &[0.0, 0.0, 0.0]), "{:?}", r.head.1);

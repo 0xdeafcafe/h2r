@@ -1,4 +1,5 @@
 //! C ABI in ship/platform/quest/app/src/main/cpp/quest_game.h.
+use crate::screen::Pad;
 use input_hands::headset::{Headset, PadSample};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::path::Path;
@@ -15,22 +16,6 @@ pub(crate) fn log(priority: i32, message: &str) {
         unsafe { __android_log_write(priority, c"h2quest".as_ptr(), s.as_ptr()) };
     }
 }
-
-/// Matches pose.h. Keep the C bit masks 32-bit until the pad boundary.
-#[repr(C)]
-pub struct Pad {
-    b: u32,
-    edge: u32,
-    lx: f32,
-    ly: f32,
-    rx: f32,
-    ry: f32,
-    lt: f32,
-    rt: f32,
-    lg: f32,
-    rg: f32,
-}
-const _: () = assert!(size_of::<Pad>() == 40);
 
 pub struct Game {
     shell: app::embedded::Embedded,
@@ -150,6 +135,7 @@ pub unsafe extern "C" fn quest_frame(
             rt: pad.rt,
             lg: pad.lg,
             rg: pad.rg,
+            touch: pad.touch as u8,
         },
         Instant::now(),
         true,

@@ -40,6 +40,10 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         return;
     }
     down(api, app, 1.0, 1.0, false);
+    if name == m::BSP_MESH_REBUILD_COLLISION {
+        app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+        lift(api, app, 0.25);
+    }
     if matches!(name, m::BSP_MESH_UNDO | m::BSP_MESH_SAVE) {
         lift(api, app, 0.25);
     }
@@ -198,6 +202,32 @@ fn a_moved_floor_collides_where_it_went_and_one_undo_takes_both_back() {
 }
 
 #[test]
+fn rebuilding_stale_cluster_collision_preserves_selection_and_the_keep_setting() {
+    let t = Temp::new("bsp-mesh-rebuild");
+    let (mut api, mut app, _) = level(&t);
+    let retry = m::BSP_MESH_REBUILD_COLLISION;
+    assert_eq!(code_of(api.call(&mut app, retry, json!({}))), code::NO_DOCUMENT);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    assert_eq!(code_of(api.call(&mut app, retry, json!({}))), code::REFUSED);
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    let before = lift(&mut api, &mut app, 0.25);
+    assert_eq!(before["collision"]["state"], "stale");
+    let r = call(&mut api, &mut app, retry, json!({}));
+    assert_eq!(r["bsp"], "e1000004");
+    assert_eq!(r["collision"]["state"], "in_step");
+    assert!((floor_at(&rebuilt(&app), 1.0, 1.0).unwrap() - 0.25).abs() < 1e-3);
+    let after = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
+    assert_eq!(r["collision"], after["collision"]);
+    for field in ["ops", "selected", "keep_collision", "lightmap_stale"] {
+        assert_eq!(after[field], before[field]);
+    }
+    assert_eq!(code_of(api.call(&mut app, retry, json!({}))), code::REFUSED);
+    let undone = call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(undone["collision"]["state"], "stale");
+    assert_eq!(undone["ops"], before["ops"]);
+}
+
+#[test]
 fn extrude_delete_and_merge_keep_the_collision_or_say_why_not() {
     let t = Temp::new("bsp-mesh-ops");
     let (mut api, mut app, _) = level(&t);
@@ -229,6 +259,16 @@ fn extrude_delete_and_merge_keep_the_collision_or_say_why_not() {
     assert_eq!((s["verts"].clone(), s["keep_collision"].clone()), (json!(3), json!(false)));
     assert_eq!(s["collision"]["state"], "stale");
 
+    let rev = app.modeling.session.rev();
+    let failure = api.call(&mut app, m::BSP_MESH_REBUILD_COLLISION, json!({})).unwrap_err();
+    assert_eq!(failure.code, code::REFUSED);
+    let reason = app.bsp_rebuild_error(floor().tag).expect("show the compiler refusal beside Retry");
+    assert!(reason.contains("Collision unchanged") && failure.message.contains(reason));
+    assert_eq!(app.modeling.session.rev(), rev);
+    assert_eq!(s, call(&mut api, &mut app, m::BSP_MESH_STATE, json!({})));
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(app.modeling.session.mesh(floor()).unwrap().vert_count(), 4);
+    assert!(app.bsp_rebuild_error(floor().tag).is_none());
     let bad = api.call(&mut app, m::BSP_MESH_OP, json!({"op": "bevel"}));
     assert_eq!(code_of(bad), code::INVALID_PARAMS);
 }

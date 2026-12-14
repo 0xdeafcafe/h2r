@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 
 mod cache_template;
 mod cloud;
+mod tune;
 
 static HELP: Help = Help {
     name: "h2 sim",
@@ -41,7 +42,7 @@ static HELP: Help = Help {
         "h2 sim run MATCH.toml [OPTIONS]",
         "h2 sim batch BATCH.toml [OPTIONS]",
         "h2 sim compare RESULTS_DIR",
-        "h2 sim sweep SWEEP.toml [--dry-run] [BATCH OPTIONS]",
+        "h2 sim sweep SWEEP.toml [--dry-run] [--out-params FILE] [BATCH OPTIONS]",
         "h2 sim harvest RESULTS_DIR [--data DIR] [--dry-run]",
         "h2 sim train TRAIN.toml [OPTIONS]",
         "h2 sim drops|bounces FILE.toml [OPTIONS]",
@@ -56,7 +57,7 @@ static HELP: Help = Help {
         ("run <match>", "one match in this process; write a JSON report"),
         ("batch <batch>", "many matches as child processes or on dedicated hosts, then the A/B comparison"),
         ("compare <dir>", "print a batch's comparison again"),
-        ("sweep <sweep>", "one batch per candidate bounce tuning, ranked"),
+        ("sweep <sweep>", "one batch per candidate bounce tuning, ranked; target = \"bot\": Clanker parameters, arm swaps against a baseline"),
         ("harvest <dir>", "merge the bounce files a batch's runs kept into the shared bots folder"),
         ("train <train>", "search the bounce knobs of each map's sites, then merge what was learned"),
         ("drops <file>", "drop every seat onto candidate collision edges; pool the report"),
@@ -77,6 +78,7 @@ static HELP: Help = Help {
         ("--as <GAMERTAG>", "the stored Live account to upload as (needs --upload)"),
         ("--server <URL>", "the Live server to upload to (needs --upload)"),
         ("--dry-run", "batch, sweep, harvest, train, drops, bounces: list what would run"),
+        ("--out-params <FILE>", "sweep with target = \"bot\": write the best BotParams TOML here (also <out>/best-params.toml)"),
         ("--keep-data", "batch, train, drops, bounces: keep each run's data folder"),
         ("--parallel <N>", "runs at once (default: half the cores)"),
         ("--max-parallel <N>", "same as --parallel (batch, train, drops, bounces)"),
@@ -553,8 +555,13 @@ fn run_one(args: Vec<String>) -> Result<()> {
     // the shared cache when a build is there; a failed build stops it.
     #[cfg(feature = "desktop")]
     if !m.bots.is_empty() {
-        crate::bots_nav::ensure(&disc, &data, &m.config.map, crate::bots_nav_store::source)?;
+        crate::store_nav::register();
+        crate::bots_nav::ensure(&disc, &data, &m.config.map, m.config.sandbox.as_deref())?;
     }
+    // The run's own sandbox, whatever the user's settings say: the match's,
+    // else each level's own game (a headless match never reads the saved
+    // sandbox).
+    apply_sandbox(m.config.sandbox.as_deref().unwrap_or("native"))?;
     let matched = boot::sim_glue::Sim::new(file, m, Some(report.clone()));
     let r = boot::run_sim(&xbe, &lib, &sim_options(disc, data), matched, upload);
     drop(slot);
@@ -826,16 +833,36 @@ fn keep_bounce_files(run: &RunDir) -> Result<usize> {
     Ok(kept)
 }
 
-/// A run's own data directory, its `bots/` linked to the shared one.
+/// The match's `sandbox` key as the run's own sandbox: every level opens in
+/// it whatever the user's settings say (saved preset, saved axes,
+/// environment), held in this process only and never written to a
+/// settings file (`boot::sandbox::set_run_override`). A bad id is an
+/// error. Returns the effective id, which the report records.
+fn apply_sandbox(id: &str) -> Result<&'static str> {
+    let id = sim_bench::config::parse_sandbox(id).map_err(anyhow::Error::msg)?;
+    boot::sandbox::set_run_override(Some(id)).map_err(anyhow::Error::msg)?;
+    Ok(id)
+}
+
+/// What a run's data directory shares with the batch's: the nav meshes
+/// (`bots/`), the tag store (`tags/`: the imported Halo 1 and Halo 3
+/// levels and the sandbox stores their builds read, as
+/// `boot::level_boot` and `boot::new_maps` read them) and the installed
+/// campaigns (`campaigns/`, which `level_boot::installed_request` reads).
+const SHARED_DATA: [&str; 3] = ["bots", "tags", "campaigns"];
+
+/// A run's own data directory, [`SHARED_DATA`] linked to the shared one.
 fn make_data(run: &RunDir, shared: &Path) -> Result<()> {
     let data = run.data();
     std::fs::create_dir_all(&data)?;
-    let bots = shared.join("bots");
-    let link = data.join("bots");
-    if bots.is_dir() && !link.exists() {
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&bots, &link)
-            .with_context(|| format!("linking {}", link.display()))?;
+    for name in SHARED_DATA {
+        let from = shared.join(name);
+        let link = data.join(name);
+        if from.is_dir() && link.symlink_metadata().is_err() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&from, &link)
+                .with_context(|| format!("linking {}", link.display()))?;
+        }
     }
     Ok(())
 }
@@ -964,8 +991,15 @@ fn batch(args: Vec<String>) -> Result<()> {
         }
     }
     let file = std::path::absolute(file.ok_or_else(|| HELP.error("batch needs a batch file"))?)?;
-    let mut b = sim_bench::config::load_batch(&file)
-        .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
+    // `maps = "all-mp"`: the disc's multiplayer maps and the imported
+    // store's, listed once here for the whole batch.
+    let mut b = sim_bench::config::load_batch_with(&file, &|| {
+        let disc = common.disc().map_err(|e| format!("{e:#}"))?;
+        let data = common.data();
+        boot::level_boot::multiplayer_names(&disc, Some(data.as_path()))
+            .map_err(|e| format!("listing the multiplayer maps: {e:#}"))
+    })
+    .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let audit = b.config.audit;
     if cloud_provider {
         if audit {
@@ -1210,16 +1244,33 @@ fn sweep(args: Vec<String>) -> Result<()> {
     let mut file = None;
     let mut dry = false;
     let mut pass = Vec::new();
-    for a in args {
+    let mut out_params: Option<PathBuf> = None;
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
             "--dry-run" => dry = true,
+            "--out-params" => {
+                let v = it
+                    .next()
+                    .ok_or_else(|| HELP.error("--out-params needs a file"))?;
+                out_params = Some(std::path::absolute(v)?);
+            }
             "-h" | "--help" => HELP.exit(),
             _ if file.is_none() && !a.starts_with('-') => file = Some(PathBuf::from(a)),
             _ => pass.push(a),
         }
     }
     let file = std::path::absolute(file.ok_or_else(|| HELP.error("sweep needs a sweep file"))?)?;
-    let s = sw::load_sweep(&file).map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
+    let config = sw::read_config(&file).map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
+    if config.is_bot() {
+        return tune::sweep_bot(&file, config, dry, &pass, out_params);
+    }
+    anyhow::ensure!(
+        out_params.is_none(),
+        "--out-params is for a sweep with target = \"bot\""
+    );
+    let s = sw::plan(config, file.parent().unwrap_or(Path::new(".")))
+        .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let checked = sim_bench::config::load_batch(&s.batch)
         .map_err(|e| anyhow::anyhow!("{}:\n{e}", s.batch.display()))?;
     anyhow::ensure!(
@@ -2188,10 +2239,38 @@ fn finish_batch(b: &sim_bench::config::Batch, failed: usize, started: Instant) -
     );
     print!("{table}");
     println!("\n{}", b.out.join("compare.json").display());
+    let (verdict, unsound) = batch_verdict(b);
+    std::fs::write(b.out.join("verdict.txt"), &verdict)?;
+    print!("\n{verdict}");
     if failed > 0 {
         bail!("{failed} sim runs failed; see the run logs");
     }
+    if b.config.acceptance && unsound > 0 {
+        bail!("acceptance: {unsound} of {} runs flagged or without a report; see {}", b.runs.len(), b.out.join("verdict.txt").display());
+    }
     Ok(())
+}
+
+/// The verdict on a batch's runs (`sim_bench::verdict`): nav missing, a bot
+/// stuck for over a fifth of the match, or a bot that did nothing; with
+/// `acceptance = true` the acceptance checks too. The text, and how many runs
+/// are flagged or have no report.
+fn batch_verdict(b: &sim_bench::config::Batch) -> (String, usize) {
+    let mut reports = Vec::new();
+    let mut missing = Vec::new();
+    for r in &b.runs {
+        let path = RunDir::new(&b.out, &r.id).report();
+        match std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<sim_bench::metrics::Report>(&t).ok())
+        {
+            Some(report) => reports.push((r.id.clone(), report)),
+            None => missing.push(r.id.clone()),
+        }
+    }
+    let flags = sim_bench::verdict::judge_with(&reports, b.config.acceptance);
+    let unsound = flags.len() + missing.len();
+    (sim_bench::verdict::text(b.runs.len(), &flags, &missing), unsound)
 }
 
 /// Reads `<dir>/runs/*/report.json` and compares them, arms in
@@ -2237,6 +2316,20 @@ mod tests {
     }
 
     use super::*;
+
+    /// The match's sandbox is the run's own: in force for the process, and
+    /// no settings file is written; a bad id changes nothing.
+    #[test]
+    fn a_matchs_sandbox_is_the_runs_own_and_writes_no_settings() {
+        for id in ["halo1", "halo2", "halo3", "native"] {
+            assert_eq!(apply_sandbox(id).unwrap(), id);
+            assert_eq!(boot::sandbox::run_override().as_deref(), Some(id));
+        }
+        let e = apply_sandbox("halo4").unwrap_err();
+        assert!(e.to_string().contains("unknown sandbox"), "{e}");
+        assert_eq!(boot::sandbox::run_override().as_deref(), Some("native"));
+        boot::sandbox::set_run_override(None).unwrap();
+    }
 
     #[test]
     fn a_child_gets_its_own_files() {
@@ -2453,12 +2546,17 @@ mod tests {
         let shared = dir.join("shared");
         std::fs::create_dir_all(shared.join("bots")).unwrap();
         let rd = RunDir::new(&dir, "r1");
+        std::fs::create_dir_all(shared.join("tags/halo3/levels")).unwrap();
         make_data(&rd, &shared).unwrap();
         #[cfg(unix)]
-        assert_eq!(
-            std::fs::read_link(rd.data().join("bots")).unwrap(),
-            shared.join("bots")
-        );
+        for name in ["bots", "tags"] {
+            assert_eq!(
+                std::fs::read_link(rd.data().join(name)).unwrap(),
+                shared.join(name)
+            );
+        }
+        // A directory the shared data lacks is not linked.
+        assert!(rd.data().join("campaigns").symlink_metadata().is_err());
         // Again: no error for the link already there.
         make_data(&rd, &shared).unwrap();
         let _ = std::fs::remove_dir_all(&dir);

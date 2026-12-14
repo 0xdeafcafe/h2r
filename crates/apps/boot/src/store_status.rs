@@ -108,9 +108,18 @@ fn serve_levels(
         }
         game::sandbox::record(name, built);
     }));
+    let builds = levels.shared();
+    // A co-op host and guest compare the store's build identity of an
+    // imported level (`game::coop_live`): never waiting on a build.
+    let ids = builds.clone();
+    game::sandbox::set_fingerprints(std::sync::Arc::new(move |map: &str| {
+        use vfs::level_map::LevelBuilds as _;
+        let mut b = ids.0.try_lock().ok()?;
+        b.id(map, vfs::level_map::NATIVE).ok().flatten()
+    }));
     Some(vfs::level_map::LevelServe {
         root: store,
-        builds: levels.shared(),
+        builds,
         active: game::sandbox::active(),
         paths: game::sandbox::level_paths(),
         preview: None,

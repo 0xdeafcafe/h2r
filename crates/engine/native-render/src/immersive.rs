@@ -84,7 +84,7 @@ pub type EyePose = ([f32; 4], [f32; 3], [f32; 4]);
 pub(crate) struct MenuCamera(Option<MenuCameraSample>);
 
 struct MenuCameraSample {
-    at: std::time::Instant,
+    at: timeline::host_clock::Instant,
     map_epoch: u64,
     target: RenderCamera,
     drawn: RenderCamera,
@@ -93,7 +93,7 @@ struct MenuCameraSample {
 impl MenuCamera {
     pub(crate) fn sample(
         &mut self,
-        target: Option<(std::time::Instant, RenderCamera)>,
+        target: Option<(timeline::host_clock::Instant, RenderCamera)>,
         map_epoch: u64,
         cut: bool,
     ) -> Option<RenderCamera> {
@@ -141,7 +141,7 @@ pub struct Sample {
     pub encoded: (u32, u32),
     pub generation: u32,
     pub overscan_degrees: f32,
-    pub received_at: std::time::Instant,
+    pub received_at: timeline::host_clock::Instant,
     /// Inset foveation's centre views ([`InsetViews`]); `None` draws each
     /// eye once.
     pub inset: Option<InsetViews>,
@@ -157,6 +157,21 @@ pub struct Sample {
 pub struct InsetViews {
     pub fovs: [[f32; 4]; 2],
     pub extent: (u32, u32),
+}
+
+/// Source UV rectangle `[left, top, width, height]` for the inset the
+/// viewer lays over a finished eye. Match `record_eye_inset` in `record.c`,
+/// including its top-down V and the eye's asymmetric projection.
+#[cfg(any(feature = "gpu", test))]
+pub(crate) fn panel_inset_rect(eye: [f32; 4], inset: [f32; 4]) -> [f32; 4] {
+    let [l, r, u, d] = eye.map(f32::tan);
+    let [il, ir, iu, id] = inset.map(f32::tan);
+    let rect = [(il - l) / (r - l), (u - iu) / (u - d), (ir - il) / (r - l), (iu - id) / (u - d)];
+    if rect.iter().all(|v| v.is_finite()) && rect[2] > 0.0 && rect[3] > 0.0 {
+        rect
+    } else {
+        [0.0, 0.0, 1.0, 1.0]
+    }
 }
 
 impl ImmersivePose {
@@ -175,7 +190,7 @@ impl ImmersivePose {
 #[derive(Clone, Copy, Debug)]
 pub struct Drawn {
     pub sample: Sample,
-    pub at: std::time::Instant,
+    pub at: timeline::host_clock::Instant,
     pub cinematic: bool,
     /// The immersive main menu, with the tracked eyes on its retail camera.
     pub main_menu: bool,
@@ -199,6 +214,8 @@ struct State {
     chase: bool,
     /// The retail main-menu mode is active.
     menu: bool,
+    /// A pre-rendered movie covers the scene, including the menu director.
+    movie: bool,
     /// A cinematic is playing (retail's cinematic byte, held by `theatre`).
     cinematic: bool,
     theatre: Theatre,
@@ -415,7 +432,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, theatre: Theatre::OFF, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, inset_walk: false, gather_origin: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
+    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, movie: false, cinematic: false, theatre: Theatre::OFF, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, inset_walk: false, gather_origin: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -512,7 +529,14 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
 pub fn set_sample(sample: Option<Sample>) {
     let mut state = lock();
     match sample {
-        Some(s) => state.head_speed.note(s.received_at, s.draw_pose.head.0),
+        Some(s) => {
+            // A recenter changes LOCAL's origin. Exclude that jump from
+            // angular velocity and the corresponding visibility margin.
+            if state.sample.is_some_and(|last| last.draw_pose.epoch != s.draw_pose.epoch) {
+                state.head_speed = HeadSpeed::NONE;
+            }
+            state.head_speed.note(s.received_at, s.draw_pose.head.0);
+        }
         None => state.head_speed = HeadSpeed::NONE,
     }
     state.sample = sample.map(|mut sample| {
@@ -525,9 +549,9 @@ pub fn set_sample(sample: Option<Sample>) {
         sample
     });
     if sample.is_none() {
-        state.hud = [None; 2];
+        state.movie = false;
+        state.clear_gameplay_overlays();
         state.eye = None;
-        state.drawn_rig = None;
     }
 }
 
@@ -550,7 +574,9 @@ pub fn latch() -> Option<ImmersivePose> {
 /// not read for it. `cinematic` is the held byte ([`note_cinematic`]).
 pub fn presentation(cinematic: bool, menu: bool, menu_up: bool, main_menu_scene: bool, panel: bool) -> (bool, bool) {
     let main_menu = main_menu_scene && !panel;
-    (!main_menu && (cinematic || menu || menu_up), main_menu)
+    // The live menu flag can already be clear when the last sealed
+    // menu scene reaches the display thread. Keep that frame on its panel.
+    (!main_menu && (main_menu_scene || cinematic || menu || menu_up), main_menu)
 }
 
 /// Copy one sample, extent and draw mode for both eyes and their readback.
@@ -558,18 +584,22 @@ pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Dra
     let mut state = lock();
     // The main menu is a panel like Pause unless the tuning turns that off
     // (`vr_tuning::Menu::panel`).
-    let (cinematic, main_menu) = presentation(
-        state.cinematic,
-        state.menu,
-        menu_up,
-        main_menu_scene && state.sample.is_some(),
-        vr_tuning::get().menu.panel,
-    );
+    let (cinematic, main_menu) = if state.movie {
+        (true, false)
+    } else {
+        presentation(
+            state.cinematic,
+            state.menu,
+            menu_up,
+            main_menu_scene && state.sample.is_some(),
+            vr_tuning::get().menu.panel,
+        )
+    };
     state.drawn_cinematic = cinematic;
     state.drawn_main_menu = main_menu;
     state.sample.map(|sample| Drawn {
         sample,
-        at: std::time::Instant::now(),
+        at: timeline::host_clock::Instant::now(),
         cinematic,
         main_menu,
         #[cfg(feature = "gpu")]
@@ -587,7 +617,7 @@ pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Dra
 #[cfg(feature = "gpu")]
 pub(crate) fn relatch(drawn: Drawn) -> Drawn {
     let newest = lock().sample;
-    newer_draw(drawn, newest, std::time::Instant::now())
+    newer_draw(drawn, newest, timeline::host_clock::Instant::now())
 }
 
 /// [`relatch`]'s choice: `newest` replaces the draw's sample when it is
@@ -597,13 +627,14 @@ pub(crate) fn relatch(drawn: Drawn) -> Drawn {
 /// its sample. Either way the latch time is `now`, the moment the pose was
 /// last read for the eyes.
 #[cfg_attr(not(feature = "gpu"), allow(dead_code))]
-pub(crate) fn newer_draw(drawn: Drawn, newest: Option<Sample>, now: std::time::Instant) -> Drawn {
+pub(crate) fn newer_draw(drawn: Drawn, newest: Option<Sample>, now: timeline::host_clock::Instant) -> Drawn {
     let same_shape = |s: &Sample| {
         let d = &drawn.sample;
         s.extent == d.extent && s.encoded == d.encoded && s.generation == d.generation && s.overscan_degrees == d.overscan_degrees && s.inset == d.inset
     };
     let sample = match newest {
-        Some(s) if s.local_pose.id != drawn.sample.local_pose.id && same_shape(&s) => s,
+        Some(s) if (s.local_pose.epoch, s.local_pose.id)
+            != (drawn.sample.local_pose.epoch, drawn.sample.local_pose.id) && same_shape(&s) => s,
         _ => drawn.sample,
     };
     Drawn { sample, at: now, ..drawn }
@@ -628,9 +659,9 @@ pub fn stream_warp(sample: &Sample, render: (u32, u32), inset: (u32, u32)) -> gf
 pub struct ReadTimes {
     /// The eye passes and the stream's conversion were submitted to the
     /// GPU (the eye read was queued behind them; [`note_eyes_submitted`]).
-    pub submitted: Option<std::time::Instant>,
-    pub gpu_done: Option<std::time::Instant>,
-    pub mapped: Option<std::time::Instant>,
+    pub submitted: Option<timeline::host_clock::Instant>,
+    pub gpu_done: Option<timeline::host_clock::Instant>,
+    pub mapped: Option<timeline::host_clock::Instant>,
 }
 
 #[cfg(feature = "gpu")]
@@ -644,7 +675,7 @@ const READ_TIMES_KEPT: usize = 16;
 /// Notes one stage of the eye read for `pose_id` ([`take_read_times`]).
 // The eye reader (and its stages) is native only.
 #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
-pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at: std::time::Instant) {
+pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at: timeline::host_clock::Instant) {
     use gfx::readback::ReadStage;
     with_read_times(pose_id, |entry| match stage {
         ReadStage::GpuDone => entry.gpu_done = Some(at),
@@ -656,7 +687,7 @@ pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at:
 /// them were all submitted to the GPU: the eye read is queued behind them
 /// ([`ReadTimes::submitted`]). Pose 0 (no headset) is not noted.
 #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
-pub(crate) fn note_eyes_submitted(pose_id: u64, at: std::time::Instant) {
+pub(crate) fn note_eyes_submitted(pose_id: u64, at: timeline::host_clock::Instant) {
     if pose_id != 0 {
         with_read_times(pose_id, |entry| entry.submitted = Some(at));
     }
@@ -796,8 +827,8 @@ impl Theatre {
 /// Reads retail's cutscene byte (the game side's tick) through the
 /// theatre's hold ([`Theatre::step`]); [`cinematic`] answers the held value.
 pub fn note_cinematic(byte: bool) {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    let now = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+    static START: std::sync::OnceLock<timeline::host_clock::Instant> = std::sync::OnceLock::new();
+    let now = START.get_or_init(timeline::host_clock::Instant::now).elapsed().as_secs_f64();
     let mut s = lock();
     let mut theatre = s.theatre;
     s.cinematic = theatre.step(byte, now);
@@ -813,6 +844,17 @@ pub fn set_menu(menu: bool) {
 /// Whether the current world view is on the retail main-menu track.
 pub fn main_menu() -> bool {
     lock().menu
+}
+
+/// The movie layer overrides the world behind it, even with `menu.panel`
+/// disabled. It ends independently of the scripted cinematic hold.
+pub fn set_movie(playing: bool) {
+    lock().movie = playing;
+}
+
+/// Whether the game most recently reported a movie in progress.
+pub fn movie() -> bool {
+    lock().movie
 }
 
 /// Whether the draw in progress uses the immersive main-menu camera.
@@ -950,20 +992,23 @@ pub fn eyes_at_scale(base: &RenderCamera, pose: &ImmersivePose, metres_per_unit:
     pose.eyes.map(|eye| eye_camera_with(base, eye, metres_per_unit, limit))
 }
 
-/// The eyes of `pose` around the game camera `game` for a cinematic: the
-/// camera's own position and orientation, each eye only the head-frame
-/// offset along the eye axis (the IPD) and the headset's field of view.
-/// The head's position and rotation are ignored, so the cutscene's shot
-/// is the director's.
+/// Both panel textures use the director's exact framing. The headset
+/// projects the panel through its asymmetric lenses when displaying it.
+/// Applying those shifts here too would give even the horizon disparity.
+/// The distance between the tracked eyes supplies the stereo baseline,
+/// centred on the shot regardless of head motion or the recenter origin.
 pub fn cinematic_eyes(game: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
-    pose.eyes.map(|e| {
-        let off = rotate(conjugate(pose.head.0), [0, 1, 2].map(|i| e.1[i] - pose.head.1[i]));
-        eye_camera(game, (ID_Q, [off[0], 0.0, 0.0], e.2))
+    let Some((right, _, _)) = basis(game) else { return [*game; 2] };
+    let baseline = [0, 1, 2].map(|i| pose.eyes[1].1[i] - pose.eyes[0].1[i]);
+    let half = 0.5 * dot(baseline, baseline).sqrt() / frame_types::world_scale::unit_m();
+    if !half.is_finite() {
+        return [*game; 2];
+    }
+    [-half, half].map(|offset| RenderCamera {
+        position: axpy(offset, right, game.position),
+        ..*game
     })
 }
-
-/// The identity orientation.
-const ID_Q: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 /// The eyes of `pose` on `base` for a cinematic state: the tracked eyes
 /// ([`eyes`]) in play, [`cinematic_eyes`] on the game camera in a cutscene.
@@ -980,12 +1025,12 @@ pub fn drawn_cinematic() -> bool {
     lock().drawn_cinematic
 }
 
-/// [`eyes_in`] for the game view's gather. The main-menu world view
-/// follows the headset even while its director sets the cinematic bit.
+/// The menu gather must use the same director as a panel draw. Otherwise
+/// looking away from the panel culls scenery still visible on it.
 pub fn pose_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
     let flat = {
         let state = lock();
-        state.cinematic && !state.menu
+        state.movie || presentation(state.cinematic, state.menu, false, state.menu, vr_tuning::get().menu.panel).0
     };
     eyes_in(base, pose, flat)
 }
@@ -999,7 +1044,7 @@ pub const COVER_NEAR_FLOOR: f32 = 1e-3;
 /// flick keeps its margin through the pause after it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeadSpeed {
-    last: Option<(std::time::Instant, [f32; 4])>,
+    last: Option<(timeline::host_clock::Instant, [f32; 4])>,
     /// Radians a second.
     pub speed: f32,
 }
@@ -1012,7 +1057,7 @@ impl HeadSpeed {
     /// Takes the head orientation `q` (`[x, y, z, w]`) sampled at `at`. A
     /// sample no later than the last, or one that is not a rotation, is
     /// ignored.
-    pub fn note(&mut self, at: std::time::Instant, q: [f32; 4]) {
+    pub fn note(&mut self, at: timeline::host_clock::Instant, q: [f32; 4]) {
         let len = q.iter().map(|v| v * v).sum::<f32>().sqrt();
         if !(len.is_finite() && len > 1e-3) {
             return;
@@ -1071,7 +1116,10 @@ pub fn cover(eyes: &[RenderCamera; 2]) -> RenderCamera {
     let (mut tx, mut ty) = (1e-3f32, 1e-3f32);
     for e in eyes {
         let Some((er, eu, ef)) = basis(e) else { return eyes[0] };
-        let [xs, ys, dx, dy] = e.projection_xy.unwrap_or([1.0, 1.0, 0.0, 0.0]);
+        let [xs, ys, dx, dy] = e.projection_xy.unwrap_or_else(|| {
+            let p = e.projection();
+            [p[0][0], p[1][1], 0.0, 0.0]
+        });
         // Edge rays at the clip corners: view x = (ndc + dx) / xs per unit depth.
         for (nx, ny) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
             let (vx, vy) = ((nx + dx) / xs, (ny + dy) / ys);
@@ -1120,7 +1168,7 @@ pub fn cull_cover(eyes: &[RenderCamera; 2], margin: f32) -> RenderCamera {
 pub fn base_camera(retail: &RenderCamera) -> RenderCamera {
     let mut s = lock();
     s.retail_position = Some(retail.position);
-    base_camera_in(retail, s.cinematic || s.menu, s.chase, s.rig)
+    base_camera_in(retail, s.movie || s.cinematic || s.menu, s.chase, s.rig)
 }
 
 /// [`base_camera`] for a given director, chase and rig state.
@@ -1182,7 +1230,7 @@ pub fn rig() -> Option<f32> {
 /// Whether the eyes ride the hand-aim rig during gameplay.
 pub fn rig_active() -> bool {
     let s = lock();
-    s.rig.is_some() && !s.chase && !s.cinematic && !s.menu
+    s.rig.is_some() && !s.chase && !s.movie && !s.cinematic && !s.menu
 }
 
 /// The retail camera's position the newest draw's base was taken from, in
@@ -1428,6 +1476,22 @@ pub fn hud_placements_dual(
 /// ([`crate::frame_graph::walk_eyes`]).
 pub fn set_hud(placements: [Option<HudPlacement>; 2]) {
     lock().hud = placements;
+}
+
+/// A panel, movie or menu has no gameplay placements, including when
+/// there is no game camera to start an eye walk.
+#[cfg(any(feature = "gpu", test))]
+pub(crate) fn clear_gameplay_overlays() {
+    lock().clear_gameplay_overlays();
+}
+
+impl State {
+    fn clear_gameplay_overlays(&mut self) {
+        self.hud = [None; 2];
+        self.scopes = [None; 2];
+        self.drawn_rig = None;
+        self.pickup_drawn = PickupDrawn::NONE;
+    }
 }
 
 /// Both eyes' scopes for the walk now starting ([`scopes`]); `None` for an
@@ -2421,6 +2485,7 @@ mod tests {
     /// orientation, offset by the IPD only, whatever the head does.
     #[test]
     fn a_cinematic_draws_the_game_camera_for_both_eyes() {
+        let _scale = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let game = retail();
         // The head turned 90 degrees about +Y and moved 1 m up: ignored.
         let h = std::f32::consts::FRAC_1_SQRT_2;
@@ -2432,7 +2497,7 @@ mod tests {
         for e in &pair {
             assert_eq!((e.forward, e.up), (game.forward, game.up), "the game camera's orientation");
             assert!((e.position[2] - game.position[2]).abs() < 1e-6 && (e.position[0] - game.position[0]).abs() < 1e-6);
-            assert!(e.projection_xy.is_some() && e.projection_xy != game.projection_xy, "the headset's field of view");
+            assert_eq!(e.projection(), game.projection(), "the director's field of view");
         }
         // 64 mm apart along the game camera's right axis (-y).
         assert!(((l.position[1] - r.position[1]).abs() * WORLD_UNIT_M - 0.064).abs() < 1e-5);
@@ -2446,6 +2511,57 @@ mod tests {
         assert_eq!((alike[0].position, alike[1].position), (pair[0].position, pair[1].position));
     }
 
+    #[test]
+    fn a_panel_keeps_the_authored_lens_and_centres_the_baseline() {
+        let mut p = pose();
+        // Different lens centres and a tracking origin off the eye midpoint.
+        p.eyes[0].2 = [-1.1, 0.7, 0.85, -0.75];
+        p.eyes[1].2 = [-0.7, 1.1, 0.75, -0.85];
+        p.head.1 = [0.1, 0.15, 0.2];
+        let shot = RenderCamera {
+            forward: [0.0, 0.0, 1.0], up: [-1.0, 0.0, 0.0],
+            projection_xy: Some([1.3, 1.6, 0.04, -0.07]), ..retail()
+        };
+        let [left, right] = cinematic_eyes(&shot, &p);
+        assert_eq!(left.forward, shot.forward, "no gameplay pitch clamp");
+        assert!(left.position[1] > shot.position[1] && right.position[1] < shot.position[1]);
+        let centre = [0, 1, 2].map(|i| 0.5 * (left.position[i] + right.position[i]));
+        assert_eq!(centre, shot.position);
+        for eye in [left, right] {
+            assert_eq!(eye.projection(), shot.projection());
+            assert_eq!(seen(&eye, None, shot.forward), seen(&shot, None, shot.forward));
+        }
+        p.eyes[1].1[0] = f32::NAN;
+        assert_eq!(cinematic_eyes(&shot, &p), [shot; 2]);
+    }
+
+    #[test]
+    fn a_panel_without_explicit_lens_terms_gathers_its_whole_viewport() {
+        let shot = RenderCamera { projection_xy: None, fov: 1.7, ..retail() };
+        let pair = cinematic_eyes(&shot, &pose());
+        let cull = cover(&pair);
+        for eye in pair {
+            for corner in [[-1.0, 1.0], [1.0, -1.0]] {
+                let (origin, dir) = eye.ray(corner);
+                let ndc = project(&cull, axpy(20.0, dir, origin));
+                assert!(ndc.iter().all(|v| v.abs() <= 1.00001), "{ndc:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn panel_insets_line_up_with_the_viewers_asymmetric_eye_windows() {
+        // A 2:1 horizontal split, top quarter to bottom three quarters.
+        let eye = [-2.0f32, 1.0, 1.5, -0.5].map(f32::atan);
+        let patch = [-0.5f32, 0.5, 1.0, 0.0].map(f32::atan);
+        let rect = panel_inset_rect(eye, patch);
+        for (got, want) in rect.into_iter().zip([0.5, 0.25, 1.0 / 3.0, 0.5]) {
+            assert!((got - want).abs() < 1e-6, "{rect:?}");
+        }
+        assert_eq!(panel_inset_rect(eye, eye), [0.0, 0.0, 1.0, 1.0]);
+        assert_eq!(panel_inset_rect([0.0; 4], patch), [0.0, 0.0, 1.0, 1.0]);
+    }
+
     fn cue(world: [f32; 3], occluded: bool) -> PickupCue {
         PickupCue { object: 0xe0a1_0042, kind: 1, world, occluded, prompt: "Hold X to pick up SMG".into(), label: None }
     }
@@ -2455,6 +2571,7 @@ mod tests {
     /// of the canvas maps back to the clip position.
     #[test]
     fn the_pickup_bracket_stands_at_the_items_point_in_each_eye() {
+        let _guard = base_lock();
         let base = retail();
         let pair = eyes(&base, &pose());
         let world = AimPoint::along(&base, 3.0).point().unwrap();
@@ -2484,6 +2601,7 @@ mod tests {
     /// once; nothing set draws none; the cue comes back with the facts.
     #[test]
     fn the_pickup_bracket_hides_under_ui_fade_zoom_and_a_wall() {
+        let _guard = base_lock();
         let base = retail();
         let pair = eyes(&base, &pose());
         let world = AimPoint::along(&base, 3.0).point().unwrap();
@@ -2578,8 +2696,61 @@ mod tests {
     }
 
     #[test]
+    fn the_theatre_covers_short_gaps_between_director_shots() {
+        let mut theatre = Theatre::OFF;
+        assert!(!theatre.step(false, 0.0));
+        assert!(theatre.step(true, 1.0));
+        assert!(theatre.step(false, 1.5));
+        assert!(theatre.step(true, 1.6));
+        assert!(theatre.step(false, 2.0));
+        assert!(theatre.step(false, 2.0 + THEATRE_HOLD_S - 0.001));
+        assert!(!theatre.step(false, 2.0 + THEATRE_HOLD_S));
+    }
+
+    #[test]
+    fn a_movie_overrides_the_tracked_menu_and_releases_it_on_stop_or_reset() {
+        let _guard = base_lock();
+        let _scale = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut tuning = vr_tuning::VrTuning::default();
+        tuning.menu.panel = false;
+        vr_tuning::set(tuning);
+        set_cinematic(false);
+        set_menu(true);
+        let now = std::time::Instant::now();
+        let mut sample = Sample {
+            draw_pose: pose(), local_pose: pose(), extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT,
+            generation: 0, overscan_degrees: 12.0, received_at: now, inset: None,
+        };
+        set_sample(Some(sample));
+        set_movie(true);
+        let film = latch_for_draw(false, true).unwrap();
+        let pair = pose_eyes(&retail(), &pose());
+        set_movie(false);
+        let menu = latch_for_draw(false, true).unwrap();
+        set_movie(true);
+        set_menu(false);
+        let intro = latch_for_draw(false, false).unwrap();
+        // A fresh LOCAL space is not a 180-degree head turn.
+        sample.received_at += std::time::Duration::from_millis(10);
+        sample.draw_pose.epoch = 1;
+        sample.local_pose.epoch = 1;
+        sample.draw_pose.head.0 = [0.0, 1.0, 0.0, 0.0];
+        set_sample(Some(sample));
+        let speed = head_angular_speed();
+        set_sample(None);
+        vr_tuning::reset();
+        assert!(film.cinematic && !film.main_menu);
+        assert_eq!(pair, cinematic_eyes(&retail(), &pose()));
+        assert!(!menu.cinematic && menu.main_menu);
+        assert!(intro.cinematic && !intro.main_menu);
+        assert!(!movie(), "the next headset must not inherit a movie");
+        assert_eq!(speed, 0.0);
+    }
+
+    #[test]
     fn only_the_main_menu_world_view_uses_tracked_eyes() {
         let _guard = base_lock();
+        let _scale = frame_types::world_scale::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_cinematic(false);
         set_rig(Some(1.0));
         set_chase(true);
@@ -2598,22 +2769,26 @@ mod tests {
         assert!(main_menu(), "the world scene must carry the menu stamp");
         let panel = latch_for_draw(true, true).unwrap();
         assert!(!panel.main_menu && panel.cinematic, "the main menu is a panel, drawn flat, by default");
+        let camera = RenderCamera { forward: [0.8, 0.0, 0.6], up: [-0.6, 0.0, 0.8], ..retail() };
+        assert_eq!(pose_eyes(&camera, &pose()), cinematic_eyes(&camera, &pose()));
+        assert_eq!(drawn_eyes(&camera, &pose()), cinematic_eyes(&camera, &pose()));
         let mut tuning = vr_tuning::VrTuning::default();
         tuning.menu.panel = false;
         vr_tuning::set(tuning);
         let drawn = latch_for_draw(true, true).unwrap();
+        let gathered = pose_eyes(&camera, &pose());
         vr_tuning::reset();
         assert!(drawn.main_menu, "the menu owns the pointer and draws immersive");
         assert!(!drawn.cinematic);
-        let camera = RenderCamera { forward: [0.8, 0.0, 0.6], up: [-0.6, 0.0, 0.8], ..retail() };
         assert_eq!(base_camera(&camera), camera, "the gather uses the director");
         let base = drawn_base_camera(&camera);
         assert_eq!(base, camera, "the draw uses the director");
-        assert_eq!(pose_eyes(&base, &pose()), eyes(&camera, &pose()));
+        assert_eq!(gathered, eyes(&camera, &pose()));
         assert_eq!(drawn_eyes(&base, &pose()), eyes(&camera, &pose()));
         assert!(latch_for_draw(false, false).unwrap().cinematic, "loading stays floating");
         set_menu(false);
         set_cinematic(false);
+        assert!(latch_for_draw(false, true).unwrap().cinematic, "a queued menu scene stays on its panel");
         let pause = latch_for_draw(true, false).unwrap();
         assert!(pause.cinematic, "Pause stays floating");
         assert!(!pause.main_menu);
@@ -2665,6 +2840,12 @@ mod tests {
         assert_eq!(newer_draw(drawn, Some(resized), later).sample.local_pose.id, 7, "a new size waits for the next draw");
         let reprojected = Sample { generation: 4, ..sample(11) };
         assert_eq!(newer_draw(drawn, Some(reprojected), later).sample.local_pose.id, 7, "a new projection waits too");
+        let mut recentered = sample(7);
+        recentered.local_pose.epoch = 1;
+        recentered.draw_pose.epoch = 1;
+        let latched = newer_draw(drawn, Some(recentered), later);
+        assert_eq!(latched.sample.local_pose.epoch, 1, "a recenter can reuse the pose id");
+        assert_eq!(latched.sample.draw_pose.epoch, 1);
         let kept = newer_draw(drawn, None, later);
         assert_eq!((kept.sample.local_pose.id, kept.at), (7, later), "no sample: the drawn one stays");
         // A reconnected headset's lower id is still the newer sample.
@@ -2673,6 +2854,7 @@ mod tests {
 
     #[test]
     fn a_floating_draw_has_no_hud_placement() {
+        let _guard = base_lock();
         set_sample(None);
         assert_eq!(hud_placement(), None);
         let p = HudPlacement { plane: [-0.2, 0.2, -0.1, 0.1], reticle: None, reticle_left: None, markers: None, pickup: None };
@@ -2681,6 +2863,19 @@ mod tests {
         assert_eq!(hud_placement(), Some(p));
         set_eye(Some(1));
         assert_eq!(hud_placement(), None);
+        set_eye(Some(0));
+        let game = retail();
+        let pair = eyes(&game, &pose());
+        set_scopes(pair.map(|eye| scope(&eye, &game, 2.0)));
+        assert!(eye_scope().is_some());
+        set_pickup(Some(cue([4.0, 2.0, 3.0], false)));
+        place_pickup(&pair, CueFacts::default());
+        assert_ne!(pickup_drawn(), PickupDrawn::NONE);
+        clear_gameplay_overlays();
+        assert_eq!(hud_placement(), None);
+        assert_eq!(eye_scope(), None);
+        assert_eq!(pickup_drawn(), PickupDrawn::NONE);
+        set_pickup(None);
         set_sample(None);
         assert_eq!(hud_placement(), None);
     }

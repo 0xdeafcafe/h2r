@@ -408,7 +408,7 @@ impl Frame<'_> {
                 let l = self.u32(g, self.c.esi + 0x4)?
                     .wrapping_sub(self.u32(g, self.c.esi + 0x18)?)
                     .wrapping_add(self.u32(g, self.c.esi)?);
-                (l, h, 3 * b2.wrapping_sub(0x55), 3 * b1.wrapping_sub(0x55))
+                (l, h, (3 * b2).wrapping_sub(0xff), (3 * b1).wrapping_sub(0xff))
             }
             0x1b => {
                 let h = self.u32(g, self.c.esi + 0x18)?
@@ -417,7 +417,7 @@ impl Frame<'_> {
                 let l = self.u32(g, self.c.esi + 0x8)?
                     .wrapping_sub(self.u32(g, self.c.esi + 0x14)?)
                     .wrapping_add(self.u32(g, self.c.esi)?);
-                (l, h, 3 * b2.wrapping_sub(0x55), 3 * b1.wrapping_sub(0x55))
+                (l, h, (3 * b2).wrapping_sub(0xff), (3 * b1).wrapping_sub(0xff))
             }
             0x1c => {
                 let h = self.u32(g, self.c.esi + 0x10)?
@@ -426,7 +426,7 @@ impl Frame<'_> {
                 let l = self.u32(g, self.c.esi)?
                     .wrapping_sub(self.u32(g, self.c.esi + 0x18)?)
                     .wrapping_sub(self.u32(g, self.c.esi + 0x14)?);
-                (l, h, 3 * b2.wrapping_sub(0xaa), 3 * b1.wrapping_sub(0xaa))
+                (l, h, (3 * b2).wrapping_sub(0x1fe), (3 * b1).wrapping_sub(0x1fe))
             }
             _ => unreachable!(),
         };
@@ -713,6 +713,15 @@ mod tests {
         assert_eq!(c.esp, ENTRY_SP + 12, "ret 8 past the return address");
         let size = g.u32(ARRAY + 4).unwrap();
         (0..size).map(|k| g.u32(DATA + 4 * k).unwrap()).collect()
+    }
+
+    #[test]
+    fn diagonal_splits_below_the_bias_take_the_high_branch() {
+        // Negative thresholds are signed comparisons of 32-bit guest words.
+        for op in [0x1a, 0x1b, 0x1c] {
+            assert_eq!(walk_keys(&[op, 0, 0, 1, 0x31, 0x32]), vec![2], "opcode {op:#x}");
+            assert_eq!(walk_keys(&[op, 255, 255, 1, 0x31, 0x32]), vec![1], "opcode {op:#x}");
+        }
     }
 
     /// The handlers go by the case byte `0x2fff20` gives the opcode

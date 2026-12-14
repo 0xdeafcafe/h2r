@@ -364,7 +364,7 @@ fn a_written_variant_maps_each_region_to_its_entry() {
     assert_eq!(regions[0].get("model_region"), Some(&Val::Int(1)));
     assert!(matches!(regions[0].get("region"), Some(Val::String(Str::Text(t))) if t == "turret"));
     let Some(Val::Block(objects)) = out[0].get("objects") else { panic!("objects") };
-    assert!(matches!(objects[0].get("string_0"), Some(Val::String(Str::Text(t))) if t == "turret"));
+    assert!(matches!(objects[0].get("parent_marker"), Some(Val::String(Str::Text(t))) if t == "turret"));
     let bad = HlmtVariant { name: "x".into(), regions: vec![(5, vec![(0, 1.0)])], objects: Vec::new(), states: Vec::new() };
     assert!(hlmt_variants(&m, &[bad]).is_err());
 }
@@ -435,11 +435,11 @@ fn a_written_permutation_carries_its_states() {
     let out = hlmt_variants(&m, &[v]).unwrap();
     let Some(Val::Block(regions)) = out[0].get("regions") else { panic!("regions") };
     let Some(Val::Block(perms)) = regions[0].get("permutations") else { panic!("permutations") };
-    let Some(Val::Block(states)) = perms[0].get("block_c") else { panic!("states") };
+    let Some(Val::Block(states)) = perms[0].get("states") else { panic!("states") };
     assert_eq!(states.len(), 1);
-    assert!(matches!(states[0].get("string_0"), Some(Val::String(Str::Text(t))) if t == "damaged"));
-    assert!(matches!(states[0].get("string_10"), Some(Val::String(Str::Text(t))) if t == "smoke"));
-    assert!(matches!(states[0].get("tagref_8"), Some(Val::Ref { group, target: Target::Id(_) }) if *group == FourCC(*b"effe").as_u32()));
+    assert!(matches!(states[0].get("permutation_name"), Some(Val::String(Str::Text(t))) if t == "damaged"));
+    assert!(matches!(states[0].get("looping_effect_marker_name"), Some(Val::String(Str::Text(t))) if t == "smoke"));
+    assert!(matches!(states[0].get("looping_effect"), Some(Val::Ref { group, target: Target::Id(_) }) if *group == FourCC(*b"effe").as_u32()));
 }
 
 // ---- the Hornet and the Chopper ---------------------------------------------------
@@ -1698,4 +1698,22 @@ fn a_piece_halo_3_names_none_of_keeps_the_template_s_and_says_so() {
     let r = defs::decode(vehi_def(), &tag).unwrap();
     assert!(key_ref(&r, "seats[0].unit_hud_interface[0].hud_interface").is_some());
     assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d) HUD") && l.contains("template's stay")), "{losses:?}");
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_last_resort_gauss_vehicle_keeps_its_source_identity() {
+    let path = iso_path().expect("set H3_ISO");
+    let mut set =
+        h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "zanzibar").unwrap();
+    let globals = crate::materials::globals(&disc_halo2_globals(), &crate::materials::read_globals(&mut set.main).unwrap());
+    let name = r"objects\vehicles\warthog\warthog_gauss";
+    let id = set.main.find_tag(name, group()).expect("Last Resort Gauss Warthog");
+    let converted = convert_vehicle(&mut set, id, "halo3\\", &globals, &mut synthetic).unwrap();
+    assert_eq!(converted.object.key.path, format!("halo3\\{name}"));
+    let vehicle = defs::decode(vehi_def(), &converted.vehicles[0]).unwrap();
+    assert!(matches!(vehicle.at("seats"), Some(Val::Block(seats)) if !seats.is_empty()));
+    for tag in &converted.object.tags {
+        tag.to_store().unwrap_or_else(|e| panic!("{}: {e}", tag.key));
+    }
 }

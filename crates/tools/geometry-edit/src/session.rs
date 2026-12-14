@@ -3,6 +3,7 @@
 //! (docs/tools/mesh-edit/modeling-targets.md, "The session and the save").
 
 use tags::bytes::u32_at;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{Read, Seek};
 use std::sync::{Arc, Mutex, Weak};
@@ -23,7 +24,7 @@ use tags::structure::{
 use crate::coll_target::CollSource;
 use crate::grow::{self, Grown};
 use crate::import::section_source;
-use crate::level_collision::GrownBlock;
+use crate::level_collision::{GrownBlock, LevelEdit};
 use crate::level_rebuild::{self, LevelChange, StructureLevel};
 use crate::live::LiveCollision;
 use collision_build::rebuild::{SectionEdit, Tri};
@@ -337,6 +338,9 @@ struct State {
     lower_lods: Vec<Target>,
     /// Each sculpted structure's rebuilt level, by structure tag.
     levels: Vec<(TagId, Arc<LevelChange>)>,
+    /// Box additions are separate from a sculpt's rebuilt level. Both
+    /// follow the mesh history, sharing immutable blocks across steps.
+    boxes: BTreeMap<TagId, Arc<LevelEdit>>,
     /// Pieces snipped to instances, with their placements ([`surgery`]).
     snipped: Vec<surgery::Snipped>,
 }
@@ -1219,6 +1223,27 @@ impl GeometrySession {
     /// one.
     pub fn level_change(&self, structure: TagId) -> Option<&LevelChange> {
         self.state.levels.iter().find(|l| l.0 == structure).map(|l| &*l.1)
+    }
+
+    /// Added collision solids, saved and staged separately from mesh patches.
+    pub fn collision_boxes(&self) -> &BTreeMap<TagId, Arc<LevelEdit>> {
+        &self.state.boxes
+    }
+
+    /// Each successful addition or non-empty clear is one geometry step.
+    pub fn set_collision_boxes(&mut self, tag: TagId, edit: Option<LevelEdit>) -> bool {
+        if edit.is_none() && !self.state.boxes.contains_key(&tag) {
+            return false;
+        }
+        self.seal();
+        self.undo.record(self.state.clone());
+        if let Some(edit) = edit {
+            self.state.boxes.insert(tag, Arc::new(edit));
+        } else {
+            self.state.boxes.remove(&tag);
+        }
+        self.rev += 1;
+        true
     }
 
     /// End a run of merged steps. A drag on a cluster in step has its

@@ -58,6 +58,8 @@ pub const SPEED: &str = "sbr.speed";
 pub const FALL: &str = "sbr.fall";
 pub const STEER: &str = "sbr.steer";
 pub const INFO: &str = "sbr.info";
+pub const FOCUS: &str = "sbr.focus";
+pub const FOCUS_LONGEST: &str = "Release crouch";
 pub const KINDS: &str = "sbr.kinds";
 pub const TAG: &str = "sbr.tag";
 pub const TARGET_1: &str = "sbr.target.1";
@@ -415,9 +417,45 @@ pub enum Prime {
     TargetDrop(f32),
 }
 
+/// The Pogo aim cue. A floor edge by itself says nothing about whether
+/// the landing is caught. Only a predicted seam can give that verdict.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Focus {
+    Target {
+        label: &'static str,
+        heading: f32,
+        metres: f32,
+    },
+    Action(&'static str),
+    Jump(guide::Cue),
+    Steering(Steer),
+    Edge(f32),
+}
+
+fn focus_text(f: Focus) -> String {
+    match f {
+        Focus::Target {
+            label,
+            heading,
+            metres,
+        } => {
+            format!(
+                "{} {label} {} m",
+                arrow(heading),
+                distance_text(magnitude(metres, 999.0))
+            )
+        }
+        Focus::Action(label) => label.to_owned(),
+        Focus::Jump(cue) => guide::cue_text(cue),
+        Focus::Steering(steer) => steer_text(&steer),
+        Focus::Edge(metres) => format!("Edge {:.2} m", magnitude(metres, STEER_MAX)),
+    }
+}
+
 /// What the readout shows. `None` hides a piece.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct View {
+    pub focus: Option<Focus>,
     pub speed: Option<Speed>,
     pub fall: Option<Fall>,
     pub info: Option<Miss>,
@@ -606,7 +644,10 @@ pub fn values(v: &View) -> Values {
         },
     );
     out.set(SPEED, text(v.speed.as_ref().and_then(speed_text)));
-    out.set(STEER, text(v.fall.map(|f| steer_text(&f.steer))));
+    let steer = v
+        .fall
+        .filter(|_| !matches!(v.focus, Some(Focus::Steering(_))));
+    out.set(STEER, text(steer.map(|f| steer_text(&f.steer))));
     out.set(INFO, text(info_text(v)));
     let primed = v.prime.is_some() && v.launch.is_none() && v.next.iter().all(Option::is_none);
     out.set(
@@ -617,6 +658,7 @@ pub fn values(v: &View) -> Values {
             None => Value::hidden(),
         },
     );
+    out.set(FOCUS, text(v.focus.map(focus_text)));
     out.set(TAG, nav(v.tag));
     out.set(TARGET_1, nav(v.targets[0]));
     out.set(TARGET_2, nav(v.targets[1]));
@@ -876,6 +918,28 @@ pub fn views() -> Vec<(&'static str, View)> {
             },
         ));
     }
+    out.push((
+        "pogo-prime",
+        View {
+            focus: Some(Focus::Target {
+                label: "Prime",
+                heading: 0.0,
+                metres: 4.0,
+            }),
+            ..View::default()
+        },
+    ));
+    let steer = Steer::Off {
+        heading: -std::f32::consts::FRAC_PI_2,
+        metres: 0.40,
+    };
+    out.push((
+        "pogo-steer",
+        View {
+            focus: Some(Focus::Steering(steer)),
+            ..fall(0.9, steer)
+        },
+    ));
     // Non-idle states default to the empty ring and the variant's targets.
     for (name, v) in &mut out {
         if *name != "idle" {
@@ -915,7 +979,7 @@ impl Describe for Readout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Anchor;
+    use crate::model::{Anchor, Place};
     use std::f32::consts::{FRAC_PI_2, PI};
 
     fn state(name: &str) -> Values {
@@ -949,6 +1013,17 @@ mod tests {
         assert!(Readout.multiplayer_only().is_some());
     }
 
+    #[test]
+    fn pogo_focus_moves_steering_to_one_place() {
+        assert_eq!(
+            shown("pogo-prime", FOCUS).unwrap(),
+            format!("{} Prime 4 m", arrow(0.0))
+        );
+        assert_eq!(shown("pogo-steer", FOCUS).unwrap(), "\u{e2b6} 0.40 m");
+        assert_eq!(shown("pogo-steer", STEER), None);
+        assert_eq!(shown("falling-on-seam", FOCUS), None);
+    }
+
     /// Fullscreen only, bottom left, right of the tracker and of the
     /// charge segments' right side, clear of the middle of the screen;
     /// the rows a line apart, and the targets row a line over the arming
@@ -957,6 +1032,10 @@ mod tests {
     fn the_rows_are_bottom_left_and_fullscreen_only() {
         let h = hud();
         for e in h.elements.iter().filter(|e| !e.kind.is_channel()) {
+            if e.id == FOCUS {
+                assert_eq!(e.at, Place::new(Anchor::Centre, (0, -204)));
+                continue;
+            }
             assert_eq!(e.at.anchor, Anchor::BottomLeft, "{}", e.id);
             assert_eq!((e.at.half, e.at.quarter), (None, None), "{}", e.id);
             if segs::IDS.contains(&e.id) {

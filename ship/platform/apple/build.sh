@@ -3,14 +3,14 @@
 # docs/apps/h2host/ios.md):
 #
 #   ship/platform/apple/build.sh tvos|ios /abs/path/to/disc/halo2.iso [--no-module]
-#       [--maps demo|all|external] [--mappack /abs/path/to/mappack.iso]
+#       [--maps demo|all|external] [--mappack ISO] [--halo1 ISO] [--halo3 ISO]
 #
 #   build/libh2host.a        the runtime (crates/apps/h2host), cross-compiled
 #   build/h2game.framework   the game, lifted, emitted and compiled for the device
 #   build/disc/              the disc files (the whole game by default)
 #   build/bootcache/         the XBE's analysis, so the first launch skips it
-#   build/bootcache/h2data/  with --maps all and --mappack: the map pack as
-#                            nine 1.0 content packages (h2 import-mappack),
+#   build/bootcache/h2data/  with --maps all: the selected Map Pack offers,
+#                            Halo 1 levels and Halo 3 multiplayer levels,
 #                            copied into the app's data root at launch
 #
 # --maps external leaves the disc in the app data container.
@@ -30,9 +30,9 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
-platform=${1:?usage: build.sh tvos|ios /abs/path/to/halo2.iso [--no-module] [--maps demo|all|external] [--mappack ISO]}
+platform=${1:?usage: build.sh tvos|ios /abs/path/to/halo2.iso [--no-module] [--maps demo|all|external] [--mappack ISO] [--halo1 ISO] [--halo3 ISO]}
 shift
-iso=${1:?usage: build.sh tvos|ios /abs/path/to/halo2.iso [--no-module] [--maps demo|all|external] [--mappack ISO]}
+iso=${1:?usage: build.sh tvos|ios /abs/path/to/halo2.iso [--no-module] [--maps demo|all|external] [--mappack ISO] [--halo1 ISO] [--halo3 ISO]}
 shift
 case "$platform" in
   # Keep the versions in step with emit::compile's *_DEPLOYMENT_TARGET and
@@ -41,30 +41,9 @@ case "$platform" in
   ios) triple=aarch64-apple-ios; export IPHONEOS_DEPLOYMENT_TARGET=17.0 ;;
   *) echo "build.sh: platform must be tvos or ios, not $platform" >&2; exit 2 ;;
 esac
-pack_args=
-maps=all
-mappack=
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --no-module) pack_args=--no-module ;;
-    --maps)
-      maps=${2:?build.sh: --maps needs demo, all or external}
-      shift ;;
-    --mappack)
-      mappack=${2:?build.sh: --mappack needs a path}
-      shift ;;
-    *) echo "build.sh: unknown argument $1" >&2; exit 2 ;;
-  esac
-  shift
-done
-case "$maps" in
-  demo | all | external) ;;
-  *) echo "build.sh: --maps must be demo, all or external, not $maps" >&2; exit 2 ;;
-esac
-if [ -n "$mappack" ]; then
-  [ "$maps" = all ] || { echo "build.sh: --mappack needs --maps all" >&2; exit 2; }
-  [ -f "$mappack" ] || { echo "build.sh: no map pack disc at $mappack" >&2; exit 2; }
-fi
+# shellcheck source=ship/platform/device-content.sh
+. "$here/../device-content.sh"
+device_build_args "$platform" "$@"
 out=$root/ship/platform/$platform/build
 mkdir -p "$out"
 # Separate target directories: the cross build's RUSTC_BOOTSTRAP would
@@ -73,12 +52,9 @@ cross_target=${H2_APPLE_TARGET_DIR:-$root/target/$platform-cross}
 host_target=${H2_APPLE_HOST_TARGET_DIR:-${CARGO_TARGET_DIR:-$root/target}}
 
 # Resolve inputs before changing directories, including paths with spaces.
-iso=$(cd "$(dirname "$iso")" && printf '%s/%s' "$PWD" "$(basename "$iso")")
-[ -f "$iso" ] || { echo "Missing Halo 2 disc: $iso" >&2; exit 2; }
-if [ -n "$mappack" ]; then
-  mappack=$(cd "$(dirname "$mappack")" && printf '%s/%s' "$PWD" "$(basename "$mappack")")
-fi
+iso=$(device_disc "$iso")
 cd "$root"
+bash ship/platform/device-assets.sh "$platform"
 export CARGO_INCREMENTAL=0 H2_TIER=clang
 export H2_OBJ_CACHE="${H2_OBJ_CACHE:-$HOME/Library/Caches/h2recomp/obj}"
 # The code-generation defaults must agree with the device at launch.
@@ -89,22 +65,10 @@ RUSTC_BOOTSTRAP=1 scripts/agent-build cargo build --locked -Zbuild-std=std,panic
 cp "$cross_target/$triple/release/libh2host.a" "$out/libh2host.a"
 
 echo "Packing $maps maps and the game module"
-scripts/agent-build cargo build --locked --release --target-dir "$host_target" -p h2host --example pack
-"$host_target/release/examples/pack" "$iso" "$out" --platform "$platform" --maps "$maps" $pack_args
+scripts/agent-build cargo build --locked --release --target-dir "$host_target" -p device-pack
+"$host_target/release/device-pack" "$iso" "$out" --platform "$platform" --maps "$maps" $pack_args
 
-# Build a fresh device seed outside the bundle. Publish only a successful
-# import, with no desktop tag store or unrelated player data.
-seed=$out/bootcache/h2data
-if [ -n "$mappack" ]; then
-  stage=$(mktemp -d "${TMPDIR:?}/h2-mappack.XXXXXXXX")
-  trap 'rm -rf "$stage"' EXIT
-  "$here/pack-maps.sh" "$iso" "$mappack" "$stage"
-  rm -rf "$seed"
-  mkdir -p "$seed"
-  mv "$stage/disk" "$seed/"
-else
-  rm -rf "$seed"
-fi
+"$here/../pack-content.sh" "$root" "$host_target" "$out/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
 
 set -- h2game.framework/h2game h2game.framework/h2game.stamp
 if [ "$maps" != external ]; then set -- "$@" disc/default.xbe disc/maps/mainmenu.map; fi

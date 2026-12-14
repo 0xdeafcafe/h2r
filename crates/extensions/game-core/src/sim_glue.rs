@@ -493,6 +493,7 @@ pub fn tick_sample(s: &telemetry::Snapshot) -> TickSample {
                 unit: (p.unit != u32::MAX).then_some(p.unit),
                 alive,
                 in_vehicle: o.is_some_and(|o| o.vehicle.is_some()),
+                pos: o.map(|o| o.pos),
                 grenades: o.and_then(|o| o.motion.grenades),
                 score: p
                     .stats
@@ -677,7 +678,7 @@ impl Sim {
     /// disc map, store level or installed Firefight kit package ([`kit_request`]).
     pub fn select_map(&self, disc: &Path, data_root: &Path) -> Result<()> {
         let m = &self.0.matched;
-        let mut req = level_boot::resolve_in(
+        let req = level_boot::resolve_in(
             disc,
             Some(data_root),
             &m.config.map,
@@ -685,6 +686,11 @@ impl Sim {
         )
         .or_else(|e| kit_request(&m.config.map).ok_or(e))
         .with_context(|| format!("sim: map {:?}", m.config.map))?;
+        // An imported level carries no list id of its own: the lobby hosts
+        // it by the installed map list's entry.
+        let mut req = level_boot::with_hosted_catalogue(req, &|map| {
+            crate::new_maps::hosted_level(map).map(|h| (h.map_id, h.scenario))
+        });
         if req.kind != level_boot::Kind::Multiplayer {
             bail!(
                 "sim: {} is a campaign level; a match needs a multiplayer map",
@@ -699,6 +705,12 @@ impl Sim {
             let catalogue = crate::map_select::current().context("sim: no multiplayer map list")?;
             bind_lobby_map(&mut req, catalogue.all())?;
         }
+        anyhow::ensure!(
+            req.map != u32::MAX,
+            "sim: no lobby map ID for {}: it is not in the installed multiplayer map list \
+             (an imported level needs `h2 import halo1` or `halo3`, and its tags under the data directory)",
+            req.name
+        );
         self.0
             .hosted_map
             .set(req)
@@ -1275,6 +1287,12 @@ fn build_report(inner: &Inner, s: &State) -> Report {
         nav,
         notes,
     });
+    // The sandbox the levels loaded in: what the run decided, or the
+    // settings gave, as the report's match records next to the one asked
+    // for (`sandbox`).
+    if let Some(m) = report.match_.as_object_mut() {
+        m.insert("effective_sandbox".into(), serde_json::Value::String(crate::sandbox::get()));
+    }
     if report.ticks > 0
         && let Some((start, end)) = s.dispatch_start.zip(s.dispatch_end)
     {

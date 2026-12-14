@@ -4,7 +4,7 @@ Status: Built (the tool, the package item, the loader and the agent methods); th
 Code: `crates/apps/studio/src/app/water.rs` (state, edits, Undo), `crates/apps/studio/src/viewport/water_tool.rs` (the pointer, outlines, handles, the look dialog), `crates/apps/studio/src/api/water.rs` (`water.*`), `crates/apps/studio/src/play/water.rs` (the game calls), `crates/formats/level-packs/src/water_authored.rs` (the document and its loader half), `crates/tools/workspace/src/water.rs` (the builder), `crates/extensions/game-render/src/native_water_authored.rs` (the game's side). Tests: `api/tests/water_tests.rs`, `app::water::tests`, `water_authored::tests`, `game_render::native_water_authored::tests`.
 Switch: none.
 
-Content > Water puts a World tool in hand on any open level: retail Halo 2, Halo 3 or a block-out map. The author drags a rectangle on the ground, drags its height by a handle, picks a look, and the water is in the game's picture at once. The rule that must hold: the water is a package item the game's loader reads, so what Studio shows is what the game draws, and the package carries it.
+Content > Water puts a World tool in hand on any open level: a converted Halo 1 map, a retail Halo 2 map, a Halo 3 map or a block-out map. The author drags a rectangle on the ground, drags its height by a handle, picks a look, and the water is in the game's picture at once. The rule that must hold: the water is a package item the game's loader reads, so what Studio shows is what the game draws, and the package carries it.
 
 ```mermaid
 flowchart LR
@@ -46,9 +46,20 @@ The row is off with a reason when no level is open (`Open a level first: water i
 
 ## Styles
 
-Any one water, a placed surface or one built into the level, can be styled Original, Halo 1, Halo 2 or Halo 3 with the selector at the top of the water panel, or `water.tool {select, style}`. A style is an override in the document: the water's look is not changed, and Original is the absence of an entry. Each change is one undo step; picking the style a water already has writes nothing. Removing a placed surface removes its style.
+To use Halo 3 water on a Halo 1 or Halo 2 map, open **Content > Water** and choose **Halo 3** for the desired scope. The preset generates its own wave, foam and reflection maps. It needs no donor map.
 
-The level's own waters are the ones `water.state` lists as `built_in` (`{id, look, centre}`), kept in `app::water::Water::built_in` and listed in the panel under the placed ones. An answer whose `map` is not the open level is dropped.
+| Scope | Control | Studio API |
+|---|---|---|
+| A single surface | Click a surface or its row, then pick **Halo 3** under **Selected** | `water.tool {"select":"water-1","style":"halo3"}` |
+| Every built-in part in the loaded area, including a lake split into many parts | **All built-in water (N) > Halo 3** | `water.tool {"built_in_style":"halo3"}` |
+| Future rectangles | **New water > Halo 3**, then drag | `water.tool {"new_style":"halo3"}` |
+| A single new rectangle | Set the style directly in the add call | `water.add {"rect":[0,0,8,6],"height":1.5,"style":"halo3"}` |
+
+The choices are Original, Halo 1, Halo 2 and Halo 3. Original removes the override in this package and keeps the underlying look. A repeated choice writes nothing. Removing a placed surface removes its style.
+
+**All built-in water** uses the surfaces listed by the game for the current area. It preserves placed surfaces and other areas and takes one undo step. **New water** is a preference for the open water document. It resets to Original on a document change. Each drag saves the new surface and its style in one undo step. An explicit `water.add` style applies to that rectangle alone.
+
+The panel lists the package style beside each surface. A built-in row's tooltip reports the style the game last loaded, which can differ while the world reloads or when another package sets a style. Studio reads these rows from `water.state` and drops answers for other maps.
 
 A built-in water can be picked and styled, not moved, resized or removed. One water is picked at a time (`selected` or `builtin_selected`). A click that hits no placed surface and draws none leaves its ray in `Water::pick_ray`, for the game to say which built-in water it meets.
 
@@ -87,9 +98,9 @@ Each edit sets Studio's reload outbox; the pump sends `water.reload` to the pair
 
 | Method | Does |
 |---|---|
-| `water.tool {on?, picker?, look?, select?, style?}` | the tool in hand or away, the look dialog open or closed, the look new water takes, the picked water (placed or built-in), its style; answers the state |
-| `water.list {}` | the surfaces and built-in waters with their styles, the picked one and its source, the looks, the package and file, the reload line |
-| `water.add {rect, height, look?, id?}` | places a surface; the pointer's drag is this |
+| `water.tool {on?, picker?, look?, select?, style?, new_style?, built_in_style?}` | the tool in hand or away, the look dialog open or closed, the look new water takes, the picked water (placed or built-in), its style; answers the state |
+| `water.list {}` | the placement preference, the surfaces and built-in waters with their package and last loaded styles, the picked one and its source, the looks, the package and file, the reload line |
+| `water.add {rect, height, look?, id?, style?}` | places a surface; the pointer's drag is this |
 | `water.set {id, rect?, height?, look?}` | moves, resizes, raises or re-looks a surface |
 | `water.remove {id}` | deletes a surface |
 | `water.looks {}` | the looks the level offers and the one new water takes |
@@ -106,4 +117,4 @@ On the game, `water.state` (read) answers the looks its level has and what the l
 
 ## Not verified
 
-The look of placed water in a running game on a retail Halo 2 level, a Halo 3 level and a block-out map; the reload under a drag's release on a large level.
+The look of placed water in a running game on a converted Halo 1 level, a retail Halo 2 level, a Halo 3 level and a block-out map; the reload under a drag's release on a large level.

@@ -14,6 +14,7 @@ pub(crate) mod menu_text;
 pub(crate) mod widen;
 
 pub(crate) mod forge;
+mod pogo_icon;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -104,22 +105,30 @@ pub(crate) fn with_art_map<T>(mem: &dyn GuestMemory, f: impl FnOnce(&mut NativeM
 /// whether it was placed. With no map loaded, or when an image does not
 /// decode, nothing is placed.
 pub(crate) fn place_hud(mem: &mut dyn GuestMemory, part: Overlay) -> bool {
-    place_slotted(mem, part, ViewSlot::Hud)
+    place_slotted(mem, part, ViewSlot::Hud, None)
 }
 
 /// [`place_hud`] for a menu's quad (a shader bitmap widget's), tagged
 /// [`ViewSlot::Ui`].
 pub(crate) fn place_ui(mem: &mut dyn GuestMemory, part: Overlay) -> bool {
-    place_slotted(mem, part, ViewSlot::Ui)
+    place_slotted(mem, part, ViewSlot::Ui, None)
 }
 
-fn place_slotted(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot) -> bool {
+pub(crate) fn place_widget(mem: &mut dyn GuestMemory, part: Overlay, source: Option<u32>) -> bool {
+    place_slotted(mem, part, ViewSlot::Hud, source)
+}
+
+fn place_slotted(mem: &mut dyn GuestMemory, mut part: Overlay, view: ViewSlot, source: Option<u32>) -> bool {
     part.set_slot(view);
     let Some((art, assets)) = slot(mem) else { return false };
     {
         let mut a = art.lock().unwrap_or_else(|e| e.into_inner());
-        if !decode_images(&mut a, &part, &mut assets.lock().unwrap_or_else(|e| e.into_inner())) {
+        let mut assets = assets.lock().unwrap_or_else(|e| e.into_inner());
+        if !decode_images(&mut a, &part, &mut assets) {
             return false;
+        }
+        if let Some(source) = source {
+            pogo_icon::apply(&a.map, &mut assets, &mut part, source);
         }
     }
     let _ = render_bridge::scene_step::with_overlay(|o| o.append(&part));
@@ -725,6 +734,22 @@ fn fit_overlay(overlay: &mut Overlay, fit: Option<[f32; 4]>) {
     }
 }
 
+/// `overlay` placed in `fit`; with `widen` (a menu's list) the frame's
+/// pieces on a canvas edge grow to the window's edge, and its marks near
+/// an edge keep their distance from the window's ([`widen`]).
+pub(crate) fn fitted(overlay: &Overlay, fit: [f32; 4], widen: bool) -> Overlay {
+    let mut placed = overlay.clone();
+    let (strips, moves) = if widen {
+        (widen::extensions(&placed, fit), widen::anchors(&placed, fit))
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    fit_overlay(&mut placed, Some(fit));
+    widen::shift(&mut placed, &moves);
+    widen::splice(&mut placed, strips);
+    placed
+}
+
 /// An overlay's items, drawn where the pass was placed in the frame, with
 /// the placed draw's UI fit ([`render_bridge::ui_layout`]): the same
 /// placement the guest's own draws carry at this point in the frame.
@@ -823,12 +848,10 @@ impl Stage for OverlayPass {
             drawn.hidden.is_none() && drawn.ndc.iter().any(Option::is_some)
         };
         let fitted_overlay = |layer: bool| {
-            let mut overlay = (*self.overlay).clone();
-            if let Some(fit) = self.fit {
-                let strips = if self.widen { widen::extensions(&overlay, fit) } else { Vec::new() };
-                fit_overlay(&mut overlay, Some(fit));
-                widen::splice(&mut overlay, strips);
-            }
+            let mut overlay = match self.fit {
+                Some(fit) => fitted(&self.overlay, fit, self.widen),
+                None => (*self.overlay).clone(),
+            };
             if layer {
                 // The canvas as it is: the layer's target is the plane.
                 native_render::ui_fit::place_hud(&mut overlay, [1.0, 1.0, 0.0, 0.0], [0.0; 2], &|_| None);

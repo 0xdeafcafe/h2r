@@ -58,13 +58,12 @@ const FLASHLIGHT: u32 = 0x0051_07e8;
 const SCENE: u32 = 0x004d_e2f4;
 /// The structure BSP index word.
 const BSP_INDEX: u32 = 0x0046_86c4;
-/// The save request words and the revert request bytes.
+/// The save request words and revert stamp.
 const SAVE_LEVEL: u32 = 0x0047_01ec;
 const SAVE_PROGRESS: u32 = 0x0047_01f0;
 const SAVE_TICK: u32 = 0x0047_01f4;
 const SAVE_STATE: u32 = 0x0047_01f8;
 const SAVING: u32 = 0x0054_7f70;
-const REVERT_BYTES: [u32; 3] = [0x0054_7f6f, 0x0054_7f75, 0x0054_7f74];
 const REVERTED_TICK: u32 = 0x004e_6090;
 /// The objectives block pointer.
 const OBJECTIVES: u32 = 0x0050_2248;
@@ -287,7 +286,7 @@ impl GameHost for GuestHost<'_> {
         })
     }
     fn request_revert(&mut self) -> HostResult<()> {
-        self.at(|m| REVERT_BYTES.iter().try_for_each(|&at| m.set_u8(at, 1)))
+        self.at(crate::game_seam::save::request_revert)
     }
     fn flashlights_allowed(&mut self) -> HostResult<u8> {
         self.at(|m| m.u8(m.u32(FLASHLIGHT)?))

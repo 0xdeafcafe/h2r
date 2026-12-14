@@ -28,12 +28,11 @@ Halo 3 supplies RING, RAMP, `GLOBALS_FEEDBACK`, its epsilon and `exposure_decode
 
 ## Dynamic's band
 
-By day the stops stay within `day_min..day_max` (half a stop either way). The band widens smoothly toward `night_min..night_max` with the night factor, and its top widens with a deep interior.
+By day the stops stay within `day_min..day_max` (half a stop either way). The band widens smoothly toward `night_min..night_max` with the night factor. A dark interior by day keeps the day's band: Halo 1 and 2 interiors are dark by design, and a band that widened with the frame's want lifted Midship to 2.7 times retail's mean brightness.
 
 | Input | Source | Effect |
 |---|---|---|
 | `night` 0..1 | `day_cycle::night_light(hour, world).night` at the clock hour (0 with no clock set), the night look's own factor | both ends lerp day to night |
-| deep interior | the stops the frame wants past `day_max` (`previous + target - measure`) | the top lerps to `night_max` as the want runs from `INTERIOR_ONSET` (1) to 3 stops past |
 
 0 stops is the retail-matched Dynamic light; the gain alone is the live light's exposure (`gpu.rs` `sun_frame`), so the map's band sets how far it moves.
 

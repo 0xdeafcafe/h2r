@@ -47,6 +47,7 @@ workspace_library(
         "//crates/formats/forge-shapes:forge-shapes",
         "//crates/formats/map:map",
         "//crates/formats/settings:settings",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -69,5 +70,6 @@ workspace_test(
         "//crates/formats/forge-shapes:forge-shapes",
         "//crates/formats/map:map",
         "//crates/formats/settings:settings",
+        "//crates/runtime/timeline:timeline",
     ],
 )

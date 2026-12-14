@@ -46,15 +46,7 @@ pub enum Step {
     /// Vehicle index, seat index and rider.
     Load(usize, usize, Rider),
 }
-/// A validated world-space command target.
-pub struct Point {
-    /// Name within its point set.
-    pub name: String,
-    /// World coordinates.
-    pub position: [f32; 3],
-    /// Yaw and pitch.
-    pub facing: [f32; 2],
-}
+pub use super::CommandPoint as Point;
 /// Source data for the tunnel and the first four Factory A driver orders.
 pub struct Plan {
     /// One to four players.

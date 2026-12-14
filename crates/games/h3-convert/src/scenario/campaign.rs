@@ -2,6 +2,7 @@
 //! See docs/games/h3/scenario.md for the boundary with script execution.
 use super::*;
 use crate::acoustics::Element;
+use crate::characters::coop_seat_role;
 use crate::structure::zone::{ActiveSlot, Geometry};
 #[path = "campaign_slots.rs"]
 mod slots;
@@ -26,6 +27,7 @@ mod objects;
 mod halo;
 pub use halo::schedule_summit;
 mod opening_threads;
+mod points;
 mod storm;
 pub use storm::schedule_storm;
 mod tsavo;
@@ -38,6 +40,8 @@ pub use workertown::{
     schedule_warehouse, schedule_warehouse_actors, schedule_workertown, schedule_workertown_waves,
 };
 
+/// Player starts every opening keeps: Chief, Arbiter and two Elites.
+const COOP_SEATS: usize = 4;
 const PROFILES: u32 = 0xf8;
 const PROFILE: usize = 0x44;
 const SCRIPTING_DATA: u32 = 0x1d8;
@@ -154,6 +158,9 @@ fn write_named_starts(
     let mut starts = Vec::new();
     let mut points = Vec::new();
     let mut bsp = None;
+    if opening.starts.len() < COOP_SEATS {
+        return Err(invalid("a co-op opening needs four player starts"));
+    }
     for (i, start) in opening.starts.iter().enumerate() {
         let section = sections
             .target(start.bsp_index)
@@ -163,15 +170,39 @@ fn write_named_starts(
         }
         let mut b = Block::zeroed(layout.stride as usize);
         put3(&mut b, 0, start.position);
+        // Seat 0 starts with the co-op Chief's profile (`chief_coop_initial`);
+        // the other seats take none of their own.
+        let profile = if i == 0 {
+            i16::try_from(opening.coop_profile).map_err(|_| invalid("co-op profile index out of range"))?
+        } else {
+            coop_start::NO_PROFILE
+        };
         b.put_f32(0xc, start.facing[0])
             .put_u16(start::BSP, section)
-            .put_u16(0x2c, start.player_type);
+            .put_u16(0x2c, start.player_type)
+            .put_u16(coop_start::PROFILE, profile as u16);
         starts.push(b);
 
         // H2's player start stores only yaw. A named H2 scripting point
         // holds the complete authored pose without changing the flag pose.
         let mut p = Block::zeroed(0x3c);
         name32(&mut p, 0, &point_name(i)?)?;
+        put3(&mut p, 0x20, start.position);
+        p.put_u16(0x2c, u16::MAX)
+            .put_u32(0x30, u32::MAX)
+            .put_f32(0x34, start.facing[0])
+            .put_f32(0x38, start.facing[1]);
+        points.push(p);
+    }
+    // One scripting point per seat names the role it plays (the body is
+    // `characters::h3_coop_seat_body`; the starting profile is the start's
+    // own `coop_start::PROFILE`).
+    for (seat, start) in opening.starts.iter().enumerate() {
+        let role = coop_seat_role(start.player_type)
+            .ok_or_else(|| invalid(format!("seat {seat} has player type {}", start.player_type)))?;
+        let name = format!("coop{seat}_{role}");
+        let mut p = Block::zeroed(0x3c);
+        name32(&mut p, 0, &name)?;
         put3(&mut p, 0x20, start.position);
         p.put_u16(0x2c, u16::MAX)
             .put_u32(0x30, u32::MAX)

@@ -44,6 +44,7 @@ fn source() -> BipedSource {
         hand_markers: [None, None],
         hud: Some(k(b"nhdt", "halo3\\ui\\chud\\spartan_h3_hud")),
         numbers: None,
+        actor_colours: None,
         materials: (None, None),
         melee: Vec::new(),
         melee_empty: Vec::new(),
@@ -102,6 +103,39 @@ fn spartan_biped_takes_its_model_over_the_template() {
     assert!(matches!(out.at("unit.camera_field_of_view"), Some(Val::Float(f)) if *f == 1.2));
     assert!(matches!(out.at("unit.camera_marker_name"), Some(Val::String(Str::Text(m))) if m == "head"));
     assert_eq!(losses, vec!["unit.left_hand_node: the model has no marker left_hand_halo2".to_owned()]);
+}
+
+#[test]
+fn actor_colours_keep_named_and_unrestricted_choices_over_the_template() {
+    let mut bytes = vec![0; 0x550];
+    word(&mut bytes, 0x30, 1);
+    block(&mut bytes, 0xd4, 2, 0x4e0);
+    block(&mut bytes, 0x4e0, 2, 0x510);
+    word(&mut bytes, 0x510 + 0x1c, 2);
+    float(&mut bytes, 0x510, 0.75);
+    float(&mut bytes, 0x530, 0.25);
+    for (i, v) in [0.2, 0.4, 0.6, 0.1, 0.9, 0.8].into_iter().enumerate() {
+        float(&mut bytes, 0x514 + 4 * i, v);
+    }
+    let root = read(&mut Mem(bytes), "bipd").root;
+    let mut src = source();
+    src.actor_colours = actor_colours::read(&root, |id| match id {
+        1 => Some("minor".into()),
+        2 => Some("captain".into()),
+        _ => None,
+    }).unwrap();
+    let (tag, _) = spartan_biped(&template_tag(), &src).unwrap();
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let out = defs::decode(d, &tag).unwrap();
+    assert_eq!(out.at("unit.obje.default_variant"), Some(&Val::text("minor")));
+    let Some(Val::Block(rows)) = out.at("unit.obje.change_colors[0].initial_permutations") else { panic!() };
+    assert_eq!(rows[0].get("variant_name"), Some(&Val::text("captain")));
+    assert_eq!(rows[0].get("weight"), Some(&Val::Float(0.75)));
+    assert_eq!(rows[0].get("color_lower_bound"), Some(&Val::floats(&[0.2, 0.4, 0.6])));
+    assert_eq!(rows[0].get("color_upper_bound"), Some(&Val::floats(&[0.1, 0.9, 0.8])));
+    assert_eq!(rows[1].get("variant_name"), Some(&Val::String(Str::Null)));
+    assert_eq!(out.at("unit.obje.change_colors[1].initial_permutations"), Some(&Val::Block(vec![])));
+    assert!(actor_colours::read(&root, |_| None).is_err());
 }
 
 #[test]
@@ -164,6 +198,32 @@ fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
         let (tag, losses) = spartan_biped(&template, &c.biped).unwrap();
         assert_eq!(tag.tree().unwrap().format, TagFormat::Halo3);
         assert!(!losses.iter().any(|l| l.contains("node_index")), "{}: {losses:?}", unit.role);
+        if matches!(unit.role, "brute" | "jackal") {
+            let id = set.main.find_tag(unit.biped, h3_map::FourCc::new("bipd").unwrap()).unwrap();
+            let authored = set.main.read_typed(id).unwrap();
+            let expected = authored.root.block("change_colors").unwrap();
+            let def = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+            let decoded = defs::decode(def, &tag).unwrap();
+            let Some(Val::Block(channels)) = decoded.at("unit.obje.change_colors") else { panic!() };
+            if unit.role == "brute" {
+                assert_eq!(decoded.at("unit.obje.default_variant"), Some(&Val::text("minor")));
+            }
+            let (slots, ranks) = if unit.role == "brute" { (2, 12) } else { (3, 2) };
+            assert_eq!((channels.len(), expected.len()), (slots, slots));
+            for (channel, source) in channels.iter().zip(expected) {
+                let Some(Val::Block(actual)) = channel.get("initial_permutations") else { panic!() };
+                let rows = source.block("initial_permutations").unwrap();
+                assert_eq!((actual.len(), rows.len()), (ranks, ranks));
+                for (out, row) in actual.iter().zip(rows) {
+                    let name = set.main.string_id(row.int("variant_name").unwrap() as u32).unwrap();
+                    assert_eq!(out.get("variant_name"), Some(&Val::text(name)));
+                    assert_eq!(out.get("weight"), Some(&Val::Float(row.float("weight").unwrap())));
+                    for key in ["color_lower_bound", "color_upper_bound"] {
+                        assert_eq!(out.get(key), Some(&Val::floats(row.floats(key).unwrap())));
+                    }
+                }
+            }
+        }
         // Crewmen share the Marine rig on the disc.
         let graph = if unit.role == "crewman" { r"objects\characters\marine\marine" } else { unit.biped };
         let model = check_character_chain(&c, graph);
@@ -172,10 +232,25 @@ fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
             let Some(Val::Block(variants)) = model.at("variants") else { panic!("missing Brute variants") };
             assert_eq!(variants.len(), 12);
             assert_eq!(variants[11].get("name"), Some(&Val::text("captain_major")));
-            assert_eq!(losses.iter().filter(|(_, why)| why.contains("omitted with instanced meshes")).count(), 12);
+            assert!(!losses.iter().any(|(_, why)| why.contains("omitted with instanced meshes") || why.contains("instance_placements")));
+            let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+            let body = defs::decode(d, &tag).unwrap();
+            let Some(Val::Block(channels)) = body.at("unit.obje.change_colors") else { panic!() };
+            for variant in variants {
+                let rank = variant.get("name").unwrap();
+                for channel in channels {
+                    let Some(Val::Block(rows)) = channel.get("initial_permutations") else { panic!() };
+                    assert_eq!(rows.iter().filter(|row| row.get("variant_name") == Some(rank)).count(), 1);
+                }
+                let Some(Val::Block(regions)) = variant.get("regions") else { panic!() };
+                let attached = regions.last().unwrap();
+                assert_eq!(attached.get("region"), Some(&Val::text(crate::model::instances::REGION)));
+                assert!(matches!(attached.get("permutations"), Some(Val::Block(p)) if !p.is_empty()));
+            }
         } else if unit.role == "jackal" {
-            assert!(losses.iter().any(|(_, why)| why.contains("sandbox body uses the default variant")
-                && why.contains("unsupported state")), "Jackal losses: {losses:?}");
+            let Some(Val::Block(variants)) = model.at("variants") else { panic!("missing Jackal variants") };
+            assert_eq!(variants.len(), 4);
+            assert_eq!(variants[3].get("name"), Some(&Val::text("major")));
         }
     }
 }
@@ -732,7 +807,7 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     let out = sheet.tags.iter().find(|t| &t.key.group.0 == b"matg").unwrap().to_store().unwrap();
     assert_eq!(out.tag.tree().unwrap().format, TagFormat::Halo3, "matg·h3");
     let m = defs::decode(Defs::builtin().group(FourCC(*b"matg")).unwrap(), &out.tag).unwrap();
-    let Some(Val::Block(info)) = m.at("block_130") else { panic!("player information") };
+    let Some(Val::Block(info)) = m.at("player_information") else { panic!("player information") };
     assert_eq!(info[0].at("first_person_idle_time"), Some(&Val::floats(&[15.0, 45.0])));
     near(float_at(&info[0], "first_person_skip_fraction"), 0.75, "skip idle pose");
     near(float_at(&m, "h3_stun_movement_penalty"), 0.8, "stun movement penalty");
@@ -746,7 +821,7 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     near(float_at(&c[0], "seconds_to_full_speed"), 0.8, "seconds_to_full_speed");
     near(float_at(&c[0], "decay_rate"), 2.0, "decay_rate");
     near(float_at(&c[0], "full_speed_multiplier"), 1.0, "full_speed_multiplier");
-    let Some(Val::Block(f)) = m.at("block_140") else { panic!("falling damage") };
+    let Some(Val::Block(f)) = m.at("falling_damage") else { panic!("falling damage") };
     near(float_at(&f[0], "maximum_falling_distance"), 14.0, "maximum_falling_distance");
     let Some(Val::Block(t)) = m.at("damage_table") else { panic!("damage table") };
     assert_eq!(t.len(), 2, "two damage tables");
@@ -876,7 +951,7 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
     apply_shield_looks(&mut r, &mut refs, looks, true).unwrap();
     let tag = |refs: &mut h1_store::Refs, g: &[u8; 4], p: &str| Val::tag(FourCC(*g), refs.id(&TagKey::new(FourCC(*g), p)));
     for (path, g, p) in [
-        ("shad_ref_94", b"shad", "objects\\characters\\masterchief\\shaders\\active_camo"),
+        ("active_camo_shader", b"shad", "objects\\characters\\masterchief\\shaders\\active_camo"),
         ("new_damage_info[0].overshield_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_overshield"),
         ("new_damage_info[0].overshield_first_person_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_overshield_fp"),
         ("new_damage_info[0].shield_damaged_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_plasma_shield"),
@@ -892,13 +967,16 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
     let mut bare = defs::default_record(d);
     apply_shield_looks(&mut bare, &mut refs, &ELITE_LOOKS, false).unwrap();
     let want = tag(&mut refs, b"shad", "objects\\characters\\elite\\shaders\\active_camo");
-    assert_eq!(bare.at("shad_ref_94"), Some(&want));
+    assert_eq!(bare.at("active_camo_shader"), Some(&want));
 }
 
 #[test]
 #[ignore = "reads the Halo 3 and Halo 2 discs"]
 fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
-    actor_models("010_jungle", CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS));
+    actor_models(
+        "010_jungle",
+        CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS).chain([JACKAL_ACTOR]),
+    );
 }
 
 #[test]
@@ -958,4 +1036,18 @@ fn control_room_monitor_uses_its_native_sentinel_team_only() {
     r.set("unit.default_team", Val::Enum(2)).unwrap();
     let wrong = defs::encode(d, key, &r, Region::Metadata).unwrap();
     assert!(spartan_biped(&wrong, &src).is_err());
+}
+
+#[test]
+fn coop_seats_play_chief_arbiter_and_two_elites() {
+    assert_eq!(h3_coop_seat_body(0), CHIEF.biped);
+    assert_eq!(h3_coop_seat_body(1), ARBITER_SEAT_BIPED);
+    assert_eq!(h3_coop_seat_body(2), ELITE.biped);
+    assert_eq!(h3_coop_seat_body(3), ELITE.biped);
+    assert_eq!(h3_coop_seat_body(4), ELITE.biped);
+    assert_eq!(
+        [0, 1, 4, 4].map(coop_seat_role),
+        [Some("chief"), Some("arbiter"), Some("elite"), Some("elite")]
+    );
+    assert_eq!(coop_seat_role(2), None);
 }

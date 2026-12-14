@@ -72,17 +72,21 @@ In the bundle each instance's elements are one stream (`Stream`, `StreamData::Ha
 
 ## A two-BSP campaign zone
 
-`crates/games/h3-convert/src/lighting/zone.rs` links the two source bundles to the composed structure before the importer writes its materials and water. It selects each lighting row by scenario BSP index. Both imports must match their source structure checksums and agree on the map, exposure, exposure weights and sky sun.
+`crates/games/h3-convert/src/lighting/zone.rs` links each zone’s source bundles to the composed structure before the importer writes its materials and water. It selects each lighting row by scenario BSP index. Imports must match their source structure checksums and agree on the map and exposure settings. When their sky suns differ, the starting or retained member selects the sun.
 
 | Reference in the second BSP | Offset in the zone |
 |---|---|
 | Cluster chart | First BSP's source cluster count, excluding spill sections |
 | Instance chart | First BSP's placement count, including unlit placements |
 | Page chart, shader key, mesh or water page | First BSP's page count |
-| Stream chart | First BSP's stream count |
-| Vertex-lit mesh or decal coordinate | First BSP's stream texel count, with row wrap in the shared atlas |
+| Stream chart | Stream count preceding the member in the packed order |
+| Vertex-lit mesh or decal coordinate | Stream texel count preceding the member in the packed order, with row wrap in the shared atlas |
 
-The linker checks each spill section against its parent cluster and updates each referenced vertex once. Page UVs stay local to the page. The zone bundle occupies output BSP 0 and carries the composed structure checksum. Its state hash covers that checksum, both source hashes in member order, the page and stream sizes and the remapped charts.
+`lighting/zone/layout.rs` estimates the section bytes shared across a campaign route. When it improves reuse, the linker rotates the render material table and vertex lighting atlas so a recurring BSP comes first. All collision slots of the zone use the same order.
+
+The tables stay dense and the map writer shares only byte-identical sections. Cluster, instance and page indices retain scenario order.
+
+The linker checks each spill section against its parent cluster and updates each referenced vertex once. Page UVs stay local to the page. Each output slot’s structure, navigation and bundle share a checksum that identifies the packing order. The bundle state hash covers that checksum, the source hashes in member order, the page and stream sizes and the remapped charts.
 
 ## The bundle
 

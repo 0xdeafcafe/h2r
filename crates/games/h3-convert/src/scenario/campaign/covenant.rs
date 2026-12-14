@@ -14,8 +14,42 @@ pub use tower::schedule_tower;
 #[cfg(test)]
 pub(crate) use tower::check_tower;
 
-// Missing item graphs are already reported by objects::write. Never create
-// an object at a stale name index or substitute another sandbox's vehicle.
+// The name table keeps holes when an export fails. A script must still
+// resolve each referenced name to its own placement and creation policy.
+fn check_placement(
+    root: &Block,
+    index: usize,
+    name: &str,
+    kind: BlockKind,
+    scripted: bool,
+) -> Result<()> {
+    let stride = OBJECT_NAME_STRIDE as usize;
+    let row = table(root, OBJECT_NAMES, stride)?
+        .chunks_exact(stride)
+        .nth(index)
+        .ok_or_else(|| invalid(format!("missing Covenant object {name}")))?;
+    if name.len() >= 32 || !row.starts_with(name.as_bytes()) || row[name.len()] != 0 {
+        return Err(invalid(format!("wrong Covenant object name at {index}")));
+    }
+    let (ty, slot) = (word(row, 0x20), word(row, 0x22));
+    let layout = block(kind);
+    if slot == u16::MAX || layout.object_type.map(|v| v as u16) != Some(ty) {
+        return Err(invalid(format!("unbound Covenant object {name} at {index}")));
+    }
+    let stride = layout.stride as usize;
+    let placement = table(root, layout.offset, stride)?
+        .chunks_exact(stride)
+        .nth(usize::from(slot))
+        .ok_or_else(|| invalid(format!("missing Covenant placement {name}")))?;
+    // Never-placed objects cannot be created by either route.
+    if usize::from(word(placement, placement::NAME)) != index
+        || word(placement, placement::FLAGS) & 0x41 != u16::from(scripted)
+    {
+        return Err(invalid(format!("invalid scripted Covenant placement {name}")));
+    }
+    Ok(())
+}
+
 fn create(
     n: &mut Syntax,
     tail: usize,
@@ -24,30 +58,7 @@ fn create(
     name: &str,
     kind: BlockKind,
 ) -> Result<usize> {
-    let stride = OBJECT_NAME_STRIDE as usize;
-    let row = table(root, OBJECT_NAMES, stride)?
-        .chunks_exact(stride)
-        .nth(index)
-        .ok_or_else(|| invalid(format!("missing Covenant object {name}")))?;
-    if !row.starts_with(name.as_bytes()) || row[name.len()] != 0 {
-        return Err(invalid(format!("wrong Covenant object name at {index}")));
-    }
-    let (ty, slot) = (word(row, 0x20), word(row, 0x22));
-    if (ty, slot) == (u16::MAX, u16::MAX) {
-        return Ok(tail);
-    }
-    let layout = block(kind);
-    let stride = layout.stride as usize;
-    let placement = table(root, layout.offset, stride)?
-        .chunks_exact(stride)
-        .nth(usize::from(slot))
-        .ok_or_else(|| invalid(format!("missing Covenant placement {name}")))?;
-    if layout.object_type.map(|v| v as u16) != Some(ty)
-        || usize::from(word(placement, placement::NAME)) != index
-        || word(placement, placement::FLAGS) & 1 == 0
-    {
-        return Err(invalid(format!("invalid scripted Covenant placement {name}")));
-    }
+    check_placement(root, index, name, kind, true)?;
     let (call, arg) = n.typed_call(46, "object_create", 4);
     let token = n.token(name);
     let target = n.push(56, 56, 9, token, index as u32);

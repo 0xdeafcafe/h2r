@@ -31,7 +31,7 @@ pub(crate) static INDEX: Index = Index {
             hidden: false,
             rows: &[
                 ("agent CALL", "call a running game's agent API"),
-                ("studio CALL", "call Studio's agent API (the open window or `h2-editor --serve`)"),
+                ("studio [CALL]", "open Studio and prepare the game, or send a call to a running editor"),
                 ("rules", "write, check and run game type scripts"),
                 ("variants", "make .h2variant files from records, saves or scripts"),
                 ("forge build|check|looks", "build, check or list Forge maps"),
@@ -340,7 +340,7 @@ pub(crate) static EMIT: Help = Help {
     commands: &[],
     options: &[
         ("--out <DIR>", "where to write (default: $TMPDIR/h2gen)"),
-        ("--arch <TARGET>", "host|all|arm64|x86_64|tvos|ios|android|windows|x86_64-linux (default: host)"),
+        ("--arch <TARGET>", "host, all, arm64, x86_64, tvos, ios, android, windows or x86_64-linux (default: host)"),
         ("--jobs <N>", "compile this many objects at once"),
         ("--no-build", "generate the C and stop"),
         ("--run-entry", "run the entry through the generated code"),

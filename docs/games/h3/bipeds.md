@@ -18,37 +18,33 @@ Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-re
                                                                                  └─ victim bipd·h3 ─► h3_sim::hit (aftermath)
 ```
 
-The native simulation runs Halo 3 movement in Rust using equations
-derived from the Xbox 360 `default.xex`. When the movement model is
-`halo3`, a biped marked for Halo 3 uses its own movement, shield and
-damage values on any map. Halo 2 handles damage calculations, input,
-seats, animation, networking and HUD display.
+The Rust simulation uses movement equations from the Xbox 360 `default.xex`.
+Under `halo3`, a marked biped uses its own movement, shield and damage values
+on any map. Halo 2 handles damage calculations, input, seats, animation,
+networking and the HUD.
 
 ## Which objects
 
-The match picks one movement model; each biped and vehicle then runs that
-game's step when its definition carries that game's data. The rule is
-shared with Halo 1 ([h1-physics.md](../h1/physics.md), "Which objects").
+The match and object format [select the movement step](../h1/physics.md#which-objects).
 
 | Step | Rule |
 |---|---|
 | Movement model | the sandbox's `movement` field (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none; a mix takes its gameplay axis's), carried in the image entry and read at each game start (`loaded_map::republish`, `tag_store::start_movement`) into the match's `MovementModel`; a rules capability may override it before the first tick (`movement::rules_override`; the first dispatch seals it) |
 | Dispatch | one, in `sim-objects`: a biped or vehicle resolves the model; with that game's data it runs that game's step every tick and Halo 2's update is skipped |
 | Halo 3's data | the `bipd·h3` format marker and the `bipd` extension |
-| Without the data | a biped takes the match's numbers: the movement table the match's Halo 3 globals carry (`h3_biped_movement`, the Spartan's numbers), so Halo 2's Spartan moves by Halo 3's under `halo3` (below). With no table in the globals: a named gap, logged once per definition and listed by `check.run`; Halo 2's update runs |
+| Without the data | a biped takes the match's numbers: the movement table the match's Halo 3 globals carry (`h3_biped_movement`, the Spartan's numbers), so Halo 2's Spartan moves by Halo 3's under `halo3` (below). With no table, a unit bound to an actor and no player uses the sole registered biped step claiming its format. Otherwise `check.run` lists a gap once per definition and Halo 2’s update runs |
 | Shields and damage | the same `MovementModel` and the victim's data pick Halo 3's maths; the weapon's `jpt!` extension supplies Halo 3's damage fields (choice 3) |
 | Vehicles, weapons, projectiles, items from Halo 3 | Halo 2's update ([vehicles.md](vehicles.md)); not this system |
 
-If a biped lacks Halo 3 movement data, `MovementTable::applied_to` overlays
-the match’s movement values on its record. With `bipeds=halo2` and
-`gameplay=halo3`, the Spartan keeps Halo 2’s appearance and collision shape
-and moves like a Halo 3 Spartan. The host reads the selected globals tag
-through `BipedHost::step_match_movement` and `movement::Data::globals`.
+For bipeds without Halo 3 movement data, `MovementTable::applied_to` uses
+the match globals from `BipedHost::step_match_movement` and `movement::Data::globals`.
+With `bipeds=halo2` and `gameplay=halo3`, the Spartan keeps Halo 2’s appearance
+and collision shape and moves like a Halo 3 Spartan.
 
-Vehicles keep their own values. Halo 3 vehicles use their own behaviours with
-`gameplay=halo3` or native Gameplay on a Halo 3 level. Halo 1 and Halo 2 Gameplay
-run Halo 2’s update on the converted fields. See `movement::vehicle_game`,
-`vehicle_behaviour` and [vehicles.md](vehicles.md).
+Halo 3 vehicles use their own values and behaviour with `gameplay=halo3` or
+native Gameplay on a Halo 3 level. Halo 1 and Halo 2 Gameplay run Halo 2’s
+update on the converted fields. See `movement::vehicle_game`, `vehicle_behaviour`
+and [vehicles.md](vehicles.md).
 
 The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_elite`). Under `movement: halo2` they use Halo 2's update on their retail fields. Under `halo3` they use Halo 3's movement step.
 
@@ -66,27 +62,30 @@ The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_el
 
 The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
 
+`characters/actor_colours.rs` copies named AI colour palettes from `bipd +0xd4` to Halo 2’s `unit.obje.change_colors` at `+0xac`. The [object shader](material-inputs.md#change-colours) receives the Brute’s two channels of twelve ranks and the Jackal’s three channels of minor and major colours. Each channel keeps its permutation order, names, weights and RGB bounds. Players and actors without named permutations keep their template channels.
+
 `ai::warehouse_carrier` and `ai::lakebed` read Floodgate's carrier, combat forms and Stalker from `050_floodvoi`. The carrier has its own biped and inherits from `ai\generic`. Each graph requires the matching exported units from this mission. The carrier and lakebed graphs can succeed independently.
 
 `ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.
 
 `ai::control_room` reads the Monitor and Johnson from this mission. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph, with a single rigid body and no joints for its one solid shell. Its Halo 3 Guilty team maps to the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
 
+The Jackal keeps its minor, shieldless, sniper and major variants in source order, with the authored shield permutations on minors and majors. Halo 2 cannot express the unshielded condition on the inactive permutation. The importer reports and omits that visual transition so it cannot hide a shield at spawn.
+
 `ai::storm` reads both Marine models and the Jackal, Grunt and Brute promotion graphs from `040_voi`.
-`ai::grunt_camp` extends the Grunt and Brute graphs from `ai::jungle_walk` with a captain that promotes to the existing major and with the Jackal, its major and its sniper variant. Path A reuses this graph and the Marine sergeant from Chief’s Crater. Ranks without matching Halo 2 characters use the corresponding major or captain behaviour tables. The exporter reports the captain’s grenade restriction and missing Brute armour instances while retaining the base variants and their states.
+`ai::grunt_camp` extends the Grunt and Brute graphs from `ai::jungle_walk` with a captain that promotes to the existing major and with the Jackal, its major and its sniper variant. Path A reuses this graph and the Marine sergeant from Chief’s Crater. The importer uses major or captain behaviour tables for unmatched ranks, records the captain’s grenade restriction and retains the rank-specific Brute armour, variants and states.
 
 Halo 2 supplies styles and the other behaviour tables, including combat. The conversion reports losses for unmapped settings, including hero and revival behaviour, multiple voice choices and activity objects. The character tags alone do not activate squads.
 
 ## Data read from Halo 3
 
-The converter reads Halo 3's tags through `h3-map`'s definitions and
-writes each number to the converted tags. A Halo 3 field with a Halo 2
-field of the same name and meaning goes to that retail byte; a field
-Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
-[the research note](notes/2026-12-06-h3-bipeds-research.md#halo-3-tag-fields).
+The converter reads Halo 3 tags through `h3-map`. It writes compatible
+values to Halo 2’s retail fields and keeps extra fields in the `bipd`
+extension. See [the research note](notes/2026-12-06-h3-bipeds-research.md#halo-3-tag-fields).
 
 | Halo 3 source | Fields the system reads | Lands in |
 |---|---|---|
+| `bipd +0x30` and `+0xd4` | default variant and [actor colours](material-inputs.md#change-colours) | retail `obje.default_variant` and `obje.change_colors` for actors with named colour permutations |
 | `bipd` biped part `+0x30c..+0x37c` | turning speeds and threshold, `biped_flags`, jump velocity, soft and hard landing times and velocities, death landing velocity, stun duration, crouch transition time and velocity | retail `bipd +0x1ec..+0x250` |
 | `bipd +0x338..+0x358` | standing and crouching eye heights (0.62 and 0.45 world units for both multiplayer bipeds), crouch transition time, camera interpolation angles, movement scales and exclusion distance | retail `+0x218..+0x238`. On foot, `0xcafc0` interpolates the heights by the crouch fraction at unit `+0x2c4` and applies the unit scale at `+0xa0` |
 | `bipd` character physics `+0x38c..+0x3fc` | `biped_flags_2`, standing and crouching height, radius, mass, living and dead materials, slope angles with their cosines and sines, uphill and downhill scales | retail `+0x264..+0x2c8`; flag bits Halo 2 lacks to the extension |
@@ -96,7 +95,7 @@ Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
 | `unit` | stunned movement threshold, melee damage references (per hit, lunge, landing) | retail: Halo 2's `unit` has each (`stunned_movement_threshold` at `+0x128`) |
 | `hlmt +0x88` `new_damage_info` | maximum body and shield vitality, minimum stun damage, stun and recharge times, recharge fraction, shield damaged threshold, damage sections, recharge velocities | retail: Halo 2's `new_damage_info` (`hlmt +0x60`) has each under the same name; the flag bits Halo 2 lacks go to the `hlmt` extension (choice 2) |
 | `matg +0x158` `player_information` | stun movement penalty (`+0x34`), the jump's penalty (`+0x38`), stun time bounds; the walking, running and sneaking speeds are carried but not read on the player's path (root motion sets the speed) | the globals sheet's `matg` extension (choice 2) |
-| `matg +0x158` `player_information` | first-person idle time bounds (`+0x48`) and skip fraction (`+0x50`) | the sheet and the level's Halo 2 `block_130` at `+0x94` and `+0x9c` |
+| `matg +0x158` `player_information` | first-person idle time bounds (`+0x48`) and skip fraction (`+0x50`) | the sheet and the level's Halo 2 `player_information` block at `+0x94` and `+0x9c` |
 | `matg +0x104` `player_control` | the full-speed ramp (`seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier`) | the globals sheet: Halo 2's `player_control` fields of the same names |
 | `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet: distances and the three fall speeds in Halo 2's `+0x140` block (`harmful_falling_distance`, `maximum_falling_distance`, the floats at `+0x5c`), the six damage effects in the `matg` extension |
 | `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet: Halo 2's `+0xd0` damage table (tables, groups, armour modifiers) |
@@ -174,14 +173,14 @@ reader never reads Halo 1's bytes
 The `matg` Halo 3 extension (`0x284..0x304`, `defs/matg.txt`) holds what
 Halo 2's `matg` has no field for: Halo 3's `player_information` as fifteen
 floats (`h3_walking_speed` to `h3_maximum_stun_time`, `0x288..0x2c4`, beside
-`block_158`) and the six falling damage effects (`h3_falling_damage`,
+`player_information`) and the six falling damage effects (`h3_falling_damage`,
 `h3_jumping_damage`, `h3_soft_landing_damage`, `h3_hard_landing_damage`,
 `h3_script_damage`, `h3_distance_damage`, `0x2c4..0x2f4`, beside
-`block_140`), each a `jpt!` converted like a weapon's, and the Spartan's
+`falling_damage`), each a `jpt!` converted like a weapon's, and the Spartan's
 movement numbers (`h3_biped_movement`, one element of sixteen floats named as
 the `bipd` fields: jump velocity, the landing times and velocities, stun
 duration, crouch transition velocity, the slope scales and angles, ground
-adhesion, airborne reaction time, gravity scale; `0x2fc`, beside `block_158`;
+adhesion, airborne reaction time, gravity scale; `0x2fc`, beside `player_information`;
 `h3_convert::player_globals::movement`) for the match's table. It is the globals
 sheet (`h3_convert::player_globals`, key `halo3\globals\globals.matg`), a
 loose `matg` read through `defs`.
@@ -306,6 +305,7 @@ match's `movement` model: `halo2` runs Halo 2's character physics,
 | velocity solve: root motion, slope scale, acceleration limit, adhesion push | `0x820e7a38`, `0x822b19f8` | ported |
 | leaving the ground | `0x82385508` | `h3_sim::biped::ground_mode` switches to airborne and clears the retained normal on a successful launch. A walk off an edge keeps the normal until `air::leaves_ground` expires (five ticks at the default reaction time). [Slayer jump and gravity](notes/2026-12-06-h3-bipeds-air-and-dead.md#gravity) |
 | ground from contacts | `0x820e7498` | ported (`h3_sim::contact`): the contacts reach the step through `StepHost::contacts` |
+| level floor contact | Havok resolves penetration | `h3_sim::contact::fit_floor` limits the host's downward move to the gap beneath the feet. An overlap recovers through the swept move at up to one ground acceleration increment per tick. The fit requires a current flat, stationary contact and leaves moving supports, slopes and launches to the usual solve. |
 | integration and contacts | Havok's world step on the `bipd` `pill_shapes` | built: `sim_collision::pill` (a pill swept and slid over the convex hulls, its contacts); the engine host calls it and fills `StepHost::contacts` ([The engine host](#the-engine-host)) |
 | about-to-land ray | `0x8209d600` in `0x82386188` | a `sim-collision` ray |
 | moving ground | `0x8225a478`, `0x8209fcb8` | the ground object's velocity from Halo 2's support velocity (`109e00`, `BipedHost::step_ground_velocity`); the ground tick solves against the velocity relative to it and adds it back (`h3_sim::ground::tick`); the carry cap `0x820e81e4`/`0x820e83c0` is `h3_sim::ground::carry_cap`, applied by the tick when the host fills `Motion::ground_carry` (it does, see the gaps table) |
@@ -453,8 +453,7 @@ Named gaps (each logs once, never silently neutral):
 
 ### What the live host does for a request
 
-`BipedCalls::step_request` (`crates/engine/sim-bridge/src/sim_biped.rs`).
-"Falling element" is the game globals' falling damage element,
+`BipedCalls::step_request` in `crates/engine/sim-bridge/src/sim_biped.rs` uses the game globals' falling damage element
 `[[matg] + 0x144]` (block `+0x140`; its references at `+0x10` and `+0x24`,
 `tag-defs-data/defs/matg.txt`). Network mode 4 is `[game globals + 0xc]`.
 
@@ -464,6 +463,7 @@ Named gaps (each logs once, never silently neutral):
 | `ExitSeat`, `Eject` | action `1e` through `e68c0` (`biped::state::action`), the exit the biped update's seat timer raises | not in network mode 4. Halo 2 has no separate ejection here: both take the plain exit |
 | `Remove` | `object_delete` `b8540` | marks the object deleted and unlinks it; the slot stays live for the rest of the update, as when `e3700` deletes a fallen biped. Not in network mode 4 |
 | `FallingDamage { scale }` | the falling effect at `+0x14` in an unowned packet (`d6660`, `d7b80`), with share `+0x54` set to `scale` and forced depletion clear | `d9b60` weighs the damage's range against its lower bound by the share (`d6660` leaves 1). Not in network mode 4, nor when the element names no effect |
+| `CheckTerminalFall` | `e3700` after the host places the biped | A descending Halo 3 airborne step requests the host's check. It uses the final velocity, the active falling element's `+0x5c` limit and the unit's immunities. Network mode 4 skips it. |
 | `TerminalDamage` | the distance effect at `+0x28`, full share, owner set by `d66d0` and forced depletion set (packet `+4` bit 2) | the effect and packet `dd990` and `e3700` send. Not in network mode 4 |
 
 ## Tests

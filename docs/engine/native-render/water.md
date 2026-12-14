@@ -39,6 +39,12 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
+The importer reads only the constants selected by each water option. Painted foam uses the global shape map's blue channel and both foam textures with their own transforms and scroll. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
+
+For `waveshape=bump` the importer keeps the two wrapping normal maps, their transforms and their independent scrolls. Both wave slots hold `Layout::Flat` maps, which selects `Look::paired_normals`.
+
+The base scroll occupies the unused slope range (`NORMAL_SCROLL`), and the detail scroll uses `SLOPE_SCROLL`. Inactive array animations have no effect. The damping distance comes from the template or the method's fixed `wave_visual_damping_distance` value. Missing damping or either missing normal refuses the look.
+
 ### Halo 2
 
 Halo 2 has no water pack file: the load lifts the water out of the BSP it has read (`native_world_glue`, beside the Halo 3 pack's install). A transparent part whose material's shader names a template in a `water` folder (`world::is_water_template`: `water_pool`, `water_pool_static`, the lakes') is a water surface. `native_water_h2::discover` reads each such shader's compiled postprocess and decodes its maps through the world's stage decoder; `build` makes the `Pack` and an in-memory texture pack from them. A converted Halo 1 `swat` lands on `water_pool` (`h1_contract::shader::is_water_template`), so a Halo 1 level's water takes the same path.
@@ -124,13 +130,22 @@ A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add 
 
 ### Presets
 
-Placed water may take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
+Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
 
 | Preset | Built by | Draws through | Maps |
 |---|---|---|---|
 | `halo1` | `native_water_h2::look_of` of a Halo 1 shader, the ripples from `h1_render::preset_water_ripples` through `h1_slopes` | four slope layers scrolling at their own angles and speeds over the aux slope; refraction 0 with bank alpha 1 over a constant depth (water value 1), so a teal tint covers the scene behind at 0.62 and nothing bends; the cube by the look's Fresnel (`FRESNEL_COEFFICIENT` 0.3, power 2.5); `cube_reflection`, so never a mirror | a 128 ripple bump, a 32 cube of a cool, hazy sky |
 | `halo2` | `native_water_h2::look_of` of a Halo 2 pool shader, unchanged | refraction 2 (the fixed bump offset), a clear body, the cube by Halo 2's linear ramp; no waves, no colour | a 256 bump of tighter crossing ripples, a 32 cube of a warm late sky |
 | `halo3` | `h3_render::water::style::make` | amplitude 0.05 over the displacement array: crests rise about 0.12 units, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
+
+For a flat lake with the Halo 3 preset, `native_water_authored::surfaces::paint`
+uses world XY at `UV_PER_UNIT` with the same tangent frame as placed
+rectangles. Adjacent parts share the wave phase and displacement direction
+even across seams in their source textures.
+
+Sloped surfaces keep their
+own mapping. Original restores the source mapping and reflection mode on
+reload. Presets affect drawing only.
 
 The bumps and Halo 3's arrays are sums of sines with whole cycles across a tile, each read from one sine table at whole indices, so they tile without a seam. Halo 3's sines also turn whole times over the 16 slices, so the 8 s main and 5.3 s aux loops have no seam.
 
@@ -163,6 +178,10 @@ Vertex (`static_per_pixel`'s vertex shader):
 3. Two fetches of the displacement array: the main at the uv through its transform, slice `time_warp`; the aux through the slope array's transform, slice `time_warp_aux`. Each texel is `(g, r, b) * range - range / 2` (forward, side, up).
 4. `d = (main * wave_height + aux * wave_height_aux) * amplitude / sqrt(max scale)`; forward times `choppiness_backward` where it leans back, `choppiness_forward` ahead; side times `choppiness_side`; both times the shape's choppiness; up times the shape's height.
 
+With paired normals, the vertex stage skips array displacement and retains ripple lift. The pixel stage reads signed XY from each normal map and limits each vector to unit length. It adds the vectors and divides by the base normal's reconstructed Z, clamped to at least 0.01 (`water.wgsl` and `water::reference::paired_slope`).
+
+Lighting divides this slope by the level of detail before adding ripple slope. Refraction uses the full slope plus ripple slope, multiplied by `clamp(1 + ripple.x + ripple.y, 0.3, 2.1)`.
+
 Pixel:
 
 1. Three slopes from the slope array: main, aux, detail (the main's coordinates and slice scaled by `detail_slope_scale`). `slope = aux * sqrt(shape h_aux) + detail * steepness + main * sqrt(shape h)`, over the level of detail `max(distance / wave_visual_damping_distance, 1)`; the refraction's uses `max(sqrt(shape h), minimal_wave_disturbance)`.
@@ -179,7 +198,9 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 
 ### Drawing
 
-`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. Its record (the level's game's draw, `h3_render::water::draw` or, with `Ready::h2_water_parts`, `native_water_h2::draw`, over `GpuWorld::level_water` → `Water::encode`) copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
+`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. `Ready::uses_h3_water_pack` selects the adapter matching the installed lighting bindings. Imported water packs use `h3_render::water::draw`, and Halo 1 and Halo 2 use `native_water_h2::draw` even on a dry level with only Studio placements. Both use `GpuWorld::level_water` → `Water::encode`.
+
+The stage copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
 
 ### Reflections
 

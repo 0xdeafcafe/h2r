@@ -16,6 +16,25 @@ use tags::geometry::TagView;
 /// palette entry (named as the retail one), then reads the scenario's AI
 /// data back. Returns it with the palette's datums.
 pub fn build_and_read(plan: &Plan) -> (ScenarioAi, Vec<TagId>) {
+    let (ai, palette, _) = build_with_orders(plan);
+    (ai, palette)
+}
+
+/// Read the two order extension words from serialized bytes, independently
+/// of the decoded order fields.
+pub fn order_links(view: &TagView<'_>) -> Vec<(u16, u16)> {
+    let root = view.at(0, layout::SCENARIO_MIN).unwrap();
+    view.block(root, layout::ORDERS.0, layout::ORDERS.1)
+        .unwrap()
+        .into_iter()
+        .map(|o| {
+            let word = |at: usize| u16::from_le_bytes([o[at], o[at + 1]]);
+            (word(0x22), word(0x2a))
+        })
+        .collect()
+}
+
+pub fn build_with_orders(plan: &Plan) -> (ScenarioAi, Vec<TagId>, Vec<(u16, u16)>) {
     let mut set = TagSet::new(CacheType::Campaign, "h1ai", "invented\\h1ai");
     set.add_group(FourCC(*b"char"), None, None);
     set.add_group(FourCC(*b"scnr"), None, None);
@@ -50,7 +69,8 @@ pub fn build_and_read(plan: &Plan) -> (ScenarioAi, Vec<TagId>) {
     let payload = m.read_tag_bytes(t.id).unwrap();
     let view = TagView::new(&payload, t.location.unwrap().address);
     let ai = ScenarioAi::read(&view).expect("scenario AI decodes");
-    (ai, ids.into_iter().map(|(_, id)| id).collect())
+    let links = order_links(&TagView::new(&payload, t.location.unwrap().address));
+    (ai, ids.into_iter().map(|(_, id)| id).collect(), links)
 }
 
 pub fn repo_disc(name: &str, var: &str) -> String {

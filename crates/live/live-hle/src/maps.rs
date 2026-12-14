@@ -666,7 +666,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     // install of the same map may write the same file at once.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_extension(format!("part-{}-{n}", std::process::id()));
+    let tmp = path.with_extension(format!("part-{}-{n}", timeline::process_id()));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
 }

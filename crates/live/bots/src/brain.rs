@@ -123,6 +123,9 @@ pub struct Contact {
 pub enum Order {
     /// `bot_go`: walk to this point.
     Go(Vec3),
+    /// The route owner checks arrival and clears the order. Keep
+    /// steering through the normal stopping radius until then.
+    GoUntilCleared(Vec3),
     /// `bot_hold`: stay within the radius of this point and fight from it.
     Hold(Vec3, f32),
     /// `bot_follow`: stay near this player (its slot, as [`Seen::id`]).
@@ -140,7 +143,7 @@ impl Order {
         use crate::objective::Goal;
         let at = |id: u32| others.iter().find(|o| o.id == id).map(|o| o.position);
         match *self {
-            Order::Go(at) => Some(Goal::Go(at)),
+            Order::Go(at) | Order::GoUntilCleared(at) => Some(Goal::Go(at)),
             Order::Hold(at, radius) => Some(Goal::Hold(at, radius)),
             Order::Follow(q) => at(q).map(Goal::Escort),
             Order::Attack(q) => at(q).map(|p| Goal::Hunt(q, p)),

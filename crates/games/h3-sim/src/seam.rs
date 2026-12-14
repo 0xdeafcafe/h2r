@@ -61,10 +61,18 @@ impl MovementStep for Halo3Movement {
             None => h3.step_with(object, &mut motion, &bipd),
         };
         let mode = h3.get(object).map(|o| o.mode);
+        if answer == Some(Step::Ran) && mode == Some(crate::state::Mode::Ground)
+            && let Some(contacts) = &contacts
+        {
+            crate::contact::fit_floor(&mut motion, bipd.radius, contacts);
+        }
         let after = if answer == Some(Step::Ran) { motion } else { before };
         h3.set_trace(object, crate::trace::of(&before, &after, answer, mode, &crate::ground::Numbers::of(&bipd)));
         if answer == Some(Step::Ran) {
             host.set_motion(object, &motion);
+            if mode == Some(crate::state::Mode::Airborne) && motion.velocity[2] < 0.0 {
+                host.request(object, steps::Request::CheckTerminalFall);
+            }
         }
         answer.unwrap_or(Step::Unported(crate::biped::NO_MOTION))
     }
@@ -184,6 +192,7 @@ pub fn register() {
     vehicle_behaviour::register(Arc::new(Halo3Vehicle));
     object_floats::register(Arc::new(Halo3Floats));
     detach_rules::register(Arc::new(Halo3Detach));
+    crate::coop_roster::register();
 }
 
 /// Registers Halo 3's turret detach in a registry the host holds.

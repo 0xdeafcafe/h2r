@@ -1002,10 +1002,9 @@ pub fn weapon_model_rounds(source: &H1Map) -> (HashMap<h1_map::TagId, i16>, Vec<
     (out, errors)
 }
 
-/// The `hlmt` field a rebuilt biped's converted dialogue goes in: the
-/// model's dialogue (`+0x8c`, `udlg`; V: where retail models name theirs,
-/// `docs/formats/tags/objects.md`).
-pub const DIALOGUE_FIELD: &str = "udlg_ref_8c";
+/// Model-level voice at +0x8c. Record writes use the dynamic field name in
+/// `tag-defs-data/defs/hlmt.txt`. The disc layout labels the same slot separately.
+pub const DIALOGUE_FIELD: &str = "default_dialogue";
 
 /// A rebuilt unit's material effects (`obje +0x54`, `foot`).
 pub const FOOT_FIELD: &str = "unit.obje.material_effects";
@@ -3011,7 +3010,7 @@ impl<'a> Converter<'a> {
             .extend(crate::rebuild::seat_gaps(&tag.name, &u.seats, &seats, weapons.len()));
         let mut references = Vec::new();
         for (path, at) in [("suspension_sound", 0x3b0), ("crash_sound", 0x3c0),
-                           ("foot_ref_294", 0x3d0), ("special_effect", 0x3e0),
+                           ("vehicle_material_effects", 0x3d0), ("special_effect", 0x3e0),
                            ("unit.integrated_light_toggle", 0x188), ("unit.melee_damage", 0x288)] {
             let Some(id) = h1::reference(self.h1, b, at) else { continue };
             let t = self.h1_tag(id)?;
@@ -3315,8 +3314,8 @@ impl<'a> Converter<'a> {
                 r.set("h1_dialogue_flags", Val::Int(i64::from(map::H1_PHYSICAL_DIALOGUE | freefall)))
                     .map_err(|e| Error::Invalid(e.to_string()))?;
             }
-            if let Some(v) = native.as_ref().and_then(|c| c.at("shad_ref_94")) {
-                r.set("shad_ref_94", v.clone()).map_err(|e| Error::Invalid(e.to_string()))?;
+            if let Some(v) = native.as_ref().and_then(|c| c.at("active_camo_shader")) {
+                r.set("active_camo_shader", v.clone()).map_err(|e| Error::Invalid(e.to_string()))?;
             }
             if let Some(src) = source_damage {
                 if !voices.is_empty() {

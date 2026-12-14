@@ -102,7 +102,7 @@ fn save(path: &Path, filters: &BrowserFilters) -> anyhow::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let temp = path.with_extension(format!("{}.tmp", timeline::process_id()));
     fs::write(&temp, contents)?;
     fs::rename(&temp, path)?;
     Ok(())

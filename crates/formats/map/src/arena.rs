@@ -19,7 +19,7 @@ pub const RETAIL_RAM: u32 = 0x0400_0000;
 /// The arena as retail `0x0012b400` reserves it (physical, end exclusive).
 pub const RETAIL_ARENA: Range<u32> = 0x0006_1000..0x0314_5000;
 
-/// What our runtime adds to the arena's high end and to guest RAM: 16 MiB.
+/// What our runtime adds to the arena's high end and to guest RAM: 32 MiB.
 ///
 /// Every map's tag growth comes out of the pool that takes the arena's
 /// free pages after the load, so growing the arena by this much lets a
@@ -29,7 +29,7 @@ pub const RETAIL_ARENA: Range<u32> = 0x0006_1000..0x0314_5000;
 /// physical allocations) keeps the room it had on a retail console.
 /// Joined structures, navigation and mixed sandbox dependencies must fit
 /// together. The generated fast-memory layout also depends on this size.
-pub const GROWTH: u32 = 0x0100_0000;
+pub const GROWTH: u32 = 0x0200_0000;
 
 /// The arena our runtime reserves (physical, end exclusive).
 pub const ARENA: Range<u32> = RETAIL_ARENA.start..RETAIL_ARENA.end + GROWTH;
@@ -82,10 +82,16 @@ mod tests {
         use crate::{CacheType, writer};
 
         // Measured index and BSP region plus rebuilt metadata, both page aligned.
-        let required = 0x00ce_4000 + 0x0080_6000;
+        let joined_campaigns = [
+            (0x00ce_4000, 0x0080_6000),
+            (0x0158_4000, 0x00b2_1000),
+            (0x0176_e000, 0x009c_8000),
+        ];
         let limit = writer::max_metadata_size(CacheType::Campaign).unwrap();
         let retail = writer::retail_max_metadata_size(CacheType::Campaign).unwrap();
-        assert!(required <= limit);
+        for (structures, metadata) in joined_campaigns {
+            assert!(structures + metadata <= limit);
+        }
         assert!(ARENA.end - ARENA.start - limit >= RETAIL_ARENA.end - RETAIL_ARENA.start - retail);
     }
 

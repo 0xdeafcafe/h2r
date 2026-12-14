@@ -22,9 +22,13 @@ pub const STATE_LIGHT_OFF: u16 = 4;
 pub const STATE_LIGHT_ON: u16 = 5;
 pub const STATE_CAMO_END: u16 = 3;
 
-/// Only a player's unit in the campaign: with neither the player's flag
-/// (the player record's byte at `+0x88` is 1) nor the Envy skull the light
-/// runs, else the camouflage toggle does.
+/// Only a player's unit. In the campaign a player with the player's flag
+/// (the player record's byte at `+0x88` is 1) or the Envy skull has the
+/// camouflage toggle in the light's place; every other player's unit runs
+/// the light, in multiplayer too (retail's `c50a0` returns at once outside
+/// the campaign, so a multiplayer unit never had one; the toggle bit and the
+/// unit's flags travel as every other unit's do:
+/// docs/engine/sim-objects/object-update-bodies-units.md, "Light").
 ///
 /// The light: a requested toggle switches flag bit 29 through `c5890`
 /// ([`STATE_LIGHT_OFF`], or [`STATE_LIGHT_ON`] which also sets the timer to
@@ -40,10 +44,10 @@ pub const STATE_CAMO_END: u16 = 3;
 /// ([`STATE_CAMO_END`]) and clears the mode.
 pub async fn light<H: UnitHost>(h: &mut H, unit: Datum) {
     let player = rec(h.table(), "light", unit.raw()).unit_field(UnitPart::PLAYER);
-    if player.is_none() || !h.campaign() {
+    if player.is_none() {
         return;
     }
-    if h.player_flag(player) || h.envy() {
+    if h.campaign() && (h.player_flag(player) || h.envy()) {
         camo_toggle(h, unit).await;
     } else {
         flashlight(h, unit).await;

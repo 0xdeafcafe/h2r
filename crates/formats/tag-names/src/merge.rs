@@ -724,6 +724,7 @@ fn gap(start: u32, end: u32) -> Row {
         doc: None,
         label: None,
         unit: None,
+        reserved: false,
         axes: Vec::new(),
         view: None,
     }

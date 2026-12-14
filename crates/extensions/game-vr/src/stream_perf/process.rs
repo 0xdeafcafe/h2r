@@ -19,7 +19,7 @@ pub struct Sample {
 }
 
 struct Previous {
-    at: std::time::Instant,
+    at: timeline::host_clock::Instant,
     process_s: f64,
     threads: Vec<(String, f64)>,
 }
@@ -31,7 +31,7 @@ pub fn sample() -> Sample {
     let Some(now) = read() else {
         return Sample::default();
     };
-    let at = std::time::Instant::now();
+    let at = timeline::host_clock::Instant::now();
     let mut previous = PREVIOUS.lock().unwrap_or_else(|e| e.into_inner());
     let mut out = Sample { resident_bytes: now.resident_bytes, ..Default::default() };
     if let Some(prev) = previous.as_ref() {

@@ -14,8 +14,8 @@ device (arm64, iOS 17 or later); there is no simulator build. Horizontal orienta
 | Piece | What it is | Built by |
 | --- | --- | --- |
 | `crates/apps/h2host` | the runtime as a static library (`libh2host.a`), shared with tvOS: `boot::run_hosted` inside `app::embedded::Embedded` | `cargo build -Zbuild-std --target aarch64-apple-ios` |
-| `h2game.framework` | the generated module built for `arm64-apple-ios17.0`, embedded and signed by Xcode, loaded with `dlopen` | `boot::build` with `H2_EMIT_TARGET=ios` (`crates/apps/h2host/examples/pack.rs --platform ios`) |
-| `disc/`, `bootcache/` | the bundled disc (empty in external mode) and boot analysis | `pack` |
+| `h2game.framework` | the generated module built for `arm64-apple-ios17.0`, embedded and signed by Xcode, loaded with `dlopen` | `recomp::build` with `H2_EMIT_TARGET=ios` (`crates/apps/device-pack/src/main.rs --platform ios`) |
+| `disc/`, `bootcache/` | the bundled disc (empty in external mode) and boot analysis | `device-pack` |
 | `ship/platform/ios/H2iOS` | a UIKit host: a view controller whose view is a `CAMetalLayer`, a 30 Hz `CADisplayLink`, the on-screen controls and the keyboard | Xcode |
 | `H2iOS/Assets.xcassets` | the app icon: `AppIcon.appiconset`, one 1024 universal image with dark and tinted appearances (iOS 18 and later use them; 17 shows the default) ([content/app-icon](../../../content/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
 | `ship/platform/apple` | what both apps share: the C API (`h2host.h`), the keyboard view (`GameKeyInput.swift`) and `build.sh` | |
@@ -191,10 +191,42 @@ away by itself. The edge detection and the text-to-edit mapping are
 
 ## Building
 
-You need Xcode with the iOS SDK, the pinned Rust toolchain with its `rust-src`
-component (Homebrew's `rust` ships it, but no prebuilt iOS `std`), and the disc
-image. `build.sh` builds `std` from source with `-Zbuild-std` and
-`RUSTC_BOOTSTRAP=1`, as for tvOS.
+From the repository root, prepare the Mac for either iPhone or iPad.
+Setup needs no disc, signing team or paired device.
+
+```sh
+just ios-setup
+```
+
+Setup installs Git LFS through Homebrew if needed. Setup and Build restore
+missing app icons and embedded game assets from Git LFS before compilation.
+With those files present, the asset check works offline.
+
+The Apple recipes use Xcode 16 or newer. `ship/platform/apple/setup.sh`
+checks the selected Xcode, then Xcode apps in `/Applications` and
+`~/Applications`. It prefers a copy with the device SDK. Set
+`DEVELOPER_DIR` to an Xcode app or its `Contents/Developer` directory to
+[select a specific copy](https://developer.apple.com/documentation/xcode/configuring-command-line-tools-settings)
+for the command. The Mac's global developer selection stays unchanged.
+
+If full Xcode is missing, Setup opens its
+[App Store page](https://apps.apple.com/app/id497799835). Install Xcode
+and open it to review the license and any administrator prompts, then
+repeat Setup. For a missing SDK, Setup requests iOS through
+`xcodebuild -downloadPlatform iOS`, which may include a simulator runtime.
+If the device SDK remains unavailable, install iOS Platform Support in
+[Xcode Settings → Components](https://developer.apple.com/documentation/xcode/downloading-and-installing-additional-xcode-components).
+
+When Xcode reports pending setup tasks, Setup checks the license separately.
+With an accepted license it continues checking the selected platform.
+It never accepts terms or runs administrator actions on your behalf.
+
+Setup checks Rust against `rust-toolchain.toml`. It uses rustup to add
+`rust-src` for a rustup-managed compiler. On a Mac without Rust it can
+install Rust via rustup or Homebrew. The build uses `-Zbuild-std` and
+`RUSTC_BOOTSTRAP=1` to compile the device standard library from source.
+
+With the disc image available, build the app.
 
 ```sh
 just ios

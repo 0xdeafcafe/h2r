@@ -32,7 +32,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use input_hands::hand_admit::{Admission, Admitted};
 
@@ -541,6 +541,12 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
             &crate::hand_interact::Frame { tick, control: pc, view, on_foot: gates.on_foot, cinematic: gates.cinematic },
         );
     }
+    // The left hand's middle finger: the detector reads the controller as
+    // it arrived, and a solo campaign's Covenant react at the next tick.
+    crate::middle_finger::drive(
+        &*m,
+        &crate::middle_finger::Frame { head, left: left_hand_usable(adm.hands).is_some(), rig, camera },
+    );
     let ticks = TICKS.fetch_add(1, Ordering::Relaxed) + 1;
     let shut = |live: bool| Last {
         ticks,

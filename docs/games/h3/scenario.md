@@ -25,6 +25,12 @@ flowchart LR
 
 The [campaign converter](campaign.md) builds a type-0 scenario from the selected insertion and its active structures. It links the source triggers, placements and script actions against the exported tags. The [mission descriptions](campaign.md#campaign-insertions) list which encounters and transitions are available.
 
+Co-op keeps the four player starts (types 0, 1, 4, 4: Chief, Arbiter, two Elites). `campaign::write_starts` refuses an opening with fewer. Each start carries the converter's own co-op binding (`scenario::coop_start`): the signed word at `+0x2e`, after `player_type`, is the index of the scenario starting profile its seat applies (seat 0 the `chief_coop_initial` row, the others `-1`). One scripting point per seat in the `set_chief_crater` set names its role (`coop0_chief`, `coop1_arbiter`, `coop2_elite`, `coop3_elite`). `characters::h3_coop_seat_key` gives each seat's biped (Chief, the player Arbiter `dervish`, `mp_elite`).
+
+At run time `h3_sim::coop_roster` registers a roster provider with the engine's co-op roster seam (`game_core::coop_roster`): a seat of a campaign level whose map holds those bipeds spawns as that biped, and the spawn and every respawn replace the profile passed to `UNIT_PROFILE_APPLY` with the start's bound one, read from the loaded scenario's starting locations (`+0x100`) and checked against its profile count (`+0xf8`). A map without the Halo 3 bipeds is left to the stock roster.
+
+`squads::placed` checks the player count. The AI Arbiter squad appears only in solo play because seat 1 plays him in co-op. The Marines appear for at most two players. The encounter script checks difficulty separately.
+
 ## What a placement becomes
 
 `scenario::read` takes each placement with its palette tag and multiplayer fields (`game_engine_flags`, team, spawn order and time, abandonment time, boundary shape, teleporter channel) and each `player_starting_profile`. `convert` writes a fresh root (`scenario::fresh_root`, type 1) and:
@@ -40,7 +46,7 @@ The [campaign converter](campaign.md) builds a type-0 scenario from the selected
 | crate `territory_static` | flag type 10 | identifier = spawn order |
 | crate `koth_hill_static` | flag type 11 + hill (0 to 7), one per corner | box 4 corners; round hill 8 on its radius |
 | weapon, equipment, vehicle | netgame equipment `+0x120` | game-type slots from mode bits (`item_slots`), respawn and abandon time, pose, the item's collection |
-| scenery, crates outside `objects\multi\`; machines, controls | scenery `+0x50`, crates `+0x328`, machines `+0xa8`, with palettes | the converted object ([objects.md](objects.md), "Placements") |
+| scenery, crates outside `objects\multi\`; machines, controls | scenery `+0x50`, crates `+0x328`, machines `+0xa8`, controls `+0xb8`, with palettes | the converted object ([objects.md](objects.md), "Placements") |
 | each structure BSP's `environment_objects` (`scenario::read_environment_objects`, `h3_store_level::environment_objects`) | scenery, crates, machines or controls, by the palette definition's group | as the scenario's own; the quaternion becomes yaw, pitch and roll (`scenario::euler_of`); any other group (a weapon, a vehicle) is a named loss |
 | sound scenery | sound scenery `+0xd8`, palette `+0xe0` | the converted `ssce`; volume, height, distance and cone bounds by Halo 3's override rule ([sound.md](sound.md), "Sound scenery") |
 | `skies` | skies `+0x08` | the converted `sky ` ([objects.md](objects.md), "The sky") |
@@ -58,7 +64,7 @@ Teams: Halo 3 numbers its teams red, blue, green, orange, purple, yellow, brown,
 |---|---|
 | Halo 3 tag to role | `content/halo3/sandboxes/halo3.sandbox.yaml` (full `halo3\` path; `also` covers a second tag, the SMG under the automatic rifle) |
 | role to Halo 2 tag placed | `content/core/sandboxes/halo2.sandbox.yaml` (`Sandbox::role_row`) |
-| Halo 2 tag to Halo 1 tag (`halo1` build) | `content/halo1/sandboxes/halo1.sandbox.yaml`, first Halo 2 row naming it (`workspace::sandbox::resolve`) |
+| Shared Halo 2 collection to Halo 1 tag (`halo1` build) | `content/halo1/sandboxes/halo1.sandbox.yaml`, first Halo 2 row naming it (`workspace::sandbox::resolve`) |
 
 The tag placed is a collection (`itmc`; `vehc` for a vehicle): the netgame equipment spawner `0x0015aad0` places only when the reference at `+0x58` is an `itmc` or `vehc` (E `0x0015ab03` to `0x0015ab46`, as `h1_convert::convert::halo1`), and starting equipment rolls collections (E `0x0019ef40`; retail Lockout's names `multiplayer\single_weapons\smg`). `h3_store_level::Collections` indexes the store's one-entry `multiplayer\` collections by entry tag; an item names the one holding its Halo 2 tag alone:
 
@@ -73,9 +79,16 @@ Several collections can hold one tag when their entry's variant differs (the war
 
 A `halo1` build swaps each collection's entry by role, the entry's variant picking the role among those naming its tag (`workspace::sandbox_source` `swap_collection`, `Resolved::object_variant`), so the gauss collection's entry becomes Halo 1's rocket warthog and the plain warthog's the plain one; the swapped entry takes the Halo 1 row's variant, none. The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). The `halo3` package offers the Halo 3 file as a sandbox: the import converts its weapons, equipment and vehicles, and a `halo3` build swaps each collection's entry to them by role ([weapons.md](weapons.md), [vehicles.md](vehicles.md)).
 
+For a multiplayer Spiker pickup or starting weapon, `h3_store_level::check_spiker` checks this map's export and variants. The world model, HUD, projectile, both first-person models and animation graphs must be linked. Every referenced tag and raw resource must be present.
+
+The importer then writes `halo3\multiplayer\single_weapons\spike_rifle.itmc` with the Halo 3 weapon key. The weapons axis can resolve `weapon.spiker` independently of genuine plasma rifles.
+
+A failed or incomplete export leaves the placement on Halo 2's shared plasma-rifle collection, even if another map supplied a Spiker collection. That collection keeps the plasma-rifle role. Reimport older multiplayer levels to generate the distinct collection.
+
 | Halo 3 role Halo 2 lacks | Halo 3 tag | Under `halo2` and `halo1` |
 |---|---|---|
-| `weapon.mauler`, `.spiker`, `.gravity.hammer`, `.spartan.laser` | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | shotgun, plasma rifle, energy sword, rocket launcher |
+| `weapon.mauler`, `.gravity.hammer`, `.spartan.laser` | `excavator`, `gravity_hammer`, `spartan_laser` | shotgun, energy sword, rocket launcher |
+| `weapon.spiker` | `spike_rifle` | Halo 2 uses the plasma rifle. Halo 1 prefers the Halo 3 Spiker and uses the Needler as its role fallback. |
 | `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` | plasma grenade; the item step converts each as a grenade pickup of slot 2 or 3 (powerup type 6, grenade type 2 or 3, [weapon-sim.md](weapon-sim.md) choice 4) with a one-entry collection (`halo3\multiplayer\equipment\<leaf>`) the level names, which a `halo2` or `halo1` build swaps back to the plasma grenade and a `halo3` build places |
 | `equipment.custom.powerup` | `powerup_yellow` | overshield (converted with kind 9, [equipment.md](equipment.md)) |
 | `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare`, `.jammer`, `.regenerator` | `objects\equipment\*_equipment` | `none`: a `halo2` or `halo1` build drops the placement; the level names the one-entry collection the import wrote (`halo3\multiplayer\equipment\<leaf>`, [equipment.md](equipment.md)) and a `halo3` build places it |

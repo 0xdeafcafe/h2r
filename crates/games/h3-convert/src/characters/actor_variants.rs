@@ -94,7 +94,7 @@ fn permutations(
     let pd = def
         .child("variants.regions.permutations")
         .expect("variant permutations");
-    let sd = pd.child("block_c").expect("permutation states");
+    let sd = pd.child("states").expect("permutation states");
     let mut out = Vec::new();
     for p in block(row, "permutations")? {
         let (text, index) = choice(p, region, names, variant, losses)?;
@@ -114,7 +114,10 @@ fn permutations(
             let (text, index) = choice(s, region, names, variant, losses)?;
             let state = int(s, "state")? as u16;
             let flags = int(s, "property_flags")? as u8;
-            if flags & !crate::vehicles::STATE_FLAGS_KEPT != 0 || state > 4 {
+            // Halo 2 has no unshielded predicate. Clearing the bit would
+            // select the Jackal's inactive shield in the default state.
+            const UNSHIELDED: u8 = 1 << 2;
+            if flags & !(crate::vehicles::STATE_FLAGS_KEPT | UNSHIELDED) != 0 || state > 4 {
                 return Err(crate::Error::Unsupported(format!(
                     "variant {variant}: unsupported state {state}, flags {flags:#x}"
                 )));
@@ -122,29 +125,30 @@ fn permutations(
             let effect = s
                 .tag_ref("looping_effect")
                 .ok_or_else(|| invalid("missing actor state effect field"))?;
+            let probability = weight(s, "initial_probability")?;
+            let marker = name(s, "looping_effect_marker_name", names)?;
             if !effect.datum.is_none() {
                 losses.push(format!(
                     "variant {variant}: state {state} looping effect {:?} omitted",
                     effect.datum
                 ));
             }
+            if flags & UNSHIELDED != 0 {
+                losses.push(format!(
+                    "variant {variant}: region {} unshielded state {state} ({text}) omitted because Halo 2 has no unshielded condition",
+                    region.name
+                ));
+                continue;
+            }
             let mut t = defs::default_record(sd);
             let [lo, hi] = state.to_le_bytes();
-            set(&mut t, "string_0", Val::text(&text))?;
+            set(&mut t, "permutation_name", Val::text(&text))?;
             set(&mut t, "@0x4", Val::Bytes(vec![index, flags, lo, hi]))?;
-            set(
-                &mut t,
-                "string_10",
-                Val::text(&name(s, "looping_effect_marker_name", names)?),
-            )?;
-            set(
-                &mut t,
-                "@0x14",
-                Val::Bytes(weight(s, "initial_probability")?.to_le_bytes().to_vec()),
-            )?;
+            set(&mut t, "looping_effect_marker_name", Val::text(&marker))?;
+            set(&mut t, "@0x14", Val::Bytes(probability.to_le_bytes().to_vec()))?;
             states.push(t);
         }
-        set(&mut r, "block_c", Val::Block(states))?;
+        set(&mut r, "states", Val::Block(states))?;
         out.push(r);
     }
     Ok(out)
@@ -157,6 +161,9 @@ fn records(
 ) -> Result<(Vec<Record>, Vec<String>)> {
     let rows = block(root, "variants")?;
     let groups = block(root, "instance_groups")?;
+    let attachments = render.regions.iter().position(|r| r.name == crate::model::instances::REGION)
+        .map(|index| crate::model::instances::Plan::read(root).map(|p| (index, p)))
+        .transpose()?;
     let mut variants = Vec::with_capacity(rows.len());
     let mut losses = Vec::new();
     for row in rows {
@@ -164,10 +171,8 @@ fn records(
         if variant.is_empty() {
             return Err(invalid(format!("unnamed actor variant at {}", variants.len())));
         }
-        // mode omits instanced meshes. The ordinary geometry, variant
-        // order and region maps still apply to the Brute underneath.
         let group = int(row, "instance_group_index")?;
-        if group != -1 {
+        if group != -1 && attachments.is_none() {
             let instance = groups.get(group as usize).ok_or_else(|| {
                 invalid(format!("variant {variant}: invalid instance group {group}"))
             })?;
@@ -210,6 +215,11 @@ fn records(
                 object.datum,
                 name(o, "parent_marker", names)?
             ));
+        }
+        if let Some((index, plan)) = &attachments {
+            // Append after checking the source reverse map. hlmt_variants
+            // builds the new reverse map, including this extra H2 region.
+            regions.push((*index, plan.choices[variants.len()].clone()));
         }
         variants.push(HlmtVariant {
             name: variant,

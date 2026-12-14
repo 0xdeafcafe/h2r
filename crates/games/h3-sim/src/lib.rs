@@ -14,6 +14,7 @@
 //! | [`store`] | [`H3Store`], the world's `H3` section |
 //! | [`biped`] | the step the biped update branches to (the ground and airborne modes run, with the stun count and a player's hit stun; the dash is not entered, the lunge is Halo 2's) |
 //! | [`ground`] | the ground mode's maths: root motion to velocity, slopes, adhesion, crouch |
+//! | [`coop_roster`] | the co-op roster provider: each seat of a converted campaign level its Chief, Arbiter or Elite biped, and the start's starting profile |
 //! | [`contact`] | the ground rule over a move's contacts (`0x820e7498`) |
 //! | [`hit`] | what a hit leaves on a Halo 3 biped once Halo 2's damage has taken it (a player's movement stun, an EMP's `biped_stun`), and the damage step registered |
 //! | [`detach`] | tearing a placed turret off its mount: which turrets, the weapon each becomes, the hold, and the detach rule registered |
@@ -34,6 +35,7 @@
 pub mod air;
 pub mod biped;
 pub mod contact;
+pub mod coop_roster;
 pub mod dash;
 pub mod ground;
 pub mod detach;
@@ -59,6 +61,8 @@ pub mod weapon;
 mod air_tests;
 #[cfg(test)]
 mod collision_tests;
+#[cfg(test)]
+mod coop_roster_tests;
 #[cfg(test)]
 mod dash_tests;
 #[cfg(test)]

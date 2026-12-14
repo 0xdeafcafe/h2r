@@ -247,6 +247,18 @@ pub const FEATURE_BLOCK_CLOCK: u32 = 64;
 /// fault; the fault census reports any host that does
 /// (`fault_census`, `continued_imprecise`).
 pub const FEATURE_IMPRECISE_FAULTS: u32 = 128;
+/// Module feature (`H2GEN_FEATURE_SSE_FLAGS_UNREAD`, the image's census and
+/// `H2_FP_DEAD_FLAGS`): no live guest code reads MXCSR's sticky exception
+/// flags, so the module's native SSE arithmetic does not compute PE. Its
+/// results are exact; the PE bit in `CpuAbi::mxcsr` is not. One dispatch
+/// does not mix modules that differ in it (docs/recompiler/emit/fp-unread-flags.md).
+pub const FEATURE_SSE_FLAGS_UNREAD: u32 = 256;
+/// Module feature (`H2GEN_FEATURE_X87_FLAGS_UNREAD`): the same for the x87
+/// status word's PE and C1 after native arithmetic and `fsqrt`.
+pub const FEATURE_X87_FLAGS_UNREAD: u32 = 512;
+/// The features that change what state a module leaves, beyond the clock:
+/// every module of one dispatch agrees on them.
+pub const FEATURES_FP_FLAGS: u32 = FEATURE_SSE_FLAGS_UNREAD | FEATURE_X87_FLAGS_UNREAD;
 /// Every module feature this runtime implements.
 pub const FEATURES: u32 = FEATURE_ACCOUNTING
     | FEATURE_DIRECT_CALLS
@@ -255,7 +267,9 @@ pub const FEATURES: u32 = FEATURE_ACCOUNTING
     | FEATURE_FLAT_RAM
     | FEATURE_HOST_CALLS
     | FEATURE_BLOCK_CLOCK
-    | FEATURE_IMPRECISE_FAULTS;
+    | FEATURE_IMPRECISE_FAULTS
+    | FEATURE_SSE_FLAGS_UNREAD
+    | FEATURE_X87_FLAGS_UNREAD;
 
 /// What `register_generated_module` added.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,6 +358,12 @@ impl Dispatch {
         }
         if self.modules != 0 && (module.features ^ self.module_features) & FEATURE_BLOCK_CLOCK != 0 {
             return Err(RegistrationError::MixedClock {
+                module: module.features,
+                registered: self.module_features,
+            });
+        }
+        if self.modules != 0 && (module.features ^ self.module_features) & FEATURES_FP_FLAGS != 0 {
+            return Err(RegistrationError::MixedFpFlags {
                 module: module.features,
                 registered: self.module_features,
             });

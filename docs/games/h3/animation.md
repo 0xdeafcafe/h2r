@@ -154,15 +154,24 @@ ragdoll and a Halo 2 `jmad` converted from the model's Halo 3 graph.
 Hand markers use the source rig's names where the model carries them.
 
 The Brute body keeps all twelve named variants and their region maps.
-The loss report lists the omitted instance group for each variant.
-Unsupported state flags select the default Jackal appearance for a sandbox
-body. Sierra's own actor definitions require their authored variants and
-reject incomplete conversions.
+
+The actor converter in `model/instances.rs` expands each instance group
+into weighted sets of rigid attachments. Each distinct set becomes a
+permutation of one extra Halo 2 render region. A mirrored placement
+reverses triangle winding, and each piece follows its source bone.
+
+The original model variant selects the permutation through its region
+table. This preserves the rank-specific sets without using a new renderer.
+Armour destruction via instance groups remains unsupported.
+
+Jackals retain the minor, shieldless, sniper and major looks. Halo 2 cannot
+express the shield’s unshielded transition. The converter records this
+loss and keeps the base permutation.
 
 `check_ai_graph` checks the node order, names and parents against the render
 model and requires an idle with animation channels in `combat` or `any`
 after inheritance is resolved. A failed check names the unit in the import
-losses. The Brute's instanced mesh attachments are a named model loss.
+losses.
 
 The disc tests `disc_elite_converts_from_its_own_tags` and
 `disc_campaign_ai_units_have_their_own_models_and_resolved_animations`

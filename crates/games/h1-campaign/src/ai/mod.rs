@@ -17,6 +17,7 @@
 
 mod bytes;
 mod ground;
+mod order_areas;
 pub mod control;
 pub mod conversations;
 pub mod voices;

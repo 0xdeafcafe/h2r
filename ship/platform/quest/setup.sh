@@ -91,28 +91,6 @@ quest_rust() {
   fi
 }
 
-# Fresh clones may contain pointer text instead of icons, textures and
-# sounds. Fetch only assets used by this target. Never replace local edits.
-quest_assets() {
-  local paths='ship/platform/quest/app/src/main/res/**' listing
-  [ -d ship/platform/quest/app/src/main/res ] && git rev-parse --git-dir >/dev/null 2>&1 || return 0
-  if [ "$1" = game ]; then paths="$paths,content/**,crates/**"; fi
-  if ! git lfs version >/dev/null 2>&1; then quest_brew git-lfs || return 1; fi
-  if ! git config --get filter.lfs.clean >/dev/null; then
-    git lfs install --local --skip-repo || return 1
-  fi
-  listing=$(git lfs ls-files --include="$paths" --exclude="") || return 1
-  if grep -E '^[[:xdigit:]]+ - ' <<<"$listing" >/dev/null; then
-    echo "Quest setup: restoring game assets from Git LFS"
-    git lfs pull --include="$paths" --exclude="" || return 1
-    listing=$(git lfs ls-files --include="$paths" --exclude="") || return 1
-    if grep -E '^[[:xdigit:]]+ - ' <<<"$listing" >/dev/null; then
-      echo 'Quest assets are missing. Check Git LFS access to this checkout.' >&2
-      return 1
-    fi
-  fi
-}
-
 quest_setup() {
   local mode=$1 key="$HOME/.android/debug.keystore"
   export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
@@ -130,7 +108,9 @@ quest_setup() {
     viewer) ;;
     *) echo "Unknown Quest setup: $mode" >&2; return 1 ;;
   esac
-  quest_assets "$mode" || return 1
+  if [ -d ship/platform/quest/app/src/main/res ]; then
+    bash ship/platform/device-assets.sh "$mode" setup || return 1
+  fi
   quest_jdk || return 1
   quest_android_tools || return 1
   if [ ! -e "$key" ]; then

@@ -29,7 +29,7 @@ use workspace::sandbox::Sandbox;
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
 
 /// The names of the `nodes` block (`mode +0x48`, `jmad +0xc`) of a stored tag.
-fn node_names(repo: &mut TagRepo, key: &TagKey) -> Result<BTreeSet<String>, String> {
+fn node_names(repo: &mut dyn TagSource, key: &TagKey) -> Result<BTreeSet<String>, String> {
     let tag = repo
         .read(key)
         .map_err(|e| format!("{key}: {e}"))?
@@ -106,4 +106,81 @@ fn every_halo1_first_person_graph_binds_on_the_elite_arms() {
         println!("{graph}: {} nodes unbound on {elite}: {nodes:?}", nodes.len());
     }
     assert!(missing.is_empty(), "{} graphs leave nodes unbound on {elite}", missing.len());
+}
+
+#[test]
+#[ignore = "reads the CE, Halo 2 and Halo 3 loose tags ($H2_TAGS) including A10"]
+fn ported_first_person_graphs_bind_both_ce_hands_without_changing_the_originals() {
+    use tags::repo::Value;
+    use workspace::sandbox::{Row, resolve_in};
+    use workspace::sandbox_globals::{child, ref_at};
+    use workspace::sandbox_source::SandboxSource;
+
+    let root = PathBuf::from(std::env::var_os("H2_TAGS").expect("set H2_TAGS"));
+    let h2 = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
+    let h3 = include_str!("../../../../content/halo3/sandboxes/halo3.sandbox.yaml");
+    let set = [("halo1", H1), ("halo2", h2), ("halo3", h3)]
+        .map(|(id, text)| Sandbox::parse(id, text).unwrap());
+    let resolved = resolve_in(set.into(), &root).unwrap();
+    let target = resolved.for_cache(map::CacheType::Campaign);
+    let ce = target.get("halo1").unwrap();
+    let mut repo = TagRepo::open(&root).unwrap();
+    let cyborg = node_names(&mut repo, ce.player_arms.as_ref().unwrap()).unwrap();
+    let elite = node_names(&mut repo, &ce.player_elite.as_ref().unwrap().arms).unwrap();
+    assert_eq!(cyborg, elite);
+    let mut view = SandboxSource::new(
+        repo,
+        target.clone(),
+        "halo1",
+        TagKey::new(FourCC(*b"scnr"), r"halo1\levels\a10\a10"),
+        TagKey::new(FourCC(*b"matg"), r"globals\globals"),
+    ).unwrap();
+    for role in ["weapon.brute.shot", "weapon.spiker"] {
+        let Some(Row::Tag(pick)) = ce.roles.get(role) else { panic!("missing port {role}") };
+        let original = view.inner_mut().read(&pick.key).unwrap().unwrap();
+        let built = view.read(&pick.key).unwrap().unwrap();
+        let fp = |tag: &tags::repo::LooseTag| {
+            let t = tag.tree().unwrap();
+            t.nodes[child(t, 0, 0x2a8).unwrap()].clone()
+        };
+        let before = fp(&original);
+        let after = fp(&built);
+        assert_eq!(after.count, 2);
+        for at in [0, 16] {
+            let src = if ref_at(&before, at + 8).is_some() { at } else { 16 - at };
+            let model = ref_at(&after, at).unwrap();
+            assert_eq!(Some(model.clone()), ref_at(&before, src));
+            let old = ref_at(&before, src + 8).unwrap();
+            let private = ref_at(&after, at + 8).unwrap();
+            assert_ne!(private, old);
+            let source = view.inner_mut().read(&old).unwrap().unwrap();
+            assert_eq!(view.read(&old).unwrap().unwrap(), source);
+            let copy = view.read(&private).unwrap().unwrap();
+            let mut expected = source.tree().unwrap().clone();
+            let i = child(&expected, 0, 0xc).unwrap();
+            expected.nodes[i].fields.clone_from(&copy.tree().unwrap().nodes[i].fields);
+            let resources = child(&expected, 0, 0xac).unwrap();
+            for field in expected.nodes.iter_mut().flat_map(|n| &mut n.fields) {
+                if let Value::Ref(k) = &mut field.1 {
+                    for slot in [8, 24] {
+                        if ref_at(&before, slot).as_ref() == Some(&*k) {
+                            *k = ref_at(&after, slot).unwrap();
+                            break;
+                        }
+                    }
+                }
+            }
+            assert!(expected.nodes[resources].fields.contains(&(0, Value::Ref(private.clone()))));
+            assert_eq!(copy.tree().unwrap(), &expected, "clips or resources changed in {role}");
+            let joints = node_names(&mut view, &private).unwrap();
+            let item = node_names(&mut view, &model).unwrap();
+            assert!(item.is_subset(&joints));
+            assert!(matches!(joints.intersection(&cyborg).count(), 31 | 37));
+            for name in joints {
+                assert!(cyborg.contains(&name) || item.contains(&name) || name == "camera_control", "{name} in {private}");
+            }
+        }
+    }
+    let local = TagKey::new(FourCC(*b"jmad"), r"halo1\weapons\assault rifle\fp\fp");
+    assert_eq!(view.read(&local).unwrap().unwrap(), view.inner_mut().read(&local).unwrap().unwrap());
 }

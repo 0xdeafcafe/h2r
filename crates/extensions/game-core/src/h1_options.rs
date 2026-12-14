@@ -1,8 +1,9 @@
 //! The sandbox a level is played in, as the "Sandbox" rows on the pregame
 //! screens (docs/games/h1/asset-store.md, "Settings").
 //!
-//! Mission Setup opens a full campaign list ([`CampaignPage`]). A on a row
-//! opens a value picker. Multiplayer uses a separate settings dialog
+//! Skulls opens the campaign list ([`CampaignPage`]). The first row opens
+//! Review Mission. A on a setting opens a value picker. Multiplayer uses
+//! a separate settings dialog
 //! ([`page`]) over Game Setup, with sideways steps as well as the picker.
 //! Both read the installed games from [`crate::sandbox::offers`]. Every
 //! choice is saved at once and applies at the next level load.
@@ -18,6 +19,7 @@ use crate::setting_defs::{
     GAME_SANDBOX_GAMEPLAY, GAME_SANDBOX_HUD, GAME_SANDBOX_VEHICLES, GAME_SANDBOX_WEAPONS,
 };
 use crate::list_class::{ListClass, ListLayout, Rows, TextBlock};
+use crate::skulls_menu::{self, RowLegend};
 use crate::ui::{Chosen, LABEL_SLOT, VALUE_SLOT};
 use crate::ui_kit::spec::{Describe, ListPlace, ScreenSpec};
 use crate::ui_kit::ids::{self, Family};
@@ -197,16 +199,21 @@ const CAMPAIGN_LIST: ListLayout = ListLayout {
     skin: 2,
     anchor: [-254, 130],
     bitmaps_left_of: 0,
-    visible: CAMPAIGN.len() as i16,
+    visible: 1 + CAMPAIGN.len() as i16,
 };
 const HELP: TextBlock = TextBlock {
-    rect: [-62, -244, -163, 244],
+    rect: [-90, -244, -174, 244],
     ..crate::skulls_menu::DESCRIPTION_TEXT
 };
 
 pub struct CampaignPage(pub Arc<Store>);
 
 impl CampaignPage {
+    fn setting(row: i16) -> Option<(usize, &'static OptionRow)> {
+        let index = usize::try_from(row).ok()?.checked_sub(1)?;
+        Some((index, *CAMPAIGN.get(index)?))
+    }
+
     pub fn class(self: &Arc<Self>) -> ListClass {
         ListClass::with_rows(
             "skulls-sandbox-screen",
@@ -215,7 +222,7 @@ impl CampaignPage {
         )
         .layout(CAMPAIGN_LIST)
         .description(HELP)
-        .footer(crate::skulls_menu::SETTING_FOOTER_ID)
+        .footer(skulls_menu::REVIEW_FOOTER_ID)
         .action_buttons(&[])
         .buttons(Arc::new(crate::skulls_screen::campaign_button))
     }
@@ -235,7 +242,7 @@ impl Rows for CampaignPage {
     }
 
     fn count(&self) -> usize {
-        CAMPAIGN.len()
+        1 + CAMPAIGN.len()
     }
 
     fn title(&self) -> u32 {
@@ -243,20 +250,37 @@ impl Rows for CampaignPage {
     }
 
     fn texts(&self, row: i16) -> Vec<(u32, u32)> {
-        let Some(option) = option_at(CAMPAIGN, row) else {
+        if row == 0 {
+            return vec![(LABEL_SLOT, skulls_menu::REVIEW_ID)];
+        }
+        let Some((index, option)) = Self::setting(row) else {
             return vec![];
         };
-        let id = row_id(row as usize);
+        let id = row_id(index);
         vec![(LABEL_SLOT, id), (VALUE_SLOT, id + 2 + current(&self.0, option) as u32)]
     }
 
     fn description(&self, row: i16) -> Option<u32> {
-        option_at(CAMPAIGN, row).map(|_| row_id(row as usize) + 1)
+        if row == 0 {
+            return Some(skulls_menu::REVIEW_DESCRIPTION_ID);
+        }
+        Self::setting(row).map(|(index, _)| row_id(index) + 1)
+    }
+
+    fn focused_footer(&self, row: Option<i16>) -> Option<u32> {
+        Some(if row.unwrap_or(0) == 0 {
+            skulls_menu::REVIEW_FOOTER_ID
+        } else {
+            skulls_menu::SETTING_FOOTER_ID
+        })
     }
 
     fn press(&self, row: i16) -> Chosen {
-        option_at(CAMPAIGN, row)
-            .and_then(|option| crate::ui_kit::picker::offer_list(pick(&self.0, option)))
+        if row == 0 {
+            return Chosen::Push(crate::skulls_screen::start::SCREEN);
+        }
+        Self::setting(row)
+            .and_then(|(_, option)| crate::ui_kit::picker::offer_list(pick(&self.0, option)))
             .map_or(Chosen::Nothing, Chosen::Open)
     }
 }
@@ -269,9 +293,15 @@ impl Describe for CampaignPage {
         s.description = Some(HELP.into());
         s.content.row_help = true;
         s.footer = true;
-        s.prompts = components::legend::setting_row();
+        s.prompts = RowLegend::Review.prompts();
         s.inputs = vec![Input::Up, Input::Down, Input::A, Input::B];
-        s.ids = vec![TITLE_ID, crate::skulls_menu::SETTING_FOOTER_ID];
+        s.ids = vec![TITLE_ID, skulls_menu::REVIEW_FOOTER_ID];
+        let mut review = crate::ui_kit::spec::RowSpec::action(skulls_menu::REVIEW)
+            .press(crate::ui_kit::spec::Press::Open(crate::skulls_screen::start::SCREEN.into()))
+            .describe(skulls_menu::REVIEW_DESCRIPTION)
+            .ids(&[skulls_menu::REVIEW_ID, skulls_menu::REVIEW_DESCRIPTION_ID]);
+        review.prompts = Some(s.prompts.clone());
+        s.rows.push(review);
         for (i, option) in CAMPAIGN.iter().enumerate() {
             let names: Vec<_> = choices(option).iter().map(|c| c.label).collect();
             let at = current(&self.0, option);
@@ -279,7 +309,7 @@ impl Describe for CampaignPage {
             let mut row = components::row::pick(option.label, &names, at)
                 .describe(option.explain)
                 .ids(&[id, id + 2 + at as u32, id + 1]);
-            row.prompts = Some(s.prompts.clone());
+            row.prompts = Some(RowLegend::Setting.prompts());
             s.rows.push(row);
         }
         s
@@ -379,11 +409,6 @@ fn pick_with(store: &Arc<Store>, row: &'static OptionRow, offers: &dyn Fn(&str) 
 /// an axis changes (`crate::sandbox::install`). Once, at boot.
 pub fn install_switches(store: &Arc<Store>) {
     crate::sandbox::install(store);
-}
-
-/// The rows' part of a screen that shows `rows` first: row `row`'s option.
-pub fn option_at(rows: &[&'static OptionRow], row: i16) -> Option<&'static OptionRow> {
-    usize::try_from(row).ok().and_then(|r| rows.get(r).copied())
 }
 
 /// The multiplayer screen's id for `Open` rows and the loader registry.
@@ -505,9 +530,14 @@ mod tests {
             (strings[&text[0].1], strings[&text[1].1])
         };
         assert_eq!(page.title_text().as_deref(), Some(TITLE));
-        assert_eq!(page.count(), 7);
+        assert_eq!(page.count(), 8);
+        assert_eq!(page.press(0), Chosen::Push(crate::skulls_screen::start::SCREEN));
+        assert_eq!(page.texts(0), [(LABEL_SLOT, skulls_menu::REVIEW_ID)]);
+        assert_eq!(page.description(0), Some(skulls_menu::REVIEW_DESCRIPTION_ID));
+        assert_eq!(page.focused_footer(Some(0)), Some(skulls_menu::REVIEW_FOOTER_ID));
         for (i, option) in CAMPAIGN.iter().enumerate() {
-            let row = i as i16;
+            let row = i as i16 + 1;
+            assert_eq!(page.focused_footer(Some(row)), Some(skulls_menu::SETTING_FOOTER_ID));
             assert_eq!(cells(row), (option.label, if i == 0 { "Native" } else { "Follow Sandbox" }));
             assert_eq!(strings[&page.description(row).unwrap()], option.explain);
             assert_eq!(page.sideways(row, true), None);
@@ -519,10 +549,10 @@ mod tests {
             let choice = pick.values.iter().position(|v| v == "Halo 2").unwrap();
             (pick.set)(choice);
             assert_eq!(cells(row), (option.label, "Halo 2"));
-            assert_eq!(page.spec().rows[i].shown_value().as_deref(), Some("Halo 2"));
+            assert_eq!(page.spec().rows[i + 1].shown_value().as_deref(), Some("Halo 2"));
         }
         assert_eq!(page.press(-1), Chosen::Nothing);
-        assert_eq!(page.press(7), Chosen::Nothing);
+        assert_eq!(page.press(8), Chosen::Nothing);
         for row in MULTIPLAYER {
             assert_eq!(current_label(&store, row), "Native");
         }

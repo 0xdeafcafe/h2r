@@ -326,20 +326,33 @@ pub(super) fn volume_wait(
 /// Path A sets its control before saving. The script inserts the upper
 /// squads between the third checkpoint and the next volume wait.
 pub(super) fn path_a(
-    n: &mut Syntax, mut tail: usize, names: &[&str], steps: &[JungleObjective], slot: u32,
+    n: &mut Syntax, tail: usize, names: &[&str], steps: &[JungleObjective], slot: u32,
     bindings: &super::squads::Bindings<'_>,
+) -> Result<()> {
+    direct_steps(n, tail, names, steps, "g_pa_obj_control", slot, |n, last, value| {
+        if value == 3 {
+            super::squads::append_path_a_upper(n, last, bindings)
+        } else {
+            Ok(last)
+        }
+    })
+}
+
+/// Path A and Substation both save after assigning the encounter control.
+/// Extra placements at a checkpoint belong to its continuation.
+pub(super) fn direct_steps(
+    n: &mut Syntax, mut tail: usize, names: &[&str], steps: &[JungleObjective], global: &str,
+    slot: u32, mut after: impl FnMut(&mut Syntax, usize, i16) -> Result<usize>,
 ) -> Result<()> {
     for step in steps {
         let [(name, _)] = step.volumes.as_slice() else {
-            return Err(invalid("expected one Path A trigger"));
+            return Err(invalid("expected one Sierra trigger"));
         };
         let index = volume_index(names, name)?;
         let wait = player_wait(n, (name, index), None, step.interval);
         n.link(tail, wait);
-        tail = objective(n, wait, "g_pa_obj_control", slot, step.value, step.save);
-        if step.value == 3 {
-            tail = super::squads::append_path_a_upper(n, tail, bindings)?;
-        }
+        let saved = objective(n, wait, global, slot, step.value, step.save);
+        tail = after(n, saved, step.value)?;
     }
     Ok(())
 }

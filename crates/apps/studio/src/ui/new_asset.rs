@@ -180,7 +180,9 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     let off = off.or_else(|| {
         app.new_asset.form.prompt.trim().is_empty().then_some("Say what the picture shows")
     });
-    // Not drawn when it could not be kept: a picture takes about a minute.
+    // Resolve the destination before spending a generation on either
+    // Make or Try again. Keep rechecks it after the job completes.
+    let off = off.or(st.destination.blocked(&app.new_asset.form.package));
     let off = off.or(conflict.then_some("Change the name or the package first"));
     // Cancel on the left, the primary on the right.
     if controls::action(ui, "Cancel", "new-asset-close") {
@@ -293,7 +295,7 @@ pub(super) fn pick_dialog(ui: &Ui, popup: &str, id: &str, query: &mut String, ro
             continue;
         }
         shown += 1;
-        if ui.selectable_config(format!("{label}###{id}-{key}")).selected(key == current).build() {
+        if controls::option_row(ui, format!("{label}###{id}-{key}"), key == current) {
             picked = Some(key.clone());
         }
     }

@@ -490,6 +490,8 @@ pub(crate) mod fake {
         pub(crate) registered: Option<crate::steps::Step>,
         /// Register the step under another key and let it turn the biped itself.
         pub(crate) turns: Option<(crate::movement::MovementModel, sim_tags::formats::TagFormat)>,
+        /// Optional second model, which owns its facing, for mixed matches.
+        pub(crate) other_step: Option<(crate::movement::MovementModel, sim_tags::formats::TagFormat)>,
         /// The fake step's calls, shared with the registry's copies.
         pub(crate) step_log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         /// The match's movement model.
@@ -789,6 +791,9 @@ pub(crate) mod fake {
             let mut steps = crate::steps::MovementSteps::default();
             if let Some(answer) = self.registered {
                 steps.register(std::sync::Arc::new(FakeStep { turns: self.turns, answer, log: self.step_log.clone() }));
+                if let Some(other) = self.other_step {
+                    steps.register(std::sync::Arc::new(FakeStep { turns: Some(other), answer, log: self.step_log.clone() }));
+                }
             }
             std::sync::Arc::new(steps)
         }

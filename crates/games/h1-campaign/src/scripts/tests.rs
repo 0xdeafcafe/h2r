@@ -856,8 +856,8 @@ mod level_and_seats {
         assert!(h2_label_matches("passenger", "warthog_p"));
         assert!(h2_label_matches("passenger", "scorpion_p_lf"));
         assert!(!h2_label_matches("passenger", "warthog_b_p"));
-        assert!(h2_label_matches("p-riderlf", "pelican_p_l01"));
-        assert!(!h2_label_matches("p-riderlf", "pelican_p_r01"));
+        assert!(h2_label_matches("p-riderlf", "pelican_p_l05"));
+        assert!(!h2_label_matches("p-riderlf", "pelican_p_r05"));
         assert!(!h2_label_matches("p-riderlf", "warthog_p"));
         assert!(h2_label_matches("cargo", "pelican_lc"));
         // Retail's own rule for anything else: the label starts with it.
@@ -870,37 +870,46 @@ mod level_and_seats {
         assert!(!h2_label_matches("CT-driver", "pchair-driver"));
     }
 
-    /// `cutscene_insertion` loads and unloads each Pelican with the text
-    /// `rider`, which Halo 1 matches anywhere in a seat label: every
-    /// `p-rider..` seat, whether the rebuilt label kept Halo 1's text
-    /// (`p_riderlm`) or took Halo 2's mode (`pelican_p_l01`).
+    /// The two benches have different seat orders. Keep the pilot out of
+    /// the load/unload mask and a row-specific order on its own seat.
     #[test]
     fn rider_names_every_pelican_passenger_seat() {
         let labels = [
-            "pelican_d",
-            "pelican_p_l01",
-            "p_riderlm",
-            "p_riderlb",
-            "p_riderlb01",
-            "pelican_p_r01",
-            "p_riderrm",
-            "p_riderrb",
-            "p_riderrb02",
+            "P-driver",
+            "P-riderLF",
+            "P-riderLM",
+            "P-riderLB",
+            "P-riderRF",
+            "P-riderRM",
+            "P-riderRB",
+            "P-riderRB01",
+            "P-riderRB02",
+            "P-riderLB02",
+            "P-riderLB01",
         ];
         let pelican = TagId(0xe001_0002);
         let units = [Unit {
             id: pelican,
-            labels: labels.map(String::from).to_vec(),
+            labels: labels.map(h1_assets::models::names::mode_name).to_vec(),
         }];
-        let t = Table::build(["rider", "p-riderlf"], &units);
-        // Every label but the pilot's, bits 1 to 8.
-        assert_eq!(t.entries[0], (pelican, 0b1_1111_1110));
+        let t = Table::build(
+            ["rider", "p-riderlf", "riderLM", "riderRB02", "riderLB01"],
+            &units,
+        );
+        assert_eq!(
+            t.entries,
+            [
+                (pelican, 0x7fe),
+                (pelican, 1 << 1),
+                (pelican, 1 << 2),
+                (pelican, 1 << 8),
+                (pelican, 1 << 10),
+            ]
+        );
         assert_eq!(t.values["rider"], 1 << 16);
         assert!(!h2_label_matches("rider", "pelican_d"));
         assert!(!h2_label_matches("rider", "pelican_b_p_l01"));
-        // A seat's own text still names one seat.
-        assert!(h2_label_matches("riderLM", "p_riderlm"));
-        assert!(!h2_label_matches("riderLM", "p_riderlb"));
+        assert!(!h2_label_matches("rider", "pelican_p_copilot"));
     }
 
     #[test]
@@ -916,8 +925,8 @@ mod level_and_seats {
                 id: pelican,
                 labels: vec![
                     "pelican_d".into(),
-                    "pelican_p_l01".into(),
-                    "pelican_p_r01".into(),
+                    "pelican_p_l05".into(),
+                    "pelican_p_r05".into(),
                 ],
             },
         ];
@@ -1950,8 +1959,8 @@ fn a_string_id_atom_installs_as_a_string_fixup() {
     let (_, mut out) = compiled(Missing::Stub);
     let h = out.hooks[0].clone();
     out.resolve_hooks(|x| (x.slot == h.slot).then_some(0x0d00_0f5c));
-    out.name_string(h.slot, "pelican_p_l01");
-    out.name_string(h.slot, "pelican_p_l01");
+    out.name_string(h.slot, "pelican_p_l05");
+    out.name_string(h.slot, "pelican_p_l05");
     let mut scnr = map::build::Block::zeroed(field::MIN_LEN);
     out.install(&mut scnr, |_, _| Some((map::FourCC(*b"snd!"), map::TagId(0xe000_0001))))
         .unwrap();
@@ -1967,6 +1976,6 @@ fn a_string_id_atom_installs_as_a_string_fixup() {
             _ => None,
         })
         .collect();
-    assert_eq!(named, [(at, "pelican_p_l01")]);
+    assert_eq!(named, [(at, "pelican_p_l05")]);
     assert_eq!(out.nodes[h.slot as usize].data(), 0x0d00_0f5c);
 }

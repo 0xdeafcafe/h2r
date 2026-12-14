@@ -166,12 +166,8 @@ fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
     assert!(e.contains("halo3.sandbox.yaml"), "{e}");
 }
 
-/// The mauler, the spiker, the gravity hammer and the Spartan laser have a
-/// row in every sandbox file: their own under `halo3`, and under `halo2` and
-/// `halo1` an alias to the nearest weapon by role (shotgun, plasma rifle,
-/// energy sword, rocket launcher). A level placing one places that stand-in
-/// under those sandboxes and is not missing a row (docs/games/h3/import.md,
-/// "What's left").
+/// Check the catalog defaults before a complete optional weapon port is
+/// applied. An alias in Halo 2 can differ from the one in Halo 1.
 #[test]
 fn the_mauler_spiker_hammer_and_laser_have_a_row_in_every_sandbox() {
     let rows = Rows::read(&content()).unwrap();
@@ -187,7 +183,7 @@ fn the_mauler_spiker_hammer_and_laser_have_a_row_in_every_sandbox() {
             "objects\\weapons\\rifle\\spike_rifle\\spike_rifle",
             "weapon.spiker",
             "objects\\weapons\\rifle\\plasma_rifle\\plasma_rifle",
-            "halo1\\weapons\\plasma rifle\\plasma rifle",
+            "halo1\\weapons\\needler\\needler",
         ),
         (
             "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer",
@@ -205,7 +201,7 @@ fn the_mauler_spiker_hammer_and_laser_have_a_row_in_every_sandbox() {
         let w = weap(tag);
         assert_eq!(rows.role(&w.key("halo3\\")), Some(role), "{tag}");
         assert_eq!(rows.halo2(&w).unwrap(), h2(halo2), "{role}: the halo2 sandbox's row");
-        assert_eq!(rows.halo1(&w).unwrap(), h2(halo1), "{role}: the halo1 sandbox's row");
+        assert_eq!(Rows::row(&rows.halo1, role).unwrap(), h2(halo1), "{role}: the halo1 sandbox's row");
         for s in [&rows.halo2, &rows.halo1] {
             assert!(!matches!(s.role_row(role), None | Some(Row::None)), "{role}: {} has no row", s.file);
         }
@@ -324,6 +320,98 @@ fn collection_with(k: &TagKey, items: &[&TagKey], variant: &str) -> LooseTag {
 }
 
 #[test]
+fn a_spiker_collection_preserves_only_the_spiker_role() {
+    let rows = Rows::read(&content()).unwrap();
+    let spiker = weap(r"objects\weapons\rifle\spike_rifle\spike_rifle");
+    let plasma = weap(r"objects\weapons\rifle\plasma_rifle\plasma_rifle");
+    let original = spiker.key(Game::Halo3.prefix());
+    let shared = rows.halo2(&spiker).unwrap();
+    assert_eq!(shared, rows.halo2(&plasma).unwrap());
+    // A partial import uses the shared collection, whose role remains plasma rifle.
+    assert_eq!(rows.halo1(&spiker).unwrap(), rows.halo1(&plasma).unwrap());
+    let fallback = key(b"itmc", r"multiplayer\single_weapons\plasma_rifle");
+    let own = arsenal::weapon_collection(Game::Halo3.prefix(), &original).unwrap().to_store().unwrap().tag;
+    assert_eq!(own.key, key(b"itmc", r"halo3\multiplayer\single_weapons\spike_rifle"));
+    assert_eq!(Collections::only_entry(&own), Some((original.clone(), String::new())));
+    let dir = tempfile::tempdir().unwrap();
+    let mut repo = TagRepo::create(dir.path()).unwrap();
+    repo.put(&collection(&fallback, &[&shared])).unwrap();
+    repo.put(&own).unwrap();
+    let collections = Collections::read(&mut repo).unwrap();
+    let local = (original.clone(), own.key.clone());
+    assert_eq!(multiplayer_item(&rows, &collections, Some(&local), &spiker).unwrap(), own.key);
+    assert_eq!(multiplayer_item(&rows, &collections, Some(&local), &plasma).unwrap(), fallback);
+    // A collection from another map is insufficient without a complete local export.
+    assert_eq!(multiplayer_item(&rows, &collections, None, &spiker).unwrap(), fallback);
+    assert_eq!(campaign_item(&BTreeMap::from([(original.clone(), Vec::new())]), &spiker).unwrap(), original);
+    let src = scenario::Source {
+        placements: vec![scenario::Placement {
+            block: "weapons",
+            object: Some(spiker),
+            ..scenario::Placement::default()
+        }],
+        ..scenario::Source::default()
+    };
+    let (lines, _) = placement_rows(&rows, &src, Some(&original));
+    assert!(lines[0].contains(r"halo1\weapons\needler\needler"));
+    let (lines, _) = item_rows(&rows, &src);
+    assert!(lines[0].contains(r"halo1\weapons\plasma rifle\plasma rifle"));
+}
+
+#[test]
+fn a_spiker_requires_a_complete_local_variant_and_both_first_person_slots() {
+    use tags::defs::{self, Defs, Target, Val};
+    use tags::repo::{Origin, RawRes, store::Stored};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut repo = TagRepo::create(dir.path()).unwrap();
+    let item = key(b"weap", r"halo3\objects\weapons\rifle\spike_rifle\spike_rifle");
+    let blank = BTreeMap::new();
+    assert!(check_spiker(&mut repo, &blank, &item).is_err());
+    let def = Defs::builtin().group(item.group).unwrap();
+    let mut r = defs::default_record(def);
+    for (field, n) in [("first_person", 2), ("barrels", 1)] {
+        let row = defs::default_record(def.child(field).unwrap());
+        r.set(field, Val::Block(vec![row; n])).unwrap();
+    }
+    for (path, group) in [
+        ("item.obje.model", b"hlmt"),
+        ("hud", b"nhdt"),
+        ("barrels[0].projectile", b"proj"),
+        ("first_person[0].model", b"mode"),
+        ("first_person[0].animations", b"jmad"),
+        ("first_person[1].model", b"mode"),
+        ("first_person[1].animations", b"jmad"),
+    ] {
+        let k = key(group, r"halo3\test\asset");
+        r.set(path, Val::Ref { group: k.group.as_u32(), target: Target::Key(k) }).unwrap();
+    }
+    let root = defs::encode(def, item.clone(), &r, Region::Metadata).unwrap();
+    repo.put(&root).unwrap();
+    assert!(check_spiker(&mut repo, &blank, &item).unwrap_err().contains("requires missing"));
+    for child in root.references() {
+        let tree = Tree { nodes: vec![node(4, 1, vec![])], ..Tree::default() };
+        repo.put(&LooseTag { key: child, body: Body::Tree(tree) }).unwrap();
+    }
+    check_spiker(&mut repo, &blank, &item).unwrap();
+
+    let field = "first_person[1].animations";
+    r.set(field, Val::Ref { group: u32::MAX, target: Target::Null }).unwrap();
+    let partial = defs::encode(def, item.clone(), &r, Region::Metadata).unwrap();
+    let Stored::Variant(id) = repo.put(&partial).unwrap() else { panic!("distinct local variant") };
+    let variants = BTreeMap::from([(item.clone(), id)]);
+    assert!(check_spiker(&mut repo, &variants, &item).unwrap_err().contains(field));
+    let child = key(b"mode", r"halo3\test\asset");
+    let mut missing = repo.read(&child).unwrap().unwrap();
+    let Body::Tree(t) = &mut missing.body else { panic!("model tree") };
+    t.raws.push(RawRes { origin: Origin::Local, len: 4, hash: [1; 32] });
+    let Stored::Variant(id) = repo.put(&missing).unwrap() else { panic!("distinct model variant") };
+    let variants = BTreeMap::from([(child, id)]);
+    assert!(check_spiker(&mut repo, &variants, &item).unwrap_err().contains("missing resource"));
+    check_spiker(&mut repo, &blank, &item).unwrap();
+}
+
+#[test]
 fn an_item_names_the_multiplayer_collection_that_holds_it_alone() {
     let dir = tempfile::tempdir().unwrap();
     let mut repo = TagRepo::create(dir.path()).unwrap();
@@ -402,6 +490,21 @@ fn the_equipment_roles_convert_as_halo_3_s_own_kinds() {
             assert!(matches!(row, Row::Tag(p) if p.key.group == eqip), "{role}: a Halo 3 eqip row");
         }
     }
+}
+
+#[test]
+fn multiplayer_cover_keeps_its_own_tag_and_deployable_role() {
+    let rows = Rows::read(&content()).unwrap();
+    let cover = Object {
+        group: "eqip".into(),
+        path: r"objects\equipment\instantcover_equipment\instantcover_equipment_mp".into(),
+    };
+    assert_eq!(rows.deployable(&cover), Some(arsenal::Deployable::InstantCover));
+    let key = cover.key(Game::Halo3.prefix());
+    let exports = item_exports(&rows, BTreeSet::from([cover]));
+    let mut matches = exports.iter().filter(|(_, k, _)| *k == key);
+    assert_eq!(matches.next(), Some(&("equipment.instant.cover", key.clone(), false)));
+    assert!(matches.next().is_none());
 }
 
 /// A placed deployable has no Halo 2 tag (the halo2 and halo1 rows are

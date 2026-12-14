@@ -29,7 +29,7 @@ mkdir -p "$out"
 umask 077
 kit=$(mktemp -d "$out/Quest-Standalone.XXXXXXXX")
 mkdir "$kit/pack" "$kit/test"
-cp "$root"/{install.command,setup.sh,push-game.sh,verify_transfer.py} "$kit/"
+cp "$root"/{install.command,check.command,check_launch.py,setup.sh,push-game.sh,verify_transfer.py} "$kit/"
 cp "$root/test/verify_native.py" "$kit/test/"
 cp "$src/h2quest-game.apk" "$kit/"
 cp "$src/pack/libh2game.so.stamp" "$kit/pack/"

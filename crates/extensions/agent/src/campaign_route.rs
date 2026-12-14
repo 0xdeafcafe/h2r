@@ -70,6 +70,7 @@ pub fn install(agent: &Agent) {
 }
 
 mod checkpoint;
+pub(crate) use checkpoint::install_revert;
 
 fn unavailable(message: impl Into<String>) -> RpcError {
     RpcError::new(code::UNAVAILABLE, message)

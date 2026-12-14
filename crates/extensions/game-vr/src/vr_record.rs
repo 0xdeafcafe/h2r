@@ -18,7 +18,8 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use timeline::host_clock::Instant;
 
 use agent_proto::code;
 use agent_proto_vr::{VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams, VrReplayReply, VrReplayStatus, method};
@@ -188,7 +189,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Rec>, String> {
         let pad = if flags & 2 != 0 {
             let (b, edge) = (r.u16()?, r.u16()?);
             let [lx, ly, rx, ry, lt, rt, lg, rg] = r.arr::<8>()?;
-            Some(PadSample { b, edge, lx, ly, rx, ry, lt, rt, lg, rg })
+            Some(PadSample { b, edge, lx, ly, rx, ry, lt, rt, lg, rg, ..Default::default() })
         } else {
             None
         };
@@ -267,7 +268,7 @@ fn clean_name(name: &str) -> Result<String, String> {
 }
 
 fn unix_s() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    timeline::host_clock::system_now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Writes `recs` as `<dir>/<name>.h2vr`, atomically.
@@ -659,7 +660,7 @@ mod tests {
                 origin: Origin { yaw: 0.25, p: [1.0, 0.0, 2.0] },
                 extent: [1832, 1920],
                 hands: (i % 5 != 4).then(|| [hand(-0.2), hand(0.2)]),
-                pad: (i % 2 == 0).then(|| PadSample { b: 5, edge: 1, lx: 0.5, ly: -0.5, rx: f, ry: 0.0, lt: 0.0, rt: 1.0, lg: 0.1, rg: 0.9 }),
+                pad: (i % 2 == 0).then(|| PadSample { b: 5, edge: 1, lx: 0.5, ly: -0.5, rx: f, ry: 0.0, lt: 0.0, rt: 1.0, lg: 0.1, rg: 0.9, ..Default::default() }),
             },
         }
     }

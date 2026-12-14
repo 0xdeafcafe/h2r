@@ -443,6 +443,9 @@ pub enum Request {
     /// A hard landing: the game globals' falling damage effect at `scale`
     /// (0 to 1 between the harmful landing speeds).
     FallingDamage { scale: f32 },
+    /// The step drives airborne motion but leaves the terminal speed,
+    /// immunity and distance damage checks to the host after placement.
+    CheckTerminalFall,
     /// A fall past the terminal speed: the game globals' distance damage
     /// effect, whole.
     TerminalDamage,
@@ -457,6 +460,7 @@ impl Request {
             Request::Eject => "seat ejection",
             Request::Remove => "removal",
             Request::FallingDamage { .. } => "falling damage",
+            Request::CheckTerminalFall => "terminal fall check",
             Request::TerminalDamage => "terminal damage",
         }
     }
@@ -658,6 +662,14 @@ impl MovementSteps {
             Some(s) if s.claims(format) => Claim::Has,
             Some(_) => Claim::Lacks,
         }
+    }
+
+    /// A sole registered owner of this kind and format. An ambiguous
+    /// claim cannot decide an actor's movement by registration order.
+    pub(crate) fn model_for(&self, kind: Kind, format: TagFormat) -> Option<MovementModel> {
+        let mut owners = self.0.iter().filter(|step| step.serves(kind) && step.claims(format));
+        let model = owners.next()?.model();
+        owners.next().is_none().then_some(model)
     }
 
     /// One tick of `object` under `model`'s step; an unregistered model
@@ -1008,6 +1020,17 @@ mod tests {
         assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
         assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
         assert_eq!(steps.claim(MovementModel::Halo1, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+    }
+
+    #[test]
+    fn a_definition_step_requires_a_unique_claim_for_the_kind() {
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Fake(MovementModel::Halo3, Step::Ran)));
+        assert_eq!(steps.model_for(Kind::Biped, TagFormat::Halo3), Some(MovementModel::Halo3));
+        assert_eq!(steps.model_for(Kind::Vehicle, TagFormat::Halo3), None);
+        assert_eq!(steps.model_for(Kind::Biped, TagFormat::Halo2), None);
+        steps.register(Arc::new(Fake(MovementModel::Halo1, Step::Ran)));
+        assert_eq!(steps.model_for(Kind::Biped, TagFormat::Halo3), None);
     }
 
     #[test]

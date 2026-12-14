@@ -53,12 +53,14 @@
 //! named a placement. A role with no row, alias or `none` in the target is an
 //! error naming the role and the sandbox file; nothing falls back to another
 //! game's tag.
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
 
+mod first_person;
 mod rider;
 mod seat_modes;
+mod weapon_modes;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
@@ -200,6 +202,8 @@ pub struct SandboxSource<S> {
     applied: Applied,
     material_remap: Option<sheets::MaterialRemap>,
     done: HashMap<TagKey, LooseTag>,
+    /// Graphs created for the first-person slots of individual ported items.
+    port_graphs: BTreeMap<TagKey, LooseTag>,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
@@ -251,6 +255,7 @@ impl<S: TagSource> SandboxSource<S> {
             applied: Applied::default(),
             material_remap: None,
             done: HashMap::new(),
+            port_graphs: BTreeMap::new(),
             held: None,
             hud_globals: None,
             player_huds: None,
@@ -411,7 +416,8 @@ impl<S: TagSource> SandboxSource<S> {
                 .filter(|k| k.group == FourCC(group))
                 .ok_or_else(|| self.fail(&key, format!("player.campaign_seats needs a {} reference", FourCC(group))))?;
         }
-        let mut graph = self.inner.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
+        // Keep the selected weapon bindings when the rider graph is cached.
+        let mut graph = self.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
         rider::complete(store, &mut graph, wanted).map_err(|e| self.fail(&key, e))?;
         let Body::Tree(tree) = &mut graph.body else {
             return Err(self.fail(&key, "expected a campaign animation graph"));
@@ -789,11 +795,11 @@ impl<S: TagSource> SandboxSource<S> {
         if !matches!(rec.get("scenario_type"), Some(Val::Int(0))) {
             return Ok(());
         }
-        let Some(Val::Block(profiles)) = rec.get_mut("block_f8") else {
+        let Some(Val::Block(profiles)) = rec.get_mut("player_starting_profiles") else {
             return Ok(());
         };
         for (index, profile) in profiles.iter_mut().enumerate() {
-            for slot in ["tagref_28", "tagref_34"] {
+            for slot in ["primary_weapon", "secondary_weapon"] {
                 let Some(Val::Ref { target, .. }) = profile.get_mut(slot) else {
                     continue;
                 };
@@ -1709,11 +1715,12 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     fn keys(&self) -> Vec<TagKey> {
         let mut keys = self.inner.keys();
         keys.extend(self.numbers_apart.clone());
+        keys.extend(self.port_graphs.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key) {
+        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)) {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1724,6 +1731,10 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         };
         if let Some(remap) = self.material_remap {
             remap.apply(&mut tag, self.applied.materials).map_err(|why| self.fail(key, why))?;
+        }
+        if key.group == FourCC(*b"jmad") {
+            weapon_modes::bind(&self.resolved, &self.target, &mut tag)
+                .map_err(|why| self.fail(key, why))?;
         }
         let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
             self.swap_scenario(tag)?
@@ -1744,6 +1755,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
             self.player_hud(tag)?
+        } else if key.group == FourCC(*b"weap") && self.ported_weapon(key) {
+            let tag = self.fill(tag)?;
+            self.bind_ported_weapon(tag)?
         } else if self.steps.iter().any(|s| s.object == *key && s.rung.fills()) {
             self.fill(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {

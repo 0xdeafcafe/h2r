@@ -1596,7 +1596,9 @@ dependencies = [
  "cmd-h1",
  "cmd-live",
  "content",
+ "game-core",
  "host-dirs",
+ "level-store",
  "libc",
  "live-hle",
  "live-proto",
@@ -1725,6 +1727,8 @@ dependencies = [
  "live-proto",
  "live-server",
  "map",
+ "map-pack",
+ "native-render",
  "png 0.18.1",
  "rules",
  "scenario-edit",
@@ -2712,6 +2716,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "guest-layout",
+ "recomp",
+ "xiso",
+]
+
+[[package]]
 name = "dhat"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3390,6 +3404,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "timeline",
 ]
 
 [[package]]
@@ -4072,6 +4087,7 @@ dependencies = [
  "sim-collision",
  "sim-collision-bridge",
  "sim-objects",
+ "timeline",
  "vr-grip",
  "vr-tuning",
  "wgpu",
@@ -4587,6 +4603,7 @@ dependencies = [
  "tags",
  "tempfile",
  "thiserror 2.0.21",
+ "timeline",
  "xiso",
 ]
 
@@ -4736,8 +4753,10 @@ dependencies = [
  "audio",
  "boot",
  "cloud-saves",
+ "device-pack",
  "input",
  "kernel",
+ "level-store",
  "live-hle",
  "live-proto",
  "settings",
@@ -4829,6 +4848,7 @@ dependencies = [
  "native-render",
  "shaders",
  "tags",
+ "timeline",
  "wgpu",
 ]
 
@@ -4836,6 +4856,10 @@ dependencies = [
 name = "h3-sim"
 version = "0.1.0"
 dependencies = [
+ "game-core",
+ "guest-layout",
+ "h3-convert",
+ "sim-bridge",
  "sim-collision",
  "sim-objects",
  "sim-tags",
@@ -5571,6 +5595,7 @@ dependencies = [
  "frame-types",
  "input",
  "serde",
+ "timeline",
  "vr-tuning",
 ]
 
@@ -6476,6 +6501,18 @@ name = "map"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "map-pack"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cli-common",
+ "content",
+ "kernel",
+ "vfs",
+ "xiso",
 ]
 
 [[package]]
@@ -9866,6 +9903,7 @@ dependencies = [
  "mopp",
  "sha2 0.10.9",
  "sim-core",
+ "timeline",
 ]
 
 [[package]]
@@ -10133,6 +10171,7 @@ dependencies = [
  "lockstep",
  "runtime",
  "thiserror 2.0.21",
+ "timeline",
  "zstd",
 ]
 
@@ -13273,6 +13312,7 @@ dependencies = [
  "tag-writers",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
  "toml 0.9.12+spec-1.1.0",
  "ui-prim",
  "variants",

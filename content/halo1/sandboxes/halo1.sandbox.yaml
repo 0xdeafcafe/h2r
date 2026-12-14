@@ -106,17 +106,22 @@ characters:
   flood.infection:     { biped: 'halo1\characters\flood_infection\flood_infection' }
   sentinel:            { biped: 'halo1\characters\sentinel\sentinel' }
   monitor:             { biped: 'halo1\characters\monitor\monitor' }
-  # Neither species exists on the Halo 1 disc. Keep the level's own AI,
-  # including rank variants, and its matching biped and animation graph.
-  brute:               keep
-  bugger:              keep                      # Drone
+  # Original bodies built on the gameplay rigs. Partial stores can lack them.
+  brute:               { biped: 'halo1\characters\brute\brute', keep_if_missing: true }
+  bugger:              { biped: 'halo1\characters\bugger\bugger', keep_if_missing: true }
+# Only these three roles prefer a specialised weapon. The local aliases
+# below supply a CE HUD and keep partial installations playable.
+weapon_ports:
+  weapon.brute.plasma: { path: 'halo1\weapons\brute plasma pistol\brute plasma pistol' }
+  weapon.spiker:       { from: halo3 }
+  weapon.brute.shot:   { from: halo2 }
 aliases:
   # Halo 2 weapons Halo 1 lacks, sent to the nearest of its own by role.
   weapon.rifle.battle:   weapon.rifle.automatic
   weapon.carbine:        weapon.pistol
   weapon.beam.rifle:     weapon.sniper
   weapon.brute.shot:     weapon.rocket.launcher
-  weapon.brute.plasma:   weapon.plasma.rifle
+  weapon.brute.plasma:   weapon.plasma.pistol
   weapon.sentinel.beam:  weapon.plasma.rifle
   weapon.plasma.cannon:  weapon.fuel.rod
   # Halo 3 vehicles Halo 1 has none of (halo3.sandbox.yaml).
@@ -134,7 +139,7 @@ aliases:
   weapon.missile.pod:        weapon.rocket.launcher
   weapon.smg:                weapon.rifle.automatic
   weapon.mauler:             weapon.shotgun
-  weapon.spiker:             weapon.plasma.rifle
+  weapon.spiker:             weapon.needler
   weapon.gravity.hammer:     weapon.energy.sword
   weapon.spartan.laser:      weapon.rocket.launcher
   equipment.grenade.spike:   equipment.grenade.plasma

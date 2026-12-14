@@ -25,11 +25,10 @@ pub const REVERSED: u8 = 1;
 const TURN: f32 = 6.283;
 
 /// The `hudg` field each pulse's record starts at (its rest colour).
-/// Help's is unnamed in the retail schema (`word_a4`); the help line
-/// reads it as the help colour (E `0x0024d0a6`).
+/// The help line reads its rest colour at `0x0024d0a6`.
 pub fn rest_field(p: Pulse) -> &'static str {
     match p {
-        Pulse::Help => "word_a4",
+        Pulse::Help => "help_rest_colour",
         Pulse::Objective => "objective_rest_colour",
         Pulse::TimeWarning => "time_warning_rest_colour",
         Pulse::TimeExpired => "time_expired_rest_colour",

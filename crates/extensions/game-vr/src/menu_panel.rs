@@ -14,8 +14,8 @@
 //! dot from its own controller poses. The host does the hit test: the ray's
 //! hit is the pointer's position in the frame (0..1 from the top left), fed
 //! through `input::pointer` as a hand sample, the same path the PC cursor
-//! takes; the trigger is the click, and the stick keeps navigating through
-//! the pad.
+//! takes. The trigger clicks once per pull after a tracked release. The
+//! stick keeps navigating through the pad.
 //!
 //! Tuning: `vr_tuning::Menu`.
 
@@ -43,6 +43,25 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn unit(q: [f32; 4]) -> Option<[f32; 4]> {
+    let length = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+    (length.is_finite() && length > 1e-3).then(|| q.map(|v| v / length))
+}
+
+fn aspect_or(aspect: f32, fallback: f32) -> f32 {
+    if aspect.is_finite() && aspect > 1e-3 { aspect } else { fallback }
+}
+
+fn turn(from: f32, to: f32) -> f32 {
+    let d = to - from;
+    d.sin().atan2(d.cos())
+}
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The panel: its centre and orientation in LOCAL (the panel's +Z faces the
@@ -73,9 +92,9 @@ impl Panel {
     fn place_at(head_p: [f32; 3], head_q: [f32; 4], aspect: f32, distance: f32, drop: f32, width: f32) -> Self {
         let fwd = rotate(head_q, [0.0, 0.0, -1.0]);
         let mut level = [fwd[0], 0.0, fwd[2]];
-        if level[0].hypot(level[2]) < 1e-3 {
-            // Looking straight up or down: the head's up points back or
-            // ahead along the level heading.
+        if level[0].hypot(level[2]) < 0.1 {
+            // Within six degrees of vertical, small tracking errors can
+            // reverse the projected gaze. Use the head's up axis instead.
             let up = rotate(head_q, [0.0, 1.0, 0.0]);
             let s = if fwd[1] < 0.0 { 1.0 } else { -1.0 };
             level = [up[0] * s, 0.0, up[2] * s];
@@ -94,7 +113,7 @@ impl Panel {
             ],
             quat: [0.0, s, 0.0, c],
             width,
-            height: width / aspect.max(1e-3),
+            height: width / aspect_or(aspect, DEFAULT_ASPECT),
         }
     }
 
@@ -106,15 +125,8 @@ impl Panel {
     /// `t` of the way from `self` to `to`, eased at both ends: the centre in
     /// a line, the heading the short way round, the size `to`'s.
     pub fn glide(&self, to: &Panel, t: f32) -> Panel {
-        let t = t.clamp(0.0, 1.0);
-        let e = t * t * (3.0 - 2.0 * t);
-        let pi = std::f32::consts::PI;
-        let mut d = (to.yaw() - self.yaw()) % (2.0 * pi);
-        if d > pi {
-            d -= 2.0 * pi;
-        } else if d < -pi {
-            d += 2.0 * pi;
-        }
+        let e = ease(t);
+        let d = turn(self.yaw(), to.yaw());
         let (s, c) = ((self.yaw() + d * e) * 0.5).sin_cos();
         Panel {
             pos: std::array::from_fn(|i| self.pos[i] + (to.pos[i] - self.pos[i]) * e),
@@ -129,8 +141,10 @@ impl Panel {
         let fwd = rotate(head_q, [0.0, 0.0, -1.0]);
         let to = [self.pos[0] - head_p[0], self.pos[1] - head_p[1], self.pos[2] - head_p[2]];
         let len = dot(to, to).sqrt();
-        if len < 1e-6 {
-            return true;
+        // Walking through the panel leaves its centre in the gaze cone
+        // when the player turns to look back, but the back cannot be hit.
+        if dot(to, rotate(self.quat, [0.0, 0.0, 1.0])) >= -1e-6 {
+            return false;
         }
         dot(fwd, to) / len >= half_deg.to_radians().cos()
     }
@@ -161,8 +175,11 @@ impl Panel {
 }
 
 /// The hand's aim ray: its origin and direction in LOCAL.
-fn aim_ray(hand: &Hand) -> ([f32; 3], [f32; 3]) {
-    (hand.aim.p, rotate(hand.aim.q, [0.0, 0.0, -1.0]))
+fn aim_ray(hand: &Hand) -> Option<([f32; 3], [f32; 3])> {
+    if hand.ok != 3 || !hand.aim.p.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    Some((hand.aim.p, rotate(unit(hand.aim.q)?, [0.0, 0.0, -1.0])))
 }
 
 /// What the panel shows: a menu (with the laser) or a cutscene (a screen,
@@ -178,7 +195,38 @@ pub enum Screen {
 struct Glide {
     from: Panel,
     to: Panel,
+    viewer: [f32; 3],
     start: f64,
+}
+
+impl Glide {
+    /// A turn through 180 degrees must not take the screen through the
+    /// viewer's eyes. Ease distance and bearing around the head position
+    /// at the start of the glide, keeping a fixed destination.
+    fn at(self, t: f32) -> Panel {
+        let polar = |p: Panel| {
+            let x = self.viewer[0] - p.pos[0];
+            let z = self.viewer[2] - p.pos[2];
+            (x.hypot(z), x.atan2(z))
+        };
+        let (r0, a0) = polar(self.from);
+        let (r1, a1) = polar(self.to);
+        let e = ease(t);
+        let radius = r0 + (r1 - r0) * e;
+        let mut panel = self.from.glide(&self.to, t);
+        // A half-turn's two shortest arcs tie. A rounding difference in
+        // quaternion vs position must not send them in opposite directions.
+        let arc = turn(a0, a1);
+        let arc = if (arc.abs() - std::f32::consts::PI).abs() < 1e-5 {
+            arc.abs().copysign(turn(self.from.yaw(), self.to.yaw()))
+        } else {
+            arc
+        };
+        let (s, c) = (a0 + arc * e).sin_cos();
+        panel.pos[0] = self.viewer[0] - radius * s;
+        panel.pos[2] = self.viewer[2] - radius * c;
+        panel
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -195,7 +243,10 @@ struct Placed {
 #[derive(Default)]
 pub struct MenuPanel {
     placed: Option<Placed>,
-    down: [bool; HANDS],
+    /// Only a release from this tracked controller arms the next press.
+    armed: Option<usize>,
+    down: bool,
+    last_sample: Option<f64>,
 }
 
 impl MenuPanel {
@@ -227,6 +278,16 @@ impl MenuPanel {
             *self = Self::default();
             return Default::default();
         };
+        let Some(q) = unit(head.1).filter(|_| head.0.iter().all(|v| v.is_finite())) else {
+            *self = Self::default();
+            return Default::default();
+        };
+        let head = (head.0, q);
+        let aspect = aspect_or(aspect, self.placed.map_or(DEFAULT_ASPECT, |p| p.panel.width / p.panel.height));
+        let recentred = self.placed.is_some_and(|p| p.epoch != epoch);
+        let resumed = self.last_sample.replace(now_s).is_some_and(|last| {
+            now_s - last > input_hands::hands::HELD_FOR.as_secs_f64()
+        });
         let place = |head: ([f32; 3], [f32; 4])| match screen {
             Screen::Menu => Panel::place(head.0, head.1, aspect, menu),
             Screen::Cinema => Panel::place_cinema(head.0, head.1, aspect, menu),
@@ -243,7 +304,7 @@ impl MenuPanel {
                         p.panel = g.to;
                         p.glide = None;
                     } else {
-                        p.panel = g.from.glide(&g.to, t);
+                        p.panel = g.at(t);
                     }
                 } else if p.panel.in_view(head.0, head.1, menu.follow_view_deg) {
                     p.out_since = None;
@@ -251,36 +312,58 @@ impl MenuPanel {
                     let since = *p.out_since.get_or_insert(now_s);
                     if now_s - since >= f64::from(menu.follow_delay_s) {
                         p.out_since = None;
-                        p.glide = Some(Glide { from: p.panel, to: place(head), start: now_s });
+                        p.glide = Some(Glide { from: p.panel, to: place(head), viewer: head.0, start: now_s });
                     }
                 }
                 // A frame of another shape or a live width edit resizes the
                 // panel where it stands.
                 p.panel.width = width;
-                p.panel.height = width / aspect.max(1e-3);
+                p.panel.height = width / aspect;
             }
             _ => {
                 self.placed = Some(Placed { panel: place(head), epoch, screen, out_since: None, glide: None });
+                self.disarm();
             }
         }
-        let panel = self.placed.expect("placed above").panel;
-        if screen == Screen::Cinema {
-            self.down = [false; HANDS];
-            return Default::default();
-        }
-        let mut rose = [false; HANDS];
-        for i in 0..HANDS {
-            let was = self.down[i];
-            self.down[i] = if was { triggers[i] > menu.trigger_release } else { triggers[i] >= menu.trigger_press };
-            rose[i] = self.down[i] && !was;
-        }
+        let placed = self.placed.expect("placed above");
         let mut out = [HandSample::default(); HANDS];
         let d = Self::dominant(menu);
-        if let Some(hand) = hands.map(|h| &h[d]).filter(|h| h.ok == 3) {
-            let (origin, dir) = aim_ray(hand);
-            out[d] = HandSample { pos: panel.hit(origin, dir), down: self.down[d], pressed: rose[d] };
+        let trigger = triggers[d];
+        if screen == Screen::Cinema || placed.glide.is_some() || !(0.0..=1.0).contains(&trigger) {
+            self.disarm();
+            return out;
+        }
+        let Some((origin, dir)) = hands.and_then(|h| aim_ray(&h[d])) else {
+            self.disarm();
+            return out;
+        };
+        if resumed || self.armed != Some(d) {
+            self.disarm();
+        }
+        let hit = placed.panel.hit(origin, dir);
+        let mut pressed = false;
+        if trigger <= menu.trigger_release {
+            self.armed = Some(d);
+            self.down = false;
+        } else if self.armed == Some(d) && (self.down || trigger >= menu.trigger_press) {
+            if hit.is_some() {
+                pressed = !self.down;
+                self.down = true;
+            } else {
+                // A pull outside the panel cannot drag a click onto it.
+                self.disarm();
+            }
+        }
+        // An empty sample clears any queued press from the old space.
+        if !recentred && !resumed {
+            out[d] = HandSample { pos: hit, down: self.down, pressed };
         }
         out
+    }
+
+    fn disarm(&mut self) {
+        self.armed = None;
+        self.down = false;
     }
 
     /// The panel in force.
@@ -312,18 +395,36 @@ pub fn screen_of(menu_up: bool, cinematic: bool) -> Option<Screen> {
     }
 }
 
-/// What the game shows now: the menu state and the cinematic byte.
+/// A playing movie covers any underlying menu. The main menu itself
+/// runs a cinematic director even before the cursor appears.
+/// Prefer its mode over both flags, including when immersive menus are on:
+/// never click through an invisible flat panel in that view.
+fn view_screen(movie: bool, main_menu: bool, panel: bool, menu_up: bool, cinematic: bool) -> Option<Screen> {
+    if movie {
+        Some(Screen::Cinema)
+    } else if main_menu {
+        panel.then_some(Screen::Menu)
+    } else {
+        screen_of(menu_up, cinematic)
+    }
+}
+
+/// What the game shows now: the main menu, other UI, or a held cinematic.
 pub fn screen_now() -> Option<Screen> {
     #[cfg(feature = "gpu")]
-    let cinematic = native_render::immersive::cinematic();
+    let (movie, main_menu, cinematic) = (
+        native_render::immersive::movie(),
+        native_render::immersive::main_menu(),
+        native_render::immersive::cinematic(),
+    );
     #[cfg(not(feature = "gpu"))]
-    let cinematic = false;
-    screen_of(input::pointer::menu_up(), cinematic)
+    let (movie, main_menu, cinematic) = (false, false, false);
+    view_screen(movie, main_menu, vr_tuning::get().menu.panel, input::pointer::menu_up(), cinematic)
 }
 
 fn clock() -> f64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64()
+    static START: std::sync::OnceLock<timeline::host_clock::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(timeline::host_clock::Instant::now).elapsed().as_secs_f64()
 }
 
 /// One headset sample through the process's panel ([`MenuPanel::step`]),
@@ -337,7 +438,8 @@ pub fn drive(
     hands: Option<&[Hand; 2]>,
     triggers: [f32; 2],
 ) -> [HandSample; HANDS] {
-    let aspect = if extent[0] > 0 && extent[1] > 0 { extent[0] as f32 / extent[1] as f32 } else { DEFAULT_ASPECT };
+    // An omitted extent keeps the current shape during tracking recovery.
+    let aspect = if extent[1] > 0 { extent[0] as f32 / extent[1] as f32 } else { 0.0 };
     state().get_or_insert_with(MenuPanel::default).step(screen, epoch, head, aspect, hands, triggers, &vr_tuning::get().menu, clock())
 }
 
@@ -425,6 +527,10 @@ mod tests {
         assert!(near(p.pos, [0.0, 1.4, -2.0]), "{:?}", p.pos);
         let p = Panel::place([0.0, 1.6, 0.0], pitch(-std::f32::consts::FRAC_PI_2), WIDE, &m);
         assert!(near(p.pos, [0.0, 1.4, -2.0]), "straight down keeps the heading: {:?}", p.pos);
+        for angle in [-91.0f32, -89.0, 89.0, 91.0] {
+            let p = Panel::place([0.0, 1.6, 0.0], pitch(angle.to_radians()), WIDE, &m);
+            assert!(near(p.pos, [0.0, 1.4, -2.0]), "no reversal near vertical at {angle}");
+        }
     }
 
     #[test]
@@ -494,12 +600,75 @@ mod tests {
         let mut panel = MenuPanel::default();
         let head = ([0.0, 1.6, 0.0], FORWARD);
         let mut hands = [hand([0.0, 1.6, 0.0]), hand([0.0, 1.6, 0.0])];
+        panel.step(M, 1, head, WIDE, Some(&hands), [0.0; 2], &m, 0.0);
         let s = panel.step(M, 1, head, WIDE, Some(&hands), [0.9, 0.9], &m, 0.0);
         assert!(s[0].pos.is_some() && s[0].pressed);
         assert_eq!(s[1], HandSample::default());
         hands[0].ok = 0;
         let s = panel.step(M, 1, head, WIDE, Some(&hands), [0.9, 0.0], &m, 0.0);
         assert_eq!(s, [HandSample::default(); 2], "an untracked dominant hand has no ray");
+    }
+
+    #[test]
+    fn a_held_trigger_cannot_cross_screens_or_a_recentering() {
+        let m = Menu::default();
+        let mut panel = MenuPanel::default();
+        let head = ([0.0, 1.6, 0.0], FORWARD);
+        let hands = [hand(head.0); 2];
+        let mut step = |screen, epoch, rt| {
+            panel.step(screen, epoch, head, WIDE, Some(&hands), [0.0, rt], &m, 0.0)[1]
+        };
+        for (screen, epoch) in [(None, 1), (C, 1), (M, 2)] {
+            step(screen, epoch, 1.0);
+            let hover = step(M, epoch, 1.0);
+            assert!(hover.pos.is_some() && !hover.down && !hover.pressed);
+            assert!(!step(M, epoch, 0.5).down, "release threshold is required");
+            step(M, epoch, m.trigger_release);
+            assert!(step(M, epoch, m.trigger_press).pressed);
+            assert!(!step(M, epoch, 1.0).pressed);
+        }
+    }
+
+    #[test]
+    fn losing_a_hand_pad_or_ray_cancels_the_hold_until_a_tracked_release() {
+        let m = Menu::default();
+        let mut panel = MenuPanel::default();
+        let head = ([0.0, 1.6, 0.0], FORWARD);
+        let aim = hand(head.0);
+        let off = hand([2.0, 1.6, 0.0]);
+        let mut bad = aim;
+        bad.aim.q = [0.0; 4];
+        let mut step = |right, rt, time| {
+            panel.step(M, 1, head, WIDE, Some(&[aim, right]), [0.0, rt], &m, time)[1]
+        };
+        for (right, rt) in [(Hand::untracked(), 0.0), (bad, 0.0), (aim, f32::NAN), (off, 1.0)] {
+            step(aim, 0.0, 0.0);
+            assert!(step(aim, 1.0, 0.0).pressed);
+            assert_eq!(step(right, rt, 0.0), HandSample::default());
+            let back = step(aim, 1.0, 0.0);
+            assert!(back.pos.is_some() && !back.down && !back.pressed);
+        }
+        step(aim, 0.0, 0.0);
+        assert_eq!(step(aim, 1.0, 1.1), HandSample::default(), "producer timed out");
+        assert!(!step(aim, 1.0, 1.2).down);
+        step(aim, 0.0, 1.3);
+        assert!(step(aim, 1.0, 1.4).pressed);
+    }
+
+    #[test]
+    fn switching_the_pointer_hand_requires_its_own_release() {
+        let head = ([0.0, 1.6, 0.0], FORWARD);
+        let hands = [hand(head.0); 2];
+        let mut panel = MenuPanel::default();
+        let mut step = |dominant_left, triggers| {
+            let m = Menu { dominant_left, ..Menu::default() };
+            panel.step(M, 1, head, WIDE, Some(&hands), triggers, &m, 0.0)
+        };
+        step(false, [0.0; 2]);
+        assert!(step(false, [1.0; 2])[1].pressed);
+        assert!(!step(true, [1.0; 2])[0].down);
+        step(true, [0.0; 2]);
+        assert!(step(true, [1.0; 2])[0].pressed);
     }
 
     #[test]
@@ -530,6 +699,10 @@ mod tests {
         let p = panel.panel().unwrap();
         assert_eq!(p.pos, pos);
         assert!((p.height - 1.2).abs() < 1e-5);
+        for missing in [0.0, f32::NAN, f32::INFINITY] {
+            panel.step(M, 1, head, missing, None, [0.0; 2], &m, 0.0);
+            assert!((panel.panel().unwrap().height - p.height).abs() < 1e-5);
+        }
     }
 
     #[test]
@@ -563,6 +736,9 @@ mod tests {
         panel.step(M, 1, behind, WIDE, None, [0.0; 2], &m, 13.45);
         let mid = panel.panel().unwrap();
         assert!(mid != first, "the glide has begun");
+        assert!((mid.pos[0].hypot(mid.pos[2]) - m.distance_m).abs() < 1e-4, "stays clear of the viewer");
+        let normal = rotate(mid.quat, [0.0, 0.0, 1.0]);
+        assert!(dot(normal, mid.pos) < -1.99, "faces the viewer throughout a half-turn");
         panel.step(M, 1, behind, WIDE, None, [0.0; 2], &m, 13.8);
         assert!(near(panel.panel().unwrap().pos, [0.0, 1.6, 2.0]), "{:?}", panel.panel().unwrap().pos);
         assert!(near(rotate(panel.panel().unwrap().quat, [0.0, 0.0, 1.0]), [0.0, 0.0, -1.0]), "faces the head");
@@ -571,6 +747,27 @@ mod tests {
         let landed = panel.panel().unwrap();
         panel.step(M, 1, behind, WIDE, None, [0.0; 2], &m, 20.0);
         assert_eq!(panel.panel().unwrap(), landed);
+    }
+
+    #[test]
+    fn a_recentering_cancels_the_glide_and_uses_the_new_coordinate_space() {
+        let m = Menu::default();
+        let mut panel = MenuPanel::default();
+        let ahead = ([0.0, 1.6, 0.0], FORWARD);
+        let behind = ([0.0, 1.6, 0.0], yaw(std::f32::consts::PI));
+        let new = ([2.0, 1.7, 0.0], FORWARD);
+        panel.step(M, 1, ahead, WIDE, None, [0.0; 2], &m, 0.0);
+        panel.step(M, 1, behind, WIDE, None, [0.0; 2], &m, 0.1);
+        panel.step(M, 1, behind, WIDE, None, [0.0; 2], &m, 1.7);
+        assert!(panel.placed.unwrap().glide.is_some());
+        for time in [1.8, 2.5] {
+            panel.step(M, 2, new, WIDE, None, [0.0; 2], &m, time);
+            assert!(near(panel.panel().unwrap().pos, [2.0, 1.7, -2.0]));
+        }
+        // Having walked past the panel, looking straight at its back
+        // must also let it follow. The laser cannot hit that side.
+        let p = panel.panel().unwrap();
+        assert!(!p.in_view([2.0, 1.7, -3.0], behind.1, m.follow_view_deg));
     }
 
     #[test]
@@ -620,5 +817,11 @@ mod tests {
         assert_eq!(screen_of(false, true), Some(Screen::Cinema));
         assert_eq!(screen_of(true, false), Some(Screen::Menu));
         assert_eq!(screen_of(false, false), None);
+        assert_eq!(view_screen(false, true, true, false, true), M, "menu director before a pointer");
+        assert_eq!(view_screen(false, true, true, false, false), M);
+        assert_eq!(view_screen(false, true, false, true, true), None, "no invisible panel in an immersive menu");
+        assert_eq!(view_screen(false, false, false, true, true), M, "pause still has a panel");
+        assert_eq!(view_screen(true, true, true, true, false), C, "attract movie over a menu");
+        assert_eq!(view_screen(true, true, false, true, true), C, "movie over an immersive menu");
     }
 }

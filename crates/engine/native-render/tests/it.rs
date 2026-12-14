@@ -19,6 +19,8 @@ mod debug_mode_gpu;
 mod decals_gpu;
 #[path = "edits_gpu.rs"]
 mod edits_gpu;
+#[path = "glamour_gpu.rs"]
+mod glamour_gpu;
 #[path = "gpu.rs"]
 mod gpu;
 #[path = "markers_gpu.rs"]

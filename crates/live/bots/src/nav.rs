@@ -141,6 +141,22 @@ impl Default for Build {
     }
 }
 
+impl Build {
+    /// The limits for a body with `profile`'s jump: Halo 2's
+    /// ([`Build::default`]) scaled by how much higher the jump rises
+    /// (`max_jump_up`) and how much further a running jump carries
+    /// (`max_gap`). Steps and drops are the body's, not the jump's.
+    pub fn for_profile(profile: &crate::movement::MovementProfile) -> Self {
+        let h2 = crate::movement::MovementProfile::default();
+        let base = Build::default();
+        Build {
+            max_jump_up: base.max_jump_up * profile.apex() / h2.apex(),
+            max_gap: base.max_gap * profile.reach() / h2.reach(),
+            ..base
+        }
+    }
+}
+
 /// Extra cost of a link of each kind, in world units.
 fn penalty(k: Kind) -> f32 {
     match k {
@@ -1402,7 +1418,7 @@ impl Follower {
         self.steer_until(at, frame, clear, false)
     }
 
-    fn steer_until(
+    pub(crate) fn steer_until(
         &mut self,
         at: V3,
         frame: u64,

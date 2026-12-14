@@ -37,7 +37,7 @@ object creation each biped and vehicle looks for that model's data:
 
 | Model | Data an object needs | Has it | Lacks it |
 |---|---|---|---|
-| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a biped: a named gap, logged once per definition and listed by `check.run`, then Halo 2's update; a vehicle: Halo 2's update, no gap |
+| `halo1` | an `h1mv` entry, named by its `vehi` or `bipd` | the Halo 1 vehicle or biped step | a biped follows the actor rule below; a vehicle: Halo 2's update, no gap |
 | `halo2` | none | Halo 2's update (`sim_objects::vehicle`, `sim_objects::biped`) | |
 | `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's update with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)) | as `halo1` |
 
@@ -72,22 +72,19 @@ The dispatch is one place in `sim-objects` (`movement::route`, with
 match's model, the vehicle update with the vehicle's game, and both with the
 data the definition has.
 
-`halo1` for a definition `h1-sim`'s registered step
-claims (`Halo1Movement`, `h1_sim::seam`, by the `TagFormat::Halo1` marker)
-runs that step; a biped it does not claim, or a `halo3` biped with neither
-Halo 3's data nor a movement table in the globals, is the named gap. Vehicles outside that
-step use the Halo 2 update.
+The first dispatch seals the sandbox’s movement model. A biped takes its
+own data first, then the selected model’s match table when available
+(`movement::Data::globals`). Halo 1 reads the object’s movement entry through
+`h1_sim::seam`. Halo 3 supplies `h3_biped_movement` in its globals.
 
-The model is read
-from the sandbox at each game start and sealed by the first dispatch. A biped
-lacking the model's data takes the match's numbers where the globals carry
-them (`movement::Data::globals`): the Halo 3 globals' `h3_biped_movement`.
+When the selected step lacks both sources, a unit with an actor and no
+player uses the sole registered biped step claiming its definition’s format.
+Sierra 117 can therefore keep the Arbiter’s Halo 3 movement alongside a Halo 1
+player. Damage still follows the match model.
 
-Halo 1 reads the converted tag's movement entry through `h1_sim::seam`.
-A vehicle keeps its own numbers under every model. An object
-never borrows another game's numbers by role: on a Halo 1 map the sandbox's
-role swaps already place Halo 1's own vehicles, so a biped gap appears only
-under a script override or a mixed sandbox.
+A missing match step or unresolved biped reports a gap once per definition
+and runs Halo 2’s update. Players and unattended bipeds never switch to an
+actor’s movement step. Vehicles keep their own numbers under every model.
 
 A converted tag's identity is the
 source-format marker in its `H2TG` header (`vehi·h1`,
@@ -294,6 +291,17 @@ adding the structure and its static instances to the contact set. The
 first pass already resolved both against the Halo 1 geometry.
 
 Halo 1's ray (`0x1721b0`), features-in-a-sphere (`0x171f10`), feature tests (`0x86720`, `0x864c0`) and water depth (`0x58020`) queries map to the structure BSP's vector test (`Bsp::vector_test`, front-facing surfaces), `sim_collision::queries::features::in_sphere` (Halo 1's structure walk `0x88110`: `0x87ea0`, `0x87e10`, `0x86f50`, `0xb0cb0`), `h1_sim::features` (the features `0x868f0` builds from it and the tests `0x86720`, `0x84f50`, `0x85fe0`, `0x85ea0`) and `sim_collision::queries::liquid::depth`; `h1_sim::structure::Structure` is the game's `World` over them. The world bounds come from the structure. Routine-by-routine table: [Collision queries](notes/2026-12-05-h1-physics-reference.md#collision-queries).
+
+Imported planes and placement matrices can contain finite components
+smaller than the collision fast path's nonzero minimum, 2⁻⁶³.
+`h1-sim/src/structure.rs` retries point and segment walks that return
+`Bail::Float` on finite inputs under the guest arithmetic model.
+`instances.rs` uses the same model for local rays and world planes.
+
+The queries use nearest-even rounding and masked exceptions. They consume
+only the values, so the SSE precision flag starts sticky to keep ordinary
+operands on the fast path. For both bipeds and vehicles, `seam.rs` reports
+the collision rejection reason and reserves read failures for memory faults.
 
 For mixed maps the structure includes static instanced geometry. The movement
 seam caches the placements per structure generation and decodes each nearby

@@ -29,6 +29,7 @@ pub mod eye_wire;
 pub mod aim_hit;
 pub mod pickup_cue;
 pub mod grunt_carry_glue;
+pub mod middle_finger;
 pub mod hand_aim_glue;
 pub mod hand_authority;
 pub mod hand_interact;

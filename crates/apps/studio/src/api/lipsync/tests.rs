@@ -137,6 +137,11 @@ fn a_map_without_bipeds_has_no_actor() {
         .unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     assert!(e.message.contains("no actor"), "{}", e.message);
+    let e = api
+        .call(&mut app, m::LIPSYNC_FACE, json!({"tag": SND, "permutation": 1, "cpu": true}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("no mouth track"), "{}", e.message);
     // Tag and weight are one or the other.
     let e = api
         .call(&mut app, m::LIPSYNC_FACE, json!({"tag": SND, "weight": 0.5}))
@@ -183,6 +188,7 @@ fn the_face_is_drawn_to_a_png() {
     assert_eq!((r["width"].clone(), r["height"].clone()), (json!(48), json!(40)));
     assert_eq!(r["drawn"], json!([96, 80]));
     assert_eq!(r["renderer"], "cpu");
+    assert_eq!(r["base"], Value::Null);
     assert_eq!(r["drive"]["kind"], "none");
     assert_eq!(r["drive"]["schematic"], false);
     assert_eq!(r["actor"]["source"], "given");
@@ -204,5 +210,35 @@ fn the_face_is_drawn_to_a_png() {
     ] {
         let e = api.call(&mut app, m::LIPSYNC_FACE, params.clone()).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS, "{params}");
+    }
+}
+
+/// Exercise the persistent GPU surface used during playback, including
+/// invalidation when the same graph switches back to the full model.
+#[test]
+fn portrait_reuses_the_gpu_surface_across_ticks_only_for_its_actor() {
+    use crate::app::lipsync_face::{BACKGROUND, FaceRenderer, FaceView};
+    let t = Temp::new("portrait-gpu");
+    let (mut app, _) = open_stickman(&t);
+    let actor = app.lipsync_actors()[0].tag;
+    let first = app.face_pose_with(actor, 0.0, None, true).unwrap();
+    let model = first.pose.model.unwrap();
+    let second = app.face_pose_with(actor, 1.0, None, true).unwrap().pose.model.unwrap();
+    assert!(std::sync::Arc::ptr_eq(&model.piece, &second.piece));
+    let graph = app.face_graph(actor).unwrap();
+    app.anim_info(graph).unwrap();
+    let fresh = app.face_pose_with(actor, 0.0, None, true).unwrap().pose.model.unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&model.piece, &fresh.piece));
+
+    let Ok(gpu) = super::Gpu::new() else { return };
+    let size = [128, 128];
+    let mut r = FaceRenderer::new(&gpu.device, &gpu.queue, &model, size);
+    assert!(r.matches(&second, size));
+    assert!(!r.matches(&second, [256; 2]));
+    assert!(!r.matches(&fresh, size));
+    for m in [&model, &second] {
+        r.render(&gpu.device, &gpu.queue, m, &FaceView::default());
+        let rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, r.texture()).unwrap();
+        assert!(scenario_edit::native_view::preview::covered(&rgba, BACKGROUND) > 0);
     }
 }

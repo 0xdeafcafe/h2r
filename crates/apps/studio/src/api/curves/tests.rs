@@ -719,3 +719,40 @@ fn colours_read_the_stops_and_the_gradient() {
         code::REFUSED
     );
 }
+
+#[test]
+fn colour_stops_edit_as_one_undo_and_never_alias_the_scalar_range() {
+    let t = Temp::new("edit-stops");
+    let mut map = curve_map();
+    map[BLOB_FILE + 1] = 0x21;
+    let before = map[BLOB_FILE..BLOB_FILE + 36].to_vec();
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, map, registry());
+    let mut api = Api::new();
+    for (change, expected) in [
+        (json!({"stops": ["#ffffff"]}), code::INVALID_PARAMS),
+        (json!({"stops": ["#ffffff", "#no"]}), code::INVALID_PARAMS),
+        (json!({"range": [0, 1]}), code::REFUSED),
+    ] {
+        let mut params = change;
+        params["tag"] = json!("weap");
+        params["path"] = json!("curve");
+        assert_eq!(code_of(api.call(&mut app, m::FUNCTION_SET, params)), expected);
+        assert_eq!(app.tags.read(weap_id(), BLOB, 36).unwrap(), before);
+    }
+    call(
+        &mut api, &mut app, m::FUNCTION_SET,
+        json!({"tag": "weap", "path": "curve", "stops": ["#ff8040", "#12345678"]}),
+    );
+    let out = call(
+        &mut api, &mut app, m::FUNCTION_COLOURS,
+        json!({"tag": "weap", "path": "curve", "samples": 2}),
+    );
+    assert_eq!(out["stops"], json!(["#ffff8040", "#12345678"]));
+    assert_eq!(out["gradient"][1]["colour"], "#12345678");
+    let mut expected = before.clone();
+    expected[4..8].copy_from_slice(&0xffff8040u32.to_le_bytes());
+    expected[16..20].copy_from_slice(&0x12345678u32.to_le_bytes());
+    assert_eq!(app.tags.read(weap_id(), BLOB, 36).unwrap(), expected);
+    app.dispatch(crate::app::Action::Undo);
+    assert_eq!(app.tags.read(weap_id(), BLOB, 36).unwrap(), before);
+}

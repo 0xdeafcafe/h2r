@@ -225,7 +225,8 @@ fn own_clip_name(m: &dyn GuestMemory, manager: u32, graph_word: u16, index: u16)
     Ok(string_id_json(id))
 }
 
-/// A slide hit as JSON: `normal`, `fraction` and
+/// A slide hit as JSON: `normal`, `fraction` and, while a `probe.move`
+/// capture runs,
 /// `source`: `"structure"`, or the object's `handle`, `type` and
 /// `definition` (the tag datum), or `null` when it could not be told.
 fn hit_json(m: &dyn GuestMemory, h: &sim_objects::biped::step_host::SlideHit) -> Value {

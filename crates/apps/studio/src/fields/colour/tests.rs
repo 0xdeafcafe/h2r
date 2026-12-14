@@ -251,3 +251,33 @@ fn recent_and_saved_colours_are_kept_with_the_layout() {
     let bad = Settings::from_ini("[Studio][Tags]\nRecentColour=purple\nSavedColour=#ff00\n");
     assert!(bad.recent_colours.is_empty() && bad.saved_colours.is_empty());
 }
+
+#[test]
+fn retail_views_match_their_storage_and_preserve_unowned_bytes() {
+    let registry = tags::registry::Registry::builtin();
+    let hud = registry.group(map::FourCC(*b"hudg")).unwrap();
+    let arrows = match &hud.field_at(0x124).unwrap().kind {
+        Kind::Block(child) => child,
+        _ => panic!("expected arrow styles"),
+    };
+    for (layout, offset, expected) in [
+        (hud, 0x60, FieldView::Argb),
+        (hud, 0xa4, FieldView::Argb8),
+        (arrows, 0x28, FieldView::Xrgb8),
+    ] {
+        let field = layout.field_at(offset).unwrap();
+        assert!(field.named);
+        assert_eq!(form(field), Some(expected));
+        let old = vec![0x42; field.kind.width() as usize];
+        let bytes = from_json(expected, &json!("#80ff0000"), &old).unwrap().unwrap();
+        assert_eq!(bytes.len(), old.len());
+        assert_eq!(hex(decode(expected, &bytes)), if has_alpha(expected) { "#80ff0000" } else { "#ffff0000" });
+        if expected == FieldView::Xrgb8 {
+            assert_eq!(bytes[3], 0x42);
+        }
+    }
+    let light = registry.group(map::FourCC(*b"ligh")).unwrap();
+    assert_eq!(form(light.field_at(0x58).unwrap()), Some(FieldView::Rgb));
+    let Kind::Block(child) = &light.field_at(0xcc).unwrap().kind else { panic!("colour animation") };
+    assert_eq!(child.field_at(0).unwrap().view, Some(FieldView::Function));
+}

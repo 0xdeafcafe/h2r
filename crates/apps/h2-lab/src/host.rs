@@ -1679,7 +1679,8 @@ fn run_sim(
         simbench::stage_data(&job_data, &cfg.data, &sim.data)?;
         job_data.clone()
     };
-    let plan = simbench::schedule(sim.arms.len(), sim.repeat);
+    // A sweep is one step: the sweep itself plays every match.
+    let plan = simbench::schedule(sim.arms.len(), if sim.sweep { 1 } else { sim.repeat });
     sh.update(id, |m| {
         m.state = "running".into();
         m.run_elapsed_s = Some(started.elapsed().as_secs_f64());
@@ -1739,13 +1740,18 @@ fn run_sim(
         });
     }
     let _ = fs::remove_dir_all(&job_data);
-    let summary = simbench::summarize(sim, &steps);
-    let text = summary.render();
+    let (text, json) = if let (true, Some(step)) = (sim.sweep, steps.first()) {
+        // A sweep's winners, not a hash comparison of unlike matches.
+        let step_dir = run_dir.join("sim").join(simbench::step_name(&sim.arms[step.arm].name, step.repeat));
+        let out = simbench::sweep_out_dir(sim, &step_dir.join("in")).unwrap_or(step_dir);
+        let (text, json) = simbench::sweep_summary(sim, step, &out);
+        (text, serde_json::to_value(json)?)
+    } else {
+        let summary = simbench::summarize(sim, &steps);
+        (summary.render(), serde_json::to_value(&summary)?)
+    };
     fs::write(run_dir.join(simbench::SUMMARY_TEXT), &text)?;
-    fs::write(
-        run_dir.join(simbench::SUMMARY_JSON),
-        serde_json::to_vec_pretty(&summary)?,
-    )?;
+    fs::write(run_dir.join(simbench::SUMMARY_JSON), serde_json::to_vec_pretty(&json)?)?;
     write!(log, "{text}")?;
     if let Some(e) = stopped {
         return Err(e);
@@ -1783,7 +1789,13 @@ fn sim_command(
     simbench::write_inputs(&inputs, &sim.files)?;
     let mut cmd = Command::new(&image.h2);
     cmd.arg("sim")
-        .arg(if sim.batch { "batch" } else { "run" })
+        .arg(if sim.sweep {
+            "sweep"
+        } else if sim.batch {
+            "batch"
+        } else {
+            "run"
+        })
         .arg(inputs.join(&sim.file))
         .arg("--disc")
         .arg(&cfg.disc);
@@ -1791,9 +1803,15 @@ fn sim_command(
         cmd.arg("--out").arg(out);
     }
     cmd.arg("--data").arg(data);
-    if sim.batch {
+    if sim.batch || sim.sweep {
         // One at a time unless asked: these are benchmarks.
         cmd.arg("--parallel").arg(sim.parallel.unwrap_or(1).to_string());
+        if simbench::sweep_is_bot(sim) {
+            // Beside the run's reports, where the fetch brings it back
+            // (the sweep also writes <out>/best-params.toml).
+            let run_dir = dir.parent().and_then(Path::parent).unwrap_or(dir);
+            cmd.arg("--out-params").arg(run_dir.join("best-params.toml"));
+        }
     } else {
         cmd.arg("--report").arg(dir.join("report.json"));
     }
@@ -2214,6 +2232,7 @@ fn play_command(
             cmd.arg("--difficulty").arg(d);
         }
     }
+    cmd.args(proto::variant_args(run));
     cmd.args(&run.args);
     cmd.current_dir(&run_dir);
     Ok(cmd)
@@ -3476,6 +3495,43 @@ mod tests {
         assert_eq!(request.operation, Operation::Build);
         assert_eq!(request.name, "Cargo check");
         assert!(!request.builds_image);
+    }
+
+    /// A sweep runs `h2 sim sweep` once; a bot sweep also writes its best
+    /// params beside the run's files.
+    #[test]
+    fn a_sweep_runs_h2_sim_sweep_with_parallel_and_best_params_for_bots() {
+        let root = std::env::temp_dir().join(format!("h2lab-sweep-{}", std::process::id()));
+        let cfg = config(&root);
+        let image = Image { h2: "/lab/h2".into(), out: Some("/lab/img".into()), env: BTreeMap::new() };
+        let sweep = |text: &str| SimReq {
+            name: "tune".into(),
+            file: "s.toml".into(),
+            sweep: true,
+            parallel: Some(3),
+            files: BTreeMap::from([("s.toml".to_owned(), text.to_owned())]),
+            arms: vec![SimArm { name: "default".into(), features: None }],
+            repeat: 1,
+            ..SimReq::default()
+        };
+        let dir = cfg.dir("runs").join("0009").join("sim").join("default-r1");
+        let args = |sim: &SimReq| -> Vec<String> {
+            let cmd = sim_command(&cfg, "0009", sim, &sim.arms[0], &image, Path::new("/job/data"), &dir).unwrap();
+            cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
+        };
+        let bot = args(&sweep("out = \"o\"\nbatch = \"b.toml\"\ntarget = \"bot\"\n"));
+        assert_eq!(&bot[..2], ["sim", "sweep"]);
+        assert!(bot[2].ends_with("in/s.toml"), "{bot:?}");
+        let at = |flag: &str| bot.iter().position(|a| a == flag).map(|i| bot[i + 1].clone());
+        assert_eq!(at("--parallel").as_deref(), Some("3"));
+        assert_eq!(at("--data").as_deref(), Some("/job/data"));
+        assert_eq!(at("--out").as_deref(), Some("/lab/img"));
+        let params = at("--out-params").unwrap();
+        assert!(params.ends_with("runs/0009/best-params.toml"), "{params}");
+        // A bounce sweep has no best params; `h2 sim sweep` would refuse the flag.
+        let bounce = args(&sweep("out = \"o\"\nbatch = \"b.toml\"\n"));
+        assert!(!bounce.iter().any(|a| a == "--out-params"), "{bounce:?}");
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// A bake asks the player as a bake into their own data, never offered

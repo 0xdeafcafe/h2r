@@ -33,7 +33,7 @@ pub const STRINGS: [(u32, &str); 3] = [
 ];
 pub const RESTORE_CHECKPOINT: u32 = 0x0054_e7cc;
 const DIFFICULTY: u32 = 0x0054_e7c8;
-const DIFFICULTY_LOADER: u32 = 0x002b_b3ed;
+pub(super) const DIFFICULTY_LOADER: u32 = 0x002b_b3ed;
 const START_LOADER: u32 = 0x002b_1467;
 
 const CHECKPOINT: u16 = 0;

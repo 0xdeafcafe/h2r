@@ -1123,3 +1123,19 @@ fn a_studio_map_is_marked_custom_and_lists_under_custom_maps() {
     assert!(names(Category::Custom).is_empty());
     assert_eq!(names(Category::Mods), ["snow", "yard"]);
 }
+
+#[test]
+fn the_installed_list_is_the_hosted_catalogue() {
+    let report = Report {
+        installed: vec![("halo3_zanzibar".into(), 0x4d53_0064_0000_0102, 0x99), ("Turf".into(), 0x4d53_0064_0000_0103, 0x9a)],
+        ..Default::default()
+    };
+    let catalogue = catalogue_of(&report);
+    *HOSTED.lock().unwrap() = catalogue;
+    let z = hosted_level(" HALO3_zanzibar ").unwrap();
+    assert_eq!(z.map_id, 0x99);
+    assert_eq!(z.scenario, r"scenarios\multi\halo3_zanzibar\halo3_zanzibar");
+    assert_eq!(hosted_level("turf").unwrap().map_id, 0x9a);
+    assert!(hosted_level("halo3_guardian").is_none());
+    HOSTED.lock().unwrap().clear();
+}

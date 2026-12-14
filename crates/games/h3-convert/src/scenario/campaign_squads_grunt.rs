@@ -1,10 +1,12 @@
 //! Grunt Camp and Path A share difficulty-specific captains and ground starts.
 use super::super::fade::{Syntax, datum};
 use super::*;
-use h3_map::campaign::squads::{GRUNT_CAMP as NAMES, PATH_A};
+use h3_map::campaign::squads::{GRUNT_CAMP as NAMES, PATH_A, SUBSTATION};
 
 pub(super) fn ground(s: &Squad) -> bool {
-    NAMES.contains(&s.name.as_str()) || PATH_A.contains(&s.name.as_str())
+    NAMES.contains(&s.name.as_str())
+        || PATH_A.contains(&s.name.as_str())
+        || SUBSTATION.contains(&s.name.as_str())
 }
 
 pub(super) fn captain(s: &Squad) -> Option<(&'static str, &'static str)> {
@@ -14,12 +16,23 @@ pub(super) fn captain(s: &Squad) -> Option<(&'static str, &'static str)> {
         "sq_gc_cov_rein_01" => Some(("sq_gc_cov_rein_01_heroic", "sq_gc_cov_rein_01_grunts")),
         "sq_pa_cov_01" => Some(("sq_pa_cov_01_heroic", "sq_pa_cov_01_grunts")),
         "sq_pa_cov_02" => Some(("sq_pa_cov_02_heroic", "sq_pa_cov_02_grunts")),
+        "sq_ss_cov_01" => Some(("sq_ss_cov_01_heroic", "sq_ss_cov_01_grunts")),
+        "sq_ss_cov_02" => Some(("sq_ss_cov_02_heroic", "sq_ss_cov_02_grunts")),
+        "sq_ss_cov_03" => Some(("sq_ss_cov_03_heroic", "sq_ss_cov_03_grunts")),
+        "sq_ss_cov_04" => Some(("sq_ss_cov_04_heroic", "sq_ss_cov_04_grunts")),
+        "sq_ss_cov_05" => Some(("sq_ss_cov_05_heroic", "sq_ss_cov_05_grunts")),
         _ => None,
     }
 }
 
 pub(super) fn rows(s: &Squad) -> Vec<(&str, &[Fireteam], u16)> {
-    if let Some((high, common)) = captain(s) {
+    if substation::dock(s) {
+        vec![
+            (&s.name, &s.fireteams[..2], 0),
+            (substation::DOCK_LOW, &s.fireteams[2..], 3),
+            (substation::DOCK_HIGH, &s.fireteams[2..], 12),
+        ]
+    } else if let Some((high, common)) = captain(s) {
         vec![
             (&s.name, &s.fireteams[..1], 3),
             (high, &s.fireteams[..1], 12),
@@ -35,7 +48,9 @@ pub(super) fn prefix(squads: &[Squad]) -> Result<usize> {
         return Ok(squads.len());
     };
     let tail = &squads[first..];
-    if tail.len() != NAMES.len() && tail.len() != NAMES.len() + PATH_A.len() {
+    if tail.len() == NAMES.len() + PATH_A.len() + SUBSTATION.len() {
+        substation::validate(&tail[NAMES.len() + PATH_A.len()..])?;
+    } else if tail.len() != NAMES.len() && tail.len() != NAMES.len() + PATH_A.len() {
         return Err(invalid("incomplete Grunt Camp bindings"));
     }
     for (i, (s, name)) in tail.iter().zip(NAMES).enumerate() {
@@ -118,6 +133,7 @@ impl Bindings<'_> {
     /// Whether both Path A waves are installed after the camp.
     pub fn has_path_a(&self) -> bool {
         self.placements.len() - self.jungle_len() == NAMES.len() + PATH_A.len()
+            || self.has_substation()
     }
 
     fn camp_rows(&self) -> Result<&[(i16, &Squad)]> {
@@ -128,7 +144,7 @@ impl Bindings<'_> {
         self.wave(self.jungle_len() + NAMES.len(), &PATH_A)
     }
 
-    fn wave(&self, first: usize, names: &[&str]) -> Result<&[(i16, &Squad)]> {
+    pub(super) fn wave(&self, first: usize, names: &[&str]) -> Result<&[(i16, &Squad)]> {
         let rows = self
             .placements
             .get(first..first + names.len())
@@ -144,7 +160,7 @@ impl Bindings<'_> {
     }
 }
 
-fn spawn(n: &mut Syntax, prev: usize, row: (i16, &Squad)) -> usize {
+pub(super) fn spawn(n: &mut Syntax, prev: usize, row: (i16, &Squad)) -> usize {
     let (target, s) = row;
     if let Some((hard, common)) = captain(s) {
         let (branch, test) = heroic(n);
@@ -175,7 +191,7 @@ pub(in super::super) fn append_grunt_camp(
     Ok(bonus(n, tail, &rows[4..6]))
 }
 
-fn bonus(n: &mut Syntax, prev: usize, rows: &[(i16, &Squad)]) -> usize {
+pub(super) fn bonus(n: &mut Syntax, prev: usize, rows: &[(i16, &Squad)]) -> usize {
     let (branch, test) = heroic(n);
     let (begin, mut tail) = n.typed_call(0, "begin", 4);
     n.link(prev, branch);
@@ -212,18 +228,20 @@ pub(in super::super) fn append_path_a_upper(
     Ok(bonus(n, tail, &rows[7..]))
 }
 
-fn at_most(
+pub(super) fn population(
     n: &mut Syntax,
     b: &Bindings<'_>,
     index: usize,
     name: &str,
     limit: u32,
+    at_least: bool,
 ) -> Result<usize> {
     let group = *b
         .groups
         .get(&index)
         .ok_or_else(|| invalid(format!("missing {name}")))?;
-    let (test, args) = n.typed_call(18, "<=", 5);
+    let (opcode, op) = if at_least { (17, ">=") } else { (18, "<=") };
+    let (test, args) = n.typed_call(opcode, op, 5);
     let (living, operand) = n.typed_call(326, "ai_living_count", 7);
     let token = n.token(name);
     let reference = n.push(19, 19, 9, token, 0x4000_0000 | group as u32);
@@ -234,9 +252,9 @@ fn at_most(
     Ok(test)
 }
 
-fn control(n: &mut Syntax, slot: u32, at: u32) -> usize {
+pub(super) fn control(n: &mut Syntax, name: &str, slot: u32, at: u32) -> usize {
     let (test, args) = n.typed_call(17, ">=", 5);
-    let token = n.token("g_gc_obj_control");
+    let token = n.token(name);
     let variable = n.push(7, 7, 13, token, slot);
     let value = n.push(7, 7, 9, u32::MAX, at);
     n.link(args, variable);
@@ -253,10 +271,10 @@ pub(in super::super) fn append_grunt_reinforcements(
     let rows = b.camp_rows()?;
     let (sleep, args) = n.typed_call(21, "sleep_until", 4);
     let (or, left) = n.typed_call(6, "or", 5);
-    let four = control(n, slot, 4);
+    let four = control(n, "g_gc_obj_control", slot, 4);
     let (and, right) = n.typed_call(5, "and", 5);
-    let low = at_most(n, b, 17, "gr_gc_covenant", 10)?;
-    let one = control(n, slot, 1);
+    let low = population(n, b, 17, "gr_gc_covenant", 10, false)?;
+    let one = control(n, "g_gc_obj_control", slot, 1);
     n.link(prev, sleep);
     n.link(args, or);
     n.link(left, four);
@@ -269,7 +287,7 @@ pub(in super::super) fn append_grunt_reinforcements(
         (19, "gr_gc_jackals", 3, &rows[8..9]),
     ] {
         let (branch, head) = n.typed_call(2, "if", 4);
-        let test = at_most(n, b, group, label, threshold)?;
+        let test = population(n, b, group, label, threshold, false)?;
         let (body, mut last) = n.typed_call(0, "begin", 4);
         n.link(tail, branch);
         n.link(head, test);

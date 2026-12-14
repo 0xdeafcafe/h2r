@@ -29,6 +29,9 @@ pub(crate) fn draw_view(
     clip: &Clip,
     fpu: Fpu,
 ) {
+    // Retail ranks three lights a view; Dynamic ranks `lights.budget`, so a
+    // muzzle flash or a blast beside a lamp is not faded out.
+    visible::set_budget(native_render::glow_lights::budget());
     let handles = visible_handles(mem, start, clusters, clip);
     // The views the light pass ran for (`native_lights_walk_views`): a
     // frame whose views gathered no light reads views above zero and

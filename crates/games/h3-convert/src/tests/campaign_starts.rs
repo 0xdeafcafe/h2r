@@ -259,6 +259,22 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         };
         assert_eq!(*rows as usize, count * (count - 1));
         if stem == "100_citadel" {
+            let no_hogs = crate::scenario::Level {
+                key: level.key.clone(),
+                fog: None,
+                items: &|o| {
+                    if o.name() == "warthog" {
+                        Err("missing vehicle conversion".into())
+                    } else {
+                        (level.items)(o)
+                    }
+                },
+                ..level
+            };
+            let error = crate::scenario::campaign::convert_slots(
+                &set.main, &mission, &opening, &source, &no_hogs, &slots,
+            ).unwrap_err();
+            assert!(error.to_string().contains("beach_hog01"), "{error}");
             crate::scenario::campaign::check_covenant_slots(
                 &scenario.root,
                 &opening,
@@ -270,7 +286,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
     if stem == "100_citadel" {
         let mut changes =
             campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
-        assert_eq!(changes.len(), 4);
+        assert_eq!(changes.len(), 6);
         let triggers = root.block("trigger_volumes").unwrap();
         for (i, change) in changes.iter().enumerate() {
             let shared = change.retained().trailing_zeros() as usize;
@@ -306,7 +322,8 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
                 let at = origins.enumerate().find_map(|(j, before)| {
                     let after = match change.to {
                         2 => &target[j],
-                        5 => target.iter().find(|s| s.full[1])?,
+                        5 | 7 => target.iter().find(|s| s.full[1])?,
+                        6 => target.iter().find(|s| s.full[0])?,
                         _ => &target[0],
                     };
                     change.members.iter().find_map(|m| {
@@ -375,11 +392,30 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert!(slots[arrival].full[1]);
         let air = (2..4).find(|&i| slots[i].full[1]).unwrap();
         assert!(crossing_point(&triggers[172], &slots[air].geometry, &slots[arrival].geometry, 1).is_some());
-        assert!(!actual.iter().any(|&(id, _, _)| id == 69));
+        assert!(!actual.iter().any(|&(id, _, _)| matches!(id, 51 | 69)));
+        let water: Vec<_> = slots.iter().enumerate().filter(|(_,slot)|slot.zone==5)
+            .map(|(i,_)|i).collect();
+        let (183, _, interior) = actual[9] else {panic!("missing third tower entry")};
+        assert_eq!(slots[interior].zone, 6);
+        assert!(slots[interior].full[0]);
+        assert!(actual.iter().filter(|r|r.0==183).copied().eq(water.iter().map(|&i|(183,i,interior))));
+        let shore = water.iter().copied().find(|&i|slots[i].full[2]).unwrap();
+        assert!(crossing_point(&triggers[183], &slots[shore].geometry, &slots[interior].geometry, 5).is_some());
+        let high = actual.iter().find(|r| r.0 == 40).unwrap().2;
+        assert_eq!(slots[high].zone, 7);
+        assert!(slots[high].full[1]);
+        let hall = slots.iter().enumerate().filter(|(_, s)| s.zone == 6);
+        assert!(actual.iter().copied().filter(|r| r.0 == 40).eq(hall.clone().map(|(i, _)| (40, i, high))));
+        let (_, origin) = hall.into_iter().find(|(_, s)| s.full[2]).unwrap();
+        assert!(crossing_point(&triggers[40], &origin.geometry, &slots[high].geometry, 7).is_some());
+        assert!(!actual.iter().any(|r| matches!(r.0, 188 | 165 | 189)));
+        let exit = slots.iter().position(|s| s.zone == 6 && s.full[1]).unwrap();
+        let from = slots.iter().find(|s| s.zone == 7 && s.full[0]).unwrap();
+        assert!(crossing_point(&triggers[165], &from.geometry, &slots[exit].geometry, 6).is_some());
         use map::scenario_layout::cluster_switch;
         let field = scenario.root.fixups.iter().find(|f| f.offset == 0x108).unwrap();
         let map::build::FixupKind::Block { child, .. } = &field.kind else { panic!() };
-        for id in [69, 172] {
+        for id in [69, 172, 51, 183, 188, 40] {
             let v = child.bytes.chunks_exact(cluster_switch::SIZE).nth(id).unwrap();
             assert_eq!(cluster_switch::range(v), None);
             for (j, name) in ["forward", "up", "position", "extents"].iter().enumerate() {
@@ -410,10 +446,77 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert_eq!(tower.devices, [138, 170, 140, 127, 129, 130, 150]);
         assert_eq!(tower.tests, [4, 39, 115, 96, 98]);
         assert_eq!(tower.actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [33, 34]);
-        let written = squads::required(&tower.actors).unwrap();
+        let flight = campaign::transition::read_hornets(&set.main, &mission, &program).unwrap();
+        assert_eq!(flight.actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [171, 172, 245, 246, 94]);
+        let cell = campaign::squads::cell_c::read(&set.main,&mission,&program).unwrap();
+        assert_eq!(cell.volumes,[70,251,43,109,79,81,101,102]);
+        let mut generator = campaign::squads::tower::third::read(&set.main, &mission, &program).unwrap();
+        squads::prepare_third(&mut generator);
+        let mut written = squads::required(&tower.actors).unwrap();
+        written.extend(squads::required(&generator.actors).unwrap());
+        let crash = campaign::squads::tower::crash::read(&set.main, &mission, &program).unwrap();
+        written.extend(squads::required(&crash.actors).unwrap());
+        written.extend(squads::required(&cell.actors).unwrap());
+        written.extend(squads::required(&flight.actors).unwrap());
         let schedule = |c: &mut crate::scenario::Converted, tags: &_| {
             schedule_tower(c, &set.main, &mission, &opening, &changes, &slots, tags)
         };
+        let mut missing = written.clone();
+        missing.retain(|key| !key.path.ends_with(r"\hornet\hornet"));
+        // The object writer preserves unresolved names with both indices
+        // set to -1. A failed late link must leave the beach scripts intact.
+        use map::scenario_layout::{OBJECT_NAMES, OBJECT_NAME_STRIDE};
+        for name in [
+            "beach_hog01", "beach_hog02", "cov_capital_ship", "tower3_glass",
+            "crater_shield", "high_charity", "flood_chunks_132",
+        ] {
+            let mut missing = scenario.clone();
+            let field = missing.root.fixups.iter_mut().find(|f| f.offset == OBJECT_NAMES).unwrap();
+            let map::build::FixupKind::Block { child, .. } = &mut field.kind else { panic!() };
+            let row = child.bytes.chunks_exact_mut(OBJECT_NAME_STRIDE as usize)
+                .find(|r| r.starts_with(name.as_bytes()) && r[name.len()] == 0).unwrap();
+            if name.starts_with("flood_chunks_") {
+                // The anonymous source placement gets no synthetic name
+                // at all when its scenery could not be exported.
+                row[..32].fill(0);
+            } else {
+                row[0x20..0x24].fill(0xff);
+            }
+            let original = missing.root.clone();
+            let error = schedule(&mut missing, &written).unwrap_err();
+            assert!(error.to_string().contains(name), "{name} failed with {error}");
+            assert!(missing.root == original, "partial link after losing {name}");
+        }
+        // A valid slot for a different object of the same type is still
+        // the wrong binding. Check the back-reference, not just the kind.
+        let mut wrong = scenario.clone();
+        let field = wrong.root.fixups.iter_mut().find(|f| f.offset == OBJECT_NAMES).unwrap();
+        let map::build::FixupKind::Block { child, .. } = &mut field.kind else { panic!() };
+        let stride = OBJECT_NAME_STRIDE as usize;
+        let slot = 99 * stride + 0x22;
+        child.bytes.copy_within(slot..slot + 2, 96 * stride + 0x22);
+        let error = schedule(&mut wrong, &written).unwrap_err();
+        assert!(error.to_string().contains("high_charity"), "{error}");
+        let opening_root = scenario.root.clone();
+        let mut no_carrier = written.clone();
+        no_carrier.retain(|key| !key.path.ends_with(r"\ai\flood_carrier"));
+        assert_eq!(no_carrier.len() + 1, written.len());
+        assert!(schedule(&mut scenario, &no_carrier).is_err());
+        assert!(scenario.root == opening_root, "missing carrier changed the opening");
+        let mut no_swarm = written.clone();
+        no_swarm.retain(|key| !key.path.ends_with(r"\ai\flood_infection"));
+        assert_eq!(no_swarm.len() + 1, written.len());
+        assert!(schedule(&mut scenario, &no_swarm).is_err());
+        let mut no_stalker = written.clone();
+        no_stalker.retain(|key| !key.path.ends_with(r"\ai\brute_stalker"));
+        assert_eq!(no_stalker.len() + 1, written.len());
+        assert!(schedule(&mut scenario, &no_stalker).is_err());
+        let mut no_shade=written.clone();
+        no_shade.retain(|key| !key.path.ends_with(r"\shade\shade"));
+        assert_eq!(no_shade.len()+1,written.len());
+        assert!(schedule(&mut scenario,&no_shade).is_err());
+        assert_eq!(missing.len() + 1, written.len());
+        assert!(schedule(&mut scenario, &missing).is_err());
         let missing = written.iter().skip(1).cloned().collect();
         assert!(schedule(&mut scenario, &missing).is_err());
         let mut wrong = scenario.clone();
@@ -423,7 +526,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert!(schedule(&mut wrong, &written).is_err());
         schedule(&mut scenario, &written).unwrap();
         assert!(schedule(&mut scenario, &written).is_err());
-        crate::scenario::campaign::check_tower(&scenario.root, upper, back);
+        crate::scenario::campaign::check_tower(&scenario.root, upper, back, arrival, interior, high, exit);
         scenario.to_store().unwrap();
         // The cinematic insertion has the same mask as the beach, but
         // has no script return and is not the flight origin.
