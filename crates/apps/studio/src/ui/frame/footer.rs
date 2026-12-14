@@ -203,7 +203,7 @@ impl Studio {
                     cy: row.pos[1] + row.size[1] * 0.5,
                     w: row.size[0] - 2.0 * theme::BAR_PAD_X,
                 };
-                if let Some(progress) = opening && opening_status(ui, cell, &progress.label) {
+                if let Some(progress) = opening && opening_status(ui, cell, &progress.step_text()) {
                     app.cancel_load();
                 }
                 return;
@@ -228,7 +228,7 @@ impl Studio {
                 self.footer_dock_actions(ui, app, tab.drawer);
             }
             if let Some(progress) = opening {
-                if opening_status(ui, bounds.status, &progress.label) {
+                if opening_status(ui, bounds.status, &progress.step_text()) {
                     app.cancel_load();
                 }
             } else if !note.is_empty() && bounds.status.w >= ICON + 2.0 * PAD {
@@ -239,8 +239,10 @@ impl Studio {
 }
 
 /// Use the existing status slot on every bench. Keep the action anchored
-/// at the right edge even when the level name needs shortening.
-fn opening_status(ui: &Ui, cell: Cell, level: &str) -> bool {
+/// at the right edge even when the step needs shortening. `step` is
+/// [`crate::app::loading::Progress::step_text`]: the level, the time so far
+/// and the stage a slow open waits on.
+fn opening_status(ui: &Ui, cell: Cell, step: &str) -> bool {
     let h = theme::control_h();
     let cancel = theme::action_width(ui, "Cancel", theme::ButtonKind::Ghost);
     let right = cell.x + cell.w;
@@ -249,11 +251,11 @@ fn opening_status(ui: &Ui, cell: Cell, level: &str) -> bool {
     if cell.w < cancel + GAP + 48.0 {
         ui.set_cursor_screen_pos([right - h, top]);
         let clicked = controls::tool(ui, icon::CLOSE, id, false, false);
-        ui.set_item_tooltip(format!("Cancel opening {level}"));
+        ui.set_item_tooltip(format!("Cancel: {step}"));
         return clicked;
     }
     let room = cell.w - cancel - GAP;
-    let label = theme::fit_middle(ui, &format!("Opening {level}…"), room);
+    let label = theme::fit_middle(ui, step, room);
     let [w, _] = ui.calc_text_size(&label);
     let at = [(cell.x + room - w).round(), cell.text_y(ui.text_line_height())];
     theme::paint().add_text(at, theme::DIM, &label);
@@ -346,13 +348,13 @@ mod tests {
                         .position(row.pos, Condition::Always)
                         .flags(WindowFlags::NO_DECORATION)
                         .build(|| {
-                            opening_status(ui, bounds.status, "Guardian");
+                            opening_status(ui, bounds.status, "Opening Guardian (0.8 s): bsp");
                         });
                 }).unwrap();
             }
             let drawn: Vec<_> = h.overlay.iter().map(|o| o.text.as_str()).collect();
             let id = if width > 240.0 {
-                assert_eq!(drawn, ["Opening Guardian…"]);
+                assert_eq!(drawn, ["Opening Guardian (0.8 s): bsp"]);
                 "Cancel###world-load-cancel".to_owned()
             } else {
                 assert!(drawn.is_empty());
