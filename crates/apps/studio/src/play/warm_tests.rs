@@ -100,10 +100,15 @@ fn stop_does_not_keep_an_accelerated_game_for_normal_play() {
 #[test]
 fn the_next_play_unpauses_the_warm_game_at_the_camera() {
     let (_t, game, mut app, mut play) = warm_paused("warm-play");
+    // A quick Stop can freeze the session before the startup tick threshold.
+    // Even a pause renewal falling due during placement must let it advance.
+    play.status.as_mut().unwrap().at.map_ticks = 1;
+    play.warm_pause_at = None;
     app.session.camera_mut().target = [3.0, 4.0, 5.0];
     play.request(Request::Play);
     until(&mut play, &mut app, "playing again", |_, a| a.pairing.play_state == PlayState::Playing);
     until(&mut play, &mut app, "the game running", |p, _| !p.paused);
+    assert!(game.edits.lock().unwrap().teleport_map_ticks >= SPAWN_AFTER_TICKS);
     let moved = game.calls("sim.state.set");
     assert_eq!(moved.len(), 1, "the player is put at the editor camera once");
     assert_eq!(moved[0]["pos"], json!([3.0, 4.0, 5.0 + f64::from(LIFT)]));
