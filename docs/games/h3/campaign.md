@@ -24,7 +24,9 @@ After ten more ticks, the script polls each tick until at most two of those Floo
 
 The final Workertown infection wave wakes `sc_wt_disperse`. The exit prompt waits for five or fewer members of the main Flood group, polling every five ticks. If Warehouse control stays at zero for 600 more ticks, Halo 2 shows its default team marker 0.55 units above `nav_workertown_end` until a player comes within one unit or Warehouse starts.
 
-The script keeps the original squads. The physical `ai_flood_disperse` order into the Warehouse objective remains unlinked.
+The surviving Workertown Flood keep their squads. `campaign/warehouse_order.rs` projects the seven common areas of the normal and assault Room A tasks into one Halo 2 order. It repacks 143 firing positions against the joined navigation graph. After waking the marker the script waits independently for the Warehouse structure. It issues `ai_set_orders` once to the original group only in section 1 while Warehouse control is at most 3. A missing sector span omits the order and records a loss. Individual task priorities, goal preferences and reassignment to later rooms remain unlinked.
+
+The Workertown corridor uses the activation commands from `gs_door_positions` for `door_sm_wt01` and `door_sm_wh01` alongside the shared door in `gs_lock_doors`. The [navigation graph](geometry.md#active-campaign-zones) keeps these crossings in the joined section. The lock thread closes the shared door on retirement.
 
 A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. Volumes 3 and 4 link the opening to this second section. Volumes 5 and 6 then switch to the third section, which releases structure 0 and keeps structures 1, 2 and 7. Scripted door changes run when the destination section becomes active.
 

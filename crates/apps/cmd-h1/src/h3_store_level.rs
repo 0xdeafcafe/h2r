@@ -1195,10 +1195,10 @@ fn convert_and_enter<R: Read + Seek>(
             // Each branch is a strict superset of the preceding one. The
             // linker commits the squad palette and script table together.
             for waves in [Infection, Marines, Alley, Base] {
-                let warehouse_error = if let Some(switch) = campaign.onward.first() {
+                let warehouse_error = if let Some(slot) = campaign.slots.first().filter(|s| s.zone == 1) {
                     match scenario::campaign::schedule_warehouse_actors(
                         &mut c, &set.main, &campaign.mission, &campaign.opening,
-                        &switch.members, &written, waves,
+                        &slot.geometry.members, &written, waves,
                     ) {
                         Ok(omissions) => {
                             for why in omissions {
@@ -1248,7 +1248,7 @@ fn convert_and_enter<R: Read + Seek>(
             ).map_err(|e| format!("Warehouse encounter: {e}"))?;
         }
         objects.losses.push((losses_key(&path),
-            "Floodgate placement command scripts, reinforcements requiring dynamic task membership, objective movement orders including physical Flood dispersal to Warehouse, Marine infection, elite insertion pods, phantoms, dialogue, music, insertion points, navigation prompts outside the Workertown exit branch and Floodship outro films are not linked".to_owned()));
+            "Floodgate placement command scripts, reinforcements requiring dynamic task membership, objective movement outside the Workertown to Room A order, task priorities and individual goal preferences, Marine infection, elite insertion pods, phantoms, dialogue, music, insertion points, navigation prompts outside the Workertown exit branch and Floodship outro films are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store

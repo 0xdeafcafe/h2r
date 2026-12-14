@@ -193,3 +193,116 @@ pub fn read_workertown_exit<R: Read + Seek>(
         timeout: 600,
     })
 }
+
+impl WorkertownExit {
+    /// Project the common Room A destination of the normal and assault branches.
+    /// Keep this optional and independent of the marker's verified wake.
+    pub fn room_a_areas<R: Read + Seek>(
+        &self,
+        map: &H3Map<R>,
+        mission: &Mission,
+        p: &Program,
+        plan: &Warehouse,
+    ) -> Result<BTreeSet<usize>> {
+        let bad = || invalid("unsupported Warehouse dispersal areas or activation");
+        let objective = fields(&mission.scenario.root)
+            .block("ai_objectives")?
+            .get(2)
+            .ok_or_else(bad)?;
+        let tasks = fields(objective).block("tasks")?;
+        let named = |i: usize, label: &str| {
+            tasks
+                .get(i)
+                .and_then(|r| r.int("name"))
+                .and_then(|id| map.string_id(id as u32))
+                == Some(label)
+        };
+        for (parent, children) in [
+            (21, &[4, 6, 3][..]),
+            (3, &[0, 1, 23, 24][..]),
+            (23, &[2, 11, 12][..]),
+            (24, &[14, 15, 16][..]),
+        ] {
+            pure::child_path(tasks, parent, children)?;
+            if tasks[*children.last().ok_or_else(bad)? as usize].int("next_sibling_index")
+                != Some(-1)
+            {
+                return Err(bad());
+            }
+        }
+        if objective.int("first_task_index") != Some(21)
+            || !named(21, "main_gate")
+            || !pure::unrestricted(&tasks[21], true, false)
+            || tasks[21].int("parent_index") != Some(-1)
+            || tasks[21].int("next_sibling_index") != Some(-1)
+            || !named(3, "room_a_gate")
+            || !named(23, "rca_normal_gate")
+            || !named(24, "rca_assault_gate")
+            || !pure::unrestricted(&tasks[24], true, false)
+            || tasks[23].int("maximum_body_count") != Some(6)
+            || [0, 1]
+                .iter()
+                .any(|&i| tasks[i].int("flags") != Some(1 << 10))
+        {
+            return Err(bad());
+        }
+        // Higher-priority rooms must not be eligible at the same control values.
+        let wh = plan.control_global;
+        for (i, lower, upper) in [(3, None, 3), (4, Some(8), 11), (6, Some(4), 7)] {
+            let index = p.script(&format!("obj_wroom__2_{i}"), "static")?;
+            let [test] = p.scripts[index].root.args.as_slice() else {
+                return Err(bad());
+            };
+            if tasks[i].int("script_index") != Some(index as i64)
+                || !pure::uncapped(&tasks[i], true)
+                || tasks[i].enum_name("filter") != Some("none")
+                || tasks[i].int("filter_flags") != Some(0)
+                || !match lower {
+                    None => control(test, wh, "<=", upper),
+                    Some(lo) => {
+                        builtin(test, "and", "boolean", 2)
+                            && control(&test.args[0], wh, ">=", lo)
+                            && control(&test.args[1], wh, "<=", upper)
+                    }
+                }
+            {
+                return Err(bad());
+            }
+        }
+        let branch = |rows: [usize; 3]| -> Result<BTreeSet<usize>> {
+            let mut areas = BTreeSet::new();
+            for i in rows {
+                let t = &tasks[i];
+                let refs = fields(t).block("areas")?;
+                if t.int("flags") != Some(0)
+                    || t.int("first_child_index") != Some(-1)
+                    || t.int("inhibit_on_difficulty") != Some(0)
+                    || t.int("squad_group_filter_index") != Some(-1)
+                    || t.int("script_index") != Some(-1)
+                    || t.int("command_script_index") != Some(-1)
+                    || t.int("filter_flags") != Some(0)
+                    || t.enum_name("filter") != Some("none")
+                    || refs.is_empty()
+                {
+                    return Err(bad());
+                }
+                for a in refs {
+                    if a.int("zone_index") != Some(2)
+                        || a.enum_name("area_type") != Some("normal")
+                        || a.int("character_flags") != Some(0)
+                        || !matches!(a.int("flags"), Some(0 | 1))
+                    {
+                        return Err(bad());
+                    }
+                    areas.insert(usize::try_from(number(a, "area_index")?).map_err(|_| bad())?);
+                }
+            }
+            Ok(areas)
+        };
+        let normal = branch([2, 11, 12])?;
+        if normal != branch([14, 15, 16])? {
+            return Err(bad());
+        }
+        Ok(normal)
+    }
+}

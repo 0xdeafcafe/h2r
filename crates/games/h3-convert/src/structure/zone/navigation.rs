@@ -90,7 +90,7 @@ fn check_seam_door(link: &Struct, index: usize, seams: &[Struct]) -> Result<()> 
 
 // H2 has no dynamic door table. Keep both polygon rings but give each
 // side its own boundary. This affects AI adjacency only, never collision.
-fn close_doors(pf: &mut PathfindingData, doors: &mut [DoorLink]) -> Result<usize> {
+fn close_doors(pf: &mut PathfindingData, doors: &mut [DoorLink], open: &[usize]) -> Result<usize> {
     if doors.is_empty() {
         return Ok(0);
     }
@@ -106,7 +106,7 @@ fn close_doors(pf: &mut PathfindingData, doors: &mut [DoorLink]) -> Result<usize
         if l.hint != NONE || l.left_sector == l.right_sector || intersections.contains(&door.link) {
             return Err(invalid("invalid navigation door boundary"));
         }
-        if l.left_sector == NONE || l.right_sector == NONE {
+        if l.left_sector == NONE || l.right_sector == NONE || open.contains(&door.machine) {
             continue;
         }
         if pf.links.len() >= NONE as usize {
@@ -728,11 +728,12 @@ fn weld(pf: &mut PathfindingData, pairs: &[(u16, u16)], doors: &mut [DoorLink]) 
 
 pub(super) fn convert(
     roots: &[&Struct],
-    owners: &[Member],
+    owners: &mut [Member],
     full: Option<&[bool]>,
     machine_count: usize,
     checksum: u32,
     lost: &mut BTreeMap<String, usize>,
+    open: &[usize],
 ) -> Result<(Option<PathfindingData>, Vec<DoorLink>)> {
     if roots.is_empty()
         || roots.len() != owners.len()
@@ -744,6 +745,9 @@ pub(super) fn convert(
         .iter()
         .map(|root| block(root, "pathfinding_data"))
         .collect::<Result<Vec<_>>>()?;
+    for owner in owners.iter_mut() {
+        owner.sectors = None;
+    }
     if rows.iter().all(|r| r.is_empty()) {
         return Ok((None, Vec::new()));
     }
@@ -763,12 +767,14 @@ pub(super) fn convert(
     let mut slots: BTreeMap<Edge, Vec<(&Struct, u16)>> = BTreeMap::new();
     let mut ends = 0;
     let mut rails = jumps::Rails::default();
-    for (i, ((root, row), owner)) in roots.iter().zip(rows).zip(owners).enumerate() {
+    for (i, ((root, row), owner)) in roots.iter().zip(rows).zip(owners.iter_mut()).enumerate() {
         let [nav] = row else {
             return Err(invalid("zone requires one navigation graph per member"));
         };
         let base = pf.links.len();
-        let projection = components::Projection::read(nav, full.is_none_or(|mask| mask[i]))?;
+        let start = pf.sectors.len();
+        let whole = full.is_none_or(|mask| mask[i]);
+        let projection = components::Projection::read(nav, whole)?;
         append(
             &mut pf,
             nav,
@@ -779,6 +785,8 @@ pub(super) fn convert(
             &mut doors,
             lost,
         )?;
+        // Welding and door splits renumber links only. Sector indices are final.
+        owner.sectors = whole.then_some(start..pf.sectors.len());
         let ids = block(root, "seam_identifiers")?;
         for (key, link) in edge_map(root, nav, base, &projection.links)? {
             slots.entry(key).or_default().push((&ids[key.0], link));
@@ -807,7 +815,7 @@ pub(super) fn convert(
         lost.insert("navigation jump seam ends left closed".into(), absent);
     }
     let joined = weld(&mut pf, &pairs, &mut doors)?;
-    let closed = close_doors(&mut pf, &mut doors)?;
+    let closed = close_doors(&mut pf, &mut doors, open)?;
     if closed > 0 {
         lost.insert("navigation door crossings left closed".into(), closed);
     }
@@ -977,7 +985,10 @@ mod tests {
         assert_eq!((doors[0].source_link, doors[0].link), (4, 3));
         let polygons = [0, 1].map(|s| pf.sector_polygon(s).unwrap());
         let mut doors = [door(0), doors[0]];
-        assert_eq!(close_doors(&mut pf, &mut doors).unwrap(), 1);
+        assert_eq!(close_doors(&mut pf, &mut doors, &[4]).unwrap(), 0);
+        assert_eq!(pf.sector_ring(1).unwrap(), [0, 3, 4]);
+        assert!(doors.iter().all(|d| d.other.is_none()));
+        assert_eq!(close_doors(&mut pf, &mut doors, &[]).unwrap(), 1);
         assert_eq!(doors[0].other, Some(5));
         assert_eq!(doors[1].other, None);
         assert_eq!(pf.links[0].right_sector, NONE);
@@ -1087,6 +1098,7 @@ mod tests {
             let next = placements + mission.bsps[source.bsp_index].instances as usize;
             links += block(nav, "links").unwrap().len();
             owners.push(Member {
+                sectors: None,
                 source,
                 checksum: int(nav, "structure_checksum").unwrap() as u32,
                 placements: placements..next,
@@ -1118,7 +1130,7 @@ mod tests {
         let entry = inventory.iter().find(|m| m.info.scenario == stem).unwrap();
         let mut set = disc::open_set(open, stem).unwrap();
         let mission = campaign::read_mission(&mut set.main, entry).unwrap();
-        let (source, owners, machines, surfaces, _) = graph_fixture(&mut set.main, &mission, 4);
+        let (source, mut owners, machines, surfaces, _) = graph_fixture(&mut set.main, &mission, 4);
         assert_eq!(owners[3].source.bsp_index, 9);
         let nav = &block(&source[3], "pathfinding_data").unwrap()[0];
         assert_eq!(detached::read(nav).unwrap(), Some(Ref::node(27)));
@@ -1128,7 +1140,7 @@ mod tests {
 
         let roots = source.iter().collect::<Vec<_>>();
         let mut lost = BTreeMap::new();
-        let (pf, _) = convert(&roots, &owners, None, machines, 0, &mut lost).unwrap();
+        let (pf, _) = convert(&roots, &mut owners, None, machines, 0, &mut lost, &[]).unwrap();
         let pf = pf.unwrap();
         assert_eq!(lost[detached::UNBOUND], 1);
         assert_eq!(pf.sectors.len(), 6235);
@@ -1177,6 +1189,59 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "reads the Workertown/Warehouse graph from the Halo 3 disc ($H3_ISO)"]
+    fn disc_workertown_corridor() {
+        use h3_map::{campaign, disc};
+        let Some(path) = crate::tests::iso_path() else {
+            return;
+        };
+        let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+        let inventory = campaign::inventory(open().unwrap()).unwrap();
+        let entry = inventory.iter().find(|m| m.info.map_id == 3050).unwrap();
+        let mut set = disc::open_set(open, &entry.info.scenario).unwrap();
+        let mission = campaign::read_mission(&mut set.main, entry).unwrap();
+        let (source, mut owners, machines, _, _) = graph_fixture(&mut set.main, &mission, 1);
+        let roots = source.iter().collect::<Vec<_>>();
+        let open = super::super::open_crossings(&set.main, &mission, 1, 1);
+        assert_eq!(open, [0, 1, 11]);
+        assert!(super::super::open_crossings(&set.main, &mission, 2, 1).is_empty());
+        let (graph, doors) = convert(
+            &roots, &mut owners, None, machines, 0, &mut BTreeMap::new(), &open,
+        ).unwrap();
+        assert_eq!(owners[1].sectors, Some(5322..6889));
+        let graph = graph.unwrap();
+        assert!(doors.iter().any(|d| !open.contains(&d.machine) && d.other.is_some()));
+        assert!(doors.iter().all(|d| !open.contains(&d.machine) || d.other.is_none()));
+
+        // The Workertown side of the seam reaches all 13 firing positions
+        // in Warehouse area 2 without invoking a jump or climbing hint.
+        let mut seen = vec![false; graph.sectors.len()];
+        let mut pending = vec![2usize];
+        while let Some(sector) = pending.pop() {
+            if std::mem::replace(&mut seen[sector], true) {
+                continue;
+            }
+            for i in graph.sector_ring(sector).unwrap() {
+                let link = graph.links[i];
+                for neighbor in [link.left_sector, link.right_sector] {
+                    if neighbor != NONE && !seen[neighbor as usize] {
+                        pending.push(neighbor as usize);
+                    }
+                }
+            }
+        }
+        let zone = &block(&mission.scenario.root, "zones").unwrap()[2];
+        let mut count = 0;
+        for p in block(zone, "firing_positions").unwrap() {
+            if int(p, "area_index").unwrap() == 2 {
+                assert!(seen[5322 + int(p, "sector_index").unwrap() as usize]);
+                count += 1;
+            }
+        }
+        assert_eq!(count, 13);
+    }
+
     // Keep every source surface in this test, even those omitted by the
     // collision partition. Every projected row must address a retained
     // sector or a complete 2D subtree in both directions.
@@ -1207,7 +1272,7 @@ mod tests {
             let mut set = disc::open_set(open, stem).unwrap();
             let mission = campaign::read_mission(&mut set.main, entry).unwrap();
             let index = mission.zones.iter().position(|z| z.name == zone).unwrap();
-            let (source, owners, machines, surfaces, links) =
+            let (source, mut owners, machines, surfaces, links) =
                 graph_fixture(&mut set.main, &mission, index);
             let roots = source.iter().collect::<Vec<_>>();
             assert!(links > NONE as usize && needs_partition(&roots).unwrap());
@@ -1217,14 +1282,23 @@ mod tests {
                 let full: Vec<_> = (0..owners.len()).map(|i| i == home || i >= 2).collect();
                 let (pf, doors) = convert(
                     &roots,
-                    &owners,
+                    &mut owners,
                     Some(&full),
                     machines,
                     0,
                     &mut BTreeMap::new(),
+                    &[],
                 )
                 .unwrap();
                 let pf = pf.unwrap();
+                for (i, m) in owners.iter().enumerate() {
+                    assert_eq!(m.sectors.is_some(), full[i]);
+                    if let Some(span) = &m.sectors {
+                        let nav = &block(roots[i], "pathfinding_data").unwrap()[0];
+                        assert_eq!(span.len(), block(nav, "sectors").unwrap().len());
+                        assert!(span.end <= pf.sectors.len());
+                    }
+                }
                 assert_eq!(
                     (pf.sectors.len(), pf.links.len()),
                     counts,
@@ -1272,16 +1346,17 @@ mod tests {
             let mut set = disc::open_set(open, stem).unwrap();
             let mission = campaign::read_mission(&mut set.main, entry).unwrap();
             let index = mission.zones.iter().position(|z| z.name == zone).unwrap();
-            let (roots, owners, machines, offset, links) =
+            let (roots, mut owners, machines, offset, links) =
                 graph_fixture(&mut set.main, &mission, index);
             let mut lost = BTreeMap::new();
             match convert(
                 &roots.iter().collect::<Vec<_>>(),
-                &owners,
+                &mut owners,
                 None,
                 machines,
                 0,
                 &mut lost,
+                &[],
             ) {
                 Ok((Some(pf), doors)) => {
                     let split = doors.iter().filter(|d| d.other.is_some()).count();
