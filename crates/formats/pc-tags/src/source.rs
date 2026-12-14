@@ -28,6 +28,13 @@ use tags::schema::{Field, Memory, Schema, Struct, visit};
 /// length is at least the distance to the next raw start.
 const NOISY_SIZES: [&[u8; 4]; 2] = [b"matg", b"scnr"];
 
+/// Raw lengths an element states that the schema does not pair: (group,
+/// element size, raw field, length field). A Vista bitmap image's LOD 0 is
+/// one zlib stream of exactly its `+0x34` bytes (V: 1859 of 1859 on the
+/// owner's three maps); read to the next raw start instead, a start inside
+/// the stream cut it short.
+const STATED_SIZES: [(&[u8; 4], u32, u32, u32); 1] = [(b"bitm", 0x74, 0x1c, 0x34)];
+
 /// Deepest block nesting a walk follows.
 const MAX_DEPTH: usize = 64;
 
@@ -541,9 +548,18 @@ impl Walker<'_, '_> {
         let Some(map) = self.src.file_map(p.file) else {
             return Ok(None);
         };
-        let size = s.fields.iter().find_map(|(&k, f)| {
-            matches!(f, Field::RawSize(of) if *of == o).then(|| u32_at(elem, k as usize))
-        });
+        let size = s
+            .fields
+            .iter()
+            .find_map(|(&k, f)| {
+                matches!(f, Field::RawSize(of) if *of == o).then(|| u32_at(elem, k as usize))
+            })
+            .or_else(|| {
+                STATED_SIZES
+                    .iter()
+                    .find(|(g, size, raw, _)| self.group == FourCC(**g) && s.size == *size && o == *raw)
+                    .map(|&(_, _, _, k)| u32_at(elem, k as usize))
+            });
         let exact = size.is_some() && !NOISY_SIZES.iter().any(|g| self.group == FourCC(**g));
         let siblings: Vec<u32> = s
             .fields

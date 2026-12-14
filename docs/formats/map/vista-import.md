@@ -87,8 +87,13 @@ test).
 
 | Map | Own tags | Closure | Do not import |
 |---|---|---|---|
-| multiplayer 1 | 229 | 3845 | 4: the `sbsp` (a geometry block with no vertex descriptors), the `ltmp` (Vista vertex type `0x2e`, stride 4), a `scen` and an `ssce` of Vista's shared map |
+| multiplayer 1 | 229 | 3845 | 4: the `sbsp`, the `ltmp`, a `scen` and an `ssce` of Vista's shared map |
 | multiplayer 2 | 329 | 3962 | 4: the `sbsp`, the `ltmp`, a `scen` and a `bloc` of Vista's shared map |
+
+The measured run refused the `sbsp` for its decorator streams (descriptors
+inline in the section) and the `ltmp` for its colour stream (Vista `0x2e`);
+[pc-geometry.md](../tags/pc-geometry.md) has rules for both, and the run
+has not been repeated with them.
 
 The BSP and lightmap name most of a map's own shaders and bitmaps, so the
 closure grows when they convert.
