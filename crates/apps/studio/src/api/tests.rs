@@ -64,6 +64,7 @@ mod forge_mode_tests;
 mod forge_tests;
 mod live_account_tests;
 mod mods_tests;
+mod camera_track_tests;
 mod packages_tests;
 mod edit_target_tests;
 mod doc_save_tests;
@@ -345,6 +346,23 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             // The invented tree and the package `kit-test`, which adds a weapon.
             assets_tests::tree(&app.tags_root());
             assets_tests::package(&t.path("data/packages/kit-test"));
+        }
+        m::CAMERA_TRACK_READ
+        | m::CAMERA_TRACK_SET
+        | m::CAMERA_TRACK_NEW
+        | m::CAMERA_TRACK_IMPORT
+        | m::CAMERA_TRACK_CHECK
+        | m::CAMERA_TRACK_ASSIGN
+        | m::CAMERA_TRACK_SELECT
+        | m::CAMERA_TRACK_SCRUB
+        | m::CAMERA_TRACK_PREVIEW => {
+            // The package `track-test` holding one invented track (item 0),
+            // and an invented JMA at `$OUT/camera.jma`.
+            camera_track_tests::package(&t.path("data/packages/track-test"));
+            camera_track_tests::jma_file(&t.path("out/camera.jma"), 9);
+            if name == m::CAMERA_TRACK_SCRUB {
+                c(m::CAMERA_TRACK_SELECT, json!({"track": "item:track-test:0"}));
+            }
         }
         m::ASSET_FORK | m::ASSET_REVERT => {
             // The invented tree and package `kit-test`, whose edit item
@@ -1894,6 +1912,8 @@ fn every_method_in_methods_has_a_test() {
                         | m::TUNE_APPLY
                         | m::TUNE_KEEP
                         | m::TUNE_DROP
+                        // So does a camera track's preview (tune.plan, tune.apply).
+                        | m::CAMERA_TRACK_PREVIEW
                         // The stage's Game and Diff ask a preview of the game.
                         | m::BENCH_STAGE
                         // No game, so no picture to save.

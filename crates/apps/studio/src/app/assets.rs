@@ -1196,6 +1196,7 @@ impl App {
 }
 
 mod browse;
+pub mod camera_track;
 mod creation;
 mod drop;
 mod forge;
