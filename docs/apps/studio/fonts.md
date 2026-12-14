@@ -99,11 +99,12 @@ The grid and the glyph stand side by side when the pane is wide enough
 Opening another font while the open one has unsaved edits holds
 `Action::OpenFont` on the one unsaved-edits list
 ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"), as a
-map change or Quit does. Its row is **Font · name**. **Save all** writes
-the font to the output field's file (or its last save) and opens the
-other; with no output file the row stays and says so. **Discard** opens
-the other font without the edits; **Cancel** keeps them. The output field
-clears when a different font opens. Studio compares the current bytes
+map change or Quit does. Its row is **Font · name**. **Save all** or the
+row's **Save** writes the font to the output field's file (or its last
+save) and opens the other; with no output file the row stays and says
+so. **Review** brings the Fonts page forward on the edited font.
+**Discard** opens the other font without the edits; **Cancel** keeps
+them. The output field clears when a different font opens. Studio compares the current bytes
 with the last successful save, including after undo and redo. The API's
 `edited` field compares the open font with its original source.
 
