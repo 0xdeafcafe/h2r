@@ -832,10 +832,24 @@ fn name_base_sky(set: &mut TagSet, keys: &Keys, k: &TagKey) -> Result<()> {
     }
 }
 
+/// A brushed structure's picture tags: the bitmap and shader of each in turn.
+pub fn picture_keys(b: &crate::stage::brushed::Brushed, keys: &Keys) -> Vec<TagKey> {
+    b.picture_keys(keys)
+        .into_iter()
+        .flat_map(|(bitmap, shader)| [bitmap, shader])
+        .collect()
+}
+
 /// Refuses a base that already holds one of the keys the build adds.
 pub fn keys_free(base: &Base, keys: &Keys) -> Result<()> {
+    keys_free_with(base, keys, &[])
+}
+
+/// [`keys_free`] over the stage's keys and `extra` ones, a brushed
+/// structure's picture tags ([`picture_keys`]).
+pub fn keys_free_with(base: &Base, keys: &Keys, extra: &[TagKey]) -> Result<()> {
     let held: HashSet<&TagKey> = base.keys.iter().collect();
-    if let Some(k) = keys.all().iter().find(|k| held.contains(k)) {
+    if let Some(k) = keys.all().iter().chain(extra).find(|k| held.contains(k)) {
         return Err(Error::Base(format!(
             "{}: the base already holds {k}; give the map another scenario path",
             base.map
@@ -890,6 +904,7 @@ pub fn build_over(
     } = over;
     if let Some(b) = &brushed {
         b.check()?;
+        keys_free_with(base, &keys, &picture_keys(b, &keys))?;
         extra_roots.extend(b.base_keys());
     }
     if let Some(k) = &sky {
@@ -1026,7 +1041,10 @@ pub fn build_over(
     let memory_max = map::writer::max_metadata_size(base.cache_type)
         .map_err(|e| Error::Build(format!("the tag memory bound: {e}")))?;
     let tags = set.slots.iter().filter(|s| s.tag.is_some()).count();
-    let own = keys.all();
+    let mut own = keys.all();
+    if let Some(b) = &brushed {
+        own.extend(picture_keys(b, &keys));
+    }
     let report = Report {
         key,
         version: crate::stage::version(),
