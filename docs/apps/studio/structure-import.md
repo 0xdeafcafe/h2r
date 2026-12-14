@@ -41,6 +41,7 @@ A mesh file becomes the structure of a map, and a map's structure becomes a mesh
 | `max_picture` | Largest side of a material's picture, a power of two from 4 to 2048, default 1024 |
 | Winding | Counter-clockwise from the front, right-handed (`scene.rs`) |
 | Collision mesh | A mesh named `collision` (any case; Blender's `.001` suffix off) is the level's collision: its faces collide as their names say and are never drawn, and a drawn face of any other mesh does not collide. Without one, collision comes from the drawn faces (`build::is_collision_mesh`, `uses`) |
+| Room meshes | A drawn mesh named exactly `cluster_<n>` (as an export writes them) puts its faces in its own room, and the rooms come from those names ("Rooms by name") |
 
 A triangle of area under `1e-8` after scaling is dropped as degenerate and counted in the report.
 
@@ -127,7 +128,7 @@ A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sid
 
 | Part | Rule | Code |
 |---|---|---|
-| Clusters | One when the mesh has no `+portal` face and fits one room; else rooms joined by portals ("Rooms and portals") | `build::build`, `zone` |
+| Clusters | One when the mesh has no `+portal` face and fits one room; else the drawn meshes named `cluster_<n>` when there are any ("Rooms by name"), or rooms joined by portals ("Rooms and portals") | `build::build`, `named_zone`, `zone` |
 | Drawn faces | Triangles in file order; two triangles of one mesh and material join into a four-corner face when they make a flat convex quad that shares its corners and coordinates | `build::quad`, `join` |
 | Room cap | 65,535 corners and 65,535 indices a room, two-sided copies counted. A mesh over it is cut into rooms | `ROOM_CAP` |
 | Texture coordinates | The file's; a mesh without them is projected from the world along each face's dominant axis over a 2.56 unit tile, with a note | `texture_coordinates` |
@@ -146,6 +147,11 @@ A structure is drawn a room (cluster) at a time: from the camera's room the engi
 
 ```
 no +portal faces, fits one room  ->  one cluster, no portals (Brushed::zones = None)
+
+drawn meshes named cluster_<n>   ->  collision_build::build_zoned once (portal polygons split the tree)
+                                       |  by_name: faces whole in their mesh's room, leaves by named-face area
+                                       v
+                                     Zones { clusters, face, leaves, portals, sky }
 
 +portal faces, or over the cap   ->  collision_build::build_zoned (portal polygons split the tree)
                                        |  place: each drawn face to its room, cut where it spans rooms
@@ -172,7 +178,24 @@ no +portal faces, fits one room  ->  one cluster, no portals (Brushed::zones = N
 | Sky | A room with `+sky` faces shows the sky; a room without takes the nearest such room's through portals (`h1_convert::clusters::spread_skies`). With no `+sky` face every room shows it | `place_sky`, `kit::zoned_visibility` |
 | Limits | 512 rooms (more is an error that says to use fewer `+portal` faces), 512 portals, 64 corners a portal | `MAX_ROOMS`, `Zones::check` |
 
-The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `idle_leaks`, `auto_portals`, `faces_cut`, `faces_unplaced`, `clusters_folded`, `pockets` and `collision_meshes`. Model a portal as one flat face that fills its opening edge to edge and touches the walls, floor and ceiling around it; a level with no closed hull (an open-air ground plane) is one room outside every building, and a portal in a doorway still separates the building.
+The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `idle_leaks`, `auto_portals`, `faces_cut`, `faces_unplaced`, `clusters_folded`, `pockets`, `rooms_named`, `faces_by_leaf`, `faces_by_nearest`, `leaves_spread`, `leaves_nearest` and `collision_meshes`. Model a portal as one flat face that fills its opening edge to edge and touches the walls, floor and ceiling around it; a level with no closed hull (an open-air ground plane) is one room outside every building, and a portal in a doorway still separates the building.
+
+### Rooms by name
+
+An exported level names each cluster's drawn mesh `cluster_<i>` ("Export"). Its stored portals need not seal against its collision, so the flood can find one room where the level has hundreds; the names already say which room each face is in. When any drawn mesh is named exactly `cluster_<decimal>` (no `.001` suffix, no other case), the rooms come from the names and the flood is not run. A scene with no `+portal` face that fits one room stays one cluster.
+
+| Part | Rule | Code |
+|---|---|---|
+| Rooms | The meshes' numbers, numbered densely in ascending order: `cluster_3` and `cluster_7` are rooms 0 and 1. More than 512 is an error | `room_names`, `cluster_number` |
+| Compile | Once, the `+portal` polygons as splitters: no automatic plane, no face cut, no pocket, no room folded or joined | `named_zone` |
+| A named face | Whole, in its mesh's room | `by_name` |
+| A leaf | The room with the most named-face area in it (`Zoned::leaf_areas`), the lowest on a tie. A leaf with none takes one breadth first over the open links from the leaves that have one (`leaves_spread`); a leaf still without takes the room of the named face nearest the middle of a link it has, room 0 with no link (`leaves_nearest`) | `by_name`, `Zoned::open_links` |
+| A face of another mesh | An `instance_<i>` face, or one the author added: the room of the leaf just off its middle along its normal (0.01, 0.05, 0.2 units, `faces_by_leaf`), else the nearest named face's (`faces_by_nearest`, also counted in `faces_unplaced`) | `leaf_nudge`, `Near` |
+| Portals | Per `+portal` polygon, one portal for each pair of different rooms its portal links join (the leaf behind the node's plane, then the one in front), with the polygon as welded, the node's plane and the flags of its material. A polygon that joins no two rooms is idle and reported as in "Rooms and portals" | `named_zone`, `Zoned::portal_links`, `Zoned::portal_points` |
+| Sky | A room holding most of a `+sky` triangle's area, else the room just off it, else the nearest named face's | `by_name` |
+| Room cap | A room over 65,535 corners or indices is refused, naming its mesh: split the mesh into more `cluster_<n>` meshes with `+portal` faces between them | `named_zone`, `loads` |
+
+A face of a named mesh that crosses a portal is not cut, so a mesh drawn across a doorway counts its area on both sides of the portal for its own room. The report says the rooms came from the names: `rooms_named` is their count (0 for the flood), a note gives the five counts, and `auto_portals`, `faces_cut`, `clusters_folded`, `pockets` and `rooms_joined` are 0.
 
 ## Lighting
 
@@ -207,7 +230,7 @@ The build reports how long each stage took, wall time in seconds, so its speed c
 | `faces` | the same | Triangles to drawn faces |
 | `collision` | the same | The collider's set-up (`Collider::new`) |
 | `compile` | the same | Every collision compile, summed, `count` the calls |
-| `place` | the same | Faces into rooms (`place`, `rooms`, `join_rooms`), summed over the rounds, `count` the rounds; 0 for a level of one room |
+| `place` | the same | Faces into rooms (`place`, `rooms`, `join_rooms`), summed over the rounds, `count` the rounds; `by_name` once for rooms by name; 0 for a level of one room |
 | `finish` | the same | The collision finished, then the report and the structure checked |
 | `light` | `kit::install_with` | `light::bake` |
 | `bitmaps` | the same | Every bitmap converted, the lightmap page and the sky's picture included, `count` the conversions |
@@ -286,11 +309,11 @@ structure.import {file, map, placements: keep}  <------------+
 
 Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix, the collection prefix and the symbols above are read from the name.
 
-The file holds three kinds of mesh: the drawn ones, `collision` and `portals`. Edit the collision with the drawn mesh where they should agree, or delete the `collision` mesh to have collision made from the drawn faces. Delete or redraw `+portal` faces to change the rooms; a level over the room cap is cut further by itself.
+The file holds three kinds of mesh: the drawn ones, `collision` and `portals`. Edit the collision with the drawn mesh where they should agree, or delete the `collision` mesh to have collision made from the drawn faces. The drawn meshes keep their `cluster_<i>` names, so the rooms come back as they went out ("Rooms by name"): move faces between those meshes, or add a `cluster_<n>` mesh and `+portal` faces round it, to change the rooms. Rename every drawn mesh to have the portals find the rooms instead; such a level over the room cap is cut further by itself.
 
-The disc test sends a level out and back this way: every material finds its shader again and the triangle count is unchanged ([the run](notes/2026-12-14-structure-import-disc-run.md)).
+The disc test sends a level out and back this way: every material finds its shader again and the triangle count is unchanged ([the run](notes/2026-12-14-structure-import-disc-run.md)). It also checks that the rooms that come back are the cluster meshes sent out.
 
-A level's rooms come back from its portals where they close their openings against the collision; one that does not is a problem row and its rooms merge. The sky a cluster shows, breakable surfaces and conveyors are not carried ([the rooms run](notes/2026-12-14-structure-import-rooms-run.md)).
+A level's rooms come back by name; a portal whose links join no two of them is a problem row. The sky a cluster shows, breakable surfaces and conveyors are not carried ([the rooms run](notes/2026-12-14-structure-import-rooms-run.md)).
 
 ## Package files
 
