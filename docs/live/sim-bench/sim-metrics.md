@@ -140,6 +140,18 @@ driver's mean ms per tick over the match: `tick_ms_per_tick`,
 `phases`, the 27 phases in retail order as `{name, ms_per_tick}`
 (docs/engine/sim-rewrite.md, "The tick driver").
 
+`tick_phases.breakdown` lists inclusive `ms_per_tick` and `calls_per_tick`
+over the same match window, largest first. `tick/open` covers entry through
+record build and apply. `tick/close` covers the last phase boundary through
+tick exit. Together with `phases` these account for the tick body. The
+other timings overlap. The three object walks exclude their surrounding
+store copies. `call/` includes per-object callbacks, type slots by target
+and the named callees of the Havok, effects, lights and player rows.
+Store rows include per-tick item traffic where available, including heap
+bytes read and kept. Store timings inside a callout sample one crossing
+in 16. Counts include every crossing. The counters are process-wide
+deltas, so shared entries can also include work between ticks.
+
 With `H2_DISPATCH_STATS=1`, the report includes `dispatch_per_tick`
 for the observed match interval. It records the CALLs, JUMPs, RESUMEs,
 RETURNs, STOPs and FAULTs that native generated handlers hand back to the

@@ -564,7 +564,7 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
         import_ai(m);
     }
     if stores.contains(StoreId::Physics) {
-        let _t = engine::seam_static!("world import physics", "read", "").time();
+        let _t = engine::seam_static!("world import physics", "read", "bytes").time();
         crate::physics_writes::import(m, &mut lock_heap(&HAVOK_HEAP));
     }
     // The game store's records and the inputs of the `World` rows: the

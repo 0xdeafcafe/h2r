@@ -40,7 +40,13 @@ struct WalkCalls<'a> {
 }
 
 impl WalkCalls<'_> {
-    async fn call(&self, name: &str, mut call: GuestCall) -> Regs {
+    async fn call(&self, name: &'static str, mut call: GuestCall) -> Regs {
+        let counter = if name == "object type slot" {
+            crate::store_stats::callout_at("object_type_", call.target)
+        } else {
+            crate::store_stats::callout_cached(name)
+        };
+        let _time = counter.time();
         if let Some(tick) = &self.tick {
             // The old outer call set EBX and the callbacks inherited the
             // other non-volatile registers through that entry.
@@ -71,6 +77,11 @@ pub(super) async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) {
         FINALIZE => Subsystem::ObjectsFinalize,
         _ => panic!("object walks: unknown phase {entry:#x}"),
     };
+    let _time = match entry {
+        PRE => crate::seam_static!("pre walk", "tick", ""),
+        POST => crate::seam_static!("post walk", "tick", ""),
+        _ => crate::seam_static!("finalize walk", "tick", ""),
+    }.time();
     let _span = subsystem.span();
     WalkCalls { cx, tick: Some(TickFrame { record, reserve }) }.run(entry).await;
 }

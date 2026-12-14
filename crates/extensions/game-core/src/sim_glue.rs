@@ -1302,7 +1302,7 @@ fn build_report(inner: &Inner, s: &State) -> Report {
                 .collect(),
         );
     }
-    if let Some(start) = s.costs_start {
+    if let Some(start) = &s.costs_start {
         let now = costs_now();
         report.set_costs(
             now.bots.saturating_sub(start.bots),
@@ -1310,6 +1310,19 @@ fn build_report(inner: &Inner, s: &State) -> Report {
         );
         report.set_phantom_costs(now.phantom.since(start.phantom));
         report.tick_phases = tick_phases(&start.ticks, &now.ticks);
+        if let Some(phases) = &mut report.tick_phases {
+            for (name, delta) in engine::store_stats::changes(&now.callouts, &start.callouts) {
+                phases.detail(format!("call/{name}"), delta.ns, delta.calls, None);
+            }
+            for (site, counts) in &now.stores {
+                let before = start.stores.iter().find(|(s, _)| s.name == site.name).map_or_else(Default::default, |(_, c)| *c);
+                let d = counts.minus(before);
+                let traffic = (!site.unit.is_empty() || d.pages != 0 || d.vouched != 0)
+                    .then_some((site.unit, d.read, d.kept, d.pages, d.vouched));
+                phases.detail(format!("{}/{}", site.dir, site.name), d.ns, d.calls, traffic);
+            }
+            phases.breakdown.sort_by(|a, b| b.ms_per_tick.total_cmp(&a.ms_per_tick).then(a.name.cmp(&b.name)));
+        }
     }
     let mut lean = s.lean.clone();
     lean.setup = Some(s.setup.phases(s.first_tick.unwrap_or_else(Instant::now)));
@@ -1458,8 +1471,10 @@ fn tick_phases(
 }
 
 /// The process's running cost totals, for the report's costs.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct Costs {
+    stores: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
+    callouts: Vec<(&'static engine::store_stats::Seam, engine::store_stats::Counts)>,
     /// Bot game-thread nanoseconds ([`bots::think::game_thread_ns`]).
     bots: u64,
     /// Flat window fixups (`None` with no window).
@@ -1473,6 +1488,8 @@ struct Costs {
 fn costs_now() -> Costs {
     let w = runtime::window_process_stats();
     Costs {
+        stores: engine::store_stats::snapshot(),
+        callouts: engine::store_stats::callout_snapshot(),
         bots: bots::think::game_thread_ns(),
         fixups: (w.windows > 0).then_some(w.fixups),
         phantom: crate::bot_glue::phantom_build_costs(),

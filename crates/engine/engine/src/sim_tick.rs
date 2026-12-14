@@ -1296,10 +1296,11 @@ pub async fn run_table(
     let flag_at = record.wrapping_add(RUN_FLAG);
     let runs = cx.read(|m| m.u8(flag_at))? != 0;
     let mut phase_ns = [0u64; SYSTEMS.len()];
+    let opened = Instant::now();
+    let mut mark = opened;
     if runs {
         // Each phase's time runs from the previous clock read to the one
         // after its call.
-        let mut mark = Instant::now();
         let views = match present {
             Present::Always => LOCAL_USER_COUNT,
             Present::LocalOnly => cx.read(|m| local_users(m)),
@@ -1401,7 +1402,12 @@ pub async fn run_table(
     if let Some(scan) = cx.read(|m| crate::render_census::scan_poses(m)) {
         crate::render_census::record_scan(scan);
     }
-    let tick_ns = ns_between(entered, Instant::now());
+    let ended = Instant::now();
+    let tick_ns = ns_between(entered, ended);
+    // Use the same boundaries as the phase ledger. This also accounts for
+    // a tick with its run flag clear and the trailing skipped seat rows.
+    crate::seam_static!("open", "tick", "").record(ns_between(entered, opened));
+    crate::seam_static!("close", "tick", "").record(ns_between(mark, ended));
     let cpu_ns = cpu_in.zip(timeline::host::thread_cpu_ns()).map_or(0, |(a, b)| b.saturating_sub(a));
     let faults = faults_in.zip(timeline::host::process_faults()).map_or_else(Default::default, |(a, b)| b.minus(a));
     crate::frame_ledger::add(crate::frame_ledger::Step::Tick, tick_ns);

@@ -114,7 +114,7 @@ pub(crate) fn import(m: &mut dyn GuestMemory, heap: &mut Heap) {
         .unwrap_or_else(|| {
             panic!("physics: the Havok heap at [{GLOBALS:#x}] is unreadable or not retail's size")
         });
-    engine::seam_static!("world import physics", "read", "")
+    engine::seam_static!("world import physics", "read", "bytes")
         .items(bytes as u64, (heap_bytes(heap) - bytes) as u64);
 }
 
