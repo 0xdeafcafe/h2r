@@ -1,7 +1,7 @@
 # Halo 2 PC tag layouts (`pc-tags`)
 
-Status: Partly built. The table, the PC schemas, element conversion, reading a map into tag trees and laying tags out as a map are built; the MCC edits and reading the owner's maps whole are not verified.
-Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`.
+Status: Partly built. The table, the PC schemas, element and whole-tag conversion, reading a map into tag trees and laying tags out as a map are built; the MCC edits and converting the owner's tags are not verified.
+Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/convert.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/convert_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`.
 Switch: none.
 
 Halo 2 Vista and Halo 2 in MCC keep most Xbox tag layouts. `pc-tags` writes
@@ -84,8 +84,9 @@ checked on any file.
 ## Rules and limits
 
 - A `replace` layout lists blocks, data references, tag references and
-  string IDs only, every block at align 4. It is for reading; there is no
-  conversion for those groups.
+  string IDs only, every block at align 4. It is for reading; those groups
+  have no conversion (`jmad` goes through `tags::pc_anim`, see
+  [Converting a tag](#converting-a-tag)).
 - MCC havok shape headers keep their size and count words. Code pointers,
   user data and other runtime pointers are not copied, so `revert_element`
   gives zero there.
@@ -169,6 +170,39 @@ on Vista and MCC: the trees match, a shared reference lands on its slot, a
 shared node is placed once, a local raw is in the file at the pointer, and
 an alias reads back as one, and a missing reference is refused.
 
+## Converting a tag
+
+`convert::to_pc(tag, kind, raw)` and `convert::to_xbox(tag, kind)`
+(`src/convert.rs`) take a whole `LooseTag` between the Xbox layout and
+the `kind` layout. Each gives a `Converted`: the tag, and the bytes of the
+raw resources the conversion made (an Xbox `jmad`'s resource groups,
+otherwise none). `to_pc_with` and `to_xbox_with` take another `Table`.
+
+```text
+to_pc(Vista)   Xbox --vista edits--> Vista
+to_pc(Mcc)     Xbox --vista edits--> Vista --mcc edits--> MCC
+to_xbox(Mcc)   MCC  --undo mcc-----> Vista --undo vista-> Xbox
+```
+
+| Case | Result |
+|---|---|
+| Walk | from the root, with the path of block offsets in the source layout (the table's paths); a node the tree shares is converted once, and refused when it is reached at two paths an edit lies under |
+| Edited node | every element through `convert_element` (`revert_element` back), its element size changed |
+| Field in a span | moves with it; one in no span is dropped, with the nodes and raws only it reaches |
+| Added tag reference | null: group and datum `-1` in the bytes, no `Value` |
+| Vista `wgit +0x68` | `Value::Ref` to the `mcsr` tag `cursors\default\default` (group word kept in the bytes) |
+| Added datum, raw pointer | `-1` |
+| Added block, data, string ID | empty, zero |
+| `jmad` | Vista step through `tags::pc_anim` (`to_pc`, `from_pc`); MCC edits after it |
+| `replace` group other than `jmad` (`spas`, `vrtx`; MCC also `snd!`, `ugh!`) | refused, naming the group: the PC form is not a conversion, take the tag from the target |
+| Group with no entry, alias body | returned unchanged |
+| Raw resources | bytes not converted (bitmap and geometry raws keep their Xbox form); `Value::Raw` fields move like any field |
+
+`to_pc` then `to_xbox` gives the tree back, less what an edit does not
+copy (**Test**: `to_pc_then_to_xbox_restores_the_tree`,
+`a_dropped_field_loses_its_subtree`, `jmad_round_trips_through_pc_anim`
+in `src/convert_tests.rs`).
+
 ## Left out
 
 | Row | Why |
@@ -186,6 +220,7 @@ an alias reads back as one, and a missing reference is refused.
 - `DECR` and the `scnr` decorator cache blocks on Vista.
 - Whether the havok size and count words hold the same values on MCC.
 - Whether a map laid out by `to_pc_set` loads in Halo 2 Vista or MCC, and whether those engines accept a mask of 0 for a map with no shared tags.
+- Converting the owner's tags: no Xbox tag has gone through `to_pc` and been compared with the same tag read from a Vista or MCC map.
 - Raw pointers on MCC, whose resource stores can be outside the map, and whether `matg`'s locale pointers carry a file selector on PC (`MapSource` reads them as offsets in the map).
 
 ## Related
