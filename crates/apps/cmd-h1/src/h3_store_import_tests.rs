@@ -29,6 +29,31 @@ fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
 }
 
 #[test]
+fn rejected_tags_survive_cache_writes_from_other_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    begin_import(&mut store, "h3.test", false).unwrap();
+    let asset = built(Game::Halo3, "levels\\shared", 1);
+    let key = &asset.tag.key;
+    let other = source_of("chill", LevelKind::Multiplayer);
+    store.record_error("guardian", key, "missing source variant").unwrap();
+    store.record_error("shared-cast", key, "missing character texture").unwrap();
+    for _ in 0..2 {
+        store.put_built(&other, 1, &asset).unwrap();
+        assert!(store.is_errored_in("guardian", key));
+        assert!(store.is_errored_in("shared-cast", key));
+        assert!(!store.is_errored_in("chill", key));
+    }
+    store.clear_level_errors("guardian");
+    store.put_built(&source_of("guardian", LevelKind::Multiplayer), 1, &asset).unwrap();
+    assert!(!store.is_errored_in("guardian", key));
+    assert!(store.is_errored_in("shared-cast", key));
+    store.start_import("other", false);
+    store.put_built(&other, 1, &asset).unwrap();
+    assert!(!store.is_errored(key));
+}
+
+#[test]
 fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
@@ -39,6 +64,7 @@ fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
     actor.level.unmapped.push((k.clone(), "missing rig".into()));
     let mut fresh = Summary { maps: vec![], shared: vec![actor] };
     assert!(fresh.check_complete().is_err());
+    assert!(!fresh.shared[0].line().contains("level refused"));
     cast_diagnostics(&mut store, &mut fresh.shared, true).unwrap();
     store.commit().unwrap();
     drop(store);
@@ -383,11 +409,21 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert!(!store.refused_levels().contains_key("guardian"));
     assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
     let variant = store.level("guardian").unwrap().variants[&hud].clone();
+    let expected: BTreeSet<_> = store.error_lines().into_iter()
+        .filter(|(stem, _, _)| *stem == "guardian" || stem.starts_with("shared-"))
+        .filter_map(|(stem, key, why)| Some((stem.to_owned(), key.clone(), why?.to_owned())))
+        .collect();
+    assert_eq!(sum.check_complete().is_ok(), expected.is_empty());
     drop(store);
 
     // Again: skipped as imported; forced, every key is reused and the errors are the same.
     let again = import(&req, &mut |_| {}).unwrap();
     assert!(again.maps[0].skipped);
+    let retained: BTreeSet<_> = again.maps.iter().chain(&again.shared)
+        .flat_map(|m| m.errors.iter().map(move |(key, why)| (m.stem.clone(), key.clone(), why.clone())))
+        .collect();
+    assert_eq!(retained, expected);
+    assert_eq!(again.check_complete().is_ok(), expected.is_empty());
     let forced = import(&Request { force: true, ..req }, &mut |_| {}).unwrap();
     let f = &forced.maps[0];
     assert_eq!((f.bitmaps.new, f.bsps.new, f.sounds.looping.new, f.sounds.sounds.new), (0, 0, 0, 0));
@@ -1098,6 +1134,35 @@ fn campaign_cast_sources_prefer_complete_coverage_and_resolve_split_roles_once()
 }
 
 #[test]
+fn rejected_tags_survive_cache_hits_with_a_smaller_cast_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let mut source = MapReport { stem: "020_base".into(), ..MapReport::default() };
+    source.level.entered = true;
+    let missing = (TagKey::new(FourCC(*b"snd!"), "sample"), String::from("empty page"));
+    let unrelated = (TagKey::new(FourCC(*b"bitm"), "hud"), String::from("no glyphs"));
+    source.errors.extend([missing.clone(), unrelated]);
+    source.cast_error_count = 1;
+    store.record_errors(&source.stem, source.errors.iter().map(|(k, why)| (k, why.as_str()))).unwrap();
+    let maps = [source];
+    let mut cast = vec![MapReport { stem: "shared-020_base".into(), ..MapReport::default() }];
+    assert!(cast_sounds(&maps, "020_base", &mut cast[0]).is_some());
+    cast_diagnostics(&mut store, &mut cast, true).unwrap();
+    distinct_cast_errors(&maps, &mut cast);
+    assert_eq!(maps[0].rejection_count(), 2);
+    assert_eq!(cast[0].rejection_count(), 0);
+    store.commit().unwrap();
+    drop(store);
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let mut warm = vec![];
+    cast_diagnostics(&mut store, &mut warm, false).unwrap();
+    distinct_cast_errors(&[MapReport::cached(&store, "guardian")], &mut warm);
+    assert_eq!(warm[0].errors, [missing]);
+    distinct_cast_errors(&[MapReport::cached(&store, "020_base")], &mut warm);
+    assert_eq!(warm[0].rejection_count(), 0);
+}
+
+#[test]
 fn campaign_cast_reuses_only_the_exact_completed_export() {
     let rows: Vec<_> = ["other", "skipped", "failed", "incomplete", "selected"]
         .into_iter()
@@ -1110,10 +1175,11 @@ fn campaign_cast_reuses_only_the_exact_completed_export() {
             report
         })
         .collect();
-    let selected = cast_sounds(&rows, "selected").unwrap();
+    let mut cast = MapReport::default();
+    let selected = cast_sounds(&rows, "selected", &mut cast).unwrap();
     assert_eq!(selected.len(), 1);
     assert!(selected.iter().all(|k| k.path == "selected"));
     for name in ["skipped", "failed", "incomplete", "absent"] {
-        assert!(cast_sounds(&rows, name).is_none());
+        assert!(cast_sounds(&rows, name, &mut cast).is_none());
     }
 }
