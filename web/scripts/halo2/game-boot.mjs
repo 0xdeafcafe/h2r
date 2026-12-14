@@ -78,17 +78,27 @@ async function verifyLevel(socket) {
     writeFileSync(join(out, `${method}.json`), stdout);
     return JSON.parse(stdout);
   };
-  await call("session.methods");
+  const methods = await call("session.methods");
   const { at } = await call("session.wait", {
-    until: { phase: "gameplay", map_ticks: 30 }, timeout_ms: Math.min(600000, seconds * 1000),
+    until: { phase: "gameplay", map_ticks: 150 }, timeout_ms: Math.min(600000, seconds * 1000),
   });
   const name = at.map.toLowerCase();
   const expected = level.toLowerCase();
   if (![expected, expected.replace("/", "_"), expected.split("/")[1]].includes(name)) {
     throw new Error(`Expected ${level}, reached ${at.map}`);
   }
+  if (at.mode === "multiplayer") {
+    await call("world.object", { id: "player.0" });
+    if (methods.includes("render.first_person")) await call("render.first_person");
+  }
+  const frame = await call("render.stats");
   const status = await call("session.status");
-  await call("render.stats");
+  for (const check of [frame.at, status.at]) {
+    if (check.activation !== at.activation || check.map !== at.map || check.phase !== "gameplay") {
+      throw new Error(`Left ${level} while verifying gameplay`);
+    }
+  }
+  if (!(frame.display_frame?.backend_draws > 0)) throw new Error(`No draw calls for ${level}`);
   return status.at;
 }
 
