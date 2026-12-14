@@ -10714,6 +10714,7 @@ dependencies = [
  "scenario-edit",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "tags",
  "thiserror 2.0.21",
 ]

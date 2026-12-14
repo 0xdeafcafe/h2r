@@ -435,7 +435,7 @@ pub fn build_over_with(
             notes
         },
         structure: structure.as_ref().map(|(_, r)| r.clone()),
-        imported,|(_, r)| r.clone()),
+        imported,
         modes,
         ai: written_ai,
         stage: floor.report,
@@ -448,7 +448,6 @@ pub fn build_over_with(
         report,
         structure: structure.map(|(d, _)| d),
         mesh: mesh.cloned(),
-    })|(d, _)| d),
     })
 }
 
