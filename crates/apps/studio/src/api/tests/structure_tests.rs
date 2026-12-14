@@ -141,7 +141,7 @@ fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     // A package with no Studio manifest: the gate refuses its map.
-    let dir = content::store::maps_dir(&t.path("data")).join("yard");
+    let dir = ::content::store::maps_dir(&t.path("data")).join("yard");
     std::fs::create_dir_all(&dir).unwrap();
     let w = crate::app::new_map::Written {
         name: "yard".into(),
@@ -149,6 +149,7 @@ fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
         dir,
         map_id: "yard".into(),
         scenario: r"levels\yard\yard".into(),
+        timings: Vec::new(),
     };
     let not_asked = crate::api::structure::import_bake(&mut app, &w, false);
     assert_eq!(not_asked, json!({"skipped": "not asked (bake: false)"}));
