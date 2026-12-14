@@ -250,6 +250,15 @@ fn disc_finale_stripped_geometry_matches_the_local_definition() {
     assert_eq!(model.path, name);
     assert!(!model.meshes.is_empty());
     assert!(model.losses.iter().any(|s| s.contains("geometry resource 2723: exact disc buffers")));
+
+    // Zero import checksums occur on both the populated and stripped copies.
+    // There is still a definition, and the streams must agree by hash.
+    let name = r"objects\powerups\pistol_ammo\pistol_ammo";
+    let id = set.main.find_tag(name, FourCc::new("mode").unwrap()).unwrap();
+    assert_eq!(set.main.read_typed(id).unwrap().root.int("import_info_checksum"), Some(0));
+    let model = read(&mut set, id, "halo3\\").unwrap();
+    assert_eq!(model.meshes.len(), 1);
+    assert!(model.losses.iter().any(|s| s.contains("geometry resource 1195: exact disc buffers")));
 }
 
 #[test]
