@@ -314,7 +314,7 @@ without a press. The three parts of 12.5:
 |---|---|
 | every game | No press until the main menu, which a data folder with a signed-in profile reaches by itself about 19 s after the agent socket is up. Without one (a fresh or cloned data folder), the game stops on the title screen: from 25 s after the first chance, once the screen has held 4 s with no press, A on the title screen and each new-profile dialog, and DOWN, A on the account picker (`dialog 0x14`), at most 12 presses (`coop_drive::BOOT_PRESSES`). Main menu: DOWN, A (Xbox Live). That opens the players' screen `0x1e` in mode 3; A there opens the Live menu. If what opened says the cursor was on another row (`0xee` for Campaign, mode 1 for Split Screen, mode 2 for System Link), the driver presses B and moves to Xbox Live. The guests come back to Xbox Live a second time with A, corrected the same way |
 | host | Live menu (`0xba`): from the restored row to row 3 (Co-op Campaign, directly above Custom Game), A. Wait for `coop-live: hosting`; `custom games: opening the browser` means it landed on row 7, so B and try again. Wait for every lobby guest's `coop-live: guest: joined`, then A on Start Game (the lobby's row 0, `0x250fb3` → `0x251050`). If `session start returned 1` or `simulation mode sync-server` doesn't follow, UP, A |
-| guest | Live menu: B back to the main menu, where the invitation reader runs (12.1). Once `coop-auto: accepting`: DOWN, UP (the reader runs on an event, perhaps a controller event). If the game hasn't joined 20 s after the acceptance (or 5 min with no acceptance), A for Xbox Live, row 7 (Custom Game Browser), A. Once the browser has probed a game (`live: join: qos lookup`) and 1.5 s have passed, A on the first game. Done at `coop-live: guest: joined` |
+| guest | Live menu: B back to the main menu, where the invitation reader runs (12.1). Once `coop-auto: accepting`: DOWN, UP (the reader runs on an event, perhaps a controller event). If the game hasn't joined 20 s after the acceptance (or 5 min with no acceptance), from the main menu's row DOWN to Xbox Live, A, then the Live menu's row 6 (Custom Game Browser), A. Once a lookup reached a host (`live: join: qos lookup: ... contacted`) and 1.5 s have passed, DOWN past Create New Game (the browser's row 0) and A on the first game. No host answering, or a join that didn't take: B out of the browser and in again for a fresh list, never A on Create New Game. Done at `coop-live: guest: joined` |
 | late guest | As a guest, but the browser fallback waits until 120 s after the host invited it, so it joins in progress |
 
 **What runs showed** (with `H2_UI_WATCH=1`):
@@ -407,11 +407,20 @@ With `--drive` the host (`coop_drive::Driver::with_target`):
    menu. Xbox Live and Co-op Campaign follow as in 12.6.
 2. On `coop-live: hosting`, in the lobby, by the focused list's rows
    that `ui.audit` reads (the harness feeds them to `Driver::rows`; the
-   lobby and its dialogs read as no screen): Game Setup, A; Change Level,
-   A; the level's row by its name (else its place in the campaign), A;
-   B out of Game Setup; UP to Start Game and the usual wait for the
-   guests. Each row is found by its text, so a moved row is still found;
-   a phase that times out backs out to the lobby and tries again.
+   lobby and its dialogs read as no screen):
+
+   | Where | Rows | Press |
+   |---|---|---|
+   | lobby (screen 14) | START GAME, GAME SETUP side by side; no focus for about 2 s after it opens | wait for the focus, RIGHT to GAME SETUP, A |
+   | Game Setup (dialog 0x17) | Change Level..., Change Difficulty... | A on Change Level |
+   | Select Level (dialog 0x0b) | the campaign's levels, named up to the host's progress, `Mission NN` after | the level's name, else DOWN to its place; A |
+   | NOT UNLOCKED YET | Cancel, Continue | DOWN, A |
+   | the level list over the lobby | | B |
+   | lobby | | LEFT to START GAME; then the usual wait for the guests |
+
+   `coop-live: the lobby holds NAME on DIFFICULTY` says which level the
+   lobby took. A phase that times out backs out to the lobby and tries
+   again.
 
 The lobby's list offers only the levels the host's progress has opened
 (campaign-picker.md "Only the first level listed"), so a level past the first

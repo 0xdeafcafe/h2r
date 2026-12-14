@@ -518,14 +518,18 @@ fn a_main_menu_that_comes_back_on_campaign_is_corrected() {
     w.run(&mut d, 600_000);
     let all = w.lines.join("\n");
     assert!(d.iter().all(|d| matches!(d.step, Step::Done)), "{all}");
-    // Bravo's fallback A landed on Campaign: B, DOWN, A.
+    // Bravo's fallback goes DOWN from Campaign to Xbox Live before its A
+    // (run 13 pressed A on Campaign), so it never opens the campaign.
+    let fallback = at_of(&w.lines, "Bravo: press a on screen none (Xbox Live, for the browser)");
     assert!(
-        has(
-            &w.lines,
-            "Bravo: press b on screen 0xee (the campaign: that was Campaign)"
-        ),
+        w.lines[..fallback]
+            .iter()
+            .rev()
+            .find(|l| l.contains("Bravo: press"))
+            .is_some_and(|l| l.contains("press down") && l.contains("to Xbox Live")),
         "{all}"
     );
+    assert!(!has(&w.lines, "Bravo: press b on screen 0xee"), "{all}");
     assert!(!has(&w.lines, "Alpha | ui: screen 0xd1"), "{all}");
 }
 
@@ -876,13 +880,16 @@ fn the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for() {
         rows: labels.iter().enumerate().map(|(i, s)| (i as u32, s.to_string())).collect(),
         focus: Some(focus),
     };
-    let lobby = ["Start Game", "Game Setup"];
+    let lobby = ["START GAME", "GAME SETUP"];
     let setup = ["Change Level...", "Change Difficulty..."];
     let levels = ["The Pillar of Autumn", "Halo", "The Truth and Reconciliation", "Halo", "Assault on the Control Room"];
-    // Nothing pressed until the lobby's rows are read.
+    // Nothing pressed until the lobby's rows are read with a focus.
     assert!(presses(&mut d, &mut t, 3000).is_empty());
+    d.rows(t, Rows { focus: None, ..rows(&lobby, 0) });
+    assert!(presses(&mut d, &mut t, 2000).is_empty(), "no focus yet");
     d.rows(t, rows(&lobby, 0));
-    assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "Game Setup");
+    // Side by side: RIGHT, not DOWN.
+    assert_eq!(presses(&mut d, &mut t, 3000), ["right", "a"], "Game Setup");
     // Rows read before the presses settled are not taken.
     d.rows(t, rows(&lobby, 1));
     t += 2000;
@@ -894,11 +901,16 @@ fn the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for() {
     d.rows(t, rows(&levels, 0));
     assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "the level");
     t += 2000;
-    d.rows(t, rows(&setup, 0));
-    assert_eq!(presses(&mut d, &mut t, 3000), ["b"], "out of Game Setup");
+    // A locked level: Continue.
+    d.rows(t, rows(&["Cancel", "Continue"], 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "Continue");
+    t += 2000;
+    // The level list still open over the lobby: B.
+    d.rows(t, Rows::default());
+    assert_eq!(presses(&mut d, &mut t, 3000), ["b"], "back to the lobby");
     t += 2000;
     d.rows(t, rows(&lobby, 1));
-    assert_eq!(presses(&mut d, &mut t, 3000), ["up"], "to Start Game");
+    assert_eq!(presses(&mut d, &mut t, 3000), ["left"], "to Start Game");
     assert!(matches!(d.step, Step::Lobby { .. }));
     assert!(presses(&mut d, &mut t, 4000).is_empty());
     d.line(t, "Bravo", "coop-live: guest: joined Alpha's co-op session 839a");
