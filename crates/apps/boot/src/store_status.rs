@@ -119,7 +119,6 @@ fn serve_levels(
     // imported level (`game::coop_live`): never waiting on a build.
     let ids = builds.clone();
     game::sandbox::set_fingerprints(std::sync::Arc::new(move |map: &str| {
-        use vfs::level_map::LevelBuilds as _;
         let mut b = ids.0.try_lock().ok()?;
         b.id(map, vfs::level_map::NATIVE).ok().flatten()
     }));
