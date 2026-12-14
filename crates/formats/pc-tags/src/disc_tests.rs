@@ -349,3 +349,47 @@ fn the_owners_maps_against_the_xbox_tag_store() {
         println!("total  {:>4} {:>6} {:>5} {:>11} {:>12} {:>8}", sum[0], sum[1], sum[2], sum[3], sum[4], sum[5]);
     }
 }
+
+/// Every own `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM` and `DECR` to the Xbox
+/// layout (`convert::to_xbox`), then its resources to the Xbox form
+/// (`raws::to_xbox`). A measurement: refusals are printed per group with
+/// the first reason; only a panic fails it.
+#[test]
+#[ignore = "needs H2_PC_MAPS, a folder of Halo 2 Vista maps"]
+fn the_owners_resources_convert_to_xbox() {
+    let (paths, caches) = maps();
+    // Per group: tags, converted, resources made, refused, first reason.
+    let mut groups: BTreeMap<String, (usize, usize, usize, usize, Option<String>)> = BTreeMap::new();
+    for path in &paths {
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let map = PcMap::open(path).unwrap();
+        let mut src = source(&map, &caches);
+        for tag in own(&mut src) {
+            if !crate::raws::converts(tag.key.group) {
+                continue;
+            }
+            let g = groups.entry(hex_fourcc(tag.key.group)).or_default();
+            g.0 += 1;
+            let done = to_xbox(&tag, map.kind()).and_then(|x| {
+                crate::raws::to_xbox(&x.tag, map.kind(), &mut |r| src.raw(r))
+            });
+            match done {
+                Ok(r) => {
+                    g.1 += 1;
+                    g.2 += r.made.len();
+                }
+                Err(e) => {
+                    g.3 += 1;
+                    g.4.get_or_insert_with(|| format!("{stem}: {e}"));
+                }
+            }
+        }
+    }
+    println!("group  tags  converted  made  refused  first reason");
+    for (group, (tags, converted, made, refused, reason)) in &groups {
+        println!(
+            "{group:<6} {tags:>4} {converted:>10} {made:>5} {refused:>8}  {}",
+            reason.as_deref().unwrap_or("")
+        );
+    }
+}
