@@ -370,7 +370,12 @@ impl Phase {
 /// The World's phase: the screen's, or [`Phase::Live`] when nothing is
 /// drawn over a game whose level shows.
 pub fn phase(i: &Inputs<'_>, r: &Recovery) -> Phase {
-    if matches!(r, Recovery::None) && i.paired && i.shown { Phase::Live } else { r.phase() }
+    match r {
+        // Connected with nothing drawn over the World: the level shows, or
+        // the game has not reached it yet.
+        Recovery::None if i.paired => if i.shown { Phase::Live } else { Phase::WaitingForMap },
+        _ => r.phase(),
+    }
 }
 
 /// `game.status`' `world`: the phase and what the status screen shows

@@ -915,9 +915,16 @@ impl PlayUi {
             let off = Request::StartOwn.refusal(&link)
                 .or_else(|| app.pairing.resolver.may_replace_map().err())
                 .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
-            if recovery::draw(ui, [x, y, w, h], &shown, off) == Some(recovery::Act::Restart) {
-                app.pairing.live_world = true;
-                self.play.retry_rest(app);
+            let run = app.pairing.run.clone();
+            let screen = recovery::Screen { recovery: &shown, phase: app.pairing.phase, run: &run, map: Some(level), retry_off: off };
+            match recovery::draw(ui, [x, y, w, h], &screen) {
+                Some(recovery::Act::Retry) => {
+                    app.pairing.live_world = true;
+                    self.play.retry_rest(app);
+                }
+                Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
+                Some(recovery::Act::Stop) => self.play.stop_world(app),
+                None => {}
             }
             return;
         }

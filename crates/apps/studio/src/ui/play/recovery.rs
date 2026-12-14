@@ -1,15 +1,17 @@
-//! The World's loading and recovery screen, drawn over the World in place
-//! of the game's picture (`play::recovery`; docs/apps/studio/game-view.md,
-//! "The World's loading and recovery screen"): the start's steps and time,
-//! the link lost or retried, the restart due and the game that ended, with
-//! its log, its crash report and **Restart**.
+//! The World's status screen, drawn over the World in place of the game's
+//! picture (`play::recovery`; docs/apps/studio/game-view.md, "The World's
+//! status screen"): the phase, the map, the attempt, the host and the
+//! reason, the start's steps, and **Retry**, **Reconnect**, **Stop**,
+//! **Copy details** and **Open log**. Only the level's own picture ever
+//! shows after it: nothing of an earlier map is held behind it.
 
 use std::path::Path;
 
 use dear_imgui_rs::Ui;
 
 use crate::play::exit;
-use crate::play::recovery::{self as rec, Crashed, Recovery, Starting, Step};
+use crate::play::recovery::{self as rec, Crashed, Phase, Recovery, Starting, Step};
+use crate::play::run::Record;
 use crate::theme;
 use crate::ui::controls;
 
@@ -21,13 +23,99 @@ const FRAMES_SHOWN: usize = 8;
 /// What the screen asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Act {
-    Restart,
+    /// Start the game again.
+    Retry,
+    /// Open the link to the running game again.
+    Reconnect,
+    /// End the game and stay stopped.
+    Stop,
 }
 
-/// Draw `r` over `[x, y, w, h]`; `restart_off` is why **Restart** cannot
-/// run now. Answers what was clicked. Draws nothing for `Recovery::None`.
-/// The cursor ends where it began: the caller settles the window.
-pub(super) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], r: &Recovery, restart_off: Option<&str>) -> Option<Act> {
+/// What the screen reads.
+pub(super) struct Screen<'a> {
+    pub recovery: &'a Recovery,
+    pub phase: Phase,
+    pub run: &'a Record,
+    /// The open map.
+    pub map: Option<&'a str>,
+    /// Why Retry cannot run now (another game is running or connected).
+    pub retry_off: Option<&'a str>,
+}
+
+/// Why `act` is not offered in `phase`.
+pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
+    match (act, phase) {
+        (Act::Retry, Phase::Exited | Phase::Lost | Phase::RetryDue | Phase::Stopped | Phase::Idle) => None,
+        (Act::Retry, Phase::Reconnecting) => Some("The game is still running: reconnecting"),
+        (Act::Retry, Phase::Starting | Phase::WaitingForMap) => Some("The game is starting"),
+        (Act::Retry, Phase::Live) => Some("The game is live"),
+        (Act::Reconnect, Phase::Reconnecting | Phase::Lost) => None,
+        (Act::Reconnect, _) => Some("There is no link to reconnect"),
+        (Act::Stop, Phase::Starting | Phase::WaitingForMap | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
+        (Act::Stop, _) => Some("Nothing is running"),
+    }
+}
+
+/// "Waiting for the map . ascension . attempt 2 . host": the phase, map,
+/// attempt and host in one line.
+pub(super) fn context_line(phase: Phase, map: Option<&str>, run: &Record) -> String {
+    let current = run.current.as_ref();
+    let mut parts = vec![phase.label().to_owned()];
+    if let Some(map) = current.map(|c| c.map.as_str()).or(map).filter(|m| !m.is_empty()) {
+        parts.push(map.to_owned());
+    }
+    if let Some(c) = current {
+        parts.push(format!("attempt {}", c.attempt));
+        parts.push(c.host.clone());
+    }
+    parts.join(" \u{b7} ")
+}
+
+/// Where the log of what the screen shows is.
+fn log_of<'a>(s: &'a Screen<'_>) -> Option<&'a Path> {
+    if let Recovery::Crashed(c) = s.recovery
+        && let Some(log) = &c.log
+    {
+        return Some(log.as_path());
+    }
+    s.run
+        .current
+        .as_ref()
+        .and_then(|r| r.log.as_deref())
+        .or_else(|| s.run.first_failure.as_ref().and_then(|f| f.log.as_deref()))
+}
+
+/// What **Copy details** copies: the phase line, the reason, the run, the
+/// first failure with its tail and, for a crash, the log's tail and report.
+pub(super) fn details_text(s: &Screen<'_>) -> String {
+    let mut out = vec![context_line(s.phase, s.map, s.run)];
+    if let Some(why) = s.recovery.reason() {
+        out.push(why);
+    }
+    if let Some(run) = &s.run.current {
+        out.push(run.line());
+        if let Some(log) = &run.log {
+            out.push(format!("the game's log: {}", log.display()));
+        }
+    }
+    if let Some(first) = &s.run.first_failure {
+        out.push(format!("first failure: {}", first.why));
+        if let Some(run) = &first.run {
+            out.push(run.line());
+        }
+        out.extend(first.tail.iter().map(|l| format!("  {l}")));
+    }
+    if let Recovery::Crashed(c) = s.recovery {
+        out.push(log_text(c));
+    }
+    out.join("\n")
+}
+
+/// Draw the screen over `[x, y, w, h]`. Answers what was clicked. Draws
+/// nothing for `Recovery::None`. The cursor ends where it began: the
+/// caller settles the window.
+pub(super) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], s: &Screen<'_>) -> Option<Act> {
+    let r = s.recovery;
     if matches!(r, Recovery::None) || w < 8.0 || h < 8.0 {
         return None;
     }
@@ -42,7 +130,7 @@ pub(super) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], r: &Recovery, restart_off: O
         let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
         match r {
             Recovery::None => {}
-            Recovery::Starting(s) => starting(ui, s),
+            Recovery::Starting(st) => starting(ui, st),
             Recovery::Restarting { why, restarts, max, backoff, due_in } => {
                 title(ui, theme::WARN, "The game stopped. Restarting\u{2026}");
                 ui.text_wrapped(why);
@@ -53,10 +141,10 @@ pub(super) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], r: &Recovery, restart_off: O
                 ));
             }
             Recovery::Reconnecting { why, elapsed, gives_up_in } => {
-                title(ui, theme::WARN, "The live view stopped answering");
+                title(ui, theme::WARN, "The link to the game dropped");
                 ui.text_wrapped(why);
                 ui.text_disabled(format!(
-                    "Reconnecting for {}; Studio gives up in {}.",
+                    "The game is still running. Reconnecting for {}; Studio gives up in {}.",
                     rec::seconds(*elapsed),
                     rec::seconds(*gives_up_in),
                 ));
@@ -64,14 +152,27 @@ pub(super) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], r: &Recovery, restart_off: O
             Recovery::Lost { why } => {
                 title(ui, theme::ERROR, "The live view was lost");
                 ui.text_wrapped(why);
-                act = restart(ui, restart_off);
             }
             Recovery::Failed { why } => {
                 title(ui, theme::ERROR, "Live World couldn't start");
                 ui.text_wrapped(why);
-                act = restart(ui, restart_off);
             }
-            Recovery::Crashed(c) => act = crashed(ui, c, restart_off),
+            Recovery::Crashed(c) => crashed_head(ui, c),
+            Recovery::Stopped => {
+                title(ui, theme::TEXT, "The live view is stopped");
+                ui.text_disabled("It stays stopped until you press Retry.");
+            }
+        }
+        ui.text_disabled(context_line(s.phase, s.map, s.run));
+        if let Some(first) = &s.run.first_failure
+            && first.run.as_ref().map(|f| f.id) != s.run.current.as_ref().map(|c| c.id)
+        {
+            let id = first.run.as_ref().map(|f| format!("run {}", f.id)).unwrap_or_default();
+            ui.text_colored(theme::DIM, format!("First failure ({id}): {}", first.why));
+        }
+        act = act.or(actions(ui, s));
+        if let Recovery::Crashed(c) = r {
+            crashed_tail(ui, c);
         }
     }
     ui.set_cursor_screen_pos(back);
@@ -111,11 +212,37 @@ fn starting(ui: &Ui, s: &Starting) {
     }
 }
 
-fn restart(ui: &Ui, off: Option<&str>) -> Option<Act> {
-    controls::action_off(ui, "Restart", "render-retry", off).then_some(Act::Restart)
+/// **Retry**, **Reconnect**, **Stop**, **Copy details** and **Open log**.
+fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
+    let mut act = None;
+    let buttons = [
+        (Act::Retry, "Retry", "render-retry"),
+        (Act::Reconnect, "Reconnect", "world-reconnect"),
+        (Act::Stop, "Stop", "world-stop"),
+    ];
+    for (which, label, id) in buttons {
+        let off = if which == Act::Retry { s.retry_off.or(phase_off(s.phase, which)) } else { phase_off(s.phase, which) };
+        if controls::action_off(ui, label, id, off) {
+            act = Some(which);
+        }
+        ui.same_line();
+    }
+    if controls::action(ui, "Copy details", "world-recovery-copy-details") {
+        crate::ui::console::copy_text(ui, &details_text(s));
+        crate::ui::toast::push("Copied");
+    }
+    ui.set_item_tooltip("Copy the phase, the reason, the run, the first failure and the log's last lines");
+    if let Some(log) = log_of(s) {
+        ui.same_line();
+        if controls::action_off(ui, "Open log", "world-recovery-open-log", open_off(log)) {
+            open(log);
+        }
+        ui.set_item_tooltip(log.display().to_string());
+    }
+    act
 }
 
-fn crashed(ui: &Ui, c: &Crashed, restart_off: Option<&str>) -> Option<Act> {
+fn crashed_head(ui: &Ui, c: &Crashed) {
     let heading = if c.signal.is_some() { "The game crashed" } else { "The game stopped" };
     title(ui, theme::ERROR, heading);
     if let Some(how) = rec::how(c.code, c.signal) {
@@ -129,22 +256,11 @@ fn crashed(ui: &Ui, c: &Crashed, restart_off: Option<&str>) -> Option<Act> {
             exit::MAX_RESTARTS
         ));
     }
-    let act = restart(ui, restart_off);
-    ui.same_line();
-    if controls::action(ui, "Copy log", "world-recovery-copy-log") {
-        crate::ui::console::copy_text(ui, &log_text(c));
-        crate::ui::toast::push("Copied");
-    }
-    ui.set_item_tooltip("Copy the reason, the log's last lines and the crash report's frames");
-    if let Some(log) = &c.log {
-        ui.same_line();
-        if controls::action_off(ui, "Open log", "world-recovery-open-log", open_off(log)) {
-            open(log);
-        }
-        ui.set_item_tooltip(log.display().to_string());
-    }
+}
+
+/// The log's last lines and the crash report, under the buttons.
+fn crashed_tail(ui: &Ui, c: &Crashed) {
     if let Some(report) = &c.report {
-        ui.same_line();
         if controls::action_off(ui, "Open crash report", "world-recovery-open-report", open_off(&report.path)) {
             open(&report.path);
         }
@@ -168,11 +284,10 @@ fn crashed(ui: &Ui, c: &Crashed, restart_off: Option<&str>) -> Option<Act> {
             ui.text_colored(theme::DIM, f);
         }
     }
-    act
 }
 
-/// What **Copy log** copies: the reason, the log's tail, where the log
-/// is, and the crash report's frames.
+/// The reason, the log's tail, where the log is, and the crash report's
+/// frames.
 pub(super) fn log_text(c: &Crashed) -> String {
     let mut out = vec![c.why.clone()];
     out.extend(c.tail.iter().cloned());
@@ -224,5 +339,56 @@ mod tests {
             log_text(&c),
             "The game was stopped by signal 6 (SIGABRT): boom\nboot\nboom\nthe game's log: /tmp/play-1.log\ncrash report: /r/h2-1.ips\nEXC_CRASH (SIGABRT)\nabort"
         );
+    }
+
+    fn record() -> Record {
+        let mut r = Record::default();
+        r.begin(crate::play::run::Run {
+            id: 2,
+            host: "mac".into(),
+            pid: Some(9),
+            build: "h2".into(),
+            map: "ascension".into(),
+            log: Some("/tmp/play-2.log".into()),
+            attempt: 1,
+        });
+        r
+    }
+
+    #[test]
+    fn the_context_line_names_phase_map_attempt_and_host() {
+        let r = record();
+        assert_eq!(context_line(Phase::WaitingForMap, None, &r), "Waiting for the map \u{b7} ascension \u{b7} attempt 1 \u{b7} mac");
+        assert_eq!(context_line(Phase::Stopped, Some("zanzibar"), &Record::default()), "Stopped \u{b7} zanzibar");
+    }
+
+    #[test]
+    fn each_phase_offers_the_buttons_that_fit_it() {
+        assert_eq!(phase_off(Phase::Exited, Act::Retry), None);
+        assert!(phase_off(Phase::Exited, Act::Reconnect).is_some());
+        assert!(phase_off(Phase::Exited, Act::Stop).is_some());
+        // A dropped link: reconnect it, or stop; retrying would start a second game.
+        assert_eq!(phase_off(Phase::Reconnecting, Act::Reconnect), None);
+        assert_eq!(phase_off(Phase::Reconnecting, Act::Stop), None);
+        assert!(phase_off(Phase::Reconnecting, Act::Retry).is_some());
+        // A stop on purpose is left by Retry alone.
+        assert_eq!(phase_off(Phase::Stopped, Act::Retry), None);
+        assert!(phase_off(Phase::Stopped, Act::Stop).is_some());
+        assert_eq!(phase_off(Phase::Starting, Act::Stop), None);
+    }
+
+    #[test]
+    fn copy_details_holds_the_run_the_reason_and_the_first_failure() {
+        let mut run = record();
+        run.fail("The game was stopped by signal 11", &["boot".into(), "boom".into()], None);
+        run.begin(crate::play::run::Run { id: 3, attempt: 1, ..run.current.clone().unwrap() });
+        let recovery = Recovery::Failed { why: "h2 not found".into() };
+        let s = Screen { recovery: &recovery, phase: Phase::Exited, run: &run, map: Some("ascension"), retry_off: None };
+        let text = details_text(&s);
+        assert!(text.starts_with("Exited \u{b7} ascension \u{b7} attempt 2 \u{b7} mac\nh2 not found\nrun 3 on mac pid 9, h2, map ascension, attempt 2"), "{text}");
+        assert!(text.contains("the game's log: /tmp/play-2.log"));
+        assert!(text.contains("first failure: The game was stopped by signal 11\nrun 2 on mac"));
+        assert!(text.ends_with("  boot\n  boom"));
+        assert_eq!(log_of(&s), Some(Path::new("/tmp/play-2.log")));
     }
 }
