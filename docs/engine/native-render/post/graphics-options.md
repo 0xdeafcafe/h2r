@@ -269,6 +269,8 @@ At Planar and Full, an opaque world material can request a live cube through `Sh
 
 `frame_graph::probe::current` exposes the previous frames' cube during the main world draw. A mirror or probe replay always uses the authored environment, preventing feedback. This path adds no screen copy and leaves the water and object passes' probe rows alone. `render.stats` reports face counts, completion and oldest face age under `reflections.probes`.
 
+At Full, a cube serving only world materials also draws opaque objects already gathered for that view. Only stages opting in via `Stage::probe_objects` participate. First-person geometry and the mirror-only player body stay out. `probe::ObjectCull` tests each bounding sphere against the current face and skips spheres enclosing the eye or projecting below one texel at the face centre. The face budget stays the same. Planar and probes sampled by objects keep the world and sky alone.
+
 ```
  view 0's ops:  ... layer 7 | lake mirrors | probe faces (2 a frame) + mips | reflection_copy | layer 8 ...
                                             \__ frame_graph::probe ________/  \__ uniform: probe rows

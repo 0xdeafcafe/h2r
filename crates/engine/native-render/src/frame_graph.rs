@@ -1810,10 +1810,6 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // A family-only probe reads no screen copy. Keep partial cubes
         // out of the water and translated passes' late reflection rows.
         let late_probes = if family_only { &[][..] } else { probes.as_slice() };
-        // `render.stats` reads the display's probes, not a private capture's.
-        if source != gfx::timing::Source::Private {
-            probe::publish(targets.probe_stats(&probes));
-        }
         let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
         let contact_view = if options.glamour == Glamour::On {
             frame.particles.as_deref().and_then(|set| particles::contact_view(set, cameras))
@@ -1957,6 +1953,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
     }
 
     fn finish(self, frame: &Frame) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
+        // Include the face's object count once its draws have been recorded.
+        if self.walk.source != gfx::timing::Source::Private {
+            probe::publish(self.walk.targets.probe_stats(&self.probes));
+        }
         self.walk.finish(&frame.scene)
     }
 }

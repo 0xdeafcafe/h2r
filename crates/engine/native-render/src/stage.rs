@@ -418,6 +418,13 @@ pub trait Stage: Send {
         false
     }
 
+    /// This view's opaque objects can draw into a Full world-material
+    /// probe. Implementations must exclude the player's body and first
+    /// person and cull to the face with [`crate::frame_graph::probe::ObjectCull`].
+    fn probe_objects(&self) -> bool {
+        false
+    }
+
     /// Whether the stage draws the view's own sky, which the 3D sky's
     /// bodies follow (`crate::frame_graph::sky_stage::body_stages`) so the fog
     /// the view lays after its sky lies over them as it lies over the
