@@ -20,6 +20,12 @@ toml.workspace = true
 regex = "1"
 # The cache directory the test ledger lives in (ledger::dir).
 host-dirs.workspace = true
+# The research probes (`cargo xtask probe`) read the disc and the XBE with the repo's own readers.
+xiso.workspace = true
+xbe.workspace = true
+xenos-ucode.workspace = true
+# The night reference inflates a Halo 1 Xbox map body (one zlib stream), as h1-map does.
+zlib-rs = "0.6"
 
 [lints]
 workspace = true

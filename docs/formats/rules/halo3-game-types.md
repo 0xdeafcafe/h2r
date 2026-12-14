@@ -2,7 +2,7 @@
 
 Status: Built as scripts and scenarios, not played. Nine scripts in `content/halo3/rules/`, listed by the `halo3` package (`content/halo3/package.toml`); the checks run with `scripts/h3-rules-check.sh`. Four are scripted game types (Slayer, Juggernaut, Infection, VIP); five are settings scripts that play Halo 2's engine game under Halo 3's defaults (Capture the Flag, Assault, Oddball, King of the Hill, Territories). Forge is not a game type here: it is the sandbox editor and has its own design (`docs/extensions/forge/`).
 
-The language, checks and scenarios are those of [rules-engine.md](rules-engine.md). Retail source for every value below is the `sily` setting tags of `maps/mainmenu.map`, read with `scripts/h3-gametype-settings.py` ([the table](notes/2026-12-06-h3-game-variant-settings.md)). The retail XEX was not read: the option names settle the rules below, and where a name does not, the script's header says so.
+The language, checks and scenarios are those of [rules-engine.md](rules-engine.md). Retail source for every value below is the `sily` setting tags of `maps/mainmenu.map`, read with `cargo xtask probe h3-gametype-settings` ([the table](notes/2026-12-06-h3-game-variant-settings.md)). The retail XEX was not read: the option names settle the rules below, and where a name does not, the probe's usage says so.
 
 ## The scripts
 

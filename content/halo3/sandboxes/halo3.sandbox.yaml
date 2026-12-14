@@ -95,7 +95,7 @@ roles:
   weapon.flamethrower:     { group: weap, path: 'halo3\objects\weapons\turret\flamethrower\flamethrower' }
   weapon.energy.sword:     { group: weap, path: 'halo3\objects\weapons\melee\energy_blade\energy_blade' }
   weapon.brute.shot:       { group: weap, path: 'halo3\objects\weapons\support_low\brute_shot\brute_shot' }
-  # On every map's Forge palette (scripts/h3-sandbox-inventory.py; the
+  # On every map's Forge palette (cargo xtask probe h3-sandbox-inventory; the
   # fuel rod is Halo 3's `flak_cannon`, the sentinel beam its `sentinel_gun`).
   weapon.beam.rifle:       { group: weap, path: 'halo3\objects\weapons\rifle\beam_rifle\beam_rifle' }
   weapon.fuel.rod:         { group: weap, path: 'halo3\objects\weapons\support_high\flak_cannon\flak_cannon' }

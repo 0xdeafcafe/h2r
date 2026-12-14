@@ -20,7 +20,7 @@ body's frame and the registers it keeps across calls.
 **Transfers.** The eight integer registers, the `xmm` registers, MXCSR
 and the x87 state are retail's at every call and return. Flags are left
 undefined at every transfer of `cba50` and `c85c0`: no caller
-and no callee reads them before writing them (`scripts/sim-liveness.py`).
+and no callee reads them before writing them (`cargo xtask probe sim-liveness`).
 `c6b30` and `c7840` reproduce them, as the ports they come from do. x87
 sequences (the `_ftol2` arguments, the six "moved" tests, the clamp's
 `fpatan`, `fsqrt`, `fsin` and `fcos`) run through `x87::abi` on the
@@ -161,7 +161,7 @@ a body.
 - Callee `ret` sizes are read from the pushes at each call site and the
   callee's first `ret`.
 - The register-liveness tables below do not cover this body's sites
-  (`scripts/sim-liveness.py` lists slices 1 to 5); the body keeps all
+  (`cargo xtask probe sim-liveness` lists slices 1 to 5); the body keeps all
   eight registers exact, so it does not rely on them.
 
 ## Slice 10 body
@@ -406,7 +406,7 @@ this section records what a caller or a later lane relies on.
 and the x87 state are retail's at every call and return, and every
 store retail makes is made, stack slots included. Flags are left
 undefined at every transfer: no entry and no call site of these bodies
-reads them (`python3 -I scripts/sim-liveness.py 0xc6740 0x114c60 0xc6990
+reads them (`cargo xtask probe sim-liveness 0xc6740 0x114c60 0xc6990
 0xd0620 0xd0690 0xc6810 0xc50a0 0x111650`). Scalar SSE runs through
 `sse.rs` on the guest's registers. The x87 work is three `fld`/`fistp`
 pairs (`114cce`, `c5214`, `c5281`) under the guest's control word, with

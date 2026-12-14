@@ -1,7 +1,7 @@
 # The lifted remainder, mapped to Rust
 
 Status: Design. An inventory of the guest code the build still lifts, and the Rust crate each part ends in; nothing here is built by this page.
-Code: `crates/recompiler/analyze/src/prune.rs` (what is lifted), `scripts/sim-attribution/owner_map.py` (who owns an address), `crates/engine/sim-bridge/seam-ledger.toml` (the seams). Tests: none.
+Code: `crates/recompiler/analyze/src/prune.rs` (what is lifted), `crates/tools/xtask/src/probe/owner_map.rs` (who owns an address), `crates/engine/sim-bridge/seam-ledger.toml` (the seams). Tests: none.
 Switch: none.
 
 Measured at: `6ec925a2e`, on the fast-tier module built 2026-11-29 and the clang tier's C shards built 2026-11-28 ("Evidence").
@@ -464,7 +464,7 @@ front-end's UI draws, 1,040 KB in all.
 | 193 left-out ranges under 69 roots, 50 KB | **Run** | the module's `h2gen_pruned_v1` table |
 | Sizes | **E** | entry to next entry, capped at the XBE section's end; sections from the XBE header |
 | Library sections and their bounds | **E** | the XBE section table: `DSOUND`, `WMADEC`, `XONLINE`, `XNET`, `BINK*`, `D3D`, `XPP` |
-| Group of an address | **Code** | `scripts/sim-attribution/owner_map.py` (confidence H, M or L per window), with three changes below |
+| Group of an address | **Code** | `crates/tools/xtask/src/probe/owner_map.rs` (confidence H, M or L per window), with three changes below |
 | Entries and indirect sites | **Code** | direct calls and indirect call sites in the clang tier's shards (18,774 bodies), the method of the [AI function list](../sim-ai/notes/2026-11-28-ai-function-list.md) |
 | Points | **Code** | `crates/hooking/guest-layout/src/points.rs` and `points/` |
 | Seam lines | **Code** | `crates/engine/sim-bridge/seam-ledger.toml` |

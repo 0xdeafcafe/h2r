@@ -46,7 +46,11 @@ workspace_binary(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:toml",
+        "//build/third-party/rust:zlib-rs",
         "//crates/formats/host-dirs:host-dirs",
+        "//crates/formats/xbe:xbe",
+        "//crates/formats/xenos-ucode:xenos-ucode",
+        "//crates/formats/xiso:xiso",
     ],
 )
 
@@ -66,6 +70,10 @@ workspace_test(
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:toml",
+        "//build/third-party/rust:zlib-rs",
         "//crates/formats/host-dirs:host-dirs",
+        "//crates/formats/xbe:xbe",
+        "//crates/formats/xenos-ucode:xenos-ucode",
+        "//crates/formats/xiso:xiso",
     ],
 )

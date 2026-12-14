@@ -2,7 +2,7 @@
 // tags default to, over Halo 2's engine.
 //
 // Source: the `sily` tags under multiplayer\game_variant_settings\slayer\ in
-// mainmenu.map (scripts/h3-gametype-settings.py;
+// mainmenu.map (`cargo xtask probe h3-gametype-settings`;
 // docs/formats/rules/halo3-game-types.md has the table). Differences from
 // Halo 2's Slayer (content/core/rules/slayer.rules):
 //   slayer_score_to_win       default 15, options 1 to 250 or none   (Halo 2: 25)

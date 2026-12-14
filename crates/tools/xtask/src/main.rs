@@ -11,6 +11,7 @@ mod generators;
 mod git;
 mod ledger;
 mod manifests;
+mod probe;
 mod proc;
 mod prune;
 mod report;
@@ -44,6 +45,8 @@ Commands:
              `prune --builds [--dry-run] [ROOT]` sweeps every target in
              /Volumes/Builds/targets/h2recomp: orphans go, the rest lose
              superseded units and idle incremental dirs
+  probe      the research tables that read the disc, maps, XBE or call graph
+             (`cargo xtask probe` lists them)
   tags-gen   write the typed tag structs `sim-tags` reads through
              (crates/engine/sim-tags/src/generated.rs) from the tag
              definitions; `--check` only says whether the file is stale
@@ -162,6 +165,17 @@ fn parse_args(args: &[String]) -> Result<Opts> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("probe") {
+        let code = match probe::run(&args[1..]) {
+            Ok(true) => 0,
+            Ok(false) => 1,
+            Err(e) => {
+                eprintln!("xtask: {e:#}");
+                2
+            }
+        };
+        std::process::exit(code);
+    }
     if args.first().map(String::as_str) == Some("gen") {
         let code = match generators::run(&args[1..]) {
             Ok(true) => 0,

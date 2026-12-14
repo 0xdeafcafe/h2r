@@ -2,7 +2,7 @@
 // and the VIP can score by reaching a destination.
 //
 // Source: the `sily` tags under multiplayer\game_variant_settings\vip\ in
-// mainmenu.map (scripts/h3-gametype-settings.py;
+// mainmenu.map (`cargo xtask probe h3-gametype-settings`;
 // docs/formats/rules/halo3-game-types.md has the table):
 //   vip_score_to_win          default 10, options 1 to 50
 //   vip_selection             random | next kill | unchanged   (default unchanged)

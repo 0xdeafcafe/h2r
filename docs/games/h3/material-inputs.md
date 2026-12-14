@@ -112,7 +112,7 @@ Other transition shapes and scalar waves stay at their first values. For animate
 
 ### Colour functions
 
-The colour parameters of a self-illumination (`self_illum_color`; a plasma's `color_medium`, `color_wide`, `color_sharp`; a 3-channel's `channel_a`, `channel_b`, `channel_c`; a meter's `meter_color_on`, `meter_color_off`) move by their `animated_parameters` of type 1 (colour). The converter reads each function blob (`h3_convert::shader::colour_fn`, big-endian, `0x34` bytes, `0x20` for a constant) as chill's retail blobs have it (`scripts/h3-render-method-dump.py` prints each animated parameter's `func=` bytes: `metal_blown_open`'s channels and its plasmas):
+The colour parameters of a self-illumination (`self_illum_color`; a plasma's `color_medium`, `color_wide`, `color_sharp`; a 3-channel's `channel_a`, `channel_b`, `channel_c`; a meter's `meter_color_on`, `meter_color_off`) move by their `animated_parameters` of type 1 (colour). The converter reads each function blob (`h3_convert::shader::colour_fn`, big-endian, `0x34` bytes, `0x20` for a constant) as chill's retail blobs have it (`cargo xtask probe h3-render-method` prints each animated parameter's `func=` bytes: `metal_blown_open`'s channels and its plasmas):
 
 ```text
 +0x00  type: 1 constant, 2 transition, 3 periodic, 8 multi-spline         +0x01 flags (0x30, 0x34, 0x14)
@@ -155,7 +155,7 @@ An object function's value comes from the object a part belongs to: a `ColourFn:
 
 ### Detail bump and parallax
 
-Both are in the albedo entry point of the sets that pick them, read from chill's `metal_blown_open` (`bump_mapping=detail`, `parallax=simple`) and snowbound's `icicles` (`parallax=interpolated`) on the disc (`H3_EP=1 scripts/h3-render-method-dump.py ... --ucode`). Registers: `r1` the normal, `r2` the binormal, `r3` the tangent and `r4` the vector to the eye, as the halogram's.
+Both are in the albedo entry point of the sets that pick them, read from chill's `metal_blown_open` (`bump_mapping=detail`, `parallax=simple`) and snowbound's `icicles` (`parallax=interpolated`) on the disc (`H3_EP=1 cargo xtask probe h3-render-method ... --ucode`). Registers: `r1` the normal, `r2` the binormal, `r3` the tangent and `r4` the vector to the eye, as the halogram's.
 
 ```text
 bump_mapping=detail                                   standard.wgsl h3_detail_normal, h3::reference::detail_bump_normal

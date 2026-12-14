@@ -386,7 +386,7 @@ offset = ( (fract(1.37552 s) - 0.5) wave(1.88679 (fx + 3) + T),
 position += offset * fract(u) * animation_amplitude_horizontal       world units, after the node transform
 ```
 
-Evidence: [notes/2026-12-11-foliage-sway-evidence.md](notes/2026-12-11-foliage-sway-evidence.md) (`H3_VTSH_INDEX=10 python3 -I scripts/h3-render-method-dump.py <iso> riverworld --vtsh`). **S**: that `g_tree_animation_coeff` is the clock in seconds (the engine's `tree_animation_timer` rate is not recorded; `H3_SWAY_TIME`), that the vertex shader's uv is the converted uv with its integer parts (`h3_convert::geometry` expands the 16-bit uv across the section's bounds), and that the amplitude is the template's float in world units; the sway is not compared with a frame of the retail game.
+Evidence: [notes/2026-12-11-foliage-sway-evidence.md](notes/2026-12-11-foliage-sway-evidence.md) (`H3_VTSH_INDEX=10 cargo xtask probe h3-render-method <iso> riverworld --vtsh`). **S**: that `g_tree_animation_coeff` is the clock in seconds (the engine's `tree_animation_timer` rate is not recorded; `H3_SWAY_TIME`), that the vertex shader's uv is the converted uv with its integer parts (`h3_convert::geometry` expands the 16-bit uv across the section's bounds), and that the amplitude is the template's float in world units; the sway is not compared with a frame of the retail game.
 
 Alpha tested, not blended, a foliage part draws in the opaque pass (`structure::part_kind`, `model::transparent`). The `rmfl` root is `rmsh`'s layout (`h3-map/src/defs/rmfl.txt`).
 

@@ -5,7 +5,7 @@ Contract page for phase 3 of the [simulation rewrite](sim-rewrite-objects.md); e
 
 ## Register liveness
 
-`scripts/sim-liveness.py` answers two questions for every entry above
+`cargo xtask probe sim-liveness` answers two questions for every entry above
 and every direct callee of their bodies:
 
 - **Entry:** which registers and arithmetic flags a function reads before
@@ -22,10 +22,10 @@ where `disc/default.xbe` is, and prints only register names and
 addresses):
 
 ```sh
-python3 -I scripts/sim-liveness.py                 # these tables, markdown
-python3 -I scripts/sim-liveness.py --text          # with "reaches call X with R unwritten"
-python3 -I scripts/sim-liveness.py 0xbc470 0xbdef0 # chosen entries and their sites
-python3 -I scripts/sim-liveness.py --h2 ~/.cargo/bin/h2 --repo <checkout>
+cargo xtask probe sim-liveness                 # these tables, markdown
+cargo xtask probe sim-liveness --text          # with "reaches call X with R unwritten"
+cargo xtask probe sim-liveness 0xbc470 0xbdef0 # chosen entries and their sites
+cargo xtask probe sim-liveness --h2 ~/.cargo/bin/h2 --repo <checkout>
 ```
 
 The walk follows both arms of every branch and stops a path at `ret`,

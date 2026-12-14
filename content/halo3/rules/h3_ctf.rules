@@ -2,7 +2,7 @@
 // Halo 2's Capture the Flag game (`uses ctf`).
 //
 // Source: the `sily` setting tags under multiplayer\game_variant_settings\ctf\
-// in mainmenu.map (scripts/h3-gametype-settings.py reads them;
+// in mainmenu.map (`cargo xtask probe h3-gametype-settings` reads them;
 // docs/formats/rules/halo3-game-types.md has the table). Each line names the
 // setting and the value the tag marks as its default.
 //   ctf_score_to_win   default 15            (Halo 2's stock record: 3)

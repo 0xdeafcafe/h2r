@@ -1,7 +1,7 @@
 # Halo 3 multiplayer sandbox: what converts and what is lost
 
 Status: Partly built. Every weapon, vehicle and player biped Halo 3's multiplayer maps hold has a decision below; the deployable equipment converts and has its rules in `h3-sim` ([equipment.md](equipment.md)), not yet called by the host. No converted item has been fired, driven or played in a game.
-Code: `content/halo3/sandboxes/halo3.sandbox.yaml`, `crates/games/h3-convert/src/arsenal.rs`, `vehicles.rs`, `characters.rs`, `effects.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `character_step`). Tests: as [weapons.md](weapons.md), [vehicles.md](vehicles.md), [animation.md](animation.md). Inventory: `scripts/h3-sandbox-inventory.py`.
+Code: `content/halo3/sandboxes/halo3.sandbox.yaml`, `crates/games/h3-convert/src/arsenal.rs`, `vehicles.rs`, `characters.rs`, `effects.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `character_step`). Tests: as [weapons.md](weapons.md), [vehicles.md](vehicles.md), [animation.md](animation.md). Inventory: `cargo xtask probe h3-sandbox-inventory`.
 Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setting ([asset-store.md](../h1/asset-store.md)).
 
 One row per item a player meets on the 11 multiplayer maps of the retail disc ([notes/2026-12-06-sandbox-inventory.md](notes/2026-12-06-sandbox-inventory.md) has every tag, its maps, placements and Forge listing). "Converts" is the `h2 import halo3` step that writes it; "Placed" is what a build for the `halo3` sandbox puts where a level places the role; "Usable" is what a player can do with it; "Lost" is named in the import's report.

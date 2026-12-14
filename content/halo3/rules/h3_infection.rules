@@ -2,7 +2,7 @@
 // the human, and the round ends when no human is left or the time runs out.
 //
 // Source: the `sily` tags under multiplayer\game_variant_settings\infection\
-// in mainmenu.map (scripts/h3-gametype-settings.py;
+// in mainmenu.map (`cargo xtask probe h3-gametype-settings`;
 // docs/formats/rules/halo3-game-types.md has the table):
 //   infection_inital_count      default 25% of the players; 50%; or 1 to 15 players
 //   infection_next_zombie       winner | chump | unchanged | random   (default winner)
