@@ -185,23 +185,38 @@ pub enum Route {
 
 /// The registered steps, one per model key.
 #[derive(Clone, Default)]
-pub struct WeaponSteps(Vec<Arc<dyn WeaponStep>>);
+pub struct WeaponSteps {
+    steps: Vec<Arc<dyn WeaponStep>>,
+    release_cancels_repeat: Vec<TagFormat>,
+}
 
 impl WeaponSteps {
     /// Registers `step`, replacing an earlier step for the same model.
     pub fn register(&mut self, step: Arc<dyn WeaponStep>) {
-        self.0.retain(|s| s.model() != step.model());
-        self.0.push(step);
+        self.steps.retain(|s| s.model() != step.model());
+        self.steps.push(step);
+    }
+
+    /// A source trigger whose automatic repeat depends on the current
+    /// input even under another gameplay model.
+    pub fn cancel_repeat_on_release(&mut self, format: TagFormat) {
+        if !self.release_cancels_repeat.contains(&format) {
+            self.release_cancels_repeat.push(format);
+        }
+    }
+
+    pub(crate) fn cancels_repeat(&self, format: TagFormat) -> bool {
+        self.release_cancels_repeat.contains(&format)
     }
 
     /// The step `model` runs under, if one is registered.
     pub fn for_model(&self, model: MovementModel) -> Option<&dyn WeaponStep> {
-        self.0.iter().find(|s| s.model() == model).map(|s| &**s)
+        self.steps.iter().find(|s| s.model() == model).map(|s| &**s)
     }
 
     /// Whether any registered step claims a definition in `format`.
     pub fn claims_any(&self, format: TagFormat) -> bool {
-        self.0.iter().any(|s| s.claims(format))
+        self.steps.iter().any(|s| s.claims(format))
     }
 
     /// What a weapon in `format` runs under the match's `model` (decision 1
@@ -233,6 +248,13 @@ pub fn register(step: Arc<dyn WeaponStep>) {
     let mut steps = g.as_deref().cloned().unwrap_or_default();
     steps.register(step);
     *g = Some(Arc::new(steps));
+}
+
+/// Register a trigger release rule without opting into a gameplay model's
+/// heat, charge or melee simulation.
+pub fn register_release_cancels_repeat(format: TagFormat) {
+    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+    Arc::make_mut(g.get_or_insert_with(Arc::default)).cancel_repeat_on_release(format);
 }
 
 /// A step's answer: the value when it ran. An unported step logs its gap
