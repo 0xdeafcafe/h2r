@@ -70,7 +70,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
                 pick = Some(RowPick::Review(edit.clone()));
             }
             if !saves {
-                ui.set_item_tooltip("Saved in its own editor: Review opens it");
+                ui.set_item_tooltip(edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
             }
             if let Some(why) = list.failure(edit) {
                 controls::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
