@@ -350,7 +350,7 @@ cannot start. The plan takes these services:
 
 | Service | The page's | The native host's |
 |---|---|---|
-| Files | the kernel's VFS, the disc served through the baked content set ("Content"); the settings from the page's kept `settings.toml` text (`page_settings::store`, `plan::text_settings`: one store for the plan and the renderer's rows and frame rate, each save into the text, "Kept between visits"); no data root | the VFS, the settings store, `<data>` and its packages |
+| Files | the kernel's VFS, the disc served through the baked content set ("Content"); the settings from the page's kept `settings.toml` text (`page_settings::store`, `plan::text_settings`: one store for the plan and the renderer's rows and frame rate, each save into the text, "Kept between visits"), and the browser data root when serving installed levels | the VFS, the settings store, `<data>` and its packages |
 | Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); the Live HLE when the page gives `live` (`install_live`: `live_glue::install_configured` with the page's server and accounts, at 127.0.0.1:3074, no map gate), else none; no telemetry transport; with option `agent=1` the agent with no listener, its connections relayed by the worker ("The agent API"), else none | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
 | Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
@@ -395,9 +395,9 @@ metrics, film and lockstep runs, the light host and `h2 sim`.
 ### Content
 
 The game's content packages are baked into the module and served through
-one rewrite of the disc, as natively (`content::mount`); what needs a data
-root (built maps, Forge's and Firefight's kits, saved map variants) does
-not reach the browser. See [web-content.md](web-content.md#content).
+one rewrite of the disc (`content::mount`). The data root also supplies
+installed levels and their campaign cards. See
+[web-content.md](web-content.md#listing-and-loading-the-levels).
 
 ### The agent API
 

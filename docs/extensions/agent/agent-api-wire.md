@@ -135,6 +135,27 @@ answers.
 | `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |
 | `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu`, `profile.trips`, `profile.faults`, `profile.stores` (the runtime's and the stores' counters, `add_runtime_methods`), `profile.counters`, `profile.capture`, `profile.gpu` (the frame-stats window and GPU timing, read in memory), `render.stats` (the renderer's counters: the display-rate loop, effects, uploads) | `host.*`, `live.*` and the rest: the native host's |
 
+#### Checking a boot
+
+For a local check run `scripts/agent-build scripts/game-web.sh` from the
+repository root. From `web/`, with `puppeteer-core` installed, run
+
+```sh
+bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --extra halo1=../disc/halo1.iso --level halo1/bloodgulch --out "$RUSH_KEEP/browser-check" --seconds 400
+```
+
+The runner gives Chrome the files through the page's disc pickers.
+The worker accepts `?level=game/map` only with the local agent relay
+connected.
+
+The launch uses an installed level and its normal start
+record. Campaign starts use Normal difficulty. Omit `--level` for the menu.
+
+The runner reports the first picture. To verify gameplay use
+the browser agent socket
+and check `session.methods`, `session.status` and `session.wait` for the
+requested map and advancing gameplay ticks.
+
 ## Wire
 
 JSON-RPC 2.0, one JSON object per line each way (`crates/extensions/agent-proto/src/lib.rs`).

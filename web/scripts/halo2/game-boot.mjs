@@ -1,5 +1,5 @@
 // Boots the game in a real browser from a disc image and reports how far it
-// got (docs/apps/web-runtime/web-runtime.md, "Checking a boot"). It starts the
+// got (docs/extensions/agent/agent-api-wire.md, "Checking a boot"). It starts the
 // dev server (`bun run dev`: the mock, Vite and the agent relay), opens the
 // room in Chrome, hands the page the disc image through its own file input,
 // and follows the worker's log (`[halo2] ...`) until the time is up or the
@@ -7,6 +7,7 @@
 //
 //   bun add --no-save puppeteer-core
 //   bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out DIR [--seconds 90] [--headed]
+//     [--level halo1/bloodgulch]   local agent relay only
 //     [--keys Space@100,Enter@130]   press a key that many seconds after the start
 //     [--extra halo1=PATH,halo3=PATH,mappack=PATH]   the visitor's other discs, added first
 //
@@ -58,6 +59,12 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const web = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // --base URL checks a deployed site (no dev server, no agent relay).
 const base = arg("base", `http://localhost:${port}`);
+const room = new URL(`${base}/couch`);
+const level = arg("level", "");
+if (level) {
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(room.hostname)) throw new Error("--level needs the local dev server");
+  room.searchParams.set("level", level);
+}
 const up = async () => { try { return (await fetch(`${base}/couch`)).ok; } catch { return false; } };
 let server = null;
 if (!(await up())) {
@@ -83,7 +90,7 @@ try {
   page.on("requestfailed", (r) => log("warn", `request failed: ${r.url()} ${r.failure()?.errorText ?? ""}`));
   page.on("response", (r) => { if (r.status() >= 400) log("warn", `HTTP ${r.status()} ${r.url()}`); });
   page.on("workercreated", (w) => log("log", `worker ${w.url()}`));
-  await page.goto(`${base}/couch`, { waitUntil: "domcontentloaded" });
+  await page.goto(room.href, { waitUntil: "domcontentloaded" });
   const gpu = await page.evaluate(async () => {
     if (!navigator.gpu) return "no navigator.gpu";
     const a = await navigator.gpu.requestAdapter();
