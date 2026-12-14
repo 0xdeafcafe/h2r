@@ -823,6 +823,17 @@ The hooks, the seam-ledger merge driver and the two agent tools
 older than its sources, then runs it. A hook subcommand passes when Go is
 missing or the build fails. Tests: `cd scripts/agenthooks && go test ./...`.
 
+Scripted drives of a running game (the Halo 3 sandbox and campaign route checks,
+the Halo 1 landing and turret checks, the theater, Forge and matchmaking walks)
+are a second Go program, `scripts/agentdrive`, run through
+`scripts/agent-drive <subcommand>` (`h3-mp-check`, `h3-showcase`,
+`h1-opening-contacts`, `h1-turret-crate-check`, `theater-e2e`,
+`forge-screenshots`, `repro-mm-hopper`, plus `h1-boot-landing` and `wait-socket`
+for `scripts/h1-boot-sweep.sh`). Each calls `h2 agent`, so it finds a game the
+way `h2 agent` does, and `$H2_BIN` names the `h2` binary. A failed call or
+check prints one line and exits 1; the checks' pure logic is tested with
+`cd scripts/agentdrive && go test ./...`, no game needed.
+
 Lanes never wait. `scripts/agent-hook lane-no-wait` runs before every Bash,
 Monitor, ScheduleWakeup and TaskOutput call. In a subagent (the hook's
 input names `agent_id` or `agent_type`; a main session never counts,

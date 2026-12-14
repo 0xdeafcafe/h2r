@@ -262,8 +262,8 @@ After 300 ticks the encounter waits for at most one Hunter, then none, before re
 Use a settings-enabled game with a fresh campaign. The first command loads The Ark directly. The second operates the Cortana switch on Floodgate and continues into the same Ark check after the game changes maps.
 
 ```sh
-python3 -I scripts/h3-mp-check.py --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/070_waste
-python3 -I scripts/h3-mp-check.py --floodgate-exit --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/050_floodvoi
+scripts/agent-drive h3-mp-check --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/070_waste
+scripts/agent-drive h3-mp-check --floodgate-exit --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/050_floodvoi
 ```
 
 The check reads both flight starts, live playback at the landing markers, arrival flags and the completed chapter save. It places player zero over ten navigation sectors and traces the active floor at each one.
@@ -274,7 +274,7 @@ Only the player moves by API request. The scripts own each trigger test, assignm
 
 The sandbox-prefixed `ark-bowl.json` records the samples, calls and completion status. Captures show the chapter, defenders and rear.
 
-This checks the player route and opening placements. Clearing combat and reaching Bowl 2 require separate evidence. Run `python3 -I scripts/tests/h3-ark-bowl.py` for the isolated verifier fixtures.
+This checks the player route and opening placements. Clearing combat and reaching Bowl 2 require separate evidence. Run `go test -run ArkBowl ./...` in `scripts/agentdrive` for the isolated verifier fixtures (`mpcheck_ark_test.go`).
 
 ## Cortana campaign opening
 
@@ -495,7 +495,7 @@ The mission thread wakes Brute Ambush at `tv_enc_brute_ambush` independently of 
 
 Brute Ambush omits the Johnson vignette, `sq_ba_cov_02`, the four-from-three `sq_ba_grunt_03` placement, Phantom and task-based reinforcements. The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
 
-Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`. The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame. The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
+Use ``scripts/agent-drive h3-mp-check` --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`. The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame. The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
 
 The `--sierra-route` check uses the navigation sector inside Jungle Walk 02 because the centre of the volume can refuse the player. It records the requested position and the script control after each placement.
 

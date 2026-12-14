@@ -8,9 +8,9 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 
 ## Spawn and movement check
 
-Run `python3 -I scripts/h3-mp-check.py SOCKET` against a dedicated `h2 serve` with disposable settings. It loads all 11 Halo 3 multiplayer scenarios plus Blood Gulch and Lockout in all three sandboxes.
+Run `scripts/agent-drive h3-mp-check SOCKET` against a dedicated `h2 serve` with disposable settings. It loads all 11 Halo 3 multiplayer scenarios plus Blood Gulch and Lockout in all three sandboxes.
 
-Use `python3 -I scripts/h3-mp-check.py --first-person --captures DIR SOCKET halo3:halo3/guardian` for a standing first-person check. It requires complete Halo 3 arm and held-model draws, and checks each transform axis within 1% of unit length. The check reads the active level’s `matg` through `edit.get` and verifies a 15–45 second idle range and a 75% skip chance.
+Use `scripts/agent-drive h3-mp-check --first-person --captures DIR SOCKET halo3:halo3/guardian` for a standing first-person check. It requires complete Halo 3 arm and held-model draws, and checks each transform axis within 1% of unit length. The check reads the active level’s `matg` through `edit.get` and verifies a 15–45 second idle range and a 75% skip chance.
 
 Use free-for-all Slayer for the multiplayer check. It compares the primary
 colour of every arm part with the live player's palette entry, allowing one
@@ -28,7 +28,7 @@ Only the initial position and facing are set. The walk must stop at the lip.
 The jump must finish on the upper surface and remain grounded there for
 eight ticks. Both traces and final views are saved for each ledge.
 
-Use `python3 -I scripts/h3-mp-check.py --gate SOCKET` to check Last Resort in each sandbox. Append `halo1:halo3/zanzibar` to check just the Halo 1 player. The probe places the player on the upper walkway and aims from the measured eye at the switch. It requires the player’s interaction record to select `house_gate_control` before holding X for 45 ticks.
+Use `scripts/agent-drive h3-mp-check --gate SOCKET` to check Last Resort in each sandbox. Append `halo1:halo3/zanzibar` to check just the Halo 1 player. The probe places the player on the upper walkway and aims from the measured eye at the switch. It requires the player’s interaction record to select `house_gate_control` before holding X for 45 ticks.
 
 The one-use `gate` group drives `house_gate` and `zan_barricade`. Both live machines must travel from zero to one and the switch must stop offering the action. The check reads the animated device positions through `world.query`. It does not test vehicle clearance through the opening.
 
@@ -48,7 +48,7 @@ Use `--jump` on an open spawn to measure a standing jump before walking. The che
 
 For Halo 3, the movement probe’s `store.h3` must show a grounded start, an airborne transition with `since_jump = 0` and a grounded finish. The guest flag alone does not report this motor’s jump state. The capture includes the 80-tick trajectory even when the check fails.
 
-Use `python3 -I scripts/h3-mp-check.py --launchers SOCKET` to load only Guardian in each sandbox. After walking, the probe places the player in each man cannon and the main lift for 90 ticks with no input. It checks upward travel and the direction of each cannon, saving the traces with `--captures DIR`.
+Use `scripts/agent-drive h3-mp-check --launchers SOCKET` to load only Guardian in each sandbox. After walking, the probe places the player in each man cannon and the main lift for 90 ticks with no input. It checks upward travel and the direction of each cannon, saving the traces with `--captures DIR`.
 
 For a shared map name, qualify the source game separately from the sandbox. For example, `halo3:halo2/zanzibar` checks Halo 2’s Zanzibar with Halo 3 gameplay.
 
@@ -62,7 +62,7 @@ Campaign checks set both the base and campaign sandboxes to the requested
 game. They reset all six campaign overrides to Follow Sandbox so a prior
 mixed case cannot change which map the verifier builds.
 
-For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. The command centre in Crow’s Nest starts unarmed, as both slots in the opening profile are empty.
+For an installed campaign opening, use `scripts/agent-drive h3-mp-check --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. The command centre in Crow’s Nest starts unarmed, as both slots in the opening profile are empty.
 
 A spawn check covers the opening only.
 
@@ -242,7 +242,7 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 
 ## Seeing it in game
 
-`scripts/h3-showcase.sh` (driver `scripts/h3-showcase.py`) runs the sandbox's items through `h2 agent` on a headless `h2 serve` under `game.sandbox=halo3`: on Guardian the nine weapons (assault rifle, battle rifle, Spartan laser charge and fire, shotgun, mauler, spiker, brute shot, gravity hammer melee, needler), the rocket launcher's lock-on at a warthog, the four grenades and walk, jump and crouch; on Riverworld each of warthog, mongoose, ghost, banshee, scorpion, hornet and chopper, boarded with X and driven or flown 150 ticks. It uses existing methods only (`sim.give`, `sim.spawn`, `sim.state.set`, `probe.weapon`, `probe.move`, `input.pad`, `sim.interaction`, `world.object`, `render.capture`).
+`scripts/h3-showcase.sh` (driver `scripts/agent-drive h3-showcase`, Go in `scripts/agentdrive/showcase.go`) runs the sandbox's items through `h2 agent` on a headless `h2 serve` under `game.sandbox=halo3`: on Guardian the nine weapons (assault rifle, battle rifle, Spartan laser charge and fire, shotgun, mauler, spiker, brute shot, gravity hammer melee, needler), the rocket launcher's lock-on at a warthog, the four grenades and walk, jump and crouch; on Riverworld each of warthog, mongoose, ghost, banshee, scorpion, hornet and chopper, boarded with X and driven or flown 150 ticks. It uses existing methods only (`sim.give`, `sim.spawn`, `sim.state.set`, `probe.weapon`, `probe.move`, `input.pad`, `sim.interaction`, `world.object`, `render.capture`).
 
 ```sh
 H2_DISC=disc/halo2.iso H2_IMAGE=<image dir> scripts/h3-showcase.sh [guardian|riverworld|all]

@@ -101,7 +101,7 @@ landing can rewind to the opening checkpoint after gameplay begins.
 An `interrupted` row means the wait timed out, the level changed,
 the clock rewound or gameplay was no longer active at that sample.
 
-On Halo and Truth and Reconciliation, `scripts/h1-opening-contacts.py`
+On Halo and Truth and Reconciliation, `scripts/agent-drive h1-opening-contacts`
 casts rays against the wreck and the landing rocks. Each must hit a
 structure instance within 0.003 world units of the original surface.
 On Halo, `sim.objects` also checks the three Marine bodies by the wreck.
