@@ -6,6 +6,7 @@
 mod ask;
 pub(crate) mod chat;
 mod completion;
+mod director;
 mod form;
 mod jobs;
 mod log;
@@ -84,6 +85,7 @@ enum View {
     #[default]
     Terminal,
     Agent,
+    Director,
 }
 
 #[derive(Default)]
@@ -97,6 +99,7 @@ pub(super) struct ConsoleUi {
     log: log::Stream,
     form: form::Form,
     chat: chat::Chat,
+    director: director::Panel,
 }
 
 impl ConsoleUi {
@@ -191,8 +194,8 @@ impl ConsoleUi {
     }
 
     fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
-        let views = [View::Terminal, View::Agent];
-        let labels = ["Terminal", "Agent"];
+        let views = [View::Terminal, View::Agent, View::Director];
+        let labels = ["Terminal", "Agent", "Director"];
         if let Some(i) = controls::segmented(ui, &labels, "console-view", self.view as usize) {
             self.view = views[i];
             if self.view == View::Agent {
@@ -212,6 +215,7 @@ impl ConsoleUi {
                     self.view = View::Terminal;
                 }
             }
+            View::Director => self.director.draw(ui, app),
         }
     }
 
@@ -302,5 +306,14 @@ mod tests {
         assert_eq!(console.selected, Some(7));
         console.close_chat();
         assert_eq!(console.view, View::Terminal);
+    }
+
+    #[test]
+    fn the_director_view_is_the_third_tab_and_takes_no_keyboard() {
+        let mut console = ConsoleUi::default();
+        console.view = View::Director;
+        assert_eq!(console.view as usize, 2);
+        assert!(!console.keyboard_active());
+        assert!(!console.chat_open());
     }
 }

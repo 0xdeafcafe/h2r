@@ -412,6 +412,10 @@ Moved to [agent-api-pairing.md](agent-api-pairing.md#previewing-in-the-session) 
 
 Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 
+### Director
+
+`director.*`: watch the paired Firefight game, nudge it through a gate, trace and rate the run. `start`, `act` and `rate` are the owner's. See [The Director](../director.md).
+
 ### Reviews
 
 `review.add`, `review.list`, `review.get`, `review.resolve` and `review.wait`, the Review panel's list: [agent-api-media.md](agent-api-media.md#reviews).
