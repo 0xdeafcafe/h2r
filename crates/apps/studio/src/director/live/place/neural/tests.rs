@@ -91,6 +91,9 @@ fn training_replays_and_the_held_out_family_cannot_change_weights() {
     assert_eq!(metrics["train"]["pairs"], 1);
     assert_eq!(metrics["held_out"]["pairs"], 1);
     assert_eq!(metrics["held_out"]["correct"], 1);
+    assert_eq!(metrics["cross"]["pairs"], 2);
+    assert_eq!(metrics["cross"]["correct"], 2);
+    assert_eq!(metrics["slots"][0]["winner_regret"], 0.);
     assert!(
         metrics["train"]["log_loss"].as_f64().unwrap()
             < metrics["initial_train"]["log_loss"].as_f64().unwrap()
@@ -100,11 +103,34 @@ fn training_replays_and_the_held_out_family_cannot_change_weights() {
         report["ranking"][0]["design"]["approach"],
         reversed["ranking"][0]["design"]["approach"]
     );
-    // A second held-out copy adds validation pairs only.
+    // Duplicates remain visible in the ranking without changing either
+    // the learned model or the weight of an evaluation pair.
+    rows.push(rows[0].clone());
     rows.push(rows[2].clone());
-    let bigger = fit(rows, 1.);
-    assert_eq!(bigger["metrics"]["held_out"]["pairs"], 2);
+    let bigger = fit(rows.clone(), 1.);
+    assert_eq!(bigger["ranking"].as_array().unwrap().len(), 6);
+    assert_eq!(bigger["metrics"]["train_candidates"], 3);
+    assert_eq!(bigger["metrics"]["held_out_candidates"], 3);
+    assert_eq!(bigger["metrics"]["train_unique"], 2);
+    assert_eq!(bigger["metrics"]["held_out_unique"], 2);
+    for key in ["train", "held_out", "cross", "slots"] {
+        assert_eq!(metrics[key], bigger["metrics"][key]);
+    }
     assert_eq!(report["model"], bigger["model"]);
+
+    // A feature vector shared between families counts once in each.
+    // Its tied cross comparison supplies no label.
+    let mut shared = rows[0].clone();
+    shared.design.kind = Kind::Landing;
+    rows.push(shared.clone());
+    rows.push(shared);
+    let overlap = fit(rows, 1.);
+    assert_eq!(overlap["metrics"]["overlap"], 1);
+    assert_eq!(overlap["metrics"]["slots"][0]["overlap"], 1);
+    assert_eq!(overlap["metrics"]["held_out_unique"], 3);
+    assert_eq!(overlap["metrics"]["held_out"]["pairs"], 2);
+    assert_eq!(overlap["metrics"]["cross"]["pairs"], 3);
+    assert_eq!(overlap["model"], report["model"]);
 
     let wire = serde_json::to_string(&report["model"]).unwrap();
     let mut exported: Value = serde_json::from_str(&wire).unwrap();

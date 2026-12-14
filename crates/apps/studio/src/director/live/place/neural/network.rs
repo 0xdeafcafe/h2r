@@ -129,6 +129,7 @@ impl Model {
         }
         let n = pairs.len() as f64;
         json!({"pairs":pairs.len(), "correct":correct, "ties":ties,
-            "accuracy":correct as f64 / n, "log_loss":loss/n})
+            "accuracy":(n > 0.).then(|| correct as f64 / n),
+            "log_loss":(n > 0.).then(|| loss/n)})
     }
 }

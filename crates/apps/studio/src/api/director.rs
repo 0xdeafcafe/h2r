@@ -1132,6 +1132,11 @@ mod tests {
         assert_eq!(response["sweep"]["checked"], 192);
         assert_eq!(neural["metrics"]["train_candidates"], 128);
         assert_eq!(neural["metrics"]["held_out_candidates"], 64);
+        assert!(neural["metrics"]["cross"]["pairs"].as_u64().unwrap() > 0);
+        assert_eq!(neural["metrics"]["slots"].as_array().unwrap().len(), 4);
+        let terminal = &neural["metrics"]["slots"][3];
+        assert!(terminal["train_unique"].as_u64().unwrap() <= 16);
+        assert!(terminal["held_out_unique"].as_u64().unwrap() <= 8);
         let ranking = neural["ranking"].as_array().unwrap();
         assert_eq!(ranking.len(), 192);
         for (i, slot) in ranking.chunks_exact(48).enumerate() {
@@ -1139,6 +1144,9 @@ mod tests {
             assert!(slot.windows(2).all(|pair| {
                 pair[0]["score"].as_f64().unwrap() >= pair[1]["score"].as_f64().unwrap()
             }));
+            let best = slot.iter().map(|row| row["teacher"].as_f64().unwrap()).fold(0., f64::max);
+            let regret = best - slot[0]["teacher"].as_f64().unwrap();
+            assert_eq!(neural["metrics"]["slots"][i]["winner_regret"], regret);
         }
         let top = &ranking[0];
         let geometry = incursion(

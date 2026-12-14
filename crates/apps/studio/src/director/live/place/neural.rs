@@ -248,22 +248,42 @@ pub(super) fn train(candidates: Vec<Candidate>, preferences: Preferences) -> Res
         .collect();
     let mut training = Vec::new();
     let mut held_out = Vec::new();
+    let mut cross = Vec::new();
+    // Keep the first occurrence in sweep order. The terminal court
+    // ignores exit style, for example. An identical vector in another
+    // slot or split is still a member of that slot or split.
+    let mut unique: Vec<usize> = Vec::new();
+    let mut overlaps = Vec::new();
     for (i, a) in candidates.iter().enumerate() {
-        for (j, b) in candidates[..i].iter().enumerate() {
-            if a.index != b.index || a.held_out() != b.held_out() {
+        let same = |&j: &usize| candidates[j].index == a.index && candidates[j].x == a.x;
+        if unique
+            .iter()
+            .any(|&j| same(&j) && candidates[j].held_out() == a.held_out())
+        {
+            continue;
+        }
+        if unique.iter().any(same) {
+            overlaps.push(a.index);
+        }
+        for &j in &unique {
+            let b = &candidates[j];
+            if a.index != b.index {
                 continue;
             }
             let delta = targets[i] - targets[j];
             if delta.abs() <= 1e-6 {
                 continue;
             }
-            let pairs = if a.held_out() {
+            let pairs = if a.held_out() != b.held_out() {
+                &mut cross
+            } else if a.held_out() {
                 &mut held_out
             } else {
                 &mut training
             };
             pairs.push(if delta > 0. { (a.x, b.x) } else { (b.x, a.x) });
         }
+        unique.push(i);
     }
     if training.is_empty() || held_out.is_empty() {
         return Err("preferences give no comparable pairs in training or holdout".into());
@@ -275,6 +295,7 @@ pub(super) fn train(candidates: Vec<Candidate>, preferences: Preferences) -> Res
     let before = model.metrics(&training);
     model.fit(&mut training);
     let validation = model.metrics(&held_out);
+    let cross_validation = model.metrics(&cross);
     let after = model.metrics(&training);
     let mut ranking: Vec<_> = candidates
         .iter()
@@ -283,6 +304,16 @@ pub(super) fn train(candidates: Vec<Candidate>, preferences: Preferences) -> Res
         .collect();
     // Stable sweep order breaks ties. The teacher never breaks a tie.
     ranking.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)));
+    let slots: Vec<_> = ranking.chunk_by(|a,b| a.0 == b.0).map(|slot| {
+        let (index, _, winner) = slot[0];
+        let best = slot.iter().map(|&(_,_,i)| targets[i]).fold(f64::NEG_INFINITY, f64::max);
+        let count = |held: bool| unique.iter().filter(|&&i| {
+            candidates[i].index == index && candidates[i].held_out() == held
+        }).count();
+        json!({"index":index, "winner_teacher":targets[winner], "best_teacher":best,
+            "winner_regret":best-targets[winner], "train_unique":count(false),
+            "held_out_unique":count(true), "overlap":overlaps.iter().filter(|&&s| s==index).count()})
+    }).collect();
     let ranking: Vec<_> = ranking
         .into_iter()
         .map(|(index, score, i)| {
@@ -292,11 +323,14 @@ pub(super) fn train(candidates: Vec<Candidate>, preferences: Preferences) -> Res
         })
         .collect();
     let held_count = candidates.iter().filter(|c| c.held_out()).count();
+    let held_unique = unique.iter().filter(|&&i| candidates[i].held_out()).count();
     Ok(
         json!({"model":model, "preferences":preferences, "ranking":ranking,
         "seed":network::SEED, "epochs":network::EPOCHS,
         "metrics":{"train_candidates":candidates.len()-held_count, "held_out_candidates":held_count,
-            "held_out_kind":Kind::Landing, "initial_train":before, "train":after, "held_out":validation}}),
+            "train_unique":unique.len()-held_unique, "held_out_unique":held_unique, "overlap":overlaps.len(),
+            "held_out_kind":Kind::Landing, "initial_train":before, "train":after, "held_out":validation,
+            "cross":cross_validation, "slots":slots}}),
     )
 }
 
