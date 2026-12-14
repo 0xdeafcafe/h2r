@@ -4,7 +4,8 @@
 //! (`agent::hot::instances::latest`, `world.instance.set`) goes to the
 //! frame graph's bodies stage as one model per light model
 //! (`native_render::instance_models`, `native_render::bodies::publish_instances`),
-//! lit by the level's sun. The first frame says `drawn: true` in every
+//! `quick` lit by the sun and the sky at each vertex's baked shares
+//! (`built_light`), `draft` flat. The first frame says `drawn: true` in every
 //! `world.instance.*` answer.
 //!
 //! Each material's shader is the one the structure draws it with: the tag
@@ -22,10 +23,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use agent::hot::instances::{self, Instance};
 use blockout_build::Starter;
 use blockout_build::materials::Resolved;
-use native_render::bodies::{self, Body, BodyModel, InstanceGroup, Set};
+use native_render::bodies::{self, Body, BodyModel, InstanceGroup, ModelLight, Set};
 use native_render::gpu::Image;
 use native_render::instance_models::{self, Face, Solid};
-use native_render::model_gpu::Lighting;
+use native_render::model_gpu::{BuiltLight, Lighting};
+
+use crate::built_light::{self, Item, Key};
 
 /// What `quick` lights with: the sun's direction when the world has one, the
 /// ambient the level's objects are lit by (`instance_models::ambient`, from
@@ -96,6 +99,8 @@ pub fn groups(
                     }],
                 },
                 lighting: lighting(light, to_sun, ambient),
+                built: None,
+                lights: Vec::new(),
                 depth_offset: Some(instance_models::DEPTH_OFFSET),
             }))
         })
@@ -129,7 +134,8 @@ fn starter() -> Option<&'static Starter> {
         .as_ref()
 }
 
-/// A material's base map as the loads left it, by running map and material.
+/// A material's picture as the loads left it, by running map and material,
+/// and whether it is a detail ([`picture_index`]).
 enum Slot {
     Loading,
     Ready(Option<Image>),
@@ -141,21 +147,88 @@ static IMAGES: Mutex<Option<Images>> = Mutex::new(None);
 /// How many loads have finished: the models are built again when it moves.
 static IMAGE_VERSION: AtomicU64 = AtomicU64::new(0);
 
-/// Reads the base map of `path`'s shader (`shad`) from the first of `maps`
-/// that holds it, as the objects' models read theirs
-/// (`native_render::load::base_map`, `decode_first`).
-pub fn read_base_map(path: &str, maps: &[String]) -> Option<Image> {
+/// Which of a shader's bitmaps (`names`, in parameter order) a face draws,
+/// and whether it is a detail: the first that reads as a base map
+/// (`native_render::load::is_base_map_name`), as the objects' models take
+/// theirs. A `detail_blend` template's base map is a tint and a blend mask
+/// laid over the whole level by the structure's own texture coordinates
+/// (Coagulation's ground, Delta Halo's), which a face tiled by world
+/// position cannot place: there the picture is the first detail after it
+/// (the next bitmap that is no default, bump or fade map), which the
+/// level's pass draws times its base map times two.
+pub fn picture_index(template: &str, names: &[String]) -> Option<(usize, bool)> {
+    let base = names.iter().position(|n| !n.is_empty() && native_render::load::is_base_map_name(n))?;
+    if template.to_ascii_lowercase().contains("detail_blend") {
+        let plain = |n: &String| {
+            let lower = n.to_ascii_lowercase();
+            let last = lower.rsplit('\\').next().unwrap_or(&lower);
+            let stock = lower.split('\\').any(|c| c == "default_bitmaps" || c == "rasterizer");
+            !lower.is_empty() && !stock && !["bump", "_bmp", "default", "fade"].iter().any(|w| last.contains(w))
+        };
+        if let Some(detail) = (base + 1..names.len()).find(|&i| plain(&names[i])) {
+            return Some((detail, true));
+        }
+    }
+    Some((base, false))
+}
+
+/// Reads the picture of `path`'s shader (`shad`) from the first of `maps`
+/// that holds it ([`picture_index`] over `native_render::load::shader_bitmaps`,
+/// `decode_first`), and whether it is a detail.
+pub fn read_picture(path: &str, maps: &[String]) -> Option<(Image, bool)> {
     for name in maps {
         let Ok((mut map, mut files)) = crate::native_map::open(name) else { continue };
         let Some(shader) = map.tag(map::TagQuery::NameInGroup(path, map::FourCC(*b"shad"))).ok().map(|t| t.id) else {
             continue;
         };
-        let Some(bitmap) = native_render::load::base_map(&mut map, shader) else { continue };
-        if let Some(image) = native_render::load::decode_first(&mut map, &mut files, bitmap) {
-            return Some(image);
+        let Ok((template, bitmaps)) = native_render::load::shader_bitmaps(&mut map, shader) else { continue };
+        let names: Vec<String> =
+            bitmaps.iter().map(|&b| map.tag(b).ok().and_then(|t| t.name.clone()).unwrap_or_default()).collect();
+        let Some((index, detail)) = picture_index(&template, &names) else { continue };
+        if let Some(image) = native_render::load::decode_first(&mut map, &mut files, bitmaps[index]) {
+            // A detail takes the base map's mean colour times two, as the
+            // level's pass draws detail times base times two.
+            let base = names.iter().position(|n| !n.is_empty() && native_render::load::is_base_map_name(n));
+            let tint = base
+                .filter(|_| detail)
+                .and_then(|b| native_render::load::decode_first(&mut map, &mut files, bitmaps[b]))
+                .and_then(|b| mean_colour(&b.rgba));
+            return Some((tint.map_or(image.clone(), |t| tinted(&image, t)), detail));
         }
     }
     None
+}
+
+/// The mean colour of RGBA8 pixels, 0 to 1; `None` for none.
+pub fn mean_colour(rgba: &[u8]) -> Option<[f32; 3]> {
+    let n = rgba.len() / 4;
+    if n == 0 {
+        return None;
+    }
+    let mut sum = [0u64; 3];
+    for px in rgba.chunks_exact(4) {
+        for k in 0..3 {
+            sum[k] += u64::from(px[k]);
+        }
+    }
+    Some(sum.map(|s| s as f32 / (255.0 * n as f32)))
+}
+
+/// `image`'s first level times `tint` times two, alpha kept: a detail map
+/// under its base map's mean colour.
+pub fn tinted(image: &Image, tint: [f32; 3]) -> Image {
+    let mut rgba = image.rgba.clone();
+    for px in rgba.chunks_exact_mut(4) {
+        for k in 0..3 {
+            px[k] = (f32::from(px[k]) * 2.0 * tint[k] + 0.5).min(255.0) as u8;
+        }
+    }
+    Image::from_rgba(image.width, image.height, rgba, Vec::new())
+}
+
+/// The picture alone ([`read_picture`]).
+pub fn read_base_map(path: &str, maps: &[String]) -> Option<Image> {
+    read_picture(path, maps).map(|(image, _)| image)
 }
 
 /// Starts the base map of each of `names` not yet asked for, on a thread
@@ -241,18 +314,69 @@ pub fn frame() {
         request(&materials_of(&all), running.as_deref());
         *held = Some(((rev, loads), groups(group_rev(rev, loads), &all, to_sun, ambient, &|m| image_of(m, running.as_deref()))));
     }
-    let mut out: Vec<InstanceGroup> = held
+    let out: Vec<(&'static str, InstanceGroup)> = held
         .as_ref()
         .map(|(_, g)| {
             g.iter()
-                .map(|(light, group)| InstanceGroup { lighting: lighting(light, to_sun, ambient), ..group.clone() })
+                .map(|(light, group)| (*light, InstanceGroup { lighting: lighting(light, to_sun, ambient), ..group.clone() }))
                 .collect()
         })
         .unwrap_or_default();
     drop(held);
-    out.extend(crate::terrain_draw::frame(to_sun, ambient, running.as_deref()));
+    // Built ground's light (`built_light`): `quick` instances and every
+    // patch take the sun and the sky at each vertex's baked shares, under
+    // the light that casts; `draft` stays flat.
+    let to_light = built_light::to_light();
+    let sky = built_light::sky();
+    let (patches, patch_items, grids) = crate::terrain_draw::frame(to_light, running.as_deref());
+    let mut items: Vec<Item> = out
+        .iter()
+        .filter(|(light, _)| *light == "quick")
+        .filter_map(|(light, group)| {
+            let model = group.set.models.first()?;
+            let b = model.model.bounds.as_ref()?;
+            Some(Item { key: Key::Group(*light), model: Arc::clone(model), lattice: None, lo: b.min, hi: b.max })
+        })
+        .collect();
+    let lit_groups = items.len();
+    items.extend(patch_items);
+    let (lights, reported) = built_light::frame(running.as_deref(), &grids, &all, &items);
+    let mut out: Vec<InstanceGroup> = out
+        .into_iter()
+        .map(|(light, mut group)| {
+            if let Some(at) = items[..lit_groups].iter().position(|i| i.key == Key::Group(light)) {
+                group.lighting.direction = to_light;
+                group.built = Some(sky);
+                group.lights = vec![ModelLight { model: 0, ..lights[at].clone() }];
+            }
+            group
+        })
+        .collect();
+    if let Some(mut group) = patches {
+        group.built = Some(sky);
+        group.lights = lights[lit_groups..].iter().enumerate().map(|(model, l)| ModelLight { model, ..l.clone() }).collect();
+        out.push(group);
+    }
+    // The reports follow the bakes and the sky they draw under.
+    let mut last = REPORTED.lock().unwrap_or_else(|e| e.into_inner());
+    if reported || *last != Some(sky) {
+        *last = Some(sky);
+        let of = |key: &Key| built_light::report(key, &sky);
+        agent::hot::patches::consumers().set_lights(items[lit_groups..].iter().filter_map(|i| match &i.key {
+            Key::Patch(id) => Some((id.clone(), of(&i.key)?)),
+            Key::Group(_) => None,
+        }));
+        instances::consumers().set_lights(items[..lit_groups].iter().filter_map(|i| match &i.key {
+            Key::Group(light) => Some(((*light).to_owned(), of(&i.key)?)),
+            Key::Patch(_) => None,
+        }));
+    }
+    drop(last);
     bodies::publish_instances(out);
 }
+
+/// The sky the last reports were made under.
+static REPORTED: Mutex<Option<BuiltLight>> = Mutex::new(None);
 
 #[cfg(test)]
 mod tests {
@@ -298,6 +422,11 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].lighting, Lighting::DEFAULT);
         assert_eq!(g[1].lighting.diffuse, 0.0);
+        assert_eq!(g[1].lighting.ambient, [1.0; 3]);
+        // No instance has a light of its own: `draft` draws its base map
+        // whole on every face, and `quick` by the group's light alone.
+        assert!(g.iter().all(|g| g.built.is_none() && g.lights.is_empty()), "the frame gives `quick` its light; `draft` takes none");
+        assert_eq!(native_render::model_gpu::lit(&g[1].lighting, None, [0.3, -0.4, 0.5], None), [1.0; 3]);
         assert!(groups(1, &[], None, None, &|_| None).is_empty());
     }
 
@@ -332,6 +461,48 @@ mod tests {
         assert!(none[0].1.set.models[0].bases.is_empty());
         assert_ne!(group_rev(3, 0), group_rev(3, 1), "a load uploads the models again");
         assert_ne!(group_rev(3, 1), group_rev(4, 1));
+    }
+
+    #[test]
+    fn a_detail_is_tinted_by_twice_its_base_maps_mean_colour() {
+        assert_eq!(mean_colour(&[]), None);
+        let mean = mean_colour(&[255, 0, 0, 9, 0, 255, 0, 9]).unwrap();
+        assert_eq!(mean, [0.5, 0.5, 0.0]);
+        let detail = Image::from_rgba(2, 1, vec![100, 100, 100, 7, 200, 40, 255, 8], Vec::new());
+        // Twice a mean of a half leaves the detail as it is; a darker base
+        // darkens it, a brighter one stops at white. Alpha is kept.
+        assert_eq!(tinted(&detail, [0.5; 3]).rgba, detail.rgba);
+        let warm = tinted(&detail, [0.75, 0.25, 0.0]);
+        assert_eq!(warm.rgba, vec![150, 50, 0, 7, 255, 20, 0, 8]);
+        assert_eq!((warm.width, warm.height), (2, 1));
+    }
+
+    #[test]
+    fn a_detail_blend_shader_draws_its_first_detail_and_any_other_its_base_map() {
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        // Coagulation's ground (`h2 shader coagulation ...\coag_ground`).
+        let ground = names(&[
+            r"scenarios\bitmaps\detail_maps\nature\ground\dirt_pebble_bmp",
+            r"scenarios\bitmaps\multi\halo\coagulation\coag_ground",
+            r"scenarios\bitmaps\multi\halo\coagulation\coag_grass",
+            r"scenarios\bitmaps\detail_maps\nature\ground\dirt_pebble",
+            r"shaders\default_bitmaps\bitmaps\default_detail",
+        ]);
+        let blend = r"shaders\shader_templates\opaque\tex_bump_detail_blend_detail";
+        assert_eq!(picture_index(blend, &ground), Some((2, true)), "the grass, not the level-wide tint");
+        assert_eq!(picture_index(r"shaders\shader_templates\opaque\tex_bump", &ground), Some((1, false)));
+        // Its cliffs: a plain template keeps its base map.
+        let cliffs = names(&[
+            r"scenarios\bitmaps\multi\halo\coagulation\coag_cliffs_bump",
+            r"rasterizer\default_2d",
+            r"scenarios\bitmaps\multi\halo\coagulation\coag_cliffs",
+            r"scenarios\bitmaps\detail_maps\nature\rock\sandstone",
+        ]);
+        assert_eq!(picture_index(r"shaders\shader_templates\opaque\tex_bump", &cliffs), Some((2, false)));
+        // A blend with nothing after its base map keeps the base map.
+        let alone = names(&[r"a\b\ground", r"shaders\default_bitmaps\bitmaps\default_detail", r"rasterizer\linear_corner_fade"]);
+        assert_eq!(picture_index(blend, &alone), Some((0, false)));
+        assert_eq!(picture_index(blend, &names(&["", r"a\b_bump"])), None, "no base map, no picture");
     }
 
     #[test]

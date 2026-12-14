@@ -24,12 +24,13 @@ use crate::app::rush_run::{
 use crate::director::actions::{Action, Reply as ModelReply, Source};
 use crate::director::brain::rush::{RushBrain, StartSpec};
 use crate::director::brain::{BrainError, BrainEvent, Scripted};
-use crate::director::obs::ClientLink;
+use crate::director::obs::{ClientLink, GameLink};
 use crate::director::places;
 use crate::director::plan::{self, Plan};
 use crate::director::replay;
 use crate::director::run::{BrainCtx, Made, Mode, Seat, StartOpts, State};
 use crate::director::site;
+use crate::director::templates;
 use crate::director::terrain::{self, Fail, Spec};
 use crate::director::trace;
 
@@ -85,6 +86,20 @@ const METHODS: &[MethodDef] = &[
         r#"{"map?":"string"}"#,
         r#"{"map":"string","places":"[{id,note,cells,open}]"}"#,
         "null",
+    ),
+    def(
+        m::DIRECTOR_TEMPLATES,
+        "The bank of place templates (`content/incursion/templates`), whole places in local coordinates for the Director to take ideas from: {id?, check?, template?}. With no params a list of `{id, name, theme, kind, faction, cells, pitch, order}` (`order` is the order's text); with `id` the whole template (footprint, sketch, terrain spec, sites, joins, lines, order, encounters, knobs, checks), its materials still roles; with `check` the builders' verdict on one id or all: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}`; with `template`, a draft template given whole, the same verdict on that draft alone. It changes nothing and asks no game. Open to the Director's session. INVALID_PARAMS for an id that is not in the bank",
+        r#"{"id?":"string","check?":"boolean","template?":"object"}"#,
+        r#"{"templates":"[{id,name,theme,kind,faction,cells,pitch,order}]"} | {theme,template} | {"checks":"[{id,ok,errors,terrain,sites}]","ok":"integer","failed":"integer"}"#,
+        r#"{"id":"link-blind-cut","check":true}"#,
+    ),
+    def(
+        m::DIRECTOR_TEMPLATE,
+        "Owner only. Stamp a place template on the map: {id, cell: [i, j], z?, prefix?, apply?}. The template's local origin goes to the south-west corner of lattice cell `cell` (32 wu a cell) and every absolute height moves up by `z` (default 0); its roles become the paired game's map materials (the default table with no game). Without apply it only builds both builders: `{terrain, sites: [{id, report, instances}]}`, `terrain` what `director.terrain` answers dry. With apply the terrain is sent under the prefix (default the template id) and each site under `<prefix>.<site id>`; everything is built first, so a spec that cannot be built sends nothing. INVALID_PARAMS for an unknown id or a spec that cannot be built; REFUSED for apply when not paired or the game refuses",
+        r#"{"id":"string","cell":"[integer, integer]","z?":"number","prefix?":"string","apply?":"boolean"}"#,
+        r#"{"terrain":"director.terrain's answer","sites":"[{id,report,instances,applied?,removed?,ground?,game?}]"}"#,
+        r#"{"id":"link-blind-cut","cell":[4,-6],"z":2}"#,
     ),
     def(
         m::DIRECTOR_START,
@@ -189,6 +204,8 @@ impl Provider for DirectorApi {
             m::DIRECTOR_REPLAY => replay(params),
             m::DIRECTOR_TERRAIN => build_terrain(app, params),
             m::DIRECTOR_SITE => build_site(app, params),
+            m::DIRECTOR_TEMPLATES => template_bank(params),
+            m::DIRECTOR_TEMPLATE => stamp_template(app, params),
             _ => return None,
         })
     }
@@ -364,6 +381,151 @@ fn build_site(app: &App, p: &Value) -> Reply {
     let (endpoint, _paused) = super::preview::paired(app)?;
     let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
     site::run(Some(&mut link), &spec, &prefix).map_err(fail)
+}
+
+/// An optional string param.
+fn opt_text(p: &Value, k: &str) -> Result<Option<String>, RpcError> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(invalid(format!("{k}: a string"))),
+    }
+}
+
+/// An optional boolean param, false when absent.
+fn opt_flag(p: &Value, k: &str) -> Result<bool, RpcError> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(false),
+        Some(v) => v.as_bool().ok_or_else(|| invalid(format!("{k}: true or false"))),
+    }
+}
+
+/// `director.templates`: lists the bank, gives one template whole, or
+/// checks one or all (`director/templates.rs`). It reads the bank only.
+fn template_bank(p: &Value) -> Reply {
+    let id = opt_text(p, "id")?;
+    let check = opt_flag(p, "check")?;
+    // A draft: a template given whole is checked as written, bank or no bank.
+    if let Some(draft) = p.get("template").filter(|v| !v.is_null()) {
+        let draft: templates::Template = serde_json::from_value(draft.clone())
+            .map_err(|e| invalid(format!("template: {e}")))?;
+        let row = templates::check(&draft, &templates::roles_for(""));
+        let ok = usize::from(row.ok());
+        return Ok(json!({ "checks": [row.to_json()], "ok": ok, "failed": 1 - ok }));
+    }
+    let bank = templates::load();
+    let named = match &id {
+        Some(id) => Some(
+            bank.iter()
+                .find(|(_, t)| &t.id == id)
+                .ok_or_else(|| invalid(format!("id: no template named {id} (director.templates lists them)")))?,
+        ),
+        None => None,
+    };
+    if check {
+        let roles = templates::roles_for("");
+        let rows: Vec<templates::Check> = match named {
+            Some((_, t)) => vec![templates::check(t, &roles)],
+            None => bank.iter().map(|(_, t)| templates::check(t, &roles)).collect(),
+        };
+        let ok = rows.iter().filter(|c| c.ok()).count();
+        return Ok(json!({
+            "checks": rows.iter().map(templates::Check::to_json).collect::<Vec<_>>(),
+            "ok": ok,
+            "failed": rows.len() - ok,
+        }));
+    }
+    if let Some((theme, t)) = named {
+        let template = serde_json::to_value(t).map_err(|e| err(code::FAILED, e.to_string()))?;
+        return Ok(json!({ "theme": theme, "template": template }));
+    }
+    let list: Vec<Value> = bank
+        .iter()
+        .map(|(theme, t)| {
+            json!({
+                "id": t.id,
+                "name": t.name,
+                "theme": theme,
+                "kind": t.kind.name(),
+                "faction": t.faction,
+                "cells": t.footprint.cells,
+                "pitch": t.pitch,
+                "order": t.order_text(),
+            })
+        })
+        .collect();
+    Ok(json!({ "templates": list }))
+}
+
+/// `director.template`: instantiates a template with the paired game's map
+/// roles and builds it; with `apply` sends the terrain, then each site
+/// (`director/templates.rs`).
+fn stamp_template(app: &App, p: &Value) -> Reply {
+    let id = opt_text(p, "id")?.ok_or_else(|| invalid("id: the template to stamp"))?;
+    let cell: [i32; 2] = serde_json::from_value(
+        p.get("cell").cloned().ok_or_else(|| invalid("cell: [i, j], the lattice cell for the south-west corner"))?,
+    )
+    .map_err(|e| invalid(format!("cell: [i, j] whole numbers ({e})")))?;
+    let z = match p.get("z") {
+        None | Some(Value::Null) => 0.0,
+        Some(v) => v
+            .as_f64()
+            .filter(|z| z.is_finite())
+            .ok_or_else(|| invalid("z: a number"))? as f32,
+    };
+    let prefix = opt_text(p, "prefix")?.unwrap_or_else(|| id.clone());
+    let apply = opt_flag(p, "apply")?;
+    let (_, template) = templates::find(&id)
+        .ok_or_else(|| invalid(format!("id: no template named {id} (director.templates lists them)")))?;
+    let fail = |f: Fail| match f {
+        Fail::Invalid(e) => invalid(e),
+        Fail::Game(e) => err(code::REFUSED, e),
+    };
+
+    // The paired game gives the map's roles; with none the default roles.
+    let mut link = match super::preview::paired(app) {
+        Ok((endpoint, _paused)) => match ClientLink::connect(&endpoint) {
+            Ok(l) => Some(l),
+            Err(e) if apply => return Err(err(code::REFUSED, e)),
+            Err(_) => None,
+        },
+        Err(e) if apply => return Err(e),
+        Err(_) => None,
+    };
+    let map = link
+        .as_mut()
+        .filter(|l| l.has("edit.map"))
+        .and_then(|l| l.call("edit.map", json!({})).ok())
+        .and_then(|v| v["name"].as_str().map(str::to_owned));
+    let roles = templates::roles_for(map.as_deref().unwrap_or(""));
+    let stamp = templates::instantiate(&template, cell, z, &roles).map_err(invalid)?;
+
+    // Everything is built before anything is sent.
+    let site_prefix = |site: &str| format!("{prefix}.{site}");
+    terrain::validate(&stamp.terrain, &prefix).map_err(invalid)?;
+    for (site_id, spec) in &stamp.sites {
+        site::validate(spec, &site_prefix(site_id)).map_err(|e| invalid(format!("sites.{site_id}: {e}")))?;
+    }
+    let mut ground = terrain::run(None, &stamp.terrain, &prefix).map_err(fail)?;
+    let mut sites = Vec::with_capacity(stamp.sites.len());
+    for (site_id, spec) in &stamp.sites {
+        let mut v = site::run(None, spec, &site_prefix(site_id)).map_err(fail)?;
+        v["id"] = json!(site_id);
+        sites.push(v);
+    }
+    if apply {
+        let link = link.as_mut().ok_or_else(|| err(code::REFUSED, "the paired game could not be reached"))?;
+        ground = terrain::run(Some(&mut *link), &stamp.terrain, &prefix).map_err(fail)?;
+        for (v, (site_id, spec)) in sites.iter_mut().zip(&stamp.sites) {
+            *v = site::run(Some(&mut *link), spec, &site_prefix(site_id)).map_err(|f| {
+                let mut e = fail(f);
+                e.message = format!("sites.{site_id}: {} (the terrain and the sites before it were applied)", e.message);
+                e
+            })?;
+            v["id"] = json!(site_id);
+        }
+    }
+    Ok(json!({ "terrain": ground, "sites": sites }))
 }
 
 /// A frames file: one `{frame, tick}` line a video frame, sorted.
@@ -788,6 +950,30 @@ mod tests {
             current,
             accounts: Accounts { claude, codex },
         }
+    }
+
+    #[test]
+    fn a_draft_template_is_checked_as_written() {
+        let draft = |road: Value| {
+            json!({"template": {
+                "id": "draft", "name": "Draft", "kind": "region",
+                "footprint": {"cells": [1, 1], "relief_wu": 4},
+                "terrain": {
+                    "seed": 1, "base": 2,
+                    "features": [{"kind": "road", "points": road, "width": 8}],
+                    "materials": {"flat": "role:ground.grass", "steep": "role:cliff.rock"}
+                }
+            }})
+        };
+        let got = template_bank(&draft(json!([[4, 16], [28, 16]]))).unwrap();
+        assert_eq!((got["ok"].as_u64(), got["failed"].as_u64()), (Some(1), Some(0)), "{got}");
+        assert_eq!(got["checks"][0]["id"], "draft");
+        // A bend tighter than the road is wide is the builder's error, in the row.
+        let got = template_bank(&draft(json!([[4, 16], [8, 16], [8, 20]]))).unwrap();
+        assert_eq!((got["ok"].as_u64(), got["failed"].as_u64()), (Some(0), Some(1)), "{got}");
+        // A draft that is not a template is refused naming the field.
+        let e = template_bank(&json!({"template": {"id": "x"}})).unwrap_err();
+        assert!(e.message.starts_with("template: "), "{}", e.message);
     }
 
     #[test]

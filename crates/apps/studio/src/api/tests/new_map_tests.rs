@@ -68,11 +68,24 @@ fn map_templates_lists_each_starter_and_what_it_holds() {
     let mut api = Api::new();
     let got = call(&mut api, &mut app, m::MAP_TEMPLATES, json!({}));
     let names: Vec<&str> = got["templates"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["courtyard", "empty", "range"]);
+    assert_eq!(names, ["courtyard", "empty", "range", "incursion"]);
     for t in got["templates"].as_array().unwrap() {
         assert!(!t["title"].as_str().unwrap().is_empty() && !t["description"].as_str().unwrap().is_empty());
         assert!(t["multiplayer"]["spawns"].as_u64().unwrap() >= 1, "{t}");
         assert!(!t["multiplayer"]["modes"].as_array().unwrap().is_empty(), "{t}");
         assert_eq!(t["campaign"]["start"], 1);
+    }
+    // A starter whose ground is laid live says where it may be laid, what
+    // it keeps of the base and what each ground role draws with.
+    let all = got["templates"].as_array().unwrap();
+    let incursion = all.iter().find(|t| t["name"] == "incursion").unwrap();
+    assert_eq!(incursion["volume"]["min"].as_array().unwrap().len(), 3);
+    assert_eq!(incursion["volume"]["max"].as_array().unwrap().len(), 3);
+    assert_eq!(incursion["multiplayer"]["modes"], json!(["slayer"]));
+    assert!(!incursion["multiplayer"]["keep"].as_array().unwrap().is_empty());
+    assert!(incursion["multiplayer"]["roles"]["ground.grass"].is_string());
+    for t in all.iter().filter(|t| t["name"] != "incursion") {
+        assert!(t["volume"].is_null(), "{t}");
+        assert!(t["multiplayer"]["keep"].as_array().unwrap().is_empty(), "{t}");
     }
 }

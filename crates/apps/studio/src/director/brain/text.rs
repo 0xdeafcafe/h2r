@@ -55,11 +55,12 @@ pub fn canonical(value: &Value) -> String {
 /// plan and the run id. Byte-stable for one catalogue and plan.
 pub fn first_message(catalogue: &Value, plan: &Value, places: &[String], run_id: &str) -> String {
     format!(
-        "{}\n\nCatalogue:\n{}\n\nPlan:\n{}\n{}\nRun: {run_id}\n",
+        "{}\n\nCatalogue:\n{}\n\nPlan:\n{}\n{}\n{}\n\nRun: {run_id}\n",
         FIRST.trim_end(),
         canonical(catalogue),
         canonical(plan),
         places_block(places),
+        crate::director::templates::first_message_line(),
     )
 }
 

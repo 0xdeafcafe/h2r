@@ -6,19 +6,24 @@
 //! `instance_draw::frame`: one model and one body a patch, one LOD, a part a
 //! material (a cell draws the material with the most weight), the two
 //! triangles a cell that collision reads (`Grid::triangles`), lit by the
-//! sun and the objects' ambient. A hole cell is not drawn. Meshes are built
-//! again only when the set's mesh change count or the base map loads move;
-//! `reveal` moves the body, not the mesh.
+//! sun and the sky at each vertex's baked shares (`built_light`). A hole
+//! cell is not drawn. Meshes are built again only when the set's mesh
+//! change count or the base map loads move; `reveal` moves the body, not
+//! the mesh, and a bake moves a model's light alone.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use agent::hot::patches::{self, Patch};
 use native_render::bodies::{Body, BodyModel, InstanceGroup, Set};
+use native_render::model_gpu::Lighting;
+use sim_collision::patches::Grid;
 use native_render::gpu::Image;
 use native_render::instance_models;
 use native_render::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
 use sim_collision::patches::{CELL, CELLS, SAMPLES};
 
+use crate::built_light::{Item, Key};
 use crate::instance_draw;
 
 /// World units a material's base map repeats over: the structure's and the
@@ -151,14 +156,20 @@ impl Meshes {
     }
 
     /// The group to draw: a body a built patch of `all` (as of the same
-    /// change count), lowered by its `reveal`, lit as the instances are.
-    pub fn group(&self, rev: u64, all: &[Patch], to_sun: Option<[f32; 3]>, ambient: Option<[f32; 3]>) -> InstanceGroup {
+    /// change count), lowered by its `reveal`, with what `built_light`
+    /// lights each of its models by, in the models' order. The caller
+    /// gives the group its built light and its lights a vertex; until then
+    /// it is lit by the model path's default towards `to_light`.
+    pub fn group(&self, rev: u64, all: &[Patch], to_light: [f32; 3]) -> (InstanceGroup, Vec<Item>) {
         let mut set = Set::default();
+        let mut items = Vec::new();
         for p in all {
             let Some(entry) = self.entries.iter().find(|e| e.id == p.id) else { continue };
             let drop = reveal_drop(p);
             let (mut centre, radius) = sphere(p);
             centre[2] -= drop;
+            let (lo, hi) = p.grid.bounds();
+            items.push(Item { key: Key::Patch(p.id.clone()), model: entry.model.clone(), lattice: Some(SAMPLES), lo, hi });
             set.models.push(entry.model.clone());
             set.bodies.push(Body {
                 model: set.models.len() - 1,
@@ -169,13 +180,16 @@ impl Meshes {
                 sphere: (centre, radius),
             });
         }
-        InstanceGroup {
+        let group = InstanceGroup {
             rev,
             materials: self.materials.clone(),
             set,
-            lighting: instance_draw::lighting("quick", to_sun, ambient),
+            lighting: Lighting { direction: to_light, ..Lighting::DEFAULT },
+            built: None,
+            lights: Vec::new(),
             depth_offset: None,
-        }
+        };
+        (group, items)
     }
 }
 
@@ -184,13 +198,16 @@ static BUILT: Mutex<Option<Meshes>> = Mutex::new(None);
 /// Once a frame, from `instance_draw::frame`: says the renderer draws the
 /// patches, and returns the group of the set as it is now (none when it
 /// holds no drawable patch). The base maps are the instances' path
-/// (`instance_draw::request`, `image_of`).
-pub fn frame(to_sun: Option<[f32; 3]>, ambient: Option<[f32; 3]>, running: Option<&str>) -> Option<InstanceGroup> {
+/// (`instance_draw::request`, `image_of`). With the group come what
+/// `built_light` lights its models by, in their order, and every patch's
+/// grid by id (drawn or not: each shades the others).
+pub fn frame(to_light: [f32; 3], running: Option<&str>) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>) {
     patches::consumers().set_drawn(true);
     let (mesh_rev, _state_rev, all) = patches::latest();
     if all.is_empty() {
-        return None;
+        return (None, Vec::new(), HashMap::new());
     }
+    let grids = all.iter().map(|p| (p.id.clone(), Arc::clone(&p.grid))).collect();
     let loads = instance_draw::loads();
     let mut held = BUILT.lock().unwrap_or_else(|e| e.into_inner());
     let meshes = held.get_or_insert_with(Meshes::default);
@@ -204,8 +221,11 @@ pub fn frame(to_sun: Option<[f32; 3]>, ambient: Option<[f32; 3]>, running: Optio
         instance_draw::request(&names, running);
     }
     meshes.refresh(mesh_rev, loads, &all, &|m| instance_draw::image_of(m, running));
-    let group = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_sun, ambient);
-    (!group.set.bodies.is_empty()).then_some(group)
+    let (group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
+    if group.set.bodies.is_empty() {
+        return (None, Vec::new(), grids);
+    }
+    (Some(group), items, grids)
 }
 
 #[cfg(test)]
@@ -331,12 +351,20 @@ mod tests {
         let mut m = Meshes::default();
         let mut p = flat();
         m.refresh(1, 0, std::slice::from_ref(&p), &|_| None);
-        let full = m.group(1, std::slice::from_ref(&p), Some([0.0, 0.0, 1.0]), None);
+        let (full, items) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
         assert_eq!(full.set.bodies[0].position, [0.0; 3]);
         assert_eq!(full.depth_offset, None, "terrain takes no depth offset");
-        assert_eq!(full.lighting.direction, [0.0, 0.0, 1.0], "lit by the sun");
+        assert_eq!(full.lighting.direction, [0.0, 0.0, 1.0], "towards the light that casts");
+        // One thing to light a model, in the models' order: the patch by
+        // its id, its vertices a 65 by 65 grid, its box the grid's.
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].key.clone(), items[0].lattice), (Key::Patch("p".into()), Some(SAMPLES)));
+        assert!(Arc::ptr_eq(&items[0].model, &full.set.models[0]));
+        assert_eq!((items[0].lo, items[0].hi), p.grid.bounds());
+        assert_eq!(items[0].model.model.vertices.len(), SAMPLES * SAMPLES);
+        assert!(full.built.is_none() && full.lights.is_empty(), "the frame gives the light");
         p.reveal = 0.5;
-        let half = m.group(1, std::slice::from_ref(&p), None, None);
+        let (half, _) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
         assert_eq!(half.set.bodies[0].position, [0.0, 0.0, -0.5 * HIDDEN_MARGIN]);
         assert!(Arc::ptr_eq(&full.set.models[0], &half.set.models[0]));
     }

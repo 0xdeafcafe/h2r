@@ -25,6 +25,44 @@ struct FrameUniform {
     light: [f32; 4],
     /// The depth offset in world units: x its units, y its slope's scale.
     offset: [f32; 4],
+    /// Built ground's light ([`BuiltLight`]): the open sky's upper colour,
+    /// `w` 1 where the live sun's block and maps are read.
+    sky_up: [f32; 4],
+    /// The open sky's lower colour.
+    sky_down: [f32; 4],
+    /// The warm bounce.
+    bounce: [f32; 4],
+    /// The sun's colour times power, `w` 1 where there is a built light.
+    sun: [f32; 4],
+}
+
+impl FrameUniform {
+    /// The rows of `built`, `receive` saying whether the pass reads the
+    /// live sun; all zero for none.
+    fn built_rows(built: Option<&BuiltLight>, receive: bool) -> [[f32; 4]; 4] {
+        let Some(b) = built else { return [[0.0; 4]; 4] };
+        let row = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
+        [row(b.upper, f32::from(u8::from(receive))), row(b.ground, 0.0), row(b.bounce, 0.0), row(b.sun, 1.0)]
+    }
+}
+
+/// The light built ground draws with (docs/engine/sim-collision/
+/// terrain-patches.md, "Draw"): the open sky's hemisphere, its bounce and
+/// the sun, in the lightmap page's units (0.5 draws the base map whole), as
+/// Lighting Dynamic's outdoor record holds them
+/// (`cluster_light::GpuCluster`). A vertex with a light of its own
+/// ([`vertex_light`]) takes them by its baked sky and sun visibility.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BuiltLight {
+    pub upper: [f32; 3],
+    pub ground: [f32; 3],
+    pub bounce: [f32; 3],
+    /// The sun's colour times power, before the live sun's tint and
+    /// strength (the sun block's, where `receive`).
+    pub sun: [f32; 3],
+    /// Whether a fragment also takes the live sun's tint, strength,
+    /// exposure and shadow maps (Lighting Dynamic).
+    pub receive: bool,
 }
 
 /// The fixed lighting of the first cut (docs: "Shading"): ambient and one
@@ -53,24 +91,131 @@ struct GpuModel {
     group: wgpu::BindGroup,
     /// Per model-local material.
     materials: HashMap<u16, wgpu::BindGroup>,
+    /// A light a vertex, RGBA8 ([`GpuModels::set_vertex_light`]): all zero
+    /// (alpha 0: none, lit by the frame's light) until one is set.
+    light: wgpu::Buffer,
+    /// How many vertices the vertex buffer holds.
+    vertex_count: usize,
+}
+
+/// A vertex's own light as the stream holds it: the share of the sky it
+/// sees, the share of the sun it sees, a spare byte and alpha 1
+/// (`models.wgsl`, `fs_main`).
+pub fn vertex_light(sky: f32, sun: f32) -> [u8; 4] {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    [byte(sky), byte(sun), 0, 255]
+}
+
+/// The sky and sun shares of a stream entry; `None` for a vertex with no
+/// light of its own.
+pub fn vertex_shares(light: [u8; 4]) -> Option<[f32; 2]> {
+    (light[3] > 127).then(|| [f32::from(light[0]) / 255.0, f32::from(light[1]) / 255.0])
+}
+
+/// What `models.wgsl` multiplies a fragment's base map by, on the CPU (for
+/// tests and reports), away from the live sun's maps. A vertex with a light
+/// of its own (`shares`: its sky and sun shares, [`vertex_shares`]) under a
+/// built light takes, in the page's units times two,
+/// `(mix(ground, upper, 0.5 + 0.5 n.z) + bounce * max(0.5 - 0.5 n.z, 0)) *
+/// sky + sun * max(n . l, 0) * sun share`, as Lighting Dynamic's cluster
+/// stage lights the level (`shaders::psh::DYNAMIC_LIGHT_WGSL`). Any other
+/// takes the frame's ambient plus its diffuse times the facing term.
+pub fn lit(lighting: &Lighting, built: Option<&BuiltLight>, normal: [f32; 3], shares: Option<[f32; 2]>) -> [f32; 3] {
+    let len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    let d = lighting.direction;
+    let facing = if len > 1e-6 { ((normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / len).max(0.0) } else { 0.0 };
+    if let (Some(b), Some([sky, sun])) = (built, shares) {
+        let z = if len > 1e-6 { normal[2] / len } else { 1.0 };
+        let (up, down) = (0.5 + 0.5 * z, (0.5 - 0.5 * z).max(0.0));
+        return std::array::from_fn(|k| {
+            let ambient = b.ground[k] + (b.upper[k] - b.ground[k]) * up + b.bounce[k] * down;
+            2.0 * (ambient * sky + b.sun[k] * facing * sun)
+        });
+    }
+    lighting.ambient.map(|a| a + lighting.diffuse * facing)
+}
+
+/// Where the shader's stand-ins for the live sun sit in `models.wgsl`: the
+/// receiving pass's source has [`LIVE_WGSL`] there.
+const LIVE_BEGIN: &str = "// live-sun-begin";
+const LIVE_END: &str = "// live-sun-end";
+
+/// The live sun for built ground, over `shaders::psh::sun_receive_wgsl`'s
+/// block and maps (group 3): the tint and strength the cluster stage
+/// scales its sun by (`xps_dl_sun_scale`), the maps' lit fraction at a
+/// world point, how much of the point the moving map covers, and the
+/// stage's exposure (`xps_dl_expose`).
+const LIVE_WGSL: &str = r#"
+fn live_sun(w: f32, at: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    if (frame.sky_up.w < 0.5) {
+        return vec4<f32>(1.0);
+    }
+    let tint = vec3<f32>(1.0) + vec3<f32>(xps_sun.info[1].z, xps_sun.info[1].w, xps_sun.info[2].z);
+    return vec4<f32>(tint * (1.0 + xps_sun.info[2].w), xps_sun_shadow_at(w, at, n, 1.5, 0.0));
+}
+
+fn live_cover(w: f32, at: vec3<f32>) -> f32 {
+    if (frame.sky_up.w < 0.5 || xps_sun.off.w == 0.0) {
+        return 0.0;
+    }
+    let q = vec4<f32>(at, 1.0);
+    let reach = max(abs(dot(xps_sun.cascade[4], q)), abs(dot(xps_sun.cascade[5], q)));
+    let inside = clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0);
+    return inside * (1.0 - smoothstep(xps_sun.split.x, xps_sun.split.y, w));
+}
+
+fn live_expose(e: vec3<f32>) -> vec3<f32> {
+    if (frame.sky_up.w < 0.5) {
+        return e;
+    }
+    let x = e * (1.0 + xps_sun.info[0].z);
+    let knee = xps_sun.info[0].w;
+    let ceiling = 1.5;
+    if (knee <= 0.0 || knee >= ceiling) {
+        return x;
+    }
+    let room = ceiling - knee;
+    let over = max(x - vec3<f32>(knee), vec3<f32>(0.0));
+    return select(x, vec3<f32>(knee) + room * (vec3<f32>(1.0) - exp(-over / room)), x > vec3<f32>(knee));
+}
+"#;
+
+/// `models.wgsl` for a pass that reads the live sun: the stand-ins between
+/// the markers replaced by [`LIVE_WGSL`], and the sun's block, maps and
+/// lookup appended (group 3). `None` when the markers are gone.
+pub fn receive_source() -> Option<String> {
+    let (head, rest) = SHADER.split_once(LIVE_BEGIN)?;
+    let (_, tail) = rest.split_once(LIVE_END)?;
+    Some(format!("{head}{LIVE_WGSL}{tail}\n{}", shaders::psh::sun_receive_wgsl()))
+}
+
+/// The pass that reads the live sun: its shader, the sun group's layout,
+/// the group for the cascades as last made, and its pipelines.
+struct Receive {
+    shader: wgpu::ShaderModule,
+    layout: wgpu::BindGroupLayout,
+    group: Option<(u64, wgpu::BindGroup)>,
+    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
 }
 
 fn render_pipeline(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
-    layouts: [&wgpu::BindGroupLayout; 3],
+    layouts: &[&wgpu::BindGroupLayout],
     color: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
     overdraw: bool,
 ) -> wgpu::RenderPipeline {
+    let groups: Vec<Option<&wgpu::BindGroupLayout>> = layouts.iter().map(|l| Some(*l)).collect();
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("native models"),
-        bind_group_layouts: &[Some(layouts[0]), Some(layouts[1]), Some(layouts[2])],
+        bind_group_layouts: &groups,
         immediate_size: 0,
     });
     let attributes = wgpu::vertex_attr_array![
         0 => Float32x3, 1 => Float32x2, 2 => Float32x3, 3 => Uint8x4, 4 => Float32x4
     ];
+    let light = wgpu::vertex_attr_array![5 => Unorm8x4];
     gfx::churn::create_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
         label: Some("native models"),
         layout: Some(&layout),
@@ -78,11 +223,19 @@ fn render_pipeline(
             module: shader,
             entry_point: Some("vs_main"),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<ModelVertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &attributes,
-            })],
+            buffers: &[
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<ModelVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attributes,
+                }),
+                // The vertex's own light (`GpuModels::set_vertex_light`).
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: 4,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &light,
+                }),
+            ],
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
@@ -148,6 +301,15 @@ pub struct GpuModels {
     drawing: crate::debug_mode::DebugMode,
     current: FrameObjects,
     pub lighting: Lighting,
+    /// The light a vertex with its own light draws with ([`BuiltLight`]);
+    /// `None` lights every vertex by `lighting`.
+    pub built: Option<BuiltLight>,
+    /// The pass that reads the live sun, made the first time a built light
+    /// asks for it.
+    receive: Option<Receive>,
+    /// Whether the last [`prepare`](Self::prepare) set the frame to read
+    /// the live sun.
+    receiving: bool,
     /// A polygon offset every draw takes, in world units
     /// (`pass_state::DepthOffset`, as the structure's passes take theirs):
     /// units plus slope times the fragment's slope in view distance, added
@@ -292,6 +454,9 @@ impl GpuModels {
             drawing: crate::debug_mode::DebugMode::Lit,
             current: FrameObjects::default(),
             lighting: Lighting::DEFAULT,
+            built: None,
+            receive: None,
+            receiving: false,
             depth_offset: None,
             part_boxes: HashMap::new(),
         }
@@ -395,6 +560,8 @@ impl GpuModels {
             inv.push(NodeMatrix::IDENTITY);
         }
         let vertices = init("native model vertices", bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
+        let vertex_count = verts.len();
+        let light = init("native model vertex light", &vec![0u8; 4 * vertex_count], wgpu::BufferUsages::VERTEX);
         let indices = init("native model indices", bytemuck::cast_slice(&idx), wgpu::BufferUsages::INDEX);
         let inverses = init("native model inverses", bytemuck::cast_slice(&inv), wgpu::BufferUsages::STORAGE);
         let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
@@ -416,7 +583,28 @@ impl GpuModels {
             indices,
             group,
             materials,
+            light,
+            vertex_count,
         }
+    }
+
+    /// Gives model `index` a light a vertex, in the model's vertex order
+    /// ([`vertex_light`] makes one): under a built light ([`Self::built`])
+    /// a vertex whose alpha is 255 draws its base map by the sky and the
+    /// sun at its own shares ([`lit`]), in place of the frame's light.
+    /// False, changing nothing, when there is no model `index` or `light`
+    /// is not one a vertex.
+    pub fn set_vertex_light(&mut self, device: &wgpu::Device, index: u32, light: &[[u8; 4]]) -> bool {
+        let Some(m) = self.models.get_mut(index as usize) else { return false };
+        if light.len() != m.vertex_count {
+            return false;
+        }
+        m.light = gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
+            label: Some("native model vertex light"),
+            contents: bytemuck::cast_slice(light),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        true
     }
 
     fn material_group(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
@@ -470,12 +658,18 @@ impl GpuModels {
         }
         let l = self.lighting;
         self.drawing = self.debug_mode.unwrap_or_else(crate::debug_mode::current);
+        self.receiving = self.built.is_some_and(|b| b.receive) && self.sun_group(device);
+        let [sky_up, sky_down, bounce, sun] = FrameUniform::built_rows(self.built.as_ref(), self.receiving);
         let u = FrameUniform {
             view_proj,
             depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), self.drawing.code()],
             ambient: [l.ambient[0], l.ambient[1], l.ambient[2], 1.0],
             light: [l.direction[0], l.direction[1], l.direction[2], l.diffuse],
             offset: frame_offset(self.depth_offset),
+            sky_up,
+            sky_down,
+            bounce,
+            sun,
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
         let node_bytes: &[u8] = bytemuck::cast_slice(&self.current.nodes);
@@ -502,11 +696,51 @@ impl GpuModels {
     }
 
     fn pipeline(&mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) {
-        let (shader, layouts) = (&self.shader, [&self.frame_layout, &self.model_layout, &self.material_layout]);
         let overdraw = self.drawing == crate::debug_mode::DebugMode::Overdraw;
+        if self.receiving
+            && let Some(r) = self.receive.as_mut()
+        {
+            let layouts = [&self.frame_layout, &self.model_layout, &self.material_layout, &r.layout];
+            let shader = &r.shader;
+            r.pipelines.entry((color, depth, overdraw)).or_insert_with(|| render_pipeline(device, shader, &layouts, color, depth, overdraw));
+            return;
+        }
+        let (shader, layouts) = (&self.shader, [&self.frame_layout, &self.model_layout, &self.material_layout]);
         self.pipelines.entry((color, depth, overdraw)).or_insert_with(|| {
-            render_pipeline(device, shader, layouts, color, depth, overdraw)
+            render_pipeline(device, shader, &layouts, color, depth, overdraw)
         });
+    }
+
+    /// Makes the receiving pass's shader and sun group where they are not
+    /// made, or the cascades were made again since: whether there is a
+    /// group to bind. False where the device has no sun resources
+    /// (`sun_world::registered`) or the shader has lost its markers.
+    fn sun_group(&mut self, device: &wgpu::Device) -> bool {
+        if self.receive.is_none() {
+            let Some(source) = receive_source() else { return false };
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("native models, live sun"),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            });
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("native models sun"),
+                entries: &crate::sun_world::SunShared::receive_layout_entries(),
+            });
+            self.receive = Some(Receive { shader, layout, group: None, pipelines: HashMap::new() });
+        }
+        let Some(r) = self.receive.as_mut() else { return false };
+        let generation = crate::sun_world::cascade_generation();
+        if r.group.as_ref().is_none_or(|(made, _)| *made != generation) {
+            r.group = crate::sun_world::registered(device).map(|shared| {
+                let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                    label: Some("native models sun"),
+                    layout: &r.layout,
+                    entries: &shared.receive_entries(),
+                });
+                (generation, group)
+            });
+        }
+        r.group.is_some()
     }
 
     /// Records the pass for the last [`prepare`](Self::prepare): loads and
@@ -525,7 +759,18 @@ impl GpuModels {
             return 0;
         }
         self.pipeline(device, color_format, depth_format);
-        let pipeline = &self.pipelines[&(color_format, depth_format, self.drawing == crate::debug_mode::DebugMode::Overdraw)];
+        let key = (color_format, depth_format, self.drawing == crate::debug_mode::DebugMode::Overdraw);
+        // The receiving pass and its sun group, where the frame reads the
+        // live sun (`prepare`).
+        let receive = self
+            .receive
+            .as_ref()
+            .filter(|_| self.receiving)
+            .and_then(|r| Some((r.pipelines.get(&key)?, &r.group.as_ref()?.1)));
+        let pipeline = match receive {
+            Some((pipeline, _)) => pipeline,
+            None => &self.pipelines[&key],
+        };
         let keep = wgpu::Operations {
             load: wgpu::LoadOp::Load,
             store: wgpu::StoreOp::Store,
@@ -556,6 +801,9 @@ impl GpuModels {
         pass.set_viewport(viewport.x, viewport.y, viewport.width, viewport.height, 0.0, 1.0);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.frame_group, &[]);
+        if let Some((_, group)) = receive {
+            pass.set_bind_group(3, group, &[]);
+        }
         let mut bound: Option<(u32, Option<u16>)> = None;
         let mut recorded = 0;
         for d in &self.current.draws {
@@ -563,6 +811,7 @@ impl GpuModels {
             let Some(group) = m.materials.get(&d.material) else { continue };
             if bound.map(|b| b.0) != Some(d.model) {
                 pass.set_vertex_buffer(0, m.vertices.slice(..));
+                pass.set_vertex_buffer(1, m.light.slice(..));
                 pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_bind_group(1, &m.group, &[]);
                 bound = Some((d.model, None));
@@ -585,6 +834,71 @@ pub const INSTANCE_RECORD_SIZE: usize = std::mem::size_of::<InstanceRecord>();
 mod tests {
     use super::*;
     use crate::pass_state::DepthOffset;
+
+    fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5)
+    }
+
+    #[test]
+    fn a_vertex_with_no_light_of_its_own_is_lit_by_the_frames_light() {
+        let l = Lighting { ambient: [0.2, 0.3, 0.4], direction: [0.0, 0.6, 0.8], diffuse: 0.5 };
+        let built = BuiltLight { upper: [0.4; 3], ground: [0.1; 3], bounce: [0.0; 3], sun: [0.5; 3], receive: false };
+        assert!(near(lit(&l, None, [0.0, 0.0, 1.0], None), [0.6, 0.7, 0.8]));
+        assert!(near(lit(&l, None, [0.0, 0.0, -2.0], None), [0.2, 0.3, 0.4]), "facing away: the ambient");
+        assert!(near(lit(&l, None, [0.0; 3], None), [0.2, 0.3, 0.4]), "no normal: the ambient");
+        assert!(near(lit(&l, Some(&built), [0.0, 0.0, 1.0], None), [0.6, 0.7, 0.8]), "a built light lights only its own vertices");
+        assert!(near(lit(&l, None, [0.0, 0.0, 1.0], Some([1.0, 1.0])), [0.6, 0.7, 0.8]), "shares with no built light");
+        let flat = Lighting { ambient: [1.0; 3], direction: Lighting::DEFAULT.direction, diffuse: 0.0 };
+        assert!(near(lit(&flat, None, [1.0, 0.0, 0.0], None), [1.0; 3]), "draft is flat");
+    }
+
+    #[test]
+    fn built_ground_takes_the_sky_by_its_normal_and_the_sun_by_its_facing_and_shares() {
+        let l = Lighting { ambient: [0.0; 3], direction: [0.6, 0.0, 0.8], diffuse: 0.0 };
+        let b = BuiltLight { upper: [0.2, 0.2, 0.3], ground: [0.1; 3], bounce: [0.04, 0.02, 0.0], sun: [0.5, 0.4, 0.3], receive: false };
+        // Level ground, open: the upper sky plus the sun at its height, times two.
+        let open = lit(&l, Some(&b), [0.0, 0.0, 1.0], Some([1.0, 1.0]));
+        assert!(near(open, [2.0 * (0.2 + 0.5 * 0.8), 2.0 * (0.2 + 0.4 * 0.8), 2.0 * (0.3 + 0.3 * 0.8)]), "{open:?}");
+        // In shadow the sun goes and the sky stays; under cover the sky goes too.
+        assert!(near(lit(&l, Some(&b), [0.0, 0.0, 1.0], Some([1.0, 0.0])), [0.4, 0.4, 0.6]));
+        assert!(near(lit(&l, Some(&b), [0.0, 0.0, 1.0], Some([0.5, 0.0])), [0.2, 0.2, 0.3]));
+        // A slope facing the sun is brighter than one facing away.
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let towards = lit(&l, Some(&b), [s, 0.0, s], Some([1.0, 1.0]));
+        let away = lit(&l, Some(&b), [-s, 0.0, s], Some([1.0, 1.0]));
+        assert!(towards[0] > open[0] && away[0] < open[0], "{towards:?} {away:?}");
+        // A face turned down takes the lower sky and the bounce.
+        assert!(near(lit(&l, Some(&b), [0.0, 0.0, -1.0], Some([1.0, 1.0])), [0.28, 0.24, 0.2]));
+    }
+
+    #[test]
+    fn a_vertex_light_holds_its_sky_and_sun_shares_with_alpha_one() {
+        assert_eq!(vertex_light(0.0, 1.0), [0, 255, 0, 255]);
+        assert_eq!(vertex_light(2.0, -1.0), [255, 0, 0, 255], "held to 0 to 1");
+        assert_eq!(vertex_shares(vertex_light(1.0, 0.0)), Some([1.0, 0.0]));
+        assert_eq!(vertex_shares([0; 4]), None, "a model with no stream of its own");
+    }
+
+    #[test]
+    fn the_receiving_source_swaps_the_stand_ins_for_the_live_sun() {
+        let source = receive_source().expect("models.wgsl keeps its markers");
+        assert!(SHADER.contains("fn live_sun(") && SHADER.contains("fn live_cover(") && SHADER.contains("fn live_expose("));
+        assert_eq!(source.matches("fn live_sun(").count(), 1);
+        assert_eq!(source.matches("fn live_cover(").count(), 1);
+        assert_eq!(source.matches("fn live_expose(").count(), 1);
+        assert!(source.contains("xps_sun_shadow_at(w, at, n, 1.5, 0.0)") && source.contains("fn xps_sun_shadow_at("));
+        assert!(source.contains(&format!("@group({}) @binding(0)", shaders::psh::SUN_RECEIVE_GROUP)));
+    }
+
+    #[test]
+    fn a_built_light_fills_the_frame_rows_and_none_leaves_them_zero() {
+        assert_eq!(FrameUniform::built_rows(None, true), [[0.0; 4]; 4]);
+        let b = BuiltLight { upper: [0.1, 0.2, 0.3], ground: [0.4; 3], bounce: [0.5; 3], sun: [0.6, 0.7, 0.8], receive: true };
+        let rows = FrameUniform::built_rows(Some(&b), true);
+        assert_eq!(rows[0], [0.1, 0.2, 0.3, 1.0]);
+        assert_eq!(rows[3], [0.6, 0.7, 0.8, 1.0]);
+        assert_eq!(FrameUniform::built_rows(Some(&b), false)[0][3], 0.0, "no sun group: the pass reads no live sun");
+    }
 
     #[test]
     fn a_depth_offset_is_the_frame_uniforms_offset_row_and_none_is_zero() {

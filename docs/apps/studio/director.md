@@ -31,7 +31,7 @@ Pair a game first (`game.list`, `game.connect`), with Firefight running and the 
 
 `director.start` takes `agent` (`claude` or `codex`), `model`, `effort`, `plan`, `max_turns` (1 to 400, default 150), `cadence_s` (5 to 60, default 15), `dry_run` (judge and trace, send nothing) and, for `scripted`, `replies`. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude. Model and effort default to `gpt-6-luna` and `low` for Codex, `haiku` and `low` for Claude. It refuses when no game is paired, the game lists no `firefight.state`, Firefight is not running, the game is not the host or a run is on; for `rush` also when there is no `rush`, it is older than the Director's minimum, no account is signed in, the named agent is not, Studio has no director socket (`--no-listen`) or the account check has not answered yet (call again). `director.plans` lists the room plans; a run with no `plan` uses the first.
 
-`start`, `act` and `rate` are owner only (`scope::OWNER_ONLY`): the Chat's session is refused them with `owner_only`, since `start` opens a model session on the owner's account, `act` changes the owner's game and `rate` is the owner's verdict. The Director's own socket is admitted `director.act`, `director.obs`, `director.terrain` and `director.places` ([The fences](#the-fences)). A coding agent on the ordinary socket leaves the three to the owner too ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
+`start`, `act`, `rate` and `template` are owner only (`scope::OWNER_ONLY`): the Chat's session is refused them with `owner_only`, since `start` opens a model session on the owner's account, `act` changes the owner's game and `rate` is the owner's verdict. The Director's own socket is admitted `director.act`, `director.obs`, `director.terrain` and `director.places` ([The fences](#the-fences)). A coding agent on the ordinary socket leaves the three to the owner too ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
 
 ## The Rush conversation
 
@@ -75,7 +75,7 @@ Console, Director shows the session's first eight characters in the account row.
 
 | Fence | Holds |
 |---|---|
-| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs`, `director.terrain`, `director.site` and `director.places` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
+| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs`, `director.terrain`, `director.site`, `director.places` and `director.templates` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
 | The gate | `Gate::judge` checks every action ([The gate](#the-gate)); the model cannot reach the game another way |
 
 The model runs unsandboxed in Codex's `full-access` mode, so these two are the whole fence; the first message tells it the command only talks to Studio and to run it outside any sandbox. The owner is told when the Director starts.
@@ -211,6 +211,8 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 | `director.replay` | no | `{out, cards, decisions, bytes}`: writes the replay page for a trace to `out` (see Replay) |
 | `director.terrain` | yes | `{report, patches}`, with `apply` also `{applied, ground, game}`: builds live terrain patches from a spec (see Terrain); also the Director's own socket, where `apply` is judged as an `open_place` is |
 | `director.site` | yes | `{report, instances}`, with `apply` also `{applied, removed, ground, game}`: builds live structures (rooms, cover, ramps, towers, rocks) from a spec (see Sites) |
+| `director.templates` | no | `{templates}`, `{theme, template}` or `{checks, ok, failed}`: the bank of place templates, listed, whole or checked (see Templates); also the Director's own socket |
+| `director.template` | yes | `{terrain, sites}`: stamps a template at a lattice cell and height, dry or with `apply` (see Templates) |
 
 The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, stale, waits, interrupts, fallbacks, act_ms_p50, act_ms_p95, turn_ms_p50, turn_ms_p95, cadence_s, slow, turns_left}`.
 
@@ -258,6 +260,39 @@ The clear check reads `PlayerObs.pos`, the player's world position `[x, y, z]` (
 | `place_clear_wu` | 12 | a live player nearer than this to the place's cells refuses it |
 
 The Director's session may also call `director.terrain` with `apply` on its own socket. The run applies it on its own game link after the same cell and clear checks against the latest observation; a refusal is `REFUSED` with the same reason. Both paths write a `place` trace row.
+
+## Templates
+
+A template is a whole place in local coordinates: ground, structures, joins, one order and its squads. The bank is `content/incursion/templates/*.json` (format in its [README](../../../content/incursion/templates/README.md)), compiled in (`director/templates.rs`). A template's `terrain` is a [terrain spec](#terrain) without `cells` and each of its `sites` a [site spec](#sites) with an `id` and a `note`; `lines`, `order`, `encounters`, `knobs` and `checks` are kept as written. The Director's first message carries one line naming the bank's size.
+
+| Method | Owner only | Answers |
+|---|---|---|
+| `director.templates {id?, check?, template?}` | no | No params: `{templates: [{id, name, theme, kind, faction, cells, pitch, order}]}`, `order` the order's text. With `id`: `{theme, template}`, the whole template. With `check`: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}` for the `id` or every template. With `template`, a draft given whole: the same `checks` answer for that draft alone, the bank untouched. Changes nothing; also the Director's own socket |
+| `director.template {id, cell, z?, prefix?, apply?}` | yes | `{terrain, sites: [{id, report, instances}]}`: `terrain` is what `director.terrain` answers, each site what `director.site` answers. With `apply` the terrain goes under `prefix` (default the template's id) and each site under `<prefix>.<site id>`, and the replies gain `applied`, `ground` and `game` |
+
+`director.template` stamps with the paired game's map roles (`edit.map`'s `name`); with no game, dry, it uses the default roles. It builds every spec before it sends any, so a spec that cannot be built sends nothing; `apply` needs a paired game.
+
+### Roles
+
+A material of `role:<name>` (terrain `flat`, `steep`, `road`, `peak`; a site's `wall`, `floor`, `trim`, `rock`) resolves through a role table, `assets/director/roles/<map>.json` over `default.json` (`roles_for`). An unknown role is an error naming it.
+
+| Role | Default | `coagulation` |
+|---|---|---|
+| `ground.grass` | `starter/human_ground` | `coag_ground` |
+| `ground.dirt` | `starter/human_concrete` | `coag_ground` |
+| `ground.sand` | `starter/human_floor` | default |
+| `ground.snow` | `starter/human_wall` | default |
+| `ground.rock` | `starter/covenant_rock` | `blood_cliffs` |
+| `cliff.rock` | `starter/covenant_rock` | `blood_cliffs` |
+| `road.dirt` | `starter/human_ground` | default |
+
+`coag_ground` and `blood_cliffs` are `shad:scenarios\shaders\multi\halo\coagulation\<name>`.
+
+### Instantiating
+
+`instantiate(template, cell, z, roles)` puts the footprint's `w x h` cells at `[cell.0 + i, cell.1 + j]` and moves everything by `(32 * cell.0, 32 * cell.1)` in x and y: every feature point and each site's `at`. Every absolute height moves up by `z`: `base`, a pad's and terrace's `z`, a ramp's `from` and `to` z, a road's `z`, `peak_z`. A hill's and ridge's `height` and a basin's `depth` are relative and stay. Site parts are local to their site and do not move.
+
+`check(template, roles)` collects every error without building a game: the footprint is at most 64 cells; every feature point, site `at` and join `at` lies inside it and a join on its named edge; site ids are unique; the terrain and each site build at cell `[0, 0]`, height 0; every road is drivable; the terrain has no walls.
 
 ## Terrain
 

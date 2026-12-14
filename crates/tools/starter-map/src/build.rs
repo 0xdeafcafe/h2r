@@ -289,6 +289,9 @@ pub fn build_over(
             None
         }
     };
+    // What the template keeps of the base beside what it places: the
+    // closure walks each as a root, so it is in the map with all it reaches.
+    roots.extend(template.kept(kind)?);
     let project = Project {
         name: req.name.clone(),
         mode: "fresh".into(),
@@ -311,6 +314,7 @@ pub fn build_over(
             key: key.clone(),
             brushed,
             sky: template.sky(),
+            volume: template.volume.map(|v| v.bounds()),
         },
     )?;
 
@@ -505,6 +509,9 @@ pub fn place(template: &Template, req: &Request, bytes: Vec<u8>) -> Result<(Sess
             let (g, p) = it.key()?;
             named.push((g, p.to_owned()));
         }
+    }
+    for k in template.kept(req.kind)? {
+        named.push((k.group.0, k.path));
     }
     if let Some((g, p)) = named.iter().find(|(g, p)| !held(*g, p)) {
         return Err(Error::Place(format!(

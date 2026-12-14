@@ -292,6 +292,59 @@ fn edge_diff(lo: &Grid, hi: &Grid, east: bool) -> (usize, f64) {
     (n, max as f64 / f64::from(Z_UNITS))
 }
 
+/// The light built ground draws with, as the renderer says it
+/// ([`Consumers::set_lights`]; docs/engine/sim-collision/terrain-patches.md,
+/// "Draw"): `world.patches` gives a patch's as `light` and
+/// `world.instances` an instance's as `lit`. Colours are in the lightmap
+/// page's units, as an object's lighting record is (0.5 draws the base map
+/// whole).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Light {
+    /// `rebake`: the sky and sun shares of its vertices are baked against
+    /// the ground as it stands. `pending`: its first bake has not come
+    /// back, and it draws open to the whole sky and sun.
+    pub source: &'static str,
+    /// Towards the sun (the light that casts) the shares were baked for;
+    /// for `pending`, towards the sun it draws with.
+    pub sun: [f32; 3],
+    /// The sun's colour times power, before the live sun's tint and
+    /// strength.
+    pub sun_colour: [f32; 3],
+    /// The open sky's upper colour.
+    pub sky: [f32; 3],
+    /// The vertices lit.
+    pub vertices: usize,
+    /// The mean share of the sky its vertices see, 0 to 1.
+    pub sky_seen: f32,
+    /// The mean share of the sun its vertices see, 0 to 1.
+    pub sun_seen: f32,
+    /// How long its last bake took, in milliseconds.
+    pub ms: f32,
+    /// How many patches and instance groups the change that last relit it
+    /// relit.
+    pub relit: usize,
+    /// Whether it also takes the live sun's maps (Lighting Dynamic): moving
+    /// things shadow it.
+    pub live: bool,
+}
+
+impl Light {
+    pub fn json(&self) -> Value {
+        json!({
+            "source": self.source,
+            "sun": self.sun,
+            "sun_colour": self.sun_colour,
+            "sky": self.sky,
+            "vertices": self.vertices,
+            "sky_seen": self.sky_seen,
+            "sun_seen": self.sun_seen,
+            "ms": self.ms,
+            "relit": self.relit,
+            "live": self.live,
+        })
+    }
+}
+
 /// What reads the set: set by the renderer and the collision world once
 /// they do.
 #[derive(Debug, Default)]
@@ -299,9 +352,21 @@ pub struct Consumers {
     drawn: AtomicBool,
     collides: AtomicBool,
     bodies: AtomicBool,
+    lights: Mutex<HashMap<String, Light>>,
 }
 
 impl Consumers {
+    /// The renderer's: the light each patch it draws is drawn with, by id.
+    /// A patch not named has none.
+    pub fn set_lights(&self, lights: impl IntoIterator<Item = (String, Light)>) {
+        *self.lights.lock().unwrap_or_else(|e| e.into_inner()) = lights.into_iter().collect();
+    }
+
+    /// The light patch `id` draws with, when the renderer has said.
+    pub fn light(&self, id: &str) -> Option<Light> {
+        self.lights.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+    }
+
     pub fn set_drawn(&self, on: bool) {
         self.drawn.store(on, Ordering::Relaxed);
     }
@@ -683,7 +748,13 @@ fn json_of(p: &Patch) -> Value {
         "reveal": p.reveal,
         "materials": p.materials,
         "slot": slot,
+        "light": light_json(consumers().light(&p.id).as_ref()),
     })
+}
+
+/// A patch's `light`: null until the renderer has drawn the patch.
+fn light_json(light: Option<&Light>) -> Value {
+    light.map_or(Value::Null, Light::json)
 }
 
 fn flags() -> Value {
@@ -1198,6 +1269,38 @@ mod tests {
         consumers().set_drawn(true);
         assert_eq!(flags()["drawn"], json!(true));
         consumers().set_drawn(false);
+    }
+
+    #[test]
+    fn a_patch_reports_the_light_the_renderer_says_it_draws_with() {
+        // Its own ids: the consumers are the process's.
+        let mut set = Set::default();
+        put(&mut set, "light:a", [40, 40], 0.0);
+        put(&mut set, "light:b", [41, 40], 0.0);
+        let light = Light {
+            source: "rebake",
+            sun: [0.0, 0.5, 0.75],
+            sun_colour: [0.5, 0.25, 0.125],
+            sky: [0.25, 0.125, 0.0625],
+            vertices: 4225,
+            sky_seen: 0.75,
+            sun_seen: 0.5,
+            ms: 12.5,
+            relit: 3,
+            live: true,
+        };
+        consumers().set_lights([("light:a".to_owned(), light.clone())]);
+        let a = json_of(set.get("light:a").unwrap());
+        assert_eq!(a["light"], json!({
+            "source": "rebake", "sun": [0.0, 0.5, 0.75],
+            "sun_colour": [0.5, 0.25, 0.125], "sky": [0.25, 0.125, 0.0625],
+            "vertices": 4225, "sky_seen": 0.75, "sun_seen": 0.5,
+            "ms": 12.5, "relit": 3, "live": true,
+        }));
+        assert_eq!(json_of(set.get("light:b").unwrap())["light"], Value::Null, "not drawn yet: no light");
+        assert_eq!(consumers().light("light:a"), Some(light));
+        consumers().set_lights([]);
+        assert_eq!(json_of(set.get("light:a").unwrap())["light"], Value::Null);
     }
 
     #[test]

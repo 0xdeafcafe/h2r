@@ -288,7 +288,8 @@ actor for slot N: class row R at zone Z").
 
 **Command.** `command` is one director command in the host log's shape
 (externally tagged, snake_case): `place_squad {slot, class, count, zone,
-weapon_tier}`, `drop_squad {slot, class, count, zone, weapon_tier}` (by
+weapon_tier}` (and an optional `at`, `radius` and `facing`: "A squad at a
+point", below), `drop_squad {slot, class, count, zone, weapon_tier}` (by
 drop ship where the kit has a ship and a path to the zone, else on foot),
 `ship_hover {on}`, `ship_unload` and `ship_leave {zone}`, `target {slot, team}`, `hunt {slot}`, `erase_squad
 {slot}`, `set {index}`, `round {index}`, `wave {index}`, `bonus {on,
@@ -303,7 +304,7 @@ team's base (team 0's until one is set); `team_lives` sets one team's
 shared pool and `lives` the one-team pool or a player's own lives, in
 the director, so its next respawns spend from the new count (a team at 0
 waits for the wave to end). `skull` sets the skull in the game and in the
-director's mask, so `director.skulls`, the HUD's skull slots and the
+director's mask, so `director.skulls`, the HUD's skull row and the
 score's skull factor have it; a new set switches it off if it is one of
 the set's round skulls and the match did not begin with it. It is appended at the tick after the last one
 the runtime stepped, with the author `agent`, and applied before that
@@ -318,6 +319,35 @@ neither field. An engine refusal comes later, in `firefight.state`'s `errors`,
 as does a `lives` or `team_lives` the match keeps no such count for (a
 player's own lives with shared lives, a shared pool with lives each
 player's own, a player the director has not seen).
+
+**A squad at a point.** `place_squad` takes an optional `at: [x, y, z]`
+in world units, with `radius` (0 to 32 world units, 3 when absent) and
+`facing` (a yaw in radians from +x towards +y; absent, each start keeps
+the facing the kit authored):
+
+```json
+{"command": {"place_squad": {"slot": 0, "class": "elite", "count": 4,
+  "zone": 0, "weapon_tier": 0, "at": [62.5, -118.0, 1.2], "radius": 2}}}
+```
+
+The squad's starts are then written around the point in place of the
+zone's firing positions: a seeded lattice of cells 1 world unit apart
+within the radius, each at the height of the ground under it, from 1
+world unit above the point to 6 below. Live ground counts (a terrain
+patch or a live hull), so a squad can stand on a patch. `zone` still
+names the squad's firing positions and orders. The typed command is
+`place_squad_at_point` (`agent_proto::firefight::Command::PlaceSquadAtPoint`);
+the method reads a `place_squad` that carries `at` as it, and takes
+either name. The log holds a `place_squad` whose `at` is in fixed point
+(docs/formats/firefight/firefight.md, "A squad at a point").
+`INVALID_PARAMS` refuses a coordinate that is not finite or is beyond
+100000, a radius outside 0 to 32, a yaw that is not finite, and a `count`
+above the cells the radius holds (1 under a radius of 1, 7 under 2, 19
+under 3, 37 at 3). A point with no ground in that range under it, or
+fewer cells with ground than `count`, is an engine refusal: nothing is
+placed and the reason is a row of `firefight.state`'s `errors`.
+`drop_squad` takes no point: a pod falls to its zone's `ff_fall_NN` point
+set and a ship flies its zone's path.
 
 **Kit.** Read from the loaded scenario on any machine: `slots` gives
 each of the sixteen slots' scenario squad index (`null` where the kit
