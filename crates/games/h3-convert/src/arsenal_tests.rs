@@ -329,6 +329,31 @@ fn flag_bits_outside_the_shared_set_are_named() {
 /// the whole flag words, the laser's weapon type, a trigger's behaviour
 /// and lock-on times, a barrel's flag word and look-pitch error; the
 /// record builds in Halo 3's format with the whole root.
+/// Halo 3's aim assist reaches the fields Halo 2's aim-assist cone reads
+/// (`weap +0x208..+0x218`, `1a50a0`): its magnetism is the pull at
+/// `+0x210`, not the melee lunge's magnetism at `+0x19c`.
+#[test]
+fn a_weapon_s_aim_assist_lands_in_the_cone_fields() {
+    let weap = h3_group("weap");
+    let mut mem = Mem::default();
+    let mut root = Bytes::new(&weap.root);
+    root.f32s("autoaim_angle", &[0.05])
+        .f32s("autoaim_range", &[18.0])
+        .f32s("magnetism_angle", &[0.1])
+        .f32s("magnetism_range", &[12.0])
+        .f32s("deviation_angle", &[0.2]);
+    let w = read("weap", &mut mem, root.b);
+    let mut r = defs::default_record(h2(b"weap"));
+    copy(&mut r, &w, WEAPON_FIELDS).unwrap();
+    assert_eq!(h2_float(&r, "autoaim_angle"), 0.05);
+    assert_eq!(h2_float(&r, "autoaim_range"), 18.0);
+    assert_eq!(h2_float(&r, "aim_magnetism_angle"), 0.1);
+    assert_eq!(h2_float(&r, "aim_magnetism_range"), 12.0);
+    assert_eq!(h2_float(&r, "deviation_angle"), 0.2);
+    assert_eq!(h2_float(&r, "magnetism_angle"), 0.0, "the lunge's magnetism is not the aim pull");
+    assert_eq!(h2_float(&r, "magnetism_range"), 0.0);
+}
+
 #[test]
 fn a_weapon_s_halo_3_fields_land_in_the_extension() {
     let weap = h3_group("weap");
