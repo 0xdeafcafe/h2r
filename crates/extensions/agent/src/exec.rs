@@ -944,6 +944,8 @@ impl Agent {
         s.live.close_all();
         // Ring files go with the game.
         s.pictures.retain_conns(|_| false);
+        // A recording ends with the game: its encoder closes.
+        s.pictures.stop_recording();
         s.fail_snapshots();
         s.shutdown = true;
         s.paused = None;

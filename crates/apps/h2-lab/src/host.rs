@@ -2464,13 +2464,19 @@ const RELAYED: [(&str, &str); 2] = [("path", "lab_path"), ("dump", "lab_dump")];
 /// scene `dump` of a file or folder inside the lab's data root, the run's
 /// scratch directory, the run's own directory, the game's scene dump
 /// directory (`agent_proto::cache_dir()/scenes`) or its frames directory
-/// (`agent_proto::cache_dir()/frames`, where `render.capture` writes), copies it into
+/// (`agent_proto::cache_dir()/frames`, where `render.capture` writes) or its recordings
+/// directory (`agent_proto::cache_dir()/pictures/records`, where `render.record` writes), copies it into
 /// `runs/<id>/shots/` under its own name and adds `"lab_path"` or
 /// `"lab_dump": "shots/<name>"` to the result in `stdout`, so `h2 lab
 /// fetch` brings it. Anything else is left as the game said it.
 fn relay_shots(cfg: &HostConfig, id: &str, out: &mut Value) {
     let cache = agent_proto::cache_dir();
-    relay_shots_in(cfg, id, out, &[cache.join("scenes"), cache.join("frames")])
+    relay_shots_in(
+        cfg,
+        id,
+        out,
+        &[cache.join("scenes"), cache.join("frames"), cache.join("pictures/records")],
+    )
 }
 
 fn relay_shots_in(cfg: &HostConfig, id: &str, out: &mut Value, game_dirs: &[PathBuf]) {
@@ -3214,6 +3220,26 @@ mod tests {
         relay_shots_in(&cfg, "0001", &mut out, &[scenes, frames]);
         let got: Value = serde_json::from_str(out["stdout"].as_str().unwrap()).unwrap();
         assert_eq!(got["lab_path"], "shots/capture-7-2-tick-9.png");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_relayed_recording_folder_is_copied_from_the_records_directory() {
+        let root = std::env::temp_dir().join(format!("h2lab-record-{}", std::process::id()));
+        let cfg = config(&root);
+        let records = root.join("cache/pictures/records");
+        let rec = records.join("rec-1");
+        fs::create_dir_all(&rec).unwrap();
+        fs::create_dir_all(cfg.dir("runs").join("0001")).unwrap();
+        fs::write(rec.join("video.mp4"), b"mp4").unwrap();
+        fs::write(rec.join("frames.jsonl"), b"{}\n").unwrap();
+        let mut out = json!({"exit": 0, "stdout": json!({"result": {"path": rec, "frames": 1}}).to_string()});
+        relay_shots_in(&cfg, "0001", &mut out, &[records]);
+        let got: Value = serde_json::from_str(out["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(got["result"]["lab_path"], "shots/rec-1");
+        let copied = cfg.dir("runs").join("0001/shots/rec-1");
+        assert_eq!(fs::read(copied.join("video.mp4")).unwrap(), b"mp4");
+        assert_eq!(fs::read(copied.join("frames.jsonl")).unwrap(), b"{}\n");
         let _ = fs::remove_dir_all(&root);
     }
 

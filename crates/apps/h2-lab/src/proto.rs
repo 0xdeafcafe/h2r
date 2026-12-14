@@ -865,7 +865,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "map.reload", "sandbox.apply", "match.stop", "audio.play", "pogo.test", "render.toggle", "render.param",
     "render.pass.set", "render.pass.reset", "render.sun",
     "render.reload", "render.overrides", "render.spawn_view", "render.view", "render.view.live", "render.flycam",
-    "render.picture.open", "render.picture.close", "debug.view", "havok.pair.set",
+    "render.picture.open", "render.picture.close", "render.record.start", "render.record.stop", "debug.view", "havok.pair.set",
     "flight.start", "flight.stop", "trace.start", "trace.stop", "collision.sources.clear",
     "guest.watch", "cheat.set", "ui.input", "ui.press", "ui.attract", "ui.audit", "ui.campaign",
     "ui.lobby_options", "ui.open", "ui.reload", "hud.kit.reload", "hud.inputs.set", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",

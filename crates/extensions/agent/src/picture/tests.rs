@@ -422,3 +422,225 @@ fn a_surface_publishes_each_frame_into_the_free_slot() {
     assert!(!path.exists());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// `render.record` through a fake sink.
+
+use record::Sink;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// What a fake sink was given, in order: each frame's size and first byte.
+type Taken = Arc<Mutex<Vec<(u32, u32, u8)>>>;
+
+struct FakeSink {
+    taken: Taken,
+    finished: Arc<AtomicBool>,
+    /// Sent once on the first frame, which then waits for `release`.
+    entered: Option<Sender<()>>,
+    release: Option<Receiver<()>>,
+}
+
+impl Sink for FakeSink {
+    fn frame(&mut self, rgba: &[u8], w: u32, h: u32) -> std::io::Result<()> {
+        if let Some(entered) = self.entered.take() {
+            let _ = entered.send(());
+            if let Some(release) = self.release.take() {
+                let _ = release.recv();
+            }
+        }
+        self.taken.lock().unwrap().push((w, h, rgba[0]));
+        Ok(())
+    }
+
+    fn finish(self: Box<Self>) -> std::io::Result<()> {
+        self.finished.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+/// Pictures recording into a [`FakeSink`]; the sink holds its first frame
+/// until the returned sender fires, when `gated`.
+fn recording_pictures(
+    name: &str,
+    size: (u32, u32),
+    gated: bool,
+) -> (Arc<Pictures>, PathBuf, Taken, Arc<AtomicBool>, Option<(Receiver<()>, Sender<()>)>) {
+    let dir = scratch(name);
+    let taken = Taken::default();
+    let finished = Arc::new(AtomicBool::new(false));
+    let (entered_tx, entered_rx) = channel();
+    let (release_tx, release_rx) = channel();
+    let gate = Mutex::new(gated.then_some((entered_tx, release_rx)));
+    let sinks: record::SinkFactory = {
+        let (taken, finished) = (taken.clone(), finished.clone());
+        Box::new(move |_, _, _| {
+            let (entered, release) = match gate.lock().unwrap().take() {
+                Some((e, r)) => (Some(e), Some(r)),
+                None => (None, None),
+            };
+            Ok((
+                Box::new(FakeSink {
+                    taken: taken.clone(),
+                    finished: finished.clone(),
+                    entered,
+                    release,
+                }) as Box<dyn Sink>,
+                "jpeg",
+            ))
+        })
+    };
+    let p = Arc::new(
+        Pictures::new(
+            Arc::new(Synthetic { size, fill: by_seq }),
+            dir.clone(),
+            false,
+        )
+        .with_sinks(sinks),
+    );
+    (p, dir, taken, finished, gated.then_some((entered_rx, release_tx)))
+}
+
+fn sidecar(dir: &Path, name: &str) -> Vec<serde_json::Value> {
+    std::fs::read_to_string(dir.join("records").join(name).join(record::SIDECAR))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_recording_takes_frames_at_its_rate_with_their_ticks() {
+    let (p, dir, taken, finished, _) = recording_pictures("rec-rate", (64, 36), false);
+    let started = p
+        .record_start(&wire::RecordParams {
+            fps: Some(10),
+            width: Some(320),
+            name: Some("rate".into()),
+        })
+        .unwrap();
+    assert_eq!((started.fps, started.encoder.as_str()), (10, "jpeg"));
+    assert_eq!(started.path, dir.join("records/rate"));
+    // Pumps every 50 ms against a 100 ms interval: every other pump records.
+    let base = Instant::now();
+    let mut recorded = 0;
+    for i in 0..9u64 {
+        p.stamp(Some(100 + i), 7 + i);
+        if let Pump::Published(n) = p.pump(base + Duration::from_millis(50 * i)) {
+            recorded += n;
+        }
+    }
+    assert_eq!(recorded, 5, "frames at 0, 100, 200, 300 and 400 ms");
+    let status = p.record_stop().unwrap();
+    assert!(!status.recording && status.error.is_none(), "{status:?}");
+    assert_eq!((status.frames, status.dropped), (5, 0));
+    assert!((status.seconds - 0.5).abs() < 1e-9);
+    assert!(finished.load(Ordering::SeqCst), "the sink was finished");
+    let lines = sidecar(&dir, "rate");
+    let ticks: Vec<_> = lines.iter().map(|l| l["tick"].as_u64().unwrap()).collect();
+    assert_eq!(ticks, [100, 102, 104, 106, 108]);
+    for (n, l) in lines.iter().enumerate() {
+        assert_eq!(l["frame"], n);
+        assert_eq!(l["present"], 7 + 2 * n as u64);
+        assert!(l["time_ms"].is_u64());
+    }
+    // The frames are the source's, in order, at the even size.
+    let taken = taken.lock().unwrap();
+    assert_eq!(taken.len(), 5);
+    assert!(taken.iter().all(|&(w, h, _)| (w, h) == (64, 36)));
+    let bytes: Vec<_> = taken.iter().map(|t| t.2).collect();
+    assert!(bytes.windows(2).all(|w| w[0] < w[1]), "{bytes:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_full_queue_drops_frames_and_the_sidecar_matches_the_sink() {
+    let (p, dir, taken, _, gate) = recording_pictures("rec-drop", (64, 36), true);
+    let (entered, release) = gate.unwrap();
+    p.record_start(&wire::RecordParams {
+        fps: Some(30),
+        width: None,
+        name: Some("drop".into()),
+    })
+    .unwrap();
+    let base = Instant::now();
+    let pump = |i: u64| {
+        p.stamp(Some(i), i);
+        p.pump(base + Duration::from_millis(40 * i));
+    };
+    // The first frame is in the sink, which waits; the next four fill the
+    // queue and the other five are dropped.
+    pump(0);
+    entered.recv().unwrap();
+    for i in 1..10 {
+        pump(i);
+    }
+    assert_eq!(p.record_status().dropped, 5);
+    release.send(()).unwrap();
+    let status = p.record_stop().unwrap();
+    assert_eq!((status.frames, status.dropped), (5, 5), "{status:?}");
+    let lines = sidecar(&dir, "drop");
+    assert_eq!(lines.len(), taken.lock().unwrap().len());
+    let ticks: Vec<_> = lines.iter().map(|l| l["tick"].as_u64().unwrap()).collect();
+    assert_eq!(ticks, [0, 1, 2, 3, 4], "the frames kept are the first five");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_second_start_is_busy_and_stop_with_nothing_is_refused() {
+    let (p, dir, _, _, _) = recording_pictures("rec-busy", (64, 36), false);
+    let none = p.record_stop().unwrap_err();
+    assert_eq!(none.code, code::UNAVAILABLE);
+    p.record_start(&wire::RecordParams::default()).unwrap();
+    let busy = p.record_start(&wire::RecordParams::default()).unwrap_err();
+    assert_eq!(busy.code, code::BUSY);
+    assert!(p.record_status().recording);
+    p.record_stop().unwrap();
+    assert!(!p.record_status().recording);
+    assert_eq!(p.record_stop().unwrap_err().code, code::UNAVAILABLE);
+    // A finished recording's folder is not reused for the same name.
+    let named = wire::RecordParams {
+        name: Some("again".into()),
+        ..Default::default()
+    };
+    p.record_start(&named).unwrap();
+    p.record_stop().unwrap();
+    assert_eq!(p.record_start(&named).unwrap_err().code, code::INVALID_PARAMS);
+    let bad = wire::RecordParams {
+        name: Some("../x".into()),
+        ..Default::default()
+    };
+    assert_eq!(p.record_start(&bad).unwrap_err().code, code::INVALID_PARAMS);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_recording_is_refused_without_a_feed() {
+    let p = Arc::new(Pictures::new(Arc::new(Nothing), scratch("rec-none"), false));
+    let err = p.record_start(&wire::RecordParams::default()).unwrap_err();
+    assert_eq!(err.code, code::UNAVAILABLE);
+}
+
+#[test]
+fn recorded_sizes_come_out_even() {
+    assert_eq!(record::even_fit((999, 555), 999), (998, 554));
+    assert_eq!(record::even_fit((1281, 721), 960), (960, 540));
+    assert_eq!(record::even_fit((1, 1), 960), (2, 2));
+    let (p, dir, _, _, _) = recording_pictures("rec-even", (641, 361), false);
+    let started = p.record_start(&wire::RecordParams::default()).unwrap();
+    assert_eq!((started.width, started.height), (640, 360));
+    p.record_stop().unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn ffmpeg_gets_raw_rgba_on_stdin_and_writes_an_mp4() {
+    let args: Vec<String> = record::ffmpeg_args(15, (960, 540), Path::new("/r/rec-1/video.mp4"))
+        .into_iter()
+        .map(|a| a.into_string().unwrap())
+        .collect();
+    assert_eq!(
+        args.join(" "),
+        "-hide_banner -loglevel error -nostdin -y -f rawvideo -pix_fmt rgba -s 960x540 \
+         -framerate 15 -i pipe:0 -an -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p \
+         -movflags +faststart /r/rec-1/video.mp4"
+    );
+}

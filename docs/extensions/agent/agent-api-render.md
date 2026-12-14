@@ -895,6 +895,53 @@ written to clip slots. PNG readback and encoding may slow capture.
 
 The state is in `crates/extensions/game-render/src/render_agent/clip.rs`.
 
+### `render.record`
+
+`render.record` records a windowed game's presented picture to a video
+while it plays, with a sidecar that maps each video frame to its game
+tick. `render.capture_clip` refuses a windowed game, and a film cannot
+replay agent writes, so this is how a lab run gets a video.
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `render.record.start` | read | `{fps?, width?, name?}`: `fps` 1 to 30 (15), `width` 320 to 1920 (960), `name` a folder name of `[a-z0-9-]{1,40}` (`rec-<id>`) | `{id, path, fps, width, height, encoder}` |
+| `render.record.status` | read | none | `{recording, id, path, frames, dropped, seconds, encoder, error?}` |
+| `render.record.stop` | read | none | the status fields, after the encoder is closed; `path` is the recording's folder |
+
+One recording runs at a time: a second `start` is `BUSY`, and `stop` with
+nothing recording is `UNAVAILABLE`. `start` is `UNAVAILABLE` when the
+picture feed is not ready, as `render.picture.open` is. When nothing is
+recording, `status` reports the newest finished recording.
+
+The folder is `<cache directory>/pictures/records/<name>/`, where the
+cache directory is `agent_proto::cache_dir()`. A name that is already a
+folder there is refused. It holds:
+
+| File | Content |
+|---|---|
+| `video.mp4` | H.264 (`libx264`, `yuv420p`, `+faststart`) when `ffmpeg` is on `PATH`, at `/opt/homebrew/bin/ffmpeg` or at `/usr/local/bin/ffmpeg` (`encoder` is `ffmpeg`) |
+| `frame-000000.jpg` onward | JPEGs of quality 80 when there is no `ffmpeg` (`encoder` is `jpeg`) |
+| `frames.jsonl` | one line per written frame, `{"frame":N,"tick":T,"present":P,"time_ms":M}`; line N is video frame N, `tick` is `null` when the game has none, `time_ms` counts from the start |
+
+The picture worker (the `agent-picture` thread) takes the newest presented
+frame every `1/fps`, scales it to the recording's size and hands it to a
+writer thread over a queue of four frames. A frame offered to a full queue
+is dropped and counted in `dropped`, so a slow encoder never stalls the
+game or the worker. The sidecar holds exactly the frames the encoder took.
+The size is fixed at `start` from the window's size: the picture's aspect
+kept, never scaled up, each side even. A window resized later is scaled to
+that size.
+
+A recording ends on `stop`, when the agent shuts down, or when the encoder
+fails; the failure shows as `error` in `status` with `recording` false.
+`stop` waits for the encoder to finish, so a long video holds the call for
+as long as `ffmpeg` takes to close the file.
+
+Under `h2 lab`, the result's `path` is under the cache directory's
+`pictures/records/`, which the host relays into the run's `shots/` (see
+[Lab runs](../../apps/cli/lab-runs.md)). The code is
+`crates/extensions/agent/src/picture/record.rs`.
+
 ### Picture feed: `render.picture`
 
 A client shows the game's presented frames live: Studio's Game panel
