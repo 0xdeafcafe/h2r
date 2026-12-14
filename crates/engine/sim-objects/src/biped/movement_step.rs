@@ -323,12 +323,18 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
         } else if st == 6 {
             let off = h.read_u16(body.wrapping_add(0x346)) as i16 as i32 as u32;
             let e = body.wrapping_add(off);
-            let linked = h.read_u32(e.wrapping_add(0x2c)) != NONE;
+            let link = h.read_u32(e.wrapping_add(0x2c));
             // A linked part that is not past its count leaves the timer.
-            if linked && (h.read_u8(e.wrapping_add(0x32)) as i8) <= (h.read_u8(e.wrapping_add(0x33)) as i8) {
+            if link != NONE && (h.read_u8(e.wrapping_add(0x32)) as i8) <= (h.read_u8(e.wrapping_add(0x33)) as i8) {
                 timer = false;
-            } else if call!("movement step crouch forced e0dc0", GuestCall::new(a::CROUCH_FORCED).eax(object)).eax as u8 != 0 {
-                call!("movement step crouch walk e0c70", GuestCall::new(a::CROUCH_WALK).ebx(object));
+            } else {
+                // e283c loads the link into ECX. e285b forwards the ECX
+                // returned by e0dc0 and keeps the NONE set in EDI at e270f.
+                let forced = call!("movement step crouch forced e0dc0", GuestCall::new(a::CROUCH_FORCED).eax(object).ecx(link));
+                if forced.eax as u8 != 0 {
+                    let walk = GuestCall::new(a::CROUCH_WALK).ecx(forced.ecx).ebx(object).esi(object).edi(NONE);
+                    call!("movement step crouch walk e0c70", walk);
+                }
             }
         }
         if timer {
