@@ -110,6 +110,13 @@ pub struct LayerData {
     /// pools the frame graph mirrors (`frame_graph::lake`), whose passes
     /// compile with the mirror's fallback (`program::lake_scope`).
     pub water: HashMap<(Owner, u8), WaterPlane>,
+    /// Layer 8 only: each drawn part of a material that is not water, has
+    /// a pass with a marked cube reflection and is one horizontal plane
+    /// ([`WaterPlane::of`]): the reflective floors the frame graph may
+    /// give a shared mirror (`frame_graph::lake`, "The floor mirror"),
+    /// which the passes compile to read
+    /// (`program::floor_scope`).
+    pub floors: HashMap<(Owner, u8), WaterPlane>,
 }
 
 impl LayerData {
@@ -333,6 +340,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             // A water template's reflections fall back to the view's lake
             // mirror where the march misses, in any layer.
             let _lake = program::lake_scope(water.contains(&m));
+            // Any other surface's reflections fall back to the view's floor
+            // mirror where its fragment lies on the plane, then the probe.
+            let _floor = program::floor_scope(!water.contains(&m));
             match compile(map, files, &lib, images, &mut out.layered, decoder, material, layer, selection, given, properties) {
                 Ok(p) => {
                     data.words
@@ -388,6 +398,18 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             .filter_map(|&(k, (_, _, _, m))| Some((k, (m, shaders.get(usize::from(m))?.0))))
             .collect();
         data.water = water_planes(world, &data.part_set, &water);
+        if layer == crate::frame_graph::reflections::LAYER {
+            let reflective: HashSet<u16> = data
+                .programs
+                .iter()
+                .filter(|(m, passes)| {
+                    !water.contains(*m)
+                        && passes.iter().any(|p| p.program.pixel_options.ssr != 0 && p.program.pixel_options.ssr_planar == 0)
+                })
+                .map(|(&m, _)| m)
+                .collect();
+            data.floors = water_planes(world, &data.part_set, &reflective);
+        }
         if !data.programs.is_empty() || !refused.is_empty() {
             logging::debug!(
                 target: "native_layers",
@@ -1291,7 +1313,7 @@ mod tests {
         let ops = vec![lk::stage(0, Some(7), Vec::new()), lk::stage(0, Some(TRANSPARENT_LAYER), vec![plane])];
         for reflections in [Reflections::Planar, Reflections::Full] {
             let planned = lake::plan(&ops, &lk::cameras(), RenderOptions { reflections, ..Default::default() });
-            assert_eq!(planned, [lake::LakeMirror { at: 0, view: 0, slot: 0, height: plane.height }], "{reflections:?}");
+            assert_eq!(planned, [lake::LakeMirror { at: 0, view: 0, slot: 0, height: plane.height, floor: false }], "{reflections:?}");
         }
         assert!(lake::plan(&ops, &lk::cameras(), RenderOptions::default()).is_empty(), "Retail");
     }

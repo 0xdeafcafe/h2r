@@ -18,6 +18,7 @@
 //! | [`DEPTH_BINDING`] | `texture_depth_2d`, the view's depth before the pass (the W-buffer: a texel times [`View::depth_scale`] is the view-space depth) |
 //! | [`VIEW_BINDING`] | uniform, [`View`] |
 //! | [`LAKE_BINDINGS`] | two `texture_2d<f32>`, the view's lake mirrors, read only by a program with [`super::PixelOptions::ssr_mirror`] or [`super::PixelOptions::ssr_pool`] |
+//! | [`FLOOR_ROW`] | the twelfth row of the uniform, [`Floor`], read only by a program with [`super::PixelOptions::ssr_floor`] (the mirror it names is one of [`LAKE_BINDINGS`]) |
 //! | [`PROBE_BINDING`] | `texture_cube<f32>`, the live environment probe, read only by a program with [`super::PixelOptions::ssr_probe`] |
 //! | [`PROBE_SAMPLER_BINDING`] | the probe's filtering sampler |
 //!
@@ -77,6 +78,33 @@ pub struct Probe {
 /// (docs/engine/native-render/post/graphics-options.md, "The probe").
 pub fn probe_direction(d: [f32; 3]) -> [f32; 3] {
     [d[0], d[1], -d[2]]
+}
+
+/// The row of [`VIEW_BINDING`]'s uniform that holds the [`Floor`] (the
+/// twelfth, after the probe's).
+pub const FLOOR_ROW: usize = 11;
+
+/// How far a fragment's world height may be from a floor mirror's plane,
+/// in world units, and still read the mirror ([`Floor::tolerance`]).
+pub const FLOOR_TOLERANCE: f32 = 0.03;
+
+/// The view's floor mirror (`PixelOptions::ssr_floor`, [`WGSL_FLOOR`]): one
+/// planar reflection of the horizontal plane at `height` that a view's
+/// non-water reflective passes (a metal or tiled floor) read where their
+/// fragment lies on that plane. It is drawn into one of [`LAKE_BINDINGS`]
+/// (`slot`, the one after the view's water mirrors), at the view's own
+/// pixels, like a lake's. `on` false (the default) keeps the march, the
+/// probe and the cube.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Floor {
+    /// The plane's world height.
+    pub height: f32,
+    /// Which of [`LAKE_BINDINGS`] holds the mirror.
+    pub slot: u32,
+    /// The mirror is drawn for this view this frame.
+    pub on: bool,
+    /// How far from `height` a fragment still lies on the plane.
+    pub tolerance: f32,
 }
 
 /// A view's lake mirrors (`PixelOptions::ssr_mirror`, [`WGSL_LAKE`]): the
@@ -175,9 +203,16 @@ impl View {
     /// position with whether the probe is drawn, and the probe's centre
     /// and radius, which only [`wgsl_probe`]'s struct declares.
     pub fn to_bytes_all(&self, lakes: &Lakes, probe: &Probe) -> [u8; UNIFORM_SIZE] {
+        self.to_bytes_full(lakes, probe, &Floor::default())
+    }
+
+    /// [`View::to_bytes_all`]'s rows, then the view's floor mirror
+    /// ([`FLOOR_ROW`]: its height, its slot, whether it is drawn and its
+    /// tolerance), which only [`wgsl_floor`]'s struct declares.
+    pub fn to_bytes_full(&self, lakes: &Lakes, probe: &Probe, floor: &Floor) -> [u8; UNIFORM_SIZE] {
         let m = &self.march;
         let p = probe;
-        let rows: [[f32; 4]; 11] = [
+        let rows: [[f32; 4]; 12] = [
             [self.basis[0][0], self.basis[0][1], self.basis[0][2], 0.0],
             [self.basis[1][0], self.basis[1][1], self.basis[1][2], 0.0],
             [self.basis[2][0], self.basis[2][1], self.basis[2][2], 0.0],
@@ -189,6 +224,7 @@ impl View {
             [lakes.heights[0], lakes.heights[1], lakes.count.min(LAKES as u32) as f32, lakes.distortion],
             [p.eye[0], p.eye[1], p.eye[2], if p.drawn { 1.0 } else { 0.0 }],
             [p.centre[0], p.centre[1], p.centre[2], p.radius.max(0.0)],
+            [floor.height, floor.slot.min(LAKES as u32 - 1) as f32, if floor.on { 1.0 } else { 0.0 }, floor.tolerance.max(0.0)],
         ];
         let mut out = [0u8; UNIFORM_SIZE];
         for (i, v) in rows.iter().flatten().enumerate() {
@@ -230,10 +266,11 @@ pub fn pool_stage(def: &super::PixelShaderDef, dims: [Option<super::TextureDim>;
         .map_or(0, |i| 1 << i)
 }
 
-/// The size of [`VIEW_BINDING`]'s uniform, in bytes: eleven rows.
+/// The size of [`VIEW_BINDING`]'s uniform, in bytes: twelve rows.
 /// [`WGSL`]'s struct declares the first eight, [`wgsl_lake`]'s nine,
-/// [`wgsl_probe`]'s all eleven.
-pub const UNIFORM_SIZE: usize = 176;
+/// [`wgsl_probe`]'s and [`wgsl_water`]'s eleven, [`wgsl_floor`]'s all
+/// twelve.
+pub const UNIFORM_SIZE: usize = 192;
 
 /// The declarations and the march, once per module that has a marked cube
 /// stage. `xps_frag` is the fragment's `@builtin(position)`, which
@@ -419,6 +456,23 @@ pub(crate) fn wgsl_probe() -> String {
     declared + WGSL_PROBE
 }
 
+/// [`WGSL`] for a world pass whose marked reflections fall back to the
+/// view's floor mirror, then the live probe (`PixelOptions::ssr_floor`):
+/// the struct with the lake, probe and floor rows, the two mirrors, the
+/// probe's cube and sampler, then [`WGSL_PROBE`]'s `xps_ssr_probe_dir` and
+/// [`WGSL_FLOOR`]'s fetch. [`WGSL`] is left as it is, so a program without
+/// the bit is the text it always was.
+pub(crate) fn wgsl_floor() -> String {
+    let with_rows = WGSL.replacen("    centre: vec4f,\n}", "    centre: vec4f,\n    lake: vec4f,\n    eye: vec4f,\n    probe: vec4f,\n    plane: vec4f,\n}", 1);
+    let declared = with_rows.replacen(
+        "@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;\n",
+        "@group(2) @binding(2) var<uniform> xps_ssr: XpsSsr;\n@group(2) @binding(3) var xps_ssr_lake0: texture_2d<f32>;\n@group(2) @binding(4) var xps_ssr_lake1: texture_2d<f32>;\n@group(2) @binding(5) var xps_ssr_probe: texture_cube<f32>;\n@group(2) @binding(6) var xps_ssr_probe_samp: sampler;\n",
+        1,
+    );
+    debug_assert!(declared.contains("    plane: vec4f,") && declared.contains("xps_ssr_lake1") && declared.contains("xps_ssr_probe_samp"), "the rows, mirrors and probe are declared");
+    declared + WGSL_PROBE + WGSL_FLOOR
+}
+
 /// [`WGSL`] for a native water pass (`native_render::water`): the struct
 /// with the lake row and the probe's two rows, the two mirrors, the
 /// probe's cube and sampler, then [`WGSL_PROBE`]'s and [`WGSL_LAKE`]'s
@@ -519,6 +573,58 @@ fn xps_ssr_fetch_lake(cube: vec4f, r: vec3f) -> vec4f {
             c = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0).rgb;
         } else {
             c = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0).rgb;
+        }
+    }
+    c = mix(c, h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, cube.a);
+}
+"#;
+
+/// The fetch of a world pass's marked cube reflection with the view's
+/// floor mirror ahead of the probe (docs/engine/native-render/post/graphics-options.md,
+/// "The floor mirror"): the march first; where it misses, the floor
+/// mirror where the view has one (`floor.z`) and the fragment lies on its
+/// plane, within `floor.w` of `floor.x` in world height (the camera's,
+/// `centre.z`, plus the rise of its view-space point); else the live probe
+/// where the view has one drawn (`eye.w`), else the material's cube. The
+/// cube's alpha stays and the pass's combiners weigh the result.
+///
+/// The mirror is drawn at the view's own pixels under the camera reflected
+/// about the plane, so the lookup is the lake's: the fragment's pixel,
+/// moved by the lean of the surface's reflection from the flat plane's
+/// times `lake.w` half viewports. Only the mirror `floor.y` names is
+/// loaded, and only on the plane.
+pub(crate) const WGSL_FLOOR: &str = r#"
+fn xps_ssr_fetch_floor(cube: vec4f, probe: vec4f, r: vec3f) -> vec4f {
+    let h = xps_ssr_trace(r);
+    let fl = xps_ssr.plane;
+    var c = select(cube.rgb, probe.rgb, xps_ssr.eye.w > 0.5);
+    // The mirror is read only where it can show: a view that has one, a
+    // march that did not hit outright, and a fragment on its plane.
+    if (fl.z > 0.5 && h.a < 1.0) {
+        let rect = xps_ssr.rect;
+        let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+        let k = ndc + xps_ssr.centre.xy;
+        let w0 = xps_ssr_frag_depth();
+        let p = vec3f(k.x * xps_ssr.proj.x * w0, k.y * xps_ssr.proj.y * w0, w0);
+        // World up in view space: the basis' third column.
+        let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
+        let z = xps_ssr.centre.z + dot(up, p);
+        if (abs(z - fl.x) < fl.w) {
+            let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
+            let flat_r = i - 2.0 * dot(i, up) * up;
+            let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
+            let lean = d / max(length(d), 1e-5) - flat_r;
+            let s = xps_frag.xy + vec2f(lean.x, -lean.y) * xps_ssr.lake.w * rect.zw * 0.5;
+            let lo = vec2i(rect.xy);
+            let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+            let at = clamp(vec2i(floor(s)), lo, hi);
+            if (fl.y > 0.5) {
+                c = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0).rgb;
+            } else {
+                c = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0).rgb;
+            }
         }
     }
     c = mix(c, h.rgb, h.a);

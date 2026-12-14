@@ -211,6 +211,9 @@ pub fn flip_winding(winding: wgpu::FrontFace) -> wgpu::FrontFace {
 enum Kind {
     Ocean,
     Lake,
+    /// A view's reflective floor ([`super::lake::LakeMirror::floor`]),
+    /// counted with the lakes.
+    Floor,
 }
 
 /// What a mirror's replay of the world and objects drew: each stage's
@@ -222,7 +225,8 @@ struct Drew {
 
 /// Each mirror kind's last replay: 0 none yet, 1 it drew, 2 it drew
 /// nothing. A change is logged, so an empty mirror is never silent.
-static LAST: [std::sync::atomic::AtomicU8; 2] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0)];
+static LAST: [std::sync::atomic::AtomicU8; 3] =
+    [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0)];
 
 impl Drew {
     fn add(&mut self, stage: &'static str, draws: u64) {
@@ -251,6 +255,7 @@ impl Drew {
         let (replays, draws, empty, name) = match kind {
             Kind::Ocean => (Mirror::OceanReplays, Mirror::OceanDraws, Mirror::OceanEmpty, "ocean"),
             Kind::Lake => (Mirror::LakeReplays, Mirror::LakeDraws, Mirror::LakeEmpty, "lake"),
+            Kind::Floor => (Mirror::LakeReplays, Mirror::LakeDraws, Mirror::LakeEmpty, "floor"),
         };
         replays.count(1);
         draws.count(total);
@@ -338,6 +343,10 @@ impl super::Walk<'_, '_> {
         self.clear_lake(&colour, &depth, clear);
         let request = inputs(frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: lake.view }, size);
         let words = reflected(&request.constants, lake.height);
+        // A floor's own parts lie in its plane: the clip is lifted above
+        // them, so they do not draw into the mirror, where the camera sees
+        // their back.
+        let clip = if lake.floor { lake.height + super::lake::FLOOR_LIFT } else { lake.height };
         self.into_target = Some((colour, depth));
         let mut drew = Drew::default();
         // The 3D sky's own stages (the bodies, the tint for the sun, the air
@@ -355,7 +364,7 @@ impl super::Walk<'_, '_> {
                 let take = if sky { is_sky } else { slot.slot == frame_types::Slot::Opaque && !is_sky };
                 if take {
                     let before = self.report.draws;
-                    let replay = Replay::Mirror { words: &words, height: lake.height, guest: None };
+                    let replay = Replay::Mirror { words: &words, height: clip, guest: None };
                     self.stage_with(*slot, &mut **stage, inputs, Some(replay));
                     if !sky {
                         drew.add(stage.name(), self.report.draws - before);
@@ -368,7 +377,7 @@ impl super::Walk<'_, '_> {
             }
         }
         self.into_target = None;
-        drew.note(Kind::Lake, lake.height, &words);
+        drew.note(if lake.floor { Kind::Floor } else { Kind::Lake }, lake.height, &words);
     }
 
     /// Clears a lake mirror's colour to `clear` and its depth to the far
