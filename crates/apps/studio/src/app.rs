@@ -64,6 +64,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod bsp_edit;
+pub mod bsp_surface;
 pub mod bsp_whole;
 pub mod geometry_kind;
 pub mod bsp_surgery;

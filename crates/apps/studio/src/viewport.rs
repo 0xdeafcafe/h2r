@@ -562,6 +562,15 @@ impl ViewportView {
                     .session
                     .surface_hit_visible(&ray, &app.layers)
                     .unwrap_or([f32::NAN; 3]);
+                // A shader changes the material of the faces under the
+                // pointer (Alt: the flat area only), not a place.
+                if p.is_shader() {
+                    return Some(crate::app::interact::Target::Surface {
+                        origin: ray.origin,
+                        dir: ray.dir,
+                        narrow: ui.io().key_alt(),
+                    });
+                }
                 Some(crate::app::interact::Target::Viewport { at })
             },
             |p, t| match t {
