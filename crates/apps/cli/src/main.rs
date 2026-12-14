@@ -330,7 +330,7 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
         std::process::exit(coop_probe_cmd::run(args.collect())?);
     }
     if cmd == "studio" {
-        return studio_proto::cli::run("h2 studio", args.collect());
+        return tools::studio::run(args.collect());
     }
     // `forge build|check` run in h2-tools (tools::forwards).
     if cmd == "forge" {
