@@ -23,7 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use collision_build::from_render::{FromRender, from_render};
 use collision_build::{Polygon, Zoned};
-use content_kit::stage::brushed::{self, Brushed, Material, MaterialProps, ZonePortal as RoomPortal, Zones};
+use content_kit::stage::brushed::{self, Brushed, Lighting, Material, MaterialProps, ZonePortal as RoomPortal, Zones};
 use content_kit::stage::mesh::{Face, Mesh, Surface};
 use content_kit::stage::texture::Image;
 use content_kit::stage::timing::{self, Timing};
@@ -2373,6 +2373,7 @@ pub fn build(
         collision: coll.bsp,
         normals: if flat { Vec::new() } else { faces.normals },
         zones,
+        lighting: Lighting::Flat,
     };
     brushed.check().map_err(|e| Error::Build(e.to_string()))?;
     timing::add(&mut t, "finish", tail.elapsed().as_secs_f32(), 0);

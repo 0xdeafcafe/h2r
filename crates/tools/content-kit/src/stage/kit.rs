@@ -30,7 +30,7 @@ use map::build::{TagPayload, TagSet};
 use map::{FourCC, TagId};
 use tags::repo::{LooseTag, TagKey, TagSource, Tree, Value};
 
-use crate::stage::brushed::{Brushed, Material as BrushMaterial, Zones};
+use crate::stage::brushed::{Brushed, Lighting, Material as BrushMaterial, Zones};
 use crate::stage::layout::{Layout, Player};
 use crate::stage::light::{self, Baked};
 use crate::stage::mesh::{Mesh, Surface, V3};
@@ -759,7 +759,8 @@ pub fn install_with(
         Some(b) => b.mesh.clone(),
         None => Mesh::build(layout),
     };
-    let baked = timing::timed(&mut rows, "light", || light::bake(layout, &mesh))?;
+    let lighting = brushed.map_or(Lighting::Quick, |b| b.lighting);
+    let baked = timing::timed(&mut rows, "light", || light::bake_lit(layout, &mesh, lighting))?;
     let lightmap = timing::timed(&mut rows, "bitmaps", || lightmap_bitmap(&baked))?
         .install(set, &keys.lightmap.path)
         .map_err(|e| fail("the lightmap bitmap", e))?;

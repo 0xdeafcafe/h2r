@@ -18,7 +18,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::structure::{StructureError, read_report};
+use crate::app::structure::{ImportBake, StructureError, read_report};
 
 /// The package's record of the mesh it was built from.
 const STRUCTURE_FILE: &str = "structure.yaml";
@@ -32,9 +32,9 @@ impl Provider for Structure {
         vec![
             def(
                 m::STRUCTURE_IMPORT,
-                "Builds a map whose structure is the mesh file `file` (a path on this machine; .glb, .gltf or .obj). The file's size is its metres (`scale` gives world units per file unit instead; a world unit is 3.048 m) and its up axis the file's (`up`: y or z). Each material is matched by name to a shader of the base map, else takes the file's own picture (at most `max_picture` pixels a side, a power of two from 4 to 2048, default 1024), else the dev ruler with a row in `imported.problems`. The level is one cluster (at most 65,535 drawn vertices). Without `map` a new map called `title` (default the file's stem) is built over `template` (default empty) as a `kind` (default multiplayer) map, its placements (spawns, flags, crates) the template's, and `replace` overwrites a package of that name. With `map` (a package made by map.new) that package's structure is replaced and its scenario kept as saved: every placement, palette and script stays (`placements`: keep, the default); `placements`: template builds the package again from its template instead, as a new map. Waits for the build; the receipt is the new report's `imported`. REFUSED when no source is open, the package was not made by map.new, the open package has unsaved edits, a build is running, or a package of that name exists; INVALID_PARAMS when the file cannot be read; FAILED when the build fails",
-                r#"{"file":"string (path to .glb, .gltf or .obj)","title?":"string","map?":"string (a package to rebuild)","placements?":"keep|template (with map; default keep)","kind?":"multiplayer|campaign","template?":"courtyard|empty|range","scale?":"number (world units per file unit)","up?":"y|z","max_picture?":"number (4..2048, a power of two)","replace?":"boolean"}"#,
-                r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","imported":"{materials,problems,...}","seconds":"number (wall time, the read included)","timings":"[{stage,seconds,count}]"}"#,
+                "Builds a map whose structure is the mesh file `file` (a path on this machine; .glb, .gltf or .obj). The file's size is its metres (`scale` gives world units per file unit instead; a world unit is 3.048 m) and its up axis the file's (`up`: y or z). Each material is matched by name to a shader of the base map, else takes the file's own picture (at most `max_picture` pixels a side, a power of two from 4 to 2048, default 1024), else the dev ruler with a row in `imported.problems`. The level is one cluster (at most 65,535 drawn vertices). Without `map` a new map called `title` (default the file's stem) is built over `template` (default empty) as a `kind` (default multiplayer) map, its placements (spawns, flags, crates) the template's, and `replace` overwrites a package of that name. With `map` (a package made by map.new) that package's structure is replaced and its scenario kept as saved: every placement, palette and script stays (`placements`: keep, the default); `placements`: template builds the package again from its template instead, as a new map. The import lights the level flat; with `bake` (default true) it then starts Studio's GPU bake of BSP 0 at the Bake button's tier (lighting.bake), and `bake` answers `{job}` (follow it with lighting.bake.result) or `{skipped}` with why: not asked, a map the bake gate refuses, a bake already running, or no h2 to run it. A bake that does not start leaves the import standing. Waits for the build; the receipt is the new report's `imported`. REFUSED when no source is open, the package was not made by map.new, the open package has unsaved edits, a build is running, or a package of that name exists; INVALID_PARAMS when the file cannot be read; FAILED when the build fails",
+                r#"{"file":"string (path to .glb, .gltf or .obj)","title?":"string","map?":"string (a package to rebuild)","placements?":"keep|template (with map; default keep)","kind?":"multiplayer|campaign","template?":"courtyard|empty|range","scale?":"number (world units per file unit)","up?":"y|z","max_picture?":"number (4..2048, a power of two)","replace?":"boolean","bake?":"boolean (default true)"}"#,
+                r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","imported":"{materials,problems,...}","bake":"{job} | {skipped: string}","seconds":"number (wall time, the read included)","timings":"[{stage,seconds,count}]"}"#,
                 r#"{"file":"$OUT/level.glb","title":"Yard"}"#,
             ),
             def(
@@ -129,6 +129,7 @@ fn import(app: &mut App, p: &P) -> Reply {
     if p.opt_str("map")?.is_none() && p.get("placements").is_some() {
         return Err(invalid("placements: only with map; a new map's placements are its template's"));
     }
+    let bake = opt_bool(p, "bake")?.unwrap_or(true);
     match p.opt_str("map")? {
         // A package to rebuild: its scenario kept, or built again from its
         // template.
@@ -146,7 +147,21 @@ fn import(app: &mut App, p: &P) -> Reply {
                 .map_err(rpc)?;
         }
     }
-    built(app)
+    let mut out = built(app)?;
+    if let Some(w) = app.new_map_written().cloned() {
+        out["bake"] = import_bake(app, &w, bake);
+    }
+    Ok(out)
+}
+
+/// The `bake` of an import's answer: the GPU bake of the structure
+/// written (`App::bake_imported`) when `bake`, its job or why it was
+/// skipped. The import stands either way, lit flat.
+pub(crate) fn import_bake(app: &mut App, w: &crate::app::new_map::Written, bake: bool) -> Value {
+    if !bake {
+        return ImportBake::Skipped("not asked (bake: false)".into()).json();
+    }
+    app.bake_imported(w).json()
 }
 
 /// `answer` with `seconds`, the `total` row, and `timings`, every row as

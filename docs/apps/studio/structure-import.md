@@ -19,6 +19,9 @@ A mesh file becomes the structure of a map, and a map's structure becomes a mesh
       |  content_kit::stage::kit::install_with
       v
     package          map.new's layout over the template; sources/<map>/structure.glb + structure.yaml
+      |  App::bake_imported -> light_bake_start   (BSP 0, the Bake button's tier)
+      v
+    GPU bake         job bake-lightmaps: h2 lighting lightmaps <map> --bsp 0 --tier standard
 
     map on disk -> level::export -> Scene -> glb::write -> .glb      (the way out)
 ```
@@ -101,6 +104,7 @@ A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sid
 | Normals | The file's per corner; a glTF primitive without them gets one per vertex from the triangles that share it | `gltf.rs`, `Brushed::normals` |
 | Collision | The colliding triangles, joined (`from_render`), cut apart where faces overlap on one plane (`disjoint`: a face over a larger one, such as an overlay drawn on a wall, keeps only its parts outside the larger, and is left out when wholly under it; mark an overlay `!` to keep it out of collision) and compiled by `collision-build`. `overlaps_cut` and `overlaps_covered` count those faces, with one note. A pair the compiler still refuses as overlapping loses its smaller face, with a problem, up to 32 times; then the build fails | `build::collision`, `collision_build::disjoint` |
 | Report | Counts, bounds in world units, one row per material, `dropped` by reason, `notes`, `problems` | `build::Report` |
+| Lighting | Flat: every face reads one shared 2 by 2 cell of the layout's flat grey and no shadow ray is cast (`Brushed::lighting` is `Lighting::Flat`, `light::bake_lit`). Studio's GPU bake then lights the level ("Lighting") | `build::build`, `content_kit::stage::light` |
 
 Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` when a room is still over the cap after six rounds of automatic portals, and `Build` when the scale is not finite and positive, the collision does not compile, or the rooms pass a limit.
 
@@ -139,15 +143,27 @@ no +portal faces, fits one room  ->  one cluster, no portals (Brushed::zones = N
 
 The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `auto_portals`, `faces_cut`, `faces_unplaced`, `clusters_folded`, `pockets` and `collision_meshes`. Model a portal as one flat face that fills its opening edge to edge and touches the walls, floor and ceiling around it; a level with no closed hull (an open-air ground plane) is one room outside every building, and a portal in a doorway still separates the building.
 
+## Lighting
+
+An import does not light the level on the CPU. The build lights every face flat (the "Lighting" row above), so the package is written as soon as its structure and collision are, and Studio's GPU bake ([light-bake-background.md](light-bake-background.md)) lights it after.
+
+| Step | What happens | Code |
+|---|---|---|
+| Build | One shared flat cell, no rays | `Lighting::Flat`, `light::bake_lit` |
+| Bake | When the build succeeds, `App::bake_imported` asks `light_bake_start` for BSP 0 of the package's map at the Bake button's tier (`DEFAULT_TIER`, `standard`), at the full GPU share (not `background`) | `app/structure.rs` |
+| Answer | `structure.import` gives `bake: {job}` (follow it with `lighting.bake.result`) or `bake: {skipped: "<why>"}`; the File menu's items put the same on the status line | `api/structure.rs`, `app/new_map.rs` |
+
+A bake is skipped, and the import stands lit flat, when `bake` is false, the bake gate refuses the map (`light_bake::gate`: only a map made with New map whose package is written bakes), another bake is running, or the job's `h2` does not start (no `h2` beside a headless Studio). The block-out build keeps the content stage's quick light (`Lighting::Quick`, `blockout-build`).
+
 ## API
 
 | Method | Params | Answers |
 |---|---|---|
-| `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?` | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `seconds`, `timings` |
+| `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?`, `bake?` (default true) | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `bake` (`{job}` or `{skipped}`, "Lighting"), `seconds`, `timings` |
 | `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
 | `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes`, `seconds`, `timings` |
 
-`structure.import` waits for the build. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name. It is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
+`structure.import` waits for the build, then starts the GPU bake unless `bake` is false ("Lighting"); it does not wait for the bake. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name. It is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
 
 ## Timings
 
@@ -206,7 +222,7 @@ The hidden shaders are left out of the shader match, so a material named for a s
 
 ## In the window
 
-Three File menu items run the importer without the agent API. Each opens a file dialog and calls the `App` method the matching `structure.*` call calls (`app/structure.rs`); a disabled item shows its reason as a tooltip. The window does not wait for a build: it starts it and `poll_new_map` finishes it, opening the map. The result or the refusal goes to the status line.
+Three File menu items run the importer without the agent API. Each opens a file dialog and calls the `App` method the matching `structure.*` call calls (`app/structure.rs`); a disabled item shows its reason as a tooltip. The window does not wait for a build: it starts it and `poll_new_map` finishes it, opening the map and starting the GPU bake as `structure.import` does ("Lighting"). The result or the refusal goes to the status line.
 
 | Item (id) | Enabled when | Does |
 |---|---|---|

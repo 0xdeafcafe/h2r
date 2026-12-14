@@ -114,6 +114,8 @@ fn a_closed_room_builds() {
     assert_eq!(b.brushed.materials, vec![Material::Base(key("wall"))]);
     assert!(b.brushed.normals.is_empty());
     assert!(b.brushed.mesh.faces.iter().all(|f| f.points.len() == 4));
+    // Lit flat: Studio's GPU bake lights an imported level.
+    assert_eq!(b.brushed.lighting, Lighting::Flat);
 }
 
 #[test]

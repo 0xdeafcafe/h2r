@@ -9,6 +9,9 @@
 //!   shadow of the bay's own faces ([`Mesh::occluded`]), and the sky fill,
 //!   which a face takes by how far up it looks: `fill * (0.5 + 0.5 * n.z)`.
 //!
+//! A brushed structure of [`Lighting::Flat`] ([`bake_lit`]) is lit flat
+//! whatever its bay says, and no shadow ray is cast.
+//!
 //! The lights of a bay reach only that bay, so the three read the same
 //! whatever stands beside them. A flat or dark bay needs no texels to say
 //! so: all its faces share one 2 by 2 cell of the page. A day face has a
@@ -25,6 +28,7 @@
 //! layout gives the same page.
 
 use crate::stage::data::{LightData, data};
+use crate::stage::brushed::Lighting;
 use crate::stage::layout::{Layout, Light};
 use crate::stage::mesh::{Mesh, Occluders, V3};
 use crate::stage::texture::Image;
@@ -154,7 +158,17 @@ fn extent(size: f32, density: f32) -> u32 {
 
 /// The page for `mesh`'s faces (module docs).
 pub fn bake(layout: &Layout, mesh: &Mesh) -> Result<Baked> {
-    bake_with_sun(layout, mesh, &[layout.lights.sun.direction()])
+    bake_with_sun(layout, mesh, &[layout.lights.sun.direction()], false)
+}
+
+/// The page for `mesh`'s faces lit as `lighting` asks: [`bake`] for
+/// [`Lighting::Quick`]; for [`Lighting::Flat`] every face reads the shared
+/// flat cell whatever its bay's light, and no ray is cast.
+pub fn bake_lit(layout: &Layout, mesh: &Mesh, lighting: Lighting) -> Result<Baked> {
+    match lighting {
+        Lighting::Quick => bake(layout, mesh),
+        Lighting::Flat => bake_with_sun(layout, mesh, &[layout.lights.sun.direction()], true),
+    }
 }
 
 /// Bake the editor preview with a small area sun. Rays share the direct
@@ -172,13 +186,14 @@ pub fn bake_preview(layout: &Layout, mesh: &Mesh) -> Result<Baked> {
         let offset = add(scale(across, x * 0.12), scale(up, y * 0.12));
         unit(add(sun, offset), sun)
     });
-    bake_with_sun(layout, mesh, &rays)
+    bake_with_sun(layout, mesh, &rays, false)
 }
 
-fn bake_with_sun(layout: &Layout, mesh: &Mesh, rays: &[V3]) -> Result<Baked> {
+/// `flat`: every face takes the flat cell, whatever its bay's light.
+fn bake_with_sun(layout: &Layout, mesh: &Mesh, rays: &[V3], flat: bool) -> Result<Baked> {
     let mut density = light_data().texels_per_unit;
     while density >= light_data().min_density {
-        if let Some(b) = try_bake(layout, mesh, density, rays) {
+        if let Some(b) = try_bake(layout, mesh, density, rays, flat) {
             return Ok(b);
         }
         density /= 2.0;
@@ -222,10 +237,9 @@ fn frame(points: &[V3], normal: V3) -> Frame {
     }
 }
 
-fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3]) -> Option<Baked> {
+fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3], flat: bool) -> Option<Baked> {
     let lights = &layout.lights;
     let sun = rays[0];
-    let occluders = mesh.occluders();
 
     // What each face needs: a shared constant cell, or a cell of its own.
     enum Need {
@@ -236,7 +250,7 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3]) -> Option<B
     let needs: Vec<Need> = mesh
         .faces
         .iter()
-        .map(|f| match layout.bays[f.bay].light {
+        .map(|f| match if flat { Light::Flat } else { layout.bays[f.bay].light } {
             Light::Flat => Need::Flat,
             Light::Dark => Need::Dark,
             Light::Day => {
@@ -246,6 +260,11 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3]) -> Option<B
             }
         })
         .collect();
+    // Shadows are read only for a day face: a flat or dark page casts no ray.
+    let occluders = needs
+        .iter()
+        .any(|n| matches!(n, Need::Mapped(..)))
+        .then(|| mesh.occluders());
 
     // The cells, the shared ones first: flat, dark, then the faces.
     let mut sizes = vec![(light_data().constant_side, light_data().constant_side); 2];
@@ -307,7 +326,7 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3]) -> Option<B
                         let a = fr.min[0] + fr.size[0] * i as f32 / (*w - 1) as f32;
                         let b = fr.min[1] + fr.size[1] * j as f32 / (*h - 1) as f32;
                         let p = add(fr.origin, add(scale(fr.e1, a), scale(fr.e2, b)));
-                        let rgb = day_light(layout, mesh, &occluders, idx, p, &facing);
+                        let rgb = day_light(layout, mesh, occluders.as_ref()?, idx, p, &facing);
                         page.set(
                             c.x + i,
                             c.y + j,

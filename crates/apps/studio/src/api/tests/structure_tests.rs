@@ -134,3 +134,28 @@ fn an_answer_carries_its_seconds_and_a_row_a_stage() {
     let compile = &a["timings"][2];
     assert_eq!((compile["seconds"].as_f64(), compile["count"].as_u64()), (Some(0.5), Some(3)));
 }
+
+#[test]
+fn an_import_bake_is_skipped_when_not_asked_or_the_gate_refuses() {
+    let t = Temp::new("structure-bake");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    // A package with no Studio manifest: the gate refuses its map.
+    let dir = content::store::maps_dir(&t.path("data")).join("yard");
+    std::fs::create_dir_all(&dir).unwrap();
+    let w = crate::app::new_map::Written {
+        name: "yard".into(),
+        kind: starter_map::Kind::Multiplayer,
+        dir,
+        map_id: "yard".into(),
+        scenario: r"levels\yard\yard".into(),
+    };
+    let not_asked = crate::api::structure::import_bake(&mut app, &w, false);
+    assert_eq!(not_asked, json!({"skipped": "not asked (bake: false)"}));
+    let refused = crate::api::structure::import_bake(&mut app, &w, true);
+    let why = refused["skipped"].as_str().unwrap_or_else(|| panic!("{refused}"));
+    assert!(why.contains("not a custom map"), "{why}");
+    assert!(refused.get("job").is_none());
+    // Neither started a bake.
+    assert!(app.light_bake.last().is_none());
+}
