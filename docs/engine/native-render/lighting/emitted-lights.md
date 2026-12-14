@@ -55,7 +55,7 @@ flowchart LR
 | Pop | the vitality falls from above 0 to 0: `POP_TICKS` 10, reach radius plus 3, brightness 1. A pop replaces a running hit; a hit does not cut a pop | `Shields::step` |
 | Fade | linear over the flash's life, by game tick (`[0x00510c54] + 8`); the light follows the unit's sphere. A tick that goes back forgets every flash | `Flash::weight`, `Shields::lights` |
 | Cap | per view the 8 nearest bolts (`BOLT_CAP`) and the 4 nearest flashes (`FLASH_CAP`) within 60 world units (`MAX_DISTANCE`) | `emitters::nearest` |
-| Draw | a host light of the colour times its weight, beside the view's glow lights | `Emitted::light`, `native_glow_lights::source` |
+| Draw | a host light of the colour times its weight, beside the view's glow lights | `Emitted::light`, `native_glow_lights::install` |
 | Which frames | Dynamic; none is made while the last walk drew Retail (`glow_lights::emitted_active`) | `glow_lights` |
 
 | Projectile (path's last part) | Colour | Reach | Retail light the colour is from |

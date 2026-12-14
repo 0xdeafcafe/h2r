@@ -37,6 +37,11 @@ name, cache aliases and override filename. `resolve_from` validates the
 selected tag index and looks up IDs in that map and the main menu. The
 public `game.levels` list validates every candidate.
 
+A lab start with a qualified Halo 3 disc stem such as `halo3/riverworld`
+prepares that map with the active converter before launch. It skips
+unrelated imports and leaves the whole-disc receipt alone. A later
+`game.load` uses the installed content for the requested level.
+
 ### A name the disc and the store both have
 
 A store level (`<data>/tags/<game>/levels/<stem>.toml`, from `h2 import

@@ -692,10 +692,10 @@ the native renderer. Code: `native_render::frame_graph::probe::stats`,
 |---|---|
 | `probes[].view` | the game view, from 0 |
 | `probes[].centre` | the world point the faces are drawn from: the camera, the eyes' midpoint in VR, or a close subject's head (`probe::subject`) |
-| `probes[].faces_drawn` | faces drawn since the cube was made: six for a new cube, a cut or a jump, then the shared budget of 2 a frame |
+| `probes[].faces_drawn` | faces drawn since the cube was made. World-material probes share one face per update. Other probes draw six for a new cube, cut or jump and then two per frame. |
 | `probes[].whole` | every face has been drawn |
-| `probes[].age_frames` | frames since the oldest face was drawn: at most 3 for one view, 12 for four |
-| `probes[].objects` | objects drawn in the faces: 0, the faces hold the world and the sky |
+| `probes[].age_frames` | frames since the oldest face was drawn |
+| `probes[].objects` | distinct object spheres admitted to the last face drawn. Only Full probes serving world materials alone include objects. |
 | `marked_draws.probe` | marked draws whose rows held a drawn probe |
 | `marked_draws.mirror` | marked draws whose rows held lake mirrors and no probe |
 | `marked_draws.cube` | marked draws that read the material's cube: no rows (Retail, a stage drawn before its view's rows) or rows with neither |

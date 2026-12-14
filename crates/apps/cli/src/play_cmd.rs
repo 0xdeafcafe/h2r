@@ -976,9 +976,30 @@ pub(crate) fn run_with_theater(
         no_halo1 = true;
         no_halo3 = true;
     }
+    // Keep the level and material pack on the same converter. Preparing
+    // every sibling map can cost considerably more than the lab job.
+    let lab_map = lab_levels.as_ref().and(requested.as_ref())
+        .filter(|_| crate::import_cmd::start_enabled(no_import)
+            && crate::h3_store_import::package::auto_enabled(no_halo3))
+        .and_then(|(name, _)| lab_disc_map(name, &disc));
+    if lab_map.is_some() {
+        no_halo1 = true;
+        no_halo3 = true;
+    }
     // Imported levels still need their source prepared before resolution.
     if work.imports {
         timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
+        if let Some((iso, stem)) = lab_map {
+            let source = crate::h3_store_import::package::Halo3 {
+                game_disc: disc.clone(), data: data.clone(), force: false, iso: None,
+            };
+            let report = source.run(&iso, &[stem], &mut |s| eprintln!("import: {s}"))?;
+            for map in report.maps {
+                if let Some(why) = map.failed {
+                    anyhow::bail!("lab import of {} failed: {why}", map.stem);
+                }
+            }
+        }
         // The built-in Firefight kits build on a worker while the game boots.
         crate::firefight_kits::start(&disc, &data);
     } else {
@@ -1289,6 +1310,18 @@ pub(crate) fn run_with_theater(
     #[cfg(not(unix))]
     let _ = followed;
     Ok(())
+}
+
+fn lab_disc_map(name: &str, disc: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
+    let stem = lab_map_stem(name)?;
+    let iso = crate::h3_store_import::package::discover(disc)?;
+    let map = crate::h3_store_import::disc_maps(&iso).ok()?.into_iter().find(|m| m.eq_ignore_ascii_case(stem))?;
+    Some((iso, map))
+}
+
+fn lab_map_stem(name: &str) -> Option<&str> {
+    let (game, stem) = name.trim().trim_end_matches(".map").split_once(['/', '\\'])?;
+    (game.eq_ignore_ascii_case("halo3") && !stem.is_empty() && !stem.contains(['/', '\\'])).then_some(stem)
 }
 
 /// The level to start and its difficulty: `--level`/`--difficulty`, else
@@ -1749,6 +1782,15 @@ fn restart_in_place() -> Option<boot::game_code::Restart> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_qualified_single_map_lab_starts_select_an_import() {
+        assert_eq!(super::lab_map_stem("halo3/riverworld"), Some("riverworld"));
+        assert_eq!(super::lab_map_stem("halo3\\guardian.map"), Some("guardian"));
+        for name in ["riverworld", "halo2/lockout", "halo3/", "halo3/a/b"] {
+            assert_eq!(super::lab_map_stem(name), None);
+        }
+    }
+
     #[test]
     fn variant_flags_become_limits() {
         use super::VariantFlags;

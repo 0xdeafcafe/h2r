@@ -105,10 +105,10 @@ and headshot-only overlays stay in the loss report.
 The crosshair turns red on an aim target: the build marks it from the
 store as it is (`workspace::sandbox_reticle`; a baked crosshair rests on
 special `0x0802` and gets a red `0x0801` copy through
-`widget_gradient_flash`), and the walk draws it in `#f02525` while HUD
+`widget_gradient_flash`), and the walk draws it in `#f60606` while HUD
 input `0x12` (autoaimed) is 1 ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md#target-reticles)).
-Halo 3's own `crosshair_enemy` colour is not read: the red is Halo 3's
-HUD flash colour.
+The red is Halo 3's own `crosshair_enemy` colour, a constant of the walk
+(`hud_kit_core::walk::TARGET_COLOUR`), not read from the tag.
 
 The [zoom donor](../../dev/cross-game-data.md#zoom-pieces) for a zooming
 sidearm under this HUD supplies the scope on top of the magnum panel.

@@ -340,11 +340,10 @@ impl super::Walk<'_, '_> {
         let words = reflected(&request.constants, lake.height);
         self.into_target = Some((colour, depth));
         let mut drew = Drew::default();
-        // The 3D sky's own stages (the bodies, the tint for the sun, the air
-        // and the disc) replay after the sky's runs they follow, under the
-        // mirror's rays, in place of the painted parts of the bodies.
+        // Tint the painted sky under the mirror's rays. Only a replay
+        // with 3D bodies replaces painted parts of the model.
         let places = super::sky_stage::replay_places(ops, lake.view);
-        let _reflecting = (!places.is_empty()).then(crate::sky_draw::reflect_scope);
+        let _reflecting = places.iter().any(|p| p.mask != 0).then(crate::sky_draw::reflect_scope);
         for sky in [false, true] {
             for (i, op) in ops.iter_mut().enumerate() {
                 let crate::stage::FrameOp::Stage { slot, stage } = op else { continue };

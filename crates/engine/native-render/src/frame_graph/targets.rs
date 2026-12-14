@@ -638,7 +638,14 @@ impl Targets {
     /// `plans`' probes as `render.stats` reads them
     /// (`super::probe::Schedules::stats`).
     pub(crate) fn probe_stats(&self, plans: &[super::probe::ProbePlan]) -> Vec<super::probe::ProbeStats> {
-        self.probes.lock().unwrap_or_else(|e| e.into_inner()).schedules.stats(plans)
+        let set = self.probes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stats = set.schedules.stats(plans);
+        for row in &mut stats {
+            if let Some((_, cube, _)) = set.cubes.iter().find(|(v, _, _)| *v == row.view) {
+                row.objects = cube.objects;
+            }
+        }
+        stats
     }
 
     /// `f` of game view `view`'s probe (`super::probe`): its cube and the

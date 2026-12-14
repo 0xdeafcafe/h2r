@@ -7,8 +7,9 @@ fn object_scatter(a: SurfaceAtmosphere, p: vec4f) -> SurfaceScatter {
     if (a.rows[1].w == -2.0) {
         return SurfaceScatter(a.rows[0].rgb, vec3f(0.0));
     }
+    let sky = vec3f(1.0) + a.rows[6].yzw;
     if (a.rows[1].w < 0.0) {
-        return SurfaceScatter(vec3f(1.0), vec3f(0.0));
+        return SurfaceScatter(sky, vec3f(0.0));
     }
     let x = object_view_row(0);
     let y = object_view_row(1);
@@ -18,9 +19,10 @@ fn object_scatter(a: SurfaceAtmosphere, p: vec4f) -> SurfaceScatter {
     let adj = mat3x3f(cross(y.xyz, w.xyz), cross(w.xyz, x.xyz), cross(x.xyz, y.xyz));
     let det = dot(x.xyz, adj[0]);
     if (det == 0.0 || any(scale == vec2f(0.0))) {
-        return SurfaceScatter(vec3f(1.0), vec3f(0.0));
+        return SurfaceScatter(sky, vec3f(0.0));
     }
     let eye = adj * -vec3f(x.w, y.w, w.w) / det;
     let clip = vec3f((p.xy - offset) / scale, 1.0) * p.w;
-    return surface_scatter(a, eye + adj * clip / det, eye);
+    let air = surface_scatter(a, eye + adj * clip / det, eye);
+    return SurfaceScatter(air.extinction * sky, air.inscatter);
 }

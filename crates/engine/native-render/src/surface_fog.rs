@@ -25,15 +25,7 @@ pub fn first_person(lighting: crate::lighting::Lighting) -> Option<Atmosphere> {
     if lighting != crate::lighting::Lighting::Dynamic {
         return None;
     }
-    sky_scale(crate::sky_visibility::day_scale(), crate::cluster_light::night_now())
-}
-
-#[cfg(feature = "gpu")]
-fn sky_scale(mut tint: [f32; 3], night: Option<crate::cluster_light::NightShare>) -> Option<Atmosphere> {
-    if let Some(n) = night {
-        let open = crate::sky_visibility::OPEN_SKY;
-        tint = std::array::from_fn(|k| tint[k] * (1.0 - n.night) + n.night * n.sky_hemi[0][k] / open[k]);
-    }
+    let tint = sky_scale(crate::sky_visibility::day_scale(), crate::cluster_light::night_now());
     if tint == [1.0; 3] {
         return None;
     }
@@ -43,35 +35,71 @@ fn sky_scale(mut tint: [f32; 3], night: Option<crate::cluster_light::NightShare>
     Some(a)
 }
 
-// CPU only. Resolve before uploading the shader's -2 scale block.
 #[cfg(feature = "gpu")]
-const SCENE_SCALE: f32 = -3.0;
+fn sky_scale(mut tint: [f32; 3], night: Option<crate::cluster_light::NightShare>) -> [f32; 3] {
+    if let Some(n) = night {
+        let open = crate::sky_visibility::OPEN_SKY;
+        tint = std::array::from_fn(|k| tint[k] * (1.0 - n.night) + n.night * n.sky_hemi[0][k] / open[k]);
+    }
+    tint
+}
 
-/// A level with its own camera atmosphere keeps it. On other levels an
-/// authored object sample needs the same sky adjustment as a viewmodel.
-/// Mark it on the CPU until the upload knows whether the pass is lit.
+/// A level with camera fog lights its baked surfaces by the mean sky.
+/// Keep the fog's already lit inscatter separate from the surface change.
+/// Without camera fog, use the same sky adjustment as a viewmodel.
 #[cfg(feature = "gpu")]
-pub fn scene_scale(lighting: crate::lighting::Lighting) -> Option<Atmosphere> {
-    let mut a = first_person(lighting)?;
-    a[1][3] = SCENE_SCALE;
+pub fn scene_scale(lighting: crate::lighting::Lighting, camera: Option<Atmosphere>) -> Option<Atmosphere> {
+    if lighting != crate::lighting::Lighting::Dynamic {
+        return camera;
+    }
+    let tint = if camera.is_some() {
+        crate::atmosphere::sky_mean_tint()
+    } else {
+        sky_scale(crate::sky_visibility::day_scale(), crate::cluster_light::night_now())
+    };
+    with_sky(camera, tint)
+}
+
+/// Store the change from white in the spare components of the phase row.
+/// Zero leaves an ordinary fog block or a disabled atmosphere unchanged.
+#[cfg(feature = "gpu")]
+fn with_sky(camera: Option<Atmosphere>, tint: [f32; 3]) -> Option<Atmosphere> {
+    if tint == [1.0; 3] {
+        return camera;
+    }
+    let mut a = camera.unwrap_or(OFF);
+    a[6][1..].copy_from_slice(&tint.map(|v| v - 1.0));
     Some(a)
 }
 
-/// Only a lit body or a reflection receives a scene scale. An unlit part
-/// (including an emissive pass) keeps its own colour. The GPU already
-/// handles a scale without camera fog via the viewmodel's -2 cap.
+/// Only a material bitmap can hold a baked reflection. Scene copies
+/// already contain the view's lighting and a normalization cube is math.
 #[cfg(feature = "gpu")]
-pub(crate) fn for_material(mut a: Atmosphere, pass: &crate::object_program::ObjectPass) -> Option<Atmosphere> {
-    if a[1][3] == SCENE_SCALE {
-        let program = &pass.program;
-        let reflects = || program.stages.iter().zip(program.dims).any(|(stage, dim)| {
+fn reflects(pass: &crate::object_program::ObjectPass) -> bool {
+    let program = &pass.program;
+    !pass.view.contains(&true) && !pass.scene_copy.contains(&true)
+        && program.stages.iter().zip(program.dims).any(|(stage, dim)| {
             matches!(stage, crate::look::Stage::Bitmap { .. }) && dim == Some(shaders::psh::TextureDim::Cube)
-        });
-        let lit = program.pixel_options.sun_receive && crate::object_program::reads_body_light(&pass.implementation);
-        if !lit && !reflects() {
-            return None;
+        })
+}
+
+/// Sorted reflective glass uses the same surface transfer without fog.
+/// Other sorted materials do not need the extra varyings.
+#[cfg(feature = "gpu")]
+pub(crate) fn uses_transfer(layer: u8, pass: &crate::object_program::ObjectPass) -> bool {
+    object_layer(layer) || (layer == crate::layers_load::TRANSPARENT_LAYER && reflects(pass))
+}
+
+/// Only a lit body or a reflection receives a scene scale. A live probe
+/// already includes it. Keep the camera fog even when dropping the scale.
+#[cfg(feature = "gpu")]
+pub(crate) fn for_material(mut a: Atmosphere, pass: &crate::object_program::ObjectPass, fitted: bool) -> Option<Atmosphere> {
+    if a[6][1..] != [0.0; 3] {
+        let lit = pass.program.pixel_options.sun_receive && crate::object_program::reads_body_light(&pass.implementation);
+        if fitted || (!lit && !reflects(pass)) {
+            a[6][1..].fill(0.0);
+            return (a[1][3] >= 0.0).then_some(a);
         }
-        a[1][3] = -2.0;
     }
     Some(a)
 }
@@ -101,7 +129,9 @@ pub fn remove() {
 
 pub fn current() -> Option<Atmosphere> {
     let get = (*PROVIDER.read().unwrap_or_else(|e| e.into_inner()))?;
-    get().filter(|rows| rows[1][3] >= 0.0)
+    let mut rows = get().filter(|rows| rows[1][3] >= 0.0)?;
+    rows[6][1..].fill(0.0);
+    Some(rows)
 }
 
 /// Scene colour layers that can add light to a translated base. Layer
@@ -119,6 +149,13 @@ pub(crate) fn for_blend(mut a: Atmosphere, blend: Option<wgpu::BlendState>) -> O
     use wgpu::{BlendFactor, BlendOperation};
     let Some(c) = blend.map(|b| b.color) else { return Some(a) };
     if c == wgpu::BlendComponent::REPLACE {
+        return Some(a);
+    }
+    // Sorted glass supplies its own coverage. A sky-only adjustment
+    // changes the source radiance while the destination stays lit once.
+    if a[1][3] < 0.0 && a[6][1..] != [0.0; 3] && c.operation == BlendOperation::Add
+        && c.dst_factor == BlendFactor::OneMinusSrcAlpha && matches!(c.src_factor, BlendFactor::One | BlendFactor::SrcAlpha)
+    {
         return Some(a);
     }
     if c.operation != BlendOperation::Add || c.dst_factor != BlendFactor::One
