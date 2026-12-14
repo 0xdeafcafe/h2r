@@ -1,0 +1,9 @@
+[
+  { "id": "split-around-ground", "feature": "fork_span", "target": 0.70, "weight": 1.0 },
+  { "id": "reveal-on-approach", "feature": "road_bend", "target": 0.55, "weight": 0.8 },
+  { "id": "dispatch-beside-traffic", "feature": "deck_offset", "target": 0.50, "weight": 0.75 },
+  { "id": "walk-with-a-view", "feature": "walk_stretch", "target": 0.25, "weight": 0.5 },
+  { "id": "broken-skyline", "feature": "rim_relief", "target": 0.75, "weight": 0.8 },
+  { "id": "open-flank", "feature": "rim_asymmetry", "target": 0.30, "weight": 0.5 },
+  { "id": "sheltered-crossing", "feature": "overhead", "target": 0.25, "weight": 0.6 }
+]
