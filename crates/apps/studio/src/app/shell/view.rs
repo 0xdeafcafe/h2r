@@ -593,7 +593,7 @@ impl App {
         if let Some(game_type) = key.strip_prefix("game-type:") {
             return self.open_game_type(game_type);
         }
-        let open =self.tabs.list().iter().map(|t| t.doc).find(|&d| self.doc_key(d) == key);
+        let open = self.tabs.list().iter().map(|t| t.doc).find(|&d| self.doc_key(d) == key);
         let tool = || super::TOOL_DOCS.into_iter().find(|d| d.tool_id() == Some(key));
         let Some(doc) = open.or_else(tool) else {
             return self.open_item(key);
