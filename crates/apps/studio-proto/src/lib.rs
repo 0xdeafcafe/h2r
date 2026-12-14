@@ -682,6 +682,19 @@ pub mod method {
     pub const TUNE_KEEP: &str = "tune.keep";
     pub const TUNE_DROP: &str = "tune.drop";
 
+    // The Director: watch the paired Firefight game, then nudge it
+    // (docs/apps/studio/director.md; api/director.rs). `start`, `act` and
+    // `rate` are the owner's (api/scope.rs).
+    pub const DIRECTOR_STATUS: &str = "director.status";
+    pub const DIRECTOR_PLANS: &str = "director.plans";
+    pub const DIRECTOR_START: &str = "director.start";
+    pub const DIRECTOR_STOP: &str = "director.stop";
+    pub const DIRECTOR_OBS: &str = "director.obs";
+    pub const DIRECTOR_DECISIONS: &str = "director.decisions";
+    pub const DIRECTOR_ACT: &str = "director.act";
+    pub const DIRECTOR_RATE: &str = "director.rate";
+    pub const DIRECTOR_RUNS: &str = "director.runs";
+
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";
     pub const MIRROR_APPLY: &str = "mirror.apply";

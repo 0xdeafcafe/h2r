@@ -242,6 +242,9 @@ pub fn register(api: &mut Api) {
     // tune.*: typed tag edits sent to the paired game with the refresh
     // each needs, waited on (api::tune).
     api.register(Box::new(super::tune::Tune::default()));
+    // director.*: watch the paired Firefight game, then nudge it
+    // (api::director).
+    api.register(Box::new(super::director::DirectorApi));
     // The game type script editor: open, check, save and reload a .rules
     // script (app::rules_edit).
     api.register(Box::new(super::game_script::GameScript));

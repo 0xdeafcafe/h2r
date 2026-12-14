@@ -294,6 +294,7 @@ def root_exports():
             "content/new-map/range.yaml",
             "content/pogo/README.md",
             "content/pogo/data/poses.yaml",
+            "content/pogo/hud-mask.txt",
             "content/pogo/kit.yaml",
             "content/pogo/models/covenant.png",
             "content/pogo/models/covenant.yaml",

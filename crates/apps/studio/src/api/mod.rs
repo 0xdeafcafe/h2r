@@ -126,6 +126,7 @@ mod update;
 pub(crate) mod packages;
 pub(crate) mod preview;
 mod tune;
+mod director;
 mod playlists;
 mod playtest;
 mod scenario;

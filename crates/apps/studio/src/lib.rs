@@ -43,6 +43,8 @@ tag_defs_data::install_for_tests!();
 #[cfg(feature = "native")]
 pub mod ai;
 #[cfg(feature = "native")]
+pub mod director;
+#[cfg(feature = "native")]
 pub mod api;
 #[cfg(feature = "native")]
 pub mod app;

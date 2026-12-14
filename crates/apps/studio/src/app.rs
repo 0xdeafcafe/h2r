@@ -1060,6 +1060,8 @@ pub struct App {
     pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
     pub ai: crate::ai::Hub,
+    /// The Director: watch the paired Firefight game, then nudge it (`crate::director`).
+    pub director: crate::director::Handle,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
@@ -1264,6 +1266,7 @@ impl App {
             pixels: Default::default(),
             bitmap_preview: Default::default(),
             ai: Default::default(),
+            director: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),

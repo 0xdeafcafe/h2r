@@ -119,6 +119,9 @@ pub const OWNER_ONLY: &[&str] = &[
     "codex.sign_out",
     m::PACKAGE_ENABLE,
     m::PACKAGE_EXPORT,
+    m::DIRECTOR_START,
+    m::DIRECTOR_ACT,
+    m::DIRECTOR_RATE,
 ];
 
 /// The Chat's refusal of an owner's verdict: `REFUSED` with
