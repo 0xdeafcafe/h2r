@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
     struct ui_canvas g = {px, CARD_W, CARD_H};
     game_card(&g, "", false);
     save(dir, "game-loading", &g);
-    game_card(&g, "Missing disc. Run push-game.sh to copy the game to the headset.", true);
+    game_card(&g, "Game files missing. Run just quest-run on your Mac, then press A.", true);
     save(dir, "game-error-retry", &g);
     game_card(&g, "The game's data is not on the headset.", false);
     save(dir, "game-error-quit", &g);

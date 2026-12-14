@@ -13,7 +13,7 @@ mod ui;
 #[cfg(any(target_os = "android", test))]
 fn check_pack(files: &std::path::Path, expected: &[u8]) -> Result<(), &'static str> {
     if !files.join("disc/default.xbe").is_file() {
-        return Err("Game files missing. Run push-game.sh and press A.");
+        return Err("Game files missing. Run just quest-run on your Mac, then press A.");
     }
     let stamp = files.join("libh2game.so.stamp");
     if expected.is_empty()

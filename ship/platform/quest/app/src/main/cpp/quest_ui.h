@@ -11,6 +11,7 @@
 struct h2q_screen {
     uint32_t kind;          // 0 the menu (Quick Options), 1 a dialog (the large dialog)
     uint32_t focus;         // the lit row; past the last row, none
+    uint32_t disabled;      // bit i: row i cannot be used, its text is dimmer
     uint32_t row_count;     // up to 8
     uint32_t prompt_count;  // up to 3
     const char *title, *body, *status, *name, *about; // UTF-8, may be NULL

@@ -78,10 +78,10 @@ In the menu A selects the hovered row and B closes it.
 
 The C side passes its words in their own case (`game_card.h`'s `CARD_*`,
 `ui_state.h`'s row labels); the bitmap font draws them in capitals, the disc's
-font as written. A row that cannot be used is an ordinary unlit row, label
-alone, as the kit's `row.disabled` is (`content/ui/design.yaml`); the app
-keeps the selection off it (`ui_row_enabled`), and a focus past the last row
-lights none.
+font as written. A row that cannot be used keeps an unlit row's bar and has
+its label and value in `pale_blue` (`content/ui/design.yaml`, the colour of
+Quick Options' help line) in place of white; the app keeps the selection off it
+(`ui_row_enabled`), and a focus past the last row lights none.
 
 `quest_screens::tests::the_screens_draw_from_the_disc` draws every screen
 from the disc (`disc/halo2.iso`, or `H2_DISC`) and, with `H2_QUEST_UI_OUT`

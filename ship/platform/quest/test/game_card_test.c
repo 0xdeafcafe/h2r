@@ -21,7 +21,7 @@ int main(void) {
     assert(text_after(c, 40 * UI_U, (153 - 93) * UI_U)); // the title
     assert(text_after(c, 40 * UI_U, body));
     assert(text_in(c, 400 * UI_U, 513 * UI_U, legend));   // the legend's right end
-    game_card(&c, "Missing disc. Run push-game.sh.", true);
+    game_card(&c, "Game files missing. Run just quest-run on your Mac, then press A.", true);
     assert(text_in(c, 400 * UI_U, 513 * UI_U, legend));   // A RETRY  B QUIT
     assert(text_in(c, 330 * UI_U, 400 * UI_U, legend));
     char reason[256];

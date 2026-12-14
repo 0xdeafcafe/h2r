@@ -13,6 +13,7 @@ use std::path::Path;
 pub struct UiScreen {
     kind: u32,
     focus: u32,
+    disabled: u32,
     row_count: u32,
     prompt_count: u32,
     title: *const c_char,
@@ -66,7 +67,7 @@ pub unsafe extern "C" fn h2quest_ui_draw(
                 Some((l, v)) => (l.to_string(), Some(v.to_string())),
                 None => (label, None),
             };
-            Row { label, value }
+            Row { label, value, disabled: screen.disabled & (1 << i) != 0 }
         })
         .collect();
     let prompts = (0..(screen.prompt_count as usize).min(3))

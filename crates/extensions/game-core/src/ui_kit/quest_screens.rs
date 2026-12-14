@@ -19,11 +19,14 @@ use crate::ui_kit::dialog::{DialogBase, DialogSpec, dialog_view};
 use crate::ui_kit::input::{Glyph, Prompt};
 use crate::ui_kit::preview::{Disc, render_overlay};
 use crate::ui_kit::spec::{PaneText, RowSpec, ScreenSpec};
-use crate::ui_kit::view::{Backing, Opener};
+use crate::ui_kit::view::{Backing, Kind as WidgetKind, Opener};
 
 /// The disc's overlay colour, the fill under every dialog
 /// ([`crate::ui_kit::preview::SYNTHETIC_DIM`]).
 pub const DIM: [u8; 4] = [0, 20, 44, 217];
+/// `pale_blue` (0.388, 0.580, 0.757): the colour of Quick Options' help line
+/// and of a unit that is there but quiet.
+pub const PALE: [u8; 3] = [99, 148, 193];
 /// Pixels to a unit of the game's screen.
 pub const SCALE: usize = 2;
 /// Quick Options' panel in units: 604 by 410.
@@ -44,12 +47,14 @@ pub enum Kind {
 pub struct Row {
     pub label: String,
     pub value: Option<String>,
+    /// Cannot be used now: the bar is an unlit row's, the label and value are
+    /// in pale blue, the dimmer text colour of the dialog's help lines
+    /// (`content/ui/design.yaml` `pale_blue`, [`PALE`]).
+    pub disabled: bool,
 }
 
-/// What a screen says, in the words' own case as the app writes them. A row
-/// that cannot be used is an ordinary row: the kit has no disabled look
-/// (`row.disabled` in `content/ui/design.yaml` is a focusable row, its label
-/// alone), and the app keeps the selection off it.
+/// What a screen says, in the words' own case as the app writes them. The
+/// app keeps the selection off a row that cannot be used.
 #[derive(Clone, Debug)]
 pub struct Screen {
     pub kind: Kind,
@@ -170,6 +175,16 @@ pub fn draw(disc: &Disc, s: &Screen) -> Result<(Vec<u8>, [usize; 2])> {
         }
         v.focus = None;
     }
+    // A row that cannot be used keeps its bar; its label and value take the
+    // help-text blue in place of white (the unfocused alpha stays).
+    for (i, r) in s.rows.iter().enumerate().filter(|(_, r)| r.disabled) {
+        for w in v.widgets.iter_mut() {
+            let mine = w.id == format!("row.{i}.label") || w.id == format!("row.{i}.value");
+            if let (true, WidgetKind::Text { colour, .. }) = (mine, &mut w.kind) {
+                *colour = PALE;
+            }
+        }
+    }
     // The dim is drawn here, over the panel's rectangle only, not over the
     // whole screen: a panel in the world has no screen to dim.
     v.backing = Backing::None;
@@ -247,7 +262,7 @@ mod tests {
     }
 
     fn row(l: &str, v: Option<&str>) -> Row {
-        Row { label: l.into(), value: v.map(String::from) }
+        Row { label: l.into(), value: v.map(String::from), disabled: false }
     }
 
     /// The app menu as `ui_draw.c` lays it out, online or offline, with row
@@ -260,7 +275,7 @@ mod tests {
             status: String::new(),
             name: if offline { "H2 offline" } else { "H2 connected" }.into(),
             about: if offline { "Game controls are off without H2." } else { "The game is paused." }.into(),
-            rows: vec![
+            rows: [
                 row("Resume game", None),
                 row("Recenter", None),
                 row(if offline { "Ask to switch to VR" } else { "Reconnect" }, None),
@@ -269,7 +284,12 @@ mod tests {
                 row("Game menu", None),
                 row("Back to flat screen", None),
                 row("Quit app", None),
-            ],
+            ]
+            .into_iter()
+            .enumerate()
+            // offline: only Recenter, Reconnect, Stats and Quit can be used
+            .map(|(i, r)| Row { disabled: offline && matches!(i, 0 | 4 | 5 | 6), ..r })
+            .collect(),
             focus,
             prompts: vec![('A', "Select".into()), ('B', "Back".into())],
         }
@@ -299,7 +319,7 @@ mod tests {
             ("card-unreachable", card("Cannot reach H2", "Check H2 is open on your Mac.\nAllow USB debugging if asked.", "Try again in 12 s", &[options])),
             ("card-stalled", card("No new picture", "Check H2 on your Mac.\nIf a level is loading, wait.", "Waiting for video for 12 s", &[options])),
             ("game-loading", card("Loading game", "Playing from local storage.\nNo computer or stream needed.", "", &[('S', "Start"), ('S', "Hold to recenter")])),
-            ("game-error", card("Cannot start game", "Game files missing. Run push-game.sh and press A.", "", &[('A', "Retry"), ('B', "Quit")])),
+            ("game-error", card("Cannot start game", "Game files missing. Run just quest-run on your Mac, then press A.", "", &[('A', "Retry"), ('B', "Quit")])),
         ]
     }
 
@@ -308,11 +328,11 @@ mod tests {
         [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
     }
 
-    /// A row that cannot be used is drawn as any other: its bar is the
-    /// unlit row's, and nothing outside the panel or on its frame changes
-    /// between the online and the offline menu.
+    /// A row that cannot be used keeps an unlit row's bar and has only its
+    /// label and value dimmed; nothing else moves between the online and the
+    /// offline menu.
     #[test]
-    fn a_row_that_cannot_be_used_is_an_ordinary_row() {
+    fn a_row_that_cannot_be_used_has_only_its_text_dimmed() {
         let Some(disc) = disc() else { return };
         let (on, [w, h]) = draw(&disc, &menu(false, 3)).unwrap();
         let (off, [w2, h2]) = draw(&disc, &menu(true, 3)).unwrap();
@@ -335,6 +355,32 @@ mod tests {
             // unlit Recenter (1): the same bar
             assert_eq!(bar(&off, 0, y), bar(&off, 1, y), "bar row {y}");
             assert_eq!(bar(&on, 0, y), bar(&off, 0, y), "online and offline bars row {y}");
+        }
+        // dimming the label only: the same menu with every row enabled differs
+        // in a disabled row's label and value, and nowhere else
+        let mut enabled = menu(true, 3);
+        for r in &mut enabled.rows {
+            r.disabled = false;
+        }
+        let (all, _) = draw(&disc, &enabled).unwrap();
+        let disabled = [0usize, 4, 5, 6];
+        for i in 0..8 {
+            let top = (118 - 4 + 26 * i) * SCALE;
+            let differs = (top..top + 26 * SCALE)
+                .any(|y| (0..w).any(|x| px(&off, w, x, y) != px(&all, w, x, y)));
+            assert_eq!(differs, disabled.contains(&i), "row {i}: only a disabled row's text changes");
+            // never in the bar's own columns: x under 40 px is bar and frame, not text
+            for y in top..top + 26 * SCALE {
+                for x in 0..40 {
+                    assert_eq!(px(&off, w, x, y), px(&all, w, x, y), "row {i} bar at {x},{y}");
+                }
+            }
+        }
+        // and nothing outside the rows moves: above the first row and below the last
+        for y in (0..(114 * SCALE)).chain((114 + 26 * 8) * SCALE..h) {
+            for x in 0..w {
+                assert_eq!(px(&off, w, x, y), px(&all, w, x, y), "outside the rows at {x},{y}");
+            }
         }
         // no row is lit when none is focused
         let (none, _) = draw(&disc, &menu(true, usize::MAX)).unwrap(); // focus past the rows: none lit
