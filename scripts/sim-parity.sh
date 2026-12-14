@@ -33,29 +33,27 @@ if ! grep -q $'^sim-parity\t' "$out"; then
   exit "${status/#0/1}"
 fi
 
-python3 -I - "$root/scripts/sim-parity-scenarios.tsv" "$out" <<'EOF'
-import sys
-
-scenarios = []
-for line in open(sys.argv[1]):
-    if line.startswith("#") or line.startswith("scenario\t") or not line.strip():
-        continue
-    s, m, _ticks, _do = line.rstrip("\n").split("\t", 3)
-    scenarios.append((s, m))
-rows = []
-for line in open(sys.argv[2]):
-    if line.startswith("sim-parity\t"):
-        _, m, s, name, status, ticks, detail = line.rstrip("\n").split("\t", 6)
-        rows.append((m, s, name, status, ticks, detail))
-seen = {r[1] for r in rows}
-table = [("map", "scenario", "trace", "result", "ticks", "first divergence")]
-for m, s, name, status, ticks, detail in sorted(rows, key=lambda r: (r[1], r[2])):
-    table.append((m, s or "-", name, status, ticks, "-" if status == "clean" else detail))
-for s, m in scenarios:
-    if s not in seen:
-        table.append((m, s, "-", "not captured", "0", "-"))
-widths = [max(len(r[i]) for r in table) for i in range(5)]
-for r in table:
-    print("  ".join(c.ljust(w) for c, w in zip(r[:5], widths)) + "  " + r[5])
-EOF
+grep $'^sim-parity\t' "$out" | LC_ALL=C sort -t $'\t' -k3,3 -k4,4 -s |
+  awk -F'\t' '
+    function pad(s, w) { while (length(s) < w) s = s " "; return s }
+    function add(a, b, c, d, e, f) { n++; r1[n]=a; r2[n]=b; r3[n]=c; r4[n]=d; r5[n]=e; r6[n]=f
+      if (length(a) > w[1]) w[1]=length(a); if (length(b) > w[2]) w[2]=length(b)
+      if (length(c) > w[3]) w[3]=length(c); if (length(d) > w[4]) w[4]=length(d); if (length(e) > w[5]) w[5]=length(e) }
+    FNR == NR {
+      if ($0 ~ /^#/ || $1 == "scenario" || $0 ~ /^[ \t\r\n]*$/) next
+      ns++; sc[ns] = $1; sm[ns] = $2; next
+    }
+    {
+      detail = $7; for (i = 8; i <= NF; i++) detail = detail "\t" $i
+      seen[$3] = 1
+      rows++
+      pending[rows] = $2 "\t" ($3 == "" ? "-" : $3) "\t" $4 "\t" $5 "\t" $6 "\t" ($5 == "clean" ? "-" : detail)
+    }
+    END {
+      add("map", "scenario", "trace", "result", "ticks", "first divergence")
+      for (i = 1; i <= rows; i++) { split(pending[i], p, "\t"); add(p[1], p[2], p[3], p[4], p[5], p[6]) }
+      for (i = 1; i <= ns; i++) if (!(sc[i] in seen)) add(sm[i], sc[i], "-", "not captured", "0", "-")
+      for (i = 1; i <= n; i++)
+        print pad(r1[i], w[1]) "  " pad(r2[i], w[2]) "  " pad(r3[i], w[3]) "  " pad(r4[i], w[4]) "  " pad(r5[i], w[5]) "  " r6[i]
+    }' "$root/scripts/sim-parity-scenarios.tsv" -
 exit "$status"

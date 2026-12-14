@@ -115,21 +115,16 @@ h2_devices() {
   local json
   json=$(mktemp "${TMPDIR:-/tmp}/h2devices.XXXXXX")
   if xcrun devicectl list devices --quiet --json-output "$json" >/dev/null 2>&1; then
-    /usr/bin/python3 -I - "$json" "$1" "${2:-}" "${3:-}" "${4:-}" <<'EOF'
-import json, sys
-for d in json.load(open(sys.argv[1]))["result"]["devices"]:
-    hw, conn = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
-    if hw.get("platform") != sys.argv[2] or hw.get("reality") == "simulated":
-        continue
-    if conn.get("pairingState") != "paired" or conn.get("tunnelState") == "unavailable":
-        continue
-    name = d["deviceProperties"]["name"]
-    if sys.argv[3] and hw.get("deviceType", "").lower() != sys.argv[3]:
-        continue
-    if sys.argv[4] and sys.argv[4] not in (name, hw.get("udid"), d.get("identifier")):
-        continue
-    print((hw.get("udid") or name) if sys.argv[5] == "id" else name)
-EOF
+    jq -r --arg plat "$1" --arg dtype "${2:-}" --arg want "${3:-}" --arg mode "${4:-}" '
+      .result.devices[]
+      | (.hardwareProperties // {}) as $hw | (.connectionProperties // {}) as $conn
+      | select($hw.platform == $plat and $hw.reality != "simulated")
+      | select($conn.pairingState == "paired" and $conn.tunnelState != "unavailable")
+      | .deviceProperties.name as $name
+      | select($dtype == "" or (($hw.deviceType // "") | ascii_downcase) == $dtype)
+      | select($want == "" or ($want == $name or $want == $hw.udid or $want == .identifier))
+      | if $mode == "id" then (if ($hw.udid // "") != "" then $hw.udid else $name end) else $name end
+    ' "$json"
   fi
   rm -f "$json"
 }
