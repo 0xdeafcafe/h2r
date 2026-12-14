@@ -5,7 +5,7 @@
 # under [a.tuning] applies to both arms.
 out = "results/tune-bots-batch"
 match = "tune-bots-match.toml"
-maps = ["midship", "lockout", "beavercreek", "ascension", "zanzibar"]
+maps = ["midship", "lockout", "halo2/beavercreek", "ascension", "halo2/zanzibar"]
 seeds = [1, 2, 3, 4]
 mode = "arm_swap"
 
