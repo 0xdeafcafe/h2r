@@ -349,6 +349,15 @@ impl Headless {
         self.ctx.io_mut().add_mouse_button_event(b, down);
     }
 
+    /// Puts the mouse at `at` with the left button `down`, for the next
+    /// frame: a test that draws with [`Self::draw`] clicks a widget by
+    /// moving there, pressing and releasing over three frames.
+    pub fn mouse(&mut self, at: [f32; 2], down: bool) {
+        self.mouse = at;
+        self.ctx.io_mut().add_mouse_pos_event(at);
+        self.button(dear_imgui_rs::MouseButton::Left, down);
+    }
+
     pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
         use dear_imgui_rs::MouseButton as M;
         match step {
