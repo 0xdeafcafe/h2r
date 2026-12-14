@@ -7,7 +7,7 @@ use crate::director::{
     templates,
     terrain::{CELLS, SAMPLES, Z_UNITS},
 };
-use forge_shapes::noise::fbm;
+use forge_shapes::noise::{fbm, value};
 
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
@@ -19,6 +19,12 @@ fn window(x: f32, start: f32, rise: f32, fall: f32, end: f32) -> f32 {
 }
 
 impl Layout {
+    /// Local horizontal coordinates, world elevation. A footing built from
+    /// this sample still needs a small sink for the quantised mesh.
+    pub(super) fn ground_height(&self, u: f32, y: f32) -> f32 {
+        self.sample(u, y)[0]
+    }
+
     // The tunnel builder follows the same knots, eight units at a time.
     pub(super) fn bend(&self, u: f32) -> f32 {
         if self.index == MAX_INDEX {
@@ -66,22 +72,50 @@ impl Layout {
         };
         let stone = fbm(379, [x / 20., y / 17., 0.], 3);
         let crag = fbm(13, [x / 41., y / 27., 0.], 4);
-        let edge = ease((y.abs() - 55. + crag * 8.) / 30.);
-        let rim = edge * (24. + stone * 7. + crag * 12.);
+        let grit = value(83, [(x + y * 0.4) / 3.7, (y - x * 0.2) / 2.4, 0.]);
+        // Two displaced scarps, then a broken skyline. A lower shelf
+        // hides the outside edge even from the service deck. Use world
+        // coordinates throughout so either side of a port is identical.
+        let outward = y.abs() + crag * 8. + stone * 3. + grit * 0.5;
+        let toe = ease((outward - 60.) / 6.);
+        let bench = ease((outward + stone * 4. - 70.) / 5.);
+        let ridge = ease((y.abs() - 69.) / 17.);
+        let peak = value(81, [(x + 0.6 * y) / 27., y / 20., 0.]);
+        let rim = toe * (7. + 3. * stone)
+            + bench * (8. + 4. * crag)
+            + ridge * (17. + 10. * peak + 7. * crag + 4. * stone);
+        let edge = (toe * 0.7).max(bench);
         let mut floor = BED + stone * 1.5 + crag * 2.;
         if self.index == 0 {
             let spine = window(u, 36., 74., 102., 140.);
-            floor += spine * (14. + stone * 5.) * (1. - ease((y.abs() - 4.) / 15.));
-            floor += ease((y.abs() - 35.) / 24.) * (9. + stone * 3.);
+            let talus = y.abs() + 3. * stone;
+            floor += spine * (14. + stone * 5.) * (1. - ease((talus - 4.) / 15.));
+            // A high shoulder opens out into a lookout. Across the fork,
+            // two tongues of rock press in against the dry wash, separated
+            // by a flatter cove for turning around.
+            let bank = if y > 0. {
+                35. + 8. * window(u, 48., 75., 110., 127.)
+            } else {
+                42. - 10. * window(u, 29., 45., 55., 71.) - 10. * window(u, 93., 108., 122., 140.)
+            };
+            floor += ease((talus - bank) / 12.) * (10. + stone * 3. + crag * 5.);
+            floor += ease((outward - 47.) / 5.) * (8. + 4. * peak);
         } else {
             let v = y * self.side();
             let d = self.depth();
             let court = window(u, 40., 60., 154., 178.);
-            let cliff = ease((v - d - 10.) / 15.);
-            floor += court * cliff * (23. + crag * 7. + stone * 4.);
+            // The installation occupies a cut in the nearer shelf. The
+            // second rim rises behind the roof, leaving a ledge between.
+            let cut = v - d - 10. + stone * 2. + grit * 0.4;
+            floor += court
+                * (ease(cut / 6.) * (12. + crag * 4.)
+                    + ease((cut - 10. + crag * 4.) / 5.) * (12. + peak * 6. + stone * 4.));
             floor += match self.design.kind {
                 Kind::Freight => court * ease((-v - d - 6.) / 18.) * (17. + stone * 6.),
-                Kind::Shore => -window(u, 8., 58., 145., 188.) * ease((-v - 11.) / 35.) * 6.,
+                Kind::Shore => {
+                    let inlet = window(u, 18., 75., 137., 183.);
+                    -inlet * ease((-v - 10. + 4. * crag) / 36.) * 6.
+                }
                 Kind::Landing => window(u, 25., 48., 135., 178.) * ease((-v - d - 9.) / 12.) * 9.,
             };
             // Continuous ramp foundation, vehicle apron and squad positions.
@@ -89,6 +123,12 @@ impl Layout {
                 * (1. - ease((v - d - 9.) / 5.))
                 * (1. - ease((-v - d - 2.) / 7.));
             floor += (BED - floor) * flat;
+            if self.design.kind == Kind::Shore {
+                // Keep the pier above the strand, with its piles
+                // embedded even at the deepest part of the inlet.
+                let strand = window(u, 70., 114., 130., 158.) * window(-v, 9., 12., 48., 54.);
+                floor += (floor.clamp(-3.8, BED) - floor) * strand;
+            }
             // A raised splitter keeps the two approaches legible.
             let between = (y - (a + b) * 0.5).abs();
             floor += window(u, 20., 38., 48., 62.) * (1. - ease((between - 2.) / 6.)) * 6.;
@@ -99,6 +139,8 @@ impl Layout {
             floor += (-0.06 - floor) * (1. - ease((u.abs().max(y.abs()) - 7.) / 6.));
             // Backstop behind the pad, with no lip under the spawn.
             floor += ease((-u - 7.) / 19.) * (23. + stone * 6.);
+            let lookout = window(u, 67., 78., 102., 115.) * window(y, 25., 29., 39., 46.);
+            floor += (BED + 5. - floor) * lookout;
         }
         // Every port has the same deep notch, backed by solid lining. Rise
         // on both sides to hide the next place and screen the outer edges.
@@ -114,7 +156,7 @@ impl Layout {
         };
         let throat = start.max(end);
         let shoulder = ease(((y - self.bend(u)).abs() - 8.) / 10.);
-        let mouth = BED + shoulder * (23. + stone * 4. + crag * 4.);
+        let mouth = BED + shoulder * (23. + stone * 4. + crag * 4. + peak * 4.);
         // At a seam even a last-bit cancellation in the blend can round
         // the two boundary columns to different quantised heights.
         floor = if throat == 1. {
@@ -126,9 +168,37 @@ impl Layout {
             let pad = ease((u - 166.) / 20.) * (1. - ease((y.abs() - 24.) / 9.));
             floor += (BED - floor) * pad;
             floor += ease((u - 222.) / 25.) * (28. + stone * 5.);
+        } else {
+            // Flat recesses for the two portico rooms. Preserve the
+            // descending wheel tracks where the canyon lines converge.
+            let recess =
+                window(self.len - u, 66., 70., 80., 84.) * window(y.abs(), 4., 6., 14., 18.);
+            floor += (BED - floor) * recess;
         }
-        let road = 1. - ease((dist - 2.4 + stone * 0.7) / 2.);
-        [floor + rim, road, edge.max(throat * shoulder), stone]
+        // A pair of worn tracks feather into rocky shoulders. Restrict
+        // hard paving to the service apron and the interior of the pass.
+        let wear = ease((4.1 - dist + grit * 0.5 + crag * 1.2) / 3.);
+        let tyres = 1. - ease(((dist - 1.3).abs() + grit * 0.08) / 0.65);
+        let ruts = (0.38 + tyres * 0.42 + stone * 0.27 + grit * 0.16).clamp(0., 1.);
+        let apron = if self.index == 0 {
+            0.
+        } else {
+            window(u, 50., 62., 132., 148.)
+                * window(
+                    y * self.side(),
+                    -14.,
+                    -10.,
+                    self.depth() + 2.,
+                    self.depth() + 5.,
+                )
+        };
+        let road = (apron * 0.92).max(throat * (1. - shoulder));
+        let gravel = stone * 0.72
+            + grit * 0.25
+            + crag * 0.22
+            + window(dist, 2., 3.5, 4., 6.) * 0.2
+            + wear * ruts * 0.6;
+        [floor + rim, road, edge.max(throat * shoulder), gravel]
     }
 
     pub(super) fn ground(&self) -> Result<Vec<Patch>, String> {
@@ -137,11 +207,9 @@ impl Layout {
             roles.resolve("role:ground.grass")?,
             roles.resolve("role:ground.rock")?,
             roles.resolve("role:cliff.rock")?,
-            roles.resolve(if self.index == 0 || self.design.kind == Kind::Shore {
-                "role:ground.rock"
-            } else {
-                "starter/human_concrete"
-            })?,
+            // The threshold straddles a port. Keep the same material
+            // there regardless of which destination the Director chose.
+            roles.resolve("starter/forerunner_floor")?,
         ];
         let mut patches = Vec::new();
         let first = if self.index == 0 {
@@ -197,5 +265,60 @@ impl Layout {
             }
         }
         Ok(patches)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::director::live::place::{CANYON, Design, Scale, Side, WIDTH};
+
+    #[test]
+    fn lookout_galleries_and_pier_retain_their_footings() {
+        let canyon = Layout {
+            index: 0,
+            x: 0.,
+            len: CANYON,
+            design: Design::default(),
+        };
+        for u in 78..=102 {
+            for y in 29..=39 {
+                assert!((canyon.ground_height(u as f32, y as f32) - 9.).abs() < 0.001);
+            }
+        }
+        let check_galleries = |layout: &Layout| {
+            for back in 70..=80 {
+                for y in 6..=14 {
+                    for side in [-1., 1.] {
+                        let height =
+                            layout.ground_height(layout.len - back as f32, y as f32 * side);
+                        assert!((height - BED).abs() < 0.001);
+                    }
+                }
+            }
+        };
+        check_galleries(&canyon);
+        for side in [Side::North, Side::South] {
+            for scale in [Scale::Compact, Scale::Wide] {
+                let shore = Layout {
+                    index: 1,
+                    x: CANYON,
+                    len: WIDTH,
+                    design: Design {
+                        kind: Kind::Shore,
+                        side,
+                        scale,
+                        ..Design::default()
+                    },
+                };
+                check_galleries(&shore);
+                for u in 116..=128 {
+                    for y in 12..=48 {
+                        let z = shore.ground_height(u as f32, -shore.side() * y as f32);
+                        assert!((-3.9..=BED + 0.001).contains(&z), "pier at {u}, {y}: {z}");
+                    }
+                }
+            }
+        }
     }
 }
