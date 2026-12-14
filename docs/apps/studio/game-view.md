@@ -649,8 +649,12 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 `play.state` reads where Studio's own game is: `idle`, `booting`,
 `playing` or `warm`. With `keep_game_loaded` (the default) Stop keeps
 the game: at rest when it offers `sim.mount` ([The game at
-rest](#the-game-at-rest)), else paused; the next Play resumes it in
-place. `game.stop` ends it.
+rest](#the-game-at-rest)), else paused. The next Play resumes the same
+game. `game.stop` ends it.
+
+A session pause must end before the spawn wait so the game can
+tick and move the player. A game at rest can move the player on a
+zero-tick frame before mounting the simulation.
 
 ### Bots
 

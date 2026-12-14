@@ -1,7 +1,7 @@
 //! The device picker stays visible during a run. Buttons have the same
 //! stable labels at every width, including in keyboard navigation.
 use super::{LABELS, PLATFORMS, art};
-use crate::theme::{self, Fonts};
+use crate::theme::{self, DeviceMark, Fonts};
 use crate::ui::controls;
 use dear_imgui_rs::Ui;
 
@@ -53,17 +53,17 @@ pub(super) fn picker(ui: &Ui, fonts: &Fonts, active: usize) -> Option<usize> {
         }
         let (brand, owner) = match target {
             crate::device_build::Target::Ios | crate::device_build::Target::Tvos => {
-                ("\u{e001}", "Apple Inc.")
+                (DeviceMark::Apple, "Apple Inc.")
             }
             crate::device_build::Target::Quest | crate::device_build::Target::QuestViewer => {
-                ("\u{e002}", "Meta Platforms, Inc.")
+                (DeviceMark::Meta, "Meta Platforms, Inc.")
             }
-            crate::device_build::Target::Xbox => ("\u{e003}", "Microsoft Corporation"),
+            crate::device_build::Target::Xbox => (DeviceMark::Xbox, "Microsoft Corporation"),
         };
         if hot {
             if ui.is_mouse_hovering_rect([x + 6., y + 5.], [x + 32., y + 31.]) {
                 ui.set_item_tooltip(format!(
-                    "Trademark of {owner}\nIcon from Simple Icons. No endorsement implied."
+                    "{owner} trademark · Simple Icons · No endorsement implied"
                 ));
             } else {
                 ui.set_item_tooltip(format!("{label} · {}", DETAILS[i]));
@@ -90,11 +90,7 @@ pub(super) fn picker(ui: &Ui, fonts: &Fonts, active: usize) -> Option<usize> {
             .build();
         }
         let mid = x + w * 0.5;
-        {
-            let _font = ui.push_font(fonts.device_marks);
-            ui.get_window_draw_list()
-                .add_text([x + 10., y + 9.], theme::TEXT, brand);
-        }
+        brand.draw(ui, fonts, [x + 10., y + 9.]);
         art::draw(
             ui,
             target,
