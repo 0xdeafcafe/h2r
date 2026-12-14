@@ -28,7 +28,7 @@ pub mod scene;
 
 use std::path::Path;
 
-pub use build::{Built, MaterialRow, Options, Report, build};
+pub use build::{Built, IdleNote, MaterialRow, Options, Report, build};
 pub use scene::{Material, Mesh, Picture, Scene, Triangle, Up};
 
 /// What can go wrong.
