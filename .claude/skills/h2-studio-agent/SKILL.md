@@ -76,7 +76,7 @@ to keep: **stop at `review.add`** and hand the item to the owner.
 | Key, picks, Keep, confirm outline, Settle | read them back from `concept.result`, `look.result` |
 | Approving a reference card; `package.enable`, `package.export` | cite cards as `proposed`; leave the rest |
 | A spend confirmation (`confirm`, caps) | report the estimate; never set `confirm: true` |
-| `director.start`, `director.act`, `director.rate`: a run that spends the key or changes the game, and its rating | read `director.status`, `director.plans` and `director.runs`; leave these three to the owner |
+| `director.start`, `director.act`, `director.rate`: a run that opens a model session on the owner's Rush account or changes the game, and its rating | read `director.status`, `director.plans` and `director.runs`; leave these three to the owner |
 
 `review.resolve` refuses `plan_read`, `concept_set`, `look_proposal` and
 an accepted `reference`. `look.accept` and `concept.settle` always refuse
