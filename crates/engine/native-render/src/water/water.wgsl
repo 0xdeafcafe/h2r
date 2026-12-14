@@ -436,16 +436,26 @@ fn fs_main(v: V) -> Out {
         let cube_only = look.reflect.x > 0.5;
         let near = !cube_only && ((lake.z > 0.5 && abs(v.world.z - lake.x) < WATER_MIRROR_REACH) || (lake.z > 1.5 && abs(v.world.z - lake.y) < WATER_MIRROR_REACH));
         var got = vec3<f32>(0.0);
+        // The cube's sun spot is the sun's own glint on a surface that
+        // shows only the cube; a fetch that read the frame (the mirror, a
+        // march's hit) already holds the lit scene, and adding the spot
+        // to it counts the sun twice.
+        var sun_gain = 1.0;
         if (near) {
-            got = xps_ssr_fetch_lake(vec4<f32>(base, 1.0), r).rgb;
+            // The mirror is drawn at the view's own pixels: read it
+            // filtered, with no march (whose binary hit outlines follow its
+            // step count) and no glass boost (`psh::ssr::WGSL_WATER_MIRROR`).
+            got = xps_ssr_water_mirror(r);
+            sun_gain = 0.0;
         } else if (cube_only) {
             // The cube, or the live probe where the frame has one.
             got = base;
         } else {
             let h = xps_ssr_trace(r);
             got = mix(base, h.rgb, h.a);
+            sun_gain = 1.0 - h.a;
         }
-        reflection = water_from_screen(got) + sun;
+        reflection = water_from_screen(got) + sun * sun_gain;
     }
     reflection = reflection * look.modes.w;
 

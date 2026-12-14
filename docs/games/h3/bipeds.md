@@ -100,7 +100,8 @@ extension. See [the research note](notes/2026-12-06-h3-bipeds-research.md#halo-3
 | `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet: distances and the three fall speeds in Halo 2's `+0x140` block (`harmful_falling_distance`, `maximum_falling_distance`, the floats at `+0x5c`), the six damage effects in the `matg` extension |
 | `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet: Halo 2's `+0xd0` damage table (tables, groups, armour modifiers) |
 | `jpt!` | the named `flags`, `stun`, `maximum_stun`, `custom_response_label`, spike radius and bump, forward and outward velocity | retail: `damage_flags` (the bits both games have), `stun` and `maximum_stun` (`+0x34`, `+0x38`), `forward_velocity` to `outward_exponent`; the `jpt!` extension for the rest (choice 3) |
-| `weap +0x354..+0x35c` | melee magnetism angle, range, falloff | the converted `weap` (the weapons lane) |
+| `weap +0x354..+0x35c` | magnetism angle, range, falloff: the aim assist's pull (its flag is `magnitizes_only_when_zoomed`) | the converted `weap`'s `aim_magnetism_angle` and `aim_magnetism_range` (`+0x210`, `+0x214`); Halo 2's melee `magnetism_*` (`+0x19c`) stays at its default, and the falloff has no field |
+| `hlmt +0x94` `targets` | the aim-assist points of a unit or vehicle: marker, size, cone angle, damage section, relevance, lock-on flags and distance | Halo 2's `hlmt +0x68` `targets` (`characters::model_targets`): marker, radius, cone angle, weight and distance as they are; flag bits 0 to 4 (human tracking, plasma tracking, headshot, vulnerable, always plasma tracking; the same bits in both games); a damage section kept when the converted model has it; variant -1; a target whose marker the converted model lacks is left out and named |
 
 Not read: the leap block and the foot, root offset and pivot fields
 (`bipd +0x480..+0x4dc`: AI leaping and animation IK), reanimation, death
@@ -365,6 +366,7 @@ not exact; owner, 2026-12-07):
 | Halo 2's own rules | Halo 2's split of a hit between shield and body, its headshot handling of the `jpt!`'s flags, and its overshield and body rules apply as Halo 2 has them |
 | Precision | Halo 2's x87 arithmetic, not Halo 3's fused single precision |
 | Player traits | the game variant's damage, health and shield options scale Halo 2's damage as for any player (`sim_objects::player_traits` carries speed and gravity only, for the movement step) |
+| The shield impact and overshield look | Halo 2's: the `hlmt` row's shaders (`apply_shield_looks`) draw as variant overlay records while the shield's running sum (`+0xf4`) is above 0, over a model whose parts are Halo 3 materials: `first_person_items::record_loop` takes a family part in a main-walk record with a shader override as a Halo 2 item with the override's shader (`override_sections` compiles every drawn part). Halo 3's own `shit` impact (`has_shield_impact_effect`) has no Halo 2 pass: not converted |
 
 The numbers behind the table above are in [the damage maths
 note](notes/2026-12-06-h3-damage-maths.md), the research record of
@@ -489,8 +491,7 @@ The Spartan's and the Elite's `material_effects` (`foot`) convert as a Halo 2 `f
 
 ## Rules and limits
 
-- Under `movement: halo3`, a biped with Halo 3's data never runs Halo 2's
-  movement maths; its shields and damage are Halo 2's on its own numbers. One without it runs
+- Under `movement: halo3`, a biped with Halo 3's data never runs Halo 2's movement maths; its shields and damage are Halo 2's on its own numbers. One without it runs
   Halo 2's update after a named gap, logged once per definition and listed
   by `check.run` (**Design**).
 - The step runs at the 30 Hz tick; Halo 3's tag values are per second and

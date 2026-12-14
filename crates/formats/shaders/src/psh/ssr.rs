@@ -432,7 +432,7 @@ pub fn wgsl_water() -> String {
         1,
     );
     debug_assert!(declared.contains("    probe: vec4f,") && declared.contains("xps_ssr_lake1") && declared.contains("xps_ssr_probe_samp"), "the rows, mirrors and probe are declared");
-    declared + WGSL_PROBE + WGSL_LAKE
+    declared + WGSL_PROBE + WGSL_LAKE + WGSL_WATER_MIRROR
 }
 
 /// The fetch of an object's marked cube reflection with the live
@@ -524,6 +524,56 @@ fn xps_ssr_fetch_lake(cube: vec4f, r: vec3f) -> vec4f {
     c = mix(c, h.rgb, h.a);
     if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
     return vec4f(c, cube.a);
+}
+"#;
+
+/// The water's own read of a lake mirror (`wgsl_water` only, so the
+/// programs of `WGSL_LAKE` keep their text): the mirror's colour for a
+/// surface at the mirror's height, with no march and no glass boost.
+///
+/// The mirror is drawn at the view's own pixels, so the answer needs no
+/// search: the same lookup as `xps_ssr_fetch_lake`'s, the surface's
+/// reflection moved by the bump's lean, read with a bilinear filter (four
+/// loads of the mirror) in place of the march's quantised hit and a
+/// nearest texel. The water's Fresnel weighs it, so neither the march's
+/// binary hit (whose outline follows the step and bisection count) nor
+/// Glamour's `1 + glass * F` (a boost for glass, which a mirror weighed by
+/// Fresnel does not take twice) touches it: what comes back is a texel
+/// of the mirror or a blend of four, never brighter than the mirror.
+pub(crate) const WGSL_WATER_MIRROR: &str = r#"
+fn xps_ssr_mirror_tap(t: texture_2d<f32>, p: vec2f, lo: vec2i, hi: vec2i) -> vec3f {
+    let q = p - vec2f(0.5);
+    let f = fract(q);
+    let a = vec2i(floor(q));
+    let top = min(hi, vec2i(textureDimensions(t, 0)) - 1);
+    let c00 = textureLoad(t, clamp(a, lo, top), 0).rgb;
+    let c10 = textureLoad(t, clamp(a + vec2i(1, 0), lo, top), 0).rgb;
+    let c01 = textureLoad(t, clamp(a + vec2i(0, 1), lo, top), 0).rgb;
+    let c11 = textureLoad(t, clamp(a + vec2i(1, 1), lo, top), 0).rgb;
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
+fn xps_ssr_water_mirror(r: vec3f) -> vec3f {
+    let lake = xps_ssr.lake;
+    let rect = xps_ssr.rect;
+    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+    let k = ndc + xps_ssr.centre.xy;
+    let w0 = xps_ssr_frag_depth();
+    let p = vec3f(k.x * xps_ssr.proj.x * w0, k.y * xps_ssr.proj.y * w0, w0);
+    let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
+    let z = xps_ssr.centre.z + dot(up, p);
+    let second = lake.z > 1.5 && abs(z - lake.y) < abs(z - lake.x);
+    let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
+    let flat_r = i - 2.0 * dot(i, up) * up;
+    let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
+    let lean = d / max(length(d), 1e-5) - flat_r;
+    let s = xps_frag.xy + vec2f(lean.x, -lean.y) * lake.w * rect.zw * 0.5;
+    let lo = vec2i(rect.xy);
+    let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+    if (second) {
+        return xps_ssr_mirror_tap(xps_ssr_lake1, s, lo, hi);
+    }
+    return xps_ssr_mirror_tap(xps_ssr_lake0, s, lo, hi);
 }
 "#;
 
@@ -646,5 +696,17 @@ mod tests {
             assert!(src.contains("c = mix(c, h.rgb, h.a);"), "{name}: the march's weight");
             assert!(!src.contains("select(m0, m1, second)"), "{name}: no unconditional pair of loads");
         }
+    }
+
+    /// The water's mirror read is a filtered lookup with no march and no
+    /// glass boost, and only the water's module holds it.
+    #[test]
+    fn the_water_reads_its_mirror_filtered_with_no_march_or_boost() {
+        let m = WGSL_WATER_MIRROR;
+        assert!(!m.contains("xps_ssr_trace") && !m.contains("reach.z") && !m.contains("xps_ssr_fresnel"), "{m}");
+        assert_eq!(m.matches("textureLoad(t,").count(), 4, "a bilinear tap is four loads");
+        assert!(m.contains("xps_ssr_mirror_tap(xps_ssr_lake0") && m.contains("xps_ssr_mirror_tap(xps_ssr_lake1"));
+        assert!(wgsl_water().contains("fn xps_ssr_water_mirror("));
+        assert!(!wgsl_lake().contains("xps_ssr_water_mirror"), "the object programs keep their text");
     }
 }

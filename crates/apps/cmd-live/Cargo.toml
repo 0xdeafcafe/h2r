@@ -19,6 +19,8 @@ cmd-h1 = { path = "../cmd-h1", default-features = false }
 # The default data root (`content::store::default_data_root`).
 content-hash.workspace = true
 level-packs.workspace = true
+# The store's Halo 1 and Halo 3 levels (`live_store_levels`).
+level-store.workspace = true
 content.workspace = true
 hs = { workspace = true, optional = true }
 tags = { workspace = true, optional = true }
@@ -40,6 +42,9 @@ forge = { workspace = true, optional = true }
 # `h2 live maps census`: the start gate's census of a map file.
 forge-doc = { workspace = true, optional = true }
 h1-assets = { path = "../../games/h1-assets", optional = true }
+# Halo 1 shader roots and the stored Halo 3 shader (`live_store_looks`): the looks of the store's levels.
+h1-contract = { workspace = true, optional = true }
+h3-tags = { workspace = true, optional = true }
 # Halo 1 objects for the Halo 1 sandbox (`h2 h1 convert --sandbox h1`).
 h1-objects = { path = "../../games/h1-objects", optional = true }
 xbe = { workspace = true, optional = true }
@@ -80,7 +85,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:native-render", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "dep:map-pack", "cmd/desktop", "cmd-h1/desktop"]
+desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:native-render", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-contract", "dep:h3-tags", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "dep:map-pack", "cmd/desktop", "cmd-h1/desktop"]
 
 [dev-dependencies]
 tag-defs-data.workspace = true

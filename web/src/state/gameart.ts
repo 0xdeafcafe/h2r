@@ -6,7 +6,7 @@ import { createEffect, createMemo, createRoot, createSignal } from "solid-js";
 import { mapDisplayName, mapKey, normaliseMask, loadGameArt, resolveMapStem, type GameArt, type GameArtRef, type MapNameSources } from "../lib/gameart";
 import { live } from "./live";
 import { ENGINES, loadCatalog, type Catalog } from "../admin/catalog";
-import { isHalo1 } from "../map/views";
+import { mapGameOf, type OtherGame } from "../map/views";
 
 const [art, setArt] = createSignal<GameArt | null>(null);
 export const gameArt = art;
@@ -39,12 +39,23 @@ export function mapTitle(map: string | null | undefined): string {
   return mapDisplayName(mapStem(map), nameSources(), hasPreview);
 }
 
-/** True when the map is a Halo 1 map converted to run in Halo 2: the art
- *  manifest says so, or its stem is `h1_<map>` (map/views.ts `isHalo1`).
+/** The game a map is from when not Halo 2 (map/views.ts `mapGameOf`):
+ *  the art manifest says so, or its stem carries the game's prefix.
  *  Reactive. */
-export function isHalo1Map(map: string | null | undefined): boolean {
+export function mapGame(map: string | null | undefined): OtherGame | null {
   const stem = artStem(map);
-  return !!stem && isHalo1(stem, art()?.manifest.maps?.[stem]);
+  return stem ? mapGameOf(stem, art()?.manifest.maps?.[stem]) : null;
+}
+
+/** True for a Halo 1 map. Reactive. */
+export function isHalo1Map(map: string | null | undefined): boolean {
+  return mapGame(map) === "halo1";
+}
+
+/** "Halo 1" or "Halo 3" for another game's map, else null. Reactive. */
+export function mapGameLabel(map: string | null | undefined): string | null {
+  const g = mapGame(map);
+  return g === "halo1" ? "Halo 1" : g === "halo3" ? "Halo 3" : null;
 }
 
 /** Test hook: set the game art directly. */

@@ -67,11 +67,12 @@ pub use vfs::level_map::NATIVE;
 
 pub mod preview;
 mod resources;
+mod variant;
 pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 24;
+pub const SANDBOX_BUILD_VERSION: u32 = 26;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -485,11 +486,18 @@ pub fn revision_of(store: &Path, level: &LevelRef, games: &[level_store::key::Ga
 
 /// The id of the built image of `level` under `target`.
 pub fn built_id(level: &LevelRef, built: BuiltInputs, packages: &[Loaded]) -> LevelId {
+    image_id(level, built, packages, None)
+}
+
+fn image_id(level: &LevelRef, built: BuiltInputs, packages: &[Loaded], variant: Option<&str>) -> LevelId {
     LevelId::of(&LevelInputs {
         builders: BUILDERS_VERSION,
         level: level.stem.clone(),
         skeleton: None,
-        assets: Vec::new(),
+        assets: variant
+            .map(|key| ("variant:recipe".to_owned(), Sha256::of(key.as_bytes())))
+            .into_iter()
+            .collect(),
         packages: packages.iter().map(|p| p.package.id).collect::<Vec<PackageId>>(),
         built: Some(built),
     })
@@ -608,7 +616,7 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
-    let Prepared { tagset, tags, parts, applied, formats, homes } = prepare(store, set, level, target)?;
+    let Prepared { tagset, tags, parts, applied, formats, homes } = prepare(store, set, level, target, None)?;
     let (bytes, layout) = tagset.build().map_err(|e| build_error(level, target, e))?;
     check_layout(level, target, &layout)?;
     let raw = layout
@@ -657,7 +665,13 @@ fn check_layout(level: &LevelRef, target: &str, layout: &map::build::BuildLayout
 }
 
 /// Common closure and per-level fixups for the export and runtime paths.
-fn prepare(store: &Path, set: &Resolved, level: &LevelRef, target: &str) -> Result<Prepared, String> {
+fn prepare(
+    store: &Path,
+    set: &Resolved,
+    level: &LevelRef,
+    target: &str,
+    extra_root: Option<&TagKey>,
+) -> Result<Prepared, String> {
     let set = set.for_cache(level.cache_type);
     let fail = |e: &dyn std::fmt::Display| build_error(level, target, e);
     let mut repo = if level.game.is_some() {
@@ -677,6 +691,7 @@ fn prepare(store: &Path, set: &Resolved, level: &LevelRef, target: &str) -> Resu
         index_word_14: level.index_word_14,
     };
     let mut roots = vec![level.globals.clone(), level.scenario.clone()];
+    roots.extend(extra_root.cloned());
     // Sound headers carry indices, not references, into this table.
     let gestalt = TagKey::new(FourCC(*b"ugh!"), tag_writers::sounds::gestalt::DEFAULT_NAME);
     if repo.file(&gestalt).map_err(|e| fail(&e))?.is_some() {
@@ -713,6 +728,13 @@ fn prepare(store: &Path, set: &Resolved, level: &LevelRef, target: &str) -> Resu
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
+    if level.game.is_none() {
+        // A retail Halo 2 level reads each template from its own map's copy
+        // (`TagRepo::for_map`); the Halo 1 shaders it holds are built on the
+        // store's main files (`sandbox_source::templates`).
+        let main = TagRepo::open(store).map_err(|e| fail(&e))?;
+        src.pin_templates_to(Box::new(main));
+    }
     src.prepare_materials(store).map_err(|e| fail(&e))?;
     if level.game.is_some() && level.cache_type == CacheType::Campaign {
         src.campaign_seats(store).map_err(|e| fail(&e))?;
@@ -1007,8 +1029,17 @@ fn assemble_strict(
     strict: &BTreeSet<String>,
     hashes: &mut InputHashes,
 ) -> Result<Assembled, String> {
+    assemble_with(req, strict, hashes, None)
+}
+
+fn assemble_with(
+    req: &Request<'_>,
+    strict: &BTreeSet<String>,
+    hashes: &mut InputHashes,
+    recipe: Option<variant::Recipe<'_>>,
+) -> Result<Assembled, String> {
     // Only resource caches and files without a level manifest use the file backend.
-    if retail_native(req.store, req.sandboxes, req.level, req.sandbox)? {
+    if recipe.is_none() && retail_native(req.store, req.sandboxes, req.level, req.sandbox)? {
         let l = crate::level::assemble(req.store, req.images, req.packages, req.level)?;
         let id = l.id;
         let sandbox = req
@@ -1034,7 +1065,8 @@ fn assemble_strict(
     let sandboxes = with_target(req.sandboxes.for_cache(level.cache_type), &target)?;
     let inputs = built_inputs_with(req.store, req.sandboxes, &level, &target, hashes)?;
     let revision = inputs.revision.clone();
-    let id = built_id(&level, inputs, req.packages);
+    let id = image_id(&level, inputs, req.packages, recipe.as_ref().map(|r| r.key));
+    let served_name = recipe.as_ref().map_or(level.stem.as_str(), |r| r.alias);
     let raw_root = req.store.join("raw");
     let entry_of = |s: &crate::sandbox::Sandbox| -> Result<ImageEntry, String> {
         let starting = s
@@ -1046,7 +1078,7 @@ fn assemble_strict(
             })
             .collect();
         Ok(ImageEntry {
-            level: level.stem.clone(),
+            level: served_name.to_owned(),
             sandbox: s.id.clone(),
             health: game_word(s.health).into(),
             hud: game_word(s.hud).into(),
@@ -1065,6 +1097,9 @@ fn assemble_strict(
         open_image(req.images, &raw_root, &id),
         read_entry(req.images, &id),
     ) {
+        if entry.level != served_name {
+            return Err(err(&level.stem, "the cached image belongs to another alias"));
+        }
         // The same package can be installed in one set and baked in
         // another. A cached refusal cannot silence a strict build.
         if let Some(r) = entry.map_items.as_ref().and_then(|m| {
@@ -1084,7 +1119,11 @@ fn assemble_strict(
             entry: Some(entry),
         });
     }
-    let built = prepare(req.store, req.sandboxes, &level, &target)?;
+    let variant = recipe
+        .map(|r| r.bind(&level, sandbox))
+        .transpose()?;
+    let root = variant.as_ref().map(|v| &v.unit);
+    let built = prepare(req.store, req.sandboxes, &level, &target, root)?;
     let resources = built.tagset.build_resources().map_err(|e| build_error(&level, &target, e))?;
     check_layout(&level, &target, &resources.layout)?;
     let mut entry = entry_of(sandbox)?;
@@ -1096,8 +1135,11 @@ fn assemble_strict(
     } else {
         None
     };
-    let (skel, ext) = resources::image(resources, patch, &raw_root)
-        .map_err(|e| err(&level.stem, e))?;
+    let (skel, ext) = match variant {
+        Some(v) => v.image(resources, patch, &raw_root),
+        None => resources::image(resources, patch, &raw_root),
+    }
+    .map_err(|e| err(&level.stem, e))?;
     entry.formats = built.formats.words();
     entry.homes = built.homes;
     std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
@@ -1348,6 +1390,24 @@ impl SandboxLevels {
         vfs::level_map::SharedBuilds(Arc::new(std::sync::Mutex::new(self)))
     }
 
+    fn report(&self, level: &str, a: &Assembled) {
+        if let Some(mut record) = a.entry.as_ref().and_then(|e| e.map_items.clone()) {
+            record.prepared = true;
+            if !record.packages.is_empty() {
+                record.key = a.id.to_string();
+                record.builds = u32::from(a.built);
+                record.hits = u32::from(!a.built);
+            }
+            let name = level_store::key::split_qualified(level)
+                .map_or_else(|| level.to_ascii_lowercase(), |(game, bare)| game.map_name(bare));
+            for refusal in &record.refused {
+                eprintln!("packages: level {name}: {refusal}");
+            }
+            crate::rewrite::merge(&self.served, &name, record);
+        }
+        self.told(level, a.entry.as_ref());
+    }
+
     fn image_of(a: Assembled) -> Option<vfs::store_map::LevelImage> {
         a.image.map(|i| vfs::store_map::LevelImage {
             id: a.id.to_string(),
@@ -1386,21 +1446,7 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
             packages: &self.packages,
         };
         let a = assemble_strict(&req, &self.strict, &mut self.hashes)?;
-        if let Some(mut record) = a.entry.as_ref().and_then(|e| e.map_items.clone()) {
-            record.prepared = true;
-            if !record.packages.is_empty() {
-                record.key = a.id.to_string();
-                record.builds = u32::from(a.built);
-                record.hits = u32::from(!a.built);
-            }
-            let name = level_store::key::split_qualified(level)
-                .map_or_else(|| level.to_ascii_lowercase(), |(game, bare)| game.map_name(bare));
-            for refusal in &record.refused {
-                eprintln!("packages: level {name}: {refusal}");
-            }
-            crate::rewrite::merge(&self.served, &name, record);
-        }
-        self.told(level, a.entry.as_ref());
+        self.report(level, &a);
         Ok(Self::image_of(a))
     }
 

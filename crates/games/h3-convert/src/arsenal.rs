@@ -307,14 +307,19 @@ pub const WEAPON_FIELDS: &[(&str, &str)] = &[
     ("heat_loss_per_second", "heat_loss_per_second"),
     ("heat_illumination", "heat_illumination"),
     ("overheated_heat_loss_per_second", "overheated_heat_loss_per_second"),
-    ("magnetism_angle", "magnetism_angle"),
-    ("magnetism_range", "magnetism_range"),
     ("damage_pyramid_angles", "damage_pyramid_angles"),
     ("damage_pyramid_depth", "damage_pyramid_depth"),
     ("magnification_levels", "magnification_levels"),
     ("magnification_range", "magnification_range"),
     ("autoaim_angle", "autoaim_angle"),
     ("autoaim_range", "autoaim_range"),
+    // Halo 3's magnetism is the aim assist's pull (`magnitizes_only_when_zoomed`
+    // is its flag), Halo 2's `aim_magnetism_*` at `+0x210`. Halo 2's
+    // `magnetism_*` at `+0x19c` is the melee lunge's, which Halo 3's tag has
+    // no field for: it stays at the default. The two falloff ranges have no
+    // Halo 2 field.
+    ("aim_magnetism_angle", "magnetism_angle"),
+    ("aim_magnetism_range", "magnetism_range"),
     ("deviation_angle", "deviation_angle"),
     ("movement_penalized", "movement_penalized"),
     ("forward_movement_penalty", "forward_movement_penalty"),
@@ -810,6 +815,68 @@ pub const RESPONSE_ELEMENT_FIELDS: &[(&str, &str)] = &[
     ("parallel_friction", "parallel_friction"),
     ("perpendicular_friction", "perpendicular_friction"),
 ];
+
+/// Halo 2's `foot` kind of a projectile's response word 0: the impact
+/// effect set (`0xfd7d0`) a projectile hit asks for is kind `15 + word`
+/// (`projectile_hit::impact::arms`, ids `0x0f` to `0x14`: words 0 to 5), one
+/// element per global material. Retail weapons' feet hold their impacts there.
+pub const FOOT_FIRST_RESPONSE_KIND: usize = 15;
+/// Kinds of a retail weapon `foot` (the smg's has 21).
+pub const FOOT_KINDS: usize = 21;
+
+/// One effect a projectile plays on impact with a material: the global
+/// material (name and index), the response words (first, potential) its
+/// response row answers a hit with, and the converted effect.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImpactEffect {
+    pub material: String,
+    pub index: i16,
+    pub words: [i64; 2],
+    pub effect: TagKey,
+}
+
+/// The projectile's material effects `foot` (`obje +0x54`): each impact
+/// effect under the kind its response word asks for (both words, when the
+/// potential response differs), as an element of that material. `None` when
+/// no effect lands on a kind Halo 2 asks for. Halo 2 answers no impact effect
+/// while the projectile has no `foot` (`docs/games/h1/objects/rebuild-effects.md`,
+/// "Projectile impact effects").
+pub fn impact_foot(effects: &[ImpactEffect]) -> Result<Option<(Block, Refs)>> {
+    let d = def(b"foot");
+    let (kd, ed) = (child(d, "effects"), child(d, "effects.effects"));
+    let mut refs = Refs::new();
+    let mut kinds: Vec<Vec<Record>> = (0..FOOT_KINDS).map(|_| Vec::new()).collect();
+    let mut placed: BTreeSet<(usize, i16)> = BTreeSet::new();
+    for e in effects {
+        for word in e.words {
+            let Some(kind) = usize::try_from(word).ok().filter(|w| *w <= 5).map(|w| FOOT_FIRST_RESPONSE_KIND + w).filter(|k| *k < FOOT_KINDS) else {
+                continue;
+            };
+            if !placed.insert((kind, e.index)) {
+                continue;
+            }
+            let mut x = defs::default_record(ed);
+            set(&mut x, "effect", Val::tag(FourCC(*b"effe"), refs.id(&e.effect)))?;
+            set(&mut x, "material", Val::text(&e.material))?;
+            put(&mut x, "material_index", Num::Int(i64::from(e.index)))?;
+            // 1 on every retail effect element seen.
+            set(&mut x, "sweetener_mode", Val::Enum(1))?;
+            kinds[kind].push(x);
+        }
+    }
+    if placed.is_empty() {
+        return Ok(None);
+    }
+    let mut out = Vec::new();
+    for effects in kinds {
+        let mut k = defs::default_record(kd);
+        set(&mut k, "effects", Val::Block(effects))?;
+        out.push(k);
+    }
+    let mut r = defs::default_record(d);
+    set(&mut r, "effects", Val::Block(out))?;
+    Ok(Some((built(d, &r)?, refs)))
+}
 
 /// A trigger's Halo 2 behaviour for Halo 3's, the value Halo 2's trigger
 /// loop runs (docs/games/h3/weapons.md, "Triggers"): spew, latch,
@@ -2094,6 +2161,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let ed = child(d, "material_responses");
         let mut dropped = Vec::new();
         let mut indices: Vec<i16> = Vec::new();
+        // Each material's response words (first, potential), by global material index.
+        let mut words: Vec<[i64; 2]> = Vec::new();
         for e in elements(s, "material_responses")? {
             let sid = int(e, "global_material_name")? as u32;
             let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
@@ -2110,6 +2179,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             indices.push(index);
             copy(&mut x, e, RESPONSE_ELEMENT_FIELDS)?;
             let potential = response(int(e, "potential_response")?).unwrap_or(resp);
+            words.push([resp, potential]);
             put(&mut x, "potential_response", Num::Int(potential))?;
             put(&mut x, "potential_flags", Num::Int(int(e, "response_flags")? & 0x3))?;
             responses.push(x);
@@ -2120,13 +2190,17 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 format!("material responses with no Halo 2 global material or response, left out: {}", dropped.join(", ")),
             );
         }
-        // The `foot`'s effect for a material is the response's `effect`; a
-        // material Halo 3 only has an effect for gets an impact response.
+        // The `foot`'s effect for a material is the response's `effect` and
+        // goes in the projectile's `foot` ([`impact_foot`]); a material
+        // Halo 3 only has an effect for gets an impact response.
+        let mut impacts: Vec<ImpactEffect> = Vec::new();
         for (material, index, effect) in self.material_effects(&key, s)? {
             let val = Val::tag(FourCC(*b"effe"), refs.id(&effect));
             if let Some(at) = indices.iter().position(|&i| i == index) {
+                impacts.push(ImpactEffect { material: material.clone(), index, words: words[at], effect: effect.clone() });
                 set(&mut responses[at], "effect", val)?;
             } else {
+                impacts.push(ImpactEffect { material: material.clone(), index, words: [0, 0], effect: effect.clone() });
                 let mut x = defs::default_record(ed);
                 put(&mut x, "response", Num::Int(0))?;
                 put(&mut x, "chance", Num::Float(1.0))?;
@@ -2136,10 +2210,18 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 put(&mut x, "material", Num::Int(index as i64))?;
                 set(&mut x, "effect", val)?;
                 indices.push(index);
+                words.push([0, 0]);
                 responses.push(x);
             }
         }
         set(&mut r, "material_responses", Val::Block(responses))?;
+        // Halo 2 plays a projectile's impact effect only from the `foot` at `obje +0x54`
+        // ([`impact_foot`]); the response's own `effect` is not read on an impact.
+        if let Some((root, foot_refs)) = impact_foot(&impacts)? {
+            let foot = TagKey::new(FourCC(*b"foot"), format!("{}_impact", key.path));
+            self.push(Out { key: foot.clone(), root, raw: Vec::new(), refs: foot_refs });
+            set(&mut r, "object.material_effects", Val::tag(FourCC(*b"foot"), refs.id(&foot)))?;
+        }
         projectile_extension(&mut r, s)?;
         let contrails = self.projectile_contrails(&key, s);
         if !contrails.is_empty() {

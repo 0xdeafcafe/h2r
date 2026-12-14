@@ -375,10 +375,16 @@ impl hooks::Feature for H1Health {
                     else {
                         return;
                     };
-                    eprintln!(
-                        "{}",
-                        restore_line(object, before, o.cpu.eax & 0xff != 0, mode())
-                    );
+                    // A body standing on a pack it can't use is refused every
+                    // tick: one line per body until a pack restores one.
+                    static LAST_REFUSED: std::sync::atomic::AtomicU32 =
+                        std::sync::atomic::AtomicU32::new(u32::MAX);
+                    let restored = o.cpu.eax & 0xff != 0;
+                    let mark = if restored { u32::MAX } else { object };
+                    let was = LAST_REFUSED.swap(mark, Ordering::Relaxed);
+                    if restored || was != object {
+                        eprintln!("{}", restore_line(object, before, restored, mode()));
+                    }
                 });
         }
         {

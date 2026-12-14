@@ -2,7 +2,7 @@
 // `bun run build`. Not a test (bunfig.toml roots `bun test` at ./test).
 //
 //   bun run bench:viewer [--games ID,ID] [--server URL] [--runs N]
-//                        [--throttle MBIT] [--seconds S] [--chrome PATH] [--out FILE]
+//                        [--throttle MBIT] [--pre JS] [--why] [--shots DIR] [--seconds S] [--chrome PATH] [--out FILE]
 //
 // Serves the built site (dist/) on a loopback port, forwarding the API
 // (/v1) and the art manifest (/art) to --server (default
@@ -23,8 +23,11 @@
 //           programs, geometries and textures (renderer.info, every pass of
 //           a frame summed), and CPU ms per frame in update() (everything
 //           but drawing) and in draw() (three.js's submission; not GPU time),
-//           median and 95th percentile; and the JS heap. With AO on (the
+//           median and 95th percentile; GPU ms per frame from a timer query
+//           (NaN where the browser has none); frames drawn per second
+//           while paused and untouched; and the JS heap. With AO on (the
 //           default) and off.
+// --pre JS runs JS (with `s` the scene) before measuring, to try a setting.
 // --throttle limits the network (Mbit/s, 20 ms latency) for the load runs.
 // Nothing here writes into the repository unless --out names a file there.
 
@@ -69,7 +72,7 @@ function serve(upstream: string) {
 }
 
 interface Load { firstFrame: number; textured: number; requests: number; bytes: number; byKind: Record<string, { n: number; bytes: number }> }
-interface FrameStats { census?: Record<string, { meshes: number; groups: number; tris: number }>; frames: number; calls: number; triangles: number; programs: number; geometries: number; textures: number; updateMs: [number, number]; drawMs: [number, number]; heapMB: number }
+interface FrameStats { census?: Record<string, { meshes: number; groups: number; tris: number }>; frames: number; calls: number; triangles: number; programs: number; geometries: number; textures: number; updateMs: [number, number]; drawMs: [number, number]; gpuMs: [number, number]; idleFps: number; why?: Record<string, number>; heapMB: number }
 
 const median = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)]! : NaN; };
 const p95 = (xs: number[]) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * 0.95))]! : NaN; };
@@ -152,6 +155,8 @@ async function main() {
           await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
           const profile = process.argv.includes("--profile");
           if (profile) { await send("Profiler.enable"); await send("Profiler.setSamplingInterval", { interval: 200 }); await send("Profiler.start"); }
+          if (arg("--pre")) { await evaluate(send, `(async () => { const s = window.h2Viewer; ${arg("--pre")}; s.invalidate(); })()`); await Bun.sleep(500); }
+          if (arg("--shots")) await shoot(send, arg("--shots")!, id);
           const ao = await measureFrames(send, seconds, true);
           if (profile) printProfile((await send("Profiler.stop")).profile);
           frame = { ao, noAo: await measureFrames(send, seconds, false) };
@@ -176,6 +181,22 @@ async function main() {
     await chrome.proc.exited;
     rmSync(profile, { recursive: true, force: true });
     server.stop(true);
+  }
+}
+
+/** --shots DIR: the replay paused 30% in with everything at rest, as PNGs (AO on and off) for pixel diffs (bench/diff.ts). */
+async function shoot(send: (m: string, p?: object) => Promise<any>, dir: string, id: string) {
+  await evaluate(send, `(async () => {
+    const pos = document.querySelector('input[aria-label="Replay position"]');
+    if (pos) { pos.value = String(Math.round(+pos.min + (+pos.max - +pos.min) * 0.3)); pos.dispatchEvent(new Event('input', { bubbles: true })); }
+    await new Promise(r => setTimeout(r, 1500));
+    const b = document.querySelector('.replay-bar button.play');
+    if (b && b.getAttribute('aria-label') === 'Pause') b.click();
+  })()`);
+  for (const ao of (process.argv.includes("--noao-first") ? [false, true] : [true, false])) {
+    await evaluate(send, `(async () => { window.h2Viewer.setAo(${ao}); window.h2Viewer.invalidate(); await new Promise(r => setTimeout(r, 5000)); })()`);
+    const shot = await send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(dir, `${id}-${ao ? "ao" : "noao"}.png`), Buffer.from(shot.data, "base64"));
   }
 }
 
@@ -205,7 +226,26 @@ async function measureFrames(send: (m: string, p?: object) => Promise<any>, seco
     const up = [], dr = [], counts = [];
     const update = s.update, draw = s.draw;
     let inDraw = 0;
-    s.draw = function (...a) { info.reset(); const t = performance.now(); draw.apply(this, a); inDraw = performance.now() - t; counts.push([info.render.calls, info.render.triangles]); };
+    // GPU time per frame, where the browser offers a timer query (a null otherwise).
+    const gl = s.renderer.getContext();
+    const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+    const pending = [], gpu = [];
+    const harvest = () => {
+      while (pending.length) {
+        const q = pending[0];
+        if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+        if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) gpu.push(gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6);
+        gl.deleteQuery(pending.shift());
+      }
+    };
+    s.draw = function (...a) {
+      info.reset();
+      let q = null;
+      if (ext) { harvest(); q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }
+      const t = performance.now(); draw.apply(this, a); inDraw = performance.now() - t;
+      if (q) { gl.endQuery(ext.TIME_ELAPSED_EXT); pending.push(q); }
+      counts.push([info.render.calls, info.render.triangles]);
+    };
     s.update = function (...a) { inDraw = -1; const t = performance.now(); update.apply(this, a); const all = performance.now() - t; if (inDraw >= 0) { dr.push(inDraw); up.push(all - inDraw); } };
     // Play from the same place each time: 30% in.
     const pos = document.querySelector('input[aria-label="Replay position"]');
@@ -216,6 +256,19 @@ async function measureFrames(send: (m: string, p?: object) => Promise<any>, seco
     const end = performance.now() + ${seconds * 1000};
     while (performance.now() < end) { s.invalidate(); await new Promise(r => requestAnimationFrame(r)); }
     if (play && play.getAttribute('aria-label') === 'Pause') play.click();
+    // Paused and untouched: frames drawn in two seconds (after four to settle: the
+    // eased aim and legs take a few seconds to come to rest).
+    await new Promise(r => setTimeout(r, 4000));
+    const idle0 = counts.length;
+    // With --why: where the scene is told to redraw while paused (call sites in the built chunk).
+    const why = {};
+    if (${process.argv.includes("--why")}) {
+      let v = s.dirty;
+      Object.defineProperty(s, "dirty", { get() { return v; }, set(x) { if (x) { const k = (new Error().stack.split("\\n")[2] || "").trim().replace(/^.*\\//, ""); why[k] = (why[k] || 0) + 1; } v = x; } });
+    }
+    await new Promise(r => setTimeout(r, 2000));
+    const idleFrames = counts.length - idle0;
+    if (${process.argv.includes("--why")}) for (const [k, pl] of s.players) { const an = pl.biped?.animator; if (!an) continue; const cur = an.loop ? an.actions.get(an.loop) : null; why["player " + k] = JSON.stringify({ loop: an.loop, w: [...an.weights], shot: !!an.shot, ts: cur?.timeScale, time: cur?.time, posed: an.posed, pitch: an.pitch, twist: an.twist }); }
     s.update = update; s.draw = draw; info.autoReset = true;
     // Where the draw calls go: visible meshes by the scene child they are under.
     const census = {};
@@ -234,14 +287,15 @@ async function measureFrames(send: (m: string, p?: object) => Promise<any>, seco
       });
     }
     const mem = info.memory, heap = performance.memory ? performance.memory.usedJSHeapSize : 0;
-    return { up, dr, counts, programs: info.programs.length, geometries: mem.geometries, textures: mem.textures, heap, census };
+    await new Promise(r => setTimeout(r, 300)); if (ext) harvest();
+    return { why, idleFrames, up, dr, gpu, counts, programs: info.programs.length, geometries: mem.geometries, textures: mem.textures, heap, census };
   })()`;
   const r = await evaluate(send, script);
   const calls = r.counts.map((c: number[]) => c[0]), tris = r.counts.map((c: number[]) => c[1]);
   const round = (x: number) => Math.round(x * 100) / 100;
   return {
     frames: r.up.length, calls: median(calls), triangles: median(tris), programs: r.programs, geometries: r.geometries, textures: r.textures,
-    updateMs: [round(median(r.up)), round(p95(r.up))], drawMs: [round(median(r.dr)), round(p95(r.dr))], heapMB: round(r.heap / 1048576), census: r.census,
+    updateMs: [round(median(r.up)), round(p95(r.up))], drawMs: [round(median(r.dr)), round(p95(r.dr))], gpuMs: [round(median(r.gpu)), round(p95(r.gpu))], idleFps: r.idleFrames / 2, why: r.why, heapMB: round(r.heap / 1048576), census: r.census,
   };
 }
 
@@ -271,7 +325,8 @@ function report(id: string, r: any) {
   for (const [name, f] of [["AO on", r.frame?.ao], ["AO off", r.frame?.noAo]] as Array<[string, FrameStats | undefined]>) {
     if (!f) continue;
     if (process.argv.includes("--census") && f.census) for (const [k, c] of Object.entries(f.census).sort((a, b) => b[1].groups - a[1].groups)) console.log(`        ${k.slice(0, 40).padEnd(40)} ${String(c.meshes).padStart(5)} meshes ${String(c.groups).padStart(5)} draws ${String(c.tris).padStart(8)} tris`);
-    console.log(`  ${name.padEnd(6)} ${f.frames} frames: ${f.calls} draw calls, ${f.triangles} triangles, ${f.programs} programs, ${f.geometries} geometries, ${f.textures} textures; update ${f.updateMs[0]} ms (p95 ${f.updateMs[1]}), draw ${f.drawMs[0]} ms (p95 ${f.drawMs[1]}); heap ${f.heapMB} MB`);
+    if (process.argv.includes("--why")) console.log(`        paused redraws asked for by: ${JSON.stringify(f.why)}`);
+    console.log(`  ${name.padEnd(6)} ${f.frames} frames: ${f.calls} draw calls, ${f.triangles} triangles, ${f.programs} programs, ${f.geometries} geometries, ${f.textures} textures; update ${f.updateMs[0]} ms (p95 ${f.updateMs[1]}), draw ${f.drawMs[0]} ms (p95 ${f.drawMs[1]}), gpu ${f.gpuMs[0]} ms (p95 ${f.gpuMs[1]}); paused ${f.idleFps} fps; heap ${f.heapMB} MB`);
   }
 }
 

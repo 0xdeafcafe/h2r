@@ -2967,6 +2967,9 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
     let mut bsp_layers: BTreeMap<usize, BspLayers> = BTreeMap::new();
     let mut bsp_names = BTreeMap::new();
     let mut looks = Looks::default();
+    // A store level's pictures are in its texture packs (`live_store_looks`).
+    let packs = m.halo1.as_ref().map(|h| h.packs.as_slice()).unwrap_or_default();
+    let _packs = crate::live_store_looks::activate(packs);
     for (i, bsp_id) in scenario_bsps(&mut map)?.into_iter().enumerate() {
         if let Some(n) = map.tag(bsp_id).ok().and_then(|t| t.name.clone()) {
             bsp_names.insert(i, n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string());
@@ -3233,9 +3236,14 @@ fn halo1_kind(m: &MapFile) -> Option<MapKind> {
 /// [`extract`] for the given maps only.
 pub fn extract_maps(disc: &Disc, maps: &[(&MapFile, MapKind)], out: &Path) -> Extracted {
     // A Halo 1 map's manifest entry says so, and names it.
-    let halo1: HashMap<String, String> = maps
+    // A store level (`crate::live_store_levels`) names its own game.
+    let halo1: HashMap<String, (String, String)> = maps
         .iter()
-        .filter_map(|(m, _)| Some((m.name().to_string(), m.halo1.as_ref()?.name.clone())))
+        .filter_map(|(m, _)| {
+            let h = m.halo1.as_ref()?;
+            let game = h.game.clone().unwrap_or_else(|| crate::live_halo1::GAME.to_string());
+            Some((m.name().to_string(), (h.name.clone(), game)))
+        })
         .collect();
     // A mod's entry carries its package's name, MapId, base and hash.
     let mods: HashMap<String, crate::live_mods::ModInfo> = maps
@@ -3259,7 +3267,21 @@ pub fn extract_maps(disc: &Disc, maps: &[(&MapFile, MapKind)], out: &Path) -> Ex
                         ..Default::default()
                     };
                     let key = format!("map/{}/geometry", m.name());
-                    let done = load_level(disc, m, kind, &mut stats).and_then(|mut level| {
+                    // A map in another game's tag formats (a store level) may
+                    // hit a reader that assumes Halo 2's: that is a gap in
+                    // the manifest's `skipped`, not a dead build.
+                    let loaded_level = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        load_level(disc, m, kind, &mut stats)
+                    }))
+                    .unwrap_or_else(|p| {
+                        let why = p
+                            .downcast_ref::<String>()
+                            .map(String::as_str)
+                            .or_else(|| p.downcast_ref::<&str>().copied())
+                            .unwrap_or("a reader panicked");
+                        Err(anyhow::anyhow!("the extractor panicked: {why}"))
+                    });
+                    let done = loaded_level.and_then(|mut level| {
                         stats.looks = level.looks.looks.len();
                         let dir = out.join("map").join(&level.stem);
                         fs::create_dir_all(dir.join("views"))?;
@@ -3344,10 +3366,12 @@ pub fn extract_maps(disc: &Disc, maps: &[(&MapFile, MapKind)], out: &Path) -> Ex
             views: None,
             kind: Some(level.kind),
             bsps: Some(level.bsps.len()),
-            game: halo1
-                .contains_key(&level.stem)
-                .then(|| crate::live_halo1::GAME.to_string()),
-            name: halo1.get(&level.stem).filter(|n| !n.is_empty()).cloned(),
+            game: halo1.get(&level.stem).map(|(_, game)| game.clone()),
+            name: halo1
+                .get(&level.stem)
+                .map(|(name, _)| name)
+                .filter(|n| !n.is_empty())
+                .cloned(),
             ..Default::default()
         };
         if let Some(info) = mods.get(&level.stem) {

@@ -71,8 +71,10 @@ bytes on the wire, ms to the first frame with the level and to fully
 textured; median of cold runs, then one warm) and, with the replay
 playing, draw calls, triangles and CPU ms per frame in `update()` and in
 `draw()` (three.js's submission, not GPU time), with AO on and off.
-`--profile` adds the functions the page spent its time in; `--census`
-the visible meshes; `--timeline` every request. `?perf` puts the scene on
+It also reports GPU ms per frame (a timer query) and the frames a second
+a paused view draws. `--profile` adds the functions the page spent its time in; `--census`
+the visible meshes; `--timeline` every request; `--why` what asks a paused
+view to redraw; `--pre JS` runs JS on the scene before measuring. `?perf` puts the scene on
 `window.h2Viewer`; the scene marks `h2-viewer:first-map-frame` and
 `h2-viewer:textured` with User Timing. On a 10-core Mac (cold, cache
 off; load times swing with the network, by a second or two):
@@ -96,13 +98,22 @@ bipeds' feet (`ground.ts`) go to a grid of the level's triangles
 update's 12 to 18 ms spikes on a campaign level); pictures sixteen at a
 time (each is a round trip of 100 to 300 ms to the art host, so six at a
 time was latency-bound: a campaign level's 197 took 12 s), and models
-after the level. What is left, by the profile: the shadow pass redraws
-every caster each frame though the level never moves (about half the
-remaining draw calls; a cached static shadow map would halve them), and
-three's per-object program checks (`getProgram`) between skinned and
-plain meshes in that pass. A campaign level with its AI is ~1900 draw
+after the level. The sun's shadow map keeps the level's casters
+(`web/src/viewer/shadowcache.ts`: drawn again only when the level, zones,
+sun, height cut or opening sweep change) and draws only the moving casters
+each frame; the occlusion is worked out at half size each way
+(`AO_SCALE`, `aopass.ts`). What is left, by the profile: three's per-object
+program checks (`getProgram`) between skinned and plain meshes. A campaign level with its AI is ~1900 draw
 calls, of which the AI's skinned meshes are about 450 (223 meshes, drawn
 and shadowed).
+
+A paused or resting view draws only what changed: ambient motion alone
+(water, weather, a model's clip running by itself) at about 30 frames a
+second (`AMBIENT_FRAME_MS` in `scene.ts`), nothing at all when the game's
+own animation pins every pose. A page opened on the 3D view loads the
+viewer's chunk at once and the other route chunks after the level's
+pictures (`web/src/index.tsx`). Numbers and what was left undone:
+[viewer perf, 2026-12-14](../../notes/2026-12-14-viewer-perf.md).
 
 `web/src/viewer/textures3d.ts` keeps both materials of every textured
 mesh (the look and the class material its primitive's `flat` names), so
@@ -212,6 +223,68 @@ with the Halo 2 disc's shared maps.
   they do not decompile, no BSP is flagged cinematic and the level lists
   `map/<stem>/cinematic` under `skipped` (all its BSPs are drawn). Nothing
   of the maps is in the repository; the tests build invented packages.
+
+### Store levels
+
+The Halo 1 and Halo 3 levels the tag store builds (`<data>/tags/<game>/levels/<stem>.toml`,
+[asset-store.md](../../../games/h1/asset-store.md)) get the same art as the
+disc's maps, extracted by the same code (`live_store_levels`). Each level's
+image is built as the game builds it
+(`SandboxLevels::image`, a hit when the game or Studio built it already) and
+opened as the game opens it (`vfs::store_map::open_image`); the extractor
+reads maps from files, so `live_store_levels::write` lays each image down
+under `<data>/live-art-levels/` for the run and removes it after.
+
+- **Names.** A level is keyed by its qualified map name,
+  `level_store::key::Game::map_name`: `halo1_<stem>`, `halo3_<stem>`. The
+  game reports the same name: `live_telemetry::game_info` takes the active
+  cache slot's file (`d:\maps\halo3_guardian.map`) when it is the header's
+  bare stem behind one more `<game>_` word, so `GameInfo.map` is
+  `halo3_guardian` and never meets Halo 2's `zanzibar` or `beavercreek`.
+  A Halo 2 map, or a slot that cannot be read, keeps the header's name.
+- **Manifest.** The entry carries `"game": "halo1"` or `"halo3"` and
+  `"name"` (the level's English name from `LevelInfo`, else any language it
+  has). `map/<stem>/preview` is `level_store::preview_path`'s picture, as
+  stored; a level without one lists it under `skipped`. Store levels are not
+  in the catalogue (`catalog.json`).
+- **Cache key.** Each level's header, size and image build id (what it was
+  built from: tags, sandbox, packages) join the art's cache key, so a
+  re-imported or rebuilt level extracts again and an untouched store does
+  not. A level whose image does not build is left out and said.
+- **Looks.** A store level's materials are not Halo 2 `shad` tags, so
+  `live_looks` asks `live_store_looks::resolve` first (the same call
+  textures the model sources' materials, the sky's among them):
+  - *Halo 3.* A material is a stored Halo 3 shader (`rmsh`,
+    `h3_tags::shader::Halo3Shader`) that names its maps by key; the built
+    map holds no Halo 3 bitmap. The pixels are in the level's texture packs
+    (`<data>/materials/<stem>-bsp<N>/textures.h2tp`,
+    `level_packs::texture_pack`, one per BSP, opened for the thread that
+    loads the level: `live_store_levels::texture_packs`, `live_store_looks::activate`).
+    The first drawn layer's base map is the picture (BC blocks decoded, a
+    linear map encoded as sRGB), tiled by that layer's base transform scale,
+    cut out when the material is alpha tested. A blended material (glass,
+    halogram) and a normal-only map get no picture.
+  - *Halo 1.* A material is a Halo 1 shader tag (`senv`, `soso`;
+    `h1_contract::shaders`) in the map; its base map is a converted `bitm`,
+    decoded as any Halo 2 bitmap, tiled once per texture coordinate. The
+    transparent groups get no picture.
+  - Scenery, machines and other placed objects take their pictures through
+    the same call (Halo 3's object materials are in every BSP's pack), and
+    the geometry, the 2D views (drawn from the textured mesh), the sky and
+    the features come from the shared extractor as for Halo 2.
+- **Gaps.** A level's pictures that are not found are named in the
+  manifest's `map/<stem>/shaders` note by reason (`halo 3 shader: base map
+  not in the texture pack`, `halo 1 shader: no base map`). Not drawn from
+  the packs: the albedo tint and detail, bump and self-illumination maps,
+  the terrain's blend of layers (its first drawn layer stands for the
+  surface), and decal and effect layers (`live_layers`), which keep Halo 2's
+  reading. A map whose load fails or panics (a reader that assumes Halo 2's
+  tags) is listed under `skipped` as `map/<stem>/geometry` with the reason;
+  the rest of the art builds. A Halo 3 level's preview is the disc's JPEG
+  (`preview.jpg`), copied as it is.
+- **Where.** The `--installed DATA` data root (default: the one `h2 play`
+  uses); `h2 play --live-local` reads the default. Levels the store lacks
+  are not drawn; run `h2 import` first.
 
 ### Mods
 

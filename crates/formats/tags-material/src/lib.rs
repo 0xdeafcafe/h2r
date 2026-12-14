@@ -507,6 +507,7 @@ const MATG: FourCC = FourCC(*b"matg");
 pub struct ShaderLibrary {
     meta: Metadata,
     tags: HashMap<TagId, (FourCC, u32)>,
+    globals: Option<u32>,
     templates: HashMap<TagId, ShaderTemplate>,
     passes: HashMap<TagId, ShaderPass>,
     /// The rasterizer shader's parameter for engine texture 26, once read
@@ -525,9 +526,12 @@ struct BitmapImage {
 
 impl ShaderLibrary {
     pub fn new(meta: Metadata, tags: impl IntoIterator<Item = (TagId, FourCC, u32)>) -> Self {
+        let tags: HashMap<_, _> = tags.into_iter().map(|(i, g, a)| (i, (g, a))).collect();
+        let globals = tags.values().find(|(group, _)| *group == MATG).map(|(_, address)| *address);
         Self {
             meta,
-            tags: tags.into_iter().map(|(i, g, a)| (i, (g, a))).collect(),
+            tags,
+            globals,
             templates: HashMap::new(),
             passes: HashMap::new(),
             rasterizer_property: std::sync::OnceLock::new(),
@@ -628,7 +632,7 @@ impl ShaderLibrary {
     /// [`RASTERIZER_BITMAP_14`]. `None` when the map has no `matg`, the
     /// block is empty, the word does not read or is null.
     pub fn rasterizer_datum(&self, offset: u32) -> Option<TagId> {
-        let globals = self.tags.values().find(|(g, _)| *g == MATG)?.1;
+        let globals = self.globals?;
         let block = self.meta.bytes(globals.checked_add(RASTERIZER_DATA)?, 8).ok()?;
         let (count, first) = (u32_at(block, 0), u32_at(block, 4));
         if count == 0 {

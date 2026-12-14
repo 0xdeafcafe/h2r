@@ -221,6 +221,7 @@ off leaves Halo 2's model everywhere.
 - each game start: `health: game start: Halo 1 model ...: no body regeneration; the health meter is in a converted Halo 1 map's HUD`
 - the first held regeneration of a game: `health: Halo 1 model: held a player's body at 0.412 (Halo 2 would have regenerated it to 0.430); said once per game`
 - each pack: `health: health pack: object 0x..., a player's body at 0.300, restored to full (Halo 1 model)`
+- a pack a body can't use: `health: health pack refused: object 0x..., a player's body at 1.000 (full or dead; the pack stays)`, once per body until a pack restores one (the game asks every tick the body stands on it)
 
 ## What the converter must write
 

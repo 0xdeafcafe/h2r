@@ -48,6 +48,43 @@ fn text(guest: &Guest, address: u32, capacity: usize) -> ReadResult<String> {
     Ok(String::from_utf8_lossy(&bytes[..len]).into_owned())
 }
 
+/// A NUL-ended UTF-16 string of at most `units` units.
+fn wide_text(guest: &Guest, address: u32, units: usize) -> ReadResult<String> {
+    let mut bytes = vec![0; units * 2];
+    guest.read_bytes(address, &mut bytes, 1)?;
+    let wide: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|u| *u != 0)
+        .collect();
+    Ok(String::from_utf16_lossy(&wide))
+}
+
+/// The name the map list and Live key the loaded map by. The cache header
+/// holds the bare stem (`guardian`); a store level is served from
+/// `d:\maps\<game>_<stem>.map` (docs/games/h1/asset-store.md, "Map names"),
+/// so when the active slot's file is the header's name behind one more
+/// `<game>_` word, that file's stem is the map's name. Anything else (a
+/// Halo 2 map, a slot that cannot be read) keeps the header's name.
+fn qualified(guest: &Guest, header: String) -> String {
+    let file = (|| -> ReadResult<String> {
+        let slot = guest.u32(layout::SLOT_CURRENT)?;
+        if !layout::LEVEL_SLOTS.contains(&slot) {
+            return Ok(String::new());
+        }
+        text(guest, layout::SLOT_PATHS + slot * layout::SLOT_STRIDE, layout::SLOT_PATH_BYTES)
+    })()
+    .unwrap_or_default()
+    .to_ascii_lowercase();
+    let stem = file.strip_prefix("d:\\maps\\").and_then(|f| f.strip_suffix(".map"));
+    match stem.and_then(|s| s.split_once('_')) {
+        Some((game, rest)) if !game.is_empty() && rest.eq_ignore_ascii_case(&header) => {
+            format!("{game}_{rest}")
+        }
+        _ => header,
+    }
+}
+
 /// The loaded map's short name, from the cache header (`lockout`).
 pub fn loaded_map_name(guest: &Guest) -> ReadResult<String> {
     text(guest, layout::CACHE_MAP_NAME, 32)
@@ -69,7 +106,7 @@ pub fn game_info(guest: &Guest) -> ReadResult<GameInfo> {
         3 => "main_menu",
         other => {
             return Ok(GameInfo {
-                map: text(guest, layout::CACHE_MAP_NAME, 32)?,
+                map: qualified(guest, text(guest, layout::CACHE_MAP_NAME, 32)?),
                 mode: format!("unknown_{other}"),
                 difficulty: None,
                 skulls: None,
@@ -83,9 +120,13 @@ pub fn game_info(guest: &Guest) -> ReadResult<GameInfo> {
         }
     };
     let engine = i32(guest.u32(variant + layout::VARIANT_ENGINE)?);
-    let variant_name = layout::variant_name(engine)
-        .map(str::to_owned)
-        .or_else(|| (engine > 0).then(|| format!("engine_{engine}")));
+    // The record's own name ("Team Slayer", "Rockets"): every scripted game
+    // plays on the script index, so the index alone says nothing of its type.
+    let named = wide_text(guest, variant + layout::VARIANT_NAME, layout::VARIANT_NAME_UNITS)?;
+    let variant_name = Some(named.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .or_else(|| layout::variant_name(engine).map(str::to_owned))
+        .or_else(|| (engine > 0 && engine != layout::SCRIPT_ENGINE).then(|| format!("engine_{engine}")));
     let difficulty = if mode == "campaign" {
         let value = guest.u16(options + layout::OPTIONS_DIFFICULTY)? as i16;
         layout::difficulty_name(value).map(str::to_owned)
@@ -107,7 +148,7 @@ pub fn game_info(guest: &Guest) -> ReadResult<GameInfo> {
         None
     };
     Ok(GameInfo {
-        map: text(guest, layout::CACHE_MAP_NAME, 32)?,
+        map: qualified(guest, text(guest, layout::CACHE_MAP_NAME, 32)?),
         mode: mode.into(),
         difficulty,
         skulls,
@@ -1810,6 +1851,41 @@ mod tests {
         assert_eq!(object.vehicle, Some(vehicle));
         assert_eq!(yaw(object.forward), std::f64::consts::PI);
         assert!(snapshot.objects[1].is_none());
+
+        // A scripted game plays on the script index: the record's name
+        // says what it is, and an unnamed one says nothing.
+        guest
+            .set_u32(variant + layout::VARIANT_ENGINE, layout::SCRIPT_ENGINE as u32)
+            .unwrap();
+        assert_eq!(game_info(&guest).unwrap().variant, None);
+        for (i, u) in "Team Slayer".encode_utf16().enumerate() {
+            guest
+                .set_u16(variant + layout::VARIANT_NAME + 2 * i as u32, u)
+                .unwrap();
+        }
+        assert_eq!(game_info(&guest).unwrap().variant.as_deref(), Some("Team Slayer"));
+    }
+
+    #[test]
+    fn a_store_level_is_named_by_its_file_and_a_halo2_map_by_its_header() {
+        let mut guest = fixture::memory();
+        guest
+            .write_bytes(layout::CACHE_MAP_NAME, b"guardian\0", 1)
+            .unwrap();
+        guest.set_u32(layout::SLOT_CURRENT, 3).unwrap();
+        let path = layout::SLOT_PATHS + 3 * layout::SLOT_STRIDE;
+        guest
+            .write_bytes(path, b"d:\\maps\\halo3_guardian.map\0", 1)
+            .unwrap();
+        assert_eq!(qualified(&guest, "guardian".into()), "halo3_guardian");
+        guest
+            .write_bytes(path, b"d:\\maps\\lockout.map\0\0\0\0\0\0\0", 1)
+            .unwrap();
+        assert_eq!(qualified(&guest, "lockout".into()), "lockout");
+        // Another map's file in the slot names nothing.
+        assert_eq!(qualified(&guest, "guardian".into()), "guardian");
+        guest.set_u32(layout::SLOT_CURRENT, u32::MAX).unwrap();
+        assert_eq!(qualified(&guest, "guardian".into()), "guardian");
     }
 
     #[test]

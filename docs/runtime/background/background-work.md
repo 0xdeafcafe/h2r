@@ -1,7 +1,7 @@
 # Background work
 
 Status: Built.
-Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `workers`), `crates/apps/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
+Code: `crates/runtime/background/src/lib.rs` (`background::spawn`, `spawn_load`, `Job`, `serve`, `every`, `Flow`, `recv`, `run_queued`, `spawn_scoped`, `lower_current`, `raise_current`, `workers`), `crates/apps/web-runtime/src/machine.rs` (`WebMachine::step`). Tests: the crate's own (`cargo test -p background`).
 Switch: `H2_BACKGROUND_THREADS` (unset: a quarter of the cores), listed in [switches.md](../switches.md).
 
 Work in the game process that nothing on the frame waits for runs on
@@ -17,6 +17,12 @@ starts lowers itself.
   `lower_current` before `f`, and gives a `background::Job` (`join`,
   `is_finished`). `spawn_scoped` does the same inside a
   `std::thread::scope`.
+- `background::spawn_load(name, f)` runs one-shot jobs that gate the
+  first frame. World, post, light models, object reads, uploads and their
+  shader workers use user-initiated QoS on Apple and inherit the native
+  thread priority elsewhere. The guest and renderer retain interactive
+  QoS. Live edits, pipeline archive work and retirement stay at utility
+  priority. In the browser both spawn functions use the same queue.
 - In the browser (wasm32) there is one thread. `spawn` queues `f`, and
   the web runtime runs the queue at the start of each step
   (`background::run_queued` in `WebMachine::step`), between frames as a

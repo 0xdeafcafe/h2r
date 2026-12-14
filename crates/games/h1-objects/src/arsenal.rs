@@ -49,6 +49,30 @@ pub const WEAPON_WORDS: &[(&str, usize)] = &[
     ("deviation_angle", 0x3f4), // bend angle
 ];
 
+/// Halo 1's melee strike (`0x43af0`, **E**: `h2 disasm` on Halo 1's
+/// `default.xbe`) casts a 5 by 5 grid of rays from the unit's head marker
+/// (`0x43c10` to `0x43cb5`, the test `0x1721b0`): each ray is the unit's aim
+/// (`+0x1ec`) times 0.8 (`0x1f0bcc`) plus the grid step (-2 to 2 along two
+/// unit vectors perpendicular to the aim) times 0.1 (`0x1f0ac4`). The reach is
+/// code, not a `weap` field.
+pub const MELEE_DEPTH: f32 = 0.8;
+pub const MELEE_STEP: f32 = 0.1;
+
+/// Halo 2's strike (`0xcf3d0`, **E**) casts the same grid from the weapon's
+/// `damage_pyramid_angles` and `damage_pyramid_depth` (`+0x1b0`, `+0x1b4`,
+/// `+0x1b8`): each ray is the aim times the depth plus the grid step times half
+/// the angle (`0xcf536` to `0xcf562`, the constant `0x45dbbc` is 0.5) along
+/// two unit vectors perpendicular to the aim. A weapon built from the
+/// definition default has depth 0 and no spread, so every ray is empty and the
+/// strike hits only a target that already holds the unit's start point: a
+/// Halo 1 weapon's melee went through the target. The angles that give Halo 1's
+/// step of [`MELEE_STEP`] are twice it. The magnetism and throttle words stay
+/// zero: they pick Halo 2's lunge target, and Halo 1 has no lunge.
+pub fn melee_reach(r: &mut Record) -> Result<()> {
+    set(r, "damage_pyramid_angles", Val::floats(&[MELEE_STEP * 2.0; 2]))?;
+    set(r, "damage_pyramid_depth", Val::Float(MELEE_DEPTH))
+}
+
 /// Barrel words from the Halo 1 trigger by offset (S, V2; the template
 /// path's rows): (path, Halo 1 trigger offset). Two `i16`s share a word
 /// where the offsets say so.
@@ -635,6 +659,7 @@ pub fn weapon(w: &h1::Weapon, b: &[u8], parts: &WeaponParts) -> Result<Block> {
     for (path, at) in WEAPON_WORDS {
         word(&mut r, path, u32_at(b, *at))?;
     }
+    melee_reach(&mut r)?;
     set(&mut r, "weapon_type", Val::Int(w.weapon_type.into()))?;
     let levels = w.magnification_levels.max(0);
     set(&mut r, "magnification_levels", Val::Int(levels.into()))?;
@@ -1436,6 +1461,10 @@ pub(crate) fn damage_with_scale(
         Val::Int((map::H1_DAMAGE_CATEGORY | (category >> 16)).into()),
     )?;
     set(&mut r, "h1_death_impulse", Val::Float(f(0x1f4)))?;
+    // The same word is Halo 1's instantaneous acceleration, the blast's
+    // push. Halo 2's damage reads it at `+0x40` (`ReportHost::effect_scale`);
+    // left zero, the impulse step returns before it moves anything.
+    set(&mut r, "instantaneous_acceleration", Val::Float(f(0x1f4)))?;
     // H1 sniper rounds have a distinct category. H2 uses the bullet category.
     let category = if category >> 16 == 5 { (category & 0xffff) | (2 << 16) } else { category };
     word(&mut r, "side_effect", category)?;
@@ -1699,5 +1728,24 @@ mod material_map_tests {
         for (_, h1) in H2_MATERIAL_FALLBACKS {
             assert!(MATERIALS.iter().any(|(_, h2)| h2 == h1), "{h1}");
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_weapons_melee_reach_is_halo_1s_pyramid() {
+    let d = def(b"weap").unwrap();
+    let mut r = defs::default_record(d);
+    let empty = built(d, &r).unwrap();
+    let f = |b: &Block, at: usize| f32::from_le_bytes(b.bytes[at..at + 4].try_into().unwrap());
+    assert_eq!([f(&empty, 0x1b0), f(&empty, 0x1b4), f(&empty, 0x1b8)], [0.0; 3], "the default has no reach");
+    melee_reach(&mut r).unwrap();
+    let b = built(d, &r).unwrap();
+    // The grid's step in Halo 2's strike is half an angle times the grid index.
+    assert_eq!(f(&b, 0x1b0) * 0.5, MELEE_STEP);
+    assert_eq!(f(&b, 0x1b4) * 0.5, MELEE_STEP);
+    assert_eq!(f(&b, 0x1b8), MELEE_DEPTH);
+    for (at, what) in [(0x19c, "magnetism angle"), (0x1a0, "magnetism range")] {
+        assert_eq!(f(&b, at), 0.0, "{what} stays zero: no lunge");
     }
 }

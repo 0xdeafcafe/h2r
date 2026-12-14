@@ -5,7 +5,7 @@
 import GametypeIcon from "../components/GametypeIcon";
 import { SkullBadges } from "../components/SkullIcon";
 import { gameMapTitle, geometryChanged } from "../state/maps";
-import { isHalo1Map } from "../state/gameart";
+import { mapGameLabel } from "../state/gameart";
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { A, useNavigate } from "@solidjs/router";
 import { live } from "../state/live";
@@ -157,7 +157,7 @@ export function MapPlaceholder(props: { game: GameState }) {
     <span class="s-thumb-none" aria-hidden="true">
       <GametypeIcon variant={isCampaign(props.game) ? null : props.game.variant} size={18} />
       <b>{gameMapTitle(props.game)}</b>
-      <small>{isHalo1Map(props.game.map) ? "Halo 1" : isCampaign(props.game) ? "Campaign" : variantName(props.game.variant)}</small>
+      <small>{mapGameLabel(props.game.map) ?? (isCampaign(props.game) ? "Campaign" : variantName(props.game.variant))}</small>
     </span>
   );
 }

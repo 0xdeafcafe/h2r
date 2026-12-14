@@ -294,8 +294,8 @@ fn apply_start_preset(store: &settings::Store) -> bool {
     // axis the preset.
     let preset = store.state(GAME_SANDBOX.key);
     let preset_locked = preset.as_ref().is_some_and(|s| s.locked);
-    let axes_locked = SANDBOX_AXES.iter().any(|d| store.state(d.key).is_some_and(|s| s.locked));
-    if preset_locked && !axes_locked {
+    // A flag on one part overrides just that part of the requested preset.
+    if preset_locked {
         if let Some(Value::Int(v)) = preset.map(|s| s.value).filter(|v| *v != Value::Int(SANDBOX_CUSTOM)) {
             for d in run_preset_axes() {
                 if !store.state(d.key).is_some_and(|s| s.locked) {
@@ -772,6 +772,19 @@ mod tests {
         assert_eq!(get(), expected);
         assert_eq!(game_sandbox(&s), "halo1");
         set(NATIVE);
+    }
+
+    #[test]
+    fn multiplayer_cast_flag_overrides_only_the_cast_of_a_run_preset() {
+        use crate::setting_defs::*;
+        let flags = ["game.sandbox=halo2", "game.sandbox.multiplayer.characters=halo1"]
+            .map(|v| settings::Flag::parse_set(v).unwrap());
+        let (store, problems) = settings::Store::load(ALL, None, &|_| None, &flags);
+        assert!(problems.is_empty(), "{problems:?}");
+        let mix = vfs::level_map::Mix::parse(&boot_id_of(&store)).unwrap();
+        assert_eq!(mix.for_campaign().id(), "halo2");
+        assert_eq!(mix.for_multiplayer().characters, "halo1");
+        assert_eq!(mix.for_multiplayer().bipeds, "halo2");
     }
 
     #[test]
