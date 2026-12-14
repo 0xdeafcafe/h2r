@@ -14,10 +14,12 @@ its own source.
 
 ## Device builds
 
-**Devices** in the global bar opens this workspace from anywhere in Studio. You can
-also use **Home → Device builds**, **File → Device builds** or **Quest
-builds** in VR status. **Return to editor** keeps the active document and
-its unsaved edits.
+**Devices** in the global bar opens the Devices page from anywhere in
+Studio: a page of the strip of its own, one of it, over whatever was in
+front ([frame.md](frame.md#pages-and-focus)). You can also use **Home →
+Device builds**, **File → Device builds**, **Quest builds** in VR status
+or `shell.open {page: "devices"}`. The document that was in front keeps
+its unsaved edits, and its tab brings it back.
 
 Hover over a device's brand mark for its owner and icon credit.
 See [Studio device marks](../../../THIRD_PARTIES.md#studio-device-marks).

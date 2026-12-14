@@ -158,9 +158,9 @@ zanzibar.scenario │ World   Tags   Scripts   Cinematics │ warthog │ hog_ti
 | Part | Looks | Does |
 |---|---|---|
 | Map name | bold scenario filename with a leading star for unsaved edits | identifies the open scenario when space permits |
-| **Workspace switch** | flat tabs with icons | World (while a map is open), Tags, then the map's Scripts and Cinematics. Their ids stay `document-Map`, `home-tags`, `document-scripts`, `document-cinematics` |
+| **Workspace switch** | flat tabs with icons | World (while a map is open, pinned: no close), Tags, the map's Scripts and Cinematics, then the link pages open (VR, Engine, Films, Packages, Strings, Fonts). Their ids are `document-Map`, `home-tags`, `document-scripts`, `document-cinematics` and `page-<key>`; a link page closes with a middle-click or **Close page** |
 | Rules | inset `theme::RULE_STRONG` lines | separate the scenario name, workspaces and open documents |
-| **Documents** | flat tabs with hairlines between them, the active title in Medium | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close document**, **Close other saved documents** |
+| **Documents** | flat tabs with hairlines between them, the active title in Medium | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close page**, **Close other saved documents**. The lit tab is the page the body draws ([frame.md](frame.md#pages-and-focus)) |
 | `+n` | a menu at the end | lists every open document, the front one marked, with where its edits land |
 
 **Scope marks.** A tag edited for this scenario carries no chip: the tag

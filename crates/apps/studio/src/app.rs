@@ -534,8 +534,10 @@ pub enum Action {
     /// Show another tool.
     SetTool(ToolKind),
     OpenEngineVr,
-    /// The Engine bench (render passes and frame timing), from the Engine menu.
-    OpenEngineBench,
+    /// A page of the strip by its key, as `shell.tabs` lists it
+    /// (`App::open_page`): every menu row that opens a page and
+    /// `shell.open {page}` run this.
+    OpenPage(String),
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -1752,6 +1754,7 @@ impl App {
         let again = matches!(action, Action::OpenAsset { .. } | Action::OpenFields { .. })
             .then(|| action.clone());
         let started = self.loads.generation();
+        let open_before: Vec<Doc> = self.tabs().iter().map(|t| t.doc).collect();
         match action {
             Action::InLevelPanel(inner) => self.run_action(*inner),
             action => self.run_action(action),
@@ -1761,6 +1764,23 @@ impl App {
         }
         self.packages_changed();
         self.sync_tool_tabs(!docked);
+        // A tool's document the action opened and brought to the front is
+        // a page of the strip like any other: Home and the Tags home give
+        // way to it rather than hide it (docs/apps/studio/frame.md, "Pages
+        // and focus"). The map's tab and a tag's are left to their opens.
+        if let Some(front) = self.front_doc()
+            && frame::sync::off_chain(front)
+            && !open_before.contains(&front)
+        {
+            self.frame.home = false;
+            self.frame.repository = false;
+            // As `sync_bench` does once the frame sees it: a document with
+            // no address shows at Here, unless the link in front brought it.
+            if !self.frame.chain.current().is_some_and(|link| frame::sync::brought_by(link, front)) {
+                self.frame.chain.restore(None);
+            }
+        }
+        self.sync_pages();
     }
 
     fn run_action(&mut self, action: Action) {
@@ -1768,7 +1788,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -2132,24 +2152,10 @@ impl App {
             Action::Concept(a) => self.run_concept(a),
             Action::Look(a) => self.run_look(a),
             Action::OpenCinematicDrafts { create } => self.open_cinematic_drafts(create),
-            Action::OpenText => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "text".into(), rest: "Text".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
-            Action::OpenFonts => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "font".into(), rest: "Fonts".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
+            // The old open actions, translated into the page they open
+            // (`App::open_page`) until each caller names the page.
+            Action::OpenText => self.open_link_page(shell::LinkPage::Strings),
+            Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {
@@ -2161,23 +2167,11 @@ impl App {
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
-            Action::OpenEngineVr => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "game".into(), rest: "vr".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
-            Action::OpenEngineBench => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "game".into(), rest: "session".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
+            Action::OpenEngineVr => self.open_link_page(shell::LinkPage::Vr),
+            Action::OpenPage(key) => {
+                if let Err(why) = self.open_page(&key) {
+                    self.error(why);
+                }
             }
             Action::SetTool(tool) => {
                 self.set_tool(tool);

@@ -756,3 +756,72 @@ fn shell_tabs_only_reads_and_open_page_opens_by_id() {
     let mixed = api.call(&mut app, m::SHELL_OPEN, json!({"page": "map", "tag": "itmc"})).unwrap_err();
     assert_eq!(mixed.code, code::INVALID_PARAMS);
 }
+
+/// `shell.tabs` answers the frame's description under `frame` (World
+/// pinned first in the strip) and each tab's stable `key`; World never
+/// closes, the scenario closes as `map`.
+#[test]
+fn shell_tabs_describes_the_frame_and_world_never_closes() {
+    let t = Temp::new("shell-frame");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "map"}));
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    let frame = &tabs["frame"];
+    assert_eq!(frame["strip"][0], json!({"key": "world", "title": "World", "pinned": true, "front": true}), "{tabs}");
+    assert_eq!((frame["front"].clone(), frame["body"].clone()), (json!("world"), json!("dock")));
+    assert!(frame["drawn"].is_null() && frame["agrees"].is_null());
+    assert_eq!(frame["mismatches"]["count"], 0);
+    let map = tabs["tabs"].as_array().unwrap().iter().find(|t| t["doc"] == "map").unwrap();
+    assert_eq!(map["key"], "world");
+
+    let refused = api.call(&mut app, m::SHELL_CLOSE, json!({"doc": "world"})).unwrap_err();
+    assert_eq!(refused.code, code::REFUSED);
+    assert!(refused.message.contains("pinned"), "{}", refused.message);
+    assert!(app.tabs().iter().any(|t| t.doc == Doc::Map));
+}
+
+/// `shell.open {page}` opens every page the menus open, by its key, as the
+/// menu row does (`App::open_page`): one of each, in front, with no game,
+/// headset, screen or HUD; `shell.tabs` stays a pure read throughout; and
+/// `shell.close` with a link page's key gives the front back to World
+/// (docs/apps/studio/frame.md, "Pages and focus").
+#[test]
+fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
+    let t = Temp::new("shell-pages");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
+    let pages = [
+        "session", "rendering", "objects", "devices", "vr", "ui", "hud", "strings", "fonts", "films", "tags",
+    ];
+    for page in pages {
+        for _ in 0..2 {
+            let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
+            assert_eq!(opened["page"], page, "{opened}");
+            assert_eq!(opened["frame"]["front"], page, "{opened}");
+        }
+        let first = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+        assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), first, "{page}: a pure read");
+        let strip = first["frame"]["strip"].as_array().unwrap();
+        assert_eq!(strip.iter().filter(|p| p["key"] == page).count(), 1, "{page}: one of it, {strip:?}");
+        // The Tags home is the dock; no other page draws in the dock's Bench.
+        assert!(page == "tags" || first["frame"]["body"] != "dock", "{page}: {first}");
+        call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
+    }
+
+    for page in ["session", "rendering", "objects", "devices", "vr", "strings", "fonts", "films"] {
+        call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
+        let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"page": page}));
+        assert_eq!((closed["closed"].clone(), closed["page"].clone()), (json!(true), json!("world")), "{closed}");
+    }
+    for page in ["ui", "hud"] {
+        call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
+        let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"tab": page}));
+        assert_eq!(closed["closed"], true, "{closed}");
+        let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+        assert_eq!(tabs["frame"]["front"], "world", "{tabs}");
+    }
+    let unknown = api.call(&mut app, m::SHELL_OPEN, json!({"page": "engine"})).unwrap_err();
+    assert_eq!(unknown.code, code::INVALID_PARAMS);
+}
