@@ -39,6 +39,18 @@ fn slots(rows: &Node) -> std::result::Result<[(TagKey, TagKey); 2], String> {
     }
 }
 
+// CE's two hand meshes use the same full five-fingered rig. A native
+// Elite clip can lack the middle fingers. Keep both graphs for inherited
+// clips, but only select a complete model/graph pair for display.
+fn display_slots(complete: [bool; 2]) -> Option<[usize; 2]> {
+    match complete {
+        [true, true] => Some([0, 1]),
+        [true, false] => Some([0, 0]),
+        [false, true] => Some([1, 1]),
+        [false, false] => None,
+    }
+}
+
 impl<S: TagSource> SandboxSource<S> {
     pub(super) fn ported_weapon(&self, key: &TagKey) -> bool {
         let target = self.resolved.get(&self.target).expect("checked in new");
@@ -81,9 +93,10 @@ impl<S: TagSource> SandboxSource<S> {
         rows.count = 2;
         rows.bytes.resize(2 * SLOT, 0);
         let mut copies = Vec::new();
+        let mut complete = [false; 2];
         let private_key =
             |index| TagKey::new(FourCC(*b"jmad"), format!("{}_fp_hands_{index}", key.path));
-        for (i, (item, graph)) in pairs.iter().enumerate() {
+        for (i, (_, graph)) in pairs.iter().enumerate() {
             let index = if graph == &pairs[0].1 { 0 } else { i };
             let private = private_key(index);
             if index == i {
@@ -100,7 +113,7 @@ impl<S: TagSource> SandboxSource<S> {
                 let bones = sheets::child(t, 0, 0xc)
                     .and_then(|n| t.nodes.get_mut(n))
                     .ok_or_else(|| self.fail(key, format!("{graph} has no skeleton")))?;
-                h1_convert::first_person::bind_hands(nodes, bones)
+                complete[i] = h1_convert::first_person::bind_hands(nodes, bones)
                     .map_err(|e| self.fail(key, format!("{graph}: {e}")))?;
                 // Resource owners (jmad +0xac) name the graph itself.
                 // A second slot can also inherit clips from the first.
@@ -112,8 +125,20 @@ impl<S: TagSource> SandboxSource<S> {
                     }
                 }
                 copy.key = private.clone();
-                copies.push((private.clone(), copy));
+                copies.push((private, copy));
+            } else {
+                complete[i] = complete[index];
             }
+        }
+        let selected = display_slots(complete).ok_or_else(|| {
+            self.fail(
+                key,
+                format!("neither first-person graph binds all joints of {hands}"),
+            )
+        })?;
+        for (i, src) in selected.into_iter().enumerate() {
+            let (item, graph) = &pairs[src];
+            let private = private_key(if graph == &pairs[0].1 { 0 } else { src });
             sheets::set_ref(rows, i * SLOT, Some(item));
             sheets::set_ref(rows, i * SLOT + 8, Some(&private));
         }
@@ -125,6 +150,14 @@ impl<S: TagSource> SandboxSource<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ported_first_person_slots_require_every_finger_of_the_ce_hands() {
+        assert_eq!(display_slots([true, true]), Some([0, 1]));
+        assert_eq!(display_slots([true, false]), Some([0, 0]));
+        assert_eq!(display_slots([false, true]), Some([1, 1]));
+        assert_eq!(display_slots([false, false]), None);
+    }
 
     #[test]
     fn ported_first_person_slots_preserve_complete_pairs_in_either_position() {

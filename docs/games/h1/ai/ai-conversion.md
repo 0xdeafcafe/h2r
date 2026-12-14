@@ -142,20 +142,30 @@ read from the store by key (`content/core/sandboxes/halo2.sandbox.yaml`,
 [asset-store.md](../asset-store.md), "The sandbox table"); no retail map
 is opened to borrow one.
 
-The Halo 1 preset adds two original bodies for roles absent from the
-campaign disc. The `brute` and `bugger` rows in
-`content/halo1/sandboxes/halo1.sandbox.yaml` select the generated
-bipeds without replacing the mission's `char`. A partial store missing
-either optional biped reports that row and keeps the mission's own unit.
+The Halo 1 preset adapts the installed Halo 2 Brute and Drone for the
+two roles absent from the campaign disc. The `brute` and `bugger` rows in
+`content/halo1/sandboxes/halo1.sandbox.yaml` select the rebuilt bipeds
+and preserve the mission's `char`. A partial store missing either optional
+biped reports that row and keeps the mission's own unit.
 
-`crates/games/h1-assets/src/models/cast/` builds the Brute's armour,
-hair, rank insignia and face on 48 joints, and the Drone's shell, wings,
-covers and limbs on 32. The importer preserves the gameplay skeleton,
-markers, animation graph, collision, physics and variant order.
+`crates/games/h1-assets/src/models/cast/` caps the Brute's body and hair
+and the Drone's sections at the next lower authored detail level. The
+Brute keeps its close facial detail and rank pieces. Both retain the
+original UVs, markers, animation graph, collision, physics and variant
+order.
 
-Bare armour slots draw no section. The importer marks empty armour choices
-as hidden in the model variant. The two models use installed shaders.
-Neither body requires a donor level.
+Skinning uses the two strongest influences per vertex, normalized
+to sum to one. Empty armour slots stay hidden.
+
+`crates/apps/cmd-h1/src/h1_store_import/cast/surfaces.rs` feeds the
+installed textures through the CE shader converter. Body textures use
+the 256 × 256 mip level. The Drone's wings keep their 256 × 64 alpha
+texture.
+
+The Brute keeps the rank masks on its body and head and the
+transparency of the hair, which uses a single tint. The importer checks
+shader dependencies before publishing each biped. Neither body requires
+a donor level.
 
 The `character_roster` tests in `h1-convert` check role coverage and
 match the native biped keys against the Halo 1 campaign disc.

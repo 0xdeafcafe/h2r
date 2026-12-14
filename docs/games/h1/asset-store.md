@@ -192,7 +192,7 @@ Each game defines a YAML content item of kind `sandbox` (`crates/tools/workspace
 
 A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, [`weapon_list`](multiplayer/multiplayer-sandbox.md#starting-weapons-built), `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
-A `weapon_ports` row prefers an installed weapon over a required local alias. A `path` names a generated weapon under the package prefix. A `from` field selects the same role in another sandbox after the resolver indexes its native keys.
+A `weapon_ports` row prefers an installed weapon over a required local alias. A `path` names a generated weapon under the package prefix. A `from` field selects the same role in another sandbox after the resolver indexes its native keys. The four ports share [CE equipment models](objects/models.md#ce-equipment-models).
 
 The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item. The game checks for an idle pose before a unit can take a weapon. With Halo 1 Weapons, `sandbox_source/weapon_modes.rs` fills missing combat and crouch bindings from the same skeleton, preserving existing class actions and the stored graphs.
 
@@ -201,6 +201,7 @@ The Weapons axis brings the source's store variants into the build. Missing port
 | `weapon.brute.plasma` | Brute Plasma Pistol (crimson CE finish) | Plasma Pistol | CE and Halo 2 Brutes use their rifle stance for `pistol:pp`. |
 | `weapon.spiker` | Halo 3 Spiker | Needler | The same Brute graph supplies the rifle stance for `pistol:spr` when installed. |
 | `weapon.brute.shot` | Halo 2 Brute Shot | Rocket Launcher | For `support:bs`, the CE Spartan and Halo 2 players use their missile stance, the CE Elite uses its pistol stance and the Brute uses its rifle stance. |
+| `weapon.gravity.hammer` | Halo 3 Gravity Hammer | Energy Sword | For `hammer:gh`, Brutes and players use their melee or sword stance when present, then the rifle or pistol stance. |
 
 Multiplayer needs `player.multiplayer` and the configured `player.arms`. Campaign needs `player.campaign` and uses `player.campaign_arms` when the sandbox defines separate hands, or `player.arms` otherwise. The full preset and the bipeds axis require the selected mode’s player. Both modes require the configured `player_globals` sheet.
 

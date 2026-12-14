@@ -369,6 +369,15 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
         _ => {}
     }
     if let Some(alias) = x.aliases.get(&subject.role) {
+        // A port can alias an AI-only item with no HUD. Its player
+        // counterpart supplies the panel without changing placements.
+        if facet.name == "weapon.hud" && x.weapon_sources.contains_key(&subject.role)
+            && let Some(player) = x.weapon_list.get(alias)
+            && let Own::Tag(k) = own_row(x, player)
+            && usable(k)
+        {
+            return Ok(step(Rung::Alias, Some(k)));
+        }
         match own_row(x, alias) {
             Own::Tag(k) if usable(k) => return Ok(step(Rung::Alias, Some(k))),
             Own::None => return Ok(step(Rung::Absent, None)),

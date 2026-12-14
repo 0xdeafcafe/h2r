@@ -135,10 +135,21 @@ fn ported_first_person_graphs_bind_both_ce_hands_without_changing_the_originals(
         TagKey::new(FourCC(*b"scnr"), r"halo1\levels\a10\a10"),
         TagKey::new(FourCC(*b"matg"), r"globals\globals"),
     ).unwrap();
-    for role in ["weapon.brute.shot", "weapon.spiker"] {
+    for role in ["weapon.brute.shot", "weapon.spiker", "weapon.gravity.hammer"] {
         let Some(Row::Tag(pick)) = ce.roles.get(role) else { panic!("missing port {role}") };
         let original = view.inner_mut().read(&pick.key).unwrap().unwrap();
         let built = view.read(&pick.key).unwrap().unwrap();
+        if role == "weapon.gravity.hammer" {
+            let src = original.tree().unwrap();
+            let target = built.tree().unwrap();
+            assert_eq!(target.format, src.format);
+            // The CE HUD supplies a panel but retains all three smash slots and lunge.
+            assert!(ref_at(&target.nodes[0], 0x2b0).unwrap().path.starts_with(r"halo1\"));
+            for offset in [0x1bc, 0x1cc, 0x1dc, 0x1ec] {
+                let effect = ref_at(&src.nodes[0], offset).unwrap();
+                assert_eq!(ref_at(&target.nodes[0], offset), Some(effect));
+            }
+        }
         let fp = |tag: &tags::repo::LooseTag| {
             let t = tag.tree().unwrap();
             t.nodes[child(t, 0, 0x2a8).unwrap()].clone()
@@ -147,11 +158,15 @@ fn ported_first_person_graphs_bind_both_ce_hands_without_changing_the_originals(
         let after = fp(&built);
         assert_eq!(after.count, 2);
         for at in [0, 16] {
-            let src = if ref_at(&before, at + 8).is_some() { at } else { 16 - at };
+            let private = ref_at(&after, at + 8).unwrap();
+            let src = if private.path.ends_with("_fp_hands_1") || ref_at(&before, 8).is_none() {
+                16
+            } else {
+                0
+            };
             let model = ref_at(&after, at).unwrap();
             assert_eq!(Some(model.clone()), ref_at(&before, src));
             let old = ref_at(&before, src + 8).unwrap();
-            let private = ref_at(&after, at + 8).unwrap();
             assert_ne!(private, old);
             let source = view.inner_mut().read(&old).unwrap().unwrap();
             assert_eq!(view.read(&old).unwrap().unwrap(), source);
@@ -164,7 +179,8 @@ fn ported_first_person_graphs_bind_both_ce_hands_without_changing_the_originals(
                 if let Value::Ref(k) = &mut field.1 {
                     for slot in [8, 24] {
                         if ref_at(&before, slot).as_ref() == Some(&*k) {
-                            *k = ref_at(&after, slot).unwrap();
+                            let n = if slot == 24 && ref_at(&before, 8).is_some() && ref_at(&before, 8) != ref_at(&before, slot) { 1 } else { 0 };
+                            *k = TagKey::new(FourCC(*b"jmad"), format!("{}_fp_hands_{n}", pick.key.path));
                             break;
                         }
                     }
@@ -175,7 +191,7 @@ fn ported_first_person_graphs_bind_both_ce_hands_without_changing_the_originals(
             let joints = node_names(&mut view, &private).unwrap();
             let item = node_names(&mut view, &model).unwrap();
             assert!(item.is_subset(&joints));
-            assert!(matches!(joints.intersection(&cyborg).count(), 31 | 37));
+            assert!(cyborg.is_subset(&joints), "{private} leaves CE fingers unbound");
             for name in joints {
                 assert!(cyborg.contains(&name) || item.contains(&name) || name == "camera_control", "{name} in {private}");
             }
