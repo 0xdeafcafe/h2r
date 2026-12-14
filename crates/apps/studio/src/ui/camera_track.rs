@@ -112,6 +112,12 @@ fn controls(ui: &Ui, app: &mut App, asset: &str, anchored: bool, live: Option<&s
     if ui.is_item_hovered() {
         ui.set_item_tooltip("Draws the track in World from the placement's origin and facing, with a handle a point");
     }
+    if anchored {
+        ui.same_line();
+        if theme::button(ui, "Hide in World##ct", theme::ButtonKind::Ghost) {
+            track::with(|e| e.anchor = None);
+        }
+    }
     ui.same_line();
     let mut on = live.is_some();
     let label = match live {

@@ -7,6 +7,7 @@
 //! scale gizmo on the selection with grid and angle snapping, and placing
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
+pub(crate) mod camera_track;
 pub(crate) mod cinematics;
 pub(crate) mod daylight;
 mod decals;
@@ -594,6 +595,7 @@ impl ViewportView {
             self.picture_marks.set_extras(world_marks::collect(app, &mut self.world_marks, &self.mesh, &live, live_changed, ui.frame_count()));
             live.overlay(ui, &drawn_by, rect, by_game);
             cinematics::overlay(ui, app, &drawn_by, rect, by_game);
+            camera_track::overlay(ui, app, &drawn_by, rect, by_game);
             decals::overlay(ui, app, &drawn_by, rect, by_game);
             readiness::overlay(ui, app, &drawn_by, rect, by_game);
             spots_overlay::overlay(ui, app, &drawn_by, rect, by_game);
@@ -882,6 +884,10 @@ impl ViewportView {
         // placement selected under it gets none while the point is picked.
         let view = geometry::flat(&camera.view());
         let proj = geometry::flat(&camera.proj(aspect));
+        // The open camera track's handles, once it rides on a placement.
+        if let Some(r) = self.camera_track_gizmo(ui, app, camera, origin, size, &view, &proj) {
+            return r;
+        }
         if let Some(r) = self.camera_point_gizmo(ui, app, origin, size, &view, &proj) {
             return r;
         }
@@ -910,7 +916,12 @@ impl ViewportView {
     pub(crate) fn camera_input(&mut self, ui: &Ui, app: &mut App, at: CameraPointer) {
         let io = ui.io();
         // A modal transform's right click cancels it, not flies.
-        if at.hovered && !self.whole.ate_right() && self.modal.is_none() && ui.is_mouse_clicked(MouseButton::Right) {
+        if at.hovered
+            && !self.whole.ate_right()
+            && !camera_track::ate_right()
+            && self.modal.is_none()
+            && ui.is_mouse_clicked(MouseButton::Right)
+        {
             self.flying = true;
         }
         if !ui.is_mouse_down(MouseButton::Right) {
@@ -953,7 +964,7 @@ impl ViewportView {
         let input = camera::Input {
             dt: io.delta_time(),
             mouse: io.mouse_delta(),
-            wheel: if (at.hovered || self.flying) && !self.whole.ate_wheel() {
+            wheel: if (at.hovered || self.flying) && !self.whole.ate_wheel() && !camera_track::ate_wheel() {
                 io.mouse_wheel()
             } else {
                 0.0
