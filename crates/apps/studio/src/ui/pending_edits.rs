@@ -16,6 +16,7 @@ fn doing(action: Option<&Action>) -> (&'static str, &'static str) {
         Some(Action::Quit) => ("quitting", "Discard and quit"),
         Some(Action::RestartStudio) => ("restarting", "Discard and restart"),
         Some(Action::CloseDoc(_)) => ("closing the scenario", "Discard and close"),
+        Some(Action::OpenFont(_)) => ("opening another font", "Discard and open"),
         _ => ("opening another map", "Discard and open"),
     }
 }

@@ -1,5 +1,5 @@
 //! The one list of unsaved edits that Quit, Restart, another map, Close
-//! scenario and Open all ask about (docs/apps/studio/studio-flow.md,
+//! scenario, Open and another font all ask about (docs/apps/studio/studio-flow.md,
 //! "Unsaved edits at every exit"): the dirty tools, the string drafts by
 //! map, language and package, the environment, a typed water height, the
 //! variants, scripts and other drafts.
@@ -27,6 +27,8 @@ pub enum Scope {
     /// map's edits and bitmaps, its strings, the environment and a typed
     /// water height.
     Map,
+    /// Another font in the Font editor: the open font's edits.
+    Font,
 }
 
 /// One row of the list.
@@ -34,7 +36,9 @@ pub enum Scope {
 pub enum PendingEdit {
     /// A tool's unsaved document (the map, a playlist file, the HUD).
     Tool(ToolKind),
-    /// A draft its own editor saves: pixels, a font, a pose, an animation,
+    /// The open font (`Font · name`): Save all writes it to its output file.
+    Font(String),
+    /// A draft its own editor saves: pixels, a pose, an animation,
     /// shader overrides, the rules script, a Forge or game variant, a
     /// skull set, a campaign, a Firefight or Siege layout.
     Draft(String),
@@ -53,7 +57,7 @@ impl PendingEdit {
     pub fn label(&self, app: &App) -> String {
         match self {
             Self::Tool(tool) => app.edit_owner_name(EditOwner::Tool(*tool)),
-            Self::Draft(name) | Self::Script(name) => name.clone(),
+            Self::Font(name) | Self::Draft(name) | Self::Script(name) => name.clone(),
             Self::Strings { map, language, package, count } => {
                 format!("{count} string{} · {map} · {language} · {package}", plural(*count))
             }
@@ -144,6 +148,7 @@ pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
 pub fn scope_of(app: &App, action: &Action) -> Option<Scope> {
     match action {
         Action::Quit | Action::RestartStudio => Some(Scope::Exit),
+        Action::OpenFont(name) if app.font_switch_drops(name) => Some(Scope::Font),
         a if leaves_map(app, a) => Some(Scope::Map),
         _ => None,
     }
@@ -152,10 +157,14 @@ pub fn scope_of(app: &App, action: &Action) -> Option<Scope> {
 impl App {
     /// Every unsaved edit `scope` would drop, in the dialog's order.
     pub fn pending_edits(&self, scope: Scope) -> Vec<PendingEdit> {
+        let font = self.font_draft();
+        if scope == Scope::Font {
+            return font.into_iter().map(PendingEdit::Font).collect();
+        }
         let mut out = Vec::new();
         let tools: &[ToolKind] = match scope {
             Scope::Exit => &ToolKind::ALL,
-            Scope::Map => &[ToolKind::Scenario, ToolKind::Textures],
+            Scope::Map | Scope::Font => &[ToolKind::Scenario, ToolKind::Textures],
         };
         out.extend(tools.iter().copied().filter(|t| self.tool_dirty(*t)).map(PendingEdit::Tool));
         let map = self.loaded_map().or_else(|| self.session.map_name()).map(str::to_owned);
@@ -175,7 +184,10 @@ impl App {
             out.push(PendingEdit::WaterHeight { id: id.clone() });
         }
         if scope == Scope::Exit {
-            out.extend(self.unsaved_drafts().into_iter().map(PendingEdit::Draft));
+            // The font's row saves here; the other drafts in their editors.
+            out.extend(self.unsaved_drafts().into_iter().map(|name| {
+                if font.as_ref() == Some(&name) { PendingEdit::Font(name) } else { PendingEdit::Draft(name) }
+            }));
             out.extend(self.unsaved_script_drafts().into_iter().map(PendingEdit::Script));
         }
         out
@@ -253,6 +265,7 @@ impl App {
     fn save_one(&mut self, edit: &PendingEdit) -> Result<(), String> {
         match edit {
             PendingEdit::Tool(tool) => self.save_tool(*tool),
+            PendingEdit::Font(_) => self.save_font_draft(),
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {
                 Err("its own editor saves it: Review opens it".into())
             }
@@ -315,8 +328,8 @@ impl App {
     pub fn discard_pending(&mut self, edit: &PendingEdit) {
         match edit {
             PendingEdit::Tool(tool) => self.close_tool(*tool),
-            // Its editor keeps it until the exit drops it.
-            PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
+            // Its editor keeps it until the exit (or the other font) drops it.
+            PendingEdit::Font(_) | PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
             PendingEdit::Strings { map, language, package, .. } => {
                 self.string_drafts.discard(&DraftFilter {
                     map: Some(map.clone()),
@@ -345,6 +358,7 @@ impl App {
             }
             PendingEdit::WaterHeight { .. } => self.bring_tool_forward(ToolKind::Scenario),
             PendingEdit::Script(_) => self.bring_tool_forward(ToolKind::Scripts),
+            PendingEdit::Font(_) => self.run(Action::OpenFonts),
             PendingEdit::Draft(name) => self.info(format!("{name}: save it in its editor")),
         }
     }
