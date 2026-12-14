@@ -28,6 +28,8 @@ pub enum Check {
     Boundary,
     /// It opens a stack frame: `push ebp; mov ebp, esp`.
     Frame,
+    /// A two-byte alignment no-op: `mov edi, edi`.
+    MovEdiEdi,
     /// It is a `call rel32`.
     DirectCall,
     /// It is a `call r/m32` (`FF /2`).
@@ -42,6 +44,8 @@ const PUSH_EBP: u8 = 0x55;
 const MOV_R32_RM32: u8 = 0x8b;
 /// `mod 11, reg ebp, rm esp`: the ModR/M byte of `mov ebp, esp`.
 const MODRM_EBP_ESP: u8 = 0xec;
+/// `mod 11, reg edi, rm edi`.
+const MODRM_EDI_EDI: u8 = 0xff;
 const CALL_REL32: u8 = 0xe8;
 const GROUP_5: u8 = 0xff;
 
@@ -54,6 +58,7 @@ impl Check {
         match self {
             Check::Boundary => "a function start (a return or padding before it)",
             Check::Frame => "a frame prologue (push ebp; mov ebp, esp)",
+            Check::MovEdiEdi => "a two-byte alignment instruction (mov edi, edi)",
             Check::DirectCall => "a call rel32",
             Check::IndirectCall => "an indirect call",
         }
@@ -67,6 +72,7 @@ impl Check {
                 matches!(before[BEFORE - 1], RET | INT3 | NOP) || before[0] == RET_IMM16
             }
             Check::Frame => *at == [PUSH_EBP, MOV_R32_RM32, MODRM_EBP_ESP],
+            Check::MovEdiEdi => at[..2] == [MOV_R32_RM32, MODRM_EDI_EDI],
             Check::DirectCall => at[0] == CALL_REL32,
             Check::IndirectCall => at[0] == GROUP_5 && (at[1] >> 3) & 7 == 2,
         }
@@ -78,6 +84,8 @@ use Check::{Boundary, DirectCall, Frame, IndirectCall};
 /// Points whose shape is not the default. An empty list means unchecked:
 /// the point is not where the default says, and nothing stronger holds.
 pub static DECLARED: &[(&Point, &[Check])] = &[
+    // The alternate record loop entry shares the sphere query's live frame.
+    (&points::COLLISION_SPHERE_RECORDS, &[Check::MovEdiEdi]),
     // Function points the image does not reach from a return or padding.
     (&points::CONTROLS_ROW_CHOSEN, &[Frame]),
     (&points::LOBBY_START_STATE, &[Frame]),
@@ -351,6 +359,15 @@ mod tests {
 
         let image = reader(addr - 5, &[0xe9, 0x11, 0x22, 0x33, 0x44, 0x53, 0x56, 0x57]);
         assert!(matches!(verify(&points::PARTY_LEAVE, addr, &image), Verdict::Mismatch(_)));
+    }
+
+    #[test]
+    fn sphere_records_enter_at_the_alignment_instruction() {
+        let point = &points::COLLISION_SPHERE_RECORDS;
+        let read = reader(point.base - 3, &[0x01, 0x02, 0x03, 0x8b, 0xff, 0x90]);
+        assert_eq!(verify(point, point.base, &read), Verdict::Holds);
+        let read = reader(point.base - 3, &[0x01, 0x02, 0x90, 0x8b, 0xfe, 0x90]);
+        assert!(matches!(verify(point, point.base, &read), Verdict::Mismatch(_)));
     }
 
     #[test]
