@@ -56,6 +56,44 @@ immersive frames, and the headset switches with no input.
 The layers rule holds: the HUD layer, the pickup bracket and the scope are not
 drawn in a menu frame ([vr-head-look.md](vr-head-look.md#the-hud-layer-mac-side)).
 
+## The app's own screens
+
+The Quest apps' menu and cards are Halo 2's dialogs. Two paths draw them:
+
+| App | Path | When |
+|---|---|---|
+| Standalone game | `h2quest_ui_draw` (`quest-host/src/ui.rs`) calls `ui_kit::quest_screens::draw`, which builds a `ScreenSpec` and `DialogSpec`, runs `dialog_view` and `render_overlay` on the disc's own tags, bitmaps and fonts (`Disc::open_pack` on the app's `disc/` folder), crops the 640 by 480 canvas to the panel, lays the disc's overlay colour `{0,20,44,217}` under it and scales it two pixels a unit | the pack is on the headset |
+| Both | `ui_draw.c`, `game_card.h`, `ui_text.c`: the same geometry in C with the app's 5 by 7 bitmap font and plain shapes | no disc (first launch before the push) and the streaming viewer, which has no disc |
+
+`quest_ui.h` is the C side of the seam. The screens: the app menu is Quick
+Options (screen 222: header layout 1, `setting_lists` rows, name and help
+lines, footer layout 1), 604 by 410 units, 1.2 m wide; the status and game
+cards are `error_dialog_large` (screen 240: panel [153 -273 -161 331], title
+[93 -243 73 255], body from y 72, legend [-83 -243 -103 240]), 604 by 314 units.
+The geometry of the C fallback is the same numbers, from
+[ui-builder-dialogs.md](ui-builder-dialogs.md) ("What the retail dialogs
+are", "Quick Options inside"); colours are `content/ui/design.yaml`; the
+legend is `<glyph> SELECT  <glyph> BACK` ([ui-screens.md](ui-screens.md)).
+In the menu A selects the hovered row and B closes it.
+
+The C side passes its words in their own case (`game_card.h`'s `CARD_*`,
+`ui_state.h`'s row labels); the bitmap font draws them in capitals, the disc's
+font as written. A row that cannot be used keeps an unlit row's bar and has
+its label and value in `pale_blue` (`content/ui/design.yaml`, the colour of
+Quick Options' help line) in place of white; the app keeps the selection off it
+(`ui_row_enabled`), and a focus past the last row lights none.
+
+`quest_screens::tests::the_screens_draw_from_the_disc` draws every screen
+from the disc (`disc/halo2.iso`, or `H2_DISC`) and, with `H2_QUEST_UI_OUT`
+set, writes a PNG of each to that folder; nothing is kept in the repository.
+`ship/platform/quest/test/ui_render.c` draws the C fallback to PNG.
+
+Procedural: the C fallback; the dialog's frame is the disc's `dialog1` and
+`dialog2` art only on the disc path. The disc path draws at the game's 640 by
+480 units and scales two to one, so its type is as sharp as the game's.
+The streaming viewer keeps the C fallback; it has no disc, and sending the
+panel art from the Mac over the app link is not built.
+
 ## Tuning
 
 `menu` in the `vr-tuning` item (`content/vr/tuning.vr.yaml`,

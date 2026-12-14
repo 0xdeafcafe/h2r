@@ -781,6 +781,7 @@ def root_exports():
             "ship/platform/quest/app/src/main/cpp/pose_http.h",
             "ship/platform/quest/app/src/main/cpp/quest_game.c",
             "ship/platform/quest/app/src/main/cpp/quest_game.h",
+            "ship/platform/quest/app/src/main/cpp/quest_ui.h",
             "ship/platform/quest/app/src/main/cpp/record.c",
             "ship/platform/quest/app/src/main/cpp/record.h",
             "ship/platform/quest/app/src/main/cpp/stream.c",

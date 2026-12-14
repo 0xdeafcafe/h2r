@@ -2,6 +2,7 @@
 // its ANativeWindow directly, without a CPU readback or a video encoder.
 #include "quest_game.h"
 #include "game_card.h"
+#include "quest_ui.h"
 #include "xrmath.h"
 
 #define XR_USE_PLATFORM_ANDROID 1
@@ -156,7 +157,22 @@ const XrCompositionLayerBaseHeader *game_layer(
         }
     }
     if (!game.ready && game.dirty) {
-        game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.error, game.retry);
+        // The disc's own dialog when the pack is there; the plain card before it is.
+        struct h2q_screen sc = {.kind = 1, .title = game.error[0] ? CARD_TITLE_FAILED : CARD_TITLE_LOADING,
+            .body = game.error[0] ? game.error : CARD_BODY_LOADING,
+            .prompt_count = game.error[0] ? (game.retry ? 2 : 1) : 2};
+        if (game.error[0]) {
+            sc.prompt_glyphs[0] = game.retry ? 'A' : 'B';
+            sc.prompt_words[0] = game.retry ? CARD_RETRY : CARD_QUIT;
+            sc.prompt_glyphs[1] = 'B';
+            sc.prompt_words[1] = CARD_QUIT;
+        } else {
+            sc.prompt_glyphs[0] = sc.prompt_glyphs[1] = 'S';
+            sc.prompt_words[0] = CARD_START;
+            sc.prompt_words[1] = CARD_RECENTER;
+        }
+        if (h2quest_ui_draw(files, &sc, game.card.px, CARD_W, CARD_H) != 0)
+            game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.error, game.retry);
         ++game.card.gen;
         if (!surface_submit(&game.card)) return NULL;
         game.loading_shown = !game.error[0];
@@ -165,7 +181,7 @@ const XrCompositionLayerBaseHeader *game_layer(
     game.layer = (XrCompositionLayerQuad){
         .type = XR_TYPE_COMPOSITION_LAYER_QUAD, .space = local,
         .eyeVisibility = XR_EYE_VISIBILITY_BOTH, .pose = game.pose,
-        .size = game.ready ? (XrExtent2Df){3.36f, 1.89f} : (XrExtent2Df){2.4f, 1.0f},
+        .size = game.ready ? (XrExtent2Df){3.36f, 1.89f} : (XrExtent2Df){2.4f, 2.4f * CARD_H / CARD_W},
         .subImage = {
             .swapchain = game.ready ? game.screen : game.card.sc,
             .imageRect.extent = game.ready ? (XrExtent2Di){WIDTH, HEIGHT} : (XrExtent2Di){CARD_W, CARD_H},

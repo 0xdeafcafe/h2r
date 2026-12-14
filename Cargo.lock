@@ -8367,6 +8367,7 @@ name = "quest-host"
 version = "0.1.0"
 dependencies = [
  "app",
+ "game-core",
  "h2host",
  "input-hands",
  "ndk-context",

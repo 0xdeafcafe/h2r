@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 [target.'cfg(target_os = "android")'.dependencies]
 h2host = { path = "../h2host" }
 app = { path = "../app", default-features = false }
+# The disc's own dialog drawing for the app's screens (ui.rs).
+game-core = { path = "../../extensions/game-core", default-features = false }
 input-hands = { path = "../../platform/input-hands" }
 ndk-context = "0.1"
 
