@@ -87,7 +87,7 @@ On this the import gives `+sky` and `+seamsealer` faces no material. Which faces
 
 ## Export with collision and portals
 
-Base `966c39f427`. `level::export` writes the level's own collision and its
+Base `64a979b08d`. `level::export` writes the level's own collision and its
 rigid instances' as the `collision` mesh and its portals as `portals`; the
 import compiles them again (`a_disc_level_goes_out_and_comes_back`).
 
@@ -95,20 +95,35 @@ import compiles them again (`a_disc_level_goes_out_and_comes_back`).
 |---|---|---|
 | Drawn triangles out | 18,379 | 23,397 |
 | Collision surfaces out, own and instances | 6,666 and 3,208 | 6,562 and 4,771 |
-| Portals out | 95 | 125 |
+| Portals out, clusters of the level | 95, 48 | 125, 55 |
 | Collision surfaces in | 9,526 | 10,401 |
 | Collision faces under another on one plane, left out | 18 of 22 overlapping | 306 of 339 overlapping |
-| Rooms | 81, 159 pockets folded | 71, 558 pockets folded |
-| Portals written, portal faces in, idle | 118, 115, 29 | 121, 135, 29 |
-| Drawn faces cut, unplaced | 697, 200 | 1,329, 429 |
-| Drawn triangles out again | 22,116 | 29,528 |
-| Time, debug build | 31 s | 32 s |
+| Rooms | 61 | 55 |
+| Pockets found, clusters folded | 102, 111 | 215, 426 |
+| Portals written, portal faces in, idle | 106, 115, 29 | 111, 135, 29 |
+| Drawn faces cut, unplaced | 533, 229 | 813, 593 |
+| Drawn triangles out again | 20,801 | 26,367 |
+| Time, debug build | 28 s | 28 s |
 
-The campaign level (17,286 collision surfaces of its own, 16,311 of
-instances, 246 portals) does not import at this commit: its portals name
-519 rooms, over the 512 a structure holds. Before `Limits::STRUCTURE` it
-stopped at 65,535 2D references.
+The pocket rule (`pockets`, `POCKET`) is what brings the rooms near the
+level's own count. At `966c39f427`, with every portal-named cluster kept, the
+same two levels gave 81 and 71 rooms, 697 and 1,329 faces cut, and 22,116 and
+29,528 drawn triangles out again.
+
+| Check at `64a979b08d` | Result |
+|---|---|
+| Unit tests, the four packages | 290 pass |
+| Disc tests | 8 of 8 pass |
+| `cargo check --tests`, the four packages, `blockout-build` and `studio` | Pass |
+
+A campaign level (88,895 drawn triangles, 17,286 collision surfaces of its
+own, 16,311 of instances, 246 portals, 120 clusters) does not import at this
+commit: after 387 s it stops at 803 rooms, over the 512 a structure holds. A
+sample of the run has its time in `nearest`, which `place` calls for each
+face in no open leaf. At `966c39f427` the same level stopped at 519 rooms
+in about a minute.
 
 Not explained: why collision surfaces of a compiled level overlap on one
-plane, and how many of the 306 are an instance's base on the ground. The
-drawn triangles grow because faces are cut where they pass into a pocket.
+plane, how many of the 306 are an instance's base on the ground, why 29
+portals of each level join no two rooms when compiled again, and why the
+drawn triangles still grow by 13%.
