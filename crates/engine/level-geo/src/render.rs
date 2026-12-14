@@ -3,7 +3,10 @@
 //! [`WideSection::from_retail`]; [`WideSection::fits`] says whether one
 //! packs back into retail's `u16` fields under a set of limits.
 
-use tags::geometry::{Section, VertexKind};
+use tags::geometry::{
+    Compression, PART_FLAG_TRIANGLE_LIST, Section, VertexKind, Vertices, decode_vertices,
+    list_triangles_of, strip_triangles_of,
+};
 
 use crate::ids::{Narrow, check, narrow_u16};
 use crate::limits::GeoLimits;
@@ -35,6 +38,18 @@ pub struct WidePart {
     pub subpart_count: u32,
     /// The retail element, when the part came from one.
     pub raw: Vec<u8>,
+}
+
+impl WidePart {
+    /// Kinds 0 and 5 are never submitted (`tags::geometry::Part::is_drawn`).
+    pub fn is_drawn(&self) -> bool {
+        self.kind != 0 && self.kind != 5
+    }
+
+    /// Whether the part is a list, not a strip ([`PART_FLAG_TRIANGLE_LIST`]).
+    pub fn is_triangle_list(&self) -> bool {
+        self.flags & PART_FLAG_TRIANGLE_LIST != 0
+    }
 }
 
 /// A sub-range of a part (`tags::geometry::Subpart`, ranges widened).
@@ -107,6 +122,37 @@ impl WideSection {
             parts,
             subparts,
         }
+    }
+
+    /// The stream of a kind, if present (kinds never repeat).
+    pub fn stream(&self, kind: VertexKind) -> Option<&WideStream> {
+        self.streams.iter().find(|s| s.kind == kind)
+    }
+
+    /// Every interpreted stream decoded, by `tags::geometry`'s decoders
+    /// (`Section::vertices`).
+    pub fn vertices(&self, compression: Option<&Compression>) -> tags::Result<Vertices> {
+        decode_vertices(
+            self.streams.iter().map(|s| (s.kind, s.stride, &s.data[..])),
+            compression,
+        )
+    }
+
+    /// A part's indices; `None` when its range is past the index block.
+    pub fn part_indices(&self, part: &WidePart) -> Option<&[u32]> {
+        let first = usize::try_from(part.first_index).ok()?;
+        let count = usize::try_from(part.index_count).ok()?;
+        self.indices.get(first..first.checked_add(count)?)
+    }
+
+    /// A part's triangles, degenerates dropped (`Section::part_triangles`);
+    /// `None` when its range is past the index block.
+    pub fn part_triangles(&self, part: &WidePart) -> Option<Vec<[u32; 3]>> {
+        let indices = self.part_indices(part)?;
+        Some(match part.is_triangle_list() {
+            true => list_triangles_of(indices),
+            false => strip_triangles_of(indices),
+        })
     }
 
     /// Whether every count and range is within `limits` and packs into

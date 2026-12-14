@@ -15,6 +15,7 @@ use variants::record::SettingId;
 use variants::{GameType, VariantEditor, portable};
 
 use super::super::App;
+pub use super::super::rules_edit::Resolve;
 
 /// The folder of the data root the game reads `.h2variant` files from
 /// (`game_core::game_variants::store::DIR`).
@@ -41,6 +42,12 @@ pub enum VariantsEdit {
     /// The playlist entry the variant is given to: `(playlist, entry)`, as
     /// the Playlists tool counts from 0; `None` clears it.
     Target(Option<(usize, usize)>),
+    /// A new variant of the script open in the rules editor, every option
+    /// at its default (the game type page's Variants lens).
+    FromScript,
+    /// The answer to an edit waiting on a changed variant: Save, Discard
+    /// or Cancel.
+    Resolve(Resolve),
     /// A picker's dialog up or down.
     Picker(Picker, bool),
 }
@@ -71,6 +78,9 @@ pub struct VariantsPage {
     pub builtin_picker: bool,
     /// The playlist entry dialog is up (`variants.picker`).
     pub entry_picker: bool,
+    /// An edit that would replace or close a changed variant, waiting on
+    /// [`VariantsEdit::Resolve`].
+    pub pending: Option<VariantsEdit>,
     /// The script reference last read and the starter it names.
     script: Option<([u8; 8], Option<String>)>,
 }
@@ -112,6 +122,14 @@ pub fn type_of(key: &str) -> Option<GameType> {
     GameType::ALL.into_iter().find(|t| type_key(*t) == key.trim().to_ascii_lowercase())
 }
 
+/// An edit that puts another variant in the open one's place, or closes it.
+fn replaces(edit: &VariantsEdit) -> bool {
+    matches!(
+        edit,
+        VariantsEdit::New(_) | VariantsEdit::Builtin(_) | VariantsEdit::File(_) | VariantsEdit::FromScript | VariantsEdit::Close
+    )
+}
+
 impl App {
     /// The editor, made on first use (and again while it was made without
     /// the disc, nothing is open and a source has since opened).
@@ -129,9 +147,44 @@ impl App {
         self.game_setup.variants.editor.as_mut().expect("just made")
     }
 
-    /// Runs one edit of the page.
+    /// Runs one edit of the page. An edit that would replace or close a
+    /// changed variant (New, a built-in, a file, a script's, Close) waits
+    /// on Save, Discard or Cancel ([`VariantsPage::pending`]); a failed
+    /// Save keeps the variant and the question.
     pub fn variants_apply(&mut self, edit: VariantsEdit) -> Result<(), String> {
+        if replaces(&edit) && self.game_setup.variants.dirty() {
+            self.game_setup.variants.pending = Some(edit);
+            return Ok(());
+        }
+        if let VariantsEdit::Resolve(choice) = edit {
+            let Some(next) = self.game_setup.variants.pending.take() else { return Ok(()) };
+            return match choice {
+                Resolve::Cancel => Ok(()),
+                Resolve::Discard => self.variants_apply_now(next),
+                Resolve::Save => match self.variants_save() {
+                    Ok(_) => self.variants_apply_now(next),
+                    Err(why) => {
+                        self.game_setup.variants.pending = Some(next);
+                        Err(format!("Not saved, so the variant was kept: {why}"))
+                    }
+                },
+            };
+        }
+        self.variants_apply_now(edit)
+    }
+
+    /// Runs one edit now, whatever is unsaved: [`Self::variants_apply`]
+    /// after its check, and `variants.open {discard: true}`.
+    pub fn variants_apply_now(&mut self, edit: VariantsEdit) -> Result<(), String> {
         let done = match edit {
+            VariantsEdit::Resolve(choice) => return self.variants_apply(VariantsEdit::Resolve(choice)),
+            VariantsEdit::FromScript => {
+                let ir = rules::compile(&self.rules.text)
+                    .map_err(|_| "the script does not build: see Problems in its Script lens".to_owned())?;
+                self.variants_editor().new_from_script(&ir, &[]).map_err(|e| e.to_string())?;
+                self.game_setup.variants.file = None;
+                return Ok(());
+            }
             VariantsEdit::New(ty) => {
                 self.variants_editor().new_variant(ty);
                 self.game_setup.variants.file = None;
@@ -200,24 +253,56 @@ impl App {
         done.map_err(|e| e.to_string())
     }
 
-    /// Writes the open variant to `<data>/game-variants/<name>.h2variant`
-    /// and answers the path. Refused with no variant, no name or a setting
-    /// the game would reject; a rename leaves the old file beside it.
-    pub fn variants_save(&mut self) -> Result<PathBuf, String> {
+    /// Where Save would write the open variant: the file its name gives,
+    /// whether a different variant is saved there already (not the file
+    /// the open one came from or was saved to), and the free name a copy
+    /// would take then. Refused with no variant or no name.
+    pub fn variants_destination(&mut self) -> Result<Destination, String> {
         let data = self.data_root();
-        let e = self.variants_editor();
-        let v = e.current().ok_or("no game variant is open")?;
+        let open = self.game_setup.variants.file.clone();
+        let v = self.variants_editor().current().ok_or("no game variant is open")?;
         let name = v.name();
         if name.trim().is_empty() {
             return Err("name the variant first".into());
         }
+        let dir = data.join(DIR);
+        let named = dir.join(portable::file_name(&name));
+        let taken = named.exists() && !open.as_deref().is_some_and(|o| same_file(o, &named));
+        let copy = taken.then(|| free_name(&dir, &name));
+        Ok(Destination { named, taken, copy })
+    }
+
+    /// [`Self::variants_save_as`] keeping a different variant saved under
+    /// the name: Save, Save and launch, and Save in a waiting question.
+    pub fn variants_save(&mut self) -> Result<PathBuf, String> {
+        self.variants_save_as(SaveAs::Copy)
+    }
+
+    /// Writes the open variant to `<data>/game-variants/<name>.h2variant`
+    /// and answers the path. Where a different variant is saved under that
+    /// file name (two names can give one file: `A:B` and `A?B`), `Copy`
+    /// renames the open one to a free name and writes that file, and only
+    /// `Replace` overwrites. Refused, writing nothing, with no variant, no
+    /// name or a setting the game would reject; a rename leaves the old
+    /// file beside it.
+    pub fn variants_save_as(&mut self, how: SaveAs) -> Result<PathBuf, String> {
+        let dest = self.variants_destination()?;
+        let e = self.variants_editor();
         if let Some(why) = e.issues().into_iter().find(|i| matches!(i, variants::schema::Issue::Record(_) | variants::schema::Issue::Ours(_))) {
             return Err(format!("not saved: {why}"));
         }
+        let path = match (dest.copy, how) {
+            (Some((path, name)), SaveAs::Copy) => {
+                // The name too, so the game's list tells the two apart; a
+                // name the record cannot hold keeps the old one.
+                let _ = e.set_name(&name);
+                path
+            }
+            _ => dest.named,
+        };
         let text = e.export_current().ok_or("no game variant is open")?;
-        let dir = data.join(DIR);
+        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let path = dir.join(portable::file_name(&name));
         std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         self.variants_editor().mark_packaged(path.clone());
         self.game_setup.variants.file = Some(path.clone());
@@ -348,10 +433,12 @@ impl App {
             VariantsPage::types().into_iter().map(|(key, t)| json!({"key": key, "name": t.label()})).collect();
         let file = self.game_setup.variants.file.as_deref().map(Path::display).map(|d| d.to_string());
         let open = self.variants_open_value();
+        let destination = self.variants_destination().ok().map(|d| d.json());
+        let pending = self.game_setup.variants.pending.is_some();
         let e = self.variants_editor();
         let builtins: Vec<Value> =
             e.builtins().iter().enumerate().map(|(i, b)| json!({"index": i, "name": portable_name(&b.name()), "type": type_key(b.game_type())})).collect();
-        json!({"open": open, "file": file, "note": self.game_setup.variants.note, "types": types, "builtins": builtins, "files": files})
+        json!({"open": open, "file": file, "destination": destination, "pending": pending, "note": self.game_setup.variants.note, "types": types, "builtins": builtins, "files": files})
     }
 
     /// The playlist entry the variant is given to, and the entries that can
@@ -382,4 +469,61 @@ impl App {
 /// A built-in's name without the trailing icon glyph the game's list draws.
 fn portable_name(name: &str) -> String {
     variants::panel::strip_icon(name)
+}
+
+/// How Save treats a different variant saved under the open one's file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveAs {
+    /// Keep it: save the open one beside it under a free name.
+    Copy,
+    /// Overwrite it. Only when chosen.
+    Replace,
+}
+
+/// Where Save would write ([`App::variants_destination`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    /// The file the variant's name gives.
+    pub named: PathBuf,
+    /// A different variant is saved there.
+    pub taken: bool,
+    /// When taken: the free file and name a copy takes.
+    pub copy: Option<(PathBuf, String)>,
+}
+
+impl Destination {
+    /// The file a plain Save writes.
+    pub fn saves_to(&self) -> &Path {
+        self.copy.as_ref().map_or(self.named.as_path(), |(p, _)| p.as_path())
+    }
+
+    pub fn json(&self) -> Value {
+        json!({
+            "file": self.named.display().to_string(),
+            "taken": self.taken,
+            "copy": self.copy.as_ref().map(|(p, name)| json!({"file": p.display().to_string(), "name": name})),
+        })
+    }
+}
+
+/// The first `<name> 2`, `<name> 3`, ... whose file is free in `dir`.
+fn free_name(dir: &Path, name: &str) -> (PathBuf, String) {
+    (2..)
+        .map(|n| format!("{} {n}", name.trim()))
+        .map(|name| (dir.join(portable::file_name(&name)), name))
+        .find(|(path, _)| !path.exists())
+        .expect("some number is free")
+}
+
+/// `a` and `b` are one file: the same inode where both exist (a
+/// case-insensitive volume gives one file two spellings), else equal paths.
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return x.dev() == y.dev() && x.ino() == y.ino();
+        }
+    }
+    a == b
 }

@@ -465,9 +465,8 @@ type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::
 pub struct H3Objects {
     device: wgpu::Device,
     parts: HashMap<PartKey, Resident>,
-    /// The parts [`Self::add_model`] refused: Halo 3 parts the family does
-    /// not draw on an object. The frame leaves them out by name
-    /// ([`Self::unsupported`]) rather than hand them to the Halo 1 family.
+    /// Parts with invalid geometry stay owned by this renderer even when
+    /// upload fails. The frame leaves them out by name ([`Self::unsupported`]).
     unsupported: std::collections::HashSet<PartKey>,
     layouts: Layouts,
     /// The draw group (group 2): the palette, the probe and the atmosphere,
@@ -548,10 +547,8 @@ impl H3Objects {
                 refused.push(format!("{}: index {bad} past its {} vertices", what(), p.vertices.len()));
                 continue;
             }
-            if !object_family(p.look.shader.family) {
-                refused.push(format!("{}: the {} family draws the structure only", what(), p.look.shader.family.name()));
-                continue;
-            }
+            // Terrain on scenery uses the same UVs and layer weights as
+            // structure terrain. Its SH rows come from the object's probe.
             self.textures.prepare(pack, &p.look.shader);
             let make = |label: &str, usage, bytes: &[u8]| {
                 let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -585,8 +582,7 @@ impl H3Objects {
         self.unsupported.retain(|&(m, _, _)| m != model);
     }
 
-    /// Whether part `key` is a Halo 3 part this set refused to hold (its
-    /// family draws the structure only): not drawn, and not Halo 1's.
+    /// Whether the geometry for this Halo 3 part failed to upload.
     pub fn unsupported(&self, key: PartKey) -> bool {
         self.unsupported.contains(&key)
     }
@@ -948,12 +944,6 @@ fn colour_bits(colours: &ChangeColours) -> [u32; 12] {
     std::array::from_fn(|i| colours[i / 3][i % 3].to_bits())
 }
 
-/// Standalone decals already have model triangles. They use the shared
-/// fragment stage's decal pass, with no scenario projection or fade.
-fn object_family(family: Family) -> bool {
-    matches!(family, Family::Standard | Family::Halogram | Family::Decal)
-}
-
 /// Check once at upload. A mixed triangle needs the fragment's colour
 /// test, and glass can replace the vertex lighting with the probe again.
 fn colour_sky(s: &h3_tags::shader::Halo3Shader, vertices: &[ObjectVertex], indices: &[u32]) -> bool {
@@ -964,7 +954,6 @@ fn colour_sky(s: &h3_tags::shader::Halo3Shader, vertices: &[ObjectVertex], indic
         && s.parallax.is_none()
         && s.warp.is_none()
         && s.overlay.is_none()
-        && s.scroll.is_none()
         && s.self_illum.as_ref().is_none_or(|i| i.glow == Glow::Map && i.times_diffuse.is_none())
         && matches!(s.albedo, Albedo::Default | Albedo::ConstantColor | Albedo::DetailBlend
             | Albedo::TwoDetailOverlay | Albedo::TwoDetailBlackPoint | Albedo::ThreeDetailBlend)
@@ -1239,30 +1228,35 @@ impl Stage for SkyStage {
     }
 }
 
-/// The alpha test a stored Halo 3 material's shadow caster pass draws
-/// with (docs/engine/native-render/lighting/native-shadows.md, "Cutout
-/// casters"): the standard family's `alpha_test=simple`, which discards a
-/// texel whose map alpha is below one half (`standard.wgsl`,
-/// `H3_ALPHA_REFERENCE`), read from `pack`'s map through the option's own
-/// transform and the wrap sampler. `Ok(None)`: the material does not test,
-/// or its map is missing from the pack (it reads white, which passes), so
-/// it casts solid. `alpha_test=multiply_map` tests a product of two maps
-/// and is refused.
+/// The same half-alpha test as `standard.wgsl` for object and structure
+/// shadows. Each map wraps and filters at its own transformed coordinate.
+/// A missing map reads white, so a lone multiply map is itself the mask
+/// (docs/engine/native-render/lighting/native-shadows.md, "Cutout casters").
 pub fn alpha_cutout(shader: &h3_tags::shader::Halo3Shader, pack: &Pack) -> Result<Option<native_render::sun_casters::Cutout>, String> {
-    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
-    let Some(map) = shader.alpha_test else { return Ok(None) };
-    if shader.alpha_multiply.is_some() {
-        return Err("alpha_test=multiply_map tests the product of two maps".into());
-    }
-    let Some(texture) = map.and_then(|key| pack.get(key)) else { return Ok(None) };
-    let rgba = texture.rgba_levels().into_iter().next().ok_or("the alpha test map has no levels")?;
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutMap};
+    let Some(key) = shader.alpha_test else { return Ok(None) };
+    let read = |key: Option<u64>, transform| -> Result<Option<CutoutMap>, String> {
+        let Some(texture) = key.and_then(|key| pack.get(key)) else { return Ok(None) };
+        let rgba = texture.rgba_levels().into_iter().next().ok_or("the alpha test map has no levels")?;
+        Ok(Some(CutoutMap {
+            width: texture.width,
+            height: texture.height,
+            alpha: rgba.chunks_exact(4).map(|p| p[3]).collect(),
+            transform,
+            address: [CutoutAddress::Repeat; 2],
+            linear: true,
+        }))
+    };
+    let map = read(key, shader.alpha_test_transform)?;
+    let multiply = read(shader.alpha_multiply, shader.alpha_multiply_transform)?;
+    let (map, multiply) = match (map, multiply) {
+        (Some(map), multiply) => (map, multiply),
+        (None, Some(map)) => (map, None),
+        (None, None) => return Ok(None),
+    };
     Ok(Some(Cutout {
-        width: texture.width,
-        height: texture.height,
-        alpha: rgba.chunks_exact(4).map(|p| p[3]).collect(),
-        transform: shader.alpha_test_transform,
-        address: [CutoutAddress::Repeat; 2],
-        linear: true,
+        map,
+        multiply,
         // alpha < 0.5 is discarded: a byte passes from 128 (127.5 / 255).
         compare: AlphaCompare::Greater,
         reference: 127,
@@ -1411,9 +1405,8 @@ mod tests {
     }
 
     /// The object caster reads `alpha_test=simple`'s map: its alpha bytes,
-    /// the option's transform and the half-alpha reference; no test, a map
-    /// the pack lacks, and a multiply map are the solid, solid and refused
-    /// cases.
+    /// the option's transform and the half-alpha reference. A multiply
+    /// map has its own transform, and a missing map reads white.
     #[test]
     fn a_halo3_alpha_test_gives_the_caster_its_cutout() {
         use level_packs::texture_pack::{Format, Texture};
@@ -1430,17 +1423,32 @@ mod tests {
         };
         let tested = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(7)), alpha_test_transform: [2.0, 3.0, 0.5, 0.25], ..Default::default() };
         let cut = alpha_cutout(&tested, &pack).unwrap().unwrap();
-        assert_eq!((cut.width, cut.height), (2, 1));
-        assert_eq!(cut.alpha, vec![255, 10]);
-        assert_eq!(cut.transform, [2.0, 3.0, 0.5, 0.25]);
+        assert_eq!((cut.map.width, cut.map.height), (2, 1));
+        assert_eq!(cut.map.alpha, vec![255, 10]);
+        assert_eq!(cut.map.transform, [2.0, 3.0, 0.5, 0.25]);
+        assert!(cut.multiply.is_none());
         assert!(cut.compare.passes(128, cut.reference) && !cut.compare.passes(127, cut.reference));
         assert_eq!(alpha_cutout(&Default::default(), &pack), Ok(None), "no test casts solid");
         let lacking = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(8)), ..Default::default() };
         assert_eq!(alpha_cutout(&lacking, &pack), Ok(None), "a map the pack lacks reads white");
         let no_map = h3_tags::shader::Halo3Shader { alpha_test: Some(None), ..Default::default() };
         assert_eq!(alpha_cutout(&no_map, &pack), Ok(None));
-        let multiply = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(7)), alpha_multiply: Some(7), ..Default::default() };
-        assert!(alpha_cutout(&multiply, &pack).is_err());
+        let mut multiply = h3_tags::shader::Halo3Shader {
+            alpha_multiply: Some(7),
+            alpha_multiply_transform: [1.0, 1.0, -0.125, 0.0],
+            ..tested
+        };
+        let product = alpha_cutout(&multiply, &pack).unwrap().unwrap();
+        assert_eq!(product.map, cut.map);
+        assert!(product.covers([0.375, 0.5]));
+        assert!(!product.covers([0.875, 0.5]), "the second map opens a hole in the first");
+        multiply.alpha_test = Some(None);
+        let only_second = alpha_cutout(&multiply, &pack).unwrap().unwrap();
+        assert_eq!(Some(only_second.map), product.multiply);
+        assert!(only_second.multiply.is_none());
+        multiply.alpha_test = Some(Some(7));
+        multiply.alpha_multiply = Some(8);
+        assert_eq!(alpha_cutout(&multiply, &pack).unwrap().unwrap(), cut);
     }
 
     /// A Halo 1 or Halo 2 object on a Halo 3 level reads the probe of the
@@ -1619,11 +1627,36 @@ mod tests {
             albedo: Albedo::DecalChangeColor,
             ..Default::default()
         };
-        assert!(object_family(decal.family));
-        assert!(!object_family(Family::Terrain));
         let u = object_uniform(&decal, [[Curve::Gamma2; 2]; LAYERS], [false; LAYERS], &crate::reference::WHITE_CHANGE_COLOURS);
         assert_eq!(&u[world::DECAL..world::DECAL + 3], &[1.0, f32::MAX, f32::MAX]);
         assert!(world::reads_change_colours(&decal));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn terrain_object_keeps_the_blend_map_and_reads_its_probe() {
+        use h3_tags::shader::{Halo3Shader, Layer, LAYERS};
+        let shader = Halo3Shader {
+            family: Family::Terrain,
+            blend: Some(11),
+            layers: vec![Layer::default(), Layer::default()],
+            ..Default::default()
+        };
+        let u = object_uniform(&shader, [[Curve::Linear; 2]; LAYERS], [false; LAYERS], &crate::reference::WHITE_CHANGE_COLOURS);
+        assert_eq!(&u[5..8], &[3.0, 1.0, 3.0], "object SH, terrain, two layers");
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let mut objects = H3Objects::new(&ctx.device, &ctx.queue, None);
+        let part = PartInput {
+            solar_layer: crate::sky_sun::Layer::Static,
+            section: 0,
+            part: 0,
+            look: H3Look { tag: map::TagId(42), shader },
+            vertices: vec![ObjectVertex::default(); 3],
+            indices: vec![0, 1, 2],
+        };
+        assert!(objects.add_model(&ctx.queue, 1, vec![part]).is_empty());
+        assert_eq!(objects.look((1, 0, 0)).unwrap().shader.blend, Some(11));
+        assert!(!objects.unsupported((1, 0, 0)));
     }
 
     #[test]
@@ -1757,6 +1790,8 @@ mod tests {
         let coloured = ObjectVertex { colour: [1.0; 4], ..Default::default() };
         let vertices = [coloured, coloured, coloured, ObjectVertex::default()];
         let mut shader = Halo3Shader { albedo: Albedo::TwoDetailOverlay, ..Default::default() };
+        assert!(colour_sky(&shader, &vertices, &[0, 1, 2]));
+        shader.scroll = Some([[0.0, -1.0, 22.0]; 6]);
         assert!(colour_sky(&shader, &vertices, &[0, 1, 2]));
         assert!(!colour_sky(&shader, &vertices, &[0, 1, 3]));
         shader.fresnel = Some([0.0; 3]);

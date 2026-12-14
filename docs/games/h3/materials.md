@@ -42,7 +42,7 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 | Piece | Rule |
 |---|---|
 | Part | a part whose material is a stored Halo 3 shader leaves the item walk (`first_person_items::Native`, `ModelPart.native` by `native_objects_glue::is_family`) |
-| Parts the pass does not draw | the standard and halogram families draw on an object; a part of another family is named once at its model's load (`halo 3 part not drawn`) and the frame leaves it out as Halo 3's (`H3Objects::unsupported`), never handing it to the Halo 1 family |
+| Material families | Standard, halogram, decal and terrain share the fragment stage. Terrain on a model uses the blend map and layers from its material and the SH rows from the object's light probe. Invalid geometry is reported when the model loads. |
 | Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |
 | Skinning | each vertex blends its nodes' palette rows by weight (`object.wgsl`, `vs_object`); a rigid part has one node at weight 1 |
 | Maps | The active BSP's pack wins. For missing maps and on Halo 1 or 2 levels, `h3_render::objects::textures` resolves the exact bitmap key in the sandbox's exported packs. A material's group is made at its first draw in a level. |
@@ -54,7 +54,7 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 | Fragment | `standard.wgsl`'s, the batch's `params.y` 3: albedo and the probe's irradiance, then the world's exposure and tone curve |
 | Change colours | the object's four, as Halo 2 gives its own objects' shaders ("Change colours"); a material that reads them has a material group per colour set |
 | Blended | a material whose blend mode blends draws after the stage's opaque parts, with its blend and no depth write, in the order given (not in the sorted transparent list) |
-| Not drawn | `rmtr` and other families on objects; a multiview pass (logged once) |
+| Not drawn | A multiview pass (logged once) |
 
 The first-person draw in `native_first_person_glue` captures `scene_extract::hud::aim` in the current window. This is the same point the HUD uses before widget offsets. The source observer pitches the view for aim (`0x82205690`) and its pose builder rotates non-camera nodes by the opposite angle (`0x82476890` through `0x8247696c`). The source also has a separate held lens (`0x82170730`, ordinary factor at `0x8273a1a8`).
 
@@ -204,7 +204,7 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 
 Halo 3 shares the Halo 1 structure writer and its lightmap marker. The installed family requests probes through `WorldPass::material_probes_only` so the shared marker cannot schedule unused faces.
 
-For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping and a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
+For opaque, charted `two_lobe_phong` surfaces with a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. With `environment_mapping=none` it keeps the analytical and area highlights and sets the environment weight to zero. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
 
 `h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.
 
@@ -214,7 +214,7 @@ Under [Dynamic lighting](dynamic-lighting.md), analytical Phong and Cook–Torra
 
 The shader requests mip `4 × max(0.01, 1.01 − 0.005 × power) × env_roughness_scale`. The two dam probes have 128, 64 and 32 pixel faces. The dam's power of 10 and scale of 1 request mip 3.84, which clamps to the 32 pixel faces at level 2. `world::cube_texture` exposes exactly the [imported mip levels](lighting.md#reflection-probes).
 
-With Dynamic lighting and Planar or Full reflections, a visible panel with nonzero environment weight requests the [live probe](../../engine/native-render/post/graphics-options.md#the-probe). The cube approximates the scene from the camera position. `world::reflections::Panels` caches its bindings across split-screen views and reuses the material’s existing cube slots. Retail, replays and views without a complete cube use the imported pair.
+With Dynamic lighting and Planar or Full reflections, a visible panel lit by a page or a vertex atlas with nonzero environment weight requests the [live probe](../../engine/native-render/post/graphics-options.md#the-probe). The cube approximates the scene from the camera position. `world::reflections::Panels` caches its bindings across split-screen views and reuses the material’s existing cube slots. Retail, replays and views without a complete cube use the imported pair.
 
 The live path samples once at `(R.x, R.y, −R.z)` and caps blur at the last mip supplied by the local pair. It reverses the display transfer and camera exposure before applying the environment tint, Phong lobe tint, material weights and diffuse alpha. The capture includes moving lights and shadows. With no local pair the live path can use all mips and the fallback keeps the analytical and area terms.
 
@@ -483,7 +483,7 @@ xy_i     = signed(bump_i.xy) + signed(detail_bump_i.xy)           missing detail
 z_i      = sqrt(1 - saturate(dot(xy_i, xy_i)))
 n        = T/B/N * normalize(sum(w_i * (xy_i, z_i)))
 diffuse  = sum(w_i * diffuse_coefficient_i)                       static_per_pixel: mad r2.w, w1, diffuse_coefficient_m_1, w0
-out      = sqrt(max(albedo * E / pi * diffuse * exposure, 0))
+out      = sqrt(max((albedo * E / pi * diffuse + highlights + env) * exposure, 0))
 ```
 
 `h3_convert::shader::stored` takes `detail_bump_m_<i>` and its UV transform from each drawn layer's texture bindings. The albedo program adds both signed samples before reconstructing Z. Only four active materials disable detail bumps. A blend with layer 0 off and layers 1–3 drawn can use all three detail normals. The blend map's alpha still weights layer 3.
@@ -492,7 +492,7 @@ out      = sqrt(max(albedo * E / pi * diffuse * exposure, 0))
 
 The batch's `ext.w` is the unused layer index plus one, or zero without detail. A bump flag of 2 reads the extra normal. Missing maps leave the layer's original normal intact. This keeps the 16 sampled textures and the same bind group for all families.
 
-Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there).
+Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there). For specular layers, `terrain_specular.wgsl` combines [area and directional highlights](notes/2026-12-14-terrain-highlights.md) using the mixed normal, texture alpha and the diffuse shadow sample.
 
 A terrain's `environment_map` (`per_pixel` or `dynamic`) reflects a cube map the shading normal reflects the eye vector in, lit by the SH irradiance along the reflection (`h3::reference::terrain_environment`, `standard.wgsl`'s `env_add`):
 
@@ -511,7 +511,7 @@ The converter stores the cube, the tint and each layer's three values (`h3_tags:
 
 | What the family leaves out | Drawn instead |
 |---|---|
-| A `diffuse_plus_specular` layer's specular | nothing |
+| Local simple lights' highlights | diffuse response |
 | a `dynamic` `environment_map`'s cube made at run time | the cube bitmap the material names (the converter names it as an approximation, `shader::approximations`) |
 
 `disc_the_level_rmtr_pixel_shaders_disassemble` (`h3-map`) writes each level `rmtr` option set's albedo and static_per_pixel shaders to `$H3_RMTR_UCODE_OUT`. `disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble` writes every other level `rmsh` option set's and the `rmhg` sets' to `$H3_VARIANTS_UCODE_OUT`: the spec for the variants still drawn as placeholders. `disc_the_character_materials_list_their_refusals_and_disassemble` (`h3-convert`) lists every `objects\characters\` render method of `$H3_UCODE_MAP` (default `riverworld`) with its family or refusal, and writes the refused and `four_change_color` sets' albedo, static_per_pixel and static_sh shaders to `$H3_CHARACTER_UCODE_OUT`.
@@ -565,7 +565,7 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 | Albedo pass (albedo, normal targets) | `rmsh`, `rmtr`, `rmhg` | each option set's albedo entry point |
 | SH lightmap lighting | `rmsh`, `rmtr` | static_per_pixel ([lighting.md](lighting.md)) |
 | Per-object SH (10 constants + dominant) | objects, instances | static_sh (diffuse drawn from the probe at retail's first ray, "Object lighting") |
-| Other Phong variants and area specular | Other `rmsh` masks and `rmtr` diffuse_plus_specular | static_per_pixel |
+| Other Phong variants and area specular | Other `rmsh` masks | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | dynamic_light (diffuse drawn, [dynamic-lighting.md](dynamic-lighting.md); gel and specular not) |
 | Glass's specular and dynamic cube map | `rmsh` glass (3) | static_per_pixel |

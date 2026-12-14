@@ -1,3 +1,4 @@
+| `engine.live {page, filter?, offset?, select?, hold?}` | an Engine page of the paired game ([frame-world.md](../frame-world.md), "Engine pages"): `page` is `session`, `rendering` or `objects`; the read shows the page, so the game is read about once a second, one read at a time, keyed by the game session. Answers `state` (`offline`, `waiting`, `failed`, `ready`), `age_ms`, `failures`, `absent`, and the page: `view` (Session), `gpu` (Rendering), `memory`, `pools`, `table` (`total`, `offset`, `truncated`, `empty`, `no_matches`, `current`, `rows`) and `selected` (`live`, `gone`, `waiting`) (Objects). `filter`, `offset`, `select` (null clears) and `hold` work the Objects page's controls; INVALID_PARAMS on another page |
 # The editor's agent API: workspace, browser and packages
 
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
@@ -109,6 +110,37 @@ working directory, then in the tree that built the editor.
 | `{"op":"status"}` | The current or last job with its output. |
 | `{"op":"cancel","id":1}` | Stops that job's process group. A stale ID or a finished job is refused. |
 
+### devices.list
+
+`devices.list {refresh?, wait?}` returns what Device builds offers to pick:
+`devices` (id, name, target, kind, os, state, simulator, available, why),
+`content` (label, game, origin, path, carried_as, carry_iso, available, why,
+levels), `apple_listed` (devicectl answered) and `notes` for a lookup that
+failed. The lookup runs on a worker (`device_discovery::Scan`): the first
+call, or `refresh`, starts it, `scanning` is true until it lands and `wait`
+holds the call up to 25 s. Devices are ordered hardware first, then by kind,
+name and id, so a refresh keeps the order.
+
+| Source | Lists |
+|---|---|
+| `xcrun devicectl list devices` | iPhone, iPad, Apple TV and Apple Vision hardware. `id` is the UDID (else devicectl's identifier), stable across renames. `available` follows `h2_device` in `scripts/just.sh`: paired and not `unavailable`. |
+| `xcrun simctl list devices --json` | Simulators (`simulator: true`), always `available: false`: no device recipe installs on one. |
+| `H2_XBOX` | The console Studio was started with. The repo has no network discovery for dev kits, and `device.build` accepts only this address. |
+| Disc folder (`content.sources`) | Disc images. `carried_as` names the recipe argument one fills: `iso`, `mappack`, `halo1` or `halo3`. A folder of maps has `why`. |
+| Tag store | Halo 1 and Halo 3 levels under `<data>/tags/<game>/levels`, as `origin: store`. When the disc image the store's `sources.txt` names is in the disc folder, `carried_as` is `halo1` or `halo3` and `carry_iso` is that image; otherwise `why` names the missing image. |
+| `<data>/maps`, `<data>/packages` | Custom maps and packages, as `origin: package`, with `why`: the device import takes Halo 1 and Halo 3 levels only. |
+
+Quest headsets are not listed.
+
+`device.build` uses the last look. For Apple run, debug, install, data and
+reload, a blank `device` becomes the one available device's UDID, a name or
+identifier becomes its UDID, and two available devices, an unavailable one
+or one the look did not find is refused with why. Without a look, or when
+devicectl did not answer, `device` goes to the recipe as given. `carry: true`
+fills a blank `halo1` or `halo3` from the store levels `devices.list` can
+carry (the carry step, `Options::carry`); it needs a look first and is
+refused for a Separate ISO build.
+
 Targets are `ios` (iPhone and
 iPad), `tvos`, `quest` (standalone), `quest-viewer` (streaming) and `xbox`.
 Build creates an Apple app (unsigned unless `team` is supplied), a signed
@@ -138,6 +170,7 @@ Cancel ends the local command. It cannot undo an installation.
 | `iso` | Halo 2 ISO for build or install except the streaming viewer, or for Apple data transfer. Omit to use the root recipe's disc settings. |
 | `mappack` | Optional Multiplayer Map Pack ISO or `off` for standalone Quest, Xbox and bundled Apple builds and installs, or Apple data transfers. |
 | `halo1`, `halo3` | Optional absolute ISO paths. Same targets and actions as `mappack`. Omitted games are excluded. |
+| `carry` | Optional `true`: fill blank `halo1` and `halo3` from the imported levels [`devices.list`](#deviceslist) can carry. |
 | `team` | Optional 10-character uppercase Apple team ID for signed builds and installs. Overrides local configuration for this job only. |
 | `external` | Apple build or install only. Set to `true` to package the app separately from the maps. Defaults to `false`. |
 | `screen` | Required for reload only. One screen YAML path, absolute or relative to the checkout. |
@@ -339,53 +372,57 @@ absent (another level, an index past the list, no game) answers
 
 ### Layout
 
-`layout.get` answers where each panel of the window sits, for the workspace
-in front (`workspace`: `map` or `repository`). `layout.set` moves them, as
-a drag of a tab and the Workspace and Window menus do ([frame.md](../frame.md#docking)).
+The window is three fixed regions: the main region (the World or the Tags
+home), the side panel (the Inspector or a World tool) at the left or right,
+and the drawer under both ([frame.md](../frame.md#docking)). `layout.get`
+reads them for the workspace in front (`workspace`: `map` or `repository`);
+`layout.set` sets them, as the Workspace menu and the dividers do. Nothing
+floats, nothing moves from one region to another, and there are no presets.
 Both are `api/layout.rs`.
 
-`layout.get {}` answers `{workspace, locked, presets, tree, floating, closed, panels}`:
+`layout.get {}` answers:
 
 | Field | Meaning |
 |---|---|
-| `tree` | The places and splits. A place is `{tabs: [id], active: id}`; a split is `{split: "across" or "down", ratio, follows_window, a, b}`, `across` putting `a` at the left and `down` putting it on top |
-| `floating` | `[{panel, rect: [x, y, w, h]}]`, the panels in windows of their own |
-| `closed` | The ids of the panels that are closed; they keep their place |
-| `panels` | Every panel: `{id, label, state: "docked" or "floating", open, shown, with, rect}`. `with` is the ids it shares a place with, `shown` is whether the last frame drew it, `rect` its rectangle there |
-| `presets` | `default`, `mapping`, `content` |
+| `workspace`, `locked` | The workspace in front and whether its layout is locked |
+| `side` | `left` or `right`: the edge the side panel sits at |
+| `side_open` | Whether the side panel shows |
+| `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
+| `drawer` | `console`, `problems`, `jobs`, `patches` or `imports`; null while the drawer is closed |
+| `drawer_height` | The drawer's pinned height, points; null for the default share |
+| `world_mode` | The World's tool (`outliner`, `tags`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
+| `world_beside` | The tag head's **World beside** switch; null follows the share |
+| `regions` | `[{id: "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
+| `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 
 The panel ids are `world`, `library` (the Tags home), `inspector`, `outliner`,
 `tags` (the scenario's), `environment`, `geometry`, `encounters`, `firefight`,
 `siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `imports`.
 
-`layout.set {preset?, move?, open?, close?}` changes the layout and answers
-`layout.get`. `preset` puts both workspaces back to a preset first. `move` is
-`{panel, <where>}` with one place:
+`layout.set {side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
+changes the layout and answers `layout.get`:
 
-| Where | Result |
+| Key | Result |
 |---|---|
-| `tab: id` | a tab of the place `id` is in |
-| `left_of`, `right_of`, `above`, `below: id` | a place of its own beside `id`'s |
-| `window: left`, `right`, `top` or `bottom` | a place along the window's edge |
-| `float: true` or `[x, y, w, h]` | a window of its own |
+| `side: "left"` or `"right"` | The side panel to that edge |
+| `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
+| `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
+| `drawer: id` or `null` | Opens the drawer on that panel (leaving Home), or closes it |
+| `drawer_height: points` or `null` | Pins the drawer's height, or gives it back to the default share |
+| `world_mode: id` | Picks the World's tool and shows the side panel. `REFUSED` with no level open |
+| `world_beside: true`, `false` or `null` | Sets the tag head's **World beside** switch |
 
-`close` hides a panel in its place and `open` shows it there. Opening a tool
-selects it. Opening a drawer leaves Home. `close: "world"` is `REFUSED`: the
-World never closes ([frame-world.md](../frame-world.md#world-never-closes)).
-
-Imports spans the bottom of the workspace. Use `layout.set {"open":"imports"}` or `{"close":"imports"}` to
-show or hide it. A move with `imports` as the panel or destination returns
-`REFUSED`.
-
-A failed request changes nothing. Unknown names or multiple destinations
-return `INVALID_PARAMS`. Moving a panel beside itself or a floating panel
-returns `REFUSED`. A locked layout allows `open` and refuses other changes.
-`chain.layout {drawer, level_tab, here}` controls the same dock.
+Any other key is `INVALID_PARAMS` naming these, the old `preset`, `move`,
+`open` and `close` among them; so is a bad value. A request with a bad part
+changes nothing. A locked layout refuses `side`, `side_open: false`,
+`side_width` and `drawer_height` with `REFUSED`, and takes the rest.
+`chain.layout {drawer, level_tab, here}` sets the same drawer, tool and
+share.
 
 ```sh
-h2 studio layout.set '{"preset":"mapping"}'
-h2 studio layout.set '{"move":{"panel":"tags","right_of":"outliner"}}'
-h2 studio layout.set '{"move":{"panel":"console","window":"right"}}'
+h2 studio layout.set '{"side":"left","side_width":420}'
+h2 studio layout.set '{"drawer":"problems","world_mode":"environment"}'
+h2 studio layout.set '{"side_open":false}'
 h2 studio layout.get '{}'
 ```
 
@@ -428,7 +465,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `lighting.status {id?, wait_ms?}` | where the last (or `id`'s) bake stands: `progress` (the line the window shows), `percent`, `done`, `failed`, `error`, then the same result as `lighting.bake.result` (`bsps`, `outputs`, `reload`, `applied`, `applied_at_ms`). When a bake succeeds the World and a paired game on the baked map take its lightmaps at once |
 | `lighting.bake.cancel {id?}` | stops the bake's process (`job.stop`); it reads `stopped`, and a BSP already written stays written. With no `id` while a queue runs it stops the queue instead: the running map's job, and the maps waiting are dropped (`{queue: "cancelled", dropped, state}`). Any cancel holds the background bake and, of a queue's bake, cancels the whole queue: nothing starts again until `lighting.bake` or `lighting.bake.auto {enabled: true}` |
 | `lighting.bake.reload {}` | `lighting.reload` on the paired game at the next frame (the active BSP's world reloads, the map stays); the answer is the reload's state. REFUSED with no game paired |
-| `lighting.view {open?, confirm?, shading?}` | the Lightmaps window ([light-lens.md](../light-lens.md#lightmaps)): `open` shows or closes it, `confirm` asks or drops its Bake confirm (REFUSED while closed or for a map that is not custom; the bake is `lighting.bake`), `shading` sets the World's look. Answers `{open, confirm, shading, shadings, game:{told, mode}}`: what the paired game was sent (`render.mode`), null with no game. Opening brings the World forward |
+| `lighting.view {open?, shading?}` | the lightmaps in the World ([light-lens.md](../light-lens.md#lightmaps)): `open: true` shows the Environment tool's Bake section with the side panel, as Content → Lightmaps does (`REFUSED` with no level open; `open: false` and `confirm` are `INVALID_PARAMS`: another World tool leaves the section, and the Bake confirm is `lighting.bake {ask}`); `shading` sets the World's look. Answers `{open, shading, shadings, game:{told, mode}}`: `open` is whether the Bake section shows, `game` what the paired game was sent (`render.mode`), null with no game |
 | `lighting.lightmaps {map?}` | lightmaps at a glance ([light-lens.md](../light-lens.md#lightmaps)): `custom` (Studio bakes the map) and `refused` (why not, else null); a map that is not custom answers no `bsps`, no `bake`, `auto` null and the `view` alone. Then `bsps` (each baked with its newest bundle `bundle`, `state` (the hash), `bytes`, `baked_ms` and `older_bundles`, or `baked: false` with the last bake's `state` and `error`), `baked`, `last_baked_ms`, `rebake_needed`, `stale` (why the bakes are out of date: the recipe, or edits to the level's geometry or lights not baked yet; null when current), `confirm` (the Bake confirm's question while one waits), `auto` (`enabled`, `phase`, `words`), `bake` (the running or last job: `state`, `running`, `percent`, `progress`, `seconds`, `error`, `applied`) or null, `queue_running`, and `view` (`shading`, every `shadings` `{id, label, debug}`, the game's `lighting` and `game_mode`). Reads only |
 | `lighting.bake.status {rescan?}` | the level's lighting bake kept current in the background ([light-bake-background.md](../light-bake-background.md)): `phase` (`up_to_date`, `settling`, `waiting_for_save`, `baking`, `failed`, `no_level`, `not_custom`: the open map is not baked, with `refused` saying why), `words` (the foot line), `mode` (`background` or `on_save`), `areas_left`, `dirty` (`bsps`, `areas`, `causes`), the `queue` of pieces (`bsp`, or `pages` with their areas and pages), the piece `running` with its percent, `estimate_seconds`, `page_seam` (false while no area to page table is read, so a local edit bakes its BSP), `scan_error`. `rescan` reads the open map's bake inputs now |
 | `lighting.bake.auto {enabled?, mode?, save?, ask?}` | steers it: `enabled` (default false: baking by itself is an opt-in; off, dirty work raises the World's "Lighting out of date" chip and nothing starts until `ask: "bake"`; `ask: "dismiss"` closes the chip), `mode` (`background`, `on_save`, `auto`: by the level's size), `save` (a level that bakes on save was saved). Answers `lighting.bake.status` |

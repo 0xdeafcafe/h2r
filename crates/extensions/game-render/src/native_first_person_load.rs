@@ -152,7 +152,11 @@ struct Summary {
 impl Drop for Summary {
     fn drop(&mut self) {
         let Self { name, loaded, refused } = self;
-        logging::warn!(target: "native_first_person", "{name}: {loaded} models native, {refused} left out");
+        if *refused == 0 {
+            logging::info!(target: "native_first_person", "{name}: {loaded} models native");
+        } else {
+            logging::warn!(target: "native_first_person", "{name}: {loaded} models native, {refused} left out");
+        }
     }
 }
 

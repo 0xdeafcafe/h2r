@@ -33,16 +33,16 @@ const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|bak
 const METHODS: &[MethodDef] = &[
     def(
         m::LIGHTING_LIGHTMAPS,
-        "Lightmaps at a glance (docs/apps/studio/light-lens.md, \"Lightmaps\"): only a custom map (made with File > New scenario) has bakes; any other map answers `custom` false, `refused` (why), no `bsps` and no `bake`, and the `view` alone. For a custom map: the map's `bsps`, each baked (its newest bundle `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` with `bytes`, `baked_ms` (when it was written, so a bake of an earlier session or of the CLI shows), `older_bundles` of other states) or not (`baked` false, with the last bake's `state` `none`, `failed` or `running` for it); `baked` BSPs, `last_baked_ms`, `rebake_needed` (a recipe save since the last bake), `stale` (the window's out-of-date line: the recipe, or edits to the level's geometry or lights not baked yet; null when current), the background bake's `auto` phase (`up_to_date`, `settling`, `baking`, `failed`, `asking`, ...), the `bake` job (running with `percent` and `progress`, or the last one's outcome) and `queue_running`; and the World's `view`: the `shading` now and every `shadings` it offers (`game`, `flat`, `lightmap`, `lightmap_density` (texel density), `collision`; set one with view.lighting), the game's lighting and its view mode (inspect.mode). `map` defaults as lighting.bake's. Reads only: bake with lighting.bake",
+        "Lightmaps at a glance (docs/apps/studio/light-lens.md, \"Lightmaps\"): only a custom map (made with File > New scenario) has bakes; any other map answers `custom` false, `refused` (why), no `bsps` and no `bake`, and the `view` alone. For a custom map: the map's `bsps`, each baked (its newest bundle `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` with `bytes`, `baked_ms` (when it was written, so a bake of an earlier session or of the CLI shows), `older_bundles` of other states) or not (`baked` false, with the last bake's `state` `none`, `failed` or `running` for it); `baked` BSPs, `last_baked_ms`, `rebake_needed` (a recipe save since the last bake), `stale` (the Bake section's out-of-date line: the recipe, or edits to the level's geometry or lights not baked yet; null when current), the background bake's `auto` phase (`up_to_date`, `settling`, `baking`, `failed`, `asking`, ...), the `bake` job (running with `percent` and `progress`, or the last one's outcome) and `queue_running`; and the World's `view`: the `shading` now and every `shadings` it offers (`game`, `flat`, `lightmap`, `lightmap_density` (texel density), `collision`; set one with view.lighting), the game's lighting and its view mode (inspect.mode). `map` defaults as lighting.bake's. Reads only: bake with lighting.bake",
         r#"{"map?":"string"}"#,
         r#"{"map":"string|null","custom":"boolean (Studio bakes this map)","refused":"string|null (why not)","folder":"string","bsps":"[{bsp,baked,bundle?,state,bytes?,baked_ms?,older_bundles?,error?}]","baked":"integer","last_baked_ms":"integer|null","rebake_needed":"boolean","confirm":"string|null (the Bake confirm waiting, as it asks)","stale":"string|null (why the bakes are out of date: the recipe, or the level's geometry or lights)","auto":"{enabled,phase,words}|null","bake":"{job,map,tier,state,running,percent,progress,seconds,error,applied}|null","queue_running":"boolean","view":"{shading,shadings:[{id,label,debug}],lighting,game_mode}"}"#,
         "{}",
     ),
     def(
         m::LIGHTING_VIEW,
-        "The Lightmaps window (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open` shows or closes it, `confirm` asks or drops its Bake confirm (the bake itself is lighting.bake; REFUSED for a map that is not custom), `shading` sets how the World shades (an id of view.lighting). Answers the window's state and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one. Closing is `open: false`",
-        r#"{"open?":"boolean","confirm?":"boolean","shading?":"game|flat|lightmap|lightmap_density|collision"}"#,
-        r#"{"open":"boolean","confirm":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null}"}"#,
+        "The lightmaps in the World (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open: true` shows the Environment tool's Bake section (each BSP's lightmap, the shading views and Bake) with the side panel, REFUSED with no level open; `shading` sets how the World shades (an id of view.lighting). Bake with lighting.bake (its `ask` is the Bake confirm). Answers whether the Bake section shows (`open`) and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one",
+        r#"{"open?":"true","shading?":"game|flat|lightmap|lightmap_density|collision"}"#,
+        r#"{"open":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null}"}"#,
         r#"{"open":true,"shading":"lightmap"}"#,
     ),
     def(
@@ -147,39 +147,32 @@ fn lightmaps(app: &mut App, p: &P) -> Reply {
 
 fn view(app: &mut App, p: &P) -> Reply {
     use scenario_edit::native_view::Lighting;
-    if let Some(id) = p.opt_str("shading")? {
-        let look = Lighting::from_id(id).ok_or_else(|| {
-            let ids: Vec<_> = Lighting::ALL.iter().map(|l| l.id()).collect();
-            err(code::INVALID_PARAMS, format!("shading: one of {}, not {id}", ids.join(", ")))
-        })?;
-        app.perform(crate::app::Action::SetLighting(look), false).map_err(super::scenario::refused)?;
-    }
     if p.has("confirm") {
-        let ask = p.bool("confirm")?;
-        if ask && !app.lightmaps_view.open {
-            return Err(err(code::REFUSED, "open the Lightmaps window first (open: true)"));
-        }
-        if ask {
-            let map = app.light_bake_map(None).ok_or_else(|| refused("no map: open a level first"))?;
-            app.light_bake_verdict(&map).map_err(refused)?;
-        }
-        app.lightmaps_view.confirm = ask;
+        return Err(err(code::INVALID_PARAMS, "confirm: the Bake asks with lighting.bake {ask}; lighting.view shows the Bake section and sets the shading"));
     }
-    if p.has("open") {
-        let open = p.bool("open")?;
-        if open && !app.lightmaps_view.open {
-            app.bring_world_forward();
-        }
-        app.lightmaps_view.open = open;
-        if !app.lightmaps_view.open {
-            app.lightmaps_view.confirm = false;
-        }
+    let open = p.has("open").then(|| p.bool("open")).transpose()?;
+    if open == Some(false) {
+        return Err(err(code::INVALID_PARAMS, "open: true shows the Bake section; another World tool (layout.set {world_mode}) leaves it"));
+    }
+    let look = p
+        .opt_str("shading")?
+        .map(|id| {
+            Lighting::from_id(id).ok_or_else(|| {
+                let ids: Vec<_> = Lighting::ALL.iter().map(|l| l.id()).collect();
+                err(code::INVALID_PARAMS, format!("shading: one of {}, not {id}", ids.join(", ")))
+            })
+        })
+        .transpose()?;
+    if open == Some(true) {
+        app.show_lightmaps().map_err(refused)?;
+    }
+    if let Some(look) = look {
+        app.perform(crate::app::Action::SetLighting(look), false).map_err(super::scenario::refused)?;
     }
     let mode = app.pairing.engine.mode.as_deref().unwrap_or("lit");
     let paired = app.pairing.shading.sent();
     Ok(json!({
-        "open": app.lightmaps_view.open,
-        "confirm": app.lightmaps_view.confirm,
+        "open": app.lightmaps_shown(),
         "shading": app.lighting.id(),
         "shadings": Lighting::ALL.map(Lighting::id),
         "game": {

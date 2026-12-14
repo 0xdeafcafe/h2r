@@ -942,7 +942,7 @@ The latest published set answers diagnostic queries.
 |---|---|
 | place | the view's effects place in its sorted list (`frame_graph::EffectsPlace`, slot `Transparents`), which the list's maker puts before its first entry of the effects' class 3 or higher (`layer_sort::effects_place`; [Effects in the sorted order](#effects-in-the-sorted-order)); a view whose list has none: after its last op of carried `Opaque`, `AfterOpaque` or `AfterLights` (`AfterLights` spans slots 5 to 9), before the sorted transparents `0x0001e370`, after the op's sun stages, before the bodies and markers at the same op |
 | view | `particle_set::view`: clip from the camera's view-projection, the billboard on its right and up, the W-buffer row `w * 16777215 / far`, floored, culled outside `[0, full scale]` |
-| record | per system: a pooled `GpuParticles` (one per game view and system, shared by that view's eyes; its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform, step and births are staged each frame in the submission's upload arena, the view's bytes once for all its systems, and copied in encoder order ahead of the kernels: no queue write of their own, `GpuParticles::{set_definition_staged, stage_mirror}`), `mirror` (no survivor, each birth at its own age: the one `mirror` kernel, dispatched directly for the births, in place of the update's three; `GpuParticles::kernels`) with every system's kernels in one compute pass after all the copies (`GpuParticles::dispatch_all`; the systems share no buffer, and a compute pass per system cost Apple's GPU about 28 us each, [2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md)), then one `ParticleDraw::w_buffered` per system into one render pass on the scene's colour and depth, inside the view's viewport, sampling the system's bitmap with a linear sampler |
+| record | per system: a pooled `GpuParticles` (one per game view and system, shared by that view's eyes; its room the births rounded up to a power of two from 64, made again only when the room or the sprite table differs; its definition, view uniform, step and births are staged each frame in the submission's upload arena, the view's bytes once for all its systems, and copied in encoder order ahead of the kernels: no queue write of their own, `GpuParticles::{set_definition_staged, stage_mirror}`), `mirror` (no survivor, each birth at its own age: the one `mirror` kernel, dispatched directly for the births, in place of the update's three; `GpuParticles::kernels`) with every system's kernels in one compute pass after all the copies (`GpuParticles::dispatch_all`; the systems share no buffer, and a compute pass per system cost Apple's GPU about 28 us each, [2026-12-03-gpu-stage-times.md](../notes/2026-12-03-gpu-stage-times.md)), then one `ParticleDraw::w_buffered` per system (`w_buffered_soft` under Soft Particles, [Soft particles](#soft-particles)) into render passes on the scene's colour and depth, one a run of systems alike in whether they read the frame and draw soft, inside the view's viewport, sampling the system's bitmap with a linear sampler |
 
 Encoder transitions and dispatches, not particles, are the stage's GPU cost. Metal System Trace (M1 Max, 3 s, `03a` start, VR stereo, 100 to 350 live particles in about 50 systems): with three kernels a system and a pass an eye, the "particle update" compute encoders took 1124 ms of the 3000 ms of GPU time (37%), 173 encoders in the 3 s (about two a frame, one an eye), about 6.5 ms each; everything else a few percent. The kernels were not slow: 50 systems of a few particles are 150 dispatches in one pass, and each dependent dispatch (update, offsets, scatter, each reading what the last wrote) is a serial step with its own barrier on Metal, about 40 microseconds a step, whatever it computes. On `06b` at the first fight (job 0035, 1080p Retail) the stage was the top GPU stage in heavy frames, 8.6 to 12.5 ms in one pass.
 
@@ -1012,6 +1012,36 @@ sorted list (slot 9):  water | class 0..2 entries | EffectsPlace | class 3 entri
 Tests: `layer_sort::tests::the_effects_go_after_the_lower_classes`,
 `sorted_plan::tests::the_effects_draw_after_a_near_halo_3_glass_panel`,
 `frame_graph::particles::tests::a_view_with_an_effects_place_draws_its_particles_there`.
+
+#### Soft particles
+
+Halo 2 retail had no soft particles: a sprite is tested against the
+W-buffer and nothing more, so a smoke quad that crosses a floor or a wall
+is cut along a hard straight line. The Graphics page's Soft Particles row
+(`graphics.soft_particles`, `H2_SOFT_PARTICLES`; on by default for the
+player, Off in `RenderOptions::default`) fades each fragment by how far it
+is in front of the scene behind it, for every game's particles. Off draws
+the retail test, pipeline for pipeline.
+
+| Part | Rule |
+|---|---|
+| Which systems | every blend but `particle_alphatest`, which writes depth (`particle_compute::soft_blend`); it stays hard and draws in a pass that writes depth |
+| The depth it reads | the pass's own depth attachment, held read-only (`depth_ops` and `stencil_ops` `None`) and bound at binding 17 through a depth-only view (`scene_depth`, `frame_graph/particles.rs`). No copy is made: the soft runs and the depth-writing runs get passes of their own (`particles::runs` over `(reads frame, soft)`) |
+| The fade | `particle_draw.wgsl` `soft_k`: the gap is the scene's W less the fragment's, both in W-buffer units (the stored depth times `view.depth.x`); behind the surface the fragment is discarded, the hard test's answer, and in front it is `smoothstep` of the gap over the fade distance. The `*_soft` entries scale alpha (blends by source alpha) or the whole colour (premultiplied blends) by it (`soft_alpha`, `soft_whole`) |
+| The fade distance | half the particle's own radius (`SOFT_SHARE`, 0.5): the vertex stage's largest corner reach times the particle's size, carried to the fragment in W units (times the length of `view.w_row.xyz`, `Out.soft`). A 1.125-unit plasma cloud fades over about 0.56 units; a spark over a hair. Strips (contrail-like systems) carry 0 and keep the hard test |
+| Pipelines | `ParticleDraw::w_buffered_soft`: the main pipeline compares `Always` (the fade discards what is behind), the early one (`vs_early`) keeps `LessEqual` so the GPU can still reject behind the surface before shading |
+| Per frame | `frame_graph::walk` sets the row for the stage (`options::set_soft_particles`); a pooled system is bound again when the depth texture it read changes |
+
+```
+fragment W          scene W
+    |<---- gap ---->|
+    alpha *= smoothstep(0, 1, gap / (0.5 * radius))     gap < 0: discarded
+```
+
+Tests:
+`frame_graph::particles::tests::soft_and_depth_writing_systems_draw_in_passes_of_their_own`,
+`every_soft_blend_has_its_soft_entry`, `options::tests`,
+`graphics_options::tests`.
 
 #### Sun and smoke shadows
 

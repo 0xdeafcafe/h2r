@@ -1439,12 +1439,15 @@ impl GpuWorld {
                 .entry(cut_key)
                 .or_insert_with(|| {
                     let none = crate::sun_casters::Cutout {
-                        width: 1,
-                        height: 1,
-                        alpha: vec![255],
-                        transform: [1.0, 1.0, 0.0, 0.0],
-                        address: [crate::sun_casters::CutoutAddress::Repeat; 2],
-                        linear: false,
+                        map: crate::sun_casters::CutoutMap {
+                            width: 1,
+                            height: 1,
+                            alpha: vec![255],
+                            transform: [1.0, 1.0, 0.0, 0.0],
+                            address: [crate::sun_casters::CutoutAddress::Repeat; 2],
+                            linear: false,
+                        },
+                        multiply: None,
                         compare: crate::sun_casters::AlphaCompare::Always,
                         reference: 0,
                     };

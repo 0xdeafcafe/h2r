@@ -12,7 +12,7 @@
 
 struct Batch {
     albedo_color: vec4<f32>,
-    // x: unused (the exposure is the view group's `h3_camera`); y: 1 when
+    // x: 1 for lit terrain with highlights; y: 1 when
     // the batch reads its lightmap page, 2 when it is lit per vertex (the
     // SH layers are the stream atlas), 3 for an object part lit by its
     // probe (`h3::objects`, `h3_probe_irradiance`), else 0 (the fallback texel at the
@@ -89,6 +89,8 @@ struct Batch {
     // thinness_sharp; a multilayer's layer_depth, layer_contrast,
     // layers_of_4, texcoord_aspect_ratio (glow_p) and depth_darken
     // (glow_q.x).
+    // On terrain these are the specular mask, power, coefficient times
+    // area contribution and coefficient times analytical contribution.
     glow_b: vec4<f32>,
     glow_c: vec4<f32>,
     glow_p: vec4<f32>,
@@ -110,7 +112,7 @@ struct Batch {
     // A terrain's environment map (`h3::world::batch_uniform`, floats 208
     // to 243): `env` the tint, w 1 when the cube is drawn; `env_k` per
     // layer (environment_specular_contribution, fresnel_curve_steepness);
-    // `env_s` per layer the specular tint. Standard objects instead use
+    // `env_s` per layer the specular tint and its albedo blend. Standard objects instead use
     // env_k[0] for environment tint and roughness scale, env_k[1].xy
     // for the two cube curves and env_k[1].z to enable the pair.
     env: vec4<f32>,
@@ -326,7 +328,7 @@ fn h3_illum_xform(t: vec4<f32>, k: u32) -> vec4<f32> {
     return o;
 }
 
-// A waterfall layer `k`'s (0 to 2) transform with its animated
+// A detail layer `k`'s (0 to 2) transform with its animated
 // translations added to the offset.
 fn h3_scroll_xform(t: vec4<f32>, k: u32) -> vec4<f32> {
     var o = t;
@@ -386,6 +388,7 @@ fn h3_probe_irradiance(sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4
 
 struct H3Layer {
     albedo: vec3<f32>,
+    alpha: f32,
     // Tangent space: x along the tangent, y the binormal, z the normal.
     normal: vec3<f32>,
 };
@@ -550,6 +553,7 @@ fn h3_detail_normal(bump: vec4<f32>, detail: vec4<f32>) -> vec3<f32> {
 fn h3_layer(l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec4<f32>, extra: vec2<f32>) -> H3Layer {
     var out: H3Layer;
     out.albedo = h3_degamma(base.rgb, batch.base_curve[l]) * h3_degamma(detail.rgb, batch.detail_curve[l]);
+    out.alpha = base.a * detail.a;
     out.normal = vec3<f32>(0.0, 0.0, 1.0);
     if (batch.bump[l] > 0.5) {
         var t = bump.xy * 2.0 - vec2<f32>(1.0);
@@ -692,6 +696,9 @@ fn h3_light_surface(v: V, albedo: vec3f, albedo_alpha: f32, mixed: vec3f,
         env_add = max(env_irr, vec3<f32>(0.0)) / 3.14159265 * cube.rgb * batch.env.rgb * cube.a * contribution * schlick;
     }
     var lit = diffuse + emit + env_add;
+    if (environment && batch.params.x > 0.5) {
+        lit += h3_terrain_specular(w, albedo, albedo_alpha, n, to_eye, refl, s0, s1, s2, s3, sun);
+    }
     if (phong && batch.phong.strength.x > 0.0 && batch.params.y < 2.5) {
         lit += h3_phong(batch.phong, albedo, albedo_alpha, n, geo, to_eye, s0, s1, s2, s3, v.world, sun);
     }
@@ -882,7 +889,9 @@ fn fs_main(v: V) -> Out {
         if (batch.illum.z < 3.5) {
             let noise_a = h3_degamma(base1.rgb, batch.base_curve.y).x;
             let noise_b = h3_degamma(detail1.rgb, batch.detail_curve.y).x;
-            glow = h3_plasma(noise_a, noise_b, third.a);
+            // A packed Y8/R8 mask has opaque alpha. Its coverage is in red.
+            let mask = select(third.a, third.r, batch.glow_p.w > 0.5);
+            glow = h3_plasma(noise_a, noise_b, mask);
         } else if (batch.illum.z < 4.5) {
             glow = h3_three_channel(h3_degamma(base1.rgb, batch.base_curve.y));
         } else {
@@ -936,7 +945,9 @@ fn fs_main(v: V) -> Out {
     // and the halogram's edge fade.
     let mode = batch.albedo_option.z;
     // A decal's change_color takes the change colour map's alpha.
-    let own_alpha = select(base0.a * detail0.a * batch.albedo_color.a, second.a, decal && option > 9.5 && option < 10.5);
+    let coverage = select(l0.alpha * batch.albedo_color.a,
+        dot(w, vec4f(l0.alpha, l1.alpha, l2.alpha, l3.alpha)), batch.params.z > 0.5);
+    let own_alpha = select(coverage, second.a, decal && option > 9.5 && option < 10.5);
     // albedo=waterfall's alpha: the layers' alphas times the frothy
     // weight, the mask's alpha times the base weight, and the bias, in
     // mask_color2.xyz.
@@ -997,6 +1008,11 @@ fn fs_main(v: V) -> Out {
         lit = lit * alpha;
     }
     var colour = h3_to_screen(lit * h3_camera.x);
+    // Additive world plasma adds RGB directly, including its diffuse
+    // base. Fade the complete contribution. Object probes use params.y=3.
+    if (additive && batch.illum.z == 3.0 && batch.params.y < 2.5) {
+        colour *= h3_plasma_visibility(h3_eye.eye.xyz - v.world, v.normal);
+    }
     // alpha_test=simple: the map's alpha against the state's reference,
     // after every sample (derivatives stay uniform).
     if (batch.albedo_option.y > 0.5 && alpha_test.a * multiply.a < H3_ALPHA_REFERENCE) {

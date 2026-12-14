@@ -267,6 +267,86 @@ fn specular_sun_shader() -> String {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn terrain_lobes_use_the_blended_mask_and_replace_the_baked_sun() {
+    use h3_tags::shader::{Family, Halo3Shader, Layer, TerrainEnv, TerrainSpecular};
+    use level_packs::texture_pack::Curve;
+
+    // Isolate area on red and direct on alpha. No environment bitmap.
+    let shader = Halo3Shader {
+        family: Family::Terrain,
+        page: Some(0),
+        layers: vec![Layer::default(); 4],
+        env: Some(TerrainEnv { map: None, tint: [1.0; 3], layers: [[0.0, 5.0, 1.0, 1.0, 1.0]; 4] }),
+        terrain_specular: [
+            Some(TerrainSpecular { coefficient: 0.5, power: 1.0, area: 0.1, analytical: 0.0, albedo_blend: 0.0 }),
+            None,
+            None,
+            Some(TerrainSpecular { coefficient: 0.2, power: 22.0, area: 0.0, analytical: 0.5, albedo_blend: 0.0 }),
+        ],
+        ..Default::default()
+    };
+    let pack = |lit| crate::world::batch_uniform(&shader, lit, [[Curve::Gamma2; 2]; 4], [false; 4]);
+    let rows = pack(true);
+    assert_eq!(rows[4], 1.0);
+    assert_eq!(rows[crate::world::ENV + 3], 0.0, "no cube");
+    assert_eq!(pack(false)[4], 0.0, "no highlight on a fallback texel");
+
+    // The test dispatch reads the actual Batch offsets through its storage binding.
+    let source = [include_str!("sun_response.wgsl"), include_str!("terrain_specular.wgsl"), r#"
+struct Inputs {
+    prefix: array<vec4f, 40>,
+    glow_b: vec4f, glow_c: vec4f, glow_p: vec4f, glow_q: vec4f,
+    middle: array<vec4f, 9>,
+    env_k: array<vec4f, 4>, env_s: array<vec4f, 4>,
+};
+@group(0) @binding(4) var<storage, read> batch: Inputs;
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@compute @workgroup_size(1) fn main() {
+    let up = vec3f(0.0, 0.0, 1.0);
+    let z = vec4f(0.0);
+    let key = vec4f(0.0, 0.0, 1.0, 1.0);
+    let w = vec4f(0.0, 0.5, 0.0, 0.5);
+    var sun = h3_no_sun();
+    let green = h3_terrain_specular(vec4f(1.0,0.0,0.0,0.0), up, 1.0, up, up, up, vec4f(0.0,1.0,0.0,0.0), z, z, z, sun);
+    let baked = h3_terrain_specular(w, up, 0.5, up, up, up, z, z, key, z, sun);
+    sun.removed = up;
+    sun.baked_direction = up;
+    let shadow = h3_terrain_specular(w, up, 0.5, up, up, up, z, z, key, z, sun);
+    sun.direction = up;
+    sun.radiance = up;
+    let relit = h3_terrain_specular(w, up, 0.5, up, up, up, z, z, key, z, sun);
+    samples = vec4f(green.g, baked.b, shadow.b, relit.b);
+}
+"#].join("\n");
+    let Some([area, baked, shadow, live]) = light_samples(source, bytemuck::cast_slice(&rows)) else { return };
+    let power = (0.001 + 0.5 * 22.0) / 0.501;
+    let direct = 0.5 * 0.5 * 0.5 * 0.2 * 0.5 * (power + 1.0) * 0.159155;
+    assert!(close(area, 0.5 * 0.1 * 0.886227 * 0.318310));
+    assert!(close(baked, direct) && close(shadow, 0.0) && close(live, direct));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn plasma_crossing_the_eye_fades_the_whole_sheet() {
+    let source = [include_str!("plasma_visibility.wgsl"), r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@group(0) @binding(4) var<storage, read> normal: vec4f;
+@compute @workgroup_size(1) fn main() {
+    samples = vec4f(
+        h3_plasma_visibility(vec3f(0.0, 0.08, -0.0111), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 1.37, -0.0111), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 1.37, 0.07), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 0.08, -0.14), normal.xyz));
+}
+"#].join("\n");
+    let normal = [0.0f32, 0.0, -0.9, 0.0];
+    let Some([near, far, middle, clear]) = light_samples(source, bytemuck::cast_slice(&normal)) else { return };
+    assert_eq!([near, far, clear], [0.0, 0.0, 1.0]);
+    assert!(close(middle, 0.5));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn reflections_and_highlights_follow_the_same_live_sun_gpu() {
     let up = [0.0, 0.0, 1.0];
     let day = crate::day::Day { from: up, to_sun: up, tint: [1.0; 3] };

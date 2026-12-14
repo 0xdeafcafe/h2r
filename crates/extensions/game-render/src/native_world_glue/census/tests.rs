@@ -40,7 +40,7 @@ fn the_tutorials_window_glass_plans_into_the_blended_transparents() {
     use native_render::layers_load;
     let (mut map, files) = open("01a_tutorial");
     let mut raw = Raw(files);
-    let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
+    let loaded = load::load_world(&mut map, &mut raw, 0, None).unwrap();
     let mut files = raw.0;
     let name = |map: &Map<_>, m: u16| map.tag(loaded.shaders[usize::from(m)]).ok().and_then(|t| t.name.clone()).unwrap_or_default();
     let is_glass = |n: &str| n.ends_with("glass_basic") || n.ends_with("glass_interior");
@@ -97,7 +97,7 @@ fn the_tutorials_window_glass_plans_into_the_blended_transparents() {
 fn the_tutorials_exterior_window_panel_is_culled_from_the_armour_room() {
     let (mut map, files) = open("01a_tutorial");
     let mut raw = Raw(files);
-    let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
+    let loaded = load::load_world(&mut map, &mut raw, 0, None).unwrap();
     let w = &loaded.world;
     let name = |map: &Map<_>, m: u16| map.tag(loaded.shaders[usize::from(m)]).ok().and_then(|t| t.name.clone()).unwrap_or_default();
     let panel = |part: u8| w.draws.iter().find(|d| d.owner == Owner::Cluster(23) && d.part == part).unwrap();
@@ -181,7 +181,7 @@ fn dynamic_clusters_measure_indoors_from_geometry() {
     for name in ["midship", "coagulation", "03a_oldmombasa"] {
         let (mut map, files) = open(name);
         let mut raw = Raw(files);
-        let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
+        let loaded = load::load_world(&mut map, &mut raw, 0, None).unwrap();
         let bsp = tags::structure::StructureRender::read(&mut map, loaded.bsp).unwrap();
         let started = std::time::Instant::now();
         let seen = sky_view::measure(&loaded.world, bsp.clusters.len());
@@ -221,7 +221,7 @@ fn a_placement_takes_the_cluster_it_stands_on() {
     use native_render::world::Owner;
     let (mut map, files) = open("03a_oldmombasa");
     let mut raw = Raw(files);
-    let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
+    let loaded = load::load_world(&mut map, &mut raw, 0, None).unwrap();
     let started = std::time::Instant::now();
     let placed = native_render::program::placement_clusters(&loaded.world);
     let took = started.elapsed();
@@ -251,7 +251,7 @@ fn coagulations_base_is_brighter_at_the_doorway_than_at_the_back() {
     use native_render::level_world::{clusters, gi_volume};
     let (mut map, files) = open("coagulation");
     let mut raw = Raw(files);
-    let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
+    let loaded = load::load_world(&mut map, &mut raw, 0, None).unwrap();
     let mut files = raw.0;
     let (_, inputs) = clusters::read(&mut map, &loaded.world, "coagulation", loaded.bsp, 0, None, [1.0; 3]).unwrap();
     let set = ClusterSet::new(&inputs.clusters);

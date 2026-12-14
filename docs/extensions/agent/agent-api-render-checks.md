@@ -56,7 +56,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.census` | read | `{reset?, pages?, top?}`: start again after answering; count reads per 4 KiB page from now on (`true`) or stop (`false`); at most `top` pages (default 16) | `{frames, reads, per_frame, off_thread, live_reads, rows: [{step, region, reads, bytes, per_frame}], pages_armed, pages?: [{page, region, reads}]}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
-| `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
+| `render.particles` | read | `{filter?, limit?, sprites?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50); `sprites: true` adds each system's sheet and sprite table with each window's edges | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?, sheet?, flags?, sequence?, sprites?}]}` |
 | `render.sun_tiles` | read | `{png?}`: also write each tile's atlas region as a PNG | `{frame, atlas_edge, tiles: [{id, handle, definition, rect, sphere, towards_light, strength, redrawn, mesh?: {triangles, bounds, longest_edge, far_vertices, dropped_far_triangles}, path?}]}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?, transparents?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it; `transparents: true` also lists the non-opaque structure parts the ray crosses | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb, source?}], transparents?: [{cluster?, instance?, part, layer, shader?, distance, point, behind_opaque, toggle}], notes?}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
@@ -417,12 +417,15 @@ h2 agent render.parity '{"arm": true}'
   | `age`, `normalized_age` | `{min, max}` seconds, and over lifetime |
   | `bbox` | `[min, max]` corners around the particles' world positions |
   | `nearest` | distance from the main view's camera to the nearest particle; absent with no sealed scene |
+  | `sheet`, `flags`, `sequence` | with `sprites: true`: the sheet's `[width, height]` in texels; the definition's flags in hex (`particle_system`'s `RANDOM_SEQUENCE`, `NO_BLEND`, `FIXED_WINDOW` and the rest); `[first, random pick, sequences]` |
+  | `sprites` | with `sprites: true`: the sprite table in order, each `{sequence, frame, frames, window, registration, texels, edge, edge_alpha, peak}`: its place in the table (`frames` the sequence's own count), `(u0, u1, v0, v1)` and the registration in the sheet's uv, the window in level-0 texels (inclusive), and the largest `max(r, g, b) * a` and alpha on its left, right, top and bottom edges and the largest inside (`native_render::particle_set::sprite_edges`). An edge well above 0 draws the quad's boundary as a hard line |
 
   A range with no value reads 0 to 0. The effect tag a system came from is
   not known to the renderer, so there is no effect path.
 
   ```sh
   h2 agent render.particles '{"filter": "hyperspace_ripple"}'
+  h2 agent render.particles '{"filter": "energy smoke", "sprites": true}'
   ```
 
 - **`render.sun_tiles`.** The object shadows' tiles in the last frame that

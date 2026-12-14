@@ -4,30 +4,33 @@
 //! and Studio; `the_definition_is_the_layout` holds the two together.
 //!
 //! The root is small: a version, the level's [`GeoLimits`], the section
-//! count and one raw-resource reference per block. Each block is a raw
-//! resource of explicit little-endian fields with offsets from its own
-//! start, so it reads the same wherever the map puts it. Only the `render`
-//! block is defined; the other four references are reserved and none.
+//! count, one raw-resource reference per block and the scenario structure
+//! slot the tag is for. Each block is a raw resource of explicit
+//! little-endian fields with offsets from its own start, so it reads the
+//! same wherever the map puts it. Only the `render` block is defined; the
+//! other four references are reserved and none, and [`Root::admit`]
+//! refuses a root that places one.
 
 use std::fmt;
 
 use tags::geometry::VertexKind;
 
 use crate::ids::{Narrow, check};
-use crate::limits::GeoLimits;
+use crate::limits::{GeoCaps, GeoLimits};
 use crate::render::{WidePart, WideSection, WideStream, WideSubpart};
 
 /// The group's tag word, `wgeo`.
 pub const GROUP: [u8; 4] = *b"wgeo";
 
 /// The root's size in bytes.
-pub const SIZE: usize = 0x58;
+pub const SIZE: usize = 0x5c;
 
 /// The root and block format this code writes and reads.
 pub const VERSION: u32 = 1;
 
 /// Every `u32` of the root by its field name, at its offset: the version,
-/// the [`GeoLimits`] fields in their order, the section count.
+/// the [`GeoLimits`] fields in their order, the section count; then, past
+/// the raw references, the structure slot.
 pub const LAYOUT: &[(&str, usize)] = &[
     ("version", 0x0),
     ("section_vertices", 0x4),
@@ -41,6 +44,7 @@ pub const LAYOUT: &[(&str, usize)] = &[
     ("portals", 0x24),
     ("visible_clusters", 0x28),
     ("section_count", 0x2c),
+    ("structure", 0x58),
 ];
 
 /// Each block's raw-resource reference: the pointer's name, the size's
@@ -79,10 +83,14 @@ pub struct Root {
     pub render: RawRef,
     /// Room for the later blocks; none until they are defined.
     pub reserved: [RawRef; 4],
+    /// The scenario's structure slot (`scnr+0x210`, the element index) whose
+    /// BSP this geometry is: a map with several structures has one tag per
+    /// slot, matched by this field and not by the tag's name.
+    pub structure: u32,
 }
 
 impl Root {
-    /// A root at [`VERSION`] with no blocks placed yet.
+    /// A root at [`VERSION`] for structure slot 0, with no blocks placed yet.
     pub fn new(limits: GeoLimits, section_count: u32) -> Self {
         Self {
             version: VERSION,
@@ -90,6 +98,7 @@ impl Root {
             section_count,
             render: RawRef::NONE,
             reserved: [RawRef::NONE; 4],
+            structure: 0,
         }
     }
 
@@ -118,6 +127,7 @@ impl Root {
             out.extend_from_slice(&r.offset.to_le_bytes());
             out.extend_from_slice(&r.size.to_le_bytes());
         }
+        out.extend_from_slice(&self.structure.to_le_bytes());
         debug_assert_eq!(out.len(), SIZE);
         out
     }
@@ -157,7 +167,26 @@ impl Root {
             section_count: w(0x2c),
             render: raw(0x30),
             reserved: [raw(0x38), raw(0x40), raw(0x48), raw(0x50)],
+            structure: w(0x58),
         })
+    }
+
+    /// Whether a build with `caps` reads every block this root places
+    /// (docs/engine/wide-geometry.md, "Admission"): the `render` block needs
+    /// [`GeoCaps::render`]; the four reserved references have no block
+    /// defined, so no build reads one that is not none.
+    pub fn admit(&self, caps: &GeoCaps) -> Result<(), Error> {
+        if self.render != RawRef::NONE && !caps.render {
+            return Err(Error::Unread("render"));
+        }
+        match RAW[1..]
+            .iter()
+            .zip(&self.reserved)
+            .find(|(_, r)| **r != RawRef::NONE)
+        {
+            Some((&(name, ..), _)) => Err(Error::Unread(name)),
+            None => Ok(()),
+        }
     }
 }
 
@@ -175,6 +204,9 @@ pub enum Error {
     Limit(Narrow),
     /// A root of another format.
     Version(u32),
+    /// The root places a block this build has no reader for
+    /// ([`Root::admit`]).
+    Unread(&'static str),
 }
 
 impl fmt::Display for Error {
@@ -190,6 +222,7 @@ impl fmt::Display for Error {
             Self::Bad { what, value } => write!(f, "wgeo: bad {what} {value}"),
             Self::Limit(n) => write!(f, "wgeo: {n}"),
             Self::Version(v) => write!(f, "wgeo: version {v}, this code reads {VERSION}"),
+            Self::Unread(block) => write!(f, "wgeo: the {block} block has no reader in this build"),
         }
     }
 }
@@ -551,7 +584,8 @@ mod tests {
             .collect();
         assert_eq!(sizes, size);
         // The limits are `GeoLimits`' fields, in its order.
-        let root = Root::new(GeoLimits::RETAIL, 3);
+        let mut root = Root::new(GeoLimits::RETAIL, 3);
+        root.structure = 5;
         let bytes = root.encode();
         assert_eq!(bytes.len(), SIZE);
         let l = GeoLimits::RETAIL;
@@ -568,6 +602,7 @@ mod tests {
             ("portals", l.portals),
             ("visible_clusters", l.visible_clusters),
             ("section_count", 3),
+            ("structure", 5),
         ] {
             let at = LAYOUT.iter().find(|(n, _)| *n == name).unwrap().1;
             assert_eq!(u32_at(&bytes, at), value, "{name}");
@@ -581,12 +616,47 @@ mod tests {
             offset: 0x4000_0000,
             size: 0x1234,
         };
+        root.structure = 1;
         assert_eq!(Root::decode(&root.encode()), Ok(root));
         let e = Root::decode(&root.encode()[..SIZE - 1]).unwrap_err();
         assert!(matches!(e, Error::Truncated { what: "root", .. }), "{e}");
         let mut other = root.encode();
         other[0] = 2;
         assert_eq!(Root::decode(&other), Err(Error::Version(2)));
+    }
+
+    #[test]
+    fn a_root_placing_a_block_with_no_reader_is_refused() {
+        let mut root = Root::new(GeoLimits::RETAIL, 1);
+        root.render = RawRef {
+            offset: 0x40,
+            size: 0x100,
+        };
+        assert_eq!(root.admit(&GeoCaps::BUILT), Ok(()));
+        let none = GeoCaps {
+            render: false,
+            ..GeoCaps::BUILT
+        };
+        assert_eq!(root.admit(&none), Err(Error::Unread("render")));
+        // A reserved block has no reader, whatever the build has.
+        root.reserved[2] = RawRef {
+            offset: 0x200,
+            size: 8,
+        };
+        let all = GeoCaps {
+            render: true,
+            collision: true,
+            physics: true,
+            decals: true,
+        };
+        let e = root.admit(&all).unwrap_err();
+        assert_eq!(e, Error::Unread("reserved_3_raw"));
+        assert_eq!(
+            e.to_string(),
+            "wgeo: the reserved_3_raw block has no reader in this build"
+        );
+        // A root with no block placed is admitted by any build.
+        assert_eq!(Root::new(GeoLimits::RETAIL, 0).admit(&none), Ok(()));
     }
 
     /// A limit wide enough for `big`.

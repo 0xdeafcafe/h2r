@@ -23,6 +23,7 @@ The aim is retail's look drawn with a modern pipeline: each option keeps the mat
 | Sun Glare | Off, On (the player setting starts On) | `graphics.sun_glare` | `H2_SUN_GLARE` | nothing | On: the warm glare around the sun in Glamour's composite, under every Lighting value on a map with a sun bake (the sky tag's sun, with the live override). Nothing with Glamour Off | +0.1 | Built |
 | Lightmap Filtering | Retail, Bicubic (the player setting starts Bicubic) | `graphics.lightmap_filtering` | `H2_LIGHTMAP` | nothing | Bicubic: the world's lightmap page is read with four bilinear taps in place of one (a cubic B-spline), the same colours without the texel blocks; under Dynamic's split pages both the indirect and the direct page are read this way | +0.2 | Built |
 | Sharpen | Off, On (the player setting starts On) | `graphics.sharpen` | `H2_SHARPEN` | nothing | On: a mild luma-only sharpen at the end of Glamour's composite. Nothing with Glamour Off | +0.1 | Built |
+| Soft Particles | Off, On (the player setting starts On) | `graphics.soft_particles` | `H2_SOFT_PARTICLES` | nothing | On: every game's particles fade over half their radius as they near the scene's surface behind them, read from the depth attachment held read-only ([native-particles.md](../objects/native-particles.md#soft-particles)). Off: the hard depth test, the cut Halo 2 retail drew; retail had no such fade | +0.1 (guess) | Built |
 
 Lighting's costs are the sums of its parts' estimates: Ultra +0.8, the live sun +2 to 3.5.
 
@@ -344,8 +345,9 @@ Graphics is a row of its own at the page's top. Choosing Retail or Enhanced writ
 | Sun Glare | Off | On |
 | Lightmap Filtering | Retail | Bicubic |
 | Sharpen | Off | On |
+| Soft Particles | Off | On |
 
-Enhanced is Lighting Dynamic drawn sharply; Full and Clouds are the user's own choices ("Decisions" 1). The player gets the crisp set unasked: the Glamour, Anti-Aliasing (Edge), Texture Filtering (16x), Sun Glare, Lightmap Filtering (Bicubic) and Sharpen settings start On (`graphics_options`, `setting_defs::tests::every_graphics_row_defaults_to_retail`), every other row, Lighting too, at Retail (or Off), so a fresh install reads Custom; each is its own row so the player can compare, and a row only turns off. The Retail preset writes every row Retail or Off (`graphics_options::RETAIL`), and the page offers all three preset values. `RenderOptions::default` stays retail everywhere: a host with no settings draws the game as it shipped.
+Enhanced is Lighting Dynamic drawn sharply; Full and Clouds are the user's own choices ("Decisions" 1). The player gets the crisp set unasked: the Glamour, Anti-Aliasing (Edge), Texture Filtering (16x), Sun Glare, Lightmap Filtering (Bicubic), Sharpen and Soft Particles settings start On (`graphics_options`, `setting_defs::tests::every_graphics_row_defaults_to_retail`), every other row, Lighting too, at Retail (or Off), so a fresh install reads Custom; each is its own row so the player can compare, and a row only turns off. The Retail preset writes every row Retail or Off (`graphics_options::RETAIL`), and the page offers all three preset values. `RenderOptions::default` stays retail everywhere: a host with no settings draws the game as it shipped.
 
 The cost of Enhanced depends on the scene. Dynamic's frame time needs measuring with the other Enhanced rows enabled.
 
