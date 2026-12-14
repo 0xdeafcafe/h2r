@@ -573,14 +573,10 @@ impl Run {
             };
             (backup, counts, backup_total)
         };
-        if !driver::after_publish(link, self.epoch, &counts, || {
-            shared.lock().unwrap().active()
-        })? {
-            return Ok(());
-        }
-        let opened = counts["at"]["map_ticks"]
-            .as_u64()
-            .ok_or("region receipt has no map tick")?;
+        // hot/region.rs swaps both sets and publishes collision before it
+        // replies. The next frame may be delayed or cancelled, but that
+        // cannot undo this commit. No fallible calls before accounting.
+        let retiring = self.live().then_some(self.index);
         let why = if self.index == 0 {
             "canyon_exit"
         } else if self.encounter["objective_complete"] == true {
@@ -588,15 +584,6 @@ impl Run {
         } else {
             "bypass_exit"
         };
-        // A rejected new route leaves the old host encounter untouched.
-        // Retire it after the earned exit is physical, before relinquishing
-        // ownership of its index or starting the next encounter.
-        if self.live() {
-            link.call(
-                ENCOUNTER,
-                json!({"action":"stop","epoch":self.epoch,"index":self.index}),
-            )?;
-        }
         self.encounter = Value::Null;
         let Prepared {
             place,
@@ -627,16 +614,33 @@ impl Run {
             state.info["current"] = json!(plan);
             state.info["committed_by"] = json!(source);
             state.info["committed_decision"] = json!(decision);
-            state.info["counts"] = counts;
+            state.info["counts"] = counts.clone();
             state.info["journey_counts"] = json!(total);
+            if let Some(director) = &self.director {
+                state.info["history"] = json!(director.history);
+            }
         }
         self.place = place;
         self.current = Some(plan.clone());
         self.spare = spare;
-        self.watch.event(opened, "destination_open");
-        if !shared.lock().unwrap().active() {
+        // The previous encounter still belongs to this run, even on Stop
+        // or a failed frame wait. Never send its cleanup to the new index.
+        let settled = driver::after_publish(link, self.epoch, &counts, || {
+            shared.lock().unwrap().active()
+        });
+        if let Some(previous) = retiring {
+            link.call(
+                ENCOUNTER,
+                json!({"action":"stop","epoch":self.epoch,"index":previous}),
+            )?;
+        }
+        if !settled? || !shared.lock().unwrap().active() {
             return Ok(());
         }
+        let opened = counts["at"]["map_ticks"]
+            .as_u64()
+            .ok_or("region receipt has no map tick")?;
+        self.watch.event(opened, "destination_open");
         // Traversal still checks the walking path and plays the full objective.
         // Only the historical opposing-bot pilot needs arrival positions.
         let arrivals = if self.traversal {

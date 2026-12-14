@@ -200,6 +200,7 @@ fn only_real_unanswered_observations_from_this_revision_are_valid() {
 enum Fault {
     None,
     StopAtProbe,
+    StopDuringFrameWait(usize),
     PauseAtReveal,
     Occupied,
     RejectFirst,
@@ -365,6 +366,21 @@ impl GameLink for Game {
             "session.when" => {
                 if params["until"]["phase"] == "gameplay" {
                     assert_eq!(params["until"]["map_ticks"], settled);
+                    if let Fault::StopDuringFrameWait(index) = self.fault
+                        && self.commits == index + 1
+                    {
+                        let mut handle = Handle::default();
+                        handle.state = Some(self.shared.clone());
+                        let status = handle.stop();
+                        assert_eq!(status["index"], index);
+                        assert_eq!(status["history"].as_array().unwrap().len(), index);
+                        assert_eq!(status["history"][index - 1], status["current"]["design"]);
+                        assert_eq!(status["geometry"]["design"], status["current"]["design"]);
+                        assert_eq!(status["counts"]["at"]["map_ticks"], settled - 3);
+                        assert_eq!(status["journey_counts"]["patches"], (index + 1) * 48);
+                        assert!(handle.observe(false).is_null());
+                        return Err("session.when: timed out before the condition held".into());
+                    }
                     return Ok(json!({}));
                 }
                 self.fresh_position = false;
@@ -639,6 +655,29 @@ fn traversal_plays_both_relay_legs_without_arrivals_or_patrol_orders() {
         rows.iter()
             .any(|r| r["kind"] == "reveal" && r["why"] == "earned_exit")
     );
+}
+
+#[test]
+fn stop_during_frame_wait_keeps_the_acknowledged_reveal_and_retires_only_the_old_order() {
+    for index in [1, 2] {
+        let (game, rows, result) =
+            trial_source(false, Fault::StopDuringFrameWait(index), true, Some(42));
+        result.unwrap();
+        assert_eq!(game.commits, index + 1);
+        assert_eq!(game.starts.len(), index - 1);
+        assert_eq!(game.stops, (1..index as u64).collect::<Vec<_>>());
+        let reveals: Vec<_> = rows.iter().filter(|r| r["kind"] == "reveal").collect();
+        assert_eq!(reveals.len(), index);
+        let state = game.shared.lock().unwrap();
+        assert_eq!(state.phase, "stopping");
+        assert!(state.gate.queued.is_none() && state.push.is_none());
+        for (i, reveal) in reveals.iter().enumerate() {
+            assert_eq!(reveal["index"], i + 1);
+            assert_eq!(reveal["plan"]["design"], state.info["history"][i]);
+        }
+        assert_eq!(reveals[index - 1]["revision"], state.info["revision"]);
+        assert_eq!(reveals[index - 1]["source"], state.info["committed_by"]);
+    }
 }
 
 #[test]
