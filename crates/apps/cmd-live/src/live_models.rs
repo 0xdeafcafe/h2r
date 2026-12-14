@@ -2810,6 +2810,17 @@ pub fn read_source_for(
             };
             found.push((role, image));
         }
+        // A Halo 1 or Halo 3 store shader keeps its picture elsewhere
+        // (`crate::live_store_looks`): the map's bitmap list has none.
+        if found.iter().all(|(_, i)| i.is_none()) {
+            let lib = library.get_or_insert_with(|| ShaderLibrary::read(map).ok());
+            if let Some(lib) = lib.as_ref()
+                && let crate::live_store_looks::Resolved::Picture { image, .. } =
+                    crate::live_store_looks::resolve(map, files, lib, shader)
+            {
+                found.push((BitmapRole::Diffuse, Some(image)));
+            }
+        }
         // A sky layer whose bitmaps' names all read as something else
         // (`..._fade`, `..._detail`) still draws its first own picture.
         if surfaces == Surfaces::Sky

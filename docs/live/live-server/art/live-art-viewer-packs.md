@@ -240,10 +240,37 @@ under `<data>/live-art-levels/` for the run and removes it after.
   built from: tags, sandbox, packages) join the art's cache key, so a
   re-imported or rebuilt level extracts again and an untouched store does
   not. A level whose image does not build is left out and said.
-- **Gaps.** Halo 3 tags keep their own formats in the image, and a reader
-  that assumes Halo 2's can fail on them. A map whose load fails or
-  panics is listed under `skipped` as `map/<stem>/geometry` with the reason;
-  the rest of the art builds.
+- **Looks.** A store level's materials are not Halo 2 `shad` tags, so
+  `live_looks` asks `live_store_looks::resolve` first (the same call
+  textures the model sources' materials, the sky's among them):
+  - *Halo 3.* A material is a stored Halo 3 shader (`rmsh`,
+    `h3_tags::shader::Halo3Shader`) that names its maps by key; the built
+    map holds no Halo 3 bitmap. The pixels are in the level's texture packs
+    (`<data>/materials/<stem>-bsp<N>/textures.h2tp`,
+    `level_packs::texture_pack`, one per BSP, opened for the thread that
+    loads the level: `live_store_levels::texture_packs`, `live_store_looks::activate`).
+    The first drawn layer's base map is the picture (BC blocks decoded, a
+    linear map encoded as sRGB), tiled by that layer's base transform scale,
+    cut out when the material is alpha tested. A blended material (glass,
+    halogram) and a normal-only map get no picture.
+  - *Halo 1.* A material is a Halo 1 shader tag (`senv`, `soso`;
+    `h1_contract::shaders`) in the map; its base map is a converted `bitm`,
+    decoded as any Halo 2 bitmap, tiled once per texture coordinate. The
+    transparent groups get no picture.
+  - Scenery, machines and other placed objects take their pictures through
+    the same call (Halo 3's object materials are in every BSP's pack), and
+    the geometry, the 2D views (drawn from the textured mesh), the sky and
+    the features come from the shared extractor as for Halo 2.
+- **Gaps.** A level's pictures that are not found are named in the
+  manifest's `map/<stem>/shaders` note by reason (`halo 3 shader: base map
+  not in the texture pack`, `halo 1 shader: no base map`). Not drawn from
+  the packs: the albedo tint and detail, bump and self-illumination maps,
+  the terrain's blend of layers (its first drawn layer stands for the
+  surface), and decal and effect layers (`live_layers`), which keep Halo 2's
+  reading. A map whose load fails or panics (a reader that assumes Halo 2's
+  tags) is listed under `skipped` as `map/<stem>/geometry` with the reason;
+  the rest of the art builds. A Halo 3 level's preview is the disc's JPEG
+  (`preview.jpg`), copied as it is.
 - **Where.** The `--installed DATA` data root (default: the one `h2 play`
   uses); `h2 play --live-local` reads the default. Levels the store lacks
   are not drawn; run `h2 import` first.

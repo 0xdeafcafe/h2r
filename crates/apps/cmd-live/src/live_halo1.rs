@@ -41,6 +41,8 @@ pub struct Halo1Map {
     /// The manifest's `game` when it is not Halo 1's ([`GAME`]): a store
     /// level's (`crate::live_store_levels`).
     pub game: Option<String>,
+    /// A store level's texture packs, one a BSP (`live_store_looks`).
+    pub packs: Vec<PathBuf>,
 }
 
 /// A converted map: where it is, its header and what it is called.
@@ -115,6 +117,41 @@ pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
+/// A JPEG's width and height from its first frame header.
+pub fn jpeg_size(b: &[u8]) -> Option<(u32, u32)> {
+    if b.get(..2)? != [0xff, 0xd8] {
+        return None;
+    }
+    let mut at = 2;
+    while at + 4 <= b.len() {
+        if b[at] != 0xff {
+            return None;
+        }
+        let marker = b[at + 1];
+        if marker == 0xff {
+            at += 1;
+            continue;
+        }
+        let len = usize::from(u16::from_be_bytes([b[at + 2], b[at + 3]]));
+        // The start-of-frame markers, but not DHT (c4), JPG (c8) or DAC (cc).
+        if (0xc0..=0xcf).contains(&marker) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+            let h = u32::from(u16::from_be_bytes([*b.get(at + 5)?, *b.get(at + 6)?]));
+            let w = u32::from(u16::from_be_bytes([*b.get(at + 7)?, *b.get(at + 8)?]));
+            return (w > 0 && h > 0).then_some((w, h));
+        }
+        at += 2 + len;
+    }
+    None
+}
+
+/// A level picture's size and file extension: a PNG (Halo 1's cards) or a
+/// JPEG (the Halo 3 disc's pictures).
+pub fn picture_size(bytes: &[u8]) -> Option<(u32, u32, &'static str)> {
+    png_size(bytes)
+        .map(|(w, h)| (w, h, "png"))
+        .or_else(|| jpeg_size(bytes).map(|(w, h)| (w, h, "jpg")))
+}
+
 fn read_map(path: &Path, kind: MapKind, fallback: &str, info: Halo1Map) -> Result<FoundMap> {
     let mut f = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let size = u32::try_from(f.metadata()?.len())?;
@@ -161,6 +198,7 @@ fn campaign(dir: &Path) -> Vec<FoundMap> {
                 name: l.name.clone(),
                 preview,
                 game: None,
+                packs: Vec::new(),
             };
             read_map(&path, MapKind::Campaign, &l.map, info).ok()
         })
@@ -206,6 +244,7 @@ fn multiplayer(maps: &Path) -> Vec<FoundMap> {
                 .and_then(|i| content::manifest::relative(i).ok())
                 .and_then(|i| existing(dir.join(i))),
             game: None,
+                packs: Vec::new(),
         };
         if let Ok(found) = read_map(&dir.join(file), MapKind::Multiplayer, &m.base.map, info) {
             out.push(found);
@@ -251,6 +290,15 @@ mod tests {
         b.extend(h.to_be_bytes());
         b.extend([8, 6, 0, 0, 0]);
         b
+    }
+
+    #[test]
+    fn a_jpeg_is_sized_from_its_frame_header() {
+        // SOI, an APP0 segment of 4 bytes, then SOF0: 8 bit, 6 high, 9 wide.
+        let b = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0, 6, 0, 9, 1, 1, 0x11, 0];
+        assert_eq!(jpeg_size(&b), Some((9, 6)));
+        assert_eq!(picture_size(&b), Some((9, 6, "jpg")));
+        assert_eq!(jpeg_size(b"not a jpeg"), None);
     }
 
     #[test]

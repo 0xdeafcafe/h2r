@@ -1288,12 +1288,13 @@ pub fn write_pieces(pieces: &[Piece], dir: &Path) -> Result<BTreeMap<String, Ent
     })
 }
 
-/// Copies a converted Halo 1 map's PNG picture into `dir` as `<key>.png`.
+/// Copies a level's picture (a PNG, or the JPEG of a Halo 3 level) into
+/// `dir` as `<key>.png` or `<key>.jpg`.
 fn halo1_preview(path: &Path, dir: &Path, key: &str) -> Result<Entry> {
     let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    let (width, height) =
-        crate::live_halo1::png_size(&bytes).with_context(|| format!("{} is no PNG", path.display()))?;
-    let file = format!("{key}.png");
+    let (width, height, ext) = crate::live_halo1::picture_size(&bytes)
+        .with_context(|| format!("{} is no PNG or JPEG", path.display()))?;
+    let file = format!("{key}.{ext}");
     let to = dir.join(&file);
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
@@ -1824,6 +1825,7 @@ mod tests {
                     name: "Invented".into(),
                     preview: None,
                     game: None,
+                    packs: Vec::new(),
                 },
             }],
             failed: Vec::new(),

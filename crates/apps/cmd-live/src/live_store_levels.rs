@@ -74,6 +74,16 @@ fn open(
     Ok((image.id, file))
 }
 
+/// The level's texture packs, one a BSP: `<data>/materials/<stem>-bsp<N>/
+/// textures.h2tp`, as the Halo 3 import writes them
+/// (`level_packs::texture_pack::path_for`). A Halo 1 level has none.
+fn texture_packs(data: &Path, stem: &str) -> Vec<PathBuf> {
+    (0..64u16)
+        .map(|n| level_packs::texture_pack::path_for(data, stem, n))
+        .take_while(|p| p.is_file())
+        .collect()
+}
+
 /// A level's display name: English, else whichever language the import has.
 fn display_name(entry: &LevelEntry) -> String {
     let names = &entry.info.names;
@@ -141,6 +151,7 @@ pub fn installed(data: &Path) -> Found {
                 name: display_name(&entry),
                 preview: level_store::preview_path(&store.join(game.dir()), &entry.stem),
                 game: Some(game_of(game).to_string()),
+                packs: texture_packs(data, &entry.stem),
             },
         });
     }

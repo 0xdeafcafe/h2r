@@ -43,6 +43,8 @@ pub mod live_halo1;
 #[cfg(feature = "desktop")]
 pub mod live_store_levels;
 #[cfg(feature = "desktop")]
+pub mod live_store_looks;
+#[cfg(feature = "desktop")]
 pub mod live_hosts;
 #[cfg(feature = "desktop")]
 pub mod live_layers;

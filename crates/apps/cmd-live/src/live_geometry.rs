@@ -2967,6 +2967,9 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
     let mut bsp_layers: BTreeMap<usize, BspLayers> = BTreeMap::new();
     let mut bsp_names = BTreeMap::new();
     let mut looks = Looks::default();
+    // A store level's pictures are in its texture packs (`live_store_looks`).
+    let packs = m.halo1.as_ref().map(|h| h.packs.as_slice()).unwrap_or_default();
+    let _packs = crate::live_store_looks::activate(packs);
     for (i, bsp_id) in scenario_bsps(&mut map)?.into_iter().enumerate() {
         if let Some(n) = map.tag(bsp_id).ok().and_then(|t| t.name.clone()) {
             bsp_names.insert(i, n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string());
