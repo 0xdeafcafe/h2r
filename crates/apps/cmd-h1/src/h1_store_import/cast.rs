@@ -24,10 +24,21 @@ const SHAD: FourCC = FourCC(*b"shad");
 const BITM: FourCC = FourCC(*b"bitm");
 const PREDICTIONS: u32 = 0xb4;
 
+// Missing inputs are expected in a partial extraction. A malformed
+// resource or a store write failure still stops the import.
+#[derive(Debug)]
+struct MissingTag(TagKey);
+
+impl std::fmt::Display for MissingTag {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "missing gameplay tag {}", self.0)
+    }
+}
+
 fn read(repo: &mut dyn TagSource, key: &TagKey) -> Result<LooseTag> {
     let tag = repo
         .read(key)?
-        .with_context(|| format!("missing gameplay tag {key}"))?;
+        .with_context(|| MissingTag(key.clone()))?;
     ensure!(
         tag.format() == TagFormat::Halo2,
         "expected a native Halo 2 tag at {key}"
@@ -201,6 +212,15 @@ fn build(repo: &mut dyn TagSource, role: &str) -> Result<(Vec<Built>, LooseTag)>
         templates,
         raws: vec![],
     });
+    // Verify shader inputs before publishing anything for this role.
+    let templates: BTreeSet<_> = assets
+        .iter()
+        .filter(|asset| asset.tag.key.group == SHAD)
+        .flat_map(|asset| &asset.templates)
+        .collect();
+    for key in templates {
+        read(repo, key)?;
+    }
     Ok((assets, biped))
 }
 
@@ -208,10 +228,18 @@ pub(super) fn install(
     repo: &mut dyn TagSource,
     store: &mut Store,
     source: &Source,
+    say: &mut dyn FnMut(String),
 ) -> Result<Counts> {
     let mut counts = Counts::default();
     for role in ["brute", "bugger"] {
-        let (assets, biped) = build(repo, role).with_context(|| format!("building CE {role}"))?;
+        let (assets, biped) = match build(repo, role) {
+            Ok(pair) => pair,
+            Err(e) if e.is::<MissingTag>() => {
+                say(format!("CE {role} not generated: {e:#}"));
+                continue;
+            }
+            Err(e) => return Err(e.context(format!("building CE {role}"))),
+        };
         // The sandbox selects these by key without a level's variants file.
         let mut record = |key: &TagKey, out: Outcome| -> Result<()> {
             ensure!(
@@ -221,16 +249,6 @@ pub(super) fn install(
             counts.add(&out);
             Ok(())
         };
-        // Refuse a broken gameplay store before publishing a biped with
-        // missing shader programs or samplers.
-        let templates: BTreeSet<_> = assets
-            .iter()
-            .filter(|asset| asset.tag.key.group == SHAD)
-            .flat_map(|asset| &asset.templates)
-            .collect();
-        for key in templates {
-            read(repo, key)?;
-        }
         for built in &assets {
             record(
                 &built.tag.key,

@@ -146,7 +146,9 @@ The Halo 1 preset adapts the installed Halo 2 Brute and Drone for the
 two roles absent from the campaign disc. The `brute` and `bugger` rows in
 `content/halo1/sandboxes/halo1.sandbox.yaml` select the rebuilt bipeds
 and preserve the mission's `char`. A partial store missing either optional
-biped reports that row and keeps the mission's own unit.
+biped reports that row and keeps the mission's own unit. The importer names
+a missing gameplay tag and skips that role before writing any of its assets.
+Malformed tags still fail conversion.
 
 `crates/games/h1-assets/src/models/cast/` caps the Brute's body and hair
 and the Drone's sections at the next lower authored detail level. The

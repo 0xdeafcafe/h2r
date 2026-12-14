@@ -4,6 +4,29 @@ use h1_store::{LevelKind, SourceKind};
 use tags::repo::TagRepo;
 
 #[test]
+fn gameplay_cast_partial_install_reports_missing_roles_and_writes_no_orphans() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("tags");
+    let mut repo = TagRepo::create(&root)?;
+    let mut store = Store::open(&root)?;
+    let source = Source {
+        kind: SourceKind::Disc,
+        stem: "bloodgulch".into(),
+        level: LevelKind::Multiplayer,
+        file: None,
+    };
+    let mut reports = Vec::new();
+    let counts = install(&mut repo, &mut store, &source, &mut |s| reports.push(s))?;
+    assert_eq!(counts, Counts::default());
+    assert_eq!(reports.len(), 2);
+    for (report, role) in reports.iter().zip(["brute", "bugger"]) {
+        assert!(report.contains(role) && report.contains("missing gameplay tag"), "{report}");
+    }
+    assert!(store.keys().next().is_none());
+    Ok(())
+}
+
+#[test]
 fn a_bare_guard_hides_only_an_empty_off_pick_and_preserves_its_flags() {
     fn row(size: u32, fields: Vec<(u32, Value)>) -> Node {
         Node {
@@ -172,13 +195,13 @@ fn gameplay_cast_reuses_rigs_and_variants_at_ce_detail_without_levels() -> Resul
         level: LevelKind::Campaign,
         file: None,
     };
-    let first = install(&mut repo, &mut store, &source)?;
+    let first = install(&mut repo, &mut store, &source, &mut |s| panic!("{s}"))?;
     // Two body chains, fifteen shaders and twelve distinct atlases.
     let generated = 6 + 15 + 12;
     assert_eq!(first.new + first.reused, generated);
     store.commit()?;
     let mut store = Store::open(&root)?;
-    assert_eq!(install(&mut repo, &mut store, &source)?.reused, generated);
+    assert_eq!(install(&mut repo, &mut store, &source, &mut |s| panic!("{s}"))?.reused, generated);
     assert!(store.keys().count() <= old.len() + generated);
     assert!(
         store

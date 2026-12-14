@@ -698,9 +698,11 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     // The CE roster also applies to other games' campaigns. Generate it
     // once, including for a multiplayer-only import, from loose tags.
     let first_source = wanted[0];
-    if halo2_extracted(&root) {
+    if halo2_extracted(&root) && !root.join("maps/single_player_shared.txt").try_exists()? {
+        say("Brute and Drone not generated: campaign gameplay tags are not installed".into());
+    } else if halo2_extracted(&root) {
         let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign)?;
-        let counts = cast::install(&mut repo, &mut store, first_source)?;
+        let counts = cast::install(&mut repo, &mut store, first_source, &mut say)?;
         say(format!("Brute and Drone: {} new, {} reused", counts.new, counts.reused));
     }
     let mut bases = Bases {
