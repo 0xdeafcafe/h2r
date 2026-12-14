@@ -789,3 +789,86 @@ fn a_collision_past_a_limit_says_what_to_do() {
     let Error::Build(text) = compile_error(&collision_build::Error::Empty) else { panic!() };
     assert_eq!(text, "collision does not compile: no polygon is left to compile");
 }
+
+// A collision mesh.
+
+/// `m` renamed `name`.
+fn named(mut m: SceneMesh, name: &str) -> SceneMesh {
+    m.name = name.into();
+    m
+}
+
+/// `m` without the ceiling's two triangles.
+fn without_ceiling(mut m: SceneMesh) -> SceneMesh {
+    m.triangles.remove(CEILING * 2);
+    m.triangles.remove(CEILING * 2);
+    m
+}
+
+fn build_scene(materials: &[&str], meshes: Vec<SceneMesh>) -> Built {
+    build(&scene_of(materials, meshes), &Options::default(), &any_shader).unwrap()
+}
+
+#[test]
+fn a_collision_mesh_is_named_collision() {
+    for yes in ["collision", "Collision", "COLLISION.001", " collision "] {
+        assert!(is_collision_mesh(yes), "{yes}");
+    }
+    for no in ["collisions", "collision_2", "my collision", "collision.01", "room", ""] {
+        assert!(!is_collision_mesh(no), "{no}");
+    }
+}
+
+#[test]
+fn drawn_faces_of_other_meshes_do_not_collide() {
+    let collision = named(without_ceiling(room(walls())), "collision");
+    let b = build_scene(&["wall"], vec![room(walls()), collision]);
+    let r = &b.report;
+    assert_eq!(r.collision_meshes, 1);
+    // The room's six faces are drawn; only the collision mesh's five collide.
+    assert_eq!(r.faces, 6);
+    assert_eq!(r.collision_polygons, 5);
+    assert!(r.notes.iter().any(|n| n.starts_with("collision comes from the `collision` mesh")), "{:?}", r.notes);
+    // The collision mesh has no coordinates and is not drawn: no note for it.
+    assert!(r.notes.iter().all(|n| !n.contains("(collision)")), "{:?}", r.notes);
+}
+
+#[test]
+fn collision_faces_are_not_drawn() {
+    let b = build_scene(&["wall"], vec![without_ceiling(room(walls())), named(room(walls()), "collision")]);
+    assert_eq!(b.report.faces, 5);
+    assert_eq!(b.report.drawn_triangles, 10);
+    assert_eq!(b.report.collision_polygons, 6);
+}
+
+#[test]
+fn collision_faces_collide_as_named() {
+    let drawn = room(walls());
+    let b = build_scene(&["wall", "lid@"], vec![drawn.clone(), named(room(with_ceiling(1)), "collision")]);
+    assert_eq!(b.report.invisible, 1);
+    assert_eq!(surfaces_with(&b, 0x02), 1);
+    assert_eq!(b.report.faces, 6);
+    let b = build_scene(&["wall", "lid"], vec![drawn.clone(), named(room(with_ceiling(1)), "collision")]);
+    assert_eq!(b.report.invisible, 0);
+    assert_eq!(surfaces_with(&b, 0x02), 0);
+    // A `!` face of the collision mesh is dropped.
+    let b = build_scene(&["wall", "lid!"], vec![drawn, named(room(with_ceiling(1)), "collision")]);
+    assert_eq!(b.report.collision_polygons, 5);
+    assert_eq!(b.report.dropped.get("collision face marked `!`"), Some(&2), "{:?}", b.report.dropped);
+}
+
+#[test]
+fn a_duplicate_suffix_still_names_the_collision_mesh() {
+    let b = build_scene(&["wall"], vec![room(walls()), named(without_ceiling(room(walls())), "Collision.001")]);
+    assert_eq!(b.report.collision_meshes, 1);
+    assert_eq!((b.report.faces, b.report.collision_polygons), (6, 5));
+}
+
+#[test]
+fn without_a_collision_mesh_nothing_changes() {
+    let one = built(&["wall", "lid@"], with_ceiling(1));
+    let two = build_scene(&["wall", "lid@"], vec![named(room(with_ceiling(1)), "collisions")]);
+    assert_eq!(two.report.collision_meshes, 0);
+    assert_eq!(one.brushed, two.brushed);
+    assert_eq!((two.report.faces, two.report.collision_polygons), (5, 6));
+}

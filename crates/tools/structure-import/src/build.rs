@@ -8,6 +8,12 @@
 //! face when the two make one flat convex quad; collision is the colliding
 //! triangles, joined and compiled by `collision-build`.
 //!
+//! A scene with a collision mesh (named `collision`, any case, Blender's
+//! `.NNN` suffix allowed) gives the level's collision from that mesh: its
+//! faces are never drawn and collide as their names say, and a drawn face
+//! of any other mesh does not collide. Faces that are not drawn (`@`, `*`,
+//! `+sky`, `+seamsealer`) still collide wherever they are.
+//!
 //! `+portal` faces cut the level into rooms (clusters): they are compiled
 //! into the collision as splitters (`collision_build::build_zoned`), each
 //! face goes to its room, cut where it crosses a portal. A level too big
@@ -162,6 +168,9 @@ pub struct Report {
     pub faces_cut: usize,
     /// Faces in no open leaf, given the cluster beside them.
     pub faces_unplaced: usize,
+    /// Meshes named `collision`: when there are any, the collision comes
+    /// from them and drawn faces do not collide.
+    pub collision_meshes: usize,
     pub notes: Vec<String>,
     pub problems: Vec<String>,
 }
@@ -346,7 +355,7 @@ const SURFACE_INVISIBLE: u8 = 0x02;
 const SURFACE_CLIMBABLE: u8 = 0x04;
 
 /// The collision surface flags of a material named `name`.
-fn surface_flags(name: &Name, two_sided: bool) -> u8 {
+pub(crate) fn surface_flags(name: &Name, two_sided: bool) -> u8 {
     let mut flags = 0;
     if two_sided {
         flags |= SURFACE_TWO_SIDED;
@@ -520,6 +529,26 @@ fn reason(name: &Name) -> String {
 /// A triangle of a `+portal` material: its material and corners.
 type PortalTri = (usize, [[f32; 3]; 3]);
 
+/// Whether a mesh named `name` is a collision mesh: `collision`, lower
+/// case, without Blender's `.NNN` suffix.
+pub(crate) fn is_collision_mesh(name: &str) -> bool {
+    names::strip_duplicate(name.trim().to_lowercase().as_str()) == crate::level::COLLISION_MESH
+}
+
+/// Whether a triangle is drawn and collides. With a collision mesh in the
+/// scene, its faces are not drawn and a drawn face elsewhere does not
+/// collide.
+fn uses(name: &Name, has_collision: bool, in_collision: bool) -> (bool, bool) {
+    let (drawn, collides) = (name.drawn(), name.collides());
+    if !has_collision {
+        (drawn, collides)
+    } else if in_collision {
+        (false, collides)
+    } else {
+        (drawn, !drawn && collides)
+    }
+}
+
 /// Every triangle that is kept, with its material taken into the palette,
 /// and the portal triangles apart.
 fn gather(
@@ -528,6 +557,7 @@ fn gather(
     resolved: &[Resolved],
     palette: &mut Palette,
 ) -> (Vec<Tri>, Vec<PortalTri>, Counts) {
+    let has_collision = scene.meshes.iter().any(|m| is_collision_mesh(&m.name));
     let none = resolved.len() - 1;
     let mut counts = Counts {
         per_material: vec![0; resolved.len()],
@@ -536,6 +566,7 @@ fn gather(
     let mut tris = Vec::new();
     let mut portals = Vec::new();
     for (mi, mesh) in scene.meshes.iter().enumerate() {
+        let in_collision = has_collision && is_collision_mesh(&mesh.name);
         for t in &mesh.triangles {
             let res = t.material.map_or(none, |m| m as usize);
             counts.per_material[res] += 1;
@@ -548,9 +579,16 @@ fn gather(
                 portals.push((res, pts));
                 continue;
             }
-            let (drawn, collides) = (resolved[res].drawn(), resolved[res].collides());
+            let name = &resolved[res].name;
+            let (drawn, collides) = uses(name, has_collision, in_collision);
             if !drawn && !collides {
-                *counts.dropped.entry(reason(&resolved[res].name)).or_insert(0) += 1;
+                // A plain collision face that does not collide is a `!` one.
+                let why = if in_collision && name.drawn() {
+                    "collision face marked `!`".into()
+                } else {
+                    reason(name)
+                };
+                *counts.dropped.entry(why).or_insert(0) += 1;
                 continue;
             }
             // A sky and a seam sealer collide with no material, as retail
@@ -927,9 +965,9 @@ fn overlap_note(cut: usize, covered: usize) -> Option<String> {
 // Portals.
 
 /// One input portal: its polygon and the material that names its flags.
-struct InPortal {
-    res: usize,
-    points: Vec<[f32; 3]>,
+pub(crate) struct InPortal {
+    pub(crate) res: usize,
+    pub(crate) points: Vec<[f32; 3]>,
 }
 
 /// A corner as a key: its bits, -0 read as 0.
@@ -1059,7 +1097,7 @@ fn outline(tris: &[[[f32; 3]; 3]], n: [f32; 3]) -> Option<Vec<[f32; 3]>> {
 /// A written portal's flags from its material's symbols. `<` closes it to
 /// a camera behind the polygon: behind the plane when the polygon's
 /// winding agrees with `plane`, else in front.
-fn portal_flags(input: &InPortal, name: &Name, plane: [f32; 4]) -> u32 {
+pub(crate) fn portal_flags(input: &InPortal, name: &Name, plane: [f32; 4]) -> u32 {
     let has = |c: char| name.symbols.contains(&c);
     let mut flags = 0;
     if has('&') {
@@ -1693,8 +1731,15 @@ fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts) 
     if scene.metres.is_none() && opts.scale.is_none() {
         notes.push("the file has no unit: read as metres".into());
     }
+    let collision = scene.meshes.iter().filter(|m| is_collision_mesh(&m.name)).count();
+    if collision > 0 {
+        notes.push(format!(
+            "collision comes from the `collision` mesh ({collision}): its faces are not drawn, and drawn faces of other meshes do not collide"
+        ));
+    }
     for (mi, m) in scene.meshes.iter().enumerate() {
-        if m.uvs.is_empty() && !m.triangles.is_empty() {
+        // A collision mesh is not drawn: its coordinates do not matter.
+        if m.uvs.is_empty() && !m.triangles.is_empty() && !is_collision_mesh(&m.name) {
             notes.push(format!(
                 "mesh {} ({}): no texture coordinates; projected from the world",
                 mi, m.name
@@ -1828,6 +1873,7 @@ pub fn build(
         auto_portals: rc.auto,
         faces_cut: rc.cut,
         faces_unplaced: rc.unplaced,
+        collision_meshes: scene.meshes.iter().filter(|m| is_collision_mesh(&m.name)).count(),
         notes,
         problems: found,
     };

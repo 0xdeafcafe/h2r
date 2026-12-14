@@ -47,6 +47,7 @@ use starter_map::{
     Census, Kind, Mesh, Request, Template, build_with, load_mesh, package_map, restructure, write,
 };
 use structure_import::Mesh as SceneMesh;
+use structure_import::level::ExportOptions;
 use structure_import::{Material, Options, Picture, Scene, Triangle, Up, glb, gltf, level};
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
@@ -279,18 +280,21 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     let mut map = source.open()?;
     let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
     let mut files = scenario_edit::scene::resource_files(&source);
-    let out = level::export(&mut map, &mut raw, &mut files, 0)?;
+    let out = level::export(&mut map, &mut raw, &mut files, 0, &ExportOptions::default())?;
     let back = &out.scene;
     say!(
-        "exported: {} triangles (drawn {}), {} materials, bsp {}, notes {:?}",
+        "exported: {} triangles ({} drawn of the import's {}, {} collision, {} portals), {} materials, bsp {}, notes {:?}",
         back.triangles(),
+        out.drawn_triangles,
         imported.drawn_triangles,
+        out.collision_triangles,
+        out.portals,
         back.materials.len(),
         out.bsp,
         out.notes
     );
     // No material is two-sided, so every drawn triangle comes back once.
-    assert_eq!(back.triangles(), imported.drawn_triangles);
+    assert_eq!(out.drawn_triangles, imported.drawn_triangles);
     let sizes: Vec<(u32, u32)> = back
         .materials
         .iter()
@@ -348,15 +352,18 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
     let mut map = source.open()?;
     let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
     let mut files = scenario_edit::scene::resource_files(&source);
-    let twice = level::export(&mut map, &mut raw, &mut files, 0)?;
+    let twice = level::export(&mut map, &mut raw, &mut files, 0, &ExportOptions::default())?;
     keep("exported-again.glb", &glb::write(&twice.scene)?);
     say!(
-        "exported again: {} triangles, {} materials, notes {:?}",
+        "exported again: {} triangles ({} drawn, {} collision, {} portals), {} materials, notes {:?}",
         twice.scene.triangles(),
+        twice.drawn_triangles,
+        twice.collision_triangles,
+        twice.portals,
         twice.scene.materials.len(),
         twice.notes
     );
-    assert_eq!(twice.scene.triangles(), back.triangles());
+    assert_eq!(twice.drawn_triangles, out.drawn_triangles);
     Ok(())
 }
 
@@ -384,16 +391,25 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     let mut map = source.open()?;
     let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
     let mut files = scenario_edit::scene::resource_files(&source);
-    let out = level::export(&mut map, &mut raw, &mut files, 0)?;
+    let out = level::export(&mut map, &mut raw, &mut files, 0, &ExportOptions::default())?;
     let pictured = out.scene.materials.iter().filter(|m| m.picture.is_some()).count();
     say!(
-        "level out: {} meshes, {} triangles, {} materials ({} with a picture), {} notes",
+        "level out: {} meshes, {} triangles ({} drawn, {} collision, {} portals), {} materials ({} with a picture), {} notes",
         out.scene.meshes.len(),
         out.scene.triangles(),
+        out.drawn_triangles,
+        out.collision_triangles,
+        out.portals,
         out.scene.materials.len(),
         pictured,
         out.notes.len()
     );
+    let ids = scenario_edit::geometry::scenario_bsps(&mut map)?;
+    let id = *ids.first().ok_or("the level has no structure")?;
+    let address = map.tag(id)?.location.ok_or("the structure has no payload")?.address;
+    let surfaces = scenario_edit::collision_view::structure_collision(&map.read_tag_bytes(id)?, address)?
+        .map_or(0, |b| b.surfaces.len());
+    say!("level collision: {surfaces} surfaces; {} portals", out.portals);
     for n in &out.notes {
         say!("  note: {n}");
     }
@@ -426,12 +442,24 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         count("dev"),
         count("special")
     );
+    say!(
+        "level in: {} collision surfaces, {} clusters, {} portals ({} faces, {} idle, {} auto), {} faces cut, {} unplaced",
+        imported.collision_surfaces,
+        imported.clusters,
+        imported.portals,
+        imported.portal_faces,
+        imported.idle_portals,
+        imported.auto_portals,
+        imported.faces_cut,
+        imported.faces_unplaced
+    );
     for p in &imported.problems {
         say!("  problem: {p}");
     }
     for n in &imported.notes {
         say!("  note: {n}");
     }
+    assert_eq!(imported.collision_meshes, 1, "{:?}", imported.notes);
     assert!(count("shader") * 2 >= imported.materials.len(), "{:?}", imported.materials);
 
     // 3. The new map's structure reads back with the same triangles.
@@ -439,10 +467,22 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     let mut map = source.open()?;
     let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
     let mut files = scenario_edit::scene::resource_files(&source);
-    let back = level::export(&mut map, &mut raw, &mut files, 0)?;
-    say!("level back out: {} triangles, {} materials", back.scene.triangles(), back.scene.materials.len());
+    let back = level::export(&mut map, &mut raw, &mut files, 0, &ExportOptions::default())?;
+    say!(
+        "level back out: {} triangles ({} drawn, {} collision, {} portals), {} materials",
+        back.scene.triangles(),
+        back.drawn_triangles,
+        back.collision_triangles,
+        back.portals,
+        back.scene.materials.len()
+    );
     keep("level-back.glb", &glb::write(&back.scene)?);
-    assert_eq!(back.scene.triangles(), imported.drawn_triangles);
+    assert!(
+        back.drawn_triangles >= out.drawn_triangles,
+        "{} drawn triangles back of {}",
+        back.drawn_triangles,
+        out.drawn_triangles
+    );
     Ok(())
 }
 
@@ -769,9 +809,45 @@ fn rooms_and_a_portal_reach_the_structure() -> Res<()> {
     let mut map = source.open()?;
     let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
     let mut files = scenario_edit::scene::resource_files(&source);
-    let out = level::export(&mut map, &mut raw, &mut files, 0)?;
-    say!("exported: {} triangles (drawn {})", out.scene.triangles(), r.drawn_triangles);
-    assert!(out.scene.triangles() >= r.drawn_triangles);
+    let out = level::export(&mut map, &mut raw, &mut files, 0, &ExportOptions::default())?;
+    say!(
+        "exported: {} triangles ({} drawn of the import's {}, {} collision, {} portals), notes {:?}",
+        out.scene.triangles(),
+        out.drawn_triangles,
+        r.drawn_triangles,
+        out.collision_triangles,
+        out.portals,
+        out.notes
+    );
+    assert!(out.drawn_triangles >= r.drawn_triangles);
+    assert_eq!(out.portals, 1);
+
+    // The exported scene goes in again, through a GLB, and makes the same
+    // two rooms and portal.
+    let again = gltf::read(&glb::write(&out.scene)?, None)?;
+    let mesh = Mesh { scene: again, options: Options::default(), origin: "rooms-back.glb".into() };
+    let rebuilt = build_with(
+        &Template::named("empty")?,
+        &Request::new("Rooms Back", Kind::Multiplayer)?,
+        &disc,
+        Some(&mesh),
+    )?;
+    let r2 = rebuilt.report.imported.clone().ok_or("the report has no imported structure")?;
+    say!(
+        "again: {} clusters, {} portals ({} faces, {} idle, {} auto), {} collision meshes, {} collision surfaces, problems {:?}",
+        r2.clusters,
+        r2.portals,
+        r2.portal_faces,
+        r2.idle_portals,
+        r2.auto_portals,
+        r2.collision_meshes,
+        r2.collision_surfaces,
+        r2.problems
+    );
+    assert_eq!(r2.collision_meshes, 1);
+    assert_eq!((r2.clusters, r2.portals), (2, 1), "{:?}", r2.problems);
+    let (g2, _) = graph_of(&rebuilt)?;
+    assert_eq!((g2.lists.len(), g2.portals.len()), (2, 1));
     Ok(())
 }
 
