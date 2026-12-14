@@ -1580,6 +1580,16 @@ impl Play {
         }
     }
 
+    /// A mirror worker that panicked ends the link as a broken socket
+    /// would (`stream::Stream::died`): the World says Reconnecting, and the
+    /// new link opens a new mirror.
+    fn mirror_died(&mut self, app: &mut App) {
+        let Some(why) = app.pairing.mirror.as_ref().and_then(|m| m.died()) else { return };
+        if self.link.is_some() && matches!(self.conn, Conn::Connected) {
+            self.on_event(app, Event::Lost(why));
+        }
+    }
+
     /// Stop: the World returns to the map at once. A game Studio started
     /// stays loaded for the next Play when "Keep the game loaded after Stop"
     /// is on (at rest when it offers `sim.mount`, else paused); a boot under
@@ -1846,6 +1856,7 @@ impl Play {
         if std::mem::take(&mut app.pairing.run.drop_link) {
             self.drop_link(app);
         }
+        self.mirror_died(app);
         self.announce_own_game(app);
         self.follow_document(app);
         self.warm_upkeep(app, now);

@@ -752,6 +752,10 @@ picture (`world_cut`). `recovery::phase` derives it (`play/recovery.rs`;
 Log line when it starts and one when the link is back (`The live view is
 back`) and no toast. `game.debug.drop_link` drops the link without
 touching the game, so a gate test can walk `live`, `reconnecting`, `live`.
+A mirror worker that panics (`play/stream.rs`) is link loss too: its lock
+is recovered, its panic becomes the stream's error, and `Play::mirror_died`
+ends the link, so the World says `reconnecting` and the new link opens a
+new mirror.
 `game.status`' `world` gives `{phase, map, attempt, host, reason, stopped,
 run, first_failure}`.
 
@@ -770,6 +774,7 @@ map forgets it. `game.status`' `world.run` and `world.first_failure` report
 both. Tests: `studio::play::run::tests`, `studio::play::recovery::tests`,
 `studio::ui::play::recovery::tests` and `studio::play::feedback::tests`
 (`the_drop_link_fault_is_reconnecting_not_exited_and_comes_back_without_a_toast`,
+`a_mirror_worker_that_panicked_is_a_lost_link_not_a_crash`,
 `a_deliberate_stop_stays_stopped_and_retry_ends_it`).
 
 ### Play and the warm game
