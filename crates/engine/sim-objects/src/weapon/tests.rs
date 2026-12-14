@@ -419,6 +419,35 @@ fn an_idle_trigger_pressed_starts_its_barrel_and_marks_it() {
 }
 
 #[test]
+fn a_registered_automatic_release_cancels_only_the_buffered_repeat() {
+    use sim_tags::formats::TagFormat;
+    let mut steps = crate::weapon_steps::WeaponSteps::default();
+    steps.cancel_repeat_on_release(TagFormat::Halo1);
+    let t = triggers::Trigger { first: 0, second: 0xffff, ..Default::default() };
+    for (format, burst, down, expected) in [
+        (TagFormat::Halo1, 1, false, 0),
+        (TagFormat::Halo1, 0, false, 1),
+        (TagFormat::Halo1, 1, true, 1),
+        (TagFormat::Halo2, 1, false, 1),
+    ] {
+        let mut host = Fake {
+            def: with_trigger(t),
+            steps: Some(std::sync::Arc::new(steps.clone())),
+            start_ok: true,
+            format: Some(format),
+            ..Default::default()
+        };
+        let mut body = weapon();
+        body.put8(0x210, if down { 0xa0 } else { 0x20 });
+        body.put8(0x1a5, 1);
+        body.put8(0x1a8, 9);
+        body.put16(0x1aa, burst);
+        run(&mut host, &mut body);
+        assert_eq!(body.b8(0x1a8), 8 | expected, "{format:?}, burst {burst}, down {down}");
+    }
+}
+
+#[test]
 fn an_idle_trigger_with_nothing_down_stops_its_barrel() {
     let t = triggers::Trigger { first: 2, second: 0xffff, ..Default::default() };
     let mut host = Fake { def: with_trigger(t), ..Default::default() };

@@ -416,8 +416,12 @@ Halo 2 gates a widget on the unit's zoom state in show and hide word A: `0x40` u
 Halo 3 also prefers the battle rifle for tied scopes. When the borrowed
 scope has bitmap art at the aim point, the build hides the base reticle
 on the levels covered by that art. Hide word A takes precedence even if
-the primary hand's show bit matches. A label or a screen effect alone
-keeps the base reticle. The rifle scope’s mask, side marks and range ticks also leave the central aim point in place.
+the primary hand's show bit matches.
+
+A label or a screen effect alone
+keeps the base reticle. The rifle scope’s mask, side marks and range ticks
+leave the central aim point in place. On those zoom levels the build clears
+the magnum crosshair’s zoom hide bits and preserves its weapon slot gates.
 
 A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared as it is while the weapon's zoom matches its labels.
 
