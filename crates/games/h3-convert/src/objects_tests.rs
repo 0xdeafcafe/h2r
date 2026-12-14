@@ -563,12 +563,12 @@ fn a_converted_sky_carries_the_sun_its_model_names_as_its_one_light() {
     let (yaw, pitch) = (f32_at(&lights.bytes, 0xc), f32_at(&lights.bytes, 0x10));
     let (want_yaw, want_pitch, want_colour) = sky_light_of(VALHALLA_SUN.0, VALHALLA_SUN.1).unwrap();
     assert_eq!((yaw, pitch), (want_yaw, want_pitch));
-    // Its one parameters element (`+0x2c`, `0x28`): the flags, the colour at `+8`, the power at `+0x14`.
+    // Its one parameters element (`+0x2c`, `0x28`): the flags, the colour at `+4`, the power at `+0x10`.
     let (count, params) = child(lights, 0x2c).expect("a parameters block");
     assert_eq!(count, 1);
     assert_eq!(u32_at(&params.bytes, 0), 15);
-    assert_eq!([8, 12, 16].map(|at| f32_at(&params.bytes, at)), want_colour);
-    assert_eq!(f32_at(&params.bytes, 0x14), 1.0);
+    assert_eq!([4, 8, 12].map(|at| f32_at(&params.bytes, at)), want_colour);
+    assert_eq!(f32_at(&params.bytes, 0x10), 1.0);
     // The rest of the sky is as `sky_root` writes it.
     assert_eq!(tag_ref_at(&root, 0), Some(mode));
     assert_eq!(f32_at(&root.bytes, 0x18), 0.0, "camera translation scale");
