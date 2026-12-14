@@ -53,6 +53,7 @@ The commands `h2-tools` runs (`tools::TOOLS`):
 | `forge build\|check` | `forge_cmd.rs` |
 | `maps`, `tags`, `tag` | `maps.rs`, `tag_repo_cmd.rs` (`tags extract\|build`), `tag_project_cmd.rs` (`tags project\|edits`) |
 | `map testbuild` | `map_testbuild.rs` |
+| `cache export\|check` | `cache_cmd.rs` (over `tags::cache_export`; [cache-targets.md](../../formats/map/cache-targets.md)) |
 | `testmap` | `testmap_cmd.rs` |
 | `collision`, `superbounce scan`, `hud preview\|sheet` | `collision.rs`, `superbounce_cmd.rs`, `hud_cmd.rs` |
 | `siege layout` | `siege_cmd.rs` (docs/formats/rules/rules-engine.md, "Siege layouts") |

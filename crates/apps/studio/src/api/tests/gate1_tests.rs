@@ -1,0 +1,263 @@
+//! Studio Gate 1 as API calls: open a tool from the World, edit a string,
+//! lose the game link and come back to the same scenario and draft, with
+//! no lost edit, no false crash notice and no surprise relaunch; a Stop
+//! stays stopped. And the safe start an agent answers with
+//! `session.safe_start` (docs/apps/studio/frame.md, "The session and a
+//! safe start"; docs/apps/studio/game-view.md).
+#![cfg(unix)]
+
+use std::time::{Duration, Instant};
+
+use agent_proto::sim::SessionKind;
+
+use super::*;
+use crate::app::ToolKind;
+use crate::play::Play;
+use crate::play::pair::{Finder, Request};
+use crate::play::testing::fake::{Game, until};
+
+/// The one string the gate's map holds, in English.
+const KEY: &str = "0x08000001";
+
+/// The editor with the invented map open as `example` (one English string,
+/// `KEY`), paired to a fake game of it that the finder lists, so a lost
+/// link is retried. The World is live, as in the window: a map with no game
+/// would boot one at rest.
+fn paired(t: &Temp, tag: &str) -> (Game, App, Play) {
+    let map = t.path("example.map");
+    std::fs::write(&map, fixture::fixture_with_string(0x0800_0001, "Hello")).unwrap();
+    let game = Game::start(tag, "example", SessionKind::Local);
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    app.dispatch(Action::OpenSource(map));
+    assert_eq!(app.loaded_map(), Some("example"));
+    let mut play = Play::new();
+    let listed = game.path.clone();
+    play.finder = Finder::with_scan(std::sync::Arc::new(move || {
+        agent_proto::discover::scan_paths(std::slice::from_ref(&listed), Duration::from_secs(5), false)
+    }));
+    play.pair(&mut app, agent_proto::Endpoint::Unix(game.path.clone()));
+    until(&mut play, &mut app, "the paired stream, its game listed", |p, a| {
+        p.is_paired() && a.pairing.player().is_some() && !p.finder.running().is_empty()
+    });
+    app.pairing.live_world = true;
+    (game, app, play)
+}
+
+/// A start of a game is queued: a relaunch.
+fn relaunch(app: &App) -> bool {
+    app.pairing.requests.iter().any(|r| {
+        matches!(
+            r,
+            Request::StartAtRest | Request::StartOwn | Request::StartOwnForge | Request::StartWalkthrough | Request::StartOwnVariant(_)
+        )
+    })
+}
+
+/// The window's frames until `done`, each checked for a relaunch (a start
+/// is queued at the end of a frame and taken at the next).
+fn frames_until(play: &mut Play, app: &mut App, what: &str, done: impl Fn(&Play, &App) -> bool) {
+    let end = Instant::now() + Duration::from_secs(25);
+    loop {
+        play.update(app);
+        assert!(!relaunch(app), "a start was queued while waiting for {what}: {:?}", app.pairing.requests);
+        if done(play, app) {
+            return;
+        }
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// No line of the log says the game crashed or exited.
+fn no_crash_notice(api: &mut Api, app: &mut App) {
+    let log = call(api, app, m::LOG, json!({"last": 500}));
+    for line in log.as_array().unwrap() {
+        let text = line["text"].as_str().unwrap().to_lowercase();
+        assert!(
+            !["crash", "exited", "stopped by signal"].iter().any(|w| text.contains(w)),
+            "a crash notice: {line}"
+        );
+    }
+}
+
+/// What a return must keep: the scenario, the tool, the chain and the tabs.
+fn place(app: &App) -> Value {
+    let s = app.restore_snapshot();
+    json!([s["source"], s["map"], s["tool"], s["level_tabs"], s["home"], s["chain"]])
+}
+
+#[test]
+fn gate1_a_lost_link_comes_back_to_the_same_scenario_and_draft() {
+    let t = Temp::new("gate1-link");
+    let (_game, mut app, mut play) = paired(&t, "gate1-link");
+    let mut api = Api::new();
+
+    // A tool opened from the World: the Text tool joins the chain.
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "text"}));
+    let chain = app.restore_snapshot()["chain"].clone();
+    assert!(
+        chain["links"].as_array().unwrap().iter().any(|l| l["address"] == "text:Text"),
+        "{chain}"
+    );
+
+    // A string edited, staged as a draft: nothing written.
+    let staged = call(
+        &mut api,
+        &mut app,
+        m::STRINGS_SET,
+        json!({"id": KEY, "language": "en", "text": "Hello, Gate 1", "stage": true}),
+    );
+    assert_eq!(staged["staged"], true, "{staged}");
+    assert_eq!(staged["drafts"], 1);
+    let drafts = call(&mut api, &mut app, m::STRINGS_DRAFT_LIST, json!({}));
+    assert_eq!(drafts["count"], 1);
+
+    play.update(&mut app);
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    let before = place(&app);
+
+    // The link drops; the game runs on.
+    let reply = call(&mut api, &mut app, m::GAME_DEBUG_DROP_LINK, Value::Null);
+    assert_eq!(reply["requested"], true);
+    play.update(&mut app);
+    assert!(!relaunch(&app), "{:?}", app.pairing.requests);
+    let status = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
+    assert_eq!(status["world"]["phase"], "reconnecting", "{status}");
+    assert!(status["exited"].is_null(), "{status}");
+    assert_eq!(status["launched"]["state"], "none");
+    assert_eq!(play.toasts(Instant::now()).count(), 0);
+    no_crash_notice(&mut api, &mut app);
+    // The tabs are as they were, and reading them changes nothing.
+    let snapshot = app.restore_snapshot();
+    assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
+    assert_eq!(app.restore_snapshot(), snapshot, "shell.tabs changed the app");
+    assert_eq!(place(&app), before);
+    assert_eq!(call(&mut api, &mut app, m::STRINGS_DRAFT_LIST, json!({}))["count"], 1);
+
+    // Studio reconnects to the same game, with no start of its own.
+    frames_until(&mut play, &mut app, "the link to come back", |p, _| p.is_paired());
+    for _ in 0..10 {
+        frames_until(&mut play, &mut app, "a settled frame", |_, _| true);
+    }
+    let status = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
+    assert_ne!(status["world"]["phase"], "reconnecting", "{status}");
+    assert!(status["exited"].is_null(), "{status}");
+    assert_eq!(status["launched"]["state"], "none");
+    assert_eq!(play.toasts(Instant::now()).count(), 0);
+    no_crash_notice(&mut api, &mut app);
+
+    // The same scenario, tool, chain and tabs, and the draft kept.
+    assert_eq!(app.loaded_map(), Some("example"));
+    assert_eq!(place(&app), before);
+    assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
+    let drafts = call(&mut api, &mut app, m::STRINGS_DRAFT_LIST, json!({"map": "example"}));
+    assert_eq!(drafts["count"], 1, "{drafts}");
+    assert_eq!(drafts["drafts"][0]["text"], "Hello, Gate 1");
+    assert_eq!(drafts["drafts"][0]["id"], KEY);
+
+    // The draft saves: its line is written and the draft spent.
+    let saved = call(&mut api, &mut app, m::STRINGS_DRAFT_SAVE, json!({"map": "example"}));
+    assert_eq!(saved["failed"], json!([]), "{saved}");
+    assert_eq!(saved["remaining"], 0);
+    let line = &saved["saved"][0];
+    assert_eq!((line["id"].as_str(), line["text"].as_str()), (Some(KEY), Some("Hello, Gate 1")));
+    assert_eq!(line["changed"], true);
+    assert_eq!(call(&mut api, &mut app, m::STRINGS_DRAFT_LIST, json!({}))["count"], 0);
+    // Written once: the same text again changes nothing.
+    let again = call(&mut api, &mut app, m::STRINGS_SET, json!({"id": KEY, "language": "en", "text": "Hello, Gate 1"}));
+    assert_eq!(again["changed"], false, "{again}");
+}
+
+#[test]
+fn gate1_a_stopped_world_stays_stopped_and_keeps_the_draft() {
+    let t = Temp::new("gate1-stop");
+    let (_game, mut app, mut play) = paired(&t, "gate1-stop");
+    let mut api = Api::new();
+    call(
+        &mut api,
+        &mut app,
+        m::STRINGS_SET,
+        json!({"id": KEY, "language": "en", "text": "Kept", "stage": true}),
+    );
+    play.update(&mut app);
+    let before = place(&app);
+
+    // The status screen's Stop: the link ends and nothing starts again,
+    // however many frames pass, though the game is still listed.
+    play.stop_world(&mut app);
+    for _ in 0..50 {
+        frames_until(&mut play, &mut app, "a stopped frame", |_, _| true);
+    }
+    assert!(!play.is_paired(), "a stopped World does not reconnect");
+    assert!(!play.finder.running().is_empty(), "the game still runs");
+    let status = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
+    assert_eq!(status["world"]["phase"], "stopped", "{status}");
+    assert!(status["exited"].is_null(), "{status}");
+    assert_eq!(status["launched"]["state"], "none");
+    no_crash_notice(&mut api, &mut app);
+    assert_eq!(app.loaded_map(), Some("example"));
+    assert_eq!(place(&app), before);
+    let drafts = call(&mut api, &mut app, m::STRINGS_DRAFT_LIST, json!({}));
+    assert_eq!(drafts["drafts"][0]["text"], "Kept", "{drafts}");
+}
+
+#[test]
+fn session_safe_start_restores_or_keeps_the_defaults_and_needs_an_offer() {
+    let t = Temp::new("gate1-safe-start");
+    let data = t.path("data");
+    let marker = data.join("studio").join("running.marker");
+    // The session a crashed run left: the HUD tool.
+    let mut left = App::new();
+    left.set_data_root(data.clone());
+    left.dispatch(Action::SetTool(ToolKind::Hud));
+    left.save_session_snapshot().unwrap();
+    // A start after a run that did not end: the offer, the session held.
+    let start = || {
+        std::fs::write(&marker, "not a process").unwrap();
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        app.begin_run(true);
+        app.load_session_snapshot();
+        app
+    };
+    let mut api = Api::new();
+
+    // No offer: status says null and the method is refused.
+    let mut clean = App::new();
+    clean.set_data_root(t.path("clean"));
+    assert!(call(&mut api, &mut clean, m::STATUS, Value::Null)["safe_start"].is_null());
+    assert_eq!(code_of(api.call(&mut clean, m::SESSION_SAFE_START, json!({"choice": "safe"}))), code::REFUSED);
+
+    // Restore: the held session applies.
+    let mut crashed = start();
+    assert_eq!(call(&mut api, &mut crashed, m::STATUS, Value::Null)["safe_start"], json!({"held": true}));
+    assert_ne!(crashed.tool, ToolKind::Hud, "held back until asked");
+    for bad in [json!({}), json!({"choice": "later"}), json!({"choice": true})] {
+        assert_eq!(code_of(api.call(&mut crashed, m::SESSION_SAFE_START, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    assert!(crashed.frame.safe_start.is_some(), "a bad call answers nothing");
+    let r = call(&mut api, &mut crashed, m::SESSION_SAFE_START, json!({"choice": "restore"}));
+    assert_eq!(r["choice"], "restore");
+    assert_eq!(r["restored"], true);
+    assert_eq!(r["tool"], tool_name(ToolKind::Hud));
+    assert_eq!(crashed.tool, ToolKind::Hud);
+    assert!(call(&mut api, &mut crashed, m::STATUS, Value::Null)["safe_start"].is_null());
+    assert_eq!(
+        code_of(api.call(&mut crashed, m::SESSION_SAFE_START, json!({"choice": "safe"}))),
+        code::REFUSED,
+        "answered once"
+    );
+    crashed.end_run();
+
+    // Safe: the defaults stay, Home shows, and the next save writes them.
+    let mut safe = start();
+    let r = call(&mut api, &mut safe, m::SESSION_SAFE_START, json!({"choice": "safe"}));
+    assert_eq!((r["choice"].as_str(), r["restored"].as_bool(), r["home"].as_bool()), (Some("safe"), Some(false), Some(true)));
+    assert_ne!(safe.tool, ToolKind::Hud);
+    assert!(call(&mut api, &mut safe, m::STATUS, Value::Null)["safe_start"].is_null());
+    safe.save_session_snapshot().unwrap();
+    let written: Value = serde_json::from_slice(&std::fs::read(data.join("studio").join("session.json")).unwrap()).unwrap();
+    assert_ne!(written["tool"], ToolKind::Hud.title());
+    safe.end_run();
+}

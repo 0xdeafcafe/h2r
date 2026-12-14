@@ -1530,6 +1530,18 @@ impl Play {
         app.pairing.start_failure = None;
     }
 
+    /// The status screen's Retry. A link that is reconnecting or lost is
+    /// opened again now, as Reconnect does: the game runs on and no second
+    /// game starts. Otherwise the open map's game boots again
+    /// ([`Self::retry_rest`]).
+    pub fn retry_world(&mut self, app: &mut App, now: Instant) {
+        app.pairing.live_world = true;
+        self.retry_rest(app);
+        if matches!(app.pairing.phase, recovery::Phase::Reconnecting | recovery::Phase::Lost) {
+            self.reconnect_now(app, now);
+        }
+    }
+
     /// The status screen's Stop: the own game ends and is not started again
     /// on its own, and a link being retried is given up. The World stays
     /// stopped until Retry, a new start or another map
@@ -1577,6 +1589,16 @@ impl Play {
     fn drop_link(&mut self, app: &mut App) {
         if self.link.is_some() && matches!(self.conn, Conn::Connected) {
             self.on_event(app, Event::Lost("the link was dropped by game.debug.drop_link".into()));
+        }
+    }
+
+    /// A mirror worker that panicked ends the link as a broken socket
+    /// would (`stream::Stream::died`): the World says Reconnecting, and the
+    /// new link opens a new mirror.
+    fn mirror_died(&mut self, app: &mut App) {
+        let Some(why) = app.pairing.mirror.as_ref().and_then(|m| m.died()) else { return };
+        if self.link.is_some() && matches!(self.conn, Conn::Connected) {
+            self.on_event(app, Event::Lost(why));
         }
     }
 
@@ -1846,6 +1868,7 @@ impl Play {
         if std::mem::take(&mut app.pairing.run.drop_link) {
             self.drop_link(app);
         }
+        self.mirror_died(app);
         self.announce_own_game(app);
         self.follow_document(app);
         self.warm_upkeep(app, now);

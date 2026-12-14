@@ -30,6 +30,7 @@ CONTENT
                                content offers
   tags MAP                     list a map's tags; `tags extract|build` is the
                                tag repository
+  cache export|check MAP       export a map for retail Xbox, this engine or MCC
   tag MAP NAME                 decode one tag
   ui MAP SCREEN                print a UI screen's widget tree
   bitmap MAP TAG               decode a bitmap tag to PNG
