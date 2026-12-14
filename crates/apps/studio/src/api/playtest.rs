@@ -241,6 +241,11 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
         "page": s.run_page, "page_size": s.run_capacity,
         "pages": if s.targets.is_empty() { 0 } else { 1 + s.left_out.div_ceil(s.run_capacity) },
         "saved": s.saved, "rows": rows, "highlight": s.highlight,
+        "trail": {
+            "job": s.trail.job, "trial": s.trail.trial, "tick": s.trail.tick,
+            "phase": s.trail.phase, "done": s.trail.done, "total": s.trail.total,
+            "outcome": s.trail.outcome, "seen_s": s.trail.seen_s,
+        },
     }))
 }
 
