@@ -1,7 +1,7 @@
 # Halo 3 surfaces in the dynamic light gather
 
-Status: Partly built. Lights' diffuse, their Dynamic shadows, the live sun and retail's first probe ray are built; the gel, the specular arm, PRT and retail's other probe rays are not. The GPU path has not run in game.
-Code: `crates/games/h3-render/src/lights.rs` (`of_scene`, `bytes`, `sky_sun`, `Bound`), `lights.wgsl` (`h3_dynamic_lights`, `h3_sun_live`), `lights_core.wgsl` (`h3_light`, `h3_lights_plain`: the part the water reads, see water.md), `atmosphere.wgsl` (`h3_scatter`), `standard.wgsl`, `world.rs` (`WorldLights`, `H3World::lights_write`, the `ShaderFamily::lights_write` the world pass calls), `objects.rs` (`H3Objects::encode`), `probe.rs` (`Probes::at_sphere`), all in `crates/games/h3-render/src/`; `crates/engine/native-render/src/program.rs` (`ProgramSet::has_sun`, `sun_is_sky`), `gpu.rs` (`GpuWorld::sun_frame`, `note_sun`), `glamour.rs` (`sky_sun`), `crates/games/h3-convert/src/lighting.rs` (`sky_sun`, `sky_of`, `sun_of`), `crates/extensions/game-render/src/native_lights_glue/host.rs` (`frame_light_items`). Tests: `h3-render/src/lights_tests.rs`, `h3-render/src/probe.rs`, `h3-convert/src/lighting_tests.rs` (`a_skys_sun_is_its_last_light`, `a_bsps_sky_is_its_default_or_its_one_active_sky`; disc tier `disc_the_levels_bundles_store_the_sun_their_sky_names`).
+Status: Partly built. Lights' diffuse, their Dynamic shadows, the live sun and retail's first probe ray are built; the gel, local lights’ specular arm, PRT and retail's other probe rays are not. The GPU path has not run in game.
+Code: `crates/games/h3-render/src/lights.rs` (`of_scene`, `bytes`, `sky_sun`, `Bound`), `lights.wgsl` (`h3_dynamic_lights`, `h3_sun_sample`), `sun_response.wgsl` (`h3_sun_irradiance`, `h3_phong_bands`), `lights_core.wgsl` (`h3_light`, `h3_lights_plain`: the part the water reads, see water.md), `atmosphere.wgsl` (`h3_scatter`), `standard.wgsl`, `world.rs` (`WorldLights`, `H3World::lights_write`, the `ShaderFamily::lights_write` the world pass calls), `objects.rs` (`H3Objects::encode`), `probe.rs` (`Probes::at_sphere`), all in `crates/games/h3-render/src/`; `crates/engine/native-render/src/program.rs` (`ProgramSet::has_sun`, `sun_is_sky`), `gpu.rs` (`GpuWorld::sun_frame`, `note_sun`), `glamour.rs` (`sky_sun`), `crates/games/h3-convert/src/lighting.rs` (`sky_sun`, `sky_of`, `sun_of`), `crates/extensions/game-render/src/native_lights_glue/host.rs` (`frame_light_items`). Tests: `h3-render/src/lights_tests.rs`, `h3-render/src/probe.rs`, `h3-convert/src/lighting_tests.rs` (`a_skys_sun_is_its_last_light`, `a_bsps_sky_is_its_default_or_its_one_active_sky`; disc tier `disc_the_levels_bundles_store_the_sun_their_sky_names`).
 Switch: `H2_LIGHTING` (the Lighting row), listed in [switches.md](../../runtime/switches.md). Evidence: [notes/2026-12-06-dynamic-lighting-evidence.md](notes/2026-12-06-dynamic-lighting-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md) ("The sky's sun").
 
 Halo 3 levels (Guardian, Valhalla) draw through the native `h3` passes. Those passes take the same lights the Halo 2 content gets: the game's view lights (flashlight, muzzle flashes, light objects), and under Lighting Dynamic the cascaded sun and each light's live shadow ([dynamic-lighting.md](../../engine/native-render/lighting/dynamic-lighting.md)). The surface's response to a light is retail Halo 3's `dynamic_light` diffuse. Under every other Lighting value the sun stays the baked one, so the level reads as retail.
@@ -21,7 +21,7 @@ flowchart LR
 | Lighting | What an h3 surface adds |
 |---|---|
 | Retail, Vibey, relight | the view's lights, `h3_dynamic_lights`, no shadows |
-| Dynamic | the same lights shaded by their local shadow maps, and direct light from the sky sun shaded by the cascades (`h3_sun_live`) |
+| Dynamic | the same lights shaded by their local shadow maps, and direct light from the sky sun shaded by the cascades (`h3_sun_sample`) |
 
 1. `frame_light_items` holds the installed `objects::Level` while `of_scene` maps each `frame_scene::Light` to an `h3::lights::Light`. It skips dark lights and logs missing constants or unknown shapes once.
 2. `WorldPass::record` sets the view (`h3::lights::set_view`), and the world's `frame_write` writes the list with `live` 0.
@@ -86,14 +86,17 @@ share  = smoothstep(0.80, 0.95, d · authored_sun)
 c      = n · d
 page   = π · 0.281 · max(0, c)
 probe  = 0.886227 · 0.2820948 + 1.023328 · 0.4886025 · c + 0.3125 · (3c² − 1) / 2
-stored = share · I_dom · (page or probe)
+source = sky_sun.colour / (π · 0.281)
+stored = min(share · I_dom, source) · (page or probe)
 live   = sky_sun.colour · max(0, n · live_light) · lit · strength · colour
 E_dyn  = max((E − stored) · tint + live, 0)
 ```
 
+The sky source bounds each channel before the angular response. A brighter light in the same direction retains its excess even when a caster blocks the sun. The estimate cannot distinguish overlapping sources below that bound.
+
 The probe response accounts for the projected ray in all three spherical harmonic bands. The page response applies to lightmap pages and vertex lighting. A texel with no dominant ray has zero stored sun and can receive the live sun.
 
-The engine samples static geometry and moving casters at every sun angle. Both contribute to `lit` through the shared cascade lookup.
+The engine samples static geometry and moving casters at every sun angle. One lookup supplies `lit` for diffuse light, terrain reflections, two-lobe Phong and Cook–Torrance highlights. Visibility fades to fully lit between `split.x` and `split.y`. Beyond the last cascade the sun remains live and unoccluded.
 
 The live scale and weight come from `1 + split.w`. The boost for translated direct pages in `light.w` is separate. Halo 3 sky irradiance already uses HDR units.
 

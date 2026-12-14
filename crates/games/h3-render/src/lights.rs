@@ -82,7 +82,7 @@ pub const LIGHTS_CORE_WGSL: &str = include_str!("lights_core.wgsl");
 
 /// The lights' and the sun's WGSL: [`LIGHTS_CORE_WGSL`], then the shadowed
 /// loop and the live sun (`lights.wgsl`).
-pub const LIGHTS_WGSL: &str = concat!(include_str!("lights_core.wgsl"), "\n", include_str!("lights.wgsl"));
+pub const LIGHTS_WGSL: &str = concat!(include_str!("lights_core.wgsl"), "\n", include_str!("sun_response.wgsl"), "\n", include_str!("lights.wgsl"));
 
 /// One light as the Halo 3 surfaces take it: the `simple_lights` constants
 /// of retail's `dynamic_light` (`c18` position and distance offset, `c19`
@@ -453,6 +453,15 @@ pub fn sun_share(d: [f32; 3], to_sun: [f32; 3]) -> f32 {
 /// The direct contribution to remove before applying the live sun.
 /// A probe uses the SH projection of a ray instead of a clamped cosine.
 pub fn stored_sun(texel: &[[f32; 4]; 4], n: [f32; 3], to_sun: [f32; 3], probe: bool) -> [f32; 3] {
+    bounded_stored_sun(texel, n, to_sun, probe, [f32::INFINITY; 3])
+}
+
+/// A direction match can also include a bright local light. Bound the
+/// extracted ray by the sky's unoccluded irradiance before applying either
+/// angular response. `direct` excludes scale, time of day and visibility.
+pub fn bounded_stored_sun(
+    texel: &[[f32; 4]; 4], n: [f32; 3], to_sun: [f32; 3], probe: bool, direct: [f32; 3],
+) -> [f32; 3] {
     use level_packs::lightmap_bundle::irradiance::{HALO3_DOMINANT, dominant_direction};
     let sh: [[f32; 3]; 4] = texel.map(|k| [k[0], k[1], k[2]]);
     let Some(d) = dominant_direction(&sh) else { return [0.0; 3] };
@@ -462,8 +471,9 @@ pub fn stored_sun(texel: &[[f32; 4]; 4], n: [f32; 3], to_sun: [f32; 3], probe: b
     } else {
         std::f32::consts::PI * HALO3_DOMINANT * c.max(0.0)
     };
-    let k = sun_share(d, to_sun) * response;
-    [texel[0][3] * k, texel[1][3] * k, texel[2][3] * k]
+    let share = sun_share(d, to_sun);
+    let factor = std::f32::consts::PI * HALO3_DOMINANT;
+    std::array::from_fn(|i| (texel[i][3] * share).min(direct[i].max(0.0) / factor) * response)
 }
 
 /// The group 0 layout entries at [`BINDINGS`].

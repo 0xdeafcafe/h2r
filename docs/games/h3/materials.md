@@ -218,6 +218,8 @@ For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping a
 
 `h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.
 
+Under [Dynamic lighting](dynamic-lighting.md), the analytical Phong and Cook–Torrance terms evaluate the remaining dominant light at its original angle and the visible sun at the live angle. The green-channel energy test applies only to the remaining dominant light. Phong area and environment lighting exchange the captured and live rays in the first two spherical harmonic bands. Terrain uses the diffuse irradiance along its reflection vector, while Cook–Torrance keeps the captured cubemap radiance.
+
 `world::split_reflections` selects the nearest two valid probes at each opaque part’s bounding-box centre. It splits batches where the pair changes, preserving draw order and lightmap pages. The pixel blends the two cube samples by distance to the probe positions.
 
 The shader requests mip `4 × max(0.01, 1.01 − 0.005 × power) × env_roughness_scale`. The two dam probes have 128, 64 and 32 pixel faces. The dam's power of 10 and scale of 1 request mip 3.84, which clamps to the 32 pixel faces at level 2. `world::cube_texture` exposes exactly the [imported mip levels](lighting.md#reflection-probes).
