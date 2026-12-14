@@ -6,11 +6,15 @@ Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-
 
 The export visits all named scenery, machine, control, crate, creature, sound scenery and effect scenery tags. It processes placed objects and skies first. The scenario controls which placements to write. Shaders for unplaced objects enter the tag store without adding those objects to the level's texture pack.
 
-The exporter visits named weapons, vehicles and equipment after the sandbox rows. An alias uses its row's equipment type. An unassigned body with zero charges exports as equipment with no powerup, separately from its activator. A charged pickup without a role is reported.
+The exporter visits named weapons, vehicles and equipment after the sandbox rows. An alias uses its row's equipment type. An unassigned body with zero charges exports as equipment with no powerup, separately from its activator.
+
+A charged pickup without a role remains a named library loss. An integrated item already exported with its vehicle needs no second conversion as a pickup.
 
 Each supported render method and decal system has a key without a lightmap chart (`@none`), even when no model names it.
 
-The loose library also includes standalone effects, material effects, projectiles, damage effects, lights, lens flares, particles, decals and contrails (`arsenal::effect_library`). A conversion reached from an object or material takes precedence. The scenario closure decides which exported tags enter the map.
+The loose library also includes standalone effects, material effects, projectiles, damage effects, lights, lens flares, particles, decals and contrails (`arsenal::effect_library`). A conversion reached from an object or material takes precedence.
+
+Effects with no playable parts and material tables with no playable entries remain named losses. Failed conversions, panics and failed writes stay in the error report. The scenario closure decides which exported tags enter the map.
 
 ```mermaid
 flowchart LR
@@ -363,7 +367,7 @@ An effect with no part Halo 2 plays (Guardian's two are light volumes alone) lea
 | Sound scenery, giants and bipeds | each with its reason ([scenario.md](scenario.md)) |
 | Leaf systems (`lswd`), muffins (`mffn`) | `leaf system not converted: ...`, `muffins not converted: ...`, each on its own tag ("Leaf systems and muffins") |
 
-`h3_store_level::losses_key` records the losses of a tag the level reaches under `halo3\<scenario path>\objects.scnr` (they would refuse the level on their own key), each naming its tag. An object that fails to convert is not placed; its error is under its Halo 3 key.
+`losses.txt` lists omissions from converted objects under the original tag keys. An unresolved placement of an otherwise exported tag uses `h3_store_level::losses_key` under `halo3\<scenario path>\objects.scnr` so the error does not invalidate the exported tag. An object that fails to convert is not placed and its error names its Halo 3 key.
 
 ## Evidence
 

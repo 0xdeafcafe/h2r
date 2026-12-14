@@ -322,7 +322,7 @@ Which pictures Halo 3's data gives a Halo 2 screen:
 ## Interfaces
 
 - `h3_convert::arsenal::convert_item(set, id, prefix, halo2_globals, kind)` returns an `objects::Object`: the item first, its chain, the material keys and the losses. `convert_item_with(.., sounds)` takes the sound store (`Sounds`: a Halo 3 `snd!` to its stored key, or why not); without one every sound slot is empty, named.
-- `h3_store_level::item_step` reads `Rows::halo3`, writes `LevelStep::items`, `items_converted`, `items_failed`, `items_absent`, and returns the losses, recorded under `items_key` (`halo3\<scenario>\items`) when the key was written, else under the item's key.
+- `h3_store_level::item_step` reads `Rows::halo3`, writes `LevelStep::items`, `items_converted`, `items_failed`, `items_absent`, and returns each loss under its original tag key for `losses.txt`. Failed row exports enter `errors.txt`.
 - `workspace::sandbox::resolve` offers `halo3` when the store has `halo3\` tags and both player bipeds; `checkout_dirs` reads `content/halo3/sandboxes`. The `halo3` package (`content/halo3/package.toml`) carries the sandbox item.
 
 ## Rules and limits
