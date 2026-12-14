@@ -4,13 +4,13 @@
 //! ```text
 //! exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 //!   at rest, no restart yet ─> restart after BACKOFF (restarts = 1)
-//!   at rest, restarted once  ─> stop: the reason and Restart
-//!   playing (sim mounted)    ─> stop: the reason and Restart
+//!   at rest, restarted once  ─> stop: the reason and Retry
+//!   playing (sim mounted)    ─> stop: the reason and Retry
 //! ```
 //!
 //! Once the one restart is spent, the World shows the loading and recovery
 //! screen's crash (`play::recovery`): the reason, the log's last lines, the
-//! crash report and Restart; no last frame is held.
+//! crash report and Retry; no last frame is held.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -101,7 +101,7 @@ impl Exited {
 pub enum After {
     /// Start the game at rest again after the delay.
     Restart(Duration),
-    /// Show the reason and **Restart**; start nothing.
+    /// Show the reason and **Retry**; start nothing.
     Stop,
 }
 

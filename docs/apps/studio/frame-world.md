@@ -48,14 +48,14 @@ Until the first frame on the open level, the canvas shows the
 [loading and recovery screen](game-view.md#the-worlds-loading-and-recovery-screen)
 or the reason the picture is elsewhere (`PlayUi::world_note`).
 `world.get` and the `world` field of `view.stats` report the source and
-reason; `game.status`' `recovery` reports the screen.
+reason; `game.status`' `recovery` reports the screen and `world` the phase, map, attempt, host and reason.
 
 | State | Action |
 |---|---|
 | Live World off | **Enable Live World** starts the open level at rest |
 | Starting | the start's steps and time; after 8 s what it waits on |
 | Restarting or reconnecting | why, the restart count and backoff, or how long the link is retried |
-| Crashed, lost or failed | why, the code or signal, the log's last lines with **Copy log** and **Open log**, the crash report's top frames, **Restart** |
+| Crashed, lost, failed or stopped | why, the code or signal, the log's last lines, the crash report's top frames; **Retry**, **Reconnect**, **Stop**, **Copy details** and **Open log** on every screen, each on only where it fits |
 | Connected on another level | **Open in Studio** opens the running game's level in the editor |
 | Game window open | **Snap back** returns the picture to the dock |
 
