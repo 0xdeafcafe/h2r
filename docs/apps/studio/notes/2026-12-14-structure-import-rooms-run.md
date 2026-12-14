@@ -167,7 +167,29 @@ flood passed with 110 rooms and 203 idle portal faces.
 | `cargo check --tests`, the four packages, `blockout-build` and `studio` | Pass |
 | Studio window, Blender, a game | Not run |
 
-Not explained: why more portals are written than the level holds (a
-portal's triangles that share an edge with a neighbouring portal's on one
-plane are read as one outline, and a non-convex outline is read triangle
-by triangle), and what the 33 portal faces in solid are.
+## Portal faces as convex pieces
+
+Base `86a8b3f574`. Portals of one plane that share an edge come in as
+one non-convex outline; `convex_pieces` splits it into convex pieces
+where it was read triangle by triangle.
+
+| Figure | The `empty` template's base | A larger multiplayer level | A campaign level |
+|---|---|---|---|
+| Portals exported | 95 | 125 | 246 |
+| Portal faces in, triangle by triangle | 115 | 135 | 413 |
+| Portal faces in, convex pieces | 106 | 135 | 357 |
+| Portals written, idle | 110, 10 | 137, 6 | 382, 31 |
+
+| Check at `86a8b3f574` | Result |
+|---|---|
+| Unit tests, the four packages | 352 pass |
+| `a_disc_level_goes_out_and_comes_back`, three levels | Pass |
+| Studio, headless (`h2-editor --serve`, debug build): `structure.import` of the exported base level | Opens in 14.9 s: 48 rooms by name, 106 portal faces, 110 portals |
+| `view.snapshot`, top and perspective | The level draws textured, lit flat (the bake was skipped: no `h2` with `h2 lighting lightmaps`) |
+| `check.run` | 0 errors, 5 warnings (the template's territory and hill markers find no floor) |
+| `structure.export` from Studio | 18,379 drawn triangles, 110 portals |
+| Studio window, Blender, a game | Not run |
+
+Not explained: why more portal faces still come in than portals went out
+(357 of 246 on the campaign level), and what the portal faces in solid
+are.
