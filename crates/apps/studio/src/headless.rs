@@ -874,10 +874,29 @@ mod tests {
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
         assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-engine-vr"));
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-tags") && has(&h, "###bar-new-asset"));
+        assert!(has(&h, "###bar-tags") && has(&h, "###bar-text"));
         assert!(!has(&h, "###bar-game-modes"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
         assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-tags"));
+    }
+
+    /// Rules > Game content (`game-modes`) opens a page of the Game setup
+    /// document, not the Browse rules dialog it replaced
+    /// (docs/apps/studio/game-setup.md, "Game content").
+    #[test]
+    fn game_content_opens_as_a_page_not_a_dialog() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        let rows = crate::app::commands::menu_bar::entries(&app);
+        assert!(rows.iter().any(|r| r.id == "menu:game-modes" && r.label == "Game content"), "the Rules menu names Game content");
+        app.dispatch(crate::app::Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
+        h.frames(&mut app, 4).unwrap();
+        assert!(app.game_setup.hub);
+        assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent));
+        let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
+        assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
+        assert!(h.scene.windows.iter().any(|w| w.name.ends_with("###game-setup-list")), "the page's list is not drawn");
     }
 
     /// Dedicated editor workspaces use the same three regions.
@@ -933,7 +952,8 @@ mod tests {
         app.frame.docks[1].close(crate::app::dock::Panel::World);
         app.frame.docks[1].close(crate::app::dock::Panel::Library);
         h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("win:viewport").is_err());
+        // World never closes: the viewport stays.
+        assert!(h.scene.find("win:viewport").is_ok());
         app.frame.docks[1].open(crate::app::dock::Panel::Library);
         app.frame.repository = true;
         h.frames(&mut app, 2).unwrap();
@@ -1414,8 +1434,12 @@ mod tests {
         call(&mut agent, m::SHELL_OPEN, serde_json::json!({ "tag": "itmc" }));
         call(&mut agent, m::SHELL_FOCUS, serde_json::json!({ "doc": weap_id }));
         call(&mut agent, m::SHELL_CLOSE, serde_json::json!({ "doc": weap_id }));
-        let a = call(&mut window, m::SHELL_TABS, serde_json::Value::Null);
-        let b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
+        let mut a = call(&mut window, m::SHELL_TABS, serde_json::Value::Null);
+        let mut b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
+        // `body` is what the last frame drew: only the window draws one.
+        assert_eq!(a["body"], "dock");
+        a.as_object_mut().unwrap().remove("body");
+        b.as_object_mut().unwrap().remove("body");
         assert_eq!(a, b);
         assert_eq!(window.tool, agent.tool);
     }

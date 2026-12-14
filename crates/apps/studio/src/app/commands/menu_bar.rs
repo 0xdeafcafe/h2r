@@ -91,7 +91,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
     use crate::theme::icon as i;
     &[
         bar("maps", "Content", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one"),
-        bar("game-modes", "Rules", i::SWORDS, "Browse rules...", "Choose a script or set up its map"),
+        bar("game-modes", "Rules", i::SWORDS, "Game content", "Game types, scripts, variants, map variants and films"),
         bar("firefight", "Rules", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map"),
         bar("siege", "Rules", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map"),
         bar("rules-script", "Rules", i::TERMINAL, "Script editor", "Write and check a .rules file"),
@@ -371,7 +371,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-objects", Action::OpenPage("objects".into())),
         ("engine-patches", Action::Row(Row::EnginePatches)),
         ("engine-vr", Action::OpenPage("vr".into())),
-        ("game-variants", Action::OpenPage("game-variants".into())),
+        ("game-variants", Action::OpenPage("game-content:variant".into())),
         ("forge", Action::OpenForge),
         ("game-modes", Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true))),
         ("firefight", Action::GameSetup(crate::app::game_setup::SetupAction::OpenMode(crate::app::game_setup::MapMode::Firefight))),
@@ -414,8 +414,9 @@ mod tests {
         let app = App::new();
         let rows = listing(&app);
         let find = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
-        assert_eq!(find("new-asset")["bar_menu"], "Content");
-        assert_eq!(find("codex")["menu"], "Content");
+        assert_eq!(find("new-asset")["menu"], "File");
+        assert_eq!(find("new-asset")["bar_menu"], serde_json::Value::Null);
+        assert_eq!(find("codex")["menu"], "File");
         assert_eq!(find("game-modes")["menu"], "Rules");
         assert_eq!(rows.iter().filter(|r| r["menu"] == "Account").count(), 1);
     }
@@ -494,7 +495,7 @@ mod tests {
     }
 
     /// Firefight and Siege are always listed and on: with no multiplayer
-    /// map open they open the Rules browser on the mode, which
+    /// map open they open Game content on the mode, which
     /// says how to get one.
     #[test]
     fn firefight_and_siege_are_listed_and_on_without_a_map() {

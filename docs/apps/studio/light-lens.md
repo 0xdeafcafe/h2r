@@ -60,7 +60,7 @@ page's subject; every value is dragged, none is typed into a box
 | Lightmaps | the lightmap dials |
 | Bake | [Bake](#bake) and [Recipe](#recipe) |
 | More | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
-| Foot | one quiet line: what the last change said, else whether the environment is saved and where it is kept (`ui::light_env::foot`) |
+| Foot | one quiet line: whether the environment is saved, from the draft against the saved doc (`EnvState::status_word`: **Saved**, **Preview · unsaved** while a live change is in no file even where a saved file exists, or **The game's own**) and where it is kept, or what the last change said (`ui::light_env::foot`). The time bar's clock says **Preview · unsaved** too, at once (`viewport::daylight`). Quit, Restart and a map change ask before the change is lost ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit") |
 
 A dial with no value is not drawn; a section with none to draw says
 **Nothing to tune here** once, as one quiet line.
@@ -331,8 +331,8 @@ Retail maps use the shipped lightmaps for their game. `env.tab` omits
 |---|---|
 | All BSPs, BSP | every BSP of the map, or the one named (default 0) |
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
-| **Bake** `<map>` | asks first in a dialog (what bakes, **Bake**, **Not now**; `lighting.bake {ask, confirm}`), then starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it; a failure is one line and opens its log in Jobs); off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
-| Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
+| **Bake** `<map>` | asks first in a dialog (what bakes, **Bake**, **Not now**; `lighting.bake {ask, confirm}`), then starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button); a failure is one line and opens its log in Jobs; it is off while any bake runs, and the reason names the map that bakes. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it for the open map's own bake. While another map bakes, the line reads `<open> is not baking · <other> is baking: Baking BSP 0 ...` and **Cancel `<other>`'s bake** stops that map's job (a queue's: **Cancel queue**); nothing of the other map's result shows. A bake cannot be queued behind a running one, so **Bake** `<open>` is offered once it ends |
+| Last result | The open map's newest bake, always with the map's name: `Baked <map> in N s · <where>`, `<map> failed: <why>` or `Cancelled <map> after N s`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps. `<where>` is `written` (the bundle is on disk, no game has it), `written, waiting for the game to reload` (the paired game is asked and has not answered), `live in the game` (it swapped the bundle in) or `written, not live: <why>` (the game plays another map). The game's reload refusal shows under the newest bake's result only |
 | **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
 | **Lightmaps...** | opens the [Lightmaps](#lightmaps) window |
 

@@ -261,3 +261,48 @@ fn session_safe_start_restores_or_keeps_the_defaults_and_needs_an_offer() {
     assert_ne!(written["tool"], ToolKind::Hud.title());
     safe.end_run();
 }
+
+#[test]
+fn get_started_reads_the_held_session_and_continues_it_only_when_it_checks_out() {
+    let t = Temp::new("gate1-get-started");
+    let mut api = Api::new();
+
+    // An empty install: Get Started shows, nothing is held, Continue is refused.
+    let mut empty = App::new();
+    empty.set_data_root(t.path("empty"));
+    empty.load_session_snapshot();
+    let r = call(&mut api, &mut empty, m::GET_STARTED_READ, json!({}));
+    assert_eq!(r["home"], true);
+    assert!(r["continue"].is_null(), "{r}");
+    assert_eq!(code_of(api.call(&mut empty, m::GET_STARTED_CONTINUE, json!({}))), code::REFUSED);
+
+    // A session whose source is gone: the read names the blocker, Continue is refused.
+    let data = t.path("gone");
+    std::fs::create_dir_all(data.join("studio")).unwrap();
+    let session = json!({"tool": ToolKind::Hud.title(), "source": t.path("gone.iso").display().to_string()});
+    std::fs::write(data.join("studio").join("session.json"), session.to_string()).unwrap();
+    let mut gone = App::new();
+    gone.set_data_root(data);
+    gone.load_session_snapshot();
+    let r = call(&mut api, &mut gone, m::GET_STARTED_READ, json!({}));
+    assert_eq!(r["continue"]["ok"], false, "{r}");
+    assert!(r["continue"]["blockers"][0].as_str().unwrap().contains("gone.iso"));
+    assert_eq!(code_of(api.call(&mut gone, m::GET_STARTED_CONTINUE, json!({}))), code::REFUSED);
+    assert_ne!(gone.tool, ToolKind::Hud);
+
+    // A session that checks out: read, then Continue applies it.
+    let data = t.path("kept");
+    let mut left = App::new();
+    left.set_data_root(data.clone());
+    left.dispatch(Action::SetTool(ToolKind::Hud));
+    left.save_session_snapshot().unwrap();
+    let mut kept = App::new();
+    kept.set_data_root(data);
+    kept.load_session_snapshot();
+    let r = call(&mut api, &mut kept, m::GET_STARTED_READ, json!({}));
+    assert_eq!(r["continue"]["ok"], true, "{r}");
+    assert_eq!(r["continue"]["tool"], ToolKind::Hud.title());
+    let r = call(&mut api, &mut kept, m::GET_STARTED_CONTINUE, json!({}));
+    assert_eq!(r["tool"], tool_name(ToolKind::Hud));
+    assert!(call(&mut api, &mut kept, m::GET_STARTED_READ, json!({}))["continue"].is_null());
+}

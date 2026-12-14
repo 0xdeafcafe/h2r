@@ -274,6 +274,7 @@ pub fn single_doc(key: &str) -> Option<Doc> {
         "skulls" => Doc::Skulls,
         "campaigns" => Doc::Campaigns,
         "game-variants" => Doc::GameVariants,
+        crate::app::game_setup::game_content::KIND => Doc::GameContent,
         _ => return None,
     })
 }
@@ -297,7 +298,7 @@ pub fn level_page(key: &str) -> Option<(Page, Option<&str>)> {
 /// An item id `key` is ([`App::open_page`]): its kind and the rest.
 pub fn item_key(key: &str) -> Option<(&str, &str)> {
     let (kind, rest) = key.split_once(':')?;
-    let known = matches!(kind, "tag" | "package" | "item" | "voice" | "forge")
+    let known = matches!(kind, "tag" | "package" | "item" | "voice" | "forge" | "clip")
         || kind == crate::app::films::FILM
         || kind == crate::app::films::SHOT;
     (known && !rest.is_empty()).then_some((kind, rest))
@@ -341,6 +342,11 @@ impl App {
             Doc::SourceAsset(_) => match self.source_asset(doc) {
                 Some(source) => format!("source:{}", source.id),
                 None => "source:closed".to_owned(),
+            },
+            // The game type page is one tab, keyed by the game type it is on.
+            Doc::Rules => match self.game_type_key() {
+                Some(key) => format!("{}:{key}", crate::app::game_setup::game_type::KIND),
+                None => "rules".to_owned(),
             },
             other => other.tool_id().expect("a tool document").to_owned(),
         }
@@ -576,7 +582,18 @@ impl App {
             self.open_single(doc);
             return Ok(());
         }
-        let open = self.tabs.list().iter().map(|t| t.doc).find(|&d| self.doc_key(d) == key);
+        // Game content showing one kind of row: `game-content:variant`.
+        if let Some(word) = key.strip_prefix("game-content:") {
+            use crate::app::game_setup::game_content::RowKind;
+            let kind = RowKind::of(word).ok_or_else(|| format!("{key}: Game content has no rows of kind {word}"))?;
+            self.game_setup.content_kind = Some(kind);
+            self.open_single(Doc::GameContent);
+            return Ok(());
+        }
+        if let Some(game_type) = key.strip_prefix("game-type:") {
+            return self.open_game_type(game_type);
+        }
+        let open =self.tabs.list().iter().map(|t| t.doc).find(|&d| self.doc_key(d) == key);
         let tool = || super::TOOL_DOCS.into_iter().find(|d| d.tool_id() == Some(key));
         let Some(doc) = open.or_else(tool) else {
             return self.open_item(key);
@@ -601,6 +618,8 @@ impl App {
             || self.tabs.list().iter().any(|t| self.doc_key(t.doc) == key)
             || super::TOOL_DOCS.into_iter().any(|d| d.tool_id() == Some(key))
             || item_key(key).is_some()
+            || key.starts_with("game-content:")
+            || key.starts_with("game-type:")
     }
 
     /// Go where a deep link points ([`Dest`]): every link of a Problems
@@ -711,13 +730,34 @@ impl App {
         self.frame.peek = None;
         self.frame.home = false;
         self.frame.repository = false;
-        if doc == Doc::Rules {
-            self.rules.opened = true;
-        } else {
-            self.tabs.hold(doc);
+        match doc {
+            Doc::Rules => self.rules.opened = true,
+            Doc::GameContent => self.game_setup.hub = true,
+            _ => self.tabs.hold(doc),
         }
         self.sync_tool_tabs(false);
         self.dispatch(Action::FocusDoc(doc));
+    }
+
+    /// The game type page on `game_type` (`game-type:<key>`, a starter's
+    /// label or a script item's asset id): the one game type tab. Another
+    /// game type replaces the open script through the editor's one dirty
+    /// check ([`App::rules_replace`]): with unsaved edits it waits on Save,
+    /// Discard or Cancel and the tab stays on the open one.
+    fn open_game_type(&mut self, game_type: &str) -> Result<(), String> {
+        if self.game_type_key().as_deref() != Some(game_type) {
+            let file = if game_type.starts_with("item:") {
+                let rows = self.game_content_rows();
+                let row = rows.iter().find(|r| r.id == game_type);
+                Some(row.and_then(|r| r.path.clone()).ok_or_else(|| format!("no game type {game_type}"))?)
+            } else {
+                None
+            };
+            let lens = self.game_setup.game_type.lens;
+            self.game_type_open(game_type, file.as_deref(), lens, false)?;
+        }
+        self.open_single(Doc::Rules);
+        Ok(())
     }
 
     /// An item by its id ([`item_key`]): a capture on the Captures page, a
@@ -729,6 +769,16 @@ impl App {
         match kind {
             crate::app::films::FILM => self.open_film(std::path::Path::new(rest)),
             crate::app::films::SHOT => self.open_shot(std::path::Path::new(rest)),
+            "clip" => {
+                let row = self
+                    .films
+                    .clips
+                    .iter()
+                    .find(|c| crate::app::game_setup::game_content::clip_id(c) == key)
+                    .cloned()
+                    .ok_or_else(|| format!("no clip {key}: films.clips.list lists them"))?;
+                self.open_clip(&row)?;
+            }
             _ => {
                 self.frame.repository = false;
                 let logged = self.logged;

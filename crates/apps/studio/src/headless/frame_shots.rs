@@ -77,13 +77,20 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     found.extend(crate::ui::controls::check_overlay(&h.overlay, rect(h, "viewport")));
     found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
     found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    // Nothing overlaps, is cut, out of reach, outside its panel or squeezed
+    // under the minimum width (docs/apps/studio/ui-quality-gate.md).
+    let size = h.size;
+    let geometry = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+        .into_iter()
+        .chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows));
+    found.extend(geometry.map(|f| f.line()));
     assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
 #[test]
 fn the_frame_screens_render_with_one_shape() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -546,7 +553,7 @@ fn the_frame_screens_render_with_one_shape() {
 fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     use scenario_edit::BlockKind::{self, *};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -606,7 +613,7 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     use crate::viewport::{GizmoOp, gizmo_look};
     use scenario_edit::BlockKind::{NetgameFlags, Weapons};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -648,7 +655,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     use crate::app::map_cards::Kind::{Campaign, Multiplayer};
     use crate::script::{Button, Step};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -779,7 +786,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
 fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     use crate::script::{Button, Step};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -816,7 +823,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     // Closing the last document returns to Home. Open the existing repository there.
     app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
     h.frames(&mut app, 4).unwrap();
-    h.step(&mut app, &Step::Click("Tags###home-repository".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("Tag repo###home-repository".into(), Button::Left)).unwrap();
     // Nothing is selected: the tree, and one line where the fields go.
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
@@ -860,7 +867,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     use crate::app::level_tab::LevelTab;
     use scenario_edit::BlockKind;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -971,7 +978,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
 #[test]
 fn the_world_draws_through_a_load_in_flight() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let t = crate::play::testing::Temp::new("world-load-in-flight");
@@ -1008,7 +1015,7 @@ fn the_world_draws_through_a_load_in_flight() {
 fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
     use dear_imgui_rs::{Condition, WindowFlags};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([640.0, 480.0], 1.0) else {
         return;
     };
     let mut seen = Vec::new();
@@ -1043,7 +1050,7 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
 fn a_recoverable_imgui_error_does_not_abort_the_window() {
     use dear_imgui_rs::{Condition, WindowFlags};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([640.0, 480.0], 1.0) else {
         return;
     };
     crate::recoverable_errors(h.ctx.io_mut(), false);
@@ -1096,7 +1103,7 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
     use std::time::Instant;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1600.0, 1000.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -1427,7 +1434,7 @@ fn the_vr_workspace_shots() {
     use serde_json::json;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1600.0, 1000.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -1566,7 +1573,7 @@ fn the_vr_workspace_shots() {
 fn the_command_bar_previews_the_selected_row_with_its_actions() {
     use dear_imgui_rs::Key;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();

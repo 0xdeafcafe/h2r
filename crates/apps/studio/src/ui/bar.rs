@@ -181,7 +181,6 @@ pub(super) fn draw(
             // The Maps row opens its picker under the Content button.
             let content_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
             content_menu(ui, app, actions);
-            super::game_setup::modes_hub(ui, app, actions);
             if app.dialogs.take_want_if("scenarios", true) {
                 ui.open_popup(super::chain_row::MAPS_POPUP);
             }
@@ -270,7 +269,7 @@ fn tile(id: &'static str) -> MenuItem<&'static str> {
     };
     item.title = match id {
         "films" => "Captures",
-        "game-modes" => "Browse rules",
+        "game-modes" => "Game content",
         "game-variants" => "Variants",
         "imports" => "Imports",
         _ => return item,
@@ -297,7 +296,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let rules = controls::ribbon(ui, "Rules", "bar-rules", "Rule scripts, variants and playlists", RULES_GROUPS, |id| {
         let item = tile(id);
         match id {
-            "game-modes" => item.current(app.game_setup.hub),
+            "game-modes" => item.current(app.front_doc() == Some(crate::app::Doc::GameContent)),
             "playlists" => item.current(!app.frame.home && app.surface() == Surface::Playlists),
             _ => item,
         }
@@ -320,7 +319,9 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("forge") => actions.push(Action::OpenForge),
         Some("game-modes") => actions.push(Action::GameSetup(SetupAction::Hub(true))),
         // Every Rules row is a tab of its own, opened by its key.
-        Some(id @ ("game-variants" | "skulls" | "campaigns" | "playlists")) => actions.push(Action::OpenPage(id.into())),
+        Some(id @ ("skulls" | "campaigns" | "playlists")) => actions.push(Action::OpenPage(id.into())),
+        // Game content showing the game variants: the Variants lens edits them.
+        Some("game-variants") => actions.push(Action::OpenPage("game-content:variant".into())),
         _ => {}
     }
 }

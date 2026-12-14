@@ -72,6 +72,7 @@ mod package;
 mod package_bar;
 mod bring;
 mod patches;
+mod pending_edits;
 mod perf_overlay;
 mod pixels;
 mod play;
@@ -1353,40 +1354,47 @@ impl Studio {
         }
     }
 
-    /// Game setup's Skulls, Campaigns and Game variants tabs
-    /// (docs/apps/studio/game-setup.md), each its own document `doc`: its
-    /// list, its cards or missions, and its inspector.
+    /// Game setup's tabs (docs/apps/studio/game-setup.md), each its own
+    /// document `doc`: Game content's filters, rows and the selected row's
+    /// detail; or Skulls', Campaigns' or Game variants' list, cards or
+    /// missions or form, and inspector.
     fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, doc: Doc, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
         let gs = &mut self.game_setup;
-        frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| {
-            game_setup::page_switch(ui, app, actions);
-            match doc {
-                Doc::Skulls => game_setup::skulls_list(ui, app, gs, actions),
-                Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
-                _ => game_setup::variants_list(ui, app, gs, actions),
-            }
+        frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| match doc {
+            Doc::GameContent => game_setup::content_filters(ui, app, actions),
+            Doc::Skulls => game_setup::skulls_list(ui, app, gs, actions),
+            Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
+            _ => game_setup::variants_list(ui, app, gs, actions),
         });
         frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match doc {
+            Doc::GameContent => game_setup::content_rows(ui, app, actions),
             Doc::Skulls => game_setup::skulls_cards(ui, app, actions),
             Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
             _ => game_setup::variants_form(ui, app, actions),
         });
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
+            Doc::GameContent => game_setup::content_detail(ui, app, actions),
             Doc::Skulls => game_setup::skulls_inspector(ui, app, actions),
             Doc::Campaigns => game_setup::campaign_inspector(ui, app, actions),
             _ => game_setup::variants_inspector(ui, app, gs, actions),
         });
     }
 
-    /// The game type script editor over the whole bench.
+    /// The game type page over the whole bench: the lens switch, then the
+    /// script editor, the game type's variants or its map setup.
     fn rules_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect) {
-        let flags = if app.rules_view.enabled {
+        let flags = if app.rules_view.enabled && app.game_setup.game_type.lens == crate::app::game_setup::game_type::Lens::Script {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
         } else {
             WindowFlags::empty()
         };
+        let (fonts, dialogs, gs) = (&self.fonts, self.dialogs, &mut self.game_setup);
+        let mut actions = Vec::new();
         frame::pinned(ui.window(&self.keys.rules), r, flags)
-            .build(|| game_script::window(ui, app, &self.fonts, self.dialogs));
+            .build(|| game_script::game_type_page(ui, app, fonts, dialogs, gs, &mut actions));
+        for action in actions {
+            app.dispatch(action);
+        }
     }
 
     fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -1999,27 +2007,9 @@ impl Studio {
             ui.open_popup(UNSAVED);
         }
         if let Some(_m) = controls::auto_dialog(ui, UNSAVED, None) {
-            if let Some(drafts) = app.pending_drafts() {
-                let restart = matches!(app.pending(), Some(Action::RestartStudio));
-                let width = controls::dialog_width(ui, 420.0);
-                ui.text("These drafts have unsaved changes.");
-                theme::bounded_list(ui, "##quit-drafts", width, theme::row_h(), drafts.len(), 8, || {
-                    for name in drafts {
-                        controls::note(ui, name, Some(theme::TEXT));
-                    }
-                });
-                let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-                ui.text_disabled("Cancel to save them in their editors.");
-                drop(wrap);
-                let label = if restart { "Discard and restart" } else { "Discard and quit" };
-                let (cancel, discard) = controls::action_group(ui, |row| {
-                    (row.ghost("Cancel", "quit-drafts-cancel"), row.button(label, theme::ButtonKind::Danger))
-                });
-                if cancel || ui.is_key_pressed(Key::Escape) {
-                    app.resolve(Answer::Cancel);
-                } else if discard {
-                    app.resolve(Answer::Discard);
-                }
+            // An exit or a map change: every unsaved edit, one list.
+            if app.pending_list().is_some() {
+                pending_edits::draw(ui, app);
                 if app.pending().is_none() {
                     ui.close_current_popup();
                 }
@@ -2221,8 +2211,8 @@ fn menu_action(
 ) {
     let item = command.item(app);
     let label = match icon {
-        Some(icon) => format!("{icon} {}", item.label),
-        None => item.label.to_owned(),
+        Some(icon) => format!("{icon} {}", item.title()),
+        None => item.title(),
     };
     if ui.menu_item_enabled_selected_with_shortcut(
         label,

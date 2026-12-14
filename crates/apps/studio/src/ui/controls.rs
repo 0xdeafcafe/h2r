@@ -28,6 +28,8 @@ mod visual;
 pub use visual::*;
 mod pane;
 pub use pane::*;
+mod page;
+pub use page::*;
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need

@@ -54,13 +54,15 @@ the window and the API stay one path.
   at most 5000) and `offset` page the rows; `truncated` says more follow.
   A span that falls outside its table is named in `problems` and its
   language is left out of that tag. A map with no readable locale tables
-  answers with no rows and `unavailable` giving the reason. The write
+  answers with no rows and `unavailable` giving the reason. `map` names
+  the map the listing read (the open scenario). The write
   target's overrides are laid over the rows: `package` names the write
   target, `texts` hold what the game will show, `overridden` lists the
   languages of a row that are the package's, and `originals` the map's own
   text of each.
-  `strings.set {id, language, text, package?}` overrides one string of the
-  open map in one language. It writes a line of `strings/<map>.yaml` in the
+  `strings.set {id, language, text, package?, map?}` overrides one string of the
+  open map in one language. A `map` (the listing's) that is not the open
+  map is `REFUSED`: the row was another map's. It writes a line of `strings/<map>.yaml` in the
   package (the write target, `scratch` when none is chosen) as a `strings`
   item whose `maps` is that map (`workspace::strings`); the map's build lays
   it over the locale table, so the game shows it from the map's next load
@@ -71,7 +73,7 @@ the window and the API stay one path.
   changes. A key the map lacks in that language is `REFUSED`, and a
   strings file that does not read is `REFUSED` and left as it is. It
   answers `{package, file, map, id, language, text, changed}`.
-  `strings.reset {id, language, package?}` takes the line out (the last
+  `strings.reset {id, language, package?, map?}` takes the line out (the last
   one takes the file and the item) and answers `{..., removed}`; a string
   with no override is `removed: false`.
   Unsaved text is the app's, not the Text pane's (`app/string_drafts.rs`):
@@ -88,7 +90,10 @@ the window and the API stay one path.
   `{saved: [{..., changed}], failed: [{..., error}], remaining}`; a draft
   that did not write stays. Discard answers `{discarded, remaining}`. A
   draft typed in the Text pane is in the same store, so `strings.draft.list`
-  reads it.
+  reads it. Quit, Restart and a map change hold for the drafts in Studio's
+  one unsaved-edits list ([studio-flow.md](../studio-flow.md), "Unsaved
+  edits at every exit"), and an action the API runs is refused over them
+  unless it discards.
 - **Recordings (rich editors K1).** `api/recordings.rs` registers
   `Recordings` for `recording.list` and `recording.read`, over
   `hs::recording` and `app/recordings.rs`; both are reads and need a
@@ -179,6 +184,10 @@ the window and the API stay one path.
   player?, look?, movement?}`, `screenshot`, `state` and `close`, and
   answers with the player: phase, tick, length, speed, camera and, while a
   jump back restarts the film's game, `seeking {target, progress, line}`.
+  `films.clips.list`, `.open`, `.add`, `.rename` and `.delete` read and
+  edit Theater's saved clips (`<root>/films/theater-clips.json`), each
+  found by its film and tick range. `.open` plays the film from the
+  clip's in and pauses it at the out ([films.md](../films.md), "Clips").
 - **Main menu.** `api/menu.rs` registers `Menu` for `menu.read` and
   `menu.set` over `app/ui_screens/menu.rs` ([main-menu.md](../main-menu.md),
   "Interfaces"): a retail screen of `mainmenu.map` as elements, model
@@ -655,13 +664,18 @@ refused edit changes nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
-| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files` (`name`, `file`, `type`), and the `open` variant (`name`, `type`, `script` `{label, starter}` for a rules script, `dirty` (edits since it was opened or saved; a new variant is clean), `issues`, and its settings by page with each `id`, `title`, `value` and `choices`) |
-| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close`; `brief?` | opens it on the page and answers `{open, file}`, the opened variant and not the page's lists. With `brief: true` each setting keeps its id, title, value and text and drops its help and choices (`variants.list` has them): a few KB, not tens |
+| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files` (`name`, `file`, `type`), and the `open` variant (`name`, `type`, `script` `{label, starter}` for a rules script, `dirty` (edits since it was opened or saved; a new variant is clean), `issues`, and its settings by page with each `id`, `title`, `value` and `choices`), the `destination` Save writes (`file`, `taken` when it holds a different variant, `copy` `{file, name}` Save uses then) and a `pending` replacement waiting on Save, Discard or Cancel |
+| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close`; `brief?`, `discard?` | `UNSAVED` while the open variant has unsaved edits, unless `discard`; else opens it on the page and answers `{open, file}`, the opened variant and not the page's lists. With `brief: true` each setting keeps its id, title, value and text and drops its help and choices (`variants.list` has them): a few KB, not tens |
 | `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `{open, file}` |
-| `variants.save` | | writes `<data>/game-variants/<name>.h2variant`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
+| `variants.save` | `replace?` | writes `<data>/game-variants/<name>.h2variant`; when that file holds a different variant it is kept and this one is saved as a copy under a free name (renamed to match), unless `replace`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
 | `variants.use` | `playlist` and `entry` (from 0), or `launch`; none of the three uses the entry `variants.target` picked | gives a playlist entry the record, or saves and starts it in Launch |
 | `variants.target` | `playlist` and `entry` (from 0), or `clear` | the playlist entry the page gives the variant to, as the entry dialog picks it; answers `target` and the `entries` of the open playlist file; `REFUSED` for an entry it lacks |
 | `variants.picker` | `which` (`builtin` or `entry`), `open` | shows or closes the Start from a built-in variant dialog or the entry dialog; with no `open` the state `{builtin, entry}`; the entry dialog is `REFUSED` with no playlist file open |
+| `game_content.list` | `search?`, `kind?` (`game-type`, `script`, `variant`, `map-variant`, `film`) | Game content: `shown`, `pick`, `focus` and `rows` (`id`, `kind`, `title`, `source`, `settings`, `checks`, `ok`, `usage`, `game_type`, `map_mode`, `actions`) |
+| `game_content.open` | `id?`, `action?` (`edit-script`, `edit-variants`, `map-setup`, `playtest`, `open`), `discard?` | with no `id` shows Game content; else runs the action (default the row's first); `UNSAVED` when it would replace a changed script or variant, unless `discard`; answers `{said, front, game_type, lens}` |
+| `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `dirty`, `save_refused`), the `variants` that play it and `pending_replace` |
+| `game_type.lens` | `lens` (`script`, `variants`, `map-setup`) | shows that lens; answers as `game_type.status` |
+| `game_type.save` | `lens`, `package?`, `replace?` | saves that lens only: the script or the map setup to `package` or the edit target, a variant as `variants.save` does; `REFUSED` with the lens's `save_refused`; answers `{lens, path, package?}` |
 | `campaign.status` | | the open campaign, its `missions`, `dirty`, `refusal`, and the saved `campaigns` |
 | `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `set` merges mission fields and `null` clears one |

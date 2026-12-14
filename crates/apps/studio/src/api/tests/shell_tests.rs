@@ -460,7 +460,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "Account"}));
     assert!(acct["result"].is_object(), "{acct}");
     // A window item needs the window.
-    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New map..."})).unwrap_err();
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New scenario..."})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
 

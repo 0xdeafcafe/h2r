@@ -1,8 +1,8 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Rules**, **Maps** or [**Device builds**](home.md#device-builds).
+Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Game content**, **Rules**, **Tag repo** and **Disc and maps**.
 
-Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Workspace → Home** brings the page forward while the map and its edits remain open.
+**Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Workspace → Home** brings Get Started forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -320,11 +320,12 @@ The window keeps what a restart and the next start show in
 | Last good copy | Each write first copies the readable `session.json` it replaces to `session.last-good.json` |
 | Damaged file | A `session.json` that is not JSON is logged and the last good copy is read in its place |
 | Run marker | `running.marker` (the process id) is written when a window run starts (`App::begin_run`) and removed at its clean close (`App::end_run`). A marker left by a process that is gone means the run did not end; one whose process is alive belongs to another Studio and is left alone |
-| Safe start | After a run that did not end, a start that would restore the session applies nothing: Home shows over the default layout, no game window is reopened and no game starts. Home offers **Start safe** (keep the defaults) or **Restore last session** (apply the held session, `App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
-| While offered | The session on disk is not rewritten, so quitting without choosing keeps it |
+| Ordinary start | The session is read and held, not applied: Get Started shows over the default layout and no game starts. **Continue** names what it reopens and checks it first (`App::continue_check`, `App::continue_session`); see [Get Started](home.md#get-started) |
+| Safe start | After a run that did not end, Get Started also warns that the run did not end and offers **Start safe** (keep the defaults, drop the held session). **Continue** is the restore: it shows what it brings back and is checked like any Continue (`App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
+| While held | The session on disk is not rewritten while it is held and the user has opened nothing else, so quitting from Get Started keeps it. Saving is never off otherwise: once the user opens a level, a package, the repository or a document, that is the session saved, and a safe start with nothing held or one the user moved on from is withdrawn (`App::settle_continue`) |
 
-A start that names a document or a `--restore` file never offers it: it does
-not read the session.
+A start that names a document (`--map`, `--tool`, ...) skips Get Started and
+does not read the session; a `--restore` file (a restart) applies at once.
 
 ## Controls
 

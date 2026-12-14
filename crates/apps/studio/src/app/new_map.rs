@@ -289,14 +289,8 @@ impl App {
                 // The window's import: the level is lit flat until the GPU
                 // bake lights it (docs/apps/studio/structure-import.md, "Lighting").
                 if r.bake {
-                    match self.bake_imported(&w) {
-                        super::structure::ImportBake::Job(job) => {
-                            self.info(format!("baking the lighting of {} on the GPU (job {job})", w.name))
-                        }
-                        super::structure::ImportBake::Skipped(why) => {
-                            self.info(format!("{} is lit flat; its lighting is not baked: {why}", w.name))
-                        }
-                    }
+                    let line = self.bake_imported(&w).line(&w.name);
+                    self.info(line);
                 }
                 self.new_map_written = Some(w);
                 self.game_maps_stale = true;

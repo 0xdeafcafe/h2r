@@ -78,7 +78,7 @@ offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patch
 |---|---|
 | Write level logic | **Scripts** lists the open map's [HaloScript definitions and globals](../rich-editors.md#scripts). |
 | Write multiplayer rules | **Content → Game type scripts** opens the [`.rules` editor](../rules-editor.md). **Game variants** configures a mode without changing its source. |
-| Make waves or plan an assault | **Rules → Browse rules** lists [Firefight and Siege](../game-setup.md). **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
+| Make waves or plan an assault | **Rules → Game content** lists [Firefight and Siege](../game-setup.md#game-content) with their **Map setup**. **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
 | Place objects in a map variant | **Content → Forge**. Check the active variant before saving or playing. [Forge](../studio-flow.md) |
 | Organise games | **Content → Playlists**, **Skulls** or **Campaigns** for rotations, modifiers or mission order. [Variants and playlists](editor-guide-variants.md) |
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |

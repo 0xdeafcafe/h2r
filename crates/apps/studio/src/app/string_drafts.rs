@@ -39,6 +39,27 @@ impl DraftFilter {
     }
 }
 
+/// The drafts of one map, language and package: one row of the
+/// unsaved-edits list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DraftGroup {
+    pub map: String,
+    pub language: String,
+    pub package: String,
+}
+
+impl DraftGroup {
+    /// The filter that picks this group's drafts.
+    pub fn filter(&self) -> DraftFilter {
+        DraftFilter {
+            map: Some(self.map.clone()),
+            language: Some(self.language.clone()),
+            package: Some(self.package.clone()),
+            id: None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct StringDrafts {
     drafts: BTreeMap<DraftKey, String>,
@@ -78,6 +99,21 @@ impl StringDrafts {
     /// How many drafts `filter` matches.
     pub fn count(&self, filter: &DraftFilter) -> usize {
         self.drafts.keys().filter(|k| filter.matches(k)).count()
+    }
+
+    /// The drafts by map, language and package, with how many each holds,
+    /// in key order: the rows of the unsaved-edits list
+    /// (`app/pending_edits.rs`) and the Strings banner.
+    pub fn groups(&self) -> Vec<(DraftGroup, usize)> {
+        let mut out: Vec<(DraftGroup, usize)> = Vec::new();
+        for key in self.drafts.keys() {
+            let group = DraftGroup { map: key.map.clone(), language: key.language.clone(), package: key.package.clone() };
+            match out.iter_mut().find(|(g, _)| *g == group) {
+                Some((_, n)) => *n += 1,
+                None => out.push((group, 1)),
+            }
+        }
+        out
     }
 
     /// Drop the drafts `filter` matches; how many went.
@@ -130,5 +166,28 @@ mod tests {
         assert!(DraftFilter::default().is_empty());
         assert_eq!(d.discard(&DraftFilter::default()), 2);
         assert!(d.is_empty());
+    }
+
+    #[test]
+    fn groups_count_drafts_by_map_language_and_package() {
+        let mut d = StringDrafts::default();
+        d.set(key("a", "en", "scratch"), "one".into());
+        d.set(DraftKey { id: "0x08000002".into(), ..key("a", "en", "scratch") }, "two".into());
+        d.set(key("a", "fr", "scratch"), "deux".into());
+        d.set(key("a", "en", "mine"), "mine".into());
+        let groups = d.groups();
+        let count = |map: &str, language: &str, package: &str| {
+            groups
+                .iter()
+                .find(|(g, _)| g.map == map && g.language == language && g.package == package)
+                .map(|(_, n)| *n)
+        };
+        assert_eq!(groups.len(), 3);
+        assert_eq!(count("a", "en", "scratch"), Some(2));
+        assert_eq!(count("a", "fr", "scratch"), Some(1));
+        assert_eq!(count("a", "en", "mine"), Some(1));
+        let (en, _) = groups.iter().find(|(g, n)| g.package == "scratch" && *n == 2).unwrap();
+        assert_eq!(d.discard(&en.filter()), 2);
+        assert_eq!(d.len(), 2);
     }
 }

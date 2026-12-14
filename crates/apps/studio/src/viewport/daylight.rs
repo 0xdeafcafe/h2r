@@ -238,6 +238,7 @@ impl Daylight {
         let custom = state.draft.sun.is_some();
         let own = matches!(state.sun_at(now), SunAt::Own) && !scripted;
         let playing = state.playing();
+        let unsaved = state.dirty();
         let period = state.draft.period_minutes;
         let cover = cover_now.map(|(c, _)| c);
         let cover_set = cover_now.is_some_and(|(_, set)| set);
@@ -261,6 +262,8 @@ impl Daylight {
         // The right side, measured first: the clock, presets, speed, cycle
         // type and the cloud cover.
         let clock = if custom { "Custom sun".to_owned() } else if own { "Sky's sun".to_owned() } else { env::clock(hour) };
+        // A live change no file holds says so by the clock at once.
+        let clock = if unsaved { format!("{clock} \u{b7} {}", env::UNSAVED) } else { clock };
         let speed_label = speeds
             .iter()
             .find(|(_, m)| (m - period).abs() < 1e-3)
@@ -338,6 +341,9 @@ impl Daylight {
 
         // The clock, or the custom sun's Reset.
         let (_, b) = command(ui, &dl, [x, y], &clock, false, [f32::NAN; 2], true);
+        if unsaved && inside(mouse, [x, y], b) {
+            ui.tooltip_text("Not saved: Save environment keeps it; a map switch or Quit asks first");
+        }
         x = b[0] + 4.0;
         if custom {
             let (clicked, b) = command(ui, &dl, [x, y], "Reset", false, mouse, true);

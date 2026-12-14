@@ -7,12 +7,16 @@
 //! the open map's map variant (`map-variant` item). The Game variants page
 //! makes `.h2variant` files of the game's `game-variants` folder.
 //!
-//! **Rules** (`GameSetup::hub`) is the one way in to all of
-//! it: the modes authored on a map ([`MapMode`]: Firefight and Siege, each
-//! with its own Map home editor), the shared rules (the game type scripts)
-//! and the variants (game variants, playlists, skulls, campaigns). A mode
-//! the open level cannot take stays listed with [`mode_blocker`]'s reason.
+//! **Game content** (`Doc::GameContent`, page key `game-content`,
+//! [`game_content`]) is the one way in to all of it, a tab of its own:
+//! one searchable list of the game types and rules scripts, the saved
+//! game variants, the map variants and the films. A game type
+//! opens on the game type page ([`game_type`]: its Script, Variants and
+//! Map setup lenses, each saving on its own). A mode the open level cannot
+//! take stays listed with [`mode_blocker`]'s reason.
 pub mod campaign;
+pub mod game_content;
+pub mod game_type;
 pub mod firefight;
 pub mod siege;
 pub mod skulls;
@@ -148,13 +152,21 @@ pub struct GameSetup {
     pub variants: game_variants::VariantsPage,
     pub firefight: firefight::FirefightTool,
     pub siege: siege::SiegeTool,
-    /// The Rules browser is up.
+    /// Game content's tab is open (`Doc::GameContent`): set by its page
+    /// key, cleared when the tab closes.
     pub hub: bool,
-    pub rule_filter: String,
-    pub rule_pick: String,
-    /// The mode the window points at: the one asked for that the open
+    /// Game content's search, kind filter and selected row (its id).
+    pub content_query: String,
+    pub content_kind: Option<game_content::RowKind>,
+    pub content_pick: Option<String>,
+    /// Game content's rows, kept between frames, with whether the films
+    /// had been scanned when they were read.
+    pub rows: Option<(bool, Vec<game_content::Row>)>,
+    /// The mode Game content points at: the one asked for that the open
     /// level cannot take.
     pub hub_focus: Option<MapMode>,
+    /// The game type page's lens.
+    pub game_type: game_type::GameTypePage,
     /// The open level's kind, by map name: read from its header once.
     level: Option<(Option<String>, OpenLevel)>,
 }
@@ -174,6 +186,10 @@ pub enum SetupAction {
     UseVariant { playlist: usize, entry: usize },
     /// Save the open game variant and start it in Launch.
     LaunchVariant,
+    /// Save the open game variant over a different variant saved under
+    /// its file name: only when chosen (Save keeps that one and saves a
+    /// copy).
+    ReplaceVariant,
     /// Open the script a variant names in the Game types editor, by its
     /// starter label (`rules.open {starter}` opens the same script).
     OpenScript(String),
@@ -186,10 +202,23 @@ pub enum SetupAction {
     PlayMission(usize),
     /// The Siege tool's Plan from map, with the layout recipe's defaults.
     PlanSiege,
-    /// Show or hide the Rules browser.
+    /// Show Game content in the Game setup document, or go back to its
+    /// page (`shell.menu game-modes` shows it).
     Hub(bool),
+    /// Select a Game content row by its id.
+    ContentPick(String),
+    /// Show one kind of Game content row, or all.
+    ContentKind(Option<game_content::RowKind>),
+    /// Read Game content's rows again.
+    ContentRefresh,
+    /// Run a row's action ([`App::game_content_open`]).
+    ContentOpen { id: String, act: game_content::RowAction },
+    /// Show a lens of the game type page.
+    Lens(game_type::Lens),
+    /// Save one lens of the game type page, and nothing else.
+    SaveLens(game_type::Lens),
     /// Open a map mode's editor, or, when the open level cannot take it,
-    /// the Rules browser on it with the reason.
+    /// Game content on its row with the reason.
     OpenMode(MapMode),
     /// Test the editor's own setup ([`MapMode::playtest_note`]): Firefight
     /// boots a Forge session with the waves, Siege walks the layout.
@@ -217,27 +246,56 @@ impl super::App {
             SetupAction::Siege(edit) => self.game_setup.siege.apply(edit),
             SetupAction::Variants(edit) => self.variants_apply(edit),
             SetupAction::UseVariant { playlist, entry } => self.variants_use(playlist, entry),
-            SetupAction::OpenScript(name) => {
-                if self.rules.dirty() {
-                    Err("The open script has unsaved edits: save it first".to_owned())
-                } else {
-                    self.rules.open_starter(&name).map(|_| self.open_doc(super::Doc::Rules))
-                }
+            // The script editor's one dirty check asks before a changed
+            // script is replaced.
+            SetupAction::OpenScript(name) => match super::rules_edit::find_starter(&name) {
+                Some((label, _)) => self.game_type_open(&label, None, game_type::Lens::Script, false).map(|_| ()),
+                None => Err(format!("no built-in or example script named {name}")),
+            },
+            SetupAction::ReplaceVariant => {
+                self.game_setup.rows = None;
+                self.variants_save_as(game_variants::SaveAs::Replace).map(|path| self.info(format!("saved {}", path.display())))
             }
             SetupAction::LaunchVariant => self.variants_launch().map(|path| self.info(format!("started {}", path.display()))),
             SetupAction::OpenSkulls { package, path } => self.skulls_open(&package, &path).map_err(|e| e.to_string()),
             SetupAction::OpenCampaign { package, path } => {
                 self.campaign_open(&package, &path).map_err(|e| e.to_string())
             }
-            SetupAction::Save(what) => self.save_setup(what),
+            SetupAction::Save(what) => {
+                self.game_setup.rows = None;
+                self.save_setup(what)
+            }
             SetupAction::PlayMission(n) => self.campaign_play(n).map(|_| ()),
             SetupAction::PlanSiege => self.siege_plan(&forge_doc::siege_layout::Recipe::default()),
-            SetupAction::Hub(open) => {
-                self.game_setup.hub = open;
-                if !open {
-                    self.game_setup.hub_focus = None;
-                }
+            // Game content is a tab: shown by its page key, gone when closed.
+            SetupAction::Hub(true) => {
+                self.game_setup.rows = None;
+                self.open_page(game_content::KIND)
+            }
+            SetupAction::Hub(false) => {
+                self.close_doc(super::Doc::GameContent);
                 Ok(())
+            }
+            SetupAction::ContentPick(id) => {
+                self.game_setup.content_pick = Some(id);
+                Ok(())
+            }
+            SetupAction::ContentKind(kind) => {
+                self.game_setup.content_kind = kind;
+                Ok(())
+            }
+            SetupAction::ContentRefresh => {
+                self.game_setup.rows = None;
+                Ok(())
+            }
+            SetupAction::ContentOpen { id, act } => self.game_content_open(&id, act, false).map(|said| self.info(said)),
+            SetupAction::Lens(lens) => {
+                self.game_type_lens(lens);
+                Ok(())
+            }
+            SetupAction::SaveLens(lens) => {
+                self.game_setup.rows = None;
+                self.game_type_save(lens).map(|said| self.info(said))
             }
             SetupAction::OpenMode(mode) => {
                 self.open_map_mode(mode);
@@ -284,8 +342,8 @@ impl super::App {
         mode_blocker(level).or_else(|| self.level_tab().is_none().then_some("The map is still opening"))
     }
 
-    /// [`SetupAction::OpenMode`]: the mode's Map home editor, else the
-    /// Rules browser pointing at it.
+    /// [`SetupAction::OpenMode`]: the mode's Map home editor, else Game
+    /// content on the mode's row, which says why and where to go.
     pub fn open_map_mode(&mut self, mode: MapMode) {
         if self.map_mode_blocker().is_none() && self.choose_level_tab(mode.tab()) {
             self.game_setup.hub = false;
@@ -294,8 +352,12 @@ impl super::App {
         }
         self.game_setup.hub = true;
         self.game_setup.hub_focus = Some(mode);
-        self.game_setup.rule_filter.clear();
-        self.game_setup.rule_pick = mode.label().into();
+        self.game_setup.content_query.clear();
+        self.game_setup.content_kind = None;
+        self.game_setup.content_pick = Some(game_content::mode_row(mode));
+        if let Err(why) = self.open_page(game_content::KIND) {
+            self.error(why);
+        }
     }
 
     /// [`SetupAction::Playtest`]: test the editor's own setup on the open
@@ -368,6 +430,8 @@ mod tests {
         app.run_game_setup(SetupAction::OpenMode(MapMode::Siege));
         assert!(app.game_setup.hub);
         assert_eq!(app.game_setup.hub_focus, Some(MapMode::Siege));
+        assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent), "Game content is a tab, not a dialog");
+        assert_eq!(app.game_setup.content_pick, Some(game_content::mode_row(MapMode::Siege)));
         let why = app.playtest_map_mode(MapMode::Firefight).unwrap_err();
         assert!(why.starts_with("Firefight: Needs a Halo 2 multiplayer map"), "{why}");
         app.run_game_setup(SetupAction::Hub(false));

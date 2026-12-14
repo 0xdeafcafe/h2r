@@ -112,8 +112,13 @@ pub enum Doc {
     /// The campaigns (`app::game_setup::campaign`), a tab of its own.
     Campaigns,
     /// The game variants (`app::game_setup::game_variants`), a tab of its
-    /// own: the Game content page draws in it.
+    /// own, for a variant whose game type has no script here; the game
+    /// type page's Variants lens edits the others.
     GameVariants,
+    /// Game content (`app::game_setup::game_content`): every game type,
+    /// script, game variant, map variant, film and clip in one list, a tab
+    /// of its own while `game_setup.hub` holds it.
+    GameContent,
     /// The focused package manifest and its items.
     Package,
     /// A tag of the open map, in the editor its group gets.
@@ -304,7 +309,7 @@ impl Default for Scopes {
 }
 
 /// The tools' documents, in the order their tabs are first given.
-pub const TOOL_DOCS: [Doc; 11] = [
+pub const TOOL_DOCS: [Doc; 12] = [
     Doc::Map,
     Doc::Playlists,
     Doc::Ui,
@@ -314,6 +319,7 @@ pub const TOOL_DOCS: [Doc; 11] = [
     Doc::Skulls,
     Doc::Campaigns,
     Doc::GameVariants,
+    Doc::GameContent,
     Doc::Forge,
     Doc::Package,
 ];
@@ -333,7 +339,7 @@ impl Doc {
             // as the sound editor does (`ui::voices::window`).
             Doc::Voice => ToolKind::Tags,
             // Game setup's tabs draw over the Engine bench, as the script does.
-            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => ToolKind::Playlists,
+            Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent => ToolKind::Playlists,
             // The variant's window draws over the same surface.
             Doc::Forge => ToolKind::Tags,
             Doc::Package => ToolKind::Package,
@@ -353,6 +359,7 @@ impl Doc {
             Doc::Skulls => "skulls",
             Doc::Campaigns => "campaigns",
             Doc::GameVariants => "game-variants",
+            Doc::GameContent => super::game_setup::game_content::KIND,
             Doc::Forge => "forge",
             Doc::SourceAsset(_) => "item",
             Doc::Package => "package",
@@ -641,6 +648,7 @@ impl App {
             Doc::Skulls => "Skulls".to_owned(),
             Doc::Campaigns => "Campaigns".to_owned(),
             Doc::GameVariants => "Game variants".to_owned(),
+            Doc::GameContent => "Game content".to_owned(),
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
             Doc::Voice => self
                 .voices
@@ -669,7 +677,8 @@ impl App {
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
             Doc::Tag(id) => self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id),
-            Doc::Rules => self.rules.dirty(),
+            // The game type page: its script, its variant and its map setup.
+            Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
             Doc::SourceAsset(_) => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
@@ -679,9 +688,73 @@ impl App {
             Doc::Skulls => self.game_setup.skulls.dirty(),
             Doc::Campaigns => self.game_setup.campaign.dirty(),
             Doc::GameVariants => self.game_setup.variants.dirty(),
+            // Game content edits nothing of its own: its rows open their editors.
+            Doc::GameContent => false,
             Doc::Forge => self.forge_variants.open.as_ref().is_some_and(|open| open.dirty()),
             Doc::Map => self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures),
             other => self.tool_dirty(other.holder().expect("a tool document")),
+        }
+    }
+
+    /// What closing `doc`'s tab asks about first (Save, Discard or Cancel,
+    /// `app::pending_edits`, [`super::pending_edits::Scope::Doc`]): a
+    /// skull set's, a campaign's or a game variant's unsaved edits, and on
+    /// the game type page its script's and its variant's. A map setup's
+    /// are the open map's, asked about with it. Other tabs close as they
+    /// always do.
+    pub fn doc_edits(&self, doc: Doc) -> Vec<super::game_setup::game_type::Lens> {
+        use super::game_setup::game_type::Lens;
+        let own = match doc {
+            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => self.doc_dirty(doc),
+            Doc::Rules => false,
+            _ => return Vec::new(),
+        };
+        if doc != Doc::Rules {
+            return if own { vec![Lens::Script] } else { Vec::new() };
+        }
+        [Lens::Script, Lens::Variants].into_iter().filter(|&lens| self.game_type_dirty(lens)).collect()
+    }
+
+    /// Save the edits closing `doc` asks about ([`Self::doc_edits`]), each
+    /// to its own place. A save that fails keeps the tab and says why.
+    pub(super) fn save_doc_edits(&mut self, doc: Doc) -> Result<(), String> {
+        if doc == Doc::Rules {
+            for lens in self.doc_edits(doc) {
+                self.game_type_save(lens)?;
+            }
+            return Ok(());
+        }
+        let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
+        self.run(action);
+        if self.doc_dirty(doc) { Err("the save failed: the Log says why".into()) } else { Ok(()) }
+    }
+
+    /// Drop the edits closing `doc` asks about: the set, campaign or
+    /// variant goes back to what was last opened or saved; on the game
+    /// type page, the script's text and the variant.
+    pub(super) fn discard_doc_edits(&mut self, doc: Doc) {
+        let setup = &mut self.game_setup;
+        match doc {
+            Doc::Skulls => setup.skulls.set = setup.skulls.saved.clone(),
+            Doc::Campaigns => match setup.campaign.saved.clone() {
+                Some((info, missions)) => {
+                    setup.campaign.info = info;
+                    setup.campaign.missions = missions;
+                }
+                None => setup.campaign = Default::default(),
+            },
+            Doc::GameVariants => {
+                self.variants_editor().revert();
+            }
+            Doc::Rules => {
+                if self.rules.dirty() {
+                    self.rules.revert();
+                }
+                if self.game_setup.variants.dirty() {
+                    self.variants_editor().revert();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -714,7 +787,7 @@ impl App {
             Doc::Rules => (false, false),
             Doc::SourceAsset(_) => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
             // A voice's lines are rows: Remove takes one away.
-            Doc::Voice | Doc::Package | Doc::Skulls | Doc::Campaigns | Doc::GameVariants => (false, false),
+            Doc::Voice | Doc::Package | Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent => (false, false),
             // Each field edit is a step of the variant's own stack.
             Doc::Forge => self
                 .forge_variants
@@ -743,6 +816,7 @@ impl App {
             // Open from their page key until closed; what they edit stays
             // in `game_setup` either way.
             Doc::Skulls | Doc::Campaigns | Doc::GameVariants => self.tabs.held(doc),
+            Doc::GameContent => self.game_setup.hub,
             Doc::Forge => self.forge_variants.open.is_some(),
             Doc::Package => self.package_document.id().is_some(),
             Doc::Tag(_) => false,
@@ -939,7 +1013,7 @@ impl App {
     /// their windows draw over.
     pub fn doc_scope(&self, doc: Doc) -> Scope {
         match doc {
-            Doc::Voice | Doc::Skulls | Doc::Campaigns | Doc::GameVariants => Scope::Engine,
+            Doc::Voice | Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent => Scope::Engine,
             Doc::Forge => Scope::Level,
             other => Scope::of_tool(self.doc_tool(other)),
         }
@@ -1247,6 +1321,10 @@ impl App {
             // The sets, the campaign and the variant stay for the next
             // open; the tab lets go of its hold below.
             Doc::Skulls | Doc::Campaigns | Doc::GameVariants => {}
+            Doc::GameContent => {
+                self.game_setup.hub = false;
+                self.game_setup.hub_focus = None;
+            }
             Doc::Forge => {
                 self.forge_variants.open = None;
                 self.forge_variants.picker = false;
@@ -1385,7 +1463,7 @@ impl App {
             }
             return;
         }
-        if matches!(doc, Doc::Skulls | Doc::Campaigns | Doc::GameVariants) {
+        if matches!(doc, Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::GameContent) {
             return self.info("game setup edits have no undo: change the value back");
         }
         if doc == Doc::Voice {

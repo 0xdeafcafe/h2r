@@ -106,18 +106,35 @@ After a run that did not end, Studio starts safe and holds the last
 session back ([frame.md](../frame.md#the-session-and-a-safe-start)).
 `session.status` reads the offer as `safe_start`: `null` when there is
 none, else `{held}`, with `held` true when a session waits for Restore.
-`session.safe_start {choice}` answers it as Home's buttons do
+`session.safe_start {choice}` answers it as Get Started's buttons do
 (`api/mod.rs`, `app/restore.rs`):
 
 | `choice` | Effect | Answer |
 |---|---|---|
 | `safe` | `App::keep_safe_start`: the default layout stays and no game starts; the next clean close writes over the held session | `restored: false` |
-| `restore` | `App::restore_after_crash`: the held session applies, as a normal start does | `restored: true` when a session was held |
+| `restore` | `App::restore_after_crash`: Get Started's Continue on the held session, checked first; `REFUSED` with the blockers, the offer still open, when it does not check out | `restored: true` when a session was held |
 
 Each answer also gives `tool` and `home` as they stand after it. With no
 offer the call is `REFUSED`; a `choice` other than `safe` or `restore` is
 `INVALID_PARAMS`. The offer is answered once: a second call is `REFUSED`.
 `api/tests/gate1_tests.rs` tests both choices.
+
+## get_started.read and get_started.continue
+
+Get Started as the window shows it ([home.md](../home.md#get-started),
+`api/mod.rs`). `get_started.read {}` answers `home`, `content` (the
+install's `state`: `looking`, `empty`, `installing`, `missing_content` or
+`ready`, with `levels`, `to_import`, `installing` and `source_open`),
+`safe_start` as `session.status` has it, `continue` and
+`continue_failed`. `continue` is `null` when no session is held, else
+what Continue reopens (`title`, `line`, `source`, `level`, `package`,
+`repository`, `tool`, `tabs`), `interrupted`, `ok`, the `blockers` that
+keep it off and the parts `left_out`.
+
+`get_started.continue {}` runs Continue (`App::continue_session`) and
+answers the plan it applied with `home` and `tool`. It never starts the
+game. It is `REFUSED`, with the blockers, when the session does not
+check out or none is held. `api/tests/gate1_tests.rs` tests both.
 
 ## studio.perf
 
@@ -315,7 +332,7 @@ Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination m
 | `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `=` lists only fields, by value. |
 | `command.run` | Pass the selected `id`, original `query` and `mode`, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
 | `shell.panel` | The footer ids `console`, `problems`, `jobs`, `patches` and `imports` open their drawers in the current scope. Pass another `panel` id to show its layout and focus its dock tab (`review` floats: this shows it; `chat` opens the Console's Chat). The panels that are the open scenario's own tabs (`outliner`, `scripts`, `playtest`, `cinematics`) choose that tab, and are `REFUSED` with no scenario open. Returns `{panel, scope}`. |
-| `shell.menus` | Lists `{items: [{id, menu, bar_menu?, group?, label, shortcut, kind, enabled, reason?, methods?}]}`. A disabled window command gives its reason when the window has reported one. Window commands queue for the next frame, bar commands run directly and method entries name their calls. `menu` filters both the native menu and its bar shortcut. `match` filters by id or label. The Account menu holds Live. Picture settings belong to Content. Rules includes `game-modes` (Browse rules), `firefight` and `siege` (layout editors or their entry in Browse rules). |
+| `shell.menus` | Lists `{items: [{id, menu, bar_menu?, group?, label, shortcut, kind, enabled, reason?, methods?}]}`. A disabled window command gives its reason when the window has reported one. Window commands queue for the next frame, bar commands run directly and method entries name their calls. `menu` filters both the native menu and its bar shortcut. `match` filters by id or label. The Account menu holds Live. Picture settings belong to Content. Rules includes `game-modes` (Game content), `firefight` and `siege` (layout editors or their row in Game content). |
 | `shell.menu` | Pass an `item`, its id or its label in any case. A window item is queued for the next frame (`{queued}`; `REFUSED` without a window or while unavailable); a bar item runs at once (`{result}`), `REFUSED` with the editor's reason when it needs an open scenario and has none (`Open a scenario first: ...`); `maps` (the Scenarios picker) opens in the window only; `account` answers `live.status`. An unknown item is refused naming every valid id. |
 | `ai.ask` | Receives `{prompt}` and returns `NOT_YET`: the benches' model reads are planned ([benches.md](../benches.md)). Studio's conversation is the [Chat](../studio-chat.md). |
 
