@@ -83,7 +83,7 @@ fn four_seats_name_their_roles_and_the_starts_bind_seat_zero_its_coop_profile() 
     let opening = opening();
     let sections = Sections {
         members: &opening.members,
-        composed: false,
+        homes: None,
     };
     write_starts(&mut root, &opening, sections).unwrap();
     let points = child(child(child(&root, SCRIPTING_DATA).1, 0).1, 0x20).1;
