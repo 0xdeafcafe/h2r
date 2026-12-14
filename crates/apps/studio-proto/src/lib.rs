@@ -699,6 +699,8 @@ pub mod method {
     pub const DIRECTOR_REPLAY: &str = "director.replay";
     pub const DIRECTOR_TERRAIN: &str = "director.terrain";
     pub const DIRECTOR_SITE: &str = "director.site";
+    pub const DIRECTOR_TEMPLATES: &str = "director.templates";
+    pub const DIRECTOR_TEMPLATE: &str = "director.template";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";

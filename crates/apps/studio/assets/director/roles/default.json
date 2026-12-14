@@ -1,0 +1,12 @@
+{
+  "map": "default",
+  "roles": {
+    "ground.grass": "starter/human_ground",
+    "ground.dirt": "starter/human_concrete",
+    "ground.sand": "starter/human_floor",
+    "ground.snow": "starter/human_wall",
+    "ground.rock": "starter/covenant_rock",
+    "cliff.rock": "starter/covenant_rock",
+    "road.dirt": "starter/human_ground"
+  }
+}

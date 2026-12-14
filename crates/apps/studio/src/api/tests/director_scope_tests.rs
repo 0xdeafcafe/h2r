@@ -61,6 +61,8 @@ fn the_director_is_admitted_two_methods_and_refused_the_rest() {
         &[
             m::DIRECTOR_ACT,
             m::DIRECTOR_OBS,
+            m::DIRECTOR_TEMPLATES,
+            m::DIRECTOR_TEMPLATE,
             m::DIRECTOR_START,
             "tag.set",
             m::METHODS,
@@ -109,6 +111,7 @@ fn director_refusal_names_every_method_but_its_two() {
         assert!(director_refusal(method).is_none(), "{method}");
     }
     for method in [
+        m::DIRECTOR_TEMPLATE,
         m::DIRECTOR_START,
         m::DIRECTOR_STOP,
         m::DIRECTOR_RATE,
