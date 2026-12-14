@@ -355,8 +355,12 @@ pub(super) struct EnvWrite {
     pub file: String,
     /// Its whole path, the header's path line.
     pub place: String,
-    /// The draft's values its file does not hold yet ([`unsaved`]).
+    /// The draft's values its file does not hold yet ([`unsaved`]), and
+    /// the fields of each cloud or world draft over its source.
     pub unsaved: usize,
+    /// Each cloud or world draft over its source: what and its package,
+    /// and the source file Save writes it into.
+    pub sources: Vec<(String, String)>,
 }
 
 /// The values that differ between two docs' JSON, leaf by leaf: a key one
@@ -393,25 +397,44 @@ pub(super) fn short_file(place: &str) -> String {
 }
 
 /// Where the open map's environment goes and what is unsaved; `None` with
-/// no map.
+/// no map. The count holds the time of day's values and each cloud or
+/// world draft over its source (`EnvState::cloud_draft`,
+/// `EnvState::world_source_draft`), which `sources` names with the file
+/// each saves into.
 pub(super) fn env_write(app: &mut App) -> Option<EnvWrite> {
     let map = env::ensure(app).ok()?;
     let place = env::store(app).place(&map);
+    // Read the tags (cached), so a draft counts whichever tab is in front.
+    let _ = clouds::find(app);
+    let _ = crate::app::world_tag::find(app);
     let state = &app.pairing.environment;
-    let unsaved = if state.dirty() { unsaved(&state.draft, state.saved.as_ref()) } else { 0 };
-    Some(EnvWrite { file: short_file(&place), place, unsaved })
+    let timed = if state.dirty() { unsaved(&state.draft, state.saved.as_ref()) } else { 0 };
+    let mut sources = Vec::new();
+    if let Some(item) = state.cloud_draft() {
+        sources.push((format!("clouds \u{b7} {}", item.package()), item.file().display().to_string(), state.draft.clouds.len().max(1)));
+    }
+    if let (Some(item), Some(now)) = (state.world_source_draft(), state.world_draft) {
+        let saved = state.world_tag.as_ref().and_then(|t| t.saved).unwrap_or(now);
+        let n = crate::app::world_tag::changed(&saved, &now).len().max(1);
+        sources.push((format!("world \u{b7} {}", item.package()), item.file().display().to_string(), n));
+    }
+    let unsaved = timed + sources.iter().map(|s| s.2).sum::<usize>();
+    let sources = sources.into_iter().map(|(what, file, _)| (what, file)).collect();
+    Some(EnvWrite { file: short_file(&place), place, unsaved, sources })
 }
 
-/// Saves the draft; `failed` keeps why it did not, until a save goes
-/// through or nothing is left unsaved.
+/// Saves the time of day and each cloud or world draft
+/// (`environment::save_all`); `failed` keeps why one did not, until a
+/// save goes through or nothing is left unsaved.
 pub(super) fn save_env(app: &mut App, failed: &mut Option<String>) {
-    *failed = env::save(app).err();
+    *failed = env::save_all(app).err();
 }
 
 /// The tool's header (the data-view kit's, `controls::page_header`): its
 /// name, the file the environment is kept in, the write chip (where edits
-/// go and how many are unsaved, from the real comparison) and Save, Revert
-/// and Reset to game, greyed with the reason. A failed save is a Failed
+/// go and how many are unsaved, from the real comparison, a cloud or world
+/// draft over its source counted and named under it) and Save, Revert and
+/// Reset to game, greyed with the reason. A failed save is a Failed
 /// band under it with the reason and Save again. With no map the header
 /// names the tool alone.
 pub(super) fn header(ui: &Ui, app: &mut App, failed: &mut Option<String>) {
@@ -439,12 +462,17 @@ pub(super) fn header(ui: &Ui, app: &mut App, failed: &mut Option<String>) {
     let mut said = None;
     match controls::page_header(ui, &head) {
         Some(0) => save_env(app, failed),
-        Some(1) => {
-            env::revert(app);
-            said = env::apply(app).err();
-        }
+        Some(1) => said = env::revert_all(app).err(),
         Some(2) => env::reset_to_game(app),
         _ => {}
+    }
+    // The cloud and world drafts the count holds: Save writes each into
+    // its source, beside the time of day's file.
+    for (what, file) in write.iter().flat_map(|w| &w.sources) {
+        let line = format!("Unsaved {what}: Save writes {file}");
+        let room = ui.content_region_avail()[0].max(1.0);
+        controls::note(ui, &controls::fit_text(ui, &line, room), Some(theme::WARN));
+        ui.set_item_tooltip(&line);
     }
     if let Some(why) = failed.clone()
         && controls::view_state(ui, ViewState::Failed, "The environment was not saved", &why, Some(("Save again", "env-save-again")))

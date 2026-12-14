@@ -2,8 +2,8 @@
 //! scenario, Open and another font all ask about (docs/apps/studio/studio-flow.md,
 //! "Unsaved edits at every exit"): the dirty tools, the string drafts by
 //! map, language and package, the open map's Firefight and Siege layouts,
-//! the environment, a typed water height, the variants, scripts and other
-//! drafts.
+//! the environment's time of day and its cloud and world drafts (each a
+//! row), a typed water height, the variants, scripts and other drafts.
 //!
 //! [`App::dispatch`] holds an action while its list has edits, and the
 //! unsaved-changes dialog (`ui::pending_edits`) offers Save and Review per
@@ -37,7 +37,8 @@ pub enum Scope {
     Exit,
     /// Another map, another source, or the scenario closed: the open
     /// map's edits and bitmaps, its strings, its Firefight and Siege
-    /// layouts, the environment and a typed water height.
+    /// layouts, the environment (its time of day, cloud and world drafts)
+    /// and a typed water height.
     Map,
     /// Another font in the Font editor: the open font's edits.
     Font,
@@ -64,6 +65,13 @@ pub enum PendingEdit {
     MapMode { map: String, mode: MapMode },
     /// The environment's time of day differs from what is saved.
     Environment { map: String },
+    /// The map's cloud layer edited over its source while the open map
+    /// holds no `clds` tag (`EnvState::cloud_draft`): the map and the
+    /// `content/sky` package whose source it saves into.
+    Clouds { map: String, package: String },
+    /// The map's world edited over its source while the open map holds no
+    /// `wrld` tag (`EnvState::world_source_draft`), as [`PendingEdit::Clouds`].
+    World { map: String, package: String },
     /// A water height typed and not yet entered.
     WaterHeight { id: String },
     /// A tab's own edits, asked about as the tab closes ([`Scope::Doc`]).
@@ -115,7 +123,9 @@ impl PendingEdit {
                 format!("{count} string{} · {map} · {language} · {package}", plural(*count))
             }
             Self::MapMode { map, mode } => format!("{} layout · {map}", mode.label()),
-            Self::Environment { map } => format!("Environment · {map}"),
+            Self::Environment { map } => format!("Time of day · {map}"),
+            Self::Clouds { map, package } => format!("Clouds · {map} · {package}"),
+            Self::World { map, package } => format!("World · {map} · {package}"),
             Self::WaterHeight { id } => format!("Water height · {id}"),
             Self::Doc(doc) => app.doc_title(*doc),
         }
@@ -258,6 +268,16 @@ impl App {
             && env.dirty()
         {
             out.push(PendingEdit::Environment { map: map.clone() });
+        }
+        // The cloud and world drafts over their sources, each on its own:
+        // the time of day's save writes neither.
+        if let Some(map) = &env.map {
+            if let Some(item) = env.cloud_draft() {
+                out.push(PendingEdit::Clouds { map: map.clone(), package: item.package() });
+            }
+            if let Some(item) = env.world_source_draft() {
+                out.push(PendingEdit::World { map: map.clone(), package: item.package() });
+            }
         }
         if let Some((id, _)) = &self.water.height_draft {
             out.push(PendingEdit::WaterHeight { id: id.clone() });
@@ -480,6 +500,15 @@ impl App {
                 }
                 super::environment::save(self).map(|_| ())
             }
+            PendingEdit::Clouds { map, .. } | PendingEdit::World { map, .. } => {
+                if self.pairing.environment.map.as_deref() != Some(map.as_str()) {
+                    return Err(format!("the environment open is not {map}'s"));
+                }
+                match edit {
+                    PendingEdit::Clouds { .. } => super::clouds::save(self).map(|_| ()),
+                    _ => super::world_tag::save(self).map(|_| ()),
+                }
+            }
             PendingEdit::WaterHeight { id } => match self.water.height_draft.take() {
                 Some((d, v)) if d == *id => {
                     let done = self.water_set(id, None, Some(v), None);
@@ -573,6 +602,16 @@ impl App {
                 super::environment::revert(self);
                 let _ = super::environment::apply(self);
             }
+            PendingEdit::Clouds { .. } => {
+                if let Err(why) = super::clouds::discard_draft(self) {
+                    self.error(format!("The cloud draft was not put back: {why}"));
+                }
+            }
+            PendingEdit::World { .. } => {
+                if let Err(why) = super::world_tag::discard_draft(self) {
+                    self.error(format!("The world draft was not put back: {why}"));
+                }
+            }
             PendingEdit::WaterHeight { .. } => self.water.height_draft = None,
             PendingEdit::Doc(doc) => self.discard_doc_edits(*doc),
         }
@@ -615,10 +654,17 @@ impl App {
                     return Err(format!("the {} editor did not open", mode.label()));
                 }
             }
-            PendingEdit::Environment { .. } => {
+            PendingEdit::Environment { .. } | PendingEdit::Clouds { .. } | PendingEdit::World { .. } => {
                 if !self.choose_level_tab(super::level_tab::LevelTab::Environment) {
                     return Err("no level is open: the environment is edited in its World".into());
                 }
+                // The section that edits the row's draft, in front.
+                let tab = match edit {
+                    PendingEdit::Clouds { .. } => "clouds",
+                    PendingEdit::World { .. } => "world",
+                    _ => "sun",
+                };
+                self.env_tab_show(tab)?;
             }
             PendingEdit::WaterHeight { .. } => self.bring_tool_forward(ToolKind::Scenario),
             PendingEdit::Script(_) => self.bring_tool_forward(ToolKind::Scripts),
