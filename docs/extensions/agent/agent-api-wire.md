@@ -148,13 +148,14 @@ The runner gives Chrome the files through the page's disc pickers.
 The worker accepts `?level=game/map` only with the local agent relay
 connected.
 
-The launch uses an installed level and its normal start
-record. Campaign starts use Normal difficulty. Omit `--level` for the menu.
+With a Halo 1 disc, a direct Halo 1 launch converts just that map.
+Omit `--level` to import the whole disc and open the menu.
+Campaign starts use Normal difficulty.
 
-The runner reports the first picture. To verify gameplay use
-the browser agent socket
-and check `session.methods`, `session.status` and `session.wait` for the
-requested map and advancing gameplay ticks.
+With `--level`, the runner uses `h2` from PATH or `--h2 PATH` on this tab's
+agent socket. It checks `session.methods`, waits for gameplay and at least
+30 map ticks, and records `session.status` and `render.stats` in the output
+directory. A menu frame alone fails the check.
 
 ## Wire
 
