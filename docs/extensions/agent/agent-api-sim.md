@@ -641,6 +641,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.state.set` | act | `{player, pos?, exact?, yaw?, pitch?, facing? (or forward?), team?, health?, shield?, grenades?, ammo?}`: host writes; `pos` and the facing go through the game's own teleport, answered after the next tick |
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
+| `sim.unit.enter` | act | `{unit, vehicle, seat?}`: the game's seat entry puts a unit in a vehicle; answered after the next tick ([below](#simunitenter-seat-a-unit-in-a-vehicle)) |
 | `sim.bsp.switch` | act | `{bsp}`: switches the structure BSP as HaloScript `switch_bsp` does; answered after the switch with `{from, to, bsp}` ([BSP switch](#the-games-own-functions-teleport-give-spawn)) |
 | `sim.map_cache` | read | `{}` returns `current`, copier `state` (0 idle), `destination` and six `slots` with `slot`, `path` and numeric header `checksum`. Missing indices and an idle destination are null. An empty path prevents reuse even if the slot still holds a checksum. Compare the current slot with `edit.map` after a sandbox switch. See [cache slots](../../runtime/cache-slots.md#changed-maps). |
 | `sim.bsps` | read | `{}`: `{loaded, active, count}`, the loaded and active structure BSP (-1 for none) and the scenario's count; the debug menu's World > Switch BSP lists them |
@@ -1107,6 +1108,37 @@ game renders the editor view. A session pause alone keeps calls queued.
 
 All four are host writes: refused in a co-op session or on a multiplayer
 client, and only at a tick boundary, as `sim.state.set`.
+
+### `sim.unit.enter`: seat a unit in a vehicle
+
+`sim.unit.enter {unit, vehicle, seat?}` seats a unit as the script call
+`unit_enter_vehicle` does: the guest's seat entry (`UNIT_ENTER_VEHICLE`,
+`0x11ade0`) with the vehicle in EBX and the unit and the seat label on the
+stack (`Call::UnitEnter` in `crates/extensions/agent/src/sim/calls.rs`,
+`Sim::unit_enter`). The Studio stage's `seat` and `drive` actions wait for
+this method.
+
+- **`unit`** is `player.<n>` (that player's unit) or a unit spelled as
+  `world.object` spells it (`actor.12340000`). **`vehicle`** is
+  `vehicle.<8 hex digits>`.
+- **`seat`** is the seat's label in the vehicle tag (`warthog_d` for a
+  Warthog's driver), a string ID the loaded map names. Without it the
+  vehicle's first seat is used, which is the driver's.
+- The routine answers nothing and seats no one when the seat is taken or
+  the unit's animation graph has no mode for the label, so the call checks
+  the unit's parent afterwards. The answer is `{unit, vehicle, seat,
+  session}` (handles in hex), or `UNAVAILABLE` with the reason when the
+  unit or vehicle is gone, the vehicle has no seats, or no one was seated.
+- A host write: refused in a co-op session or on a multiplayer client
+  (`INVALID_REQUEST`), as `sim.give`. A seat the map has no string ID for,
+  a vehicle id that is not a vehicle, a bad id or an unknown field is
+  `INVALID_PARAMS`.
+
+```sh
+h2 agent sim.objects '{"kinds":["vehi"]}'            # the vehicle's id
+h2 agent sim.unit.enter '{"unit":"player.0","vehicle":"vehicle.12340000"}'
+h2 agent sim.unit.enter '{"unit":"player.0","vehicle":"vehicle.12340000","seat":"warthog_p"}'
+```
 
 ### AI squads: `sim.ai.squads` and `sim.ai.place`
 

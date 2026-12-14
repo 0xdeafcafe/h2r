@@ -2273,6 +2273,66 @@ fn object_animate_queues_the_named_animation_on_the_object_and_refuses_what_it_c
 }
 
 #[test]
+fn unit_enter_queues_the_seat_entry_by_name_and_refuses_what_it_cannot_resolve() {
+    let (h, q) = with_calls();
+    let mut game = game();
+    h.deferred(
+        &mut game,
+        method::UNIT_ENTER,
+        json!({"unit": "player.0", "vehicle": "vehicle.12340000", "seat": "idle"}),
+    );
+    let unit_h = super::state::unit_handle(&game.g, 0).unwrap();
+    let calls = the_game_makes(&q, |c| {
+        assert_eq!(
+            *c,
+            super::calls::Call::UnitEnter { unit: unit_h, vehicle: 0x1234_0000, seat: Some(0x4d01) }
+        );
+        Ok(json!({"unit": "00010001", "vehicle": "12340000", "seat": "00004d01"}))
+    });
+    assert_eq!(calls.len(), 1);
+    h.agent.on_tick(&mut game);
+    let r = h.reply();
+    assert!(r["error"].is_null(), "{r}");
+    assert_eq!(r["result"]["vehicle"], "12340000");
+    // No seat asked: the call leaves the label to the vehicle's first seat.
+    h.deferred(
+        &mut game,
+        method::UNIT_ENTER,
+        json!({"unit": "actor.12350000", "vehicle": "vehicle.12340000"}),
+    );
+    let calls = the_game_makes(&q, |c| {
+        assert_eq!(
+            *c,
+            super::calls::Call::UnitEnter { unit: 0x1235_0000, vehicle: 0x1234_0000, seat: None }
+        );
+        Ok(json!({}))
+    });
+    assert_eq!(calls.len(), 1);
+    h.agent.on_tick(&mut game);
+    assert!(h.reply()["error"].is_null());
+    // A seat the map has no string ID for, a vehicle that is not one, bad
+    // ids, a missing field, an unknown one, and a co-op session are refused.
+    for (p, want) in [
+        (json!({"unit": "player.0", "vehicle": "vehicle.12340000", "seat": "nothing"}), code::INVALID_PARAMS),
+        (json!({"unit": "player.0", "vehicle": "scenery.12340000"}), code::INVALID_PARAMS),
+        (json!({"unit": "player.0", "vehicle": "bad"}), code::INVALID_PARAMS),
+        (json!({"unit": "bad", "vehicle": "vehicle.12340000"}), code::INVALID_PARAMS),
+        (json!({"unit": "player.0"}), code::INVALID_PARAMS),
+        (json!({"unit": "player.0", "vehicle": "vehicle.12340000", "extra": 1}), code::INVALID_PARAMS),
+    ] {
+        let e = h.err(&mut game, method::UNIT_ENTER, p.clone());
+        assert_eq!(e["code"], want, "{p}: {e}");
+    }
+    *h.kind.lock().unwrap() = SessionKind::CoopHost;
+    let e = h.err(
+        &mut game,
+        method::UNIT_ENTER,
+        json!({"unit": "player.0", "vehicle": "vehicle.12340000"}),
+    );
+    assert_eq!(e["code"], code::INVALID_REQUEST, "{e}");
+}
+
+#[test]
 fn recording_play_finds_the_recording_by_name_and_queues_the_players_call() {
     let (h, q) = with_calls();
     let mut game = game();
