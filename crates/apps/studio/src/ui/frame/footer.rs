@@ -196,6 +196,18 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##drawer-row"), row, flags).build(|| {
             let _popups = theme::popup_padding(ui);
+            let opening = app.loading().filter(|p| p.show_notice());
+            if app.frame.home {
+                let cell = Cell {
+                    x: row.pos[0] + theme::BAR_PAD_X,
+                    cy: row.pos[1] + row.size[1] * 0.5,
+                    w: row.size[0] - 2.0 * theme::BAR_PAD_X,
+                };
+                if let Some(progress) = opening && opening_status(ui, cell, &progress.label) {
+                    app.cancel_load();
+                }
+                return;
+            }
             let tabs = Tab::all(app);
             let (alert, note) = match (app.workspace.progress(), app.status()) {
                 (Some((frac, line)), _) => (false, format!("{line}  {:.0}%", frac * 100.0)),
@@ -206,7 +218,7 @@ impl Studio {
             let bounds = layout(
                 row,
                 std::array::from_fn(|i| tabs[i].width(ui)),
-                !note.is_empty(),
+                opening.is_some() || !note.is_empty(),
             );
             for (tab, cell) in tabs.iter().zip(bounds.tabs) {
                 let active = app.frame.drawer == Some(tab.drawer);
@@ -215,11 +227,39 @@ impl Studio {
                 }
                 self.footer_dock_actions(ui, app, tab.drawer);
             }
-            if !note.is_empty() && bounds.status.w >= ICON + 2.0 * PAD {
+            if let Some(progress) = opening {
+                if opening_status(ui, bounds.status, &progress.label) {
+                    app.cancel_load();
+                }
+            } else if !note.is_empty() && bounds.status.w >= ICON + 2.0 * PAD {
                 status(ui, app, bounds.status, alert, &note);
             }
         });
     }
+}
+
+/// Use the existing status slot on every bench. Keep the action anchored
+/// at the right edge even when the level name needs shortening.
+fn opening_status(ui: &Ui, cell: Cell, level: &str) -> bool {
+    let h = theme::control_h();
+    let cancel = theme::action_width(ui, "Cancel", theme::ButtonKind::Ghost);
+    let right = cell.x + cell.w;
+    let top = (cell.cy - h * 0.5).round();
+    let id = "world-load-cancel";
+    if cell.w < cancel + GAP + 48.0 {
+        ui.set_cursor_screen_pos([right - h, top]);
+        let clicked = controls::tool(ui, icon::CLOSE, id, false, false);
+        ui.set_item_tooltip(format!("Cancel opening {level}"));
+        return clicked;
+    }
+    let room = cell.w - cancel - GAP;
+    let label = theme::fit_middle(ui, &format!("Opening {level}…"), room);
+    let [w, _] = ui.calc_text_size(&label);
+    let at = [(cell.x + room - w).round(), cell.text_y(ui.text_line_height())];
+    theme::paint().add_text(at, theme::DIM, &label);
+    controls::record_overlay(&label, at, [w, ui.text_line_height()]);
+    ui.set_cursor_screen_pos([right - cancel, top]);
+    controls::ghost(ui, "Cancel", id)
 }
 
 fn status(ui: &Ui, app: &mut App, mut cell: Cell, alert: bool, full: &str) {
@@ -290,6 +330,40 @@ fn status(ui: &Ui, app: &mut App, mut cell: Cell, alert: bool, full: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_read_uses_the_footer_status_slot_even_on_a_narrow_window() {
+        use crate::headless::{Headless, ONE_CONTEXT};
+        use dear_imgui_rs::Condition;
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([960.0, 480.0], 1.0) else { return };
+        for width in [940.0, 240.0] {
+            let row = Rect::new(0.0, 400.0, width, theme::DRAWER_ROW);
+            let bounds = layout(row, [100.0; 5], true);
+            for _ in 0..2 {
+                h.draw(|ui| {
+                    ui.window("##drawer-row")
+                        .size(row.size, Condition::Always)
+                        .position(row.pos, Condition::Always)
+                        .flags(WindowFlags::NO_DECORATION)
+                        .build(|| {
+                            opening_status(ui, bounds.status, "Guardian");
+                        });
+                }).unwrap();
+            }
+            let drawn: Vec<_> = h.overlay.iter().map(|o| o.text.as_str()).collect();
+            let id = if width > 240.0 {
+                assert_eq!(drawn, ["Opening Guardian…"]);
+                "Cancel###world-load-cancel".to_owned()
+            } else {
+                assert!(drawn.is_empty());
+                format!("{}##world-load-cancel", icon::CLOSE)
+            };
+            let ([x0, y0, x1, y1], _) = h.scene.find(&id).unwrap();
+            assert!(x0 >= bounds.status.x && x1 <= row.pos[0] + width);
+            assert!(y0 >= row.pos[1] && y1 <= row.pos[1] + row.size[1]);
+        }
+    }
+
     #[test]
     fn footer_buttons_and_status_share_one_center_without_overlaps() {
         for width in [240.0, 360.0, 600.0, 960.0, 1840.0] {

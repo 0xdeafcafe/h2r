@@ -359,8 +359,10 @@ sealed scene at a tick, not whatever was last presented.
 
 #### Held until Full
 
-With Live World on, opening a level starts the game at rest (`Play::drive_rest`,
-`--editor-hold`). The World shows one quiet line until the game presents the
+With Live World on, the Studio window keeps a [warm game](loading.md#the-world-while-a-level-loads)
+ready before map selection. Opening a supported level gives that process
+the map and leaves it at rest (`Play::drive_rest`, `--editor-hold`).
+The World shows one quiet line after the read until the game presents the
 level. With Live World off, the World offers to enable it. **Walk here**
 resumes a held game (`Play::walk_here`). **Launch** starts the game
 unheld (`Request::Launch`). The launch's own finish
