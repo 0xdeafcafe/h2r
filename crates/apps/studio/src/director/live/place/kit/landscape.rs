@@ -9,7 +9,7 @@ use std::f32::consts::TAU;
 /// Split stone. All rings use the same irregular angles, so the sides
 /// between the broad waist and each narrower end stay planar. Shear the
 /// whole solid to give a sloping fracture plane and an off-centre crown.
-fn shard(rng: &mut Stream, at: [f32; 3], width: f32, height: f32, mat: &str) -> site::Hull {
+fn shard(rng: &mut Stream, width: f32, height: f32) -> [[[f32; 3]; 6]; 3] {
     let (sin, cos) = (rng.unit() * TAU).sin_cos();
     let depth = width * rng.range(0.49, 0.89);
     let lean = rng.range(-0.33, 0.33);
@@ -30,7 +30,39 @@ fn shard(rng: &mut Stream, at: [f32; 3], width: f32, height: f32, mat: &str) -> 
     let base = ring(0.75, -0.68);
     let waist = ring(1., 0.11);
     let cap = ring(rng.range(0.28, 0.68), 0.94);
-    loft(at, [base, waist, cap], mat)
+    [base, waist, cap]
+}
+
+// Every terrain triangle under the toe uses lattice vertices inside this
+// outward-rounded rectangle. The highest point of the inclined toe plane
+// is a corner. Translate the entire ring to keep the sides planar.
+fn bury_toe(ground: &Ground, at: [f32; 3], toe: &mut [[f32; 3]; 6]) -> Result<(), String> {
+    let mut lo = ground.size;
+    let mut hi = [0usize; 2];
+    let mut top = f32::NEG_INFINITY;
+    for p in toe.iter() {
+        for i in 0..2 {
+            let t = (at[i] + p[i] - ground.at[i]) / ground.step;
+            if !(0.0..=(ground.size[i] - 1) as f32).contains(&t) {
+                return Err(format!("cliff toe beyond terrain at {at:?}"));
+            }
+            lo[i] = lo[i].min(t.floor() as usize);
+            hi[i] = hi[i].max(t.ceil() as usize);
+        }
+        top = top.max(at[2] + p[2]);
+    }
+    let mut floor = f32::INFINITY;
+    for y in lo[1]..=hi[1] {
+        let row = y * ground.size[0];
+        for z in &ground.z[row + lo[0]..=row + hi[0]] {
+            floor = floor.min(z.ok_or_else(|| format!("missing terrain below cliff at {at:?}"))?);
+        }
+    }
+    let drop = (top - floor + 0.5).max(0.);
+    for p in toe {
+        p[2] -= drop;
+    }
+    Ok(())
 }
 
 // The full shelf footprint belongs to the buried toe. Above it the
@@ -68,17 +100,8 @@ fn ledge(
             ]
         })
     };
-    // Sink the whole plane, never individual vertices. A single low
-    // corner on the downhill side can otherwise expose the underside.
-    let mut bed = -0.5 * rise;
-    for [dx, dy, dz] in ring(1., 0.) {
-        let (x, y) = (at[0] + dx, at[1] + dy);
-        let floor = ground
-            .sample(x, y)
-            .ok_or_else(|| format!("cliff toe beyond terrain at {x},{y}"))?;
-        bed = bed.min(floor - at[2] - dz - 0.5);
-    }
-    let toe = ring(1., bed);
+    let mut toe = ring(1., -0.5 * rise);
+    bury_toe(ground, at, &mut toe)?;
     let shoulder = ring(0.79, rise * (2. * reach - 1.));
     let crest = ring(crown, rise);
     Ok(loft(at, [toe, shoulder, crest], mat))
@@ -371,7 +394,7 @@ impl Layout {
                 (0.07 + drift, -0.48, 0.19, 0.19, &earth),
             ] {
                 let at = anchor(u + size * dx, y + y.signum() * size * dy)?;
-                hulls.push(shard(&mut rng, at, width * size, height * rise, mat));
+                hulls.push(loft(at, shard(&mut rng, width * size, height * rise), mat));
             }
             kit.items.push(site::Instance {
                 id: format!("{}.stone:{i}", kit.prefix),
@@ -397,11 +420,11 @@ impl Layout {
             let main = anchor(u, y)?;
             let foot = anchor(u - span * 0.19, y - s * span * 0.32)?;
             let back = anchor(u + span * 0.53, y + s * span * 0.24)?;
-            let hulls = vec![
-                ledge(&mut rng, &ground, main, span, rise, mat)?,
-                ledge(&mut rng, &ground, foot, span * 0.83, rise * 0.48, mat)?,
-                shard(&mut rng, back, span * 0.56, rise * 1.21, mat),
-            ];
+            let rib = ledge(&mut rng, &ground, main, span, rise, mat)?;
+            let spur = ledge(&mut rng, &ground, foot, span * 0.83, rise * 0.48, mat)?;
+            let mut stone = shard(&mut rng, span * 0.56, rise * 1.21);
+            bury_toe(&ground, back, &mut stone[0])?;
+            let hulls = vec![rib, spur, loft(back, stone, mat)];
             kit.items.push(site::Instance {
                 id: format!("{}.wall:{i}", kit.prefix),
                 hulls,
@@ -418,6 +441,38 @@ impl Layout {
 }
 
 #[test]
+fn cliff_toe_covers_dips_inside_and_between_corners() {
+    let mut ground = Ground {
+        at: [240., -62.],
+        size: [9, 9],
+        step: 0.5,
+        z: vec![Some(12.); 81],
+    };
+    let at = [242., -60., 12.];
+    // First the centre, then the midpoint of the southern edge.
+    for low in [4 + 4 * 9, 4 + 9] {
+        ground.z[low] = Some(3.);
+        let mut toe = [
+            [-1., -1.5],
+            [1., -1.5],
+            [1.5, 0.],
+            [1., 1.5],
+            [-1., 1.5],
+            [-1.5, 0.],
+        ]
+        .map(|[x, y]| [x, y, x - 2.]);
+        let original = toe;
+        bury_toe(&ground, at, &mut toe).unwrap();
+        for (p, q) in toe.iter().zip(original) {
+            assert_eq!(p[..2], q[..2]);
+            assert!(at[2] + p[2] <= 2.5);
+            assert_eq!(p[2] - q[2], toe[0][2] - original[0][2]);
+        }
+        ground.z[low] = Some(12.);
+    }
+}
+
+#[test]
 fn fractured_faces_match_their_collision_even_in_the_last_slot() {
     let mut rng = Stream::new(313);
     let ground = Ground {
@@ -429,7 +484,7 @@ fn fractured_faces_match_their_collision_even_in_the_last_slot() {
     for _ in 0..64 {
         let radius = rng.range(0.35, 9.2);
         let rise = rng.range(0.15, 28.);
-        let rock = shard(&mut rng, [1240., -76., 48.], radius, rise, "stone");
+        let rock = loft([1240., -76., 48.], shard(&mut rng, radius, rise), "stone");
         let mut next = rng.clone();
         let ribs = [
             ledge(&mut rng, &ground, [1220., 62., 35.], 20., 6., "stone").unwrap(),
