@@ -1,6 +1,5 @@
-//! Extrude original cross-sections along the drive. Paired vanes mark a
-//! split and an open diamond marks a switchback. The same cuts recur in the
-//! galleries, then in the two leaves that retract as the next place opens.
+//! Carve the same void at three scales, from a walkable split in the
+//! median to the high cuts in the cliff. Each stone is a closed solid.
 
 use super::super::Approach;
 use super::{BED, Exit, Instance, Kind, Kit, Layout, MAX_INDEX, place_on_chord, site};
@@ -18,9 +17,6 @@ const SLOT: &str = "starter/forerunner_metal";
 const FLOOR: &str = "starter/forerunner_floor";
 const TECH: &str = "starter/forerunner_tech";
 const LIGHT: &str = "starter/forerunner_light";
-// A continuous opaque stripe stays readable from the yard, where
-// the individual fixtures on the industrial light map break up.
-const INSET: &str = "starter/covenant_light";
 
 #[derive(Default)]
 struct Section(Vec<Hull>);
@@ -127,13 +123,15 @@ impl Layout {
         } else {
             let (a, b) = (self.line(FORK, false), self.line(FORK, true));
             let y = (a[1] + b[1]) * 0.5;
-            let height = match self.design.kind {
-                Kind::Freight => 20.,
-                Kind::Shore => 16.,
-                Kind::Landing => 24.,
-            };
             match self.design.approach {
-                Approach::Split => self.spire(kit, "fork", FORK, y, 0.47, height),
+                Approach::Split => {
+                    let height = match self.design.kind {
+                        Kind::Freight => 0.7,
+                        Kind::Shore => 0.57,
+                        Kind::Landing => 0.8,
+                    };
+                    self.cleft(kit, "fork", FORK, y, 0.37, height);
+                }
                 Approach::Switchback => self.switchback(kit, y, (a[1] - b[1]).abs() * 0.5),
             }
         }
@@ -157,90 +155,75 @@ impl Layout {
         Ok(self.seal(kit))
     }
 
-    fn spire(&self, kit: &mut Kit, name: &str, u: f32, y: f32, scale: f32, height: f32) {
+    // Cut a tall, pinched opening right down to the sediment. The
+    // projecting stones appear separated head-on. From either road the
+    // recessed spine carrying the upper stone comes into view.
+    fn cleft(&self, kit: &mut Kit, name: &str, u: f32, y: f32, w: f32, height: f32) {
+        let mut frame = Section::default();
         let z = self.ground_height(u, y) - BED;
-        let mut section = Section::default();
-        // A heavy plinth penetrates the ridge. Offset the halves in depth
-        // so the central slit stays readable from both branches.
-        let w = scale;
-        section.bevel(
-            MASS,
-            [-6. * w, 8. * w],
-            1.,
-            [-6. * w, 6. * w],
-            [-12., 2.6],
-            1.7 * w,
-        );
         for s in [-1., 1.] {
-            let h = if s == self.side() {
-                height
-            } else {
-                height * 0.76
+            let intact = s == self.side();
+            let front = if intact { -9. } else { -5.5 };
+            let mut cut = |mat, [a, b]: [f32; 2], profile: &[[f32; 2]]| {
+                let points: Vec<_> = profile.iter().map(|&[v, h]| [w * v, height * h]).collect();
+                frame.cut(mat, [a * w, b * w], s, &points);
             };
-            let a = if s < 0. { -4. * w } else { -2. * w };
-            let b = a + 8. * w;
-            // Pair of tapering, asymmetric blades with a deep central slot.
-            section.cut(
-                PANEL,
-                [a, b],
-                s,
-                &[
-                    [0.65 * w, 1.8],
-                    [5.7 * w, 1.8],
-                    [4.7 * w, h - 4.6 * w],
-                    [2.05 * w, h],
-                    [0.65 * w, h - 0.8 * w],
-                ],
-            );
-            section.cut(
-                SLOT,
-                [a - 0.28, a + 0.08],
-                s,
-                &[
-                    [1.1 * w, 3.],
-                    [3.8 * w, 3.],
-                    [3.8 * w, h - 6. * w],
-                    [1.1 * w, h - 1.4 * w],
-                ],
-            );
-            section.cut(
-                LIGHT,
-                [a - 0.36, a - 0.25],
-                s,
-                &[
-                    [1.46 * w, 5.],
-                    [1.98 * w, 5.],
-                    [1.98 * w, h - 5. * w],
-                    [1.46 * w, h - 4.1 * w],
-                ],
-            );
-            // An outboard kickstand, with a long cantilever above it.
-            section.cut(
+            // No continuous footing across the slit. The inner bevel
+            // starts just above a walk-through at the narrowest point.
+            cut(
                 MASS,
-                [-5. * w, 9. * w],
-                s,
+                [front, 7.],
                 &[
-                    [4.7 * w, -3.],
-                    [8.3 * w, -3.],
-                    [8.3 * w, 3. * w],
-                    [5. * w, 8.7 * w],
-                    [4.7 * w, 8.7 * w],
+                    [2.25, -9.],
+                    [11.7, -9.],
+                    [11.7, 12.6],
+                    [7.5, 12.6],
+                    [2.25, 3.5],
                 ],
             );
-            let top = h * 0.62;
-            section.cut(
+            cut(
+                SLOT,
+                [-1., 6.2],
+                &[[7., 8.], [12.8, 8.], [12.8, 17.], [10., 21.85], [7., 21.85]],
+            );
+            let (tip, cap) = if intact { (0.8, 30.) } else { (3.8, 23.5) };
+            cut(
+                PANEL,
+                [front + 1.5, 8.],
+                &[
+                    [tip, 14.4 + (7.5 - tip) * 1.73],
+                    [7.5, 14.4],
+                    [11.5, 14.4],
+                    [11.5, cap - 5.],
+                    [8.6, cap],
+                    [tip, cap + 0.8],
+                ],
+            );
+            // A snapped outer course on the short side, a long haunch
+            // buried past the soil line on the other.
+            let shoulder = if intact { 18. } else { 9. };
+            cut(
                 EDGE,
-                [a + 1.2 * w, b - 1.2 * w],
-                s,
+                [front - 0.9, 3.],
                 &[
-                    [4. * w, top - 4. * w],
-                    [9. * w, top - 1.1 * w],
-                    [9. * w, top],
-                    [4. * w, top],
+                    [9.4, -8.],
+                    [13.6, -8.],
+                    [13.6, shoulder - 5.2],
+                    [10.6, shoulder],
+                    [9.4, shoulder],
                 ],
             );
+            if intact {
+                // The only glint sits in the joint, eight units behind
+                // the lip at full scale. The opposite joint is dark.
+                cut(
+                    LIGHT,
+                    [-1.15, -0.92],
+                    &[[6.9, 13.55], [8.3, 13.55], [8.3, 13.95], [6.9, 13.95]],
+                );
+            }
         }
-        section.place(kit, name, [u, y, z], 0.);
+        frame.place(kit, name, [u, y, z], 0.);
     }
 
     /// Side galleries have a low half-wall, two entrances (upstream and
@@ -289,12 +272,6 @@ impl Layout {
                     s,
                     &[[6., -0.4], [7.8, -0.4], [7.8, 3.], [6.8, 4.6], [6., 4.6]],
                 );
-                porch.cut(
-                    LIGHT,
-                    [x + 0.24, x + 0.96],
-                    s,
-                    &[[5.92, 1.], [6.01, 1.], [6.01, 3.7], [5.92, 3.7]],
-                );
             }
             let name = if s < 0. {
                 "gallery.south"
@@ -305,8 +282,7 @@ impl Layout {
         }
     }
 
-    /// Faceted cheeks lean in over the carriageway. A light slit cleaves
-    /// each wing, then continues in the key suspended under the lintel.
+    /// Dark stepped cheeks frame a single glint under the cleft.
     fn mouth(&self, kit: &mut Kit) {
         let mut mouth = Section::default();
         for s in [-1., 1.] {
@@ -346,12 +322,6 @@ impl Layout {
                 &[[9., 2.3], [12., 4.03], [12., top - 3.], [9., top - 4.73]],
             );
             mouth.cut(
-                INSET,
-                [-4., -3.8],
-                s,
-                &[[10., 4.], [11., 4.58], [11., top - 4.6], [10., top - 5.18]],
-            );
-            mouth.cut(
                 EDGE,
                 [-3.1, -0.3],
                 s,
@@ -360,23 +330,23 @@ impl Layout {
         }
         mouth.bevel(PANEL, [-3.4, 0.], 1., [-7.9, 7.9], [9.6, 14.6], 3.8);
         mouth.bevel(SLOT, [-3.8, -3.3], 1., [-6.8, 6.8], [9.85, 13.7], 3.);
+        // Above the compressed drive the lintel parts around a cut of
+        // daylight. Both corbels penetrate the lintel at their roots.
+        for s in [-1., 1.] {
+            let tip = if s == self.side() { 0.65 } else { 3.25 };
+            let z = 12.4 + (6.5 - tip) * 1.73;
+            mouth.cut(
+                MASS,
+                [if s == self.side() { -2.8 } else { -1.8 }, 1.5],
+                s,
+                &[[tip, z], [6.5, 12.4], [9., 12.4], [9., 16.], [tip, z + 3.6]],
+            );
+        }
         mouth.cut(
-            INSET,
-            [-3.95, -3.7],
+            LIGHT,
+            [-3.96, -3.65],
             1.,
-            &[[-5.9, 10.1], [5.9, 10.1], [5.65, 10.53], [-5.65, 10.53]],
-        );
-        mouth.cut(
-            TECH,
-            [-4.3, -2.9],
-            1.,
-            &[[0., 7.9], [1.68, 10.8], [0., 13.7], [-1.68, 10.8]],
-        );
-        mouth.cut(
-            INSET,
-            [-4.48, -4.2],
-            1.,
-            &[[0., 9.35], [0.84, 10.8], [0., 12.25], [-0.84, 10.8]],
+            &[[-1.1, 10.45], [1.1, 10.45], [0.9, 10.8], [-0.9, 10.8]],
         );
         mouth.place(kit, "portal", [self.len - 64., 0., 0.], 0.);
     }
@@ -412,12 +382,15 @@ impl Layout {
                     s,
                     &[[8.13, 2.5], [8.32, 2.5], [8.32, 3.3], [8.13, 3.3]],
                 );
-                bank.cut(
-                    LIGHT,
-                    [1.15, 6.85],
-                    s,
-                    &[[8.09, 2.82], [8.15, 2.82], [8.15, 2.98], [8.09, 2.98]],
-                );
+                // Only the outside wall of each bend still carries a mark.
+                if (i == 2 && s == self.side()) || (i == 5 && s != self.side()) {
+                    bank.cut(
+                        LIGHT,
+                        [2.3, 5.7],
+                        s,
+                        &[[8.04, 2.78], [8.15, 2.78], [8.15, 3.], [8.04, 3.]],
+                    );
+                }
                 if i % 2 == 0 || i == 7 {
                     bank.bevel(EDGE, [0., 1.15], s, [7.1, 8.55], [-0.5, h], 0.36);
                     bank.cut(
@@ -465,17 +438,6 @@ impl Layout {
                         [0., 8.],
                         s,
                         &[[2.35, h - 0.4], [2.95, h - 0.4], [3.18, h], [2.12, h]],
-                    );
-                    cap.cut(
-                        LIGHT,
-                        [0.75, 7.25],
-                        s,
-                        &[
-                            [2.52, h - 0.48],
-                            [2.78, h - 0.48],
-                            [2.78, h - 0.38],
-                            [2.52, h - 0.38],
-                        ],
                     );
                 }
                 cap.place(kit, &format!("vault.{i}"), at, slope);
@@ -535,12 +497,6 @@ impl Layout {
             );
             leaf.bevel(EDGE, [-1., -0.38], s, [0.08, 0.64], [-0.8, 9.8], 0.38);
             leaf.cut(
-                LIGHT,
-                [-1.07, -0.96],
-                s,
-                &[[0.22, 1.2], [0.48, 1.2], [0.48, 7.8], [0.22, 8.25]],
-            );
-            leaf.cut(
                 PANEL,
                 [-1.18, -0.76],
                 s,
@@ -563,8 +519,8 @@ impl Layout {
     }
 
     fn terminal(&self, kit: &mut Kit) {
-        // An open crown rather than another closed door. The arms meet
-        // above the vehicle court, leaving the return line unobstructed.
+        // The two ends of the crown stop short of one another. Keep
+        // the turning court open below the full depth of the cut.
         let mut frame = Section::default();
         for s in [-1., 1.] {
             frame.bevel(MASS, [-3., 4.], s, [10., 15.], [-1., 7.], 2.);
@@ -581,17 +537,13 @@ impl Layout {
                     [8., 7.45],
                 ],
             );
+            let tip = if s == self.side() { 0.9 } else { 4. };
+            let peak = 11. + (9. - tip) * 1.73;
             frame.cut(
-                EDGE,
-                [-1., 1.],
+                SLOT,
+                [-1., 3.],
                 s,
-                &[[0., 11.], [9., 5.8], [9., 9.], [0., 14.2]],
-            );
-            frame.cut(
-                LIGHT,
-                [-1.1, -0.96],
-                s,
-                &[[0., 11.6], [7., 7.55], [7., 8.], [0., 12.05]],
+                &[[tip, peak], [9., 11.], [12., 11.], [tip, peak + 4.]],
             );
         }
         frame.place(kit, "crown", [207., 0., 0.], 0.);

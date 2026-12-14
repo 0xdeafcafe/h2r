@@ -2,9 +2,7 @@
 //! outside the galleries. Above them the skyline tells the driver which
 //! yard lies ahead, even when the two approaches are reversed.
 
-use super::{EDGE, INSET, Kind, Kit, Layout, MASS, PANEL, SLOT, Section};
-
-const CHANNEL: &str = "starter/covenant_panel";
+use super::{EDGE, Kind, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section};
 
 impl Layout {
     pub(super) fn cliff(&self, kit: &mut Kit, u: f32) {
@@ -19,8 +17,8 @@ impl Layout {
                 s,
                 &[
                     [14., -8.],
-                    [48., -8.],
-                    [48., 8.],
+                    [45.5, -8.],
+                    [45.5, 9.44],
                     [27., 20.12],
                     [18., 20.12],
                     [14., 13.2],
@@ -33,7 +31,7 @@ impl Layout {
                     Kind::Freight => face.fins(s, if station { 50. } else { 41. }),
                     Kind::Shore if station => face.fins(s, 55.),
                     Kind::Shore => {}
-                    Kind::Landing => face.wing(s),
+                    Kind::Landing => face.wing(s, station),
                 }
             }
             // One uninterrupted inclined plane from the gallery footing
@@ -57,12 +55,6 @@ impl Layout {
                 s,
                 &[[17., 1.], [23., 4.46], [23., 16.], [17., 16.]],
             );
-            foot.cut(
-                INSET,
-                [-18.65, -18.4],
-                s,
-                &[[18., 3.], [19., 3.58], [19., 15.], [18., 15.]],
-            );
             foot.batter();
             face.0.extend(foot.0);
             let name = if s < 0. { "cliff.south" } else { "cliff.north" };
@@ -72,69 +64,84 @@ impl Layout {
 }
 
 impl Section {
-    // Stagger the two leaves in depth and stop the dark spine well
-    // below the tips. The sky shows through the top of the incision.
+    // Each side of the notch is two stones. They overlap at the waist
+    // but stop short of the centre, even at the back of the cliff face.
     fn fins(&mut self, s: f32, h: f32) {
         self.cut(
-            PANEL,
+            MASS,
             [-9., 4.5],
             s,
             &[
                 [11., 13.6],
                 [15., 6.68],
                 [20., 6.68],
-                [20., h - 4.62],
-                [12., h],
-                [11., h - 1.73],
+                [20., h - 25.],
+                [15.5, h - 17.2],
+                [11., h - 17.2],
             ],
         );
         self.cut(
-            MASS,
+            PANEL,
+            [-8.1, 5.],
+            s,
+            &[
+                [10.9, h - 19.5],
+                [14.2, h - 19.5],
+                [20.6, h - 8.4],
+                [20.6, h - 4.96],
+                [12., h],
+                [10.9, h - 1.91],
+            ],
+        );
+        self.cut(
+            PANEL,
             [-7.5, 6.],
             s,
             &[
                 [23., 7.],
                 [35., 7.],
-                [35., h - 21.],
-                [28., h - 8.88],
-                [23., h - 6.],
+                [35., h - 16.35],
+                [28., h - 16.35],
+                [23., h - 25.],
             ],
         );
-        self.cut(
-            SLOT,
-            [-6.5, 3.5],
-            s,
-            &[[19.5, 10.], [24., 10.], [24., h - 9.6], [19.5, h - 7.]],
-        );
-        self.cut(
-            CHANNEL,
-            [-6.9, -6.4],
-            s,
-            &[
-                [20.15, 12.],
-                [22.85, 12.],
-                [22.85, h - 10.],
-                [20.15, h - 8.44],
-            ],
-        );
-        self.cut(
-            INSET,
-            [-7.1, -6.8],
-            s,
-            &[[20.9, 13.], [22.1, 13.], [22.1, h - 11.], [20.9, h - 10.31]],
-        );
-        // Broad field with a single raised arris on the road side.
         self.cut(
             EDGE,
-            [-9.7, -8.8],
+            [-6., 5.5],
             s,
-            &[[12., 16.], [17.5, 12.82], [17.5, h - 13.], [12., h - 9.82]],
+            &[
+                [27.45, h - 18.8],
+                [33., h - 18.8],
+                [29., h - 11.88],
+                [24., h - 9.],
+                [24., h - 12.83],
+            ],
+        );
+        // A low, deep socket joins the feet. A single remnant of the
+        // cold seam survives on its lip, far below the broken summit.
+        let sill = (h - 24.).max(21.);
+        self.cut(
+            SLOT,
+            [-4., 3.5],
+            s,
+            &[[18., 12.], [25., 12.], [25., sill], [18., sill]],
+        );
+        self.cut(
+            LIGHT,
+            [-4.2, -3.9],
+            s,
+            &[
+                [20.3, sill - 0.65],
+                [22.7, sill - 0.65],
+                [22.7, sill - 0.35],
+                [20.3, sill - 0.35],
+            ],
         );
     }
 
-    // The strip has a low forked skyline. Two outward-swept beams run
-    // above the bedrock, with open air under the tips and over the road.
-    fn wing(&mut self, s: f32) {
+    // The landing strip carries the same incision sideways. Both
+    // stones grow from the same root. Only the upper one reaches the rim.
+    fn wing(&mut self, s: f32, intact: bool) {
         self.cut(
             PANEL,
             [-8.5, 4.],
@@ -145,25 +152,19 @@ impl Section {
             MASS,
             [-7., 3.],
             s,
-            &[[16., 13.], [51., 33.2], [51., 38.], [42., 38.], [16., 23.]],
+            &[[16., 18.], [45., 34.74], [45., 38.], [42., 38.], [16., 23.]],
         );
+        let end = if intact { 42. } else { 32. };
         self.cut(
             SLOT,
-            [-7.6, -6.9],
+            [-5., 5.],
             s,
             &[
-                [19., 17.],
-                [49., 34.32],
-                [49., 36.5],
-                [45., 36.5],
-                [19., 21.49],
+                [16., 10.],
+                [end, 10. + (end - 16.) * 0.577],
+                [end, 15. + (end - 16.) * 0.577],
+                [16., 15.],
             ],
-        );
-        self.cut(
-            INSET,
-            [-7.8, -7.5],
-            s,
-            &[[20., 18.6], [47., 34.19], [47., 35.], [20., 19.41]],
         );
     }
 }
@@ -206,7 +207,12 @@ mod tests {
                 for s in [-1., 1.] {
                     assert!(!solid(s * 10., 1.6));
                     assert!(solid(s * 16., 7.));
-                    assert_eq!(solid(s * 43., 33.), kind == Kind::Landing);
+                    assert_eq!(solid(s * 43., 35.), kind == Kind::Landing);
+                    if kind == Kind::Landing {
+                        assert!(solid(s * 31., 22.));
+                        assert!(!solid(s * 31., 25.));
+                        assert!(solid(s * 31., 28.));
+                    }
                     let split = kind == Kind::Freight || (kind == Kind::Shore && s > 0.);
                     assert_eq!(solid(s * 15., 37.), split);
                     if split {
@@ -217,7 +223,8 @@ mod tests {
                         } else {
                             41.
                         };
-                        assert!(solid(s * 21.5, h - 14.));
+                        assert!(solid(s * 21.5, h - 26.));
+                        assert!(!solid(s * 21.5, h - 14.));
                         assert!(!solid(s * 21.5, h - 6.));
                     }
                 }

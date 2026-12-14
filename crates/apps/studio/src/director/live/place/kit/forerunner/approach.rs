@@ -1,6 +1,6 @@
 //! The launch apron and the landmarks seen on leaving each passage.
 
-use super::{BED, EDGE, FORK, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TECH};
+use super::{BED, EDGE, FORK, Kit, Layout, MASS, PANEL, SLOT, Section};
 
 impl Section {
     /// Tip a facade back 30° so its forward faces catch the sky. Applying
@@ -22,13 +22,23 @@ impl Section {
 }
 
 impl Layout {
-    /// A window of sky above the median echoes the solid key on the gate.
-    /// Its arms span both roads. Keep the opening at a fixed height above
-    /// the road even when the ridge underneath changes between sites.
+    /// A transverse cut above the switchback. The long arm points
+    /// towards dispatch. Keep the void at a fixed height over the road.
     pub(super) fn switchback(&self, kit: &mut Kit, y: f32, half_span: f32) {
         let mut frame = Section::default();
-        frame.bevel(MASS, [-4., 5.6], 1., [-6.6, 6.6], [-4., 6.2], 2.5);
-        frame.bevel(SLOT, [-3.2, 4.8], 1., [-4.8, 4.8], [6.2, 7.8], 0.8);
+        frame.cut(
+            MASS,
+            [-4., 5.6],
+            self.side(),
+            &[
+                [-6.6, -6.],
+                [6.6, -6.],
+                [6.6, 3.],
+                [3.8, 7.85],
+                [-2.6, 7.85],
+                [-6.6, 5.54],
+            ],
+        );
         let rise = 1. / 3_f32.sqrt();
         for s in [-1., 1.] {
             // The upper pair sits farther back. The four sloping faces
@@ -51,16 +61,10 @@ impl Layout {
                     s,
                     &strip(0.7, 9.3, 0.8, 1.5),
                 );
-                frame.cut(
-                    LIGHT,
-                    [front - 0.32, front - 0.2],
-                    s,
-                    &strip(1.4, 7.8, 1.55, 0.42),
-                );
             }
             // Swept vanes extend past the road centres, with a narrow
             // second course beneath each one that reads from below.
-            let tip = half_span + 3.;
+            let tip = half_span + if s == self.side() { 5. } else { 1. };
             let z = |v: f32| 9.5 + (v - 9.) * rise;
             frame.cut(
                 MASS,
@@ -96,18 +100,6 @@ impl Layout {
                     [11., z(11.) + 2.9],
                 ],
             );
-            frame.cut(
-                TECH,
-                [-3.3, -0.8],
-                s,
-                &[[8.3, 13.], [10., 10.06], [11.7, 13.], [10., 15.94]],
-            );
-            frame.cut(
-                LIGHT,
-                [-3.4, -3.2],
-                s,
-                &[[9.35, 13.], [10., 11.87], [10.65, 13.], [10., 14.13]],
-            );
         }
         frame.place(kit, "aperture", [FORK, y, 0.], 0.);
     }
@@ -117,61 +109,60 @@ impl Layout {
         for s in [-1., 1.] {
             // Both sides of the road remain open to the driver. The
             // inward ends of the ribs terminate well above the vehicle.
-            ribs.bevel(MASS, [0., 6.], s, [6., 10.], [-1., 1.34], 0.52);
+            let top = if s > 0. { 6.9 } else { 4.3 };
+            ribs.cut(
+                MASS,
+                [0., 5.8],
+                s,
+                &[
+                    [6., -2.4],
+                    [11.5, -2.4],
+                    [11.5, 1.],
+                    [7.7, 3.19],
+                    [6., 3.19],
+                ],
+            );
             ribs.cut(
                 PANEL,
                 [0.4, 3.7],
                 s,
-                &[[6.6, 1.1], [9.6, 1.1], [9.6, 5.], [8.5, 6.9], [6.6, 5.8]],
+                &[
+                    [6.6, 1.1],
+                    [9.6, 1.1],
+                    [9.6, top - 1.9],
+                    [8.5, top],
+                    [6.6, top - 1.1],
+                ],
             );
-            ribs.cut(
-                EDGE,
-                [0.12, 3.15],
-                s,
-                &[[4., 5.3], [6.8, 3.68], [8.6, 6.8], [7.7, 7.32], [4., 6.1]],
-            );
-            ribs.cut(
-                SLOT,
-                [0.03, 0.18],
-                s,
-                &[[4.28, 5.46], [6.65, 4.09], [7., 4.7], [4.28, 6.]],
-            );
-            ribs.cut(
-                LIGHT,
-                [-0.04, 0.06],
-                s,
-                &[[4.4, 5.55], [6.58, 4.29], [6.68, 4.47], [4.4, 5.79]],
-            );
-            ribs.bevel(TECH, [0.18, 0.47], s, [7.2, 8.52], [1.28, 4.36], 0.48);
-            ribs.bevel(LIGHT, [0.1, 0.22], s, [7.7, 7.92], [1.7, 3.75], 0.1);
+            if s > 0. {
+                ribs.cut(
+                    EDGE,
+                    [0.12, 3.15],
+                    s,
+                    &[[4., 5.3], [6.8, 3.68], [8.6, 6.8], [7.7, 7.32], [4., 6.1]],
+                );
+                ribs.cut(
+                    SLOT,
+                    [0.03, 0.18],
+                    s,
+                    &[[4.28, 5.46], [6.65, 4.09], [7., 4.7], [4.28, 6.]],
+                );
+            }
 
-            // The wash dips away sooner than the ridge. Seat each vane
-            // independently and give the lower road a taller signal.
+            // Seat each remnant independently in the two banks.
             let mut vane = Section::default();
             let h = if s < 0. { 8. } else { 5. };
-            vane.bevel(MASS, [0., 6.], s, [19., 23.], [-3., 1.3], 0.7);
             vane.cut(
-                PANEL,
-                [0.45, 3.15],
+                MASS,
+                [0., 5.],
                 s,
-                &[[19.5, 1.], [22.5, 1.], [22.5, h - 1.73], [19.5, h]],
+                &[[19., -4.], [23., -4.], [23., h - 2.31], [19., h]],
             );
             vane.cut(
-                EDGE,
-                [0.1, 0.52],
+                SLOT,
+                [-0.36, 0.1],
                 s,
-                &[[19.8, 1.25], [21.7, 1.25], [21.7, h - 1.7], [19.8, h - 0.6]],
-            );
-            vane.cut(
-                LIGHT,
-                [0., 0.13],
-                s,
-                &[
-                    [20.1, 1.55],
-                    [20.54, 1.55],
-                    [20.54, h - 1.53],
-                    [20.1, h - 1.28],
-                ],
+                &[[19.8, -2.], [21.7, -2.], [21.7, h - 2.1], [19.8, h - 1.]],
             );
             vane.batter();
             vane.place(
@@ -189,37 +180,20 @@ impl Layout {
             0.,
         );
 
-        // A broad inclined foot makes the vertical split legible against
-        // the earth. Its outer shoulders fall away towards the two roads.
+        // Two courses disappear at different depths into the ridge.
+        // Leave the centre on the original ground all the way through.
         let mut foot = Section::default();
-        foot.bevel(MASS, [0., 11.], 1., [-11., 11.], [-4., 2.1], 1.7);
-        foot.bevel(SLOT, [1., 10.5], 1., [-9.5, 9.5], [2.1, 2.9], 0.42);
-        foot.bevel(PANEL, [1.45, 9.5], 1., [-8.7, 8.7], [2.9, 5.9], 2.7);
-        for s in [-1., 1.] {
-            foot.cut(
-                EDGE,
-                [0.9, 1.55],
-                s,
-                &[[1.6, 3.], [7.8, 3.], [7.8, 3.6], [4., 5.8], [1.6, 5.8]],
-            );
-            foot.cut(
-                LIGHT,
-                [0.75, 0.98],
-                s,
-                &[[2.2, 4.92], [4.87, 3.38], [5.64, 3.38], [2.2, 5.37]],
-            );
-        }
         foot.cut(
-            TECH,
-            [0.45, 1.57],
+            SLOT,
+            [-4., 6.],
             1.,
-            &[[0., 0.6], [2.2, 4.4], [0., 8.2], [-2.2, 4.4]],
+            &[[3.2, -5.], [11., -5.], [11., 1.1], [7., 3.41], [3.2, 3.41]],
         );
         foot.cut(
-            LIGHT,
-            [0.27, 0.52],
-            1.,
-            &[[0., 2.3], [1.2, 4.4], [0., 6.5], [-1.2, 4.4]],
+            MASS,
+            [-1., 10.],
+            -1.,
+            &[[3.8, -6.], [12.2, -6.], [12.2, 2.], [9., 3.85], [3.8, 0.85]],
         );
         foot.batter();
         foot.place(
@@ -228,14 +202,86 @@ impl Layout {
             [78.5, 0., self.ground_height(89., 0.) - BED],
             0.,
         );
-        self.spire(kit, "crown", 89., 0., 1., 22.6);
+        self.cleft(kit, "crown", 89., 0., 1., 0.88);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::director::live::place::{Approach, Design, Scale, Side};
+    use crate::director::live::place::{Approach, Design, Scale, Side, canyon};
+
+    #[test]
+    fn the_crown_has_a_clear_floor_and_sky_between_anchored_stones() {
+        let place = canyon().unwrap();
+        let stones = place
+            .instances
+            .iter()
+            .filter(|i| i.id.starts_with("live.0.crown:") || i.id.starts_with("live.0.plinth:"))
+            .flat_map(|i| &i.hulls)
+            .collect::<Vec<_>>();
+        assert!(stones.len() <= 12);
+        assert_eq!(
+            stones
+                .iter()
+                .filter(|h| h.faces[0].material == super::super::LIGHT)
+                .count(),
+            1
+        );
+        let count = |x: f32, y: f32, z: f32| {
+            stones
+                .iter()
+                .filter(|h| {
+                    h.planes
+                        .iter()
+                        .all(|&[a, b, c, d]| a * x + b * y + c * z <= d)
+                })
+                .count()
+        };
+        let patch = place.patches.iter().find(|p| p.at == [2, 0]).unwrap();
+        let floor = patch.z(50, 0); // (89, 0)
+        for s in [-1., 1.] {
+            // At both joints the buried stone and cap each overlap
+            // the same recessed support.
+            assert!(count(89., s * 8.2, floor - 1.) > 0);
+            for z in [10., 16.] {
+                assert!(count(89., s * 8.2, floor + z * 0.88) >= 2);
+            }
+        }
+        for step in 0..=120 {
+            let x = 72. + step as f32 * 0.25;
+            for y in [-0.55, 0., 0.55] {
+                for z in [0.12, 1.72] {
+                    assert_eq!(count(x, y, floor + z), 0);
+                }
+            }
+            // A broad opening through the full depth from the high road.
+            let t = (x - 32.) / (89. - 32.);
+            for offset in [-3., 0., 3.] {
+                assert_eq!(count(x, 7.83 * (1. - t) + offset, 13.2 + 4. * t), 0);
+            }
+        }
+        // The low pass is the shallowest seat for the two overhangs.
+        // Each shares solid volume with the lintel below the opening.
+        let portal = place
+            .instances
+            .iter()
+            .find(|i| i.id == "live.0.portal:0")
+            .unwrap();
+        let seat = place.exit[0] - 65.;
+        for y in [-6.55, 6.55] {
+            let contacts = portal
+                .hulls
+                .iter()
+                .filter(|h| {
+                    h.planes
+                        .iter()
+                        .all(|&[a, b, c, d]| a * seat + b * y + c * (BED + 12.7) <= d)
+                })
+                .count();
+            assert!(contacts >= 2);
+        }
+    }
 
     #[test]
     fn switchback_frames_the_sky_and_spans_both_drives() {
