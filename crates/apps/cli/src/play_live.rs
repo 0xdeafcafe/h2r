@@ -815,6 +815,8 @@ pub fn game_art(disc: &Path, dir: &Path) -> Option<live_server::art::GameArt> {
             d.add_maps(crate::live_mappack::installed(&data));
             // And the Halo 1 maps the import converted there.
             d.add_halo1(crate::live_halo1::installed(&data));
+            // And the Halo 1 and Halo 3 levels the store builds.
+            d.add_halo1(crate::live_store_levels::installed(&data));
             // And the installed mods, keyed by their MapIds (resolved
             // only when the art is extracted).
             d.key_mods(&crate::live_mods::package_ids(&data));
@@ -835,8 +837,13 @@ pub fn game_art(disc: &Path, dir: &Path) -> Option<live_server::art::GameArt> {
         for n in disc.add_installed_mods(&data, &scratch) {
             eprintln!("live: {n}");
         }
+        let store_scratch = crate::live_store_levels::scratch(&data);
+        for n in crate::live_store_levels::write(&data, &store_scratch, &disc.store_level_names()) {
+            eprintln!("live: {n}");
+        }
         let done = crate::live_art::extract(&disc, dir);
         let _ = std::fs::remove_dir_all(&scratch);
+        let _ = std::fs::remove_dir_all(&store_scratch);
         if let Err(e) = done {
             eprintln!("live: game art extraction failed ({e:#}); the web app keeps its own art");
             return None;

@@ -91,6 +91,8 @@ use cmd_live::live_cmd;
 #[cfg(feature = "desktop")]
 use cmd_live::live_halo1;
 #[cfg(feature = "desktop")]
+use cmd_live::live_store_levels;
+#[cfg(feature = "desktop")]
 use cmd_live::live_mappack;
 #[cfg(feature = "desktop")]
 use cmd_live::live_mod_capture;
