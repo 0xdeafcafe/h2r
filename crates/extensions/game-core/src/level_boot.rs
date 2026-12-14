@@ -538,6 +538,16 @@ pub fn resolve(disc: &Path, name: &str, difficulty: Difficulty) -> Result<Reques
     resolve_in(disc, None, name, difficulty)
 }
 
+/// Whether a launch name matches an actual disc header. This only scopes
+/// preparation. Resolution still checks for ambiguous bare names in the store.
+pub fn names_disc_level(levels: &[DiscLevel], name: &str) -> bool {
+    use level_store::key::{MapRef, parse_map_ref};
+    match parse_map_ref(name) {
+        MapRef::Disc(stem) | MapRef::Bare(stem) => pick(levels, stem).is_ok(),
+        MapRef::Store(..) => false,
+    }
+}
+
 /// Editor documents already identify their source. Imported maps have a
 /// game-prefixed filename. An exact disc filename means that disc, even
 /// when a different game has an identically named level in the store.
@@ -1565,6 +1575,22 @@ mod tests {
 
 
     #[test]
+    fn lab_import_scope_requires_a_matching_disc_header() {
+        let levels = [DiscLevel {
+            name: "03a_oldmombasa".into(),
+            scenario: r"scenarios\solo\03a_oldmombasa\03a_oldmombasa".into(),
+            kind: Kind::Campaign,
+        }];
+        for name in ["03a_oldmombasa", "Halo2/03A_OLDMOMBASA.map", &levels[0].scenario] {
+            assert!(names_disc_level(&levels, name), "{name}");
+        }
+        for name in ["halo1/03a_oldmombasa", "halo3_03a_oldmombasa", "a30", "halo2/missing"] {
+            assert!(!names_disc_level(&levels, name), "{name}");
+        }
+        assert!(!names_disc_level(&[], "03a_oldmombasa"));
+    }
+
+    #[test]
     fn a_stock_variant_takes_its_time_and_score_limits() {
         let mut req = mp_request();
         req.set_stock_variant(Some("Slayer"), Some(0), Some(0)).unwrap();
@@ -2188,9 +2214,13 @@ mod tests {
         crate::new_maps::tests::store_level_in(&dir, "halo3", "guardian", "multiplayer", "disc", r"levels\guardian");
         let r = store_request(&dir, "halo3_guardian", Difficulty::Normal).unwrap();
         assert_eq!(r.map, u32::MAX, "the store alone has no list id");
-        let hosted = |m: &str| (m == "halo3_guardian").then(|| (0x77, r"scenarios\multi\halo3_guardian\halo3_guardian".to_owned()));
+        let slot = r"t:\$C\4d530064e27e373f\halo3_guardian";
+        let hosted = |m: &str| (m == "halo3_guardian").then(|| (0x77, slot.to_owned()));
         let h = with_hosted_catalogue(r.clone(), &hosted);
-        assert_eq!((h.map, h.scenario.as_str()), (0x77, r"scenarios\multi\halo3_guardian\halo3_guardian"));
+        assert_eq!((h.map, h.scenario.as_str()), (0x77, slot));
+        assert!(is_wanted(Some(&h), MODE_MULTIPLAYER, &slot.to_ascii_uppercase()));
+        assert!(!is_wanted(Some(&h), MODE_MULTIPLAYER, r"t:\$C\4d53006400000001\halo3_guardian"));
+        assert!(!is_wanted(Some(&h), MODE_MULTIPLAYER, &crate::new_maps::hosted_scenario(&h.name)));
         assert_eq!(h.name, r.name);
         let other = Request { name: "halo3_nowhere".into(), ..r.clone() };
         assert_eq!(with_hosted_catalogue(other.clone(), &hosted), other, "a map the list lacks stays as it was");

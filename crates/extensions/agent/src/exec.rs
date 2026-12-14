@@ -2292,7 +2292,12 @@ fn tick_counts(l: &engine::sim_tick::Ledger) -> BTreeMap<String, f64> {
 /// "Frame rows"): `sim_frame_ns`, `sim_frame_<step>_ns` and `sim_frame_other_ns`,
 /// mean ns per frame. Nothing before the first closed frame.
 fn frame_counts(r: &engine::frame_ledger::Rows) -> BTreeMap<String, f64> {
-    engine::frame_ledger::counts(r).into_iter().map(|(k, v)| (k, round(v))).collect()
+    let mut out: BTreeMap<_, _> = engine::frame_ledger::counts(r).into_iter().map(|(k, v)| (k, round(v))).collect();
+    if r.frames != 0 {
+        // The mean's denominator, for a window between two reads of a long-lived session.
+        out.insert("sim_frame_count".to_owned(), r.frames as f64);
+    }
+    out
 }
 
 fn round(v: f64) -> f64 {
@@ -2482,13 +2487,22 @@ mod tick_count_tests {
         let mut l = Ledger::new();
         l.begin_frame(t0);
         l.add(Step::Tick, 20_000_000);
+        l.add(Step::Buoyancy, 2_000_000);
+        l.add(Step::TickPoses, 1_000_000);
+        l.add(Step::TickSound, 500_000);
+        l.add(Step::TickPoses, 500_000);
         l.add(Step::DrawView, 5_000_000);
         l.begin_frame(t0 + std::time::Duration::from_millis(33));
         let c = super::frame_counts(&l.rows());
         assert_eq!(c["sim_frame_ns"], 33_000_000.0);
         assert_eq!(c["sim_frame_draw_view_ns"], 5_000_000.0);
-        assert_eq!(c["sim_frame_other_ns"], 8_000_000.0);
-        let rest: f64 = c.iter().filter(|(k, _)| *k != "sim_frame_ns").map(|(_, v)| v).sum();
+        assert_eq!(c["sim_frame_count"], 1.0);
+        assert_eq!(c["sim_frame_tick_ns"], 20_000_000.0);
+        assert_eq!(c["sim_frame_buoyancy_ns"], 2_000_000.0);
+        assert_eq!(c["sim_frame_tick_poses_ns"], 1_500_000.0);
+        assert_eq!(c["sim_frame_tick_sound_ns"], 500_000.0);
+        assert_eq!(c["sim_frame_other_ns"], 4_000_000.0);
+        let rest: f64 = c.iter().filter(|(k, _)| k.ends_with("_ns") && *k != "sim_frame_ns").map(|(_, v)| v).sum();
         assert_eq!(rest, c["sim_frame_ns"]);
     }
 }

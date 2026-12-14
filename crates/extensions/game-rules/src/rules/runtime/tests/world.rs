@@ -560,6 +560,34 @@ fn a_teams_spawn_rule_keeps_its_spawns_to_the_nearest_locations() {
     assert_eq!(s.lock().spawn_filter(&m, 0), None, "team 0 has no rule");
 }
 
+/// A Slayer pick must not count a nearby Oddball initial location.
+#[test]
+fn a_spawn_uses_the_scripts_mode_and_the_players_first_spawn_flag() {
+    use std::collections::BTreeSet;
+    const BASE: u32 = SCNR + 0x800;
+    let ir = ::rules::compile(LINES).unwrap();
+    let (mut m, s, _) = world(&ir, &[([9.0, 0.0, 0.0], TERRITORY, 8)], [[0.0; 3], [5.0, 0.0, 0.0]]);
+    let starts = map::scenario_layout::block(forge_doc::BlockKind::StartingLocations);
+    m.put_u32(SCNR + starts.offset, 6).put_u32(SCNR + starts.offset + 4, BASE);
+    // 0 blank, 1 every game, 2 Slayer initial, 3 Oddball initial,
+    // 4 Slayer respawn, 5 Oddball initial or Slayer respawn.
+    for (i, mode, phase) in [(1, 12, 0), (2, 2, 1), (3, 3, 1), (4, 2, 2), (5, 3, 1)] {
+        let at = BASE + i * starts.stride;
+        for k in 0..4 {
+            m.put_u16(at + 0x14 + 2 * k, mode).put_u16(at + 0x1c + 2 * k, phase);
+        }
+    }
+    m.put_u16(BASE + 5 * starts.stride + 0x16, 2).put_u16(BASE + 5 * starts.stride + 0x1e, 2);
+    s.lock().start(&m, false);
+    let work = tick(&s, &mut m, 1).unwrap();
+    run(&s, &m, work, true);
+    let player = Datums::<Player>::at(PLAYERS).get_absolute(&m, 0).unwrap().unwrap();
+    player.set_flags(&mut m, 9).unwrap();
+    assert_eq!(s.lock().spawn_filter(&m, 0).unwrap().live, BTreeSet::from([0, 1, 2]));
+    player.set_flags(&mut m, 1).unwrap();
+    assert_eq!(s.lock().spawn_filter(&m, 0).unwrap().live, BTreeSet::from([0, 1, 4, 5]));
+}
+
 const SIDES: &str = r#"
 rules "Sides" 1
 type slayer

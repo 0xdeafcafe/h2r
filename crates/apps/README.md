@@ -1,6 +1,6 @@
 # crates/apps
 
-What links a binary: the composition root, the desktop shell, the `h2` command line, the editor and the embedded hosts for Apple devices and the Xbox. An app crate may depend on every other domain and nothing depends on it, so this is where the whole game is wired together. The rules are in [crate-structure.md](../../docs/dev/crate-structure.md) and are checked by `scripts/crate-graph.py layers --check`.
+What links a binary: the composition root, the desktop shell, the `h2` command line, the editor and the embedded hosts for Apple devices and the Xbox. An app crate may depend on every other domain and nothing depends on it, so this is where the whole game is wired together. The rules are in [crate-structure.md](../../docs/dev/crate-structure.md) and are checked by `cargo xtask crate-graph layers --check`.
 
 | Crate | What it is |
 |---|---|

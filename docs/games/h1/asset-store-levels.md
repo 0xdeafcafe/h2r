@@ -1,6 +1,6 @@
 # Halo 1 levels in the tag store
 
-Status: Built ([asset-store.md](asset-store.md) is the store). The Xbox disc import is written and not run on real data; the Custom Edition import is run.
+Status: Built ([asset-store.md](asset-store.md) is the store).
 Code: `crates/games/h1-convert/src/level.rs`, `crates/games/h1-convert/src/convert/multiplayer.rs`, `crates/games/h1-campaign/src/lib.rs` (`convert_set`), `crates/apps/cmd-h1/src/h1_store_import.rs`.
 Switch: none.
 
@@ -29,11 +29,17 @@ The disc executables and exported Halo 2 script tables supply the script catalog
 | a BSP descriptor of the scenario | one `Bsp` field; the build fills its three words |
 | a tag the conversion built or edited | `halo1\<its name>.<group>`: a reference to it is a `Ref` |
 | a shared Halo 2 tag | its retail key: a reference to it is a Halo 2 template, listed in `LevelTags::templates` |
-| a datum word of the scenario's scripts | a `Ref`; the scenario's words are read untyped, as `h1_convert::scratch` reads them |
+| a datum word of the scenario's scripts | a `Ref` found by the untyped word scan in `h1_convert::scratch` |
+| a [recorded animation](campaign/scripts-levels.md#level-data-the-scripts-name) | a `Data` relocation for the stream at `+0x2c` of each `0x34`-byte row in `scnr +0x110`. The scan skips the stream so input bytes matching a tag datum remain intact. |
 
 The builder assembles the simulation table and sound gestalt from the selected
 tags ("Per asset, per level, per build"). A datum that is no tag of the
 set is an error naming the tag and the field.
+
+The object converter marks temporary object, audio and cyclic references
+with the low twelve bits of their slot in the salt. Installed tag salts add
+the map's salt base to the slot. The two encodings stay distinct as a
+campaign grows through thousands of tags. See `h1-objects/src/convert.rs`.
 
 The import runs three steps per source (the table in
 [asset-store.md](asset-store.md), "Import CLI"). The level step runs only

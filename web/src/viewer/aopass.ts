@@ -27,6 +27,13 @@ export function skipsOcclusion(o: THREE.Object3D): boolean {
   return mats.length > 0 && mats.every((m) => m.transparent && !m.depthWrite);
 }
 
+/** The occlusion is worked out and denoised at this share of the picture's
+ *  size each way and upsampled where it is applied: it is soft (a radius of
+ *  a metre or so, then a blur), so the picture differs by less than the
+ *  frame-to-frame noise of the sampling, for about a
+ *  third of the pass's time. */
+export const AO_SCALE = 0.5;
+
 export class LevelAoPass extends GTAOPass {
   /** `depth`: the scene's depth, as the composer's render target holds it
    *  (each of its two targets has its own; the one read is used). */
@@ -49,6 +56,15 @@ export class LevelAoPass extends GTAOPass {
         }
       });
     };
+  }
+
+  override setSize(width: number, height: number) {
+    super.setSize(width, height);
+    const w = Math.max(1, Math.ceil(width * AO_SCALE)), h = Math.max(1, Math.ceil(height * AO_SCALE));
+    this.gtaoRenderTarget.setSize(w, h);
+    this.pdRenderTarget.setSize(w, h);
+    this.gtaoMaterial.uniforms.resolution!.value.set(w, h);
+    this.pdMaterial.uniforms.resolution!.value.set(w, h);
   }
 
   override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean) {

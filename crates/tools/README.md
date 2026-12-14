@@ -1,6 +1,6 @@
 # crates/tools
 
-The tools domain is offline work on game data: the UI-free cores of the editor's tools, and the profiler. Nothing here hooks a running guest. A crate here may depend on its own domain and on `formats`, `recompiler`, `runtime`, `platform`, `engine` and `live`; only `apps` may depend on it. Tests that read a disc are `#[ignore]`d and take the disc paths from `H2_DISC`. The rules are checked by `python3 scripts/crate-graph.py layers --check` and set out in [crate-structure](../../docs/dev/crate-structure.md).
+The tools domain is offline work on game data: the UI-free cores of the editor's tools, and the profiler. Nothing here hooks a running guest. A crate here may depend on its own domain and on `formats`, `recompiler`, `runtime`, `platform`, `engine` and `live`; only `apps` may depend on it. Tests that read a disc are `#[ignore]`d and take the disc paths from `H2_DISC`. The rules are checked by `cargo xtask crate-graph layers --check` and set out in [crate-structure](../../docs/dev/crate-structure.md).
 
 | Crate | What it is |
 |---|---|

@@ -156,7 +156,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 ## Development (`dev/`)
 
 - [project-architecture.md](dev/project-architecture.md) covers shared imports, runtime boundaries, expansion ownership and the path to zero dependency exceptions.
-- [buck.md](dev/buck.md): the Buck2 build on Linux: the devenv shell, `.buckconfig.local`, the generated BUCK files (`scripts/update-buck.py`), Reindeer fixups, the SteamOS sysroot mode
+- [buck.md](dev/buck.md): the Buck2 build on Linux: the devenv shell, `.buckconfig.local`, the generated BUCK files (`scripts/buck`), Reindeer fixups, the SteamOS sysroot mode
 - [build-speed.md](dev/build-speed.md): the Rust build and test loop: the dev profile, grouped integration tests (`tests/it.rs`), building many worktrees (target directories, the cache), `cargo xtask` (the affected packages, the test ledger, one nextest run per branch); the measurement plan and what is left
 - [xbe-ci.md](dev/xbe-ci.md): the CI check of the generated C from the retail XBE alone: emit, the clang module at `H2_OPT=0`, emit's disc tests and a boot with no DVD
 - [render-parity.md](dev/render-parity.md): `scripts/render-parity`: capture frames per map and view from a build, compare them with D3D-path reference frames (Git LFS, `docs/images/parity/`) into a worst-first report
@@ -465,6 +465,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [Telemetry precision and replay measurements](live/live-telemetry/notes/2026-11-19-telemetry-precision.md) for the Live v8 stream: the workload, byte counts per player and the finished-archive limits.
 - [Grenade trajectories](live/live-telemetry/notes/grenade-trajectories.md) compares the telemetry viewer’s grenade arcs with recorded Lockout projectiles.
 - [Live and co-op detail](live/notes/2026-11-26-live-coop-detail.md): the detail moved off the Live and co-op pages.
+- [3D viewer render performance](live/notes/2026-12-14-viewer-perf.md): where the frame goes, the paused and static-shadow changes, bench numbers and what was left undone.
 - [xdash.md](live/web/xdash.md): the 3D replica of the original Xbox dashboard from the retail numbers, its frame, interfaces and limits (partly built); its topic pages: [engine](live/web/xdash/engine.md) (camera, wall, materials, parts, levels), [type](live/web/xdash/type.md), [main menu](live/web/xdash/main-menu.md), [Games screen](live/web/xdash/games.md), [account List](live/web/xdash/accounts.md), [code level](live/web/xdash/code.md) (create account), [ACCOUNT screen](live/web/xdash/account.md) (Live Today), [FRIENDS and MESSAGES screens](live/web/xdash/friends.md) (their rows, states, actions and status lines), [Settings screen](live/web/xdash/settings.md), [Audio CD player](live/web/xdash/cd-player.md) (the install on the TV) and [overlays](live/web/xdash/overlays.md) (layer, keyboard, message, wait)
 - [dash-concepts.md](live/web/dash-concepts.md): the Live dashboard as it is now: the orb, the menu blades, the Games screen and its Halo 2 panel
 - The [xdash screens skill](../.claude/skills/xdash-screens/SKILL.md) guides coding agents through designing and building a screen of the dashboard replica: the retail data first, mocks for sign-off, then slices.

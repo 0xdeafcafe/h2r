@@ -46,7 +46,7 @@ use crate::{Error, Result};
 
 /// The converter version, in every inputs hash. Raise it when a conversion
 /// changes what it writes.
-pub const CONVERTER: u32 = 55;
+pub const CONVERTER: u32 = 57;
 
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.
@@ -474,10 +474,8 @@ impl Resolver<'_> {
                 .map(Some)
                 .ok_or_else(|| Error::Invalid(format!("unresolved tree datum {id:?}")));
         }
-        const SOUND: u32 = 0xfffc_0000;
-        const LOOP: u32 = 0xfffb_0000;
-        match id.0 & 0xffff_0000 {
-            SOUND => {
+        match id {
+            t if t == crate::convert::sound(t.index()) => {
                 let name = self
                     .tree
                     .sounds
@@ -486,7 +484,7 @@ impl Resolver<'_> {
                     .ok_or_else(|| Error::Invalid(format!("unresolved sound datum {id:?}")))?;
                 return Ok(Some(key::key(FourCC(*b"snd!"), name)?));
             }
-            LOOP => {
+            t if t == crate::convert::looping(t.index()) => {
                 let name = self
                     .tree
                     .loops

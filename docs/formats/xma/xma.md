@@ -23,7 +23,7 @@ flowchart LR
 | Scale factors | `read_scale_factors` | First subframe: start value plus differences; later: last factors mapped to the new bands plus run-level corrections |
 | Coefficients | `read_coefficients` | Magnitudes four, two or one at a time with signs, then run-level pairs |
 | Transform | `transform::HalfImdct`, `overlap` | Band gain `10^((step - (max - sf) * sf_step) / 20)`, DCT-IV by N/2 complex FFT, sine-window overlap over the shorter neighbour |
-| Trim | `Decoder::push_packet` | First frame's start trim (512) and last frame's end trim cut |
+| Trim | `Decoder::push_packet` | Bitstream start and end trims. `decode_with_start` accepts a container start within each stream’s first frame and keeps the end trim |
 
 Band edges come from 28 fixed frequencies and the next nominal rate (24, 32, 44.1 or 48 kHz) at or above the stream's.
 

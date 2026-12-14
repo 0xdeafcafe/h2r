@@ -240,6 +240,11 @@ with `H2_AGENT` set serves the same API ([agent-api.md](../../extensions/agent/a
 `--serve` gets the API on a real window and GPU. The Aqua LaunchAgent
 runs the host in the logged-in user's graphical session.
 
+When `--level` matches a Halo 2 disc header, the game skips automatic Halo 1
+and Halo 3 conversion for that run. Menu and imported-level runs keep
+[the usual import at startup](import.md#at-start). The host's explicit
+`--own-data` installation is separate.
+
 A `--serve` run of a level can go back to the main menu as a player
 would, with [`game.menu`](../../extensions/agent/agent-api.md#returning-to-the-main-menu), to
 measure the menu after the level:
@@ -408,7 +413,9 @@ match's `map`, a batch's `maps`, else its match's `map`; a sweep's batch's,
 plus the sweep's `confirm_maps`) the client
 uploads `bots/<map>.<bsp>.bots` and `.vis` from the data root, up to 64
 files and 60 MiB (`bots::cache::file_name`, `bots::vis::file_name`,
-`simbench::bot_data`). A map whose `<map>.0.bots` is missing is refused
+`simbench::bot_data`; the files are named by the map's nav key, so a
+qualified name such as `halo1/beavercreek` ships `halo1_beavercreek` and
+never Halo 2's `beavercreek`, `bots::cache::nav_key_of`). A map whose `<map>.0.bots` is missing is refused
 on the driving Mac, naming `h2 bots nav <map>`: a sim never builds a mesh,
 and bots without one stand still, so the benchmark would measure an empty
 match. The host keeps the uploaded keys to `bots/<plain name>.bots|.vis`

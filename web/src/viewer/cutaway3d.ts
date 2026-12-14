@@ -103,6 +103,12 @@ export class CutawayMaterials {
     objects.uRevealHolo.value = frame.objectsRadius === 0 ? 0 : frame.holo;
   }
 
+  /** The level's sweep state, for what is drawn once and kept (the static shadow). */
+  revealKey(): string {
+    const u = this.reveal.level;
+    return `${u.uReveal.value.toArray().join(",")}|${u.uRevealBand.value}|${u.uRevealCell.value}|${u.uRevealHolo.value}`;
+  }
+
   clearReveal() {
     this.reveal.level.uReveal.value.w = this.reveal.objects.uReveal.value.w = -1;
   }

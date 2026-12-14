@@ -154,17 +154,146 @@ fn spotlight_shader() -> String {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn spotlight_points_forward_gpu() {
+    let list = bytes(&[spotlight()], [0.0; 3], None, false, None, None);
+    if let Some([front, behind, away, _]) = light_samples(spotlight_shader(), &list) {
+        check_spotlight(front, behind, away);
+    }
+}
+
+// Exercise both layers of the real shadow combiner at the authored angle.
+// The test supplies their visibility through the receiver coordinates.
+fn controlled_sun_maps() -> String {
+    let mut source = wgsl().replace("@group(0) @binding(5) var<uniform> xps_sun:", "var<private> xps_sun:");
+    let start = source.find("fn xps_sun_map_lit(").unwrap();
+    let end = source.find("fn xps_sun_shadow_at(").unwrap();
+    source.replace_range(start..end, r#"
+fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> f32 {
+    return select(at.x, at.y, k == 1);
+}
+"#);
+    source
+}
+
+fn authored_sun_shader() -> String {
+    let mut source = controlled_sun_maps();
+    source.push_str(r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+fn sun_delta(original: f32, terrain: f32, moving: f32) -> f32 {
+    let up = vec3f(0.0, 0.0, 1.0);
+    let s = vec4f(0.0, 0.0, 0.0, original);
+    let sun = h3_sun_sample(s, s, vec4f(original), vec4f(0.0), vec4f(1.0), vec3f(terrain, moving, 0.0), up, true);
+    return h3_sun_irradiance(vec3f(2.0), sun, up, false).r - 2.0;
+}
+@compute @workgroup_size(1) fn main() {
+    xps_sun.off.w = 1.0;
+    xps_sun.light = vec4f(0.0, 0.0, 1.0, 0.35);
+    xps_sun.split = vec4f(2.0, 3.0, 0.0, 0.0);
+    samples = vec4f(sun_delta(1.0, 1.0, 1.0), sun_delta(1.0, 1.0, 0.0),
+                    sun_delta(1.0, 0.0, 1.0), sun_delta(0.0, 1.0, 1.0));
+}
+"#);
+    source
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn authored_angle_uses_both_live_shadow_maps_and_relits_original_shade_gpu() {
+    let up = [0.0, 0.0, 1.0];
+    let day = crate::day::Day { from: up, to_sun: up, tint: [1.0; 3] };
+    let direct = std::f32::consts::PI * level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT;
+    let list = bytes(&[spotlight()], [0.0; 3], None, true, Some(day), Some([direct; 3]));
+    let Some([open, caster, terrain, relit]) = light_samples(authored_sun_shader(), &list) else { return };
+    assert!(close(open, 0.0), "open delta {open}");
+    assert!(close(caster, -direct), "moving caster delta {caster}");
+    assert!(close(terrain, -direct), "static caster delta {terrain}");
+    assert!(close(relit, direct), "relit delta {relit}");
+}
+
+// A weak red source and two bright channels. The green reflection,
+// Phong bands and Cook highlight must disappear in shade, then follow
+// a live sun turned onto an originally dark receiver.
+fn specular_sun_shader() -> String {
+    let mut source = controlled_sun_maps();
+    source.push_str(include_str!("cook_torrance.wgsl"));
+    source.push_str(r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@compute @workgroup_size(1) fn main() {
+    let up = vec3f(0.0, 0.0, 1.0);
+    let east = vec3f(1.0, 0.0, 0.0);
+    let key = vec4f(0.0, 0.0, 0.0, 1.0);
+    let z = vec4f(0.0);
+    let c = H3Cook(vec4f(1.0, 0.5, 0.0, 1.0), vec4f(1.0, 1.0, 1.0, 0.0), vec4f(0.08));
+    xps_sun.off.w = 1.0;
+    xps_sun.light = vec4f(up, 0.35);
+    xps_sun.split = vec4f(2.0, 3.0, 0.0, 0.0);
+    let shade = h3_sun_sample(key, key, vec4f(1.0), z, vec4f(1.0), vec3f(0.0, 1.0, 0.0), up, true);
+    let env = h3_sun_irradiance(vec3f(H3_RAY_IRRADIANCE), shade, up, false);
+    let bands = h3_phong_bands(shade, up, 0.2820948 * 0.1, 0.4886025 * vec3f(0.1, 1.0, 1.0));
+    let spec = h3_cook(c, vec3f(0.5), 1.0, up, up, up, key, key, vec4f(1.0), z, shade);
+    xps_sun.light = vec4f(east, 0.35);
+    let live = h3_sun_sample(z, z, z, z, vec4f(1.0), vec3f(1.0), east, true);
+    let lit = h3_sun_irradiance(vec3f(0.0), live, east, false);
+    let phong = h3_phong_bands(live, east, 0.0, vec3f(0.0));
+    let cook = h3_cook(c, vec3f(0.5), 1.0, east, east, east, z, z, z, z, live);
+    samples = vec4f(shade.removed.r, abs(env.g) + abs(bands.g) + abs(spec.g), lit.g, min(phong.g, cook.g));
+}
+"#);
+    source
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn reflections_and_highlights_follow_the_same_live_sun_gpu() {
+    let up = [0.0, 0.0, 1.0];
+    let day = crate::day::Day { from: up, to_sun: up, tint: [1.0; 3] };
+    let k = std::f32::consts::PI * level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT;
+    let list = bytes(&[spotlight()], [0.0; 3], None, true, Some(day), Some([0.1 * k, k, k]));
+    let Some([red, shade, reflection, highlights]) = light_samples(specular_sun_shader(), &list) else { return };
+    assert!(close(red, 0.1) && close(shade, 0.0), "removed {red}, shade {shade}");
+    assert!(close(reflection, k) && highlights > 0.0, "reflection {reflection}, highlights {highlights}");
+}
+
+fn fogged_lamps_shader() -> String {
+    let mut source = wgsl();
+    source.push_str(r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@compute @workgroup_size(1) fn main() {
+    let x = vec3f(1.0, 0.0, 0.0);
+    let lamp = h3_lights_plain(x, -x);
+    let transmit = vec3f(1.0, 0.5, 0.0);
+    let air = vec3f(0.0, 0.125, 0.25);
+    let base = h3_surface_radiance(vec3f(0.25), lamp, 2.0, transmit, air, false);
+    let glow = h3_surface_radiance(vec3f(0.25), lamp, 2.0, transmit, air, true);
+    samples = vec4f(base, glow.b);
+}
+"#);
+    source
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_atmosphere_attenuates_the_lamp_and_the_surface_together() {
+    let list = bytes(&[spotlight()], [0.0; 3], None, false, None, None);
+    let Some([clear, haze, opaque, glow]) = light_samples(fogged_lamps_shader(), &list) else { return };
+    let lit = 0.25 + (25.0 / 27.0) / 2.0;
+    assert!(close(clear, lit) && close(haze, 0.5 * lit + 0.125), "{clear} {haze}");
+    assert!(close(opaque, 0.25), "fully obscured surface shows only air: {opaque}");
+    assert!(close(glow, 0.0), "fully obscured addition contributes nothing: {glow}");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn light_samples(source: String, list: &[u8]) -> Option<[f32; 4]> {
     use wgpu::util::DeviceExt;
 
     let Ok(ctx) = gfx::GfxContext::headless() else {
-        eprintln!("no wgpu adapter; skipping spotlight dispatch");
-        return;
+        eprintln!("no wgpu adapter; skipping light dispatch");
+        return None;
     };
     let device = &ctx.device;
-    let label = Some("spotlight direction");
+    let label = Some("surface light samples");
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label,
-        source: wgpu::ShaderSource::Wgsl(spotlight_shader().into()),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label,
@@ -176,7 +305,7 @@ fn spotlight_points_forward_gpu() {
     });
     let lights = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label,
-        contents: &bytes(&[spotlight()], [0.0; 3], None, false, None),
+        contents: list,
         usage: wgpu::BufferUsages::STORAGE,
     });
     let output = device.create_buffer(&wgpu::BufferDescriptor {
@@ -209,10 +338,10 @@ fn spotlight_points_forward_gpu() {
     encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, 16);
     ctx.queue.submit([encoder.finish()]);
     let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |result| result.expect("map spotlight samples"));
-    device.poll(wgpu::PollType::wait_indefinitely()).expect("poll spotlight samples");
-    let [front, behind, away, _]: [f32; 4] = bytemuck::pod_read_unaligned(&slice.get_mapped_range().unwrap());
-    check_spotlight(front, behind, away);
+    slice.map_async(wgpu::MapMode::Read, |result| result.expect("map light samples"));
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("poll light samples");
+    let samples = bytemuck::pod_read_unaligned(&slice.get_mapped_range().unwrap());
+    Some(samples)
 }
 
 /// A light that adds nothing, or reads no constants, or has no shape the
@@ -241,6 +370,16 @@ fn record(b: &[u8], i: usize) -> GpuLight {
     bytemuck::pod_read_unaligned(&b[at..at + std::mem::size_of::<GpuLight>()])
 }
 
+#[test]
+fn the_sun_follows_the_day_before_the_first_scene_light() {
+    let up = [0.0, 0.0, 1.0];
+    let day = crate::day::Day { from: up, to_sun: up, tint: [1.0; 3] };
+    let list = bytes(&[sphere_light([1.0; 3])], [0.0; 3], None, true, Some(day), Some([3.0, 2.0, 0.5]));
+    assert_eq!(HEAD_BYTES, 80);
+    assert_eq!(bytemuck::pod_read_unaligned::<[f32; 4]>(&list[64..80]), [3.0, 2.0, 0.5, 1.0]);
+    assert_eq!(record(&list, 0).position[2], 1.0);
+}
+
 /// The list puts the nearest lights first and holds at most
 /// [`MAX_LIGHTS`]; a light's shadow record is named only when live.
 #[test]
@@ -248,17 +387,17 @@ fn the_list_is_nearest_first_and_names_shadows_only_when_live() {
     let at = |handle: u32, x: f32| Light { handle, position: [x, 0.0, 0.0], ..sphere_light([1.0; 3]) };
     let lights = vec![at(1, 5.0), at(2, 1.0), at(3, 3.0)];
     let slots: HashMap<u32, u32> = [(3, 4)].into_iter().collect();
-    let off = bytes(&lights, [0.0; 3], Some(&slots), false, None);
+    let off = bytes(&lights, [0.0; 3], Some(&slots), false, None, None);
     assert_eq!(head(&off), [3, 0, 0, 0]);
     assert_eq!(off.len(), HEAD_BYTES as usize + 3 * std::mem::size_of::<GpuLight>());
     assert_eq!([0, 1, 2].map(|i| record(&off, i).position[0]), [1.0, 3.0, 5.0]);
     assert_eq!(record(&off, 1).shadow[0], 0.0);
-    let live = bytes(&lights, [0.0; 3], Some(&slots), true, None);
+    let live = bytes(&lights, [0.0; 3], Some(&slots), true, None, None);
     assert_eq!(head(&live), [3, 1, 0, 0]);
     assert_eq!(record(&live, 1).shadow[0], 5.0, "record 4, plus one");
     assert_eq!(record(&live, 0).shadow[0], 0.0, "light 2 has no record");
     let many: Vec<Light> = (0..MAX_LIGHTS as u32 + 5).map(|i| at(i, i as f32)).collect();
-    let b = bytes(&many, [0.0; 3], None, false, None);
+    let b = bytes(&many, [0.0; 3], None, false, None, None);
     assert_eq!(head(&b)[0] as usize, MAX_LIGHTS);
     assert!(b.len() as u64 <= H3_LIGHTS);
     // The record carries the constants dynamic_light reads.
@@ -346,27 +485,40 @@ fn the_sun_share_rises_over_its_cosines() {
     assert!(close(sun_share([(1.0 - mid * mid).sqrt(), 0.0, mid], s), 0.5));
 }
 
-/// Lit at a strength of 1 the texel is retail's; in shadow its sun's
-/// clamped cosine goes, and a dominant light that is not the sun keeps
-/// its baked shade.
+/// The page and probe extract the directional source in their own bases.
 #[test]
-fn the_live_sun_closes_on_retail_and_removes_the_shadowed_sun() {
+fn only_the_suns_share_of_the_dominant_light_is_removed() {
     use level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT;
     let sun = [0.0, 0.0, 1.0];
     let t = texel(sun, 2.0);
-    let n = [0.0, 0.0, 1.0];
-    assert_eq!(sun_live(&t, n, sun, 1.0, 1.0), [0.0; 3]);
-    let shade = sun_live(&t, n, sun, 0.0, 1.0);
-    assert!(close(shade[0], -std::f32::consts::PI * HALO3_DOMINANT * 2.0), "{shade:?}");
+    let stored = stored_sun(&t, sun, sun, false);
+    assert!(close(stored[0], std::f32::consts::PI * HALO3_DOMINANT * 2.0));
+    assert!(close(stored_sun(&t, sun, sun, true)[0], 2.125));
     let lamp = texel(unit([1.0, 0.0, 0.2]), 2.0);
-    assert_eq!(sun_live(&lamp, n, sun, 0.0, 1.0), [0.0; 3]);
+    assert_eq!(stored_sun(&lamp, sun, sun, false), [0.0; 3]);
 }
 
-/// The family's module with the lights in it parses and validates, the
-/// world's and the objects' (whose fragment stage is the world's).
+#[test]
+fn weak_sun_cannot_remove_a_brighter_aligned_light() {
+    // Guardian sky light, with a brighter dominant at the same angle.
+    let sun = unit([0.355, 0.727, 0.588]);
+    let direct = [0.035956282, 0.028302869, 0.019162439];
+    let k = std::f32::consts::PI * level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT;
+    let t = texel(sun, 0.294 / k);
+    let page = bounded_stored_sun(&t, sun, sun, false, direct);
+    let probe = bounded_stored_sun(&t, sun, sun, true, direct);
+    for i in 0..3 {
+        assert!(close(page[i], direct[i]), "{page:?}");
+        assert!(close(probe[i], direct[i] / k * 1.0625), "{probe:?}");
+    }
+    assert_eq!(bounded_stored_sun(&t, sun, sun, false, [0.0; 3]), [0.0; 3]);
+    let weak = texel(sun, 0.01);
+    assert_eq!(bounded_stored_sun(&weak, sun, sun, false, direct), stored_sun(&weak, sun, sun, false));
+}
+
 #[test]
 fn the_family_with_its_lights_is_valid_wgsl() {
-    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader()] {
+    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader(), authored_sun_shader(), specular_sun_shader(), fogged_lamps_shader()] {
         let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
             .validate(&module)
@@ -433,6 +585,6 @@ fn the_water_keeps_the_nearest_lights_up_to_the_cap() {
 fn the_waters_list_is_written_with_the_familys_records() {
     let pool = box_at([0.0; 3], [1.0, 1.0, 0.0]);
     let taken = for_water(&[lamp(1, [0.5, 0.5, 1.0], 3.0), lamp(2, [0.5, 0.5, 90.0], 3.0)], &[pool]);
-    let bytes = bytes(&taken, [0.0; 3], None, false, None);
+    let bytes = bytes(&taken, [0.0; 3], None, false, None, None);
     assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 1);
 }

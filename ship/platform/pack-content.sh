@@ -103,7 +103,7 @@ if [ -n "$halo1$halo3" ]; then
       if [ -d "$data/$name" ]; then mv "$data/$name" "$stage/"; fi
     done
   fi
-  generation=$(python3 -I -c 'import uuid; print(uuid.uuid4().hex)')
+  generation=$(uuidgen | tr -d - | tr A-Z a-z)
   printf 'v1 %s%s\n' "$generation" "$games" > "$stage/device-imports"
 fi
 if [ -n "$(find "$stage" -type l -print -quit)" ]; then

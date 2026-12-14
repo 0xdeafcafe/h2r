@@ -134,7 +134,7 @@ if [[ "$target" == quest* ]]; then
       *) h2_die "the selected device is not a Quest" ;;
     esac
   fi
-  if [ "$action" = check ]; then exec python3 -I "$dir/check_launch.py"; fi
+  if [ "$action" = check ]; then exec "$dir/quest-tools.sh" check-launch; fi
   if [ "$action" = data ]; then exec "$dir/push-game.sh"; fi
   if [ "$action" = debug ]; then
     pid=$(adb shell pidof -s "$bundle" | tr -d '\r') || pid=
@@ -158,7 +158,7 @@ if [[ "$target" == quest* ]]; then
       [ "$action" = install ] || exit 0
       "$dir/push-game.sh" --install
       adb shell am start -W -n "$bundle/android.app.NativeActivity"
-      exec python3 -I "$dir/check_launch.py" --after-install
+      exec "$dir/quest-tools.sh" check-launch --after-install
     else
       "$dir/build.sh"
       if [ "$action" = kit ]; then exec "$dir/kit.sh" --viewer; fi

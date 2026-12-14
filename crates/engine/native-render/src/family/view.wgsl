@@ -46,6 +46,13 @@ fn h1_position(p: vec3<f32>) -> vec4<f32> {
     let w = h1_clamp_away(r.w);
     let n = vec2<f32>(2.0 * xy.x / frame.viewport.x - 1.0, 1.0 - 2.0 * xy.y / frame.viewport.y);
     let lo = frame.clip.x;
+    // mirror::inputs uses a negative range start to mark an oblique
+    // near plane. Like xvs_fixup, let the rasterizer clip at that plane.
+    // Here c2 is still homogeneous, before the viewport transform. W
+    // remains the stored depth. Clamped sky draws keep their own rule.
+    if (lo < 0.0 && frame.clip.z == 1.0) {
+        return vec4<f32>(n * w, r.z, w);
+    }
     let hi = frame.clip.y;
     let z = select(hi / (hi - lo) * (w - lo), 0.5 * w, frame.clip.z == 2.0);
     return vec4<f32>(n * w, z, w);

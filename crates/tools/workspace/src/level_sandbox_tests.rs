@@ -369,6 +369,14 @@ fn fixture(name: &str) -> Fx {
     )
     .unwrap();
     rec.set("multiplayer_globals", as_ref(&mulg)).unwrap();
+    // An imported cast remaps material indices against the shared palette.
+    rec.set(
+        "materials",
+        block(def, "materials", 1, |_, material| {
+            material.set("name", Val::String(tags::defs::Str::Text("default".into()))).unwrap();
+        }),
+    )
+    .unwrap();
     let matg_v = variant(repo.put(&tag_of(&matg, &rec)).unwrap());
     repo.put_manifest(
         &tags::repo::store::Manifest {
@@ -1441,8 +1449,8 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
     );
     // The game's Sandbox rows list these: the set's resolved sandboxes.
     let offered = levels.offered();
-    assert_eq!(offered, fx.set.sandboxes.iter().map(|s| s.id.clone()).collect::<Vec<_>>());
-    assert!(offered.iter().any(|s| s == "aa") && offered.iter().any(|s| s == "bb"), "{offered:?}");
+    assert_eq!(offered.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["aa", "bb"]);
+    assert!(offered.iter().all(|s| s.multiplayer_player && s.campaign_player));
     let id = levels.id("a10", "aa").unwrap().unwrap();
     assert!(!fx.images.exists() || std::fs::read_dir(&fx.images).unwrap().count() == 0);
     let img = levels.image("a10", "aa").unwrap().unwrap();
@@ -1733,6 +1741,40 @@ fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox(
     // Halo 2's health model with the same rows: gameplay aa.
     let b = fx.assemble("a10", &mixed("bb", "bb", "bb", "aa", "aa", "bb")).unwrap();
     assert_eq!(b.entry.unwrap().health, "halo2");
+}
+
+#[test]
+fn level_sandbox_multiplayer_build_uses_a_campaign_only_hud() {
+    let mut fx = fixture("campaign_only_hud");
+    let donor = k("bipd", r"b\solo");
+    let hud = k("nhdt", r"b\solo_hud");
+    let def = def_of(donor.group).unwrap();
+    let mut unit = default_record(def);
+    unit.set(
+        "unit.hud_interfaces",
+        block(def, "unit.hud_interfaces", 1, |_, r| r.set("hud_interface", as_ref(&hud)).unwrap()),
+    )
+    .unwrap();
+    let mut repo = TagRepo::open(&fx.root).unwrap();
+    repo.put(&tag_of(&donor, &unit)).unwrap();
+    repo.put(&tag_of(&hud, &default_record(def_of(hud.group).unwrap()))).unwrap();
+
+    let bb = BB.replace(r"b\mp'", r"b\missing'").replace(r"b\camp'", r"b\solo'");
+    fx.set = resolve(
+        vec![Sandbox::parse("aa", AA).unwrap(), Sandbox::parse("bb", &bb).unwrap()],
+        &keys(&fx.root),
+    )
+    .unwrap();
+    assert!(fx.set.get("bb").is_none());
+    let levels = SandboxLevels::new(fx.root.clone(), fx.images.clone(), fx.set.clone(), Vec::<crate::Loaded>::new());
+    let bb = levels.offered().into_iter().find(|s| s.id == "bb").unwrap();
+    assert!(bb.campaign_player && !bb.multiplayer_player);
+    let sandbox = mixed("bb", "aa", "aa", "aa", "aa", "aa");
+    let built = fx.assemble("a10", &sandbox).unwrap();
+    let mut map = fx.map(&built);
+    assert_eq!(representations(&mut map)[2].0.as_deref(), Some(r"a\mp"));
+    assert!(names(&map).contains(r"b\solo_hud"));
+    assert!(!fx.assemble("a10", &sandbox).unwrap().built);
 }
 
 /// Halo 3's Guardian built from the machine's own tag store, under Halo 2's

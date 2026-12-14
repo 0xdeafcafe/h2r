@@ -68,6 +68,14 @@ fn invented(parts: &[(&[u8; 4], u32)]) -> Struct {
 
 /// [`invented`] with the effect's `looping_sound` naming the `lsnd` datum.
 fn invented_looping(parts: &[(&[u8; 4], u32)], looping: Option<u32>) -> Struct {
+    invented_with_parts(parts, looping, |_, _| {})
+}
+
+fn invented_with_parts(
+    parts: &[(&[u8; 4], u32)],
+    looping: Option<u32>,
+    edit: impl Fn(&mut [u8], &H3Def),
+) -> Struct {
     let g = h3_map::def::group(FourCc::new("effe").unwrap()).expect("a Halo 3 effe definition");
     let ed = child(&g.root, "events");
     let pd = child(ed, "parts");
@@ -92,6 +100,7 @@ fn invented_looping(parts: &[(&[u8; 4], u32)], looping: Option<u32>) -> Struct {
         tagref(&mut p, pd, "type", group, *datum);
         let o = at(pd, "create_in");
         p[o..o + 2].copy_from_slice(&1u16.to_be_bytes());
+        edit(&mut p, pd);
         pb.extend(p);
     }
     mem.0.insert(LOCATIONS, vec![0u8; ld.size as usize]);
@@ -452,6 +461,54 @@ fn planned_particle_systems_are_written_and_left_out_ones_named() {
     let e = convert_with(&s, &[], &mut { sound }, Some(&plan)).unwrap();
     assert_eq!(e.parts, 1);
     assert!(e.losses.iter().any(|l| l.contains("particle system 0 left out: its size is 0")), "{:?}", e.losses);
+}
+
+fn debris(field: Option<&str>) -> Struct {
+    invented_with_parts(&[(b"bloc", 7)], None, |p, pd| {
+        put32(p, at(pd, "runtime_base_group_tag"), u32::from_be_bytes(*b"obje"));
+        let secondary = at(pd, "secondary_location_beams_index");
+        p[secondary..secondary + 2].copy_from_slice(&(-1i16).to_be_bytes());
+        put32(p, at(pd, "velocity_bounds"), 2.0f32.to_bits());
+        put32(p, at(pd, "velocity_bounds") + 4, 3.0f32.to_bits());
+        put32(p, at(pd, "velocity_cone_angle"), 0.5f32.to_bits());
+        if let Some(name) = field {
+            // A nonzero vector component, invalid group or unrepresentable flags.
+            put32(p, at(pd, name), 1.0f32.to_bits());
+        }
+    })
+}
+
+#[test]
+fn debris_uses_an_object_part_with_the_concrete_crate_reference() {
+    let key = TagKey::new(FourCC(*b"bloc"), "halo3\\debris");
+    let e = convert(&debris(None), &["leg".into()], &mut |group, datum| {
+        assert_eq!((group.to_string().as_str(), datum.index()), ("bloc", 7));
+        Part::Kept(key.group, key.clone())
+    }).unwrap();
+    assert_eq!(e.parts, 1);
+    let r = h2_record(&e);
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
+    assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"obje").into())));
+    assert_eq!(parts[0].at("create_in"), Some(&Val::Int(1)));
+    assert_eq!(parts[0].at("velocity_bounds"), Some(&Val::floats(&[2.0, 3.0])));
+    assert_eq!(parts[0].at("velocity_cone_angle"), Some(&Val::Float(0.5)));
+    assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&key));
+}
+
+#[test]
+fn debris_rejects_unrepresentable_launches_before_export_and_refuses_scenery() {
+    for field in ["velocity_orientation", "relative_offset", "relative_orientation", "flags", "runtime_base_group_tag"] {
+        let e = convert(&debris(Some(field)), &["leg".into()], &mut |_, _| panic!("converted {field}")).unwrap();
+        assert_eq!(e.parts, 0);
+        assert!(e.losses.iter().any(|l| l.contains("part bloc left out")), "{field}: {:?}", e.losses);
+    }
+    let e = convert(&debris(None), &[], &mut |_, _| panic!("missing marker")).unwrap();
+    assert!(e.losses.iter().any(|l| l.contains("outside 0 markers")));
+    let scen = TagKey::new(FourCC(*b"scen"), "halo3\\debris");
+    let e = convert(&debris(None), &["leg".into()], &mut |_, _| Part::Kept(scen.group, scen.clone())).unwrap();
+    assert_eq!(e.parts, 0);
+    assert!(e.losses.iter().any(|l| l.contains("expected a crate")));
 }
 
 /// A projectile part (a firebomb's sibling) is kept as a Halo 2 part of type

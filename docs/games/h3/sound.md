@@ -33,7 +33,7 @@ flowchart LR
 | Read a sound | `Gestalt::sound` | codec, playback, scale, pitch ranges, permutations, chunks from the map's one `ugh!` |
 | Its bytes | `resource_bytes`, `MapSet::segment_bytes` | the `snd!`'s own resource: primary part then secondary, each bounded by the `play` sizes table |
 | A permutation | `Sound::permutation_bytes` | its chunks joined: one XMA2 stream |
-| Decode | `h3_assets::sounds::convert` | compression 7 (XMA2) only; `xma::decode` per permutation |
+| Decode | `h3_assets::sounds::convert` | compression 7 (XMA2) only. Mono 22,050 Hz uses the 44,100 Hz scale-factor grid and the single chunk’s playback start. The decoded frame count must equal the declared sample span. Playback stays at 22,050 Hz without resampling. Other rates and layouts use the bitstream trims |
 | Encode | `from_pcm` | four channels mixed to stereo (front, rear of each side averaged), 5.1 by the standard downmix (L + 0.707 C + 0.707 Ls, LFE dropped), 48 kHz to 44.1 kHz, Xbox ADPCM, `CHUNK_LEN` chunks |
 | Store a sound | `SoundSource::read`, `SoundSource::convert`, `PreparedSound::store` | `snd!` header and gestalt rows as H1SD payload. At map build, `tag_writers::sounds::payload::SamplePool::place` keeps each chunk row and shares storage for byte-identical chunks within the map |
 | Store a loop | `LoopSource::read`, `LoopSource::store` | write the `lsnd` after its sound outcomes are known |
@@ -66,9 +66,11 @@ A track sound that does not convert is left null; a detail whose sound does not 
 
 A loop sound is whole permutations with no loop points; which follows which is the engine's choice. Guardian's loops carry flag bit 0 and each permutation is a whole number of 64-frame blocks, so ADPCM takes no padding and the seam is the permutation's own end (the disc test checks none pads).
 
-The export indexes populated sample resources on the disc alongside bitmap pages (`disc::resource_index`). An empty zone slot can use an indexed sound with the same path, codec, pitch ranges, permutations and chunk layout. A resource owned by another tag or a damaged local segment is an error.
+The export indexes populated sample resources on the disc alongside bitmap pages (`disc::resource_index`). `sound::samples` consults this index for a blank zone slot or a sound that owns an explicitly empty segment. The latter has the sound resource type, flags 2 and all six `play` fields set to −1, including both size indices. A conflicting owner or damaged local segment stays on the local validation path.
 
-The error list distinguishes a missing sample resource from a populated resource with an incompatible codec or permutation layout. Neither supplies audio to a built map.
+The index requires the same sound path, codec, pitch ranges, permutations and chunk layout. Each chunk must fit the assembled resource and all matching copies must agree byte for byte. Missing samples, incompatible layouts and conflicting bytes have separate errors. `disc_campaign_empty_sound_segments_require_exact_indexed_samples` checks the campaign rows and compares the jail door sound to a direct disc read.
+
+`disc_narrows_blank_sounds_require_their_own_takes` checks the indexed samples for Narrows and two ambiguous matches. The flag melee variants share their chunk layout but have different take names. The Elite and Master Chief Wraith driver entries share take names but have different sample counts. Neither permits substituting another sound.
 
 ## Sound scenery
 

@@ -498,7 +498,9 @@ fn load_map_data(
     last.seen = identity;
     let editor = last.editor.clone();
     drop(last);
-    let name = String::from_utf8_lossy(&raw[..end]).into_owned();
+    // The map's nav key: an imported level's carries its game, so it never
+    // reads or writes the files of a Halo 2 map of the same name.
+    let name = crate::sandbox::nav_key(&String::from_utf8_lossy(&raw[..end]));
     let (generation, retired) = autonav::map_loaded(&name);
     let kind = mem
         .u16(MAP_KIND)

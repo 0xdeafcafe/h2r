@@ -100,15 +100,18 @@ fn the_converter_has_a_unit_per_multiplayer_map_of_the_disc_and_takes_no_setting
     let units = conv.units(&input, &spec()).unwrap();
     let names: Vec<&str> = units.iter().map(|u| u.name.as_str()).collect();
     assert_eq!(names, crate::h3_store_import::tests::RETAIL_MULTIPLAYER);
-    assert_eq!(
-        units[0].output.as_deref(),
-        Some(
-            content::store::tags_root(&d.join("data"))
-                .join("halo3")
-                .join("sources.txt")
-                .as_path()
-        )
-    );
+    let root = content::store::tags_root(&conv.data).join("halo3");
+    std::fs::create_dir_all(root.join("levels")).unwrap();
+    let sources = root.join("sources.txt");
+    std::fs::write(&sources, b"index").unwrap();
+    let first = units[0].output.as_deref().unwrap();
+    assert_eq!(first, root.join("levels/chill.toml"));
+    assert!(!conv.output_exists(first));
+    std::fs::write(first, b"registered").unwrap();
+    assert!(conv.output_exists(first));
+    assert!(!conv.output_exists(units[1].output.as_deref().unwrap()));
+    std::fs::remove_file(sources).unwrap();
+    assert!(!conv.output_exists(first));
     assert_eq!(conv.name(), "halo3");
     assert_eq!(conv.version(), converter_version());
     assert!(!conv.kept(&spec()), "an empty data root holds no import");

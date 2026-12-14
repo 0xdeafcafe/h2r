@@ -1,6 +1,8 @@
-//! The disc's populated bitmap and sound rows. Each record names the raw resource
+//! The disc's populated bitmap, sound, render geometry and animation rows. Each record names the raw resource
 //! streams containing its bytes. Once indexed, the source's scenario,
 //! tag table and resource tables can all be dropped.
+
+mod models;
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
@@ -13,6 +15,7 @@ use crate::{Error, FourCc, H3Map, Result};
 use crate::bitmap::{Bitmap, Image, Level, Location, Span, same_picture, span_slice};
 use crate::sound::{Codec, Gestalt, PitchRange, Sound};
 
+#[derive(PartialEq, Eq)]
 struct SourceSpan {
     file: String,
     page: Page,
@@ -38,6 +41,8 @@ pub struct ResourceIndex<R> {
     files: HashMap<String, Mutex<Resources<R>>>,
     records: HashMap<String, Vec<Record>>,
     samples: HashMap<String, Vec<Samples>>,
+    models: models::Streams,
+    graphs: models::Streams,
     errors: HashMap<String, String>,
 }
 
@@ -47,6 +52,8 @@ impl<R> Default for ResourceIndex<R> {
             files: HashMap::new(),
             records: HashMap::new(),
             samples: HashMap::new(),
+            models: models::Streams::default(),
+            graphs: models::Streams::default(),
             errors: HashMap::new(),
         }
     }
@@ -62,9 +69,17 @@ impl<R: Read + Seek> ResourceIndex<R> {
 
     fn index_tags(&mut self, file: &str, map: &mut H3Map<R>) -> Result<()> {
         let ids = map.tags_of_group(FourCc::new("bitm").expect("fourcc"));
-        if !ids.is_empty() {
+        let modes = map.tags_of_group(FourCc::new("mode").expect("fourcc"));
+        let graphs = map.tags_of_group(FourCc::new("jmad").expect("fourcc"));
+        if !ids.is_empty() || !modes.is_empty() || !graphs.is_empty() {
             let zone = map.zone()?;
             let play = map.play()?;
+            if !modes.is_empty() {
+                self.models.index(file, map, &modes, &zone, &play, models::GEOMETRY);
+            }
+            if !graphs.is_empty() {
+                self.graphs.index(file, map, &graphs, &zone, &play, models::ANIMATION);
+            }
             for id in ids {
                 let Some(name) = map.tag_name(id).map(str::to_owned) else {
                     continue;
@@ -110,7 +125,7 @@ impl<R: Read + Seek> ResourceIndex<R> {
                 let Some(e) = zone.resources.get((sound.resource & 0xffff) as usize) else {
                     continue;
                 };
-                if e.is_empty() || e.parent != id || e.segment < 0 {
+                if e.parent != id || e.segment < 0 || !crate::sound::sample_resource(&zone, e) {
                     continue;
                 }
                 let Some(seg) = play.segments.get(e.segment as usize) else {
@@ -127,6 +142,7 @@ impl<R: Read + Seek> ResourceIndex<R> {
                     ),
                 ] {
                     if page < 0 && !parts.is_empty() {
+                        valid = (page, offset, size) == (-1, -1, -1);
                         break;
                     }
                     let Some(&len) = play.sizes.get(size as usize) else {
@@ -181,24 +197,54 @@ impl<R: Read + Seek> ResourceIndex<R> {
         let Some(rows) = self.samples.get(&sound.name) else {
             return Ok(None);
         };
-        let Some(row) = rows
+        let mut matching = rows
             .iter()
-            .find(|r| r.codec == sound.codec && r.ranges == sound.ranges)
-        else {
+            .filter(|r| r.codec == sound.codec && r.ranges == sound.ranges);
+        let Some(first) = matching.next() else {
             return Err(Error::NoSamples(format!(
-                "{}: populated resources have a different codec or permutation layout", sound.name
+                "{}: populated resources have a different codec or permutation layout",
+                sound.name
             )));
         };
+        // One sound can be catalogued by several levels. Repeated references
+        // to the same pages are cheap. Different spans must give identical
+        // bytes, independent of the order in which the disc was scanned.
+        let bytes = self.sample_bytes(first, &sound.name)?;
+        for other in matching {
+            if other.parts != first.parts && self.sample_bytes(other, &sound.name)? != bytes {
+                return Err(Error::NoSamples(format!(
+                    "{}: matching resources disagree on sample bytes",
+                    sound.name
+                )));
+            }
+        }
+        let mut chunks = sound
+            .ranges
+            .iter()
+            .flat_map(|r| &r.permutations)
+            .flat_map(|p| &p.chunks);
+        if bytes.is_empty()
+            || chunks.any(|c| u64::from(c.offset) + u64::from(c.size) > bytes.len() as u64)
+        {
+            return Err(Error::Page(format!(
+                "{}: indexed sound has incomplete samples",
+                sound.name
+            )));
+        }
+        Ok(Some(bytes))
+    }
+
+    fn sample_bytes(&self, row: &Samples, name: &str) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
         for (source, len) in &row.parts {
             let page = self.read(source)?;
             let part = page
                 .get(source.offset..)
                 .and_then(|tail| tail.get(..*len))
-                .ok_or_else(|| Error::Page(format!("{}: sample part outside page", sound.name)))?;
+                .ok_or_else(|| Error::Page(format!("{name}: sample part outside page")))?;
             bytes.extend_from_slice(part);
         }
-        Ok(Some(bytes))
+        Ok(bytes)
     }
 
     fn insert(
@@ -283,6 +329,91 @@ mod tests {
     use crate::bitmap::{Format, Kind};
     use crate::testing::{PageSpec, pages_blob, shared_map, tag_map};
     use std::io::Cursor;
+
+    #[test]
+    fn sound_candidates_must_agree_on_all_bytes_and_cover_the_chunks() {
+        use crate::sound::{Chunk, Permutation, XMA2};
+        let sound = Sound {
+            name: "test".into(),
+            flags: 0,
+            class: 0,
+            codec: Codec {
+                sample_rate: 1,
+                encoding: 1,
+                compression: XMA2,
+            },
+            playback: None,
+            scale: None,
+            max_play_time: 0,
+            resource: 0,
+            ranges: vec![PitchRange {
+                name: "range".into(),
+                parameters: None,
+                required: 1,
+                permutations: vec![Permutation {
+                    name: "voice".into(),
+                    skip_fraction: 0,
+                    gain: 0,
+                    sample_size: 1,
+                    chunks: vec![Chunk {
+                        offset: 1,
+                        size: 2,
+                        flags: 0,
+                        buffer_start: 0,
+                        buffer_end: 1,
+                    }],
+                }],
+            }],
+        };
+        let (blob, pages) = pages_blob(
+            &[
+                PageSpec {
+                    data: vec![0, 1, 2],
+                    deflate: false,
+                },
+                PageSpec {
+                    data: vec![0, 1, 2],
+                    deflate: true,
+                },
+                PageSpec {
+                    data: vec![0, 1, 3],
+                    deflate: false,
+                },
+            ],
+            -1,
+        );
+        let mut map = H3Map::open(Cursor::new(tag_map(&blob, &pages, &[]))).unwrap();
+        let play = map.play().unwrap();
+        let mut index = ResourceIndex::default();
+        index.add("sounds.map".into(), map).unwrap();
+        let row = |page: usize, length: usize| Samples {
+            codec: sound.codec,
+            ranges: sound.ranges.clone(),
+            parts: vec![(
+                SourceSpan {
+                    file: "sounds.map".into(),
+                    page: play.pages[page],
+                    offset: 0,
+                },
+                length,
+            )],
+        };
+        assert!(index.sound(&sound).unwrap().is_none());
+        let mut wrong = row(2, 3);
+        wrong.ranges[0].permutations[0].name = "other".into();
+        index
+            .samples
+            .insert(sound.name.clone(), vec![wrong, row(0, 3), row(1, 3)]);
+        assert_eq!(index.sound(&sound).unwrap().unwrap(), [0, 1, 2]);
+        for rows in [vec![row(0, 3), row(2, 3)], vec![row(2, 3), row(0, 3)]] {
+            index.samples.insert(sound.name.clone(), rows);
+            assert!(
+                matches!(index.sound(&sound), Err(Error::NoSamples(e)) if e.contains("disagree"))
+            );
+        }
+        index.samples.insert(sound.name.clone(), vec![row(0, 2)]);
+        assert!(matches!(index.sound(&sound), Err(Error::Page(_))));
+    }
 
     #[test]
     fn populated_rows_are_keyed_by_path_image_and_layout_and_read_their_own_pages() {

@@ -916,8 +916,11 @@ pub struct Resolved {
     /// The campaign view resolves its own player dependencies against
     /// the same inventory. Only the multiplayer view owns a second view.
     campaign: Option<std::sync::Arc<Resolved>>,
-    /// Offered sandboxes, in the set's order.
+    /// Complete player presets, in the set's order.
     pub sandboxes: Vec<Sandbox>,
+    /// The other mode's complete installations. These supply individual
+    /// axes but never answer a player or whole-preset lookup.
+    parts: Vec<Sandbox>,
     /// Mixed sandboxes added by [`Resolved::add_mix`]: found by
     /// [`Resolved::get`], never a source's owner of a tag.
     mixed: Vec<Sandbox>,
@@ -939,10 +942,9 @@ pub struct Resolved {
 /// [`Resolved::unavailable`] (a precision tag the store lacks drops only
 /// the precision). An optional character row with `keep_if_missing`
 /// becomes `keep` and still reports the missing key.
-/// A sandbox whose player unit, arms or player globals
-/// sheet the store lacks is
-/// not offered either: each such row is in [`Resolved::unavailable`], and
-/// the other sandboxes of the set resolve as before. An Elite (unit and
+/// Missing player dependencies disable the preset and bipeds for that
+/// mode. A complete installation for the other mode can still supply
+/// non-player axes. Missing keys remain in [`Resolved::unavailable`]. An Elite (unit and
 /// arms, `player.elite`) the store lacks either half of is dropped whole,
 /// each missing row listed: element 3 then takes the multiplayer unit and
 /// arms, and the sandbox is still offered.
@@ -967,6 +969,7 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
     let mut out = Resolved {
         campaign: None,
         sandboxes: Vec::new(),
+        parts: Vec::new(),
         mixed: Vec::new(),
         unoffered: Vec::new(),
         unavailable: Vec::new(),
@@ -978,27 +981,48 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
             out.unoffered.push(s.id);
             continue;
         }
-        let players: Vec<(&str, TagKey)> = [
-            if campaign { ("player.campaign", Some(&s.player_campaign)) } else { ("player.multiplayer", Some(&s.player_multiplayer)) },
-            match &s.player_campaign_arms {
-                Some(k) if campaign => ("player.campaign_arms", Some(k)),
-                _ => ("player.arms", s.player_arms.as_ref()),
-            },
-            ("player_globals", s.player_globals.as_ref()),
-        ]
-        .into_iter()
-        .filter_map(|(row, k)| Some((row, k?)))
-        .filter(|(_, k)| !store.has(k))
-        .map(|(row, k)| (row, k.clone()))
-        .collect();
-        if !players.is_empty() {
-            // No build can swap the globals' player units to tags the store
-            // lacks: the sandbox is not offered, each missing unit named.
-            for (row, k) in players {
+        let missing_player = |campaign: bool| {
+            [
+                if campaign {
+                    ("player.campaign", Some(&s.player_campaign))
+                } else {
+                    ("player.multiplayer", Some(&s.player_multiplayer))
+                },
+                match &s.player_campaign_arms {
+                    Some(k) if campaign => ("player.campaign_arms", Some(k)),
+                    _ => ("player.arms", s.player_arms.as_ref()),
+                },
+                ("player_globals", s.player_globals.as_ref()),
+            ]
+            .into_iter()
+            .filter_map(|(row, key)| Some((row, key?)))
+            .filter(|(_, key)| !store.has(key))
+            .map(|(row, key)| (row, key.clone()))
+            .collect::<Vec<_>>()
+        };
+        let missing = missing_player(campaign);
+        let parts_only = !missing.is_empty();
+        if parts_only {
+            for (row, k) in missing {
                 out.unavailable.push((s.file.clone(), row.into(), k));
             }
-            out.unoffered.push(s.id);
-            continue;
+            out.unoffered.push(s.id.clone());
+            if !missing_player(!campaign).is_empty() {
+                continue;
+            }
+            // The HUD ladder reads the unit of the requested role. For
+            // parts only, both roles refer to the installed HUD donor.
+            // Weapons likewise bring that installation's complete hands.
+            // These rows never supply the mix's actual player biped.
+            if campaign {
+                s.player_campaign = s.player_multiplayer.clone();
+            } else {
+                s.player_multiplayer = s.player_campaign.clone();
+                if let Some(hands) = s.player_campaign_arms.take() {
+                    s.player_arms = Some(hands);
+                }
+            }
+            s.player_campaign_arms = None;
         }
         let file = s.file.clone();
         let mut gone = |row: String, k: &TagKey| out.unavailable.push((file.clone(), row, k.clone()));
@@ -1067,7 +1091,14 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
         }
         let roles = &s.roles;
         s.starting.retain(|r| roles.contains_key(r));
-        let n = out.sandboxes.len();
+        if parts_only {
+            out.parts.push(s);
+        } else {
+            out.sandboxes.push(s);
+        }
+    }
+    // Full presets take precedence when two definitions own the same key.
+    for (n, s) in out.sandboxes.iter().chain(&out.parts).enumerate() {
         for (name, row) in &s.roles {
             if let Row::Tag(p) = row {
                 for k in std::iter::once(&p.key).chain(&p.also) {
@@ -1085,14 +1116,13 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
         for (key, role) in &s.character_units {
             out.chars.entry(key.clone()).or_insert((n, role.clone()));
         }
-        out.sandboxes.push(s);
     }
     // Install preferences only after indexing native keys. A port never
     // steals a source key or imports a second sandbox's fallback alias.
     let mut ports = Vec::new();
-    for (i, s) in out.sandboxes.iter().enumerate() {
+    for (i, s) in out.sources().enumerate() {
         for (role, from) in &s.weapon_sources {
-            let Some(source) = out.plain(from) else { continue };
+            let Some(source) = out.provider(from) else { continue };
             if let Some(Row::Tag(p)) = source.roles.get(role)
                 && p.key.group == FourCC(*b"weap")
             {
@@ -1101,7 +1131,8 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
         }
     }
     for (i, role, pick) in ports {
-        out.sandboxes[i].roles.insert(role, Row::Tag(pick));
+        let s = out.sandboxes.iter_mut().chain(&mut out.parts).nth(i).expect("indexed source");
+        s.roles.insert(role, Row::Tag(pick));
     }
     Ok(out)
 }
@@ -1144,9 +1175,17 @@ impl Resolved {
         self.sandboxes.iter().chain(&self.mixed).find(|s| s.id == id)
     }
 
-    /// A sandbox of the set, by id (never a mix).
-    fn plain(&self, id: &str) -> Option<&Sandbox> {
-        self.sandboxes.iter().find(|s| s.id == id)
+    /// Native sources of roles and facets. A mix is never a source.
+    pub(crate) fn sources(&self) -> impl Iterator<Item = &Sandbox> {
+        self.sandboxes.iter().chain(&self.parts)
+    }
+
+    fn source(&self, index: usize) -> &Sandbox {
+        self.sources().nth(index).expect("indexed source")
+    }
+
+    pub(crate) fn provider(&self, id: &str) -> Option<&Sandbox> {
+        self.sources().find(|s| s.id == id)
     }
 
     /// The sandbox `mix` is, its axes' rows taken from each axis's sandbox
@@ -1157,10 +1196,15 @@ impl Resolved {
     /// sandbox of the set.
     pub fn compose(&self, mix: &Mix) -> Result<Sandbox, Error> {
         let part = |axis: &'static str, id: &str| {
-            self.plain(id).ok_or_else(|| Error::Axis {
+            // Only the bipeds axis writes the player unit. The campaign
+            // field is a preset name after mode projection, not a second
+            // player selection (multiplayer sets it to the HUD id).
+            let parts = if axis == "bipeds" { &[][..] } else { self.parts.as_slice() };
+            let allowed = || self.sandboxes.iter().chain(parts);
+            allowed().find(|s| s.id == id).ok_or_else(|| Error::Axis {
                 axis,
                 id: id.to_owned(),
-                offered: self.sandboxes.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", "),
+                offered: allowed().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", "),
             })
         };
         let hud = part("hud", &mix.hud)?;
@@ -1278,17 +1322,17 @@ impl Resolved {
     pub fn games_of(&self, mix: &Mix) -> Vec<level_store::key::Game> {
         let mut out = Vec::new();
         for (_, id) in mix.axes() {
-            if let Some(g) = self.plain(id).and_then(Sandbox::store_game)
+            if let Some(g) = self.provider(id).and_then(Sandbox::store_game)
                 && !out.contains(&g)
             {
                 out.push(g);
             }
         }
         // Only the selected weapons bring their source store variants.
-        if let Some(weapons) = self.plain(&mix.weapons) {
+        if let Some(weapons) = self.provider(&mix.weapons) {
             for (role, source) in &weapons.weapon_sources {
                 if weapons.roles.contains_key(role)
-                    && let Some(game) = self.plain(source).and_then(Sandbox::store_game)
+                    && let Some(game) = self.provider(source).and_then(Sandbox::store_game)
                     && !out.contains(&game)
                 {
                     out.push(game);
@@ -1312,7 +1356,7 @@ impl Resolved {
     /// The role of a placed object's tag, in whichever file holds it.
     pub fn role_of(&self, key: &TagKey) -> Option<RoleOf<'_>> {
         self.items.get(key).map(|(n, role)| RoleOf {
-            sandbox: &self.sandboxes[*n].id,
+            sandbox: &self.source(*n).id,
             role,
         })
     }
@@ -1320,7 +1364,7 @@ impl Resolved {
     /// The character role of a biped's or `char`'s tag.
     pub fn character_role_of(&self, key: &TagKey) -> Option<RoleOf<'_>> {
         self.chars.get(key).map(|(n, role)| RoleOf {
-            sandbox: &self.sandboxes[*n].id,
+            sandbox: &self.source(*n).id,
             role,
         })
     }
@@ -1356,7 +1400,7 @@ impl Resolved {
             return Ok(Swap::Itself);
         };
         let by_variant = variant.filter(|v| !v.is_empty()).and_then(|v| {
-            self.sandboxes[*n].roles.iter().find_map(|(name, row)| match row {
+            self.source(*n).roles.iter().find_map(|(name, row)| match row {
                 Row::Tag(p)
                     if (p.key == *key || p.also.contains(key))
                         && p.variant.as_deref().is_some_and(|pv| pv.eq_ignore_ascii_case(v)) =>
@@ -1367,11 +1411,11 @@ impl Resolved {
             })
         });
         let role = by_variant.unwrap_or(role);
-        if self.sandboxes[*n].id == target.id {
+        if self.source(*n).id == target.id {
             return Ok(Swap::Itself);
         }
         // A mix that takes the role's own row from the sandbox that has it.
-        if target.role_row(role) == self.sandboxes[*n].roles.get(role) {
+        if target.role_row(role) == self.source(*n).roles.get(role) {
             return Ok(Swap::Itself);
         }
         match target.role_row(role) {
@@ -1428,12 +1472,12 @@ impl Resolved {
         let Some((n, role)) = self.chars.get(key) else {
             return Ok(CharSwap::Itself);
         };
-        let source = &self.sandboxes[*n];
+        let source = self.source(*n);
         let cast = target.axes.as_ref().map_or(target.id.as_str(), |m| m.characters.as_str());
         if source.id == cast {
             return Ok(CharSwap::Itself);
         }
-        if target.char_row(role) == self.sandboxes[*n].characters.get(role) {
+        if target.char_row(role) == self.source(*n).characters.get(role) {
             return Ok(CharSwap::Itself);
         }
         match target.char_row(role) {

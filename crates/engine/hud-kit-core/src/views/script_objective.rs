@@ -309,10 +309,14 @@ mod tests {
         }
         assert_eq!(ScriptObjective.partial_modes(), &[Mode::Half, Mode::Quarter]);
         assert_eq!(h.element(METER).unwrap().at.origin, Origin::NextGrenadePill);
-        // The clock and line fit between the reticle (y 272) and the
-        // top of the Siege block (y 344) even with 21-pixel font lines.
-        let top = |id| 444 + h.element(id).unwrap().at.full.1;
-        assert!(top(CLOCK) >= 272 && top(CLOCK) + 21 <= top(LINE) && top(LINE) + 21 <= 344);
+        // Both labels end on the same row. Reserve one 53-pixel column
+        // for the clock, above the tallest score stack (y 302).
+        let clock = h.element(CLOCK).unwrap().at.full;
+        let line = h.element(LINE).unwrap().at.full;
+        assert_eq!(line.1, clock.1);
+        assert!(line.0 + 53 <= clock.0);
+        let top = 444 + clock.1;
+        assert!(top >= 272 && top + 21 <= 302);
         assert!(h.uses_grenade_row() && h.has_text());
         for (name, v) in ScriptObjective.states() {
             assert_eq!(v.layout_problems(&h), Vec::<String>::new(), "{name}");

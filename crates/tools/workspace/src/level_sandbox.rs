@@ -61,7 +61,7 @@ use crate::builders::BUILDERS_VERSION;
 use crate::level::{Image, image_paths, open_image, touch, write_image};
 use crate::sandbox::{Game, Resolved};
 use crate::sandbox_source::{Applied, SandboxSource};
-use vfs::level_map::Mix;
+use vfs::level_map::{Mix, SandboxOffer};
 
 pub use vfs::level_map::NATIVE;
 
@@ -418,7 +418,7 @@ pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
 
 fn rows_hash_with(set: &Resolved, repo: &TagRepo, hashes: &mut InputHashes) -> Result<Sha256, String> {
     let mut h = Hasher::default();
-    for s in &set.sandboxes {
+    for s in set.sources() {
         h.update(format!("{s:?}").as_bytes());
         for (row, key) in s.named() {
             if !set.uses_row(s, &row) {
@@ -1378,11 +1378,15 @@ impl SandboxLevels {
         }
     }
 
-    /// The ids of the sandboxes the set offers, in the set's order: every
-    /// axis of a mix must name one ([`Resolved::compose`]), so the game's
-    /// Sandbox rows list no other.
-    pub fn offered(&self) -> Vec<String> {
-        self.sandboxes.sandboxes.iter().map(|s| s.id.clone()).collect()
+    /// All installed sources for the game's sandbox rows. A mode's
+    /// player and full preset still require its own representation.
+    pub fn offered(&self) -> Vec<SandboxOffer> {
+        let campaign = self.sandboxes.for_cache(CacheType::Campaign);
+        self.sandboxes.sources().map(|s| SandboxOffer {
+            id: s.id.clone(),
+            campaign_player: campaign.get(&s.id).is_some(),
+            multiplayer_player: self.sandboxes.get(&s.id).is_some(),
+        }).collect()
     }
 
     /// Shared, as the backend takes it.

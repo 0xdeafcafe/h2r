@@ -292,7 +292,7 @@ impl Job {
         self.ticks += 1;
         let read = ctx
             .read_guest(|m| {
-                let map = crate::health::loaded_map_name(m).ok();
+                let map = crate::health::loaded_nav_key(m).ok();
                 let file = crate::map_slots::active_file(&crate::layout_glue::ReadGm(m));
                 (map, file, crate::superbounce_verify::read_seat(m, PLAYER))
             })
@@ -486,7 +486,7 @@ fn goto(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
         ));
     }
     let map = ctx
-        .read_guest(|m| crate::health::loaded_map_name(m).ok())?
+        .read_guest(|m| crate::health::loaded_nav_key(m).ok())?
         .filter(|n| !n.is_empty())
         .ok_or_else(|| unavailable("no map is loaded"))?;
     ctx.read_guest(|m| agent::sim::state::unit_handle(m, PLAYER))??;

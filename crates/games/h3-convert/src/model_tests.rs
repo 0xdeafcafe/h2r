@@ -156,6 +156,81 @@ fn the_materials_name_their_placeholder_shaders() {
 // ---------------------------------------------------------------------------
 // The owner's disc.
 
+#[test]
+fn only_a_vacant_slot_can_use_indexed_geometry() {
+    use h3_map::resource::ResourceEntry;
+    let empty = ResourceEntry {
+        parent: H3Id(u32::MAX), salt: u16::MAX, type_index: 0xff, flags: 0, words: [0; 3], bits: 0,
+        segment: -1, root: 0, fixups: (0, 0), definition_fixups: (0, 0),
+    };
+    assert!(ResourceEntry::is_vacant(&empty));
+    assert!(!ResourceEntry::is_vacant(&ResourceEntry { parent: H3Id(0x1234), ..empty }));
+    assert!(!ResourceEntry::is_vacant(&ResourceEntry { type_index: 1, ..empty }));
+    assert!(!ResourceEntry::is_vacant(&ResourceEntry { segment: 0, ..empty }));
+    assert!(!ResourceEntry::is_vacant(&ResourceEntry { fixups: (1, 8), ..empty }));
+}
+
+#[test]
+fn indexed_geometry_checks_every_byte_and_reports_ambiguity() {
+    use h3_map::resource::{ResourceData, Target};
+    // One wrapped rigid vertex. Adjacent segment bytes are never available.
+    let row = |name: &str, bytes: Vec<u8>| {
+        let mut definition = vec![0; 88];
+        for (at, value) in [(24, 1u32), (60, 1), (64, 0x0002_0018), (68, 24)] {
+            definition[at..at + 4].copy_from_slice(&value.to_be_bytes());
+        }
+        let data = ResourceData {
+            definition, root: 0,
+            fixups: [(28, Target::Definition(48)), (48, Target::Definition(60)), (80, Target::Primary(0))].into(),
+            primary: Some((std::sync::Arc::new(bytes), 0)), secondary: None,
+        };
+        (name.to_owned(), data)
+    };
+    let mut notes = vec![];
+    assert!(indexed_buffers("mesh", 109, &[], &mut notes).is_err());
+    assert!(indexed_buffers("mesh", 109, &[row("short", vec![1; 23])], &mut notes).is_err());
+    let mut changed = vec![1; 24];
+    changed[23] = 2;
+    let rows = [row("first", vec![1; 24]), row("second", changed)];
+    let error = indexed_buffers("mesh", 109, &rows, &mut notes).unwrap_err().to_string();
+    assert!(error.contains("first and second disagree"), "{error}");
+    assert!(notes.is_empty());
+    let rows = [row("first", vec![1; 24]), row("second", vec![1; 28])];
+    let buffers = indexed_buffers("mesh", 109, &rows, &mut notes).unwrap();
+    assert_eq!(buffers.vertex[0].data, vec![1; 24]);
+    assert!(notes[0].contains("first, second"));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_chill_stripped_geometry_keeps_its_own_models() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let mut set = h3_map::disc::open_set(open, "chill").unwrap();
+    let mode = FourCc::new("mode").unwrap();
+    let shade = set.main.find_tag(r"objects\vehicles\shade\shade", mode).unwrap();
+    assert!(read(&mut set, shade, "halo3\\").is_err());
+    set.resources = Some(std::sync::Arc::new(h3_map::disc::resource_index(open, |e| eprintln!("{e}")).unwrap()));
+    let mut wrong = set.main.read_typed(shade).unwrap();
+    let checksum = wrong.root.def.index("import_info_checksum").unwrap();
+    wrong.root.values[checksum] = h3_map::Value::Int(1);
+    let name = set.main.tag_name(shade).unwrap();
+    assert!(set.resources.as_ref().unwrap().model_geometry(name, &wrong).unwrap().is_empty());
+    for (name, slot, count) in [
+        (r"objects\vehicles\shade\shade", 109, 10),
+        (r"objects\vehicles\shade\garbage\door\door", 139, 1),
+        (r"objects\vehicles\shade\garbage\gun\gun", 137, 1),
+        (r"objects\vehicles\shade\garbage\ring\ring", 128, 1),
+        (r"objects\levels\multi\snowbound\icicle_06_inch\icicle_06_inch", 105, 1),
+    ] {
+        let id = set.main.find_tag(name, mode).unwrap();
+        let model = read(&mut set, id, "halo3\\").unwrap();
+        assert_eq!(model.path, name);
+        assert_eq!(model.meshes.len(), count);
+        assert!(model.losses.iter().any(|s| s.contains(&format!("empty render geometry resource {slot}: exact disc buffers"))));
+    }
+}
+
 /// Every render model of Guardian through [`read`]: the sky's vertex colour
 /// is carried (no loss) and the halogram's ambient PRT is read, checked
 /// against its vertex count and named; a model that fails names a mesh
@@ -293,4 +368,173 @@ fn disc_the_skies_carry_their_vertex_colour_and_atmosphere() {
             assert!(atmospheres.iter().any(|(p, a)| p.contains("sun_ring") && a.is_none()), "sun_ring is not fogged");
         }
     }
+}
+
+fn sky_marker(name: &str, translation: [f32; 3], rotation: [f32; 4]) -> MarkerGroup {
+    MarkerGroup {
+        name: name.into(),
+        markers: vec![Marker {
+            region: -1,
+            permutation: -1,
+            node: 0,
+            scale: 0.0,
+            translation,
+            rotation,
+        }],
+    }
+}
+
+#[test]
+fn sky_child_aligns_both_bind_frames_and_keeps_the_strip_inputs() {
+    let unit = [0., 0., 0., 1.];
+    let mut parent = model(vec![mesh(1, false)]);
+    let mut child = model(vec![mesh(1, false)]);
+    parent.nodes[0].translation = [10., 0., 0.];
+    parent
+        .markers
+        .push(sky_marker("socket", [0., 4., 0.], unit));
+    child.regions[0].permutations.truncate(1);
+    child.nodes[0].translation = [1., 0., 0.];
+    // Rotate the connection half a turn about Z. Its origin in child
+    // model space is [1, 2, 0]. The first vertex is the origin.
+    child
+        .markers
+        .push(sky_marker("peg", [0., 2., 0.], [0., 0., 1., 0.]));
+    let geometry = &mut child.meshes[0].mesh;
+    geometry.vertices[0].tangent = [1., 0., 0.];
+    geometry.vertices[0].binormal = [0., 1., 0.];
+    geometry.vertices[0].texcoord = [0.3, 0.7];
+    geometry.colours = vec![[0.5; 3]; 3];
+    let original = parent.clone();
+    attach_sky_child(&mut parent, child, "socket", "peg", "", 2.).unwrap();
+    assert_eq!(parent.nodes, original.nodes);
+    assert_eq!(parent.meshes[0], original.meshes[0]);
+    assert_eq!(parent.regions[1].permutations[0].mesh, 1);
+    assert_ne!(parent.regions[1].name, parent.regions[0].name);
+    let geometry = &parent.meshes[1].mesh;
+    assert_eq!(geometry.parts[0].material, 1);
+    assert_eq!(geometry.colours, vec![[0.5; 3]; 3]);
+    let v = geometry.vertices[0];
+    assert_eq!(v.position, [12., 8., 0.]);
+    assert_eq!(geometry.vertices[1].position, [10., 8., 0.]);
+    assert_eq!(v.normal, [0., 0., 1.]);
+    assert_eq!(v.tangent, [-1., 0., 0.]);
+    assert_eq!(v.binormal, [0., -1., 0.]);
+    assert_eq!(v.texcoord, [0.3, 0.7]);
+    let (strips, side) = to_halo1_skinned(&parent, true).unwrap();
+    assert_eq!(strips.geometries.len(), 2);
+    assert_eq!(side.colours[1][0].len(), 3);
+}
+
+#[test]
+fn an_absent_named_child_socket_uses_the_first_node_while_a_blank_uses_the_origin() {
+    let mut parent = model(vec![mesh(1, false)]);
+    parent.markers.push(sky_marker("socket", [5., 0., 0.], [0., 0., 0., 1.]));
+    let mut child = model(vec![mesh(1, false)]);
+    child.regions[0].permutations.truncate(1);
+    // Inverse of the root's half-turn and translation maps X=0 to
+    // X=2 and X=1 to X=1 in the connection frame.
+    child.nodes[0].translation = [2., 0., 0.];
+    child.nodes[0].rotation = [0., 0., 1., 0.];
+    attach_sky_child(&mut parent, child.clone(), "socket", "absent", "", 1.).unwrap();
+    attach_sky_child(&mut parent, child, "socket", "", "", 1.).unwrap();
+    let points = |i: usize| [0, 1].map(|j| parent.meshes[i].mesh.vertices[j].position[0]);
+    assert_eq!(points(1), [7., 6.]);
+    assert_eq!(points(2), [5., 6.]);
+}
+
+#[test]
+fn sky_child_failures_leave_the_parent_intact() {
+    let mut parent = model(vec![mesh(1, false)]);
+    parent
+        .markers
+        .push(sky_marker("socket", [5., 0., 0.], [0., 0., 0., 1.]));
+    let mut child = model(vec![mesh(1, false), mesh(1, false)]);
+    let original = parent.clone();
+    let mut reject = |c: &RenderModel, socket: &str, plug: &str, var: &str, scale| {
+        assert!(attach_sky_child(&mut parent, c.clone(), socket, plug, var, scale).is_err());
+        assert_eq!(parent, original);
+    };
+    reject(&child, "socket", "", "", 1.); // two permutations
+    child.regions[0].permutations.truncate(1);
+    reject(&child, "missing", "", "", 1.);
+    child.nodes[0].parent = 0;
+    reject(&child, "socket", "missing", "", 1.);
+    child.nodes[0].parent = -1;
+    reject(&child, "socket", "", "unknown", 1.);
+    reject(&child, "socket", "", "", f32::NAN);
+    reject(&child, "socket", "", "", -1.);
+    child.meshes[1].mesh.parts[0].triangles[0][1] = 3;
+    reject(&child, "socket", "", "", 1.);
+    child.meshes[1].mesh.parts[0].triangles[0][1] = 1;
+    child.meshes[1].mesh.parts[0].material = -1;
+    reject(&child, "socket", "", "", 1.);
+    child.meshes[1].mesh.parts[0].material = 0;
+    child.regions[0].permutations[0].count = i16::MAX;
+    reject(&child, "socket", "", "", 1.);
+    child.regions[0].permutations[0].count = 2;
+    child
+        .markers
+        .push(sky_marker("peg", [0.; 3], [0., 0., 0., 1.]));
+    child.nodes[0].parent = 0;
+    reject(&child, "socket", "peg", "", 1.);
+    child.nodes[0].parent = -1;
+    child.markers[0].markers[0].scale = 2.;
+    reject(&child, "socket", "peg", "", 1.);
+    child.markers[0].markers[0].scale = 0.;
+    child.markers.push(child.markers[0].clone());
+    reject(&child, "socket", "peg", "", 1.);
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_workertown_portal_is_in_the_sky_ship_marker_frame() {
+    let Some(path) = crate::tests::iso_path() else {
+        return;
+    };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new),
+        "050_floodvoi",
+    )
+    .unwrap();
+    let modes = set.main.tags_of_group(FourCc::new("mode").unwrap());
+    let lookup = |name: &str| {
+        modes
+            .iter()
+            .copied()
+            .find(|&id| set.main.tag_name(id) == Some(name))
+            .unwrap()
+    };
+    let sky_id = lookup(r"levels\solo\050_floodvoi\sky\sky_ship\sky_ship");
+    let portal_id = lookup(r"objects\skies\portal\portal");
+    let mut sky = read(&mut set, sky_id, "halo3\\").unwrap();
+    let portal = read(&mut set, portal_id, "halo3\\").unwrap();
+    let n = sky.meshes.len();
+    let base = sky.materials.len();
+    let regions = sky.regions.len();
+    assert_eq!(portal.meshes.len(), 3);
+    let core = portal.meshes[2].mesh.clone();
+    assert_eq!(core.triangle_count(), 8);
+    attach_sky_child(&mut sky, portal, "portal", "", "", 1.).unwrap();
+    assert_eq!(sky.regions.len(), regions + 3);
+    assert_eq!(sky.materials.len(), base + 3);
+    let attached = &sky.meshes[n + 2].mesh;
+    assert_eq!(attached.parts[0].material as usize, base + 1);
+    assert!(
+        sky.materials[base + 1]
+            .key
+            .path
+            .ends_with(r"portal_core@none")
+    );
+    assert_eq!(attached.vertices.len(), core.vertices.len());
+    for (a, b) in core.vertices.iter().zip(&attached.vertices) {
+        let delta = sub(b.position, a.position);
+        for (v, expected) in delta.into_iter().zip([990.0366, 2259.343, 3000.]) {
+            assert!((v - expected).abs() < 0.01);
+        }
+        assert_eq!(b.texcoord, a.texcoord);
+        assert!(b.position[2] > 1700.);
+    }
+    let (strips, _) = to_halo1_skinned(&sky, true).unwrap();
+    assert_eq!(strips.regions.len(), regions + 3);
 }

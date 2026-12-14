@@ -3062,7 +3062,9 @@ pub const LIGHT_FRUSTUM: u32 = 2;
 /// read: a sphere of Halo 1's radius, or a frustum (Halo 1's cutoff angle
 /// as the field of view, its radius as the range), Halo 1's two colours as
 /// the diffuse and specular colours at the two intensity bounds, no
-/// shadow, Halo 1's duration in seconds (ticks over 30), an intensity that
+/// shadow, a dynamic light's radius at Halo 1's unscaled value
+/// ([`h1::Light::shading_radius`]: the radius modifier's upper bound),
+/// Halo 1's duration in seconds (ticks over 30), an intensity that
 /// follows the light's weight from 0 to 1, and unity brightness. Everything else takes the
 /// definition's default.
 pub fn light(l: &h1::Light) -> Result<Block> {
@@ -3098,12 +3100,12 @@ pub fn light(l: &h1::Light) -> Result<Block> {
         set(&mut r, "kind", Val::Enum(LIGHT_FRUSTUM))?;
         set(&mut r, "height_stretch", Val::Float(1.0))?;
         set(&mut r, "field_of_view", Val::Float(l.cutoff_angle))?;
-        set(&mut r, "falloff_distance", Val::Float(l.radius))?;
-        set(&mut r, "cutoff_distance", Val::Float(l.radius))?;
+        set(&mut r, "falloff_distance", Val::Float(l.shading_radius()))?;
+        set(&mut r, "cutoff_distance", Val::Float(l.shading_radius()))?;
     } else {
         set(&mut r, "kind", Val::Enum(LIGHT_SPHERE))?;
-        set(&mut r, "radius", Val::Float(l.radius))?;
-        set(&mut r, "specular_radius", Val::Float(l.radius))?;
+        set(&mut r, "radius", Val::Float(l.shading_radius()))?;
+        set(&mut r, "specular_radius", Val::Float(l.shading_radius()))?;
     }
     set(&mut r, "flags", Val::Int(flags.into()))?;
     let rgb = |c: &[f32; 4]| Val::floats(&[c[1], c[2], c[3]]);

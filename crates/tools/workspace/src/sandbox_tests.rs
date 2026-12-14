@@ -1320,6 +1320,70 @@ fn campaign_and_multiplayer_resolve_independent_player_models() {
     }
 }
 
+#[test]
+fn other_mode_can_supply_the_hud_and_other_axes_but_not_the_player() {
+    use crate::level_sandbox::{level_of_stem, target_of};
+    use map::CacheType::{Campaign, Multiplayer};
+
+    let mut all = shipped();
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    all.push(h3.clone());
+    let h2 = &all[0];
+    for mode in [Campaign, Multiplayer] {
+        let mut keys: BTreeSet<_> = all.iter().flat_map(Sandbox::named).map(|(_, k)| k).collect();
+        let mut selection = Mix::uniform("halo2");
+        let (stem, player, donor, hands) = if mode == Campaign {
+            keys.remove(&h3.player_campaign);
+            keys.remove(h3.player_campaign_arms.as_ref().unwrap());
+            selection.campaign_overrides.hud = Some("halo3".into());
+            ("a10", &h2.player_campaign, &h3.player_multiplayer, &h3.player_arms)
+        } else {
+            keys.remove(&h3.player_multiplayer);
+            keys.remove(h3.player_arms.as_ref().unwrap());
+            selection.hud = "halo3".into();
+            ("bloodgulch", &h2.player_multiplayer, &h3.player_campaign, &h3.player_campaign_arms)
+        };
+        let mut level = level_of_stem(stem, mode);
+        level.halo1 = Some("halo1".into());
+        let set = resolve(all.clone(), &keys).unwrap();
+        let id = target_of(&selection.id(), &level, &set).unwrap();
+        let mix = Mix::parse(&id).unwrap();
+        let mut view = set.for_cache(mode).clone();
+        assert!(view.games_of(&mix).contains(&level_store::key::Game::Halo3));
+        view.add_mix(&mix).unwrap();
+        let target = view.get(&id).unwrap();
+        assert_eq!(target.player_campaign, h2.player_campaign);
+        assert_eq!(target.player_multiplayer, h2.player_multiplayer);
+        assert_eq!(target.hud, Game::Halo3);
+        let report = crate::facets::explain(&view, &id, mode == Multiplayer).unwrap();
+        let hud = report.steps.iter().find(|s| s.facet == "unit.hud" && s.object == *player).unwrap();
+        assert_eq!(hud.donor.as_ref(), Some(donor));
+
+        // Hash only the installed representation, including its hands.
+        let source = view.provider("halo3").unwrap();
+        for (row, key) in source.named() {
+            if view.uses_row(source, &row) {
+                assert!(keys.contains(&key), "missing {row}: {key}");
+            }
+        }
+        let mut axes = Mix::uniform("halo3");
+        axes.bipeds = "halo2".into();
+        let parts = view.compose(&axes).unwrap();
+        assert_eq!(&parts.player_arms, hands);
+        assert_eq!(parts.movement, Game::Halo3);
+        assert_eq!(parts.characters, h3.characters);
+        assert_eq!(parts.starting, h3.starting);
+
+        assert!(target_of("halo3", &level, &set).is_err());
+        let mut bad = mix.clone();
+        bad.bipeds = "halo3".into();
+        assert!(matches!(view.compose(&bad), Err(Error::Axis { axis: "bipeds", .. })));
+        keys.remove(hands.as_ref().unwrap());
+        let neither = resolve(all.clone(), &keys).unwrap();
+        assert!(matches!(neither.for_cache(mode).compose(&mix), Err(Error::Axis { axis: "hud", .. })));
+    }
+}
+
 /// Halo 3's sandbox names its player globals sheet as its damage table
 /// (`h3_convert::player_globals`, `halo3\globals\globals`); Halo 2's and
 /// Halo 1's name none.

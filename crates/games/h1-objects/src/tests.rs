@@ -282,6 +282,40 @@ fn tag(group: &[u8; 4], refs: &[(u32, TagId)]) -> Converted {
     }
 }
 
+/// Large campaign scenarios allocate the old audio and object salts.
+#[test]
+fn tree_placeholders_are_distinct_from_every_installed_slot() {
+    use crate::convert::{local_index, looping, sound};
+    let set = TagSet::new(CacheType::Campaign, "test", "test");
+    for i in 0..u16::MAX {
+        let slot = usize::from(i);
+        let id = TagId(u32::from(set.salt_base.wrapping_add(i)) << 16 | u32::from(i));
+        assert_eq!(local_index(id), None);
+        assert_ne!(id, sound(slot));
+        assert_ne!(id, looping(slot));
+        assert_eq!(local_index(local(slot)), Some(slot));
+        assert_eq!(local_index(sound(slot)), None);
+        assert_eq!(local_index(looping(slot)), None);
+    }
+}
+
+#[test]
+fn tree_audio_pass_leaves_installed_campaign_tags_intact() {
+    let mut tree = Tree {
+        tags: vec![("test".into(), tag(b"effe", &[(0, TagId(0xfffc_1e88)), (8, TagId(0xfffb_1e87))]))],
+        ..Tree::default()
+    };
+    let mut set = TagSet::new(CacheType::Campaign, "test", "test");
+    tree.try_install_audio(&mut set).unwrap();
+    let mut ids = Vec::new();
+    for fixup in &tree.tags[0].1.root.fixups {
+        if let map::build::FixupKind::TagRef(id) = &fixup.kind {
+            ids.push(id.0);
+        }
+    }
+    assert_eq!(ids, [0xfffc_1e88, 0xfffb_1e87]);
+}
+
 /// A tree's tags reference each other by placeholder; installing gives
 /// each its datum, either in new slots or over donor slots.
 #[test]
@@ -1918,6 +1952,7 @@ fn rebuilt_light_is_halo_1s_sphere_or_cone_with_its_colours() {
     let mut l = Light {
         flags: Light::DYNAMIC,
         radius: 2.5,
+        radius_modifier: [1.0, 1.0],
         lens_flare_radius: 0.0,
         falloff_angle: std::f32::consts::PI,
         cutoff_angle: std::f32::consts::PI,
@@ -1947,12 +1982,55 @@ fn rebuilt_light_is_halo_1s_sphere_or_cone_with_its_colours() {
 }
 
 #[test]
+fn a_dynamic_lights_radius_is_halo_1s_unscaled_one_and_the_loss_is_named() {
+    use crate::h1::Light;
+    use tags::defs::{self, Defs, Val};
+    // The plasma grenade's light: modifier 1..2, so 2x at scale 1 (V:
+    // H1 `0x00092b2e` sets the scale to 1 with no attachment function).
+    let mut l = Light {
+        flags: Light::DYNAMIC,
+        radius: 1.5,
+        radius_modifier: [1.0, 2.0],
+        lens_flare_radius: 0.0,
+        falloff_angle: std::f32::consts::PI,
+        cutoff_angle: std::f32::consts::PI,
+        colour_lower: [1.0; 4],
+        colour_upper: [1.0; 4],
+        duration_ticks: 0.0,
+        lens_flare: None,
+    };
+    let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
+    let read = |l: &Light| defs::from_built(d, &crate::rebuild::light(l).unwrap()).unwrap();
+    let r = read(&l);
+    assert_eq!(r.at("radius"), Some(&Val::Float(3.0)));
+    assert_eq!(r.at("specular_radius"), Some(&Val::Float(3.0)));
+    let notes = l.left_out();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("radius modifier 1..2"), "{notes:?}");
+    // A cone's range takes it too.
+    l.cutoff_angle = 1.0;
+    let r = read(&l);
+    assert_eq!(r.at("cutoff_distance"), Some(&Val::Float(3.0)));
+    assert_eq!(r.at("falloff_distance"), Some(&Val::Float(3.0)));
+    // Equal bounds scale by that value and name no loss.
+    l.radius_modifier = [0.5, 0.5];
+    assert_eq!(read(&l).at("cutoff_distance"), Some(&Val::Float(0.75)));
+    assert!(l.left_out().is_empty());
+    // A static light is not modified (its radius only bounds the flare).
+    l.flags = 0;
+    l.radius_modifier = [0.0, 1.0];
+    assert_eq!(l.shading_radius(), 1.5);
+    assert!(l.left_out().is_empty());
+}
+
+#[test]
 fn a_static_light_links_its_flare_without_lighting_the_wall() {
     use crate::h1::Light;
     use tags::defs::{self, Defs, Val};
     let mut source = Light {
         flags: 0,
         radius: 1.0,
+        radius_modifier: [1.0, 1.0],
         lens_flare_radius: 0.0,
         falloff_angle: std::f32::consts::PI,
         cutoff_angle: std::f32::consts::PI,
@@ -1962,7 +2040,7 @@ fn a_static_light_links_its_flare_without_lighting_the_wall() {
         lens_flare: Some(h1_map::TagId(42)),
     };
     let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
-    let read = |l| defs::from_built(d, &crate::rebuild::light(l).unwrap()).unwrap();
+    let read = |l: &Light| defs::from_built(d, &crate::rebuild::light(l).unwrap()).unwrap();
     for (cutoff, flare, bound) in [(std::f32::consts::PI, 0.0, 1.0), (0.5, 3.0, 3.0)] {
         source.cutoff_angle = cutoff;
         source.lens_flare_radius = flare;
@@ -3677,6 +3755,7 @@ fn a_fixture_changes_the_light_emission_and_keeps_the_shape() {
     let source = crate::h1::Light {
         flags: crate::h1::Light::DYNAMIC,
         radius: 3.5,
+        radius_modifier: [1.0, 1.0],
         lens_flare_radius: 0.0,
         falloff_angle: 0.0,
         cutoff_angle: std::f32::consts::PI,

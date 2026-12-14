@@ -193,7 +193,7 @@ pub(super) fn draw(
                 command = Some(Command::Devices);
             }
             if let Some(status) = badge {
-                ui.set_item_tooltip(format!("Devices: {status} · {}\nOpen the device log", app.device_build.command));
+                ui.set_item_tooltip(format!("Open device log · {status} · {}", app.device_build.command));
             } else {
                 ui.set_item_tooltip("Devices: build, install and debug apps for Apple devices, Quest and Xbox");
             }

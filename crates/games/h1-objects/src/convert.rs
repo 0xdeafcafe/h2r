@@ -376,18 +376,29 @@ pub struct HudSwap {
     pub halo2: TagId,
 }
 
-const LOCAL: u32 = 0xfffd_0000;
-const SOUND: u32 = 0xfffc_0000;
-const LOOP: u32 = 0xfffb_0000;
+// A fixed salt also occurs in a real TagSet as it grows. For example,
+// slot 0x1e88 gets salt 0xfffc. Echo the slot's low 12 bits in the
+// salt instead. TagSet::add_tag adds 0xe174, so these bits can never
+// agree for a real slot, even after wrapping. Keep the high nibble
+// below the loose store's Refs, SELF_ID and NULL.
+const LOCAL: u32 = 0x4000_0000;
+const SOUND: u32 = 0x5000_0000;
+const LOOP: u32 = 0x6000_0000;
+const FORWARD: u32 = 0x7000_0000;
+
+fn placeholder(kind: u32, index: usize) -> TagId {
+    let slot = u32::from(u16::try_from(index).expect("tree index exceeds a tag slot"));
+    TagId(kind | ((slot & 0xfff) << 16) | slot)
+}
 
 /// Stands for the `k`-th sound of a [`Tree`] until it is installed.
 pub fn sound(k: usize) -> TagId {
-    TagId(SOUND | k as u32)
+    placeholder(SOUND, k)
 }
 
 /// Stands for the `k`-th looping sound of a [`Tree`] until it is installed.
 pub fn looping(k: usize) -> TagId {
-    TagId(LOOP | k as u32)
+    placeholder(LOOP, k)
 }
 
 /// Mass per cubic world unit of a built physics model with no Halo 1
@@ -442,13 +453,13 @@ pub fn biped_ragdoll(
 
 /// Stands for the `k`-th tag of a [`Tree`] until it is installed.
 pub fn local(k: usize) -> TagId {
-    TagId(LOCAL | k as u32)
+    placeholder(LOCAL, k)
 }
 
 /// The tree index `t` names, when it is one of the tree's own tags
 /// ([`local`]) rather than a base-map tag.
 pub fn local_index(t: TagId) -> Option<usize> {
-    (t.0 & 0xffff_0000 == LOCAL).then_some((t.0 & 0xffff) as usize)
+    (t == local(t.index())).then_some(t.index())
 }
 
 /// The light references among a rebuilt fixture machine's attachments,
@@ -492,9 +503,9 @@ fn visit_ids(b: &mut Block, resolve: &mut impl FnMut(&mut TagId) -> Result<()>) 
     Ok(())
 }
 
-fn rewrite_audio(b: &mut Block, kind: u32, ids: &[TagId]) -> Result<()> {
+fn rewrite_placeholders(b: &mut Block, kind: u32, ids: &[TagId]) -> Result<()> {
     visit_ids(b, &mut |id| {
-        if id.0 & 0xffff_0000 == kind {
+        if *id == placeholder(kind, id.index()) {
             *id = *ids
                 .get(id.index())
                 .ok_or_else(|| Error::Invalid(format!("unresolved tree datum {id:?}")))?;
@@ -516,8 +527,8 @@ impl Tree {
 
     fn resolve_audio(&mut self, sounds: &[TagId], loops: &[TagId]) -> Result<()> {
         for (_, t) in &mut self.tags {
-            rewrite_audio(&mut t.root, SOUND, sounds)?;
-            rewrite_audio(&mut t.root, LOOP, loops)?;
+            rewrite_placeholders(&mut t.root, SOUND, sounds)?;
+            rewrite_placeholders(&mut t.root, LOOP, loops)?;
         }
         Ok(())
     }
@@ -609,7 +620,7 @@ impl Tree {
             })
             .collect();
         for (k, (name, mut tag)) in std::mem::take(&mut self.tags).into_iter().enumerate() {
-            rewrite_audio(&mut tag.root, LOCAL, &ids)?;
+            rewrite_placeholders(&mut tag.root, LOCAL, &ids)?;
             let got = tag.install(set, &name)?;
             if got != ids[k] {
                 return Err(Error::Invalid(format!(
@@ -647,8 +658,8 @@ impl Tree {
             if let Some(TagPayload::Built(root)) =
                 set.slots[id.index()].tag.as_mut().map(|e| &mut e.payload)
             {
-                rewrite_audio(root, SOUND, sounds)?;
-                rewrite_audio(root, LOOP, loops)?;
+                rewrite_placeholders(root, SOUND, sounds)?;
+                rewrite_placeholders(root, LOOP, loops)?;
             }
         }
         Ok(())
@@ -686,8 +697,8 @@ impl Tree {
         // error naming the tag, never a null reference. Checked before the
         // set changes.
         for (name, tag) in &mut self.tags {
-            rewrite_audio(&mut tag.root, SOUND, &[])
-                .and_then(|()| rewrite_audio(&mut tag.root, LOOP, &[]))
+            rewrite_placeholders(&mut tag.root, SOUND, &[])
+                .and_then(|()| rewrite_placeholders(&mut tag.root, LOOP, &[]))
                 .map_err(|e| h1_convert::Error::no_rebuild(&set.name, name.as_str(), e))?;
         }
         if donors.len() < self.tags.len() {
@@ -708,7 +719,7 @@ impl Tree {
                 .map(|(b, a)| set.add_raw(b, a))
                 .collect();
             let mut root = tag.root;
-            rewrite_audio(&mut root, LOCAL, ids)?;
+            rewrite_placeholders(&mut root, LOCAL, ids)?;
             finish(&mut root, &raw, id);
             set.add_group(tag.group, None, None);
             let s = set
@@ -1450,7 +1461,8 @@ impl<'a> Converter<'a> {
 
     fn build_light(&mut self, tag: &Tag, name: &str, l: &h1::Light) -> Result<TagId> {
         let mut root = crate::rebuild::light(l)?;
-        let rep = Self::report(tag, "none: rebuilt from tags::defs");
+        let mut rep = Self::report(tag, "none: rebuilt from tags::defs");
+        rep.no_home.extend(l.left_out());
         if let Some(id) = l.lens_flare {
             let lens = self.lens_flare(self.h1_tag(id)?)?;
             root = flares_conv::light_with_flare(&root, lens)?;
@@ -1529,7 +1541,7 @@ impl<'a> Converter<'a> {
         if let Some(&id) = self.done.get(&tag.id.0) {
             return Ok(id);
         }
-        let forward = TagId(0xfffa_0000 | (tag.id.0 & 0xffff));
+        let forward = placeholder(FORWARD, (tag.id.0 & 0xffff) as usize);
         if let Some(referenced) = self.active.get_mut(&tag.id.0) {
             *referenced = true;
             return Ok(forward);
@@ -3518,10 +3530,9 @@ impl<'a> Converter<'a> {
         name: &str,
         kind: PhysicsKind,
     ) -> Result<bool> {
-        let Some(h) = hlmt.filter(|h| h.0 & 0xffff_0000 == LOCAL) else {
+        let Some(k) = hlmt.and_then(local_index) else {
             return Ok(false);
         };
-        let k = h.0 as usize & 0xffff;
         let at = h2::HLMT_PHYSICS_MODEL as u32;
         let root = &self.tree.tags[k].1.root;
         let has = match root.fixups.iter().find(|f| f.offset == at) {
@@ -3791,8 +3802,7 @@ impl<'a> Converter<'a> {
                 | FixupKind::Data(child)
                 | FixupKind::Pointer(child) => self.locals_in(child, group, out),
                 FixupKind::TagId(t) | FixupKind::TagRef(t) => {
-                    let k = t.0 as usize & 0xffff;
-                    if t.0 & 0xffff_0000 == LOCAL
+                    if let Some(k) = local_index(*t)
                         && self.tree.tags.get(k).is_some_and(|c| c.1.group == group)
                         && !out.contains(t)
                     {

@@ -48,13 +48,31 @@ A second collision layout gets `@bsp` with slots or `@solid` without them. A sec
 
 Identical exports share a tag. Different bytes at the same key and layout remain a reported loss.
 
-On Last Resort, `house_gate_control.ctrl`, `house_gate.mach` and `zan_barricade.mach` use position group 0, `gate`. Its initial value is zero and it can change only once. The big wheel has its own position group.
+On Last Resort, `house_gate_control.ctrl`, `house_gate.mach` and `zan_barricade.mach` use position group 0, `gate`. Its initial value is zero and it can change only once.
+
+The turbine (`big_wheel.mach`, machine slot 0) has no power or position
+group. Its cycling gear uses the shared machine update at 0.04 turns per
+second under full power. The `device:position` overlay rotates the
+`wheel` node through four quarter turns. The [Last Resort check](sandbox-audit.md)
+verifies travel and the node’s orientation.
 
 ### Render models
 
-Vehicle and biped models carry Halo 3's `reduce_to_l1` detail distance (`hlmt +0x4c`) into the last Halo 2 detail slot (`objects::unit_shadow_lod`). The converted model has one mesh detail level, so `4 - lod_count` selects `lod_distances[4]`. Halo 2's `nearby_casters::detail_byte` starts the shadow fade at that distance. A source value of zero keeps the immediate fade.
+Props with `lightmap_shadow_mode = always` and the `does_not_cast_shadow` flag clear carry Halo 2's `baked_shadow_mode = 2` at `obje +0x18`. The default mode admits only bipeds and vehicles in `nearby_casters`. The shared model carries the same detail distance for all its users.
 
-`model::read` decodes nodes, regions, markers, materials and meshes (from the model's own `render_geometry` resource through `crate::geometry`); `model::to_halo1` lays them out as the Halo 1 model `h1_assets::models::mode::convert_model` writes.
+Vehicle, biped and prop models carry Halo 3's `reduce_to_l1` detail distance (`hlmt +0x4c`) into the last Halo 2 detail slot (`objects::shadow_lod`). The converted model has one mesh detail level, so `4 - lod_count` selects `lod_distances[4]`. Halo 2's `nearby_casters::detail_byte` starts the shadow fade at that distance. A source value of zero keeps the immediate fade.
+
+`model::read` decodes the current model's nodes, regions, markers, materials, compression and mesh layout. `crate::geometry` reads its vertex and index buffers. `model::to_halo1` lays them out as the Halo 1 model `h1_assets::models::mode::convert_model` writes.
+
+`model::attach_sky_child` composes static scenery into additional regions of the sky model. It maps the child's bind-space connection marker (the model origin when blank) to the parent marker, including each marker's node ancestry. The placement scale acts about the connection point.
+
+When the scenario names a child connection absent from the model's marker groups, the connection is node zero's bind frame. The retail marker lookup writes this matrix even when its count is zero (`default.xex` at `0x820fd06c`). Attachment uses the written frame for a named connection (`0x8231aff8`).
+
+The tangent frame rotates without scaling. The child keeps its vertex colours, UVs and shaders. The operation rejects missing parent markers, ambiguous or filtered markers, non-unit marker scales, variants, multiple permutations per region, skinned meshes and invalid references before changing the sky.
+
+A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. A nonempty local slot always goes through the local ownership check. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
+
+The index reads the matching source spans on demand and bounds each span by the next segment on its page. All matching resource definitions, fixups and decoded buffers must agree. The model's loss record names the vacant slot and supplying resources. A missing or conflicting match is an export error.
 
 | Rule | Where |
 |---|---|
@@ -170,6 +188,10 @@ Hull faces wind counter-clockwise seen from outside. A polyhedron's convex radiu
 
 ### The sky
 
+A static scenery placement attached to a sky follows its parent marker in the sky’s camera-relative model. The importer resolves the child connection frame and joins its materials and sections before writing the strip model. It removes the matching standalone placement only after storing that sky successfully.
+
+The level still exports each child as an ordinary object tag for other uses. A failed attachment retains the placement and records the source row and reason in the level’s conversion report.
+
 Halo 2's sky draw draws every part as a strip, so the sky's model is a second `mode` with `ModelOptions::strips`. Its camera translation scale is 0 (translation is that scale times camera position, E `0x0003ebd0`): Halo 3's sky stands where built.
 
 Its one light is the sun the sky's render model names (`sky_lights`' last element, [dynamic-lighting.md](dynamic-lighting.md#the-sun); `sky_root_with_sun`), which Halo 2's no-bake lighting, the live sun, the Sun Glare and the clouds read. The fallback colour (`sky +0x34`, E `0x000d1a30`) is authored in `content/halo3/levels/<stem>.toml` `[sky] fallback_color`. The level's fog stays authored ([scenario.md](scenario.md), "Fog and the structure").
@@ -190,6 +212,7 @@ flowchart LR
 | A stored Halo 3 part is left out of the layer-15 walk and drawn by the family | `sky::load`, `sky::draw_h3` |
 | Depth clamped to the far plane (`w_clip` clamp on), as Halo 2's sky (`0x0004c690`) | `h3::objects::sky_view` |
 | Blend by the material's mode (`world::blend_state`); an opaque part writes depth, a blended one does not; opaque parts first | `h3::objects::sky_states`, `H3Objects::encode` |
+| Opaque sky surfaces below the fullscreen sky depth use the live low-sky colour after exposure, keeping their depth for occlusion | `h3::objects::object_frame`, `standard.wgsl` |
 | A vertex with colour is lit by it: `albedo * colour + self-illumination`, no 1/pi, no diffuse coefficient (`vertex_color_lighting`, entry point 14) | `standard.wgsl`, `h3::reference::vertex_colour_lit` |
 | A vertex without (Valhalla's mesh 6, the far mountains) is lit by the level's probe at the sky's origin | `sky::draw_h3` (**S**) |
 | A Halo 3 sky draws after Halo 2's fog screen pass, unfogged: Halo 3 fogs it by its own atmosphere alone | `sky::halo1_sky` ([retire-d3d-r5.md](../../graphics/retire-d3d-r5.md#the-sky-and-the-fog)) |
@@ -218,7 +241,13 @@ Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_c
 
 Guardian's and Valhalla's clusters all name -1 and their palettes are empty, so a material with neither bit draws under setting 0 wherever the camera stands: Guardian's whole sky under `forest_base` (a thick green-lit haze, `beta_p` 0.197, g 0.75), which fogs its far trees and dome into the forest's mist. Valhalla's skydome, clouds and mountains pick setting 1 (`haze_skydome`), its waypoint matte 3, its sun halves and lines 0; its sun ring is `don_t_fog_me`.
 
-A map whose structure BSPs' palettes name a setting other than 0 (Chill, Construct, Isolation, Shrine and Snowbound have a one-entry palette; which setting it names is not recorded here) draws a camera selection under the camera cluster's setting. The converter makes a table of slots (`h3_convert::atmosphere::camera_table`): slot 0 is setting 0, then each setting the palettes name, to `h3_tags::shader::CAMERA_SLOTS` (4; more is a named loss and the rest of the clusters take slot 0). The stored shader carries each slot's seven constants (`Halo3Shader::camera_atmospheres`, `atmosphere` is slot 0's) and each cluster stores its slot in `+0x6f` (`cluster_slot`: its `atmosphere_index` through its BSP's palette; -1 and an entry naming no setting take slot 0). When the palettes name nothing but setting 0 the table is the one setting and nothing is stored beyond `atmosphere`.
+A map whose structure BSPs' palettes name a setting other than 0 (Chill, Construct, Isolation, Shrine and Snowbound have a one-entry palette; which setting it names is not recorded here) draws a camera selection under the camera cluster's setting. The converter makes a table of slots (`h3_convert::atmosphere::camera_table`): slot 0 is setting 0, then each setting the palettes name, to `h3_tags::shader::CAMERA_SLOTS` (4; more is a named loss and the rest of the clusters take slot 0). The stored shader carries each slot's seven constants (`Halo3Shader::camera_atmospheres`, `atmosphere` is slot 0's) and each cluster stores its slot in `+0x6f` (`cluster_slot`: its `atmosphere_index` through its BSP's palette; -1 and an entry naming no setting take slot 0).
+
+A camera selection stores a one-entry table even when the only setting is 0. This distinguishes it from a fixed material setting.
+
+Camera-following characters imported from a shared cast take the active map’s atmosphere. Fixed material settings and sky parts keep their authored selection.
+
+Opaque objects with Halo 1 and Halo 2 materials take the structure's camera table through `h3_render::camera_atmosphere::install_level`. Their view uses the current cluster, sun direction and sky tint. Explicit custom settings and unfogged materials do not supply the table. An authored screen fog or a change to a level without the table clears the provider.
 
 At draw time the game names the main view's camera cluster (`ClusterGather::start`, `h3_render::camera_atmosphere::set_camera_cluster`) and each camera-following material draws slot `slot()`'s constants: the world's batches get the slot's seven constants in their uniform blocks each frame (`H3World::frame_write`), the object and sky parts through `atmosphere_at` (`h3::objects`). Whether retail blends between two settings as the camera crosses a cluster is not traced (**S**): the slot changes whole with the cluster. Water takes slot 0. A setting draws only with `enable_atmosphere` (bit 0) and `override_real_sun_values` (bit 1); Halo 3's real sun (the structure's) is not read, and a setting without bit 1 is a named loss.
 

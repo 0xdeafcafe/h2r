@@ -930,12 +930,29 @@ pub(crate) fn run_with_theater(
         },
         gamepads: config.gamepads,
     };
-    // The packages' convert items (the Map Pack and Halo 1 discs beside
-    // the game disc), before the level is resolved so `--level a30` finds
-    // a level this converts.
-    // An editor game (Studio's) converts nothing: it uses the store as it
-    // is, and Studio offers an import as a job (`editor::boot_work`).
+    let requested = level_choice(
+        level_flag,
+        difficulty_flag,
+        std::env::var("H2_LEVEL").ok(),
+        std::env::var("H2_DIFFICULTY").ok(),
+    )?;
+    // A targeted lab run can identify disc maps before importing anything.
+    // Reuse the headers for final resolution, including store ambiguity checks.
     let work = editor::boot_work(editor.is_some());
+    let lab_levels = if work.imports && env_set("H2_LAB_JOB_ID") && requested.is_some() {
+        Some(boot::level_boot::launch_levels(&disc)?)
+    } else {
+        None
+    };
+    if let (Some(levels), Some((name, _))) = (&lab_levels, &requested)
+        && boot::level_boot::names_disc_level(levels, name)
+    {
+        // Keep the Halo 2 store and map pack current. A stale sibling disc
+        // must not convert an entire other game before a Halo 2 measurement.
+        no_halo1 = true;
+        no_halo3 = true;
+    }
+    // Imported levels still need their source prepared before resolution.
     if work.imports {
         timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
         // The built-in Firefight kits build on a worker while the game boots.
@@ -945,14 +962,11 @@ pub(crate) fn run_with_theater(
     }
     // Before the build and the window, so a bad name stops here with the
     // disc's list.
-    let mut level = match level_choice(
-        level_flag,
-        difficulty_flag,
-        std::env::var("H2_LEVEL").ok(),
-        std::env::var("H2_DIFFICULTY").ok(),
-    )? {
+    let mut level = match requested {
         Some((name, difficulty)) => Some(if editor.is_some() {
             editor::resolve_level(&disc, &data, &name, difficulty)?
+        } else if let Some(levels) = &lab_levels {
+            boot::level_boot::resolve_from(&disc, levels, Some(&data), &name, difficulty)?
         } else {
             boot::level_boot::resolve_in(&disc, Some(&data), &name, difficulty)?
         }),

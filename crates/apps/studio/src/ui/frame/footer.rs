@@ -275,7 +275,7 @@ fn status(ui: &Ui, app: &mut App, mut cell: Cell, alert: bool, full: &str) {
     );
     theme::nav_ring(ui);
     if hover {
-        ui.set_item_tooltip(format!("{full}\nOpen Console · Right-click to copy"));
+        ui.set_item_tooltip(format!("{full} · Open Console · Right-click to copy"));
     }
     if clicked {
         app.frame.drawer = Some(Drawer::Console);

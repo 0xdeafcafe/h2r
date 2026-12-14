@@ -313,7 +313,7 @@ fn near(a: f32, b: f32) -> bool {
 
 /// On a level whose source lights the body, its light replaces the
 /// built one: colours clamped to 0..1, directions unit, the shadow's
-/// direction the primary's with z halved, strength 1.
+/// direction the primary's, strength 1 for caster admission.
 #[test]
 fn a_level_that_lights_its_objects_writes_its_light_over_the_build() {
     register_level();
@@ -325,8 +325,8 @@ fn a_level_that_lights_its_objects_writes_its_light_over_the_build() {
     let primary = [0x2c, 0x30, 0x34].map(|o| light_f32(&mut m, o));
     assert!(near(primary[0], 0.6) && near(primary[1], 0.0) && near(primary[2], -0.8), "{primary:?}");
     let shadow = [0xc, 0x10, 0x14].map(|o| light_f32(&mut m, o));
-    let k = (0.36f32 + 0.16).sqrt();
-    assert!(near(shadow[0], 0.6 / k) && near(shadow[2], -0.4 / k), "{shadow:?}");
+    assert_eq!(shadow, primary);
+    assert!(near(shadow[0] / -shadow[2], 0.75), "one unit of height casts 0.75 units on the ground");
     assert_eq!(light_f32(&mut m, 0x1c), 1.0, "strength");
     assert_eq!([0x38, 0x3c, 0x40].map(|o| light_f32(&mut m, o)), [0.1; 3], "secondary");
     let secondary = [0x44, 0x48, 0x4c].map(|o| light_f32(&mut m, o));
