@@ -829,10 +829,10 @@ def workertown_route(call, case, captures):
 
 
 def crows_nest_route(call, case, captures):
-    """Verify the handoff and the conditioned Highway A checkpoint on the loaded map."""
+    """Verify the opening through Hangar A position 3 on the loaded map."""
     route = call("campaign.route")
     path = captures / (case.split(":")[0] + "-crows-nest-route.json")
-    evidence = dict(case=case, method="controlled placements and a walk through switch 153",
+    evidence = dict(case=case, method="controlled placements and walks through switches 153 and 155",
                     route=route, placements=[], samples=[])
 
     def sample(label):
@@ -840,9 +840,21 @@ def crows_nest_route(call, case, captures):
         controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
         row = dict(trigger=label, at=state["at"], player=state["player"].get("0"),
                    control=controls.get("base_obj_control"), insertion=controls.get("g_insertion_index"),
+                   position=controls.get("var_hangar_a_pos"),
                    bsp=call("sim.bsps"), saves=call("hs.calls", builtin="game_save")["calls"],
                    shown=call("hs.calls", builtin="objectives_show_up_to")["calls"],
                    faults=call("hs.faults")["faults"], checkpoint=call("campaign.checkpoint"))
+        if label == "hangar_a_entrance_trig":
+            for key, name in (("regroup", "volume_teleport_players_not_inside"),
+                              ("close", "device_set_position_immediate")):
+                row[key] = [c for c in call("hs.calls", builtin=name)["calls"]
+                            if c.get("script") == "020_04_hangar_a"]
+        if label in ("hangar_a_start_trig", "hangar_a_door_entrance_trig", "hangar_a_var03"):
+            signals = ("phantom_ready", "hangar_a_perf_hack")
+            row["attack_linked"] = all(name in controls for name in signals)
+            if row["attack_linked"]:
+                row["attack"] = {name: call("hs.calls", builtin=name)["calls"] for name in (
+                    "ai_place", "cs_run_command_script", "vehicle_load_magic", "vehicle_unload")}
         evidence["samples"].append(row)
         path.write_text(json.dumps(evidence, indent=2) + "\n")
         origin = evidence["samples"][0]
@@ -863,11 +875,10 @@ def crows_nest_route(call, case, captures):
             if not hit["hit_type"] or not abs(hit["fraction"] - 0.65) < 0.02:
                 raise ValueError(f"{record['trigger']}: expected floor in sector {record['sector']} {phase}")
 
-    def place(label, pos, ticks, sector=None):
+    def place(label, pos, ticks, sector):
         placement = dict(trigger=label, sector=sector, pos=pos)
         evidence["placements"].append(placement)
-        if sector is not None:
-            floor(placement, "before", pos)
+        floor(placement, "before", pos)
         try:
             call("sim.state.set", player="player.0", pos=pos)
         except RuntimeError as error:
@@ -877,16 +888,33 @@ def crows_nest_route(call, case, captures):
                                             faults=call("hs.faults")["faults"])
                 path.write_text(json.dumps(evidence, indent=2) + "\n")
             raise
-        if sector is not None:
-            call("session.wait", until={"ticks": 15}, timeout_ms=180000)
-            landed = sample(label + "_landing")["player"]
-            floor(placement, "after", pos)
-            if (landed["physics"]["airborne"] or landed["unit"] != first["player"]["unit"]
-                    or not math.dist(landed["pos"], [*pos[:2], pos[2] - 0.15]) < 0.18):
-                raise ValueError(f"{label}: player did not land on sector {sector}")
-            ticks -= 15
+        call("session.wait", until={"ticks": 15}, timeout_ms=180000)
+        landed = sample(label + "_landing")["player"]
+        floor(placement, "after", pos)
+        if (landed["physics"]["airborne"] or landed["unit"] != first["player"]["unit"]
+                or not math.dist(landed["pos"], [*pos[:2], pos[2] - 0.15]) < 0.18):
+            raise ValueError(f"{label}: player did not land on sector {sector}")
+        ticks -= 15
         call("session.wait", until={"ticks": ticks}, timeout_ms=180000)
         return sample(label)
+
+    def cross(key, label, volume, sector, start, end, ticks, destination, control, tolerance):
+        walk = evidence[key] = dict(trigger=label, volume=volume, sector=sector, start=start, end=end)
+        floor(walk, "before", end)
+        walk["movement"] = walk_transfer(call, start, end, ticks)
+        call("session.wait", until={"ticks": 30}, timeout_ms=90000)
+        row = sample(label)
+        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (destination, destination):
+            raise ValueError(f"section {destination} did not activate at switch {volume}")
+        floor(walk, "after", end)
+        player = row["player"]
+        if (walk["movement"]["model"] != case.split(":")[0] or row["control"] != control or row["insertion"] != 1
+                or player["unit"] != first["player"]["unit"] or player["physics"]["airborne"]
+                or not math.dist(player["pos"][:2], end[:2]) < tolerance
+                or not abs(player["pos"][2] - (end[2] - 0.15)) < 0.08):
+            raise ValueError(f"lost player or objective control while crossing switch {volume}")
+        floor(walk, "contact", [*player["pos"][:2], end[2]])
+        return row
 
     first = sample("handoff")
     if first["control"] != 10 or first["insertion"] != 1 or first["bsp"]["active"] != 0:
@@ -918,20 +946,7 @@ def crows_nest_route(call, case, captures):
             or row["insertion"] != 1 or player["unit"] != first["player"]["unit"]
             or player["physics"]["airborne"] or not math.dist(player["pos"], [*start[:2], -4.8]) < 0.18):
         raise ValueError("unstable Cave A approach to switch 153")
-    walk = evidence["walk"] = dict(trigger="activation", volume=153, sector=1730, start=start, end=end)
-    floor(walk, "before", end)
-    walk["movement"] = walk_transfer(call, start, end, 24)
-    call("session.wait", until={"ticks": 30}, timeout_ms=90000)
-    row = sample("activation")
-    if (row["bsp"]["active"], row["bsp"]["loaded"]) != (1, 1):
-        raise ValueError("Highway A structure did not activate")
-    floor(walk, "after", end)
-    player = row["player"]
-    if (walk["movement"]["model"] != case.split(":")[0] or row["control"] != 20 or row["insertion"] != 1
-            or player["unit"] != first["player"]["unit"] or player["physics"]["airborne"]
-            or not math.dist(player["pos"][:2], end[:2]) < 0.45 or not abs(player["pos"][2] + 4.8) < 0.08):
-        raise ValueError("lost player or Cave A control while crossing switch 153")
-    floor(walk, "contact", [*player["pos"][:2], end[2]])
+    row = cross("walk", "activation", 153, 1730, start, end, 24, 1, 20, 0.45)
     row = place("highway", [-46.792, 24.269, -6.65], 90, sector=121)
     if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
         call("session.wait", until={"ticks": 215}, timeout_ms=180000)
@@ -943,7 +958,87 @@ def crows_nest_route(call, case, captures):
     # A save requested before a landing sample may commit after it.
     if not any(checkpoint_written(first, r) for r in evidence["samples"][1:]):
         raise ValueError("no new Crow's Nest checkpoint confirmed")
-    print(f"{case}  Highway A control 30, BSP 1 and checkpoint confirmed", flush=True)
+    if ((row["bsp"]["active"], row["bsp"]["loaded"]) != (1, 1) or row["position"] != 0
+            or row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]):
+        raise ValueError("Highway A did not settle before the Hangar A crossing")
+
+
+    gates = [
+        ("hangar_a_entrance_trig", 145, 243, [-25.862, 3.999, -6.65]),
+        ("hangar_a_door_entrance_trig", 3, 1460, [-21.082, 3.998, -6.65]),
+        ("hangar_a_var02", 95, 1596, [-13.239, 1.285, -8.65]),
+        ("hangar_a_var03", 142, 1713, [-7.917, 6.048, -9.65]),
+    ]
+    for name, index in [("hangar_a_start_trig", 2), *((name, index) for name, index, _, _ in gates)]:
+        if [v["index"] for v in route["route"] if v["trigger"] == name] != [index]:
+            raise ValueError(f"missing or mismatched Hangar A wait {name}")
+    for volume in (155, 207):
+        links = [v for v in route["switches"] if v["volume"] == volume]
+        if len(links) != 1 or (links[0]["from"], links[0]["to"]) != (1, 2) or not links[0]["centre"]:
+            raise ValueError(f"missing Hangar A activation box {volume}")
+
+    def require_hangar(sampled, position):
+        player = sampled["player"]
+        if ((sampled["bsp"]["active"], sampled["bsp"]["loaded"]) != (2, 2)
+                or sampled["control"] != 40 or sampled["position"] != position or sampled["insertion"] != 1
+                or player["physics"]["airborne"] or player["unit"] != first["player"]["unit"]
+                or sampled["checkpoint"].get("revert_requested")):
+            raise ValueError(f"{sampled['trigger']}: expected live Hangar A control 40 and position {position}")
+
+    def requests(sampled):
+        return [c for c in sampled["saves"] if c.get("script") == "020_04_hangar_a"]
+
+    # In source BSP 1 sector 245, start 2 begins at Y -0.270, then
+    # commit 155 at Y 0.406. Stay clear of the entrance save in 145.
+    start = [-34.23, -0.58, -6.65]
+    end = [-34.23, 0.77, -6.65]
+    row = place("hangar_approach", start, 30, sector=245)
+    player = row["player"]
+    if ((row["bsp"]["active"], row["bsp"]["loaded"]) != (1, 1) or row["control"] != 30
+            or row["position"] != 0 or row["insertion"] != 1 or requests(row)
+            or player["unit"] != first["player"]["unit"] or player["physics"]["airborne"]
+            or not math.dist(player["pos"], [*start[:2], -6.8]) < 0.18):
+        raise ValueError("unstable Highway A approach to switch 155")
+    before = cross("hangar_walk", "hangar_a_start_trig", 155, 245, start, end, 20, 2, 40, 0.30)
+    require_hangar(before, 0)
+    if requests(before):
+        raise ValueError("Hangar A saved before crossing the entrance")
+
+    def check_dispatch(sampled, minimum):
+        if sampled["attack_linked"] != before["attack_linked"]:
+            raise ValueError("Hangar A attack globals changed during traversal")
+        if not sampled["attack_linked"]:
+            return
+        attack = "020_04_covenant_phantom_attack"
+        calls = sampled["attack"]
+        ground = [c for c in calls["ai_place"] if c["script"] == "020_04_hangar_a"]
+        pilots = [c for c in calls["ai_place"] if c["script"] == attack]
+        commands = [c for c in calls["cs_run_command_script"] if c["script"] == attack]
+        if len(ground) != 5 or len(pilots) < 2 or len(commands) < minimum:
+            raise ValueError("incomplete Hangar A attack dispatch")
+
+    check_dispatch(before, 2)
+    for position, (name, _, sector, point) in enumerate(gates):
+        row = place(name, point, 60, sector)
+        require_hangar(row, position)
+        if position == 0:
+            saves = requests(row)
+            if (len(saves) != 1 or len(row["regroup"]) != 1 or len(row["close"]) != 1
+                    or not saves[0]["seq"] < row["regroup"][0]["seq"] < row["close"][0]["seq"]):
+                raise ValueError("missing Hangar A entrance save, regroup or hallway closure")
+            if not checkpoint_written(before, row):
+                call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+                row = sample("hangar_settled")
+                require_hangar(row, 0)
+            if not checkpoint_written(before, row):
+                raise ValueError("no new Hangar A entrance checkpoint confirmed")
+        if any(c["seq"] != saves[0]["seq"] for c in requests(row)):
+            raise ValueError("replayed Hangar A entrance save")
+        if position == 1:
+            check_dispatch(row, 3)
+    frame = call("render.capture")
+    shutil.copyfile(frame["path"], captures / (case.split(":")[0] + "-hangar-a.png"))
+    print(f"{case}  Hangar A control 40, BSP 2, entrance checkpoint and positions 1–3 confirmed", flush=True)
 
 
 def warehouse_route(call, case, captures, opening_doors=()):
@@ -1843,7 +1938,7 @@ def main():
     parser.add_argument("--workertown-route", action="store_true",
                         help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--crows-nest-route", action="store_true",
-                        help="check the Command Center, Cave A and Highway A via controlled placements")
+                        help="check Crow’s Nest through Hangar A position 3 with controlled placements and two walks")
     parser.add_argument("--tsavo-route", action="store_true",
                         help="check Tsavo Highway controls, cavern saves and automatic changes through de")
     parser.add_argument("--covenant-route", action="store_true",

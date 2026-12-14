@@ -289,37 +289,57 @@ class CampaignCheckpoint(unittest.TestCase):
     def test_crows_nest_needs_a_live_section_change_and_fresh_save(self):
         def exercise(activate=True, write=True, skip=False, problem=None):
             stage = 0
-            walked = False
+            walked = crossed = settled = False
+            hangar = "020_04_hangar_a"
+            attack = "020_04_covenant_phantom_attack"
+            hangar_end = [-34.23, 0.77, -6.8]
             end = [-25.0, 19.04, -4.8]
             points = [[-31.074, 45.880, -4.85], [-25.484, 43.294, -7.35],
-                      [-25.0, 20.68, -4.65], [-46.792, 24.269, -6.65]]
-            names = ("command_center_intro_marines", "cave_a_start_trig", "cave_a_marine_1", "highway_a_start_trig")
+                      [-25.0, 20.68, -4.65], [-46.792, 24.269, -6.65],
+                      [-34.23, -0.58, -6.65], [-25.862, 3.999, -6.65],
+                      [-21.082, 3.998, -6.65], [-13.239, 1.285, -8.65], [-7.917, 6.048, -9.65]]
+            names = ("command_center_intro_marines", "cave_a_start_trig", "cave_a_marine_1", "highway_a_start_trig",
+                     "hangar_a_start_trig", "hangar_a_entrance_trig", "hangar_a_door_entrance_trig",
+                     "hangar_a_var02", "hangar_a_var03")
 
             def call(method, **args):
-                nonlocal stage, walked
+                nonlocal stage, walked, crossed, settled
                 if method == "campaign.route":
                     return dict(route=[dict(trigger=name, index=i, centre=[0, 0, 0])
-                                       for i, name in zip((82, 8, 39, 7), names) if i != 39 or problem != "wait"],
-                                switches=[{"volume": 153, "from": 0, "to": 1, "centre": [3, 0, 0]}])
+                                       for i, name in zip((82, 8, 39, 7, 2, 145, 3, 95, 142), names)
+                                       if i != 39 or problem != "wait"],
+                                switches=[{"volume": v, "from": src, "to": src + 1, "centre": [3, 0, 0]}
+                                          for v, src in ((153, 0), (155, 1), (207, 1))
+                                          if problem != "alternate" or v != 207])
                 if method == "collision.trace":
                     self.assertEqual(args["delta"], [0, 0, -1])
                     self.assertIn(args["flags"], (1, 5))
                     bad = problem == "floor" and args["flags"] == 5 and stage == 1
+                    if crossed and stage == 5 and problem == "hangar_floor":
+                        bad = True
                     if walked and stage == 3 and problem == "terrain":
                         bad = True
                     return dict(hit_type=1, fraction=0.25 if bad else 0.65)
                 if method == "sim.state.set":
                     if "facing" in args:
-                        self.assertEqual(stage, 3)
-                        self.assertEqual(args, dict(player="player.0", facing=[0, -1, 0]))
+                        self.assertIn(stage, (3, 5))
+                        self.assertEqual(args, dict(player="player.0", facing=[0, 1 if stage == 5 else -1, 0]))
                         return {}
                     self.assertEqual(args, dict(player="player.0", pos=points[stage]))
-                    if stage == 2 and problem == "refused":
+                    if (stage, problem) in ((2, "refused"), (4, "hangar_refused")):
                         raise RuntimeError("PLAYER_PLACE_NEAR refused")
                     if stage == 3:
                         self.assertTrue(walked)
                     stage += 1
                 elif method == "probe.move":
+                    if stage == 5:
+                        self.assertTrue(walked)
+                        self.assertFalse(crossed)
+                        self.assertEqual(args, dict(player=0, ticks=55, steps=[
+                            dict(ticks=5), dict(left=[0, 1], ticks=20), dict(ticks=30)]))
+                        crossed = True
+                        return dict(model="halo3", initial=dict(position=[*points[4][:2], -6.8]),
+                                    ticks=[dict(position=hangar_end)] * 55)
                     self.assertEqual(stage, 3)
                     self.assertFalse(walked)
                     self.assertEqual(args, dict(player=0, ticks=59, steps=[
@@ -329,6 +349,8 @@ class CampaignCheckpoint(unittest.TestCase):
                                 initial=dict(position=[*points[2][:2], -4.8]),
                                 ticks=[dict(position=end)] * 59)
                 elif method == "session.wait":
+                    if stage == 6 and args["until"]["ticks"] == 215:
+                        settled = True
                     return {}
                 elif method == "sim.view":
                     p = points[max(stage - 1, 0)]
@@ -336,43 +358,82 @@ class CampaignCheckpoint(unittest.TestCase):
                                   pos=[*p[:2], p[2] - 0.15] if problem != "miss" else [0, 0, 0])
                     if walked and stage == 3:
                         player.update(pos=end, unit=18 if problem == "unit" else 17)
+                    if crossed and stage == 5:
+                        player.update(pos=hangar_end, unit=18 if problem == "hangar_unit" else 17)
                     return dict(at=dict(tick=100), player={"0": player})
                 elif method == "hs.globals":
-                    control = 10 if stage < 2 else 30 if skip or stage == 4 else 20
-                    return dict(globals=[dict(name="base_obj_control", value=dict(number=control)),
-                                         dict(name="g_insertion_index", value=dict(number=1))])
+                    control = 10 if stage < 2 else 40 if crossed else 30 if skip or stage >= 4 else 20
+                    pos = 3 if problem == "position" and stage == 8 else max(0, stage - 6)
+                    values = dict(base_obj_control=control, var_hangar_a_pos=pos, g_insertion_index=1)
+                    if problem in ("linked", "pilots", "command"):
+                        values.update(phantom_ready=0, hangar_a_perf_hack=0)
+                    return dict(globals=[dict(name=k, value=dict(number=v)) for k, v in values.items()])
                 elif method == "hs.calls":
+                    if args["builtin"] == "volume_teleport_players_not_inside":
+                        return dict(calls=[dict(seq=7 if problem == "order" else 5, script=hangar)])
+                    if args["builtin"] == "device_set_position_immediate":
+                        return dict(calls=[dict(seq=6, script=hangar)])
+                    if args["builtin"] == "ai_place":
+                        return dict(calls=[dict(script=hangar)] * 5
+                                    + [dict(script=attack)] * (1 if problem == "pilots" else 2))
+                    if args["builtin"] == "cs_run_command_script":
+                        count = 3 if stage >= 7 and problem != "command" else 2
+                        return dict(calls=[dict(script=attack)] * count)
+                    if args["builtin"] in ("vehicle_load_magic", "vehicle_unload"):
+                        return dict(calls=[])
                     if args["builtin"] == "objectives_show_up_to":
                         script = "other" if problem == "objective" else "obj_init_set"
                         return dict(calls=[dict(seq=8, script=script)] if stage else [])
-                    return dict(calls=[dict(seq=i) for i in range((1, 2, 3, 3, 4)[stage])])
+                    calls = [dict(seq=i) for i in range((1, 2, 3, 3, 4)[min(stage, 4)])]
+                    if stage >= 6 or (problem == "early_save" and crossed):
+                        calls.append(dict(seq=4, script="other" if problem == "script" else hangar))
+                    if problem == "replay" and stage == 7:
+                        calls.append(dict(seq=7, script=hangar))
+                    return dict(calls=calls)
                 elif method == "campaign.checkpoint":
-                    return dict(slot=int(write and stage >= (3 if problem == "delayed" else 2)), valid=[True, True], saving=False, save_level=0,
+                    slot = int(write and stage >= (3 if problem == "delayed" else 2))
+                    if stage >= 6 and settled and problem != "stale":
+                        slot = 0
+                    return dict(slot=slot, valid=[True, True], saving=False, save_level=0,
                                 revert_requested=False, reverted_tick=57 if stage and problem == "rollback" else -1)
                 elif method == "sim.bsps":
                     active = int(activate and (walked or stage == 3 and problem == "early"))
-                    return dict(active=active, loaded=0 if problem == "loaded" else active)
+                    active += int(crossed)
+                    return dict(active=active, loaded=0 if problem == "loaded" else 1 if problem == "hangar_loaded" and crossed else active)
+                elif method == "render.capture":
+                    return dict(path="capture.png")
                 elif method == "hs.faults":
                     return dict(faults=[])
                 else:
                     self.fail(method)
 
-            with patch.object(Path, "write_text"), patch("builtins.print"):
+            with patch.object(Path, "write_text"), patch("builtins.print"), patch("shutil.copyfile") as copied:
                 checks["crows_nest_route"](call, "halo3:halo3/020_base", Path("."))
-            self.assertEqual(stage, 4)
+                copied.assert_called_once_with("capture.png", Path("halo3-hangar-a.png"))
+            self.assertEqual(stage, 9)
+            self.assertTrue(crossed and settled)
 
         exercise()
         exercise(problem="delayed")
+        exercise(problem="linked")
         for problem, message in (("floor", "expected floor"), ("airborne", "did not land"),
                                  ("miss", "did not land"), ("rollback", "reverted"),
                                  ("objective", "missing objective"), ("wait", "cave_a_marine_1"),
                                  ("early", "unstable Cave A"), ("loaded", "did not activate"),
                                  ("terrain", "expected floor"), ("unit", "crossing switch"),
-                                 ("model", "crossing switch")):
+                                 ("model", "crossing switch"), ("alternate", "activation box 207"),
+                                 ("hangar_floor", "expected floor"), ("hangar_loaded", "did not activate"),
+                                 ("hangar_unit", "switch 155"), ("position", "position 2"),
+                                 ("early_save", "before crossing"), ("order", "regroup"),
+                                 ("script", "entrance save"), ("stale", "entrance checkpoint"),
+                                 ("replay", "replayed"), ("pilots", "attack dispatch"),
+                                 ("command", "attack dispatch")):
             with self.subTest(problem=problem), self.assertRaisesRegex(ValueError, message):
                 exercise(problem=problem)
         with self.assertRaisesRegex(RuntimeError, "PLAYER_PLACE_NEAR refused"):
             exercise(problem="refused")
+        with self.assertRaisesRegex(RuntimeError, "PLAYER_PLACE_NEAR refused"):
+            exercise(problem="hangar_refused")
         with self.assertRaisesRegex(ValueError, "did not activate"):
             exercise(activate=False)
         with self.assertRaisesRegex(ValueError, "checkpoint"):
