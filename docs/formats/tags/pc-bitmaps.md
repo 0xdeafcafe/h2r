@@ -1,0 +1,77 @@
+# Bitmap pixels on Halo 2 PC
+
+Status: Partly built. Pixels convert both ways and both PC containers pack and unpack; the element's layout change (MCC 0xa8) and MCC's pixel storage are not covered.
+Code: `crates/formats/tags/src/pc_bitmap.rs` (`to_pc`, `from_pc`, `pack_vista`, `pack_mcc`). Tests: `crates/formats/tags/src/pc_bitmap_tests.rs`.
+Switch: none.
+
+`tags::pc_bitmap` turns one LOD chain of a bitmap image between the Xbox cache form and the form Halo 2 Vista and MCC store. An `Image` carries the Xbox element's field meanings (`records::BitmapImage`) and the chain's bytes; the element's own layout is not this module's.
+
+```mermaid
+flowchart LR
+  X["Xbox chain<br/>swizzled or linear (64-byte pitch)<br/>faces and chain padded to 128"] -- to_pc --> P["PC chain<br/>row-major, tight, no padding"]
+  P -- from_pc --> X
+  P -- pack_vista --> V["one zlib stream"]
+  P -- pack_mcc --> M["u32 n, i32 size[n], chunks"]
+```
+
+## How it works
+
+| Step | `to_pc` (Xbox to PC) | `from_pc` (PC to Xbox) |
+|---|---|---|
+| Shape | `Shape::of`: 2D, volume (depth slices) or cube (6 square faces); `mip_count + 1` levels | same |
+| Levels | DXT 2D and cube chains keep the levels the Xbox stores (to the first level that fits one 4x4 block); `mip_count` says so | the same cut |
+| Order | face-major, then level; Xbox faces padded to 128 bytes (not the last) | the padding added, the chain padded to 128 |
+| Storage | swizzled levels unswizzled (`Morton`), linear rows lose the 64-byte pitch | a single 2D level of a format the decoders read linear (`assets::bitmap::FORMAT_TABLE`) goes linear; any other uncompressed level is swizzled and must be a power of two |
+| Format | widened (table below) | kept |
+| Flags | bit 3 (swizzled) cleared, bit 13 set, bit 2 (palettised) cleared for P8 bump | bits 13, 4 and 3 cleared, then 4 or 3 set as laid out |
+
+Swizzling hands address bits out from the bottom, round-robin x, y, z, skipping an axis whose bits are used up: the classic interleave for a square, a row of square tiles otherwise ([gfx swizzle](../../platform/gfx/graphics.md), **Code** `crates/platform/gfx/src/swizzle.rs`).
+
+## Formats
+
+| Xbox | PC | Texel on the way | Evidence |
+|---|---|---|---|
+| A4R4G4B4 | A8R8G8B8 | each nibble `n` to `n * 17` | **S** same-named bitmaps; **Test** `a4r4g4b4_widens_by_repeating_nibbles` |
+| A1R5G5B5 | A8R8G8B8 | alpha 0 or 255; 5 bits `v` to `v << 3 \| v >> 2` | **S**; **Test** `a1r5g5b5_widens_with_alpha_all_or_nothing` |
+| R5G6B5 | A8R8G8B8 | alpha 255; 6 bits `v` to `v << 2 \| v >> 4` | **S**; **Test** `r5g6b5_widens_opaque` |
+| P8 bump | A8R8G8B8 | the game's bump colour table, given by the caller (`to_pc_with_bump_palette`); `to_pc` refuses | **S**; **Test** `p8_bump_widens_through_the_given_table_only` |
+| AY8 | A8Y8 | the byte as both luminance (low) and alpha (high) | **S**; **Test** `ay8_becomes_a8y8_with_both_bytes` |
+| DXT1, DXT3, DXT5 | same | blocks copied | **S**; **Test** `dxt_stays_and_keeps_the_stored_levels` |
+| A8, Y8, A8Y8, X8R8G8B8, A8R8G8B8, V8U8, G8B8 | same | copied | **Design** |
+| P8 | refused | the tag holds no palette | **Design** |
+| float formats | refused | | **Design** |
+
+The **S** rows rest on bitmaps of the same name changing format between the Xbox and Vista maps (compared on the owner's Xbox and Vista maps), not on a read of the PC engine's loader.
+
+## PC containers
+
+| Form | Layout | Evidence |
+|---|---|---|
+| Vista | one zlib stream per LOD, starting `78 DA` (`pack_vista`, `unpack_vista`) | **V** |
+| MCC | `u32 n`, `i32 size[n]`, the chunks; a size above zero is a zlib stream, below zero raw; each chunk holds 0x40000 bytes of the LOD, the last the rest (`pack_mcc`, `unpack_mcc`) | **S** from the community converter's description; **Test** `mcc_pack_round_trips_with_a_raw_chunk` |
+
+`unpack_mcc` refuses a chunk other than the last that is not 0x40000 bytes, a zero size and bytes after the last chunk. Both unpackers stop at 256 MiB (`MAX_LOD_BYTES`).
+
+## Rules and limits
+
+- A Vista LOD unpacks to `pc_lod_len`: every face, every level from the LOD's first, tightly packed. Linear rows are not padded.
+- `to_pc` refuses an uncompressed image that is both or neither swizzled and linear, a linear image with levels, faces or slices, P8 and float formats. DXT volumes are refused both ways: their Xbox chain layout is unverified.
+- `from_pc` refuses an image marked swizzled and a non-power-of-two image it cannot make linear.
+
+## Evidence
+
+- **V** Vista keeps only LOD 0 on the maps checked, and each one inflates to exactly `pc_lod_len`, for 2D, cube and volume images, DXT and uncompressed, linear included (read with a one-off probe of three Vista maps; `vista_lods_unpack_to_their_layout_length` repeats it, `H2_PC_MAPS` = the maps' folder).
+- **V** Vista elements carry bit 9 on every image and bit 13 on most; some have bit 13 clear. Linear images keep bit 4, many of them not a power of two. Nothing has bit 3.
+- **V** Vista's `mainmenu` holds its own A4R4G4B4, A1R5G5B5 and R5G6B5 images, so the PC engine reads those formats; widening them follows the same-named bitmaps, not a need.
+
+## Not verified
+
+- MCC's pixel storage inside a chunk (swizzle, tile mode, the 0xa8 element's mipmap info), and whether MCC's raw chunks occur in shipped files.
+- Whether the PC engine needs bit 13 or bit 9, and what bit 9 means.
+- The Xbox chain layout of DXT volumes, and of uncompressed volumes beyond the per-level 3D swizzle.
+- `from_pc` output read by this engine on a running game.
+
+## Related
+
+- [pc-container.md](../map/pc-container.md): the Vista and MCC cache files.
+- [map-format.md](../map/map-format.md): the Xbox bitmap element.

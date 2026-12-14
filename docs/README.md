@@ -274,6 +274,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [source-formats.md](formats/tags/source-formats.md): a converted tag's source format marker (`TagFormat`: `bipd·h1`, `bipd·h3`): the tag file's flags, the store, the image's format table, the simulation's lookup
 - [tag-repo.md](formats/tags/tag-repo.md): the loose tag repository: one position-independent file per tag (`tags::repo`), `h2 tags extract` / `h2 tags build`, variants, rebuild proof
 - [low-detail-region.md](formats/tags/low-detail-region.md): the low-detail region a build from loose tags lays: each bitmap copy's pictures cut from its own map's region, a picture no region holds a named error
+- [pc-bitmaps.md](formats/tags/pc-bitmaps.md): bitmap pixels between the Xbox form and Halo 2 PC (`tags::pc_bitmap`): unswizzle, format widening, the Vista and MCC LOD containers
 - [animation.md](formats/tags/animation.md): animation graphs (`jmad`) and frame decompression (`h2 anim`)
 - [bitmaps.md](platform/assets/bitmaps.md): bitmap tags to textures and PNG (`crates/platform/assets`, `h2 bitmap`)
 - [collision.md](formats/tags/collision.md): collision and physics model tags (`h2 collision`)
