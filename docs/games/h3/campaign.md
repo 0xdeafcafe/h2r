@@ -400,6 +400,8 @@ The conversion omits cinematics, localised objective text, dialogue audio and it
 
 The ship and both Warthogs must resolve to distinct placements. The linker checks each name, object type, placement back-reference and creation flags, including the third tower crash objects and all six debris placements. An unresolved scripted object fails assembly with its name. The tower linker replaces the beach scripts only after all dependencies bind.
 
+The six pieces in the `flood_chunks` folder are scenery in the source. The converter writes moving pieces as crates. `covenant/tower/aftermath.rs` resolves each generated name against its converted scenery or crate placement and checks that the script can create it.
+
 The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower, back to the beach, across the waterfront and into the third tower. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
 
 | Source change | Commit volumes | Halo 2 destination |
