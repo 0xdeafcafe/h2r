@@ -366,12 +366,8 @@ if [ "$hosts_on" = 1 ]; then
         account=$ids
     fi
     in_registry() { # TAG: does the registry's h2-live-host have it?
-        wrangler containers images list --json 2>/dev/null | python3 -c '
-import json, sys
-tag = sys.argv[1]
-images = json.load(sys.stdin)
-sys.exit(0 if any(i.get("name") == "h2-live-host" and tag in i.get("tags", []) for i in images) else 1)
-' "$1"
+        wrangler containers images list --json 2>/dev/null | jq -e --arg tag "$1" \
+            'any(.[]; .name == "h2-live-host" and ((.tags // []) | index($tag)))' >/dev/null
     }
     [ -x "$host_dir/stage/h2" ] ||
         die "no staged Linux h2 (ship/deploy/host/stage/h2): run ship/deploy/host/build.sh --h2, or deploy with --no-hosts"
@@ -523,15 +519,9 @@ fi
 # instance cap or class needs a rollout too: H2_LIVE_FORCE_CONTAINERS=1.
 rollout=""
 if [ "$hosts_on" = 1 ]; then
-    old_tags=$(wrangler containers list --json 2>/dev/null | python3 -c '
-import json, sys
-try:
-    apps = json.load(sys.stdin)
-    tags = sorted({a["image"].rsplit(":", 1)[-1] for a in apps if "h2-live-host" in (a.get("image") or "")})
-    print(" ".join(tags))
-except Exception:
-    pass
-' || true)
+    old_tags=$(wrangler containers list --json 2>/dev/null | jq -r \
+        '[.[] | (.image // "") | select(contains("h2-live-host")) | split(":") | last] | unique | join(" ")' \
+        2>/dev/null || true)
     if [ -z "$old_tags" ]; then
         echo "deploy.sh: could not read the container apps' image tags; rolling the containers out"
     elif [ "$old_tags" = "$host_tag" ] && [ "${H2_LIVE_FORCE_CONTAINERS:-0}" != 1 ]; then
@@ -549,16 +539,9 @@ fi
 # one" (renew.sh's secret puts make Worker versions of their own, and an older
 # version would carry an old host-data bundle sha). Empty on a first deploy
 # (nothing to go back to).
-prev_version=$(wrangler versions deployments list --env "$env_name" --json 2>/dev/null | python3 -c '
-import json, sys
-try:
-    deployments = json.load(sys.stdin)
-    latest = max(deployments, key=lambda d: d.get("created_on", ""))
-    versions = latest.get("versions") or []
-    print(max(versions, key=lambda v: v.get("percentage", 0)).get("version_id", ""))
-except Exception:
-    pass
-' || true)
+prev_version=$(wrangler versions deployments list --env "$env_name" --json 2>/dev/null | jq -r \
+    'max_by(.created_on // "") | (.versions // []) | max_by(.percentage // 0) | .version_id // ""' \
+    2>/dev/null || true)
 if [ -n "$prev_version" ]; then
     echo "deploy.sh: live now: Worker version $prev_version (the rollback target)"
 else
