@@ -1353,7 +1353,7 @@ mod tests {
         let ops = vec![lk::stage(0, Some(7), Vec::new()), lk::stage(0, Some(TRANSPARENT_LAYER), vec![plane])];
         for reflections in [Reflections::Planar, Reflections::Full] {
             let planned = lake::plan(&ops, &lk::cameras(), RenderOptions { reflections, ..Default::default() });
-            assert_eq!(planned, [lake::LakeMirror { at: 0, view: 0, slot: 0, height: plane.height }], "{reflections:?}");
+            assert_eq!(planned, [lake::LakeMirror { at: 0, view: 0, slot: 0, height: plane.height, filtered: false }], "{reflections:?}");
         }
         assert!(lake::plan(&ops, &lk::cameras(), RenderOptions::default()).is_empty(), "Retail");
     }

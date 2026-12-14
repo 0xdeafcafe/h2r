@@ -118,6 +118,10 @@ impl Stage for H3WaterStage {
         Some(native_render::passes::Pass::Water)
     }
 
+    fn filtered_water_mirrors(&self) -> bool {
+        true
+    }
+
     fn water_planes(&self) -> Vec<native_render::world::WaterPlane> {
         if !native_render::passes::drawn(native_render::passes::Pass::Water) {
             return Vec::new();

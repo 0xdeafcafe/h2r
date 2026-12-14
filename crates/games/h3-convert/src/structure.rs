@@ -10,7 +10,7 @@
 //! | Halo 3 | Halo 2 |
 //! |---|---|
 //! | cluster `c`'s mesh | cluster `c`'s section |
-//! | each instance's mesh, moved by its placement | baked into the section of the cluster holding its centre; a cluster past 65,535 vertices spills into extra render-only clusters at the end |
+//! | each instance's mesh, moved by its placement | each triangle baked into the section of every cluster its samples lie in, by point location in the structure collision BSP, a triangle across a portal into each, one located nowhere into the cluster most of its instance took ([`instance_clusters`]); a cluster past 65,535 vertices spills into extra render-only clusters at the end |
 //! | the structure collision BSP | `sbsp+0x14`; the level MOPP code (`+0x1e0`) is built from it and the collidable placements ([`Converted::level_mopp`]), not copied |
 //! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, its BSP physics slot at `+0xb0`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
 //! | `materials` (render methods) | materials: a render method a native family draws is a stored Halo 3 shader (`rmsh`), one slot per chart its parts use ([`crate::shader::chart_key`]); any other is a reference to `<prefix><render method path>` (`shad`), Halo 2's placeholder; a material naming no render method is the placeholder `<prefix>shaders\invalid` |
@@ -24,6 +24,7 @@
 //! the material keys) are references to tags of the store, not Halo 2
 //! templates.
 
+pub mod instance_clusters;
 pub mod zone;
 
 use std::collections::BTreeMap;
@@ -67,7 +68,9 @@ pub enum Source {
     Instance(usize),
 }
 
-/// One source mesh as converted.
+/// One source mesh as converted, or for an instance whose triangles lie
+/// in several clusters, its part in one of them
+/// ([`instance_clusters::split`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
     /// Where it came from.
@@ -75,9 +78,9 @@ pub struct Piece {
     /// The Halo 2 cluster it was packed with (its triangles may spill into
     /// an extra cluster when that one is full).
     pub cluster: u16,
-    /// Vertices the source mesh has.
+    /// Vertices the piece has.
     pub vertices: usize,
-    /// Triangles the source mesh has.
+    /// Triangles the piece has.
     pub triangles: usize,
     /// The Halo 3 lightmap texture its lightmap coordinates address (the
     /// lighting tag's cluster or instance `lightprobe_texture_array_index`),
@@ -322,6 +325,11 @@ pub struct Converted {
     /// Definitions added as scaled copies for the collidable placements
     /// whose scale is not 1 ([`Definition::scaled`]).
     pub scaled_definitions: usize,
+    /// The instances' triangles over clusters: instances split over
+    /// several, triangles written to more than one (and the extra copies,
+    /// drawn beyond [`Self::source`]'s triangles), and
+    /// triangles that fell back ([`instance_clusters`]).
+    pub instance_clusters: instance_clusters::Report,
     /// Halo 3's portals and cluster portal lists, with the link portals to
     /// the extra clusters ([`crate::visibility::build`]); the link planes
     /// are the last of [`Self::collision`]'s planes.
@@ -780,30 +788,17 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     // Each render method's path, for a water surface's look.
     let method_paths: Vec<String> = materials.iter().map(|m| m.path.clone()).collect();
     let render_method_path = |k: i16| usize::try_from(k).ok().and_then(|k| method_paths.get(k).cloned()).unwrap_or_default();
+    // A source mesh's piece (an instance split over clusters is one piece
+    // a cluster), drawn through `chart` ([`chart_of`], read off the whole
+    // source mesh).
     let mut add = |src: Source,
                    cluster: u16,
-                   mut m: geometry::Mesh,
+                   m: geometry::Mesh,
                    place: Option<&Placement>,
                    lightmap_texture: Option<i16>,
-                   per_vertex: Option<(u32, u32)>,
+                   chart: crate::shader::Chart,
                    pieces: &mut Vec<Piece>|
      -> Result<()> {
-        // Lit per vertex: each vertex's lightmap coordinates address its
-        // texel of the bundle's stream atlas, the stream holding one texel
-        // a mesh vertex in order (docs/games/h3/lighting.md, "Per-vertex SH").
-        if let Some((first, count)) = per_vertex {
-            if m.vertices.len() != count as usize {
-                return Err(invalid(format!(
-                    "{src:?}: {} vertices lit by {count} per-vertex elements",
-                    m.vertices.len()
-                )));
-            }
-            for (j, v) in m.vertices.iter_mut().enumerate() {
-                v.lightmap = Some(level_packs::lightmap_bundle::atlas_coordinates(first + j as u32));
-            }
-        }
-        source.vertices += m.vertices.len();
-        source.triangles += m.triangle_count();
         pieces.push(Piece {
             source: src,
             cluster,
@@ -812,16 +807,6 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             lightmap_texture,
         });
         let vertices: Vec<h1s::Vertex> = m.vertices.iter().map(|v| to_h1(v, place)).collect();
-        // The piece's chart: the page its lightmap coordinates address
-        // whole, when it has a page and coordinates (docs/games/h3/lighting.md,
-        // "Draw to chart").
-        let chart = match (lightmap_texture, per_vertex) {
-            (_, Some(_)) => crate::shader::Chart::Vertex,
-            (Some(t), None) if m.vertices.iter().all(|v| v.lightmap.is_some()) => {
-                crate::shader::Chart::Page(t as u32)
-            }
-            _ => crate::shader::Chart::None,
-        };
         let mut by: BTreeMap<i16, Vec<[u32; 3]>> = BTreeMap::new();
         for p in &m.parts {
             if p.material < 0 || p.material as usize >= materials.len() {
@@ -860,8 +845,12 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         let tex = lit_clusters.get(c).copied().filter(|&t| t >= 0);
         let method = |k: i16| render_method_path(k);
         water.extend(crate::water::split(&mut m, mesh(mi)?, c as u32, tex.map(|t| t as u32), &method)?);
-        add(Source::Cluster(c), c as u16, m, None, tex, None, &mut pieces)?;
+        source.vertices += m.vertices.len();
+        source.triangles += m.triangle_count();
+        let chart = chart_of(tex, false, &m);
+        add(Source::Cluster(c), c as u16, m, None, tex, chart, &mut pieces)?;
     }
+    let mut instance_report = instance_clusters::Report::default();
     for (i, p) in placements.iter().enumerate() {
         let d = definitions
             .get(p.definition as usize)
@@ -890,17 +879,31 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         };
         let mut m = geometry::decode_mesh(&buffers, mesh(d.mesh)?, Some(k), uv)?;
         structure_streams(&m, &mut left_out);
-        let cluster = cluster_of(&cluster_boxes, p.sphere.0);
+        let near = cluster_of(&cluster_boxes, p.sphere.0);
         let tex = lit_instances.get(i).copied().filter(|&t| t >= 0);
         // The instance's water parts join the water pack, moved by the
         // placement, like a cluster's (docs/games/h3/geometry.md,
         // "Instanced geometry").
         let method = |k: i16| render_method_path(k);
-        let mut placed = crate::water::split(&mut m, mesh(d.mesh)?, u32::from(cluster), tex.map(|t| t as u32), &method)?;
+        let mut placed = crate::water::split(&mut m, mesh(d.mesh)?, u32::from(near), tex.map(|t| t as u32), &method)?;
         crate::water::place(&mut placed, p);
-        water.extend(placed);
         let per_vertex = if tex.is_none() { vertex_lit.get(&i).copied() } else { None };
-        add(Source::Instance(i), cluster, m, Some(p), tex, per_vertex, &mut pieces)?;
+        atlas_lit(Source::Instance(i), &mut m, per_vertex)?;
+        source.vertices += m.vertices.len();
+        source.triangles += m.triangle_count();
+        let chart = chart_of(tex, per_vertex.is_some(), &m);
+        // Each triangle goes to the clusters it lies in, so the instance
+        // draws from whichever of them the portal flood reaches; its water
+        // takes the cluster most of its triangles took.
+        let split = instance_clusters::split(m, |q| p.point(q), &collision, &leaf_clusters, near);
+        for w in &mut placed {
+            w.surface.cluster = u32::from(split.home);
+        }
+        water.extend(placed);
+        instance_report.add(split.report);
+        for (cluster, m) in split.pieces {
+            add(Source::Instance(i), cluster, m, Some(p), tex, chart, &mut pieces)?;
+        }
     }
 
     // The scenario's decals: projected onto the meshes, appended as meshes
@@ -1014,6 +1017,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         losses,
         left_out,
         scaled_definitions,
+        instance_clusters: instance_report,
         visibility: vis.visibility,
         spill_parents,
         rewound_portals: vis.rewound,
@@ -1026,6 +1030,40 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         camera_lost,
         pathfinding: None,
     })
+}
+
+/// Lit per vertex (`per_vertex` is the first element and count): each
+/// vertex's lightmap coordinates address its texel of the bundle's stream
+/// atlas, the stream holding one texel a mesh vertex in order
+/// (docs/games/h3/lighting.md, "Per-vertex SH"). Set on the whole source
+/// mesh, before it is split over clusters.
+fn atlas_lit(src: Source, m: &mut geometry::Mesh, per_vertex: Option<(u32, u32)>) -> Result<()> {
+    let Some((first, count)) = per_vertex else {
+        return Ok(());
+    };
+    if m.vertices.len() != count as usize {
+        return Err(invalid(format!(
+            "{src:?}: {} vertices lit by {count} per-vertex elements",
+            m.vertices.len()
+        )));
+    }
+    for (j, v) in m.vertices.iter_mut().enumerate() {
+        v.lightmap = Some(level_packs::lightmap_bundle::atlas_coordinates(first + j as u32));
+    }
+    Ok(())
+}
+
+/// A source mesh's chart: the stream atlas when lit per vertex, else the
+/// page its lightmap coordinates address whole, when it has a page and
+/// every vertex has coordinates (docs/games/h3/lighting.md, "Draw to
+/// chart"). Read off the whole mesh, so every piece of a split instance
+/// draws through the same chart.
+fn chart_of(lightmap_texture: Option<i16>, vertex_lit: bool, m: &geometry::Mesh) -> crate::shader::Chart {
+    match lightmap_texture {
+        _ if vertex_lit => crate::shader::Chart::Vertex,
+        Some(t) if m.vertices.iter().all(|v| v.lightmap.is_some()) => crate::shader::Chart::Page(t as u32),
+        _ => crate::shader::Chart::None,
+    }
 }
 
 /// The material slot of `materials[mat]` drawn through `chart`: the

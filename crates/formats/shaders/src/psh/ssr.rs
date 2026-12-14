@@ -531,7 +531,7 @@ fn xps_ssr_fetch_lake(cube: vec4f, r: vec3f) -> vec4f {
 /// programs of `WGSL_LAKE` keep their text): the mirror's colour for a
 /// surface at the mirror's height, with no march and no glass boost.
 ///
-/// The mirror is drawn at the view's own pixels, so the answer needs no
+/// The mirror covers the same viewport, so the answer needs no
 /// search: the same lookup as `xps_ssr_fetch_lake`'s, the surface's
 /// reflection moved by the bump's lean, read with a bilinear filter (four
 /// loads of the mirror) in place of the march's quantised hit and a
@@ -553,7 +553,7 @@ fn xps_ssr_mirror_tap(t: texture_2d<f32>, p: vec2f, lo: vec2i, hi: vec2i) -> vec
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
-fn xps_ssr_water_mirror(r: vec3f) -> vec3f {
+fn xps_ssr_water_mirror(r: vec3f, scene_size: vec2f) -> vec3f {
     let lake = xps_ssr.lake;
     let rect = xps_ssr.rect;
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
@@ -567,9 +567,12 @@ fn xps_ssr_water_mirror(r: vec3f) -> vec3f {
     let flat_r = i - 2.0 * dot(i, up) * up;
     let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
     let lean = d / max(length(d), 1e-5) - flat_r;
-    let s = xps_frag.xy + vec2f(lean.x, -lean.y) * lake.w * rect.zw * 0.5;
-    let lo = vec2i(rect.xy);
-    let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+    // Both mirrors share an extent. Scale the ripple and the viewport
+    // together before the half-texel shift in the bilinear tap.
+    let scale = vec2f(textureDimensions(xps_ssr_lake0, 0)) / scene_size;
+    let s = (xps_frag.xy + vec2f(lean.x, -lean.y) * lake.w * rect.zw * 0.5) * scale;
+    let lo = vec2i(round(rect.xy * scale));
+    let hi = max(lo, vec2i(round((rect.xy + rect.zw) * scale)) - 1);
     if (second) {
         return xps_ssr_mirror_tap(xps_ssr_lake1, s, lo, hi);
     }
