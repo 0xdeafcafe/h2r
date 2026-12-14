@@ -151,6 +151,14 @@ fn log_gap(handle: u32, what: &str, why: &render_bridge::native_scene_lists::Fra
     );
 }
 
+/// The first-person owner whose third-person body the planar mirrors draw:
+/// `owner` when it is in the view's gather and not the Forge camera's own
+/// unit (`present`), and the Reflections row `row` draws mirrors
+/// ([`native_render::options::mirrors_draw_own_body`]); `u32::MAX` is no owner.
+pub(super) fn own_body_for_mirrors(owner: u32, present: bool, row: native_render::options::Reflections) -> Option<u32> {
+    (owner != u32::MAX && present && native_render::options::mirrors_draw_own_body(row)).then_some(owner)
+}
+
 impl Glue {
     pub(super) fn draw_frame_objects(
         &self,
@@ -210,6 +218,16 @@ impl Glue {
                 false
             })
             .collect();
+        // The view's own player, whose body the first person leaves out of
+        // the view, drawn in the planar mirrors alone
+        // (docs/engine/native-render/post/graphics-options.md, "The
+        // player in the mirrors"): the owner is in the gather, is not the
+        // Forge camera's unit, and the Reflections row draws mirrors.
+        let reflected = own_body_for_mirrors(
+            owner,
+            handles.contains(&owner) && parked != Some(owner) && monitor != Some(owner) && chair != Some(owner),
+            native_render::options::reflections(),
+        );
         if drawn.is_empty() {
             return;
         }
@@ -302,6 +320,19 @@ impl Glue {
                     .filter(|(object, model, _)| seen.insert((object.handle, *model))),
             );
         }
+        // The owner's third-person body, as any other biped is extracted:
+        // the records of a copy of the view's whose first-person owner is
+        // none, so the walk takes the unit's own render model, not the
+        // first person's models. Its opaque parts alone join the scene; the
+        // plan keeps their draws out of the view (`plan::split_by`).
+        if let Some(body) = reflected {
+            let mut third = records.clone();
+            third.view.first_person_owner = u32::MAX;
+            match render_bridge::native_scene_lists::frame_models(mem, &third, body, lod, mounted, &section_parts) {
+                Ok(own) => extracted.extend(own.into_iter().filter(|(object, model, _)| seen.insert((object.handle, *model)))),
+                Err(why) => log_gap(body, "(own body for the mirrors)", &why),
+            }
+        }
         // Each record's fade byte, by object and section: below 0xff its
         // draws take the stipple's pattern for it ([`fade_rows`]).
         let fades: HashMap<(u32, u16), u8> = extracted
@@ -344,6 +375,8 @@ impl Glue {
         let h3_resident = h3_parts.lock().unwrap_or_else(|e| e.into_inner());
         for (object, model, sections) in &extracted {
             let (handle, model) = (object.handle, *model);
+            // The owner's body is drawn in the mirrors alone, and only its opaque parts.
+            let body_only = reflected == Some(handle);
             let Some(cover) = coverage.get(&TagId(model)) else {
                 log_render_gap(format!("object {handle:#x} mounted model {model:#x} has no coverage"));
                 note(handle, DrawNote::NotResident { model });
@@ -392,6 +425,9 @@ impl Glue {
                         PartFlags::STRIP
                     };
                     for layer in layer_bits(part.layers) {
+                        if body_only && !matches!(placed(layer), Some(Placed::Opaque)) {
+                            continue;
+                        }
                         match placed(layer) {
                             Some(Placed::Opaque) => {
                                 if !cover.ranges.contains_key(&(section.section, part.part)) {
@@ -465,7 +501,7 @@ impl Glue {
                 // A weapon's function values, for a material whose map
                 // frame follows them (the assault rifle's counter).
                 let functions = if section.native.is_empty() { Default::default() } else { records.get(object.handle).map(|r| r.functions).unwrap_or_default() };
-                for part in &section.native {
+                for part in section.native.iter().filter(|_| !body_only) {
                     if !h3.add(h3_resident.as_ref(), model, object.sphere, object.lighting.as_ref(), (colours, functions), section, part, &mut made) {
                         h1.add(h1_resident.as_ref(), model, section, part, &mut made);
                     }
@@ -641,6 +677,7 @@ impl Glue {
             plan,
             view: view_index,
             token,
+            own_body: reflected,
             layers: super::plan::LayerPlans { passes, entry: layer_entry, sorted_of, sorted },
             h1: h1_opaque,
             world: sim_bridge::frame_world::installed(),
@@ -1066,5 +1103,15 @@ mod tests {
     fn the_sorted_handler_draws_level_0() {
         assert_eq!(item_level(SORTED_LAYER, 2), 0);
         assert_eq!(item_level(7, 2), 2);
+    }
+
+    #[test]
+    fn the_owners_body_is_planned_for_the_mirrors_only_where_they_draw() {
+        use native_render::options::Reflections::{Full, Planar, Retail};
+        assert_eq!(own_body_for_mirrors(7, true, Full), Some(7));
+        assert_eq!(own_body_for_mirrors(7, true, Planar), Some(7));
+        assert_eq!(own_body_for_mirrors(7, true, Retail), None, "Retail draws no mirror");
+        assert_eq!(own_body_for_mirrors(u32::MAX, true, Full), None, "no first-person owner");
+        assert_eq!(own_body_for_mirrors(7, false, Full), None, "not in the gather, or the Forge camera's unit");
     }
 }

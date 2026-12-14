@@ -3409,7 +3409,10 @@ struct ObjectsPass {
     draws: Vec<(u32, PlannedDraw)>,
     /// The sky's parts a far model of the 3D sky replaces, planned as they
     /// were ([`sky::plan`]): drawn after `draws` in a mirror, which has no
-    /// far models, never in the view. Empty for every other pass.
+    /// far models, never in the view; and in the opaque base's pass, the
+    /// view's own player's body (`plan::split_by`), which the first person
+    /// leaves out of the view and the planar mirrors draw. Empty for every
+    /// other pass.
     mirror_extra: Vec<(u32, PlannedDraw)>,
     /// The sky's parts the 3D sky's bodies replace, planned as they were:
     /// drawn after `draws` in a mirror or probe that does not replay the
