@@ -1,5 +1,12 @@
 # Native objects: the first person
 
+For translated layer 3 parts under Dynamic, `FirstPersonPass::packets`
+applies the sky's change from authored daylight to the owner's ambient
+and two directional colours. The night hemisphere sets the tint at night.
+`IssueLight::FirstPerson` updates only the light inputs at issue time.
+The auxiliary projection cannot use the world's shadow coordinates.
+Retail, the HUD and self-illumination keep their own inputs.
+
 Status: The Rust game frame gathers each local player's pose and submits
 its opaque weapon, arm and body parts to the graph. Part of stage 2
 ([native-objects.md](native-objects.md)).

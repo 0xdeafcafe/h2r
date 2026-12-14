@@ -514,7 +514,11 @@ impl Host for Glue {
             let texaccum = crate::native_objects_glue::frame_accumulation(&draws);
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
-                stage: Box::new(FirstPersonPass { models, draws, texaccum }),
+                stage: Box::new(FirstPersonPass {
+                    models, draws, texaccum,
+                    lights: scene.instances_of(view).iter()
+                        .filter_map(|i| Some((i.key, i.lighting.clone()?))).collect(),
+                }),
             });
         }
         // The Halo 3 parts after layer 3's, opaque, lit by the owner's probe
@@ -802,6 +806,7 @@ impl Glue {
         let pass = Box::new(FirstPersonPass {
             models: Arc::clone(gpu),
             draws: draws.to_vec(),
+            lights: Vec::new(),
             texaccum: texaccum.map(|t| t.size),
         });
         let view = render_bridge::one_frame::scene_view(mem
@@ -1091,7 +1096,21 @@ fn h3_draws(
 }
 
 /// One first-person call's preplanned draws.
+/// Preserve the owner's local lighting at the authored sun. Only the
+/// ambient, key and secondary colours follow the change in daylight.
+/// Directions, animation inputs, change colours and emissive maps stay put.
+fn tint_owner(mut light: frame_scene::Lighting, tint: [f32; 3]) -> frame_scene::Lighting {
+    // Object lighting +0x10, +0x30, +0x48 (level_light::ObjectLight).
+    for start in [4, 12, 18] {
+        for (word, gain) in light.words[start..start + 3].iter_mut().zip(tint) {
+            *word = (f32::from_bits(*word) * gain).to_bits();
+        }
+    }
+    light
+}
+
 struct FirstPersonPass {
+    lights: Vec<(frame_scene::InstanceKey, frame_scene::Lighting)>,
     models: Arc<Models>,
     draws: Vec<(u32, PlannedDraw)>,
     /// Logical dimensions used by engine texture 3.
@@ -1118,7 +1137,16 @@ impl FirstPersonPass {
         }
         let view = ViewInputs { size: target.size, ..*request };
         let accumulation = crate::native_objects_glue::texaccum_level(target, self.texaccum)?;
-        let draws = lit.draws(
+        let mut tint = native_render::sky_visibility::day_scale();
+        if let Some(n) = native_render::cluster_light::night_now() {
+            let open = native_render::sky_visibility::OPEN_SKY;
+            tint = std::array::from_fn(|k| tint[k] * (1.0 - n.night) + n.night * n.sky_hemi[0][k] / open[k]);
+        }
+        let sample = |key| self.lights.iter().find(|(id, _)| *id == key)
+            .map(|(_, light)| tint_owner(light.clone(), tint));
+        let live = (target.lighting == gfx::external::Lighting::Dynamic && tint != [1.0; 3])
+            .then_some(native_render::object_program_gpu::IssueLight::FirstPerson(&sample));
+        let draws = lit.draws_with_view(
             &target.device,
             &target.queue,
             &target.uploads,
@@ -1129,6 +1157,7 @@ impl FirstPersonPass {
             crate::native_world_glue::projection_factor(),
             &self.draws,
             accumulation,
+            None, None, None, None, live, false,
         )?;
         Ok(draws)
     }
@@ -1170,6 +1199,23 @@ impl native_render::stage::Stage for FirstPersonPass {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_person_daylight_tracks_the_sky_without_tinting_directions_or_functions() {
+        let light = frame_scene::Lighting {
+            words: [0.5f32.to_bits(); frame_scene::LIGHTING_WORDS],
+            root: Some(42), functions: Default::default(),
+        };
+        assert_eq!(tint_owner(light.clone(), [1.0; 3]), light);
+        let dusk = tint_owner(light.clone(), [0.5, 0.25, 0.125]);
+        for start in [4, 12, 18] {
+            assert_eq!(dusk.words[start..start + 3], [0.25f32, 0.125, 0.0625].map(f32::to_bits));
+        }
+        assert_eq!(dusk.words[15..18], light.words[15..18]);
+        assert_eq!(dusk.words[21..], light.words[21..]);
+        assert_eq!(dusk.root, light.root);
+        assert_eq!(dusk.functions, light.functions);
+    }
 
     #[test]
     fn a_committed_pass_draws_every_planned_part_and_names_each_drop() {

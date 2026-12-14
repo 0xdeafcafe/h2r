@@ -75,6 +75,14 @@ use crate::program::{ViewInputs, bias_signed, frame_pixel, frame_vertex, sampler
 /// Per-view light for a translated opaque body, sampled at issue time.
 pub type LiveLighting<'a> = dyn Fn(frame_scene::InstanceKey) -> Option<frame_scene::Lighting> + 'a;
 
+/// The held models use a different projection. They share the view's sky
+/// change but cannot sample the world shadow map at their screen depth.
+#[derive(Clone, Copy)]
+pub enum IssueLight<'a> {
+    Body(&'a LiveLighting<'a>),
+    FirstPerson(&'a LiveLighting<'a>),
+}
+
 /// Shader state for the object-layer prefix. The hardware row is the drained device's;
 /// material bank 1 register 0 is the source of a subsequent dirty upload
 /// (shader context +0x1630, dirty mask +0x1734).
@@ -2793,7 +2801,7 @@ impl LitObjects {
         scene_copy: Option<Texaccum<'_>>,
         camera: Option<Texaccum<'_>>,
         atmosphere: Option<crate::surface_fog::Atmosphere>,
-        live: Option<&LiveLighting<'_>>,
+        live: Option<IssueLight<'_>>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         let Some(armed) = crate::object_tap::armed() else {
@@ -2831,7 +2839,7 @@ impl LitObjects {
         scene_copy: Option<Texaccum<'_>>,
         camera: Option<Texaccum<'_>>,
         atmosphere: Option<crate::surface_fog::Atmosphere>,
-        live: Option<&LiveLighting<'_>>,
+        live: Option<IssueLight<'_>>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         if draws.is_empty() {
@@ -2843,12 +2851,15 @@ impl LitObjects {
         let mut last = None;
         for d in draws {
             let mut blocks = self.issued(d.0, &d.1, view, projection_factor, texaccum, view_copy, scene_copy, camera).ok_or("object draw inputs unavailable")?;
-            if let Some(sample) = live {
+            if let Some(source) = live {
                 let draw = &d.1;
                 let model = &self.models[&d.0];
                 let pass = &model.programs[draw.program].pass;
-                if self.sun_live && draw.aux_depth.is_none() && pass.program.pixel_options.sun_receive
-                    && crate::object_program::reads_body_light(&pass.implementation)
+                let (sample, receives) = match source {
+                    IssueLight::Body(f) => (f, self.sun_live && draw.aux_depth.is_none() && pass.program.pixel_options.sun_receive),
+                    IssueLight::FirstPerson(f) => (f, true),
+                };
+                if receives && crate::object_program::reads_body_light(&pass.implementation)
                 {
                     let part = &model.parts[draw.part];
                     if !part.structure_lit.contains(&Some((draw.program, draw.buffer))) {
@@ -2858,6 +2869,9 @@ impl LitObjects {
                         if let Some((_, Some(light))) = &last {
                             crate::object_program::bind_live_light(&pass.implementation, part.shader, light, &mut blocks.0, &mut blocks.1)
                                 .map_err(|_| "object live light input unavailable")?;
+                            if matches!(source, IssueLight::FirstPerson(_)) {
+                                blocks.1.eye[3] = 0.0;
+                            }
                         }
                     }
                 }
