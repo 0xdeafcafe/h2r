@@ -270,6 +270,29 @@ pub struct State {
     quiet_since: Option<u32>,
     /// The actor it is hunting and the tick it was picked.
     hunted: Option<(u32, u32)>,
+    /// What [`State::plan`] last asked ([`State::view`]).
+    asked: Option<Goal>,
+}
+
+/// What the Firefight plan last asked of a bot, for a diagnostic read
+/// (`player.bot`'s `firefight`; docs/extensions/agent/agent-api-sim.md).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct PlanView {
+    /// `hunt` (walk to an actor), `hold` (stay within `radius` of `at`)
+    /// or `free` (nothing asked).
+    pub goal: &'static str,
+    /// Where: the hunted actor's position, or home.
+    pub at: Option<Vec3>,
+    /// The hold radius.
+    pub radius: Option<f32>,
+    /// The hunted actor's datum index.
+    pub actor: Option<u32>,
+    /// The tick the hunted actor was picked.
+    pub hunting_since: Option<u32>,
+    /// The tick since which no enemy has been in sight, while fighting.
+    pub quiet_since: Option<u32>,
+    /// Walking back inside the hold radius.
+    pub returning: bool,
 }
 
 impl State {
@@ -277,6 +300,7 @@ impl State {
         if ctx.is_none() {
             self.returning = false;
             self.stand_down();
+            self.asked = None;
         }
         self.ctx = ctx;
     }
@@ -288,6 +312,28 @@ impl State {
     pub(crate) fn release(&mut self) {
         self.returning = false;
         self.stand_down();
+        self.asked = None;
+    }
+
+    /// What [`State::plan`] last asked; `None` outside Firefight.
+    pub fn view(&self) -> Option<PlanView> {
+        self.ctx.as_ref()?;
+        let (goal, at, radius, actor) = match self.asked {
+            Some(Goal::Hunt(id, at)) => {
+                ("hunt", Some(at), None, Some(id.wrapping_sub(ACTOR_ID_BASE)))
+            }
+            Some(Goal::Hold(at, r)) => ("hold", Some(at), Some(r), None),
+            _ => ("free", None, None, None),
+        };
+        Some(PlanView {
+            goal,
+            at,
+            radius,
+            actor,
+            hunting_since: self.hunted.map(|(_, t)| t),
+            quiet_since: self.quiet_since,
+            returning: self.returning,
+        })
     }
 
     fn stand_down(&mut self) {
@@ -364,6 +410,12 @@ impl State {
     ///   the nearest living actor ([`Goal::Hunt`]), the one it picked while
     ///   it lives; with an enemy in sight it holds as below;
     pub fn plan(&mut self, p: &Perception, me: &Me, weights: Option<Weights>, seen: &[Seen]) -> Option<Goal> {
+        let goal = self.ask(p, me, weights, seen);
+        self.asked = goal;
+        goal
+    }
+
+    fn ask(&mut self, p: &Perception, me: &Me, weights: Option<Weights>, seen: &[Seen]) -> Option<Goal> {
         // Its own handle on the context: the hunt below changes `self`.
         let ctx = self.ctx.clone()?;
         let ctx = &*ctx;

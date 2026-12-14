@@ -274,7 +274,9 @@ struct Seat {
     game: Option<&'static str>,
     name: Option<String>,
     map: Option<String>,
-    nav: bool,
+    /// The map's nav mesh as last asked for ([`nav_status`]); asked again
+    /// each sample until it is ready.
+    nav: Option<wire::NavStatus>,
     /// Samples taken: the brain's frame number.
     frame: u64,
     tick: Option<u32>,
@@ -294,7 +296,7 @@ impl Seat {
             game: None,
             name: None,
             map: None,
-            nav: false,
+            nav: None,
             frame: 0,
             tick: None,
             pad: Gamepad::default(),
@@ -322,16 +324,14 @@ impl Seat {
         self.frame += 1;
         if self.map != v.map {
             self.map.clone_from(&v.map);
-            self.nav = false;
+            self.nav = None;
         }
-        if !self.nav
+        if self.nav.as_ref().is_none_or(|n| n.state != NAV_READY)
             && let Some(map) = &self.map
         {
             let file = crate::map_slots::active_file(&crate::layout_glue::ReadGm(m));
-            self.nav = matches!(
-                crate::player_goto::nav_for(map, file),
-                crate::player_goto::Nav::Ready(_)
-            );
+            let nav = crate::player_goto::nav_for(map, file);
+            self.nav = Some(nav_status(crate::player_goto::nav_name(map), &nav));
         }
         if self.name.as_deref() != Some(v.name.as_str()) {
             self.name = Some(v.name.clone());
@@ -380,6 +380,24 @@ impl Seat {
         self.pad = host.to_gamepad(&Default::default(), false);
         self.driving = true;
         self.pad
+    }
+}
+
+/// [`wire::NavStatus::state`] for a mesh the brain has.
+pub const NAV_READY: &str = "ready";
+
+/// `nav` as the status says it, kept under the name `map`.
+pub fn nav_status(map: String, nav: &crate::player_goto::Nav) -> wire::NavStatus {
+    use crate::player_goto::Nav;
+    let (state, why) = match nav {
+        Nav::Ready(_) => (NAV_READY, None),
+        Nav::Loading => ("loading", None),
+        Nav::Failed(why) => ("failed", Some(why.clone())),
+    };
+    wire::NavStatus {
+        map,
+        state: state.into(),
+        why,
     }
 }
 
@@ -500,6 +518,17 @@ fn snapshot(b: &Books) -> BotStatus {
             Some(s) => s.route.as_ref().map(route::Route::status),
             None => b.last_route.clone(),
         },
+        nav: b.seat.as_ref().and_then(|s| s.nav.clone()),
+        brain: b
+            .seat
+            .as_ref()
+            .and_then(|s| s.source.as_ref()?.combat_stats())
+            .map(|stats| serde_json::json!(stats)),
+        firefight: b
+            .seat
+            .as_ref()
+            .and_then(|s| s.source.as_ref()?.firefight_view())
+            .map(|view| serde_json::json!(view)),
     }
 }
 

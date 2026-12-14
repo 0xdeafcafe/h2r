@@ -1462,6 +1462,10 @@ impl PadSource for Metered {
         Some(self.brain.combat_stats())
     }
 
+    fn firefight_view(&self) -> Option<bots::firefight::PlanView> {
+        PadSource::firefight_view(&self.brain)
+    }
+
     fn brain_view(&self) -> Option<bots::BrainView> {
         Some(self.brain.view())
     }

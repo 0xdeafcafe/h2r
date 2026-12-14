@@ -69,13 +69,23 @@ pub enum Nav {
 /// failed, if it did.
 static ASKED: Mutex<Option<(String, u64, Option<String>)>> = Mutex::new(None);
 
-/// The nav mesh of `map` (the loaded one), asking for it when nothing has:
+/// The name the bots keep `map`'s nav data under: a Firefight kit is
+/// opened under an alias and plays on its base map's data
+/// (`game_core::new_maps::kit_base`, as the phantoms' glue reads it); any
+/// other map's is its own.
+pub fn nav_name(map: &str) -> String {
+    crate::new_maps::kit_base(map).unwrap_or_else(|| map.to_owned())
+}
+
+/// The nav mesh of `map` (the loaded one, asked for under [`nav_name`]),
+/// asking for it when nothing has:
 /// with bots in the game their glue loads it (`bot_glue`, only while a
 /// phantom plays); with none it is asked for here the same way, from the
 /// nav worker when it runs (`file`: the map's mounted source, which the
 /// worker builds from when the cache is stale), else read from the cache
 /// directory (`h2 bots nav <map>` builds it by hand).
 pub fn nav_for(map: &str, file: Option<String>) -> Nav {
+    let map = &nav_name(map);
     if bots::autonav::loaded().eq_ignore_ascii_case(map) {
         if let Some(d) = bots::cache::current() {
             return Nav::Ready(d);

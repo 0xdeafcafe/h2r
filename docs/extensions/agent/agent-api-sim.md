@@ -272,7 +272,7 @@ glue is `crates/extensions/game-superbounce/src/player_bot.rs`.
 | The seat | stays the player's: no sign-in, no bot account, and the game record does not mark it a bot |
 | Where it plays | multiplayer games and campaign levels; elsewhere (menus, loads) the real pad goes through and the brain waits |
 | In a campaign | the seat is played alone (`bots::coop::set_solo`): the brain reads the campaign as a co-op Clanker does, its enemies the level's AI actors on teams the engine counts hostile to the player (`bots::coop::read_enemies`), never Marines; with no people to assist it plays free, fighting, picking up weapons and ammo |
-| Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game |
+| Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game; a Firefight kit's under its base map's name (`player_goto::nav_name`) |
 
 With `on: true`, set `difficulty` (`easy`, `normal` (default),
 `heroic`, `legendary`), `style`, the Clankers page's Aggression
@@ -280,7 +280,7 @@ With `on: true`, set `difficulty` (`easy`, `normal` (default),
 reads the state; a new ask starts a new brain.
 
 The reply includes `on`, `driving`, `difficulty`, `style`, `engage`, `name`,
-`ticks`, `off`, `game` and `route`.
+`ticks`, `off`, `game`, `route`, `nav`, `brain` and `firefight`.
 
 - `driving`: the brain's pad reached the game at the last read.
 - `name`: the name its personality comes from.
@@ -291,6 +291,15 @@ The reply includes `on`, `driving`, `difficulty`, `style`, `engage`, `name`,
 - `game`: `campaign` or `multiplayer`, at the last read.
 - `route`: the route's progress, while one is set and after the seat is
   handed back (as it stood then).
+
+A seat that is `driving` and stands still is read from the last three,
+present while the brain has the seat:
+
+| Field | Says |
+|---|---|
+| `nav` | `{map, state, why?}`: the name the map's nav mesh is kept under and `ready`, `loading` (being read or built) or `failed`. Without a ready mesh the brain cannot walk |
+| `brain` | the brain's diagnostics at its last decision (`bots::stats::CombatStats`, a sim report's `combat`): `sight` (`alive`, `no_living_unit`, `no_player`, `read_fault`), `goal`, `target`, `range`, `last_decisions`, and `goal_decisions` beside `standing_decisions`, the decisions by goal and how many of them stood still |
+| `firefight` | in a Firefight match, what the plan last asked (`bots::firefight::State::view`): `goal` (`hunt`, `hold`, `free`), `at`, `radius`, `actor` (the hunted actor's datum index, as `ai.actors` lists it), `hunting_since`, `quiet_since` and `returning` |
 
 ### One destination
 

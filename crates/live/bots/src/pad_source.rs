@@ -67,6 +67,12 @@ pub trait PadSource: Send {
         None
     }
 
+    /// What the Firefight plan last asked of the source's brain
+    /// ([`crate::firefight::State::view`]); `None` outside Firefight.
+    fn firefight_view(&self) -> Option<crate::firefight::PlanView> {
+        None
+    }
+
     /// Asks the source for a bounce route to `to` (docs/live/bots/bots.md,
     /// "Superbounce routes"); `false` when it takes no orders.
     fn order_bounce(&mut self, to: crate::brain::Vec3, mode: crate::bounce_route::Mode) -> bool {

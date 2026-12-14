@@ -538,6 +538,30 @@ fn an_enemy_in_sight_is_defended_against_and_an_unseen_one_near_home_is_hunted()
 }
 
 #[test]
+fn the_view_says_what_the_plan_last_asked() {
+    let hold = Traits::of(None).hold;
+    // Outside Firefight there is nothing to say.
+    assert_eq!(State::default().view(), None);
+    let mut state = fighting();
+    assert_eq!(state.view().map(|v| v.goal), Some("free"));
+    let far = [(ACTOR, [50.0, 0.0, 0.0])];
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &far, 7);
+    state.plan(&p, &me, None, &[]);
+    let v = state.view().unwrap();
+    assert_eq!((v.goal, v.at, v.radius, v.actor), ("hold", Some(HOME), Some(hold), None));
+    assert_eq!((v.quiet_since, v.hunting_since), (Some(7), None));
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &far, 7 + HUNT_AFTER);
+    state.plan(&p, &me, None, &[]);
+    let v = state.view().unwrap();
+    assert_eq!((v.goal, v.at, v.radius), ("hunt", Some([50.0, 0.0, 0.0]), None));
+    // The actor by its datum index, as `ai.actors` lists it.
+    assert_eq!((v.actor, v.hunting_since), (Some(3), Some(7 + HUNT_AFTER)));
+    // The match over: nothing again.
+    state.set(None);
+    assert_eq!(state.view(), None);
+}
+
+#[test]
 fn low_lives_and_hurt_hold_rather_than_hunt() {
     let far = [(ACTOR, [50.0, 0.0, 0.0])];
     let mut state = State::default();

@@ -614,6 +614,10 @@ impl pad_source::PadSource for Brain {
         Some(Brain::combat_stats(self))
     }
 
+    fn firefight_view(&self) -> Option<firefight::PlanView> {
+        self.mind.firefight.view()
+    }
+
     fn order_bounce(&mut self, to: brain::Vec3, mode: bounce_route::Mode) -> bool {
         self.mind.order_bounce(to, mode);
         true
