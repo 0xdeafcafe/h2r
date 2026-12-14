@@ -25,7 +25,7 @@ struct Batch {
     blend_xform: vec4<f32>,
     xforms: array<vec4<f32>, 9>,
     // Per layer (x, y, z, w for layers 0 to 3): diffuse_coefficient, the
-    // bump map drawn, the base map's curve, the detail map's curve (0
+    // bump (1 base, 2 base + terrain detail), base and detail curves (0
     // linear, 1 gamma 2, 2 sRGB).
     diffuse: vec4<f32>,
     bump: vec4<f32>,
@@ -102,7 +102,8 @@ struct Batch {
     // 196 to 207): x 1 when the detail bump map is drawn (a one-layer
     // material's layer 3 bump slot), y the parallax mode (0 off, 1 simple,
     // 2 interpolated; the height map is layer 3's base slot), z
-    // `height_scale`; then the detail bump map's transform and the height
+    // `height_scale`, w terrain detail triplet (1..4, zero off). Then
+    // the detail bump map's transform and the height
     // map's.
     ext: vec4<f32>,
     xforms_ext: array<vec4<f32>, 2>,
@@ -553,12 +554,16 @@ fn h3_detail_normal(bump: vec4<f32>, detail: vec4<f32>) -> vec3<f32> {
 // One layer's albedo (base times detail, linear) and tangent-space
 // normal. Every layer is sampled whatever its weight: a sample in
 // non-uniform control flow has no derivatives.
-fn h3_layer(uv: vec2<f32>, l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec4<f32>) -> H3Layer {
+fn h3_layer(l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec4<f32>, extra: vec2<f32>) -> H3Layer {
     var out: H3Layer;
     out.albedo = h3_degamma(base.rgb, batch.base_curve[l]) * h3_degamma(detail.rgb, batch.detail_curve[l]);
     out.normal = vec3<f32>(0.0, 0.0, 1.0);
     if (batch.bump[l] > 0.5) {
-        let t = bump.xy * 2.0 - vec2<f32>(1.0);
+        var t = bump.xy * 2.0 - vec2<f32>(1.0);
+        if (batch.bump[l] > 1.5) {
+            // rmtr albedo adds signed XY before dp2add_sat and sqrt.
+            t += extra * 2.0 - vec2<f32>(1.0);
+        }
         out.normal = vec3<f32>(t, sqrt(clamp(1.0 - dot(t, t), 0.0, 1.0)));
     }
     return out;
@@ -623,24 +628,35 @@ fn fs_main(v: V) -> Out {
     let base0 = textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0]));
     let detail0 = textureSample(detail_0, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[1], 0u)));
     let bump0 = textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2]));
-    var l0 = h3_layer(uv, 0u, base0, detail0, bump0);
-    if (batch.ext.x > 0.5 && batch.bump[0] > 0.5) {
-        l0.normal = h3_detail_normal(bump0, textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_ext[0])));
-    }
     let third = textureSample(bump_1, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[5], 2u)));
     let base1 = textureSample(base_1, wrap, h3_xform(v.uv, h3_illum_xform(batch.xforms[3], 0u)));
     let detail1 = textureSample(detail_1, wrap, h3_xform(v.uv, h3_illum_xform(batch.xforms[4], 1u)));
-    let l1 = h3_layer(uv, 1u, base1, detail1, third);
     let second = textureSample(base_2, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[6], 1u)));
     let alpha_test = textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7]));
     // alpha_test=multiply_map: the multiply map (layer 2's bump slot, white
     // where the material has none) times the alpha test map.
     let multiply = textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8]));
-    let l2 = h3_layer(uv, 2u, second, alpha_test, textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8])));
-    let l3 = h3_layer(uv, 3u,
-        textureSample(base_3, wrap, h3_xform(uv, batch.xforms_3[0])),
-        textureSample(detail_3, wrap, h3_xform(uv, batch.xforms_3[1])),
-        textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_3[2])));
+    let base3 = textureSample(base_3, wrap, h3_xform(uv, batch.xforms_3[0]));
+    let detail3 = textureSample(detail_3, wrap, h3_xform(uv, batch.xforms_3[1]));
+    let bump3 = textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_3[2]));
+    // One undrawn triplet supplies the other three channels' detail
+    // normals, in order. Sample all twelve maps in uniform control flow.
+    var extra: mat4x2<f32>;
+    let zero = vec2<f32>(0.0);
+    switch u32(batch.ext.w) {
+        case 1u: { extra = mat4x2<f32>(zero, base0.xy, detail0.xy, bump0.xy); }
+        case 2u: { extra = mat4x2<f32>(base1.xy, zero, detail1.xy, third.xy); }
+        case 3u: { extra = mat4x2<f32>(second.xy, alpha_test.xy, zero, multiply.xy); }
+        case 4u: { extra = mat4x2<f32>(base3.xy, detail3.xy, bump3.xy, zero); }
+        default: {}
+    }
+    var l0 = h3_layer(0u, base0, detail0, bump0, extra[0]);
+    if (batch.ext.x > 0.5 && batch.bump[0] > 0.5) {
+        l0.normal = h3_detail_normal(bump0, textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_ext[0])));
+    }
+    let l1 = h3_layer(1u, base1, detail1, third, extra[1]);
+    let l2 = h3_layer(2u, second, alpha_test, multiply, extra[2]);
+    let l3 = h3_layer(3u, base3, detail3, bump3, extra[3]);
     let w = h3_weights(uv);
     let mixed_albedo = l0.albedo * w.x + l1.albedo * w.y + l2.albedo * w.z + l3.albedo * w.w;
     // The albedo options (`h3::reference::albedo`).

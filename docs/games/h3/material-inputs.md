@@ -43,6 +43,7 @@ A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own 
 | `0x1f8` | `self_illum_times_diffuse`'s blend (`f32`, flag bit 10) | `primary_change_color_blend` |
 | `0x1fc` | the self-illumination map's frame input (`u16`, `h3_tags::shader::FrameInput`; 0 none) | the `self_illum_map` texture's `frame_index` overlay ("Map frames") |
 | `0x250` | a decal's distance fade, start and end (2 `f32`; second flags at `0x16c`, bit 1) | the `decs` `distance_fade_range` ([decals.md](decals.md)) |
+| `0x5c0` | terrain detail normals (extras bit 11, exclusive with the halogram overlay), four 24-byte rows of transform and bitmap key in blend channel order | `detail_bump_m_<i>`, key zero when absent |
 | `0x640` | a waterfall's scrolling layers (extras bit 6): 6 ramps of (from, to, period) `f32`, the translation x and y of `waterfall_layer0` to `2`; period 0 still | the layers' animated types 5 and 6 ("The custom shader") |
 
 A key is FNV-1a 64 of the lower-cased bitmap path (`h3_tags::shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3_convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh`, `rmtr` or `rmhg` by name (`h3_convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
@@ -172,7 +173,7 @@ parallax=interpolated
   uv' = (p - O) / S
 ```
 
-`uv'` is the coordinate the base, detail, bump, detail bump and the albedo option's other maps are read at; the self-illumination maps, read in static_per_pixel, keep the surface's (**S**: that entry point was not read for parallax). A one-layer material has no layer 3, so the height map takes layer 3's base slot and the detail bump map its bump slot (`batch_group`; grey, the neutral height, and flat where the material has none); their transforms, the parallax mode (1 `simple`, 2 `interpolated`), `height_scale` and a flag for the detail bump are the block's `ext` and `xforms_ext` (floats 196 to 207). The converter stores them from `bump_detail_map`, `height_map` and `height_scale` (`Halo3Shader::detail_bump`, root `0x390`; `parallax`, `0x3b0`). The terrain's `detail_bump_m_<i>` is a different path and still left out.
+`uv'` is the coordinate the base, detail, bump, detail bump and the albedo option's other maps are read at; the self-illumination maps, read in static_per_pixel, keep the surface's (**S**: that entry point was not read for parallax). A one-layer material has no layer 3, so the height map takes layer 3's base slot and the detail bump map its bump slot (`batch_group`; grey, the neutral height, and flat where the material has none); their transforms, the parallax mode (1 `simple`, 2 `interpolated`), `height_scale` and a flag for the detail bump are the block's `ext` and `xforms_ext` (floats 196 to 207). The converter stores them from `bump_detail_map`, `height_map` and `height_scale` (`Halo3Shader::detail_bump`, root `0x390`; `parallax`, `0x3b0`). The [terrain family](materials.md#the-terrain-family) uses the empty layer's three texture slots for `detail_bump_m_<i>`.
 
 ### The custom shader
 

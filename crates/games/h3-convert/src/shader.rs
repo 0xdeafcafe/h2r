@@ -58,7 +58,8 @@ pub const FOLIAGE_APPROXIMATED: &[&str] = &[
 /// The picks the [`Family::Terrain`] family draws: each `material_<i>`
 /// diffuse (its specular a loss) or off. `material_3`'s drawn options are
 /// the four-material ones ([`FOUR_MATERIAL_DIFFUSE`] and
-/// [`FOUR_MATERIAL_SPECULAR`]), whose shaders sample no detail bump map.
+/// [`FOUR_MATERIAL_SPECULAR`]). Only four simultaneous layers exclude
+/// detail bumps. A fourth channel with a gap can still sample them.
 /// `blending` and `environment_map` take any option; what is lost of them
 /// is [`TERRAIN_LOSSES`].
 pub const TERRAIN: &[(&str, &[&str])] = &[
@@ -82,7 +83,6 @@ fn terrain_specular(option: &str) -> bool {
 /// What [`Family::Terrain`] does not draw of the materials it covers.
 pub const TERRAIN_LOSSES: &[&str] = &[
     "a diffuse_plus_specular layer's specular",
-    "detail_bump_m_<i> (each layer's detail bump)",
     "simple (dynamic) lights",
 ];
 
@@ -991,6 +991,22 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             }
             while shader.layers.len() > 1 && shader.layers.last().is_some_and(|l| !l.drawn) {
                 shader.layers.pop();
+            }
+            // The template, not the name of the material_3 option, says
+            // which detail normals to sample. The albedo shader adds the
+            // two signed XY samples before reconstructing each layer's Z.
+            if shader.layers.iter().filter(|l| l.drawn).count() < h3_tags::shader::LAYERS {
+                for (i, l) in shader.layers.iter().enumerate() {
+                    if !l.drawn || !l.bump {
+                        continue;
+                    }
+                    let Some((Some(path), transform)) = texture(&format!("detail_bump_m_{i}")) else { continue };
+                    shader.terrain_bumps[i] = Some(DetailBump {
+                        map: Some(h3_tags::shader::map_key(&path)),
+                        transform: transform.unwrap_or([1.0, 1.0, 0.0, 0.0]),
+                    });
+                    bitmaps.push(path);
+                }
             }
             // `environment_map` per_pixel or dynamic: the cube, its tint
             // and each layer's contribution, Fresnel steepness and

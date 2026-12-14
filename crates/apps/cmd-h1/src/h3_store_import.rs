@@ -68,8 +68,8 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 204;
+/// Includes terrain detail normals and projectile trail scales plus mono XMA2 trimming.
+pub const CONVERTER: u32 = 209;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the

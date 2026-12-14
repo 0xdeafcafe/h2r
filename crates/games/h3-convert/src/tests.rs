@@ -1734,6 +1734,32 @@ fn disc_riverworld_s_terrain_draws_in_the_terrain_family() {
     assert_eq!(s.shader.blend, Some(h3_tags::shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_snow_distant_blend")));
 }
 
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_terrain_detail_normals_match_the_active_layers() {
+    use crate::shader::{self, Chart};
+    use h3_tags::shader::{DetailBump, Family, Halo3Shader, map_key};
+    let Some(path) = iso_path() else { return };
+    for (stem, material, channel, bitmap, scale) in [
+        ("chill", "ground_floor", 0, r"levels\multi\riverworld\bitmaps\riverworld_metal_bump", [200.0, 700.0]),
+        ("chill", "ground_darkfloor", 1, r"levels\multi\snowbound\bitmaps\snow_alt_bump", [200.0, 700.0]),
+        ("riverworld", "cliff_blend", 1, r"levels\multi\riverworld\bitmaps\cliff_rock_bump_detail", [22.0, 22.0]),
+        ("riverworld", "ground_snow", 3, r"levels\multi\snowbound\bitmaps\snow_alt_bump", [100.0, 200.0]),
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let name = format!(r"levels\multi\{stem}\shaders\{stem}_{material}");
+        let id = shader::find(&set.main, &name).unwrap();
+        let rm = shader::read(&mut set.main, id).unwrap();
+        let s = shader::stored(Family::Terrain, &rm.picks, &rm.params, Chart::Page(0));
+        let shader = Halo3Shader::parse(&s.shader.to_bytes()).unwrap();
+        assert_eq!(shader.terrain_bumps[channel], Some(DetailBump {
+            map: Some(map_key(bitmap)),
+            transform: [scale[0], scale[1], 0.0, 0.0],
+        }), "{name}");
+        assert!(s.bitmaps.iter().any(|p| p == bitmap));
+    }
+}
+
 /// The first-person arms' metal (`efp_mp_arms_metal`, albedo
 /// `two_change_color`) draws in the standard family with its change
 /// colour map; refused, it was the placeholder grid on the sleeve.

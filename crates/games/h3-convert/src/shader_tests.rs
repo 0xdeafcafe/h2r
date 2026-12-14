@@ -474,6 +474,36 @@ fn the_terrain_family_takes_up_to_four_layers() {
 }
 
 #[test]
+fn terrain_detail_bumps_keep_their_blend_channels_and_template_transforms() {
+    let mut params = Params::default();
+    for i in 0..4 {
+        params.floats.push((format!("xform_{i}"), [i as f32, 2.0, 0.5, 0.25]));
+        params.textures.push((format!("bump_map_m_{i}"), Some(format!("b{i}")), None));
+        params.textures.push((format!("detail_bump_m_{i}"), Some(format!("d{i}")), Some(i)));
+    }
+    for mask in 1..16 {
+        let channels = std::array::from_fn(|i| match (mask & (1 << i) != 0, i) {
+            (false, _) => "off",
+            (true, 3) => FOUR_MATERIAL_SPECULAR,
+            (true, _) => "diffuse_only",
+        });
+        let s = stored(Family::Terrain, &terrain_picks(channels), &params, Chart::Page(0));
+        for i in 0..4 {
+            let path = format!("d{i}");
+            let want = mask != 15 && mask & (1 << i) != 0;
+            let key = h3_tags::shader::map_key(&path);
+            assert_eq!(s.bitmaps.contains(&path), want);
+            assert_eq!(s.shader.map_keys().any(|k| k == key), want);
+            assert_eq!(s.shader.terrain_bumps[i], want.then_some(DetailBump {
+                map: Some(key),
+                transform: [i as f32, 2.0, 0.5, 0.25],
+            }));
+        }
+        assert_eq!(Halo3Shader::parse(&s.shader.to_bytes()), Some(s.shader));
+    }
+}
+
+#[test]
 fn a_stored_terrain_names_its_blend_map_and_each_layer() {
     let mut params = Params {
         floats: vec![("global_albedo_tint".into(), [0.9, 0.8, 0.7, 0.5]), ("blend_xform".into(), [1.0, 1.0, 0.0, 0.0])],

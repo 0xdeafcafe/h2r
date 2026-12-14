@@ -471,10 +471,18 @@ w_i      = blend[i] / sum(blend over the drawn layers)            blend r, g, b,
              dp4 with 1 (four layers), dp3 of the drawn three, adds r, g (two), rcp
              a layer with w_i <= 0 is skipped (cndgt / setp_gt); a sum of 0 skips every layer (rcp inf: NaN weights)
 albedo   = sum(w_i * base_i * detail_i) * (global_albedo_tint.x * 4.59479)     mul r0.x, c99.x, c255.z
-n        = T/B/N * normalize(sum(w_i * (bump_i.xy, z rebuilt)))                   the standard family's frame
+xy_i     = signed(bump_i.xy) + signed(detail_bump_i.xy)           missing detail contributes zero
+z_i      = sqrt(1 - saturate(dot(xy_i, xy_i)))
+n        = T/B/N * normalize(sum(w_i * (xy_i, z_i)))
 diffuse  = sum(w_i * diffuse_coefficient_i)                       static_per_pixel: mad r2.w, w1, diffuse_coefficient_m_1, w0
 out      = sqrt(max(albedo * E / pi * diffuse * exposure, 0))
 ```
+
+`h3_convert::shader::stored` takes `detail_bump_m_<i>` and its UV transform from each drawn layer's texture bindings. The albedo program adds both signed samples before reconstructing Z. Only four active materials disable detail bumps. A blend with layer 0 off and layers 1–3 drawn can use all three detail normals. The blend map's alpha still weights layer 3.
+
+`h3_render::world::batch_group` puts these maps into the highest unused layer's three texture slots, in blend channel order skipping that layer. The same slots carry their UV transforms.
+
+The batch's `ext.w` is the unused layer index plus one, or zero without detail. A bump flag of 2 reads the extra normal. Missing maps leave the layer's original normal intact. This keeps the 16 sampled textures and the same bind group for all families.
 
 Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there).
 
@@ -497,7 +505,6 @@ The converter stores the cube, the tint and each layer's three values (`h3_tags:
 |---|---|
 | A `diffuse_plus_specular` layer's specular | nothing |
 | a `dynamic` `environment_map`'s cube made at run time | the cube bitmap the material names (the converter names it as an approximation, `shader::approximations`) |
-| `detail_bump_m_<i>` (three-material sets; the four-material sets sample none) | the layer's `bump_map_m_<i>` alone |
 
 `disc_the_level_rmtr_pixel_shaders_disassemble` (`h3-map`) writes each level `rmtr` option set's albedo and static_per_pixel shaders to `$H3_RMTR_UCODE_OUT`. `disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble` writes every other level `rmsh` option set's and the `rmhg` sets' to `$H3_VARIANTS_UCODE_OUT`: the spec for the variants still drawn as placeholders. `disc_the_character_materials_list_their_refusals_and_disassemble` (`h3-convert`) lists every `objects\characters\` render method of `$H3_UCODE_MAP` (default `riverworld`) with its family or refusal, and writes the refused and `four_change_color` sets' albedo, static_per_pixel and static_sh shaders to `$H3_CHARACTER_UCODE_OUT`.
 
@@ -568,7 +575,6 @@ Rolled up in [import.md](import.md), "What's left".
 - The camera cluster's setting changes whole at a cluster boundary: retail's blend between settings is not traced. A split-screen game takes the main view's cluster for every view. At most four settings a map; the decal and water families draw none (water takes slot 0 if it draws any), and Halo 2 objects on a level under Halo 3's atmosphere are not fogged.
 - That the halogram's `rmdf` names the same shared vertex shaders as `rmsh` (its `o6` read as the extinction).
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
-- The terrain's `detail_bump_m_<i>`: retail adds it to the layer's bump (both as fetched); the batch has no texture slot left for three more maps (16), so it is left out.
 - Exposure (**S**): the luminance feedback's start and its measure of Halo 2's LDR frame ("Exposure"); the law, the clamp, the scale, the weight map and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.

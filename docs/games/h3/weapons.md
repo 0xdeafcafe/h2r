@@ -125,6 +125,12 @@ The beam is drawn a tick later than Halo 3's and trails behind a flying object, 
 
 A contrail system (`cntl`, `defs/cntl.txt`) is a trail a projectile leaves, and Halo 2's effect parts play none, so it converts the way a beam does: the converted `proj` that attaches an effect with a `cntl` part (the battle rifle's bullet, the plasma bolts) gets an `object` attachment of type `cont` at the part's marker, one per system (`arsenal::projectile_contrails`; the system's `contrail_system` elements are read by `effects::read_contrail_system`). The look is a beam's (`arsenal::contrail_picture`, the same `effects::contrail` writer), with the differences below. The effect names the `cntl` part left out, as the beam's does.
 
+A projectile trail inherits the source attachment's `primary_scale`. Halo 2 reads the named object function when it creates and updates a `cont` (`0x17bb50`, `0x17bba0`, `0x17bce6`). `arsenal::check_trail_scale` requires a single direct export driven by the projectile handler (`0xfbe70`) and a curve that `vehicle_functions` can write exactly.
+
+The Needler shard's `attached` maps `projectile_attach` to `1 - x`. The missile pod's `exhaust_trail` maps `acceleration_range` to `x` with the always-active flag. Unsupported or missing functions and secondary scales leave the affected attachment out with a named loss.
+
+The owner attachment and the standalone `effe` are separate exports. An effect containing only a trail still has no playable Halo 2 part. An additional unsupported light volume (`ltvl`) has its own loss. A vehicle or an explosion needs its own moving attachment and activation rules.
+
 | Halo 3 `contrail_system` | Halo 2 `cont` |
 |---|---|
 | `emission_rate` function's greater output (profiles a second; 30 when unreadable) | the contrail's point generation rate |

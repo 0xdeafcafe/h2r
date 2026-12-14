@@ -493,6 +493,45 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
 }
 
 #[test]
+fn h3_world_terrain_detail_uses_the_spare_triplet_in_channel_order() {
+    use h3_tags::shader::DetailBump;
+    let b = bundle(&[SH], 1);
+    let mut m = maps([Curve::Gamma2; 2]);
+    m.insert(80, ([51, 102, 153, 204], Curve::Linear));
+    for gap in 0..4 {
+        let mut s = Halo3Shader {
+            family: Family::Terrain,
+            page: Some(0),
+            layers: vec![standard(true, 1.0, KEYS.map(Some)); 4],
+            blend: Some(80),
+            ..Default::default()
+        };
+        s.layers[gap] = Layer { drawn: false, ..Default::default() };
+        let mut baked = s.clone();
+        for (i, xy) in [[198, 210], [102, 225], [194, 187], [210, 223]].into_iter().enumerate() {
+            if i == gap {
+                continue;
+            }
+            let map = 100 + i as u64;
+            s.terrain_bumps[i] = Some(DetailBump { map: Some(map), transform: [1.0, 1.0, 0.0, 0.0] });
+            m.insert(map, ([xy[0], xy[1], 0, 255], Curve::Linear));
+            // The signed sum is one sample at base + detail - 0.5.
+            // Half a byte of rounding fits the existing pixel tolerance.
+            let combined = [BUMP[0] - 128 + xy[0], xy[1] - (128 - BUMP[1]), 0, 255];
+            m.insert(map + 10, (combined, Curve::Linear));
+            baked.layers[i].maps[2] = Some(map + 10);
+        }
+        let Some(got) = draw(s.clone(), Some(&b), &m) else { return };
+        close(got, expected(&baked, sample(&SH), &m), "terrain detail normals");
+        let mut absent = m.clone();
+        absent.retain(|k, _| *k < 100);
+        let Some(flat) = draw(s.clone(), Some(&b), &absent) else { return };
+        close(flat, expected(&s, sample(&SH), &absent), "missing details keep the base normal");
+        assert_ne!(got, flat, "gap {gap}");
+    }
+}
+
+#[test]
 fn h3_world_a_self_illuminated_part_adds_its_glow() {
     // A dim lit part: the glow is most of the colour.
     let mut m = maps([Curve::Gamma2; 2]);

@@ -33,7 +33,7 @@ flowchart LR
 | Read a sound | `Gestalt::sound` | codec, playback, scale, pitch ranges, permutations, chunks from the map's one `ugh!` |
 | Its bytes | `resource_bytes`, `MapSet::segment_bytes` | the `snd!`'s own resource: primary part then secondary, each bounded by the `play` sizes table |
 | A permutation | `Sound::permutation_bytes` | its chunks joined: one XMA2 stream |
-| Decode | `h3_assets::sounds::convert` | compression 7 (XMA2) only; `xma::decode` per permutation |
+| Decode | `h3_assets::sounds::convert` | compression 7 (XMA2) only. Mono 22,050 Hz uses the 44,100 Hz scale-factor grid and the single chunk’s playback start. The decoded frame count must equal the declared sample span. Playback stays at 22,050 Hz without resampling. Other rates and layouts use the bitstream trims |
 | Encode | `from_pcm` | four channels mixed to stereo (front, rear of each side averaged), 5.1 by the standard downmix (L + 0.707 C + 0.707 Ls, LFE dropped), 48 kHz to 44.1 kHz, Xbox ADPCM, `CHUNK_LEN` chunks |
 | Store a sound | `SoundSource::read`, `SoundSource::convert`, `PreparedSound::store` | `snd!` header and gestalt rows as H1SD payload; the build joins rows to the gestalt (`h1_assets::sounds::store::place`) |
 | Store a loop | `LoopSource::read`, `LoopSource::store` | write the `lsnd` after its sound outcomes are known |

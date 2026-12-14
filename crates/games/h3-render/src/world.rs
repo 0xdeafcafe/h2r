@@ -722,6 +722,30 @@ pub(crate) fn batch_group(
     }
     views.push(view(s.blend, white).unwrap_or_else(|d| d).0);
     views.push(sh.clone());
+    let mut u = uniform(curves, bumps);
+    // A terrain with up to three drawn layers has a free triplet of
+    // texture views. Use it for detail normals in ascending channel order,
+    // skipping the triplet's own blend channel. Nothing moves in the blend
+    // or environment weights. Keep a missing map's base normal unchanged.
+    if s.family == Family::Terrain
+        && s.terrain_bumps.iter().any(Option::is_some)
+        && let Some(spare) = (0..LAYERS).rev().find(|&i| !s.layers.get(i).is_some_and(|l| l.drawn))
+    {
+        let start = if spare < 3 { 12 + 12 * spare } else { 100 };
+        for k in 0..3 {
+            let i = k + usize::from(k >= spare);
+            let Some(detail) = s.terrain_bumps[i] else { continue };
+            if u[52 + i] == 0.0 {
+                continue;
+            }
+            let Ok((normal, _)) = view(detail.map, flat) else { continue };
+            views[3 * spare + k] = normal;
+            let at = start + 4 * k;
+            u[at..at + 4].copy_from_slice(&detail.transform);
+            u[52 + i] = 2.0;
+            u[EXT + 3] = (spare + 1) as f32;
+        }
+    }
     // Terrain and objects share the cube upload cache and the first slot.
     let first = reflection_keys.map(|k| k[0]).or_else(|| s.env.and_then(|e| e.map));
     let mut cube_view = |key: Option<u64>| key.and_then(|key| maps.cube(device, queue, key, map_image)).unwrap_or_else(|| d.cube.clone());
@@ -733,7 +757,6 @@ pub(crate) fn batch_group(
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let mut u = uniform(curves, bumps);
     if one_layer {
         u[59] = f32::from(third_curve as u8);
         if s.overlay.is_some() {
