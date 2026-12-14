@@ -1,5 +1,4 @@
-(key >> 29 == KEY_TYPE && key & PATCH_BIT == 0)
-        .then(|| ((key & 0xffff) as u16, ((key >> 16) & GENERATION_MASK as u32) as u16))//! The faces of the live hulls ([`crate::hulls`]), each a convex polygon with
+//! The faces of the live hulls ([`crate::hulls`]), each a convex polygon with
 //! a key that goes stale when its hull goes.
 //!
 //! [`crate::hulls::publish`] hands the set here. Every hull's planes become

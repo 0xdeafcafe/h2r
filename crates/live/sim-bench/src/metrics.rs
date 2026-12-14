@@ -2076,7 +2076,7 @@ mod tests {
         t.set_outside(0, 0, 0, []);
         assert!(t.outside.is_none());
         t.set_outside(2, 12, 1, [("guest", 2_000_000), ("host", 2_000_000)]);
-        let out = t.outside.unwrap();
+        let out = t.outside.clone().unwrap();
         assert_eq!((out.slices, out.preemptions), (12, 1));
         assert_eq!((out.ms_per_gap, out.boundary_ms_per_tick), (2., -0.5));
         assert_eq!((out.named_ms_per_gap, out.unnamed_ms_per_gap), (0., 2.));

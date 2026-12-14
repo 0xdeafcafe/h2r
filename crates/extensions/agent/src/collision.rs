@@ -213,6 +213,7 @@ mod tests {
         a.between_slices(&mut NoGuest, 0);
         let line = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         assert!(line.contains("\"vector_context\""), "{line}");
-        assert!(line.contains("\"live\":{\"casts\":"), "{line}");
+        // serde_json orders a reply's keys, so `bails` leads the block.
+        assert!(line.contains("\"live\":{\"bails\":") && line.contains("\"casts\":"), "{line}");
     }
 }

@@ -210,7 +210,7 @@ fn a_new_hull_in_a_freed_slot_has_another_generation() {
 #[test]
 fn the_generation_wraps_at_twelve_bits() {
     let mut s = State::new();
-    for round in 0..=0x1000u32 {
+    for round in 0..=0x1001u32 {
         s.publish(&[Hull {
             planes: vec![[0.0, 0.0, 1.0, round as f32]],
         }]);
@@ -220,7 +220,7 @@ fn the_generation_wraps_at_twelve_bits() {
     assert_eq!(
         decode(k[0]),
         Some((0, 1)),
-        "4097 publishes, 4096 frees, back to 0 then 1"
+        "4098 publishes, 4097 frees: 4095, back to 0, then 1"
     );
 }
 
@@ -237,7 +237,7 @@ fn overlapping_returns_only_the_faces_a_box_touches_ascending() {
     assert_eq!(f.plane, [1.0, 0.0, 0.0, 2.0]);
 
     let mut both = Vec::new();
-    s.overlapping([-1.0; 3], [11.0, 1.0, 1.0], &mut both);
+    s.overlapping([-1.0; 3], [11.0, 3.0, 3.0], &mut both);
     assert_eq!(
         both.len(),
         12 - 1,

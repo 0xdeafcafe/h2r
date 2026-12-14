@@ -114,7 +114,7 @@ pub struct Stats {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct LiveStats {
     /// Collector casts that asked for live keys: the tree was spent and live
-    /// hull bodies were registered.
+    /// hull bodies were registered and a face was held.
     pub casts: u64,
     /// Of those, casts over a collection that is not the level's, so the
     /// live faces were skipped.

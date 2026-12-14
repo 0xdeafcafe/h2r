@@ -393,7 +393,7 @@ impl<'w> CollectorCast<'w> {
     /// the grid walk.
     fn gather_live(&self, g: &impl Memory) -> Result<Vec<u32>, Bail> {
         let mut keys = Vec::new();
-        if !live_faces::bodies() {
+        if !live_faces::bodies() || !live_faces::any() {
             return Ok(keys);
         }
         self.world.count_live(LiveEvent::Cast);
@@ -720,7 +720,7 @@ mod tests {
         }
 
         #[test]
-        fn a_cast_with_no_live_bodies_asks_for_no_live_keys() {
+        fn a_cast_with_no_live_face_asks_for_no_live_keys() {
             static EPOCH: Epoch = Epoch::new();
             let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
             let world = CollisionWorld::new(&EPOCH);

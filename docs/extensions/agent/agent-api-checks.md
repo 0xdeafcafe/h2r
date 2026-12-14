@@ -215,7 +215,7 @@ shows which step was missing:
 
 | Field | Counts |
 |---|---|
-| `casts` | collector casts that asked for live keys: the tree was spent and live bodies were registered (`CollectorCast::gather_live`) |
+| `casts` | collector casts that asked for live keys: the tree was spent, live bodies were registered and a face was held (`CollectorCast::gather_live`) |
 | `not_level` | of those, casts whose collection was not the level's, so the live faces were skipped |
 | `offered` | live keys handed to the walk's callbacks (`CollectorCast::live_key`) |
 | `children` | live keys answered with the face's polygon (`callbacks::level_child_counted`) |

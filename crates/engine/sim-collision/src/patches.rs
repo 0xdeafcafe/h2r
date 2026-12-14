@@ -211,7 +211,8 @@ impl Set {
                 next.generations[s] = next.generations[s].wrapping_add(1) & GENERATION_MASK;
             }
         }
-        let mut free = (0..MAX_PATCHES).filter(|&s| next.grids[s].is_none());
+        let free: Vec<usize> = (0..MAX_PATCHES).filter(|&s| next.grids[s].is_none()).collect();
+        let mut free = free.into_iter();
         for g in fresh {
             let Some(s) = free.next() else { break };
             next.grids[s] = Some(Arc::clone(g));
