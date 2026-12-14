@@ -25,7 +25,7 @@ pub use messages::{ATTACHMENT_CAP, SUMMARY_SIZE};
 pub mod entries;
 #[cfg(all(unix, not(feature = "memory-sockets")))]
 mod host;
-// No Winsock port yet: the network is down.
+// Winsock (host_windows.rs).
 #[cfg(all(windows, not(feature = "memory-sockets")))]
 #[path = "host_windows.rs"]
 mod host;

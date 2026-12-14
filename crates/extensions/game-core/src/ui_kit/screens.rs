@@ -51,8 +51,8 @@ fn skull_text(id: u32) -> Option<String> {
 }
 
 impl Describe for SkullsScreen {
-    /// Both pages, one design (docs/extensions/game/skulls.md "The page"): Review
-    /// Mission (campaign), the options, then the skulls; a row A changes is
+    /// Both pages share one design (docs/extensions/game/skulls.md "The page").
+    /// Campaign adds a link to Sandbox above the skulls. A row A changes is
     /// `components::row::pick` on the one-text skin ("Mythic: On"), a
     /// locked skull `components::row::disabled` (its name alone), each
     /// with its own legend ([`skulls_menu::RowLegend`]) and its help.
@@ -77,7 +77,7 @@ impl Describe for SkullsScreen {
         s.content.row_help = true;
         s.content.required_icons.push("art.1".into());
         s.footer = true;
-        // The screen's legend is its first row kind's: Review Mission on
+        // The screen's legend is its first row kind's: Sandbox on
         // the campaign page, a skull's on the multiplayer one. Each row
         // carries its own.
         let first = if campaign {
@@ -269,7 +269,7 @@ pub fn account_spec(a: &crate::account_screen::AccountScreen, now: i64) -> Scree
 
 /// The screens `h2 ui preview` knows, including the design specimens
 /// and layout gallery. Append new screens to preserve existing ids.
-pub const NAMES: [&str; 95] = [
+pub const NAMES: [&str; 96] = [
     "forge.objects",
     "forge.properties",
     "forge.tools",
@@ -282,6 +282,7 @@ pub const NAMES: [&str; 95] = [
     "forge.variants",
     "forge.variant",
     "campaign-home",
+    "campaign-rally",
     "campaigns",
     "skulls",
     "skulls.h1",
@@ -692,14 +693,11 @@ pub fn list_page(name: &str) -> Option<ListPage> {
             use crate::skulls_screen::{PageFlow, start};
             let s = SkullsScreen::new(skull_store());
             let mut mission = start::Mission::sample();
-            let options = if name == "skulls" {
+            if name == "skulls" {
                 mission.game = "Halo 2".into();
                 mission.level = "Outskirts".into();
-                &[][..]
-            } else {
-                crate::h1_options::CAMPAIGN
-            };
-            s.open_for("Chief".into(), options, Some(mission));
+            }
+            s.open_for("Chief".into(), crate::h1_options::CAMPAIGN, Some(mission));
             if name == start::SCREEN {
                 let start = Arc::new(start::Start(Arc::new(s)));
                 let class = start.class(Arc::new(PageFlow::default()));
@@ -753,6 +751,10 @@ pub fn list_page(name: &str) -> Option<ListPage> {
                 )),
                 _ => list(ListPage::new(join, described(&Arc::new(JoinRows(lobby))))),
             }
+        }
+        "campaign-rally" => {
+            let rows = Arc::new(crate::campaign_menu::rally_screen::sample());
+            list(ListPage::new(rows.clone().class(), described(&rows)))
         }
         "campaign-home" => {
             let state = campaign_picker_sample().state;

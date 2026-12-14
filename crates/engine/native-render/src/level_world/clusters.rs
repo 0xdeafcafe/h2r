@@ -107,6 +107,16 @@ fn lit(c: [f32; 3]) -> bool {
     c.iter().all(|v| v.is_finite() && *v >= 0.0) && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 1e-4
 }
 
+/// Convert the value of a fixture swatch to page intensity. Treat the
+/// brightest channel as display brightness (an approximation), preserving
+/// the authored channel ratios. A fully saturated lamp keeps its power.
+/// The same value feeds direct light, room fill and the probe tracer.
+fn fixture_colour(rgb: [f32; 3], power: f32) -> [f32; 3] {
+    let peak = rgb.into_iter().fold(0.0_f32, f32::max).min(1.0);
+    let gain = power * peak.powf(1.2);
+    rgb.map(|c| c * gain)
+}
+
 /// The baked light placements of BSP `bsp` in the scenario: where each is,
 /// how far it reaches and its colour times intensity, `bake_only` for a
 /// placement the lightmap bake counts (the definition's or the placement's
@@ -139,7 +149,7 @@ pub fn placed_lights<R: Read + Seek>(map: &mut map::Map<R>, bsp: usize) -> Vec<P
             let light: Light = effects::read(map, reference.id).ok()?;
             let k = light.brightness[1];
             let k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
-            let colour = light.colour().map(|c| c * k);
+            let colour = fixture_colour(light.colour(), k);
             Some((light, colour))
         });
         let Some((light, colour)) = def else { continue };
@@ -180,6 +190,17 @@ fn in_bsp(row: &[u8], bsp: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dim_fixtures_keep_their_hue_without_washing_out_a_room() {
+        let swatch = [0.396, 0.451, 0.588];
+        let [r, g, b] = fixture_colour(swatch, 1.2);
+        assert!((b - 1.2 * 0.588_f32.powf(2.2)).abs() < 1e-6);
+        assert!((r / b - swatch[0] / swatch[2]).abs() < 1e-6);
+        assert!((g / b - swatch[1] / swatch[2]).abs() < 1e-6);
+        assert_eq!(fixture_colour([1.0, 0.5, 0.0], 2.0), [2.0, 1.0, 0.0]);
+        assert_eq!(fixture_colour([0.0; 3], 2.0), [0.0; 3]);
+    }
 
     #[test]
     fn the_authored_sky_keeps_the_skys_hue_at_the_open_skys_brightness() {

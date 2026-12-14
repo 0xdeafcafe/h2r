@@ -86,13 +86,23 @@ buck2 run //ship/platform/linux:play
 
 For a Steam Machine in Developer Mode, use [the SteamOS setup](docs/apps/app/steamos.md) and `buck2 run //ship/platform/steamos:run`.
 
+### Windows
+
+Download `h2recomp-windows-x64.zip` from the rolling [`windows-latest` release](https://github.com/0xdeafcafe/h2r/releases/tag/windows-latest) and unzip it. It needs Windows 10 version 1803 or later and a DirectX 12 GPU, and nothing else installed.
+
+```bat
+h2.exe play "D:\Games\Halo 2.iso"
+```
+
+The first start builds the game from your disc, which takes a few minutes. Booting a disc through to the menu on a real PC is still unverified; [the Windows page](docs/apps/app/windows.md) says what is checked, and how to build from source.
+
 ## Platforms
 
 | Target | What runs |
 |---|---|
 | [macOS](#macos-on-apple-silicon) and [Linux](#linux-and-steamos) | Native desktop game. The Mac renderer uses Metal. |
 | [SteamOS](docs/apps/app/steamos.md) | A Steam Machine boots to the main menu. Steam Deck is untested. |
-| [Windows](docs/apps/app/windows.md) | x64 desktop build. Booting from disc on a PC still needs verification. |
+| [Windows](#windows) | x64 desktop build, as a zip. Booting from disc on a PC still needs verification. |
 | [iPhone and iPad](docs/apps/h2host/ios.md) | iOS 17+, touch or controller. Load the disc from Files or bundle it. |
 | [Apple TV](docs/apps/h2host/tvos.md) | Controller and remote support, full disc or separate ISO. Performance is experimental. |
 | [Xbox Series X](docs/apps/uwp-host/xbox.md) | The Developer Mode app draws frames during boot. Controllers and levels are unverified. |

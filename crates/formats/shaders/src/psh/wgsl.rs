@@ -2362,7 +2362,17 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             )
         };
         let sample2 = |uv: &str| {
-            let c = format!("({uv}) * xps.tex_scale[{i}].xy");
+            let mut c = format!("({uv}) * xps.tex_scale[{i}].xy");
+            if fresnel == Some(i) {
+                // The ocean's authored coordinates address the retail sky.
+                // Carry only its bump offset into the live scene mirror.
+                let shift = if matches!(mode, TexMode::BumpEnvMap | TexMode::BumpEnvMapLum) {
+                    format!("({uv} - {tc}.xy) * xps.tex_scale[{i}].xy")
+                } else {
+                    "vec2f(0.0)".to_string()
+                };
+                c = format!("xps_mirror_uv(xps_frag.xy, {shift}, {c})");
+            }
             let layer = if layered[i] { ", xps_eye" } else { "" };
             bordered(
                 signed(format!("{func}(xps_tex{i}, xps_samp{i}, {c}{layer}{lod})")),

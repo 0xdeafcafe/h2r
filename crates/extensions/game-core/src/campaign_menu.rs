@@ -15,6 +15,8 @@
 mod home;
 mod missions;
 pub mod options;
+pub(crate) mod rally;
+pub(crate) mod rally_screen;
 mod stats;
 pub use home::{Home, confirm_coop, home_class};
 mod inspect;
@@ -96,11 +98,8 @@ static PREPARED: OnceLock<Arc<State>> = OnceLock::new();
 static STORE: OnceLock<Arc<settings::Store>> = OnceLock::new();
 static STRINGS: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
 
-/// Reads the installed campaigns and builds their records against the
-/// disc's lists. Returns the state when there is at least one, after
-/// which [`strings`] and [`class`] answer. Retail ids come from the disc
-/// (`retail`: campaign ids, map ids), so ours never meet them. `store`
-/// supplies the local profiles' collected skulls.
+/// Prepare the Halo 2 row and any imported campaigns for [`strings`] and
+/// [`class`]. `store` supplies the local profiles' collected skulls.
 pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> {
     let state = Arc::new(state);
     let picker = Picker::new(&state.built);
@@ -109,6 +108,7 @@ pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> 
     // Once a boot: the labels live as long as the game.
     let placeholder: &'static str = Box::leak(" ".repeat(INFO_ROOM - 1).into_boxed_str());
     home::strings(&mut strings, &picker, placeholder);
+    rally_screen::strings(&mut strings, " ");
     for (i, (_, name)) in picker.rows.iter().enumerate().take(MAX_ROWS) {
         strings.push((
             ID_BASE + 1 + i as u32,
@@ -422,7 +422,7 @@ static REGION: AtomicU32 = AtomicU32::new(0);
 
 fn ensure(c: &mut Call, state: &State) {
     let base = REGION.load(Ordering::SeqCst);
-    if base == 0 {
+    if base == 0 || state.built.is_empty() {
         return;
     }
     let rt = Arc::clone(c.ctx.runtime());
@@ -576,6 +576,13 @@ impl hooks::Feature for Campaigns {
                 if ret == 0x002b_180c && s.selection.campaign() != RETAIL_CAMPAIGN {
                     options::checkpoint_selection(c, &s)?;
                 }
+                if rally::is_level_request(ret, stack(c, 3))
+                    && let Some(loader) = crate::list_class::loader_of(rally_screen::SCREEN)
+                {
+                    rally::prepare(&*c.ctx.runtime().memory(), s.selection.campaign());
+                    set_stack(c, 3, loader);
+                    return Ok(Flow::Continue);
+                }
                 if ret == OPEN_SCREEN_REQUEST_RET {
                     let mem = c.ctx.runtime().memory();
                     inspect::observe_options_request(&*mem, &s, c.cpu.esp);
@@ -607,8 +614,7 @@ impl hooks::Feature for Campaigns {
     }
 }
 
-/// Adds the feature when at least one campaign is installed. Returns
-/// whether it was added.
+/// Install the picker and campaign hooks when boot prepared their state.
 pub fn install(
     rt: &runtime::Runtime,
     registry: &mut hooks::Registry,

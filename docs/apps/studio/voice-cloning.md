@@ -242,7 +242,9 @@ show the subtitle (see Not verified).
 is a line, its voice (its own, else the batch's), an output name (a clip
 id) and optionally the `snd!` tag it replaces. Rows are added one at a
 time, pasted (one per line; `name<Tab>text` names a row) or imported from a
-text file of at most 1 MB. **Say all** (`Batch::queue`) fails a row with
+text file of at most 1 MB.
+
+**Say all** (`Batch::queue`) fails a row with
 a problem at once (no text, no voice, a bad or repeated output name) and
 queues the rest; `App::poll_voice_batch` then moves one step per call: a
 queued row becomes `running`, the next call says it with
@@ -251,17 +253,23 @@ trimmed and levelled as `voice.clone.say` does it. The window calls it once
 a frame; `voice.say_batch {wait}` runs it to the end. A row that fails
 (for example, the model not installed yet, whose install starts) fails
 alone with why, and **Say all** asks the failed rows again. **Re-run**
-asks the model again instead of the cache. The document header's
-**Save** (`App::voice_batch_save`) writes done lines as `sound` items
-of the edit target. Each item's identity is its target sound or clip
-name. The picker for the tag lists the
-open map's dialogue sounds; a tag names a sound, not one permutation.
+asks the model again instead of the cache.
 
-The voice document adds two rules the API does not have. A row needs an output
-name or a game line it replaces (`Batch::blocked`): until it has one, its
-**Say** and **Say all** are off and the row says why. The tag picker is
-labelled "Replaces: <tag>", or "Replaces: nothing (saved as a new clip)"
-when it has none. A row's failure is shown as a sentence
+**Save** in the document header (`App::voice_batch_save`) writes completed
+lines as `sound` items in the edit target. Each item's identity is its target sound or clip
+name. A tag names a sound as a whole, including every permutation.
+
+In **Lines**, select a row's **Standalone clip** or **Replaces** field
+(`ui/voices/targets.rs`). The picker lists every dialogue sound in the
+shown map. Scroll through the list or search by name or path. The picker
+opens at the current replacement and marks it with a check.
+
+The refresh button reads the map again. Searching, refreshing and changing
+maps leave the row's choice intact. Choose **Standalone clip** to clear it.
+
+The voice document requires an output name or a game line to replace
+(`Batch::blocked`). Until the row has one, **Say** and **Say all** are off
+and the row explains why. A row's failure is shown as a sentence
 (`voice::readable`): a known library failure says what to do, a Python
 traceback is cut to its last line, and the whole text stays in the API's
 `why` and in `sidecar.log`.

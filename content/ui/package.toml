@@ -50,6 +50,7 @@ inputs = [
     "screens/account.yaml",
     "screens/browser.filters.yaml",
     "screens/campaign-home.yaml",
+    "screens/campaign-rally.yaml",
     "screens/campaigns.yaml",
     "screens/clanker_player_options.yaml",
     "screens/clankers.yaml",

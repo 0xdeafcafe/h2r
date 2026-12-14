@@ -21,6 +21,12 @@ cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
 | Per-draw block | `DrawBlock { cluster, gamma, on }`; `on` is 1 for Dynamic's batches |
 | Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}`; the probe volume's texture and sampler ride in the same layout ("Probe volume") |
 
+For scenario fixtures, `level_world::clusters::fixture_colour` approximates
+page intensity from the brightest diffuse channel. It multiplies RGB by
+`min(1, max(R,G,B))^1.2` and then by the tag's brightness. This gives a
+2.2 response for dim swatches while keeping the hue and full-strength
+primaries. The direct term, room fill and probe bounce share this input.
+
 A batch's cluster is its first cluster-owned draw's. A batch of
 placements takes the cluster most of its placements are lit as
 (`program::placement_clusters`, one BVH over the world's opaque triangles).

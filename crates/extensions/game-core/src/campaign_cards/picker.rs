@@ -95,7 +95,7 @@ fn save_png(data: &Path, key: &str, art: &Card) -> Result<()> {
 /// in order) and Cairo Station on the Halo 2 disc.
 pub fn prepare(data: &Path, disc: &Path, cards: &mut Vec<Card>, halo1_order: &[&str]) {
     let halo1 = halo1_tile(cards, halo1_order);
-    if halo1.is_none() {
+    if !halo1_order.is_empty() && halo1.is_none() {
         logging::info!(target: "campaigns", "no Halo 1 level pictures (run `h2 import halo1` again)");
     }
     let halo2 = match halo2_tile(disc) {

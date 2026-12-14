@@ -2035,13 +2035,13 @@ fn check_structure_pairs(kind: CacheType) {
 /// Joined layouts put pressure on both the tag arena and the on-disk slot.
 /// Exercise the real sandbox closure, including campaign sounds and bitmaps.
 #[test]
-#[ignore = "reads Floodgate and Tsavo Highway exports under H2_DATA"]
+#[ignore = "reads Sierra 117, Floodgate and Tsavo Highway exports under H2_DATA"]
 fn disc_joined_campaign_images_fit_their_slots() {
     let store = content::store::tags_root(&content::store::default_data_root());
     let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).unwrap();
     let set = crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
     let mut failures = Vec::new();
-    for stem in ["halo3/050_floodvoi", "halo3/030_outskirts"] {
+    for stem in ["halo3/010_jungle", "halo3/050_floodvoi", "halo3/030_outskirts"] {
         let level = level_ref(&store, stem).unwrap();
         assert_eq!(level.cache_type, CacheType::Campaign);
         for sandbox in ["halo3", "halo1", "halo2"] {

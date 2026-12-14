@@ -503,13 +503,12 @@ fn film_auto_request(lab_job: bool) -> boot::theater::autorecord::Request {
     }
 }
 
-// Windows has no signal watcher yet (Ctrl-C ends the process).
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 /// How long after the first signal the process exits regardless (the
 /// guest's report gets `shutdown_timeout`, 10 s, of this).
 const SIGNAL_DEADLINE: Duration = Duration::from_secs(20);
 
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 /// What a terminal signal does.
 #[derive(Debug, PartialEq, Eq)]
 enum OnSignal {
@@ -519,7 +518,7 @@ enum OnSignal {
     ExitNow,
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 /// The first signal ends the run like a window close: the guest is asked to
 /// stop (waking it from a pause), and the window closes even if the guest
 /// has already exited and the window only shows its outcome. A second
@@ -576,7 +575,48 @@ fn watch_signals(closer: app::Closer) -> Arc<AtomicBool> {
     flag
 }
 
-#[cfg(not(unix))]
+/// Ctrl-C and Ctrl-Break in the console: [`on_signal`] from the console
+/// control handler's own thread, with the same deadline and second-signal
+/// exit as the Unix watcher.
+#[cfg(windows)]
+fn watch_signals(closer: app::Closer) -> Arc<AtomicBool> {
+    use std::sync::OnceLock;
+    static WATCH: OnceLock<(Arc<AtomicBool>, app::Closer)> = OnceLock::new();
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    }
+    unsafe extern "system" fn handler(kind: u32) -> i32 {
+        // CTRL_C_EVENT, CTRL_BREAK_EVENT; a console close or logoff is left to the system.
+        if kind > 1 {
+            return 0;
+        }
+        let Some((flag, closer)) = WATCH.get() else { return 0 };
+        match on_signal(flag, closer) {
+            OnSignal::ExitNow => std::process::exit(130),
+            OnSignal::Stopping => {
+                eprintln!("play: interrupted; stopping the run (again to exit now)");
+                let _ = std::thread::Builder::new().name("signal-deadline".into()).spawn(|| {
+                    std::thread::sleep(SIGNAL_DEADLINE);
+                    eprintln!("play: still running {SIGNAL_DEADLINE:?} after the signal; exiting");
+                    std::process::exit(130);
+                });
+            }
+        }
+        1
+    }
+    let flag = Arc::new(AtomicBool::new(false));
+    if WATCH.set((Arc::clone(&flag), closer)).is_err() {
+        return flag;
+    }
+    // SAFETY: registers a handler that only touches the statics above.
+    if unsafe { SetConsoleCtrlHandler(Some(handler), 1) } == 0 {
+        eprintln!("play: Ctrl-C handler not installed: {}", std::io::Error::last_os_error());
+    }
+    flag
+}
+
+#[cfg(not(any(unix, windows)))]
 fn watch_signals(_: app::Closer) -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(false))
 }
