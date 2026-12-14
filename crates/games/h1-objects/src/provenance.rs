@@ -122,7 +122,7 @@ mod tests {
         let r = defs::from_built(Defs::builtin().group(map::FourCC(*b"jpt!")).unwrap(), &root).unwrap();
         let Some(Val::Block(responses)) = r.at("player_responses") else { panic!("no player responses") };
         let want: Vec<u8> = [0.5_f32, 1.0, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
-        for response in &responses {
+        for response in responses {
             assert_eq!(response.bytes("color", 16), Some(want.clone()));
         }
     }

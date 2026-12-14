@@ -1650,7 +1650,8 @@ pub fn particle_system_types(map: &H1Map, tag: &Tag) -> Result<Vec<H1ParticleTyp
         }
         let flags = u32::from_le_bytes(t[0x20..0x24].try_into().expect("4"));
         if flags & H1_LOOP_PARTICLE_STATES == 0 {
-            for (st, w) in states.iter_mut().zip(state_windows(&states)) {
+            let windows = state_windows(&states);
+            for (st, w) in states.iter_mut().zip(windows) {
                 st.window = Some(w);
             }
         }
