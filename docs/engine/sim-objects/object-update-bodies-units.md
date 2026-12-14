@@ -557,8 +557,10 @@ out block it keeps in a guest frame at retail's offsets, and `sim-bridge/tests/u
 
 The test host in `sim-bridge/tests/unit_differential/biped_update.rs`
 gives both sides the same seeded responses at the facing, movement input,
-movement step and state 3 step calls. The four movement differentials
-below compare the bodies of those calls separately.
+movement step, state 3 step and fall impact calls. It compares the impact
+slot, object, kind and weight. The four movement differentials below and
+`sim_biped::impact_tests` compare the bodies of those calls separately.
+
 The bodies below are the leaves the register-level trees still fuse
 (`sim_objects::biped`); each body's doc comment records its own.
 

@@ -1,7 +1,7 @@
-//! The outer `dd360` differential stops at the four movement kernels on
-//! both sides. Their own sim_biped differentials compare their bodies and
-//! nested calls against the XBE. Only the outer fixture substitutes these
-//! four boundaries. Other calls, guest frames and objects use BipedCalls.
+//! The outer `dd360` differential stops at the four movement kernels and
+//! fall impact on both sides. Their sim_biped differentials compare the
+//! bodies and nested calls against the XBE. Other calls, guest frames and
+//! objects use BipedCalls.
 
 use guest_layout::entry::{Cx, EntryFuture, GuestCall, Ret};
 use sim_bridge::sim_biped::BipedCalls;
@@ -45,6 +45,14 @@ macro_rules! forward {
 }
 
 impl BipedHost for Outer {
+    async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
+        // e4554 (walking), e466a (fall) and e4d75 (animation) all use
+        // marker slot 2. The outer comparison checks the kind and weight
+        // even when the effect would fail the impact kernel's gates.
+        let impact = GuestCall::new(0xe4d90).edx(2).args([object, kind, weight]);
+        self.cx.call(impact).await.expect("fall impact stub");
+    }
+
     async fn facing_update(&mut self, object: u32, record: u32) -> bool {
         self.movement(0xe01d0, [object, record]).await // dd671
     }
@@ -100,7 +108,6 @@ impl BipedHost for Outer {
         channels_update(object: u32);
         timer_unwake(object: u32);
         root_velocity(object: u32) -> [u32; 3];
-        fall_impact(object: u32, kind: u32, weight: u32);
         look_marker(object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]);
         look_clamp(object: u32, aim: [u32; 3]) -> [u32; 3];
         crouch_rate(actor: u32, actors: u32, rate: u32) -> u32;
