@@ -1,0 +1,252 @@
+//! Drive the real worker with game samples. The model's choices are
+//! injected at the same gate used by a session, never in the game logic.
+use super::*;
+use crate::director::obs::GameLink;
+use base64::{Engine, engine::general_purpose::STANDARD};
+
+fn proposal(id: u64, revision: u64) -> Value {
+    json!({"run":"trial","epoch":17,"revision":revision,"observation":id,"reason":"driver turned back",
+        "action":"plan","design":{"kind":"shore","side":"south","exit":"pass","approach":"split","scale":"wide"},
+        "squad_size":3,"target":"yard","objective":"deck"})
+}
+
+#[test]
+fn only_real_unanswered_observations_from_this_revision_are_valid() {
+    let mut gate = Gate::default();
+    let mut now = json!({"run":"trial","epoch":17,"tick":600,"can_plan":true});
+    gate.observe(1, 0, 1);
+    gate.observe(2, 0, 600);
+    for (field, bad) in [
+        ("epoch", json!(8)),
+        ("run", json!("other")),
+        ("revision", json!(2)),
+        ("observation", json!(3)),
+        ("squad_size", json!(0)),
+        ("squad_size", json!(5)),
+        ("reason", json!(" ")),
+        ("method", json!("sim.spawn")),
+        ("design", json!({"x":1})),
+        ("target", json!("player")),
+    ] {
+        let mut input = proposal(1, 0);
+        input[field] = bad;
+        assert!(gate.submit("rush", &input, &now).is_err(), "{input}");
+    }
+    assert_eq!(gate.submit("rush", &proposal(1, 0), &now), Ok(1));
+    assert!(gate.submit("rush", &proposal(2, 0), &now).is_err());
+    let d = gate.queued.take().unwrap();
+    assert_eq!(d.obs_tick, 1);
+    assert!(d.fresh(1, 600).is_err());
+    assert!(d.fresh(0, 2702).is_err());
+    assert!(gate.submit("rush", &proposal(1, 0), &now).is_err());
+    gate.observe(3, 1, 602);
+    assert!(gate.submit("rush", &proposal(2, 1), &now).is_err());
+    now["tick"] = json!(4000);
+    assert!(gate.submit("rush", &proposal(3, 1), &now).is_err());
+}
+
+struct Game {
+    shared: Shared,
+    tick: u64,
+    bytes: usize,
+    commits: usize,
+    starts: Vec<Value>,
+    redirects: usize,
+    observe_only: bool,
+    reject_first: bool,
+}
+
+impl Game {
+    fn on_sample(&mut self) {
+        let mut state = self.shared.lock().unwrap();
+        let obs = state.observation.clone();
+        let n = obs["observation"].as_u64().unwrap();
+        let r = obs["revision"].as_u64().unwrap();
+        match self.tick {
+            6 => {
+                assert_eq!(obs["index"], 0);
+                let mut choice = proposal(n, r);
+                choice["design"]["kind"] = json!("freight");
+                state.act("scripted", choice).unwrap();
+            }
+            18 => {
+                assert_eq!(obs["pending"]["design"]["kind"], "freight");
+                assert_eq!(obs["player"]["in_vehicle"], false);
+                state.act("scripted", proposal(n, r)).unwrap();
+            }
+            24 => {
+                assert_eq!(obs["pending"]["design"]["kind"], "shore");
+                assert_eq!(obs["recent"][1]["result"]["supersedes"], 1);
+                if self.observe_only {
+                    state.phase = "stopping";
+                }
+            }
+            30 => {
+                assert_eq!(obs["index"], 1);
+                assert!(state.act("scripted", proposal(n - 1, r - 1)).is_err());
+                state
+                    .act(
+                        "scripted",
+                        json!({"action":"redirect","target":"deck","reason":"climbing",
+                    "run":"trial","epoch":17,"revision":r,"observation":n}),
+                    )
+                    .unwrap();
+            }
+            36 => {
+                // Already at the trigger, but the host has not awarded the exit.
+                assert_eq!(obs["index"], 1);
+                assert_eq!(obs["encounter"]["target"], "deck");
+                assert_eq!(obs["encounter"]["objective_complete"], false);
+            }
+            42 => {
+                assert_eq!(obs["index"], 2);
+                assert_eq!(state.info["committed_by"], "fallback");
+                state.phase = "stopping";
+            }
+            12 => {}
+            _ => panic!("unexpected tick {}", self.tick),
+        }
+    }
+}
+
+impl GameLink for Game {
+    fn has(&self, _: &str) -> bool {
+        true
+    }
+
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        Ok(match method {
+            "edit.map" => json!({"epoch":17,"name":"incursion","at":{"phase":"gameplay"},
+                "session":{"kind":"mp_host","writes":true},"incursion_local":true}),
+            "session.when" => {
+                self.tick = params["until"]["map_ticks"].as_u64().unwrap();
+                self.on_sample();
+                json!({})
+            }
+            "world.object" => json!({"object":{"kind":"player","id":"player.0","unit":"0001"}}),
+            "sim.objects" => {
+                let x = match self.tick {
+                    0 => -3,
+                    6 => 26,
+                    12 => 60,
+                    18 => 90,
+                    24 => 160,
+                    _ => 430,
+                };
+                let parent = (self.tick == 6).then_some("0x0002");
+                json!({"at":{"map_ticks":self.tick},"objects":[
+                    {"id":"0x0001","kind":"bipd","position":[x,0,1],"parent":parent},
+                    {"id":"0x0002","kind":"vehi","position":[x+5,0,1],"definition":"0x0003",
+                     "vitality":{"depleted":false},"up":[0,0,1]}]})
+            }
+            _ if self.observe_only => {
+                panic!("unexpected game method in observe-only run: {method}")
+            }
+            "edit.tags" => {
+                json!({"tags":[{"name":r"objects\vehicles\warthog\warthog","tag":"0x0003"}]})
+            }
+            "world.patches" => json!({"patches":[]}),
+            "world.instances" => json!({"instances":[]}),
+            "edit.stage.put" => {
+                self.bytes += STANDARD
+                    .decode(params["bytes"].as_str().unwrap())
+                    .unwrap()
+                    .len();
+                json!({"stage":1,"len":self.bytes})
+            }
+            "world.region.set" => {
+                self.bytes = 0;
+                if self.reject_first && self.commits == 1 {
+                    self.reject_first = false;
+                    return Err("proposal refused".into());
+                }
+                self.commits += 1;
+                json!({"live_patches":self.commits})
+            }
+            "incursion.encounter" => {
+                assert_eq!(params["epoch"], 17);
+                if self.starts.is_empty() && params["action"] == "status" {
+                    return Ok(json!({"phase":"inactive","ready":true}));
+                }
+                match params["action"].as_str().unwrap() {
+                    "start" => self.starts.push(params.clone()),
+                    "redirect" => self.redirects += 1,
+                    "stop" | "status" => {}
+                    _ => panic!(),
+                }
+                json!({"phase":"active","target":if self.redirects>0 {"deck"} else {"yard"},
+                    "objective_complete":self.tick>=36 && self.starts.len()==1,"alive":2})
+            }
+            _ => panic!("unexpected game call {method}"),
+        })
+    }
+}
+
+fn trial(observe_only: bool, reject_first: bool) -> (Game, Vec<Value>) {
+    let dir = tempfile::tempdir().unwrap();
+    let config = Config {
+        run_id: "trial".into(),
+        dir: dir.path().to_owned(),
+        observe_only,
+        scripted: true,
+        ..Default::default()
+    };
+    let shared = Arc::new(Mutex::new(State::new(&config).unwrap()));
+    let mut game = Game {
+        shared: shared.clone(),
+        tick: 0,
+        bytes: 0,
+        commits: 0,
+        starts: vec![],
+        redirects: 0,
+        observe_only,
+        reject_first,
+    };
+    let (tx, _rx) = mpsc::sync_channel(1);
+    play::drive(&mut game, &shared, &config, tx).unwrap();
+    let text = fs::read_to_string(dir.path().join("incursion.jsonl")).unwrap();
+    let rows = text
+        .lines()
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    (game, rows)
+}
+
+#[test]
+fn observing_accepts_revisions_without_any_world_writes() {
+    let (game, rows) = trial(true, false);
+    assert_eq!(game.commits, 0);
+    assert!(
+        rows.iter()
+            .any(|r| r["kind"] == "apply" && r["result"]["supersedes"] == 1)
+    );
+}
+
+#[test]
+fn dismount_revises_unseen_place_redirect_keeps_objective_and_host_unlocks_exit() {
+    let (game, rows) = trial(false, false);
+    assert_eq!(game.commits, 3);
+    assert_eq!(game.redirects, 1);
+    assert_eq!(game.starts.len(), 2);
+    assert_eq!(game.starts[0]["objective"], "deck");
+    assert_eq!(game.starts[0]["squad_size"], 3);
+    let reveals = rows
+        .iter()
+        .filter(|r| r["kind"] == "reveal")
+        .collect::<Vec<_>>();
+    assert_eq!(reveals[0]["plan"]["design"]["kind"], "shore");
+    assert_eq!(reveals[0]["decision"], 2);
+    assert_eq!(reveals[1]["why"], "earned_exit");
+    assert_eq!(reveals[1]["source"], "fallback");
+}
+
+#[test]
+fn rejected_publication_uses_checked_alternative() {
+    let (game, rows) = trial(false, true);
+    assert_eq!(game.commits, 3);
+    assert_eq!(game.starts[0]["squad_size"], 2);
+    assert!(
+        rows.iter()
+            .any(|r| r["kind"] == "publish_error" && r["decision"] == 2)
+    );
+}

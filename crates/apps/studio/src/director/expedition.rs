@@ -1,10 +1,10 @@
 //! Falls Road is a solo expedition on a paired Incursion game. Studio owns
 //! the run and samples game time. The game owns each atomic world edit.
-mod crossing;
-mod driver;
+pub(super) mod crossing;
+pub(super) mod driver;
 mod journey;
 mod layout;
-mod publish;
+pub(super) mod publish;
 mod road;
 
 use super::obs::{ClientLink, GameLink};

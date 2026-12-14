@@ -9,20 +9,25 @@ const HOG: &str = r"objects\vehicles\warthog\warthog";
 const PAD: [f32; 3] = [2.0, 0.0, 0.8];
 
 #[derive(Debug)]
-pub(super) struct Sample {
+pub(in crate::director) struct Sample {
     pub tick: u64,
     pub pos: Option<[f32; 3]>,
     pub in_vehicle: bool,
     pub dead: bool,
 }
 
-pub(super) fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
+pub(in crate::director) fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
     let map = link.call("edit.map", json!({}))?;
     if map["name"] != "incursion" || map["at"]["phase"] != "gameplay" {
-        return Err("Falls Road needs the Incursion map in gameplay".into());
+        return Err("Start gameplay on the Incursion map".into());
     }
-    if map["session"]["kind"] != "local" || map["session"]["writes"] != true {
-        return Err("Falls Road needs a writable local game".into());
+    // The host attests that the only remote seats are local Phantom bots.
+    let solo = (map["session"]["kind"] == "local"
+        && map["incursion_local"] != false
+        && map["session"]["peers"].as_u64().is_none_or(|n| n <= 1))
+        || (map["session"]["kind"] == "mp_host" && map["incursion_local"] == true);
+    if !solo || map["session"]["writes"] != true {
+        return Err("Incursion needs a writable solo game".into());
     }
     map["epoch"]
         .as_u64()
@@ -108,7 +113,7 @@ fn observe(player: &Value, objects: &Value) -> Result<Sample, String> {
     Ok(sample)
 }
 
-pub(super) fn sample(
+pub(in crate::director) fn sample(
     link: &mut dyn GameLink,
     expected: u64,
     after: Option<u64>,
@@ -132,12 +137,16 @@ pub(super) fn sample(
     Ok(sample)
 }
 
-pub(super) fn start(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
+pub(in crate::director) fn start(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
     check(link, expected)?;
     ensure_ride(link, expected, PAD)
 }
 
-pub(super) fn restore(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<(), String> {
+pub(in crate::director) fn restore(
+    link: &mut dyn GameLink,
+    expected: u64,
+    at: [f32; 3],
+) -> Result<(), String> {
     check(link, expected)?;
     let [x, y, _] = at;
     let pad = x < 0.0;
@@ -322,6 +331,18 @@ mod tests {
         assert_eq!(link.objects[2]["position"], json!([5.5, 0.0, 0.8_f32]));
         start(&mut link, 1).unwrap();
         assert_eq!(link.spawn_count, 2);
+    }
+
+    #[test]
+    fn only_the_game_can_attest_a_solo_loopback_host() {
+        let mut link = Link::default();
+        link.map["session"]["kind"] = json!("mp_host");
+        link.map["session"]["peers"] = json!(3);
+        assert!(epoch(&mut link).is_err());
+        link.map["incursion_local"] = json!(true);
+        assert_eq!(epoch(&mut link), Ok(1));
+        link.map["incursion_local"] = json!(false);
+        assert!(epoch(&mut link).is_err());
     }
 
     #[test]

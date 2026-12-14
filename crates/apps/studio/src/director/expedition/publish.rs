@@ -19,7 +19,7 @@ struct Region<'a> {
     remove_instances: &'a [String],
 }
 
-pub(super) fn publish(
+pub(in crate::director) fn publish(
     link: &mut dyn GameLink,
     epoch: u64,
     patches: &[Patch],
