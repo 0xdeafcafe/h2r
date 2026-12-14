@@ -610,35 +610,41 @@ impl Store {
         self.record_errors(level, [(key, why)])
     }
 
-    /// Store a conversion pass's diagnostics with one index write. Keep
-    /// the last message per key, as for successive calls to record_error.
+    /// Store a conversion pass's diagnostics with one index write. In a
+    /// source import, a tag can fail in several ways across multiple passes.
+    /// Keep each distinct reason until the next export of that source.
+    /// Key-wide imports retain only the latest message per key.
     pub fn record_errors<'a>(
         &mut self,
         level: &str,
         errors: impl IntoIterator<Item = (&'a TagKey, &'a str)>,
     ) -> Result<()> {
-        let mut batch = Vec::new();
-        let mut latest = BTreeMap::new();
-        for (key, why) in errors {
-            latest.insert(key, batch.len());
-            batch.push((key, why));
-        }
+        let mut batch: Vec<_> = errors.into_iter().collect();
         if batch.is_empty() {
             return Ok(());
         }
-        self.errors.retain(
-            |e| !matches!(e, ErrLine::Error { level: l, key, .. } if l == level && latest.contains_key(key)),
-        );
-        for (index, (key, why)) in batch.into_iter().enumerate() {
-            if latest[key] == index {
-                self.errors.push(ErrLine::Error {
-                    level: level.into(),
-                    key: key.clone(),
-                    why: why.into(),
-                    converter: self.run_converter.clone(),
-                });
+        if self.source_diagnostics {
+            let mut seen: BTreeSet<_> = self.errors_in(level).into_iter().collect();
+            batch.retain(|row| seen.insert(*row));
+            if batch.is_empty() {
+                return Ok(());
             }
+        } else {
+            // Keep the last occurrence in the same order as successive writes.
+            let mut keys = BTreeSet::new();
+            batch.reverse();
+            batch.retain(|(key, _)| keys.insert(*key));
+            batch.reverse();
+            self.errors.retain(
+                |e| !matches!(e, ErrLine::Error { level: l, key, .. } if l == level && keys.contains(key)),
+            );
         }
+        self.errors.extend(batch.into_iter().map(|(key, why)| ErrLine::Error {
+            level: level.into(),
+            key: key.clone(),
+            why: why.into(),
+            converter: self.run_converter.clone(),
+        }));
         self.commit()
     }
 
