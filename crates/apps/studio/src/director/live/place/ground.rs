@@ -58,8 +58,8 @@ impl Layout {
         [x, y, z]
     }
 
-    // Height, wheel track influence, exposed stone and surface variation.
-    fn sample(&self, u: f32, y: f32) -> [f32; 4] {
+    // Height, paving, exposed stone, gravel and earth-coloured beds.
+    fn sample(&self, u: f32, y: f32) -> [f32; 5] {
         let [x, a, za] = self.line(u, false);
         let [_, b, zb] = self.line(u, true);
         let dist = (y - a).abs().min((y - b).abs());
@@ -81,11 +81,16 @@ impl Layout {
         let bench = ease((outward + stone * 4. - 70.) / 5.);
         let ridge = ease((y.abs() - 69.) / 17.);
         let peak = value(81, [(x + 0.6 * y) / 27., y / 20., 0.]);
+        // A slanted fault cuts through both ridges. Leave a bench
+        // between the broken lower scarp and the higher exposed crowns.
+        let fault = x * 0.45 + y + crag * 13. + stone * 5.;
+        let spur = window(fault.rem_euclid(55.), 0., 9., 17., 48.);
         let rim = toe * (7. + 3. * stone)
-            + bench * (8. + 4. * crag)
-            + ridge * (17. + 10. * peak + 7. * crag + 4. * stone);
-        let edge = (toe * 0.7).max(bench);
+            + bench * (4. + 4. * crag + 7. * spur)
+            + ridge * (11. + 10. * peak + 7. * crag + 4. * stone + 13. * spur);
+        let edge = (toe * 0.7).max(bench).max(ridge);
         let mut floor = BED + stone * 1.5 + crag * 2.;
+        let mut splitter = 0.;
         if self.index == 0 {
             // A low stepped foot reveals the split spire and the two
             // shelves beside it from the launch apron.
@@ -139,9 +144,11 @@ impl Layout {
                 let strand = window(u, 70., 114., 130., 158.) * window(-v, 9., 12., 48., 54.);
                 floor += (floor.clamp(-3.8, BED) - floor) * strand;
             }
-            // A raised splitter keeps the two approaches legible.
+            // Cut a low sloping stone footing beneath the junction
+            // landmark so the yard is visible either side of it.
             let between = (y - (a + b) * 0.5).abs();
-            floor += window(u, 20., 38., 48., 62.) * (1. - ease((between - 2.) / 6.)) * 6.;
+            splitter = window(u, 22., 36., 49., 62.) * (1. - ease((between - 3.) / 6.));
+            floor += splitter * (2.7 + stone + ease((u + 2. * stone - 39.) / 2.));
         }
         // Sink the shoulders into the land on a broken line. The wheel
         // envelope remains flat through the entire split.
@@ -173,9 +180,10 @@ impl Layout {
         let shoulder = ease(((y - self.bend(u)).abs() - 8.) / 10.);
         // Keep the passage cut below the skyline. Vary the height of
         // each exposed buttress along its face, not across the join.
-        let notch = (y + x * 0.4 + 12. * crag).rem_euclid(43.);
-        let bluff = window(notch, 0., 7., 16., 37.);
-        let mouth = BED + shoulder * (13. + 9. * bluff + stone * 4. + crag * 5. + peak * 7.);
+        let bluff = ease((y.abs() + 7. * crag + 3. * stone - 25.) / 6.);
+        let mouth = BED
+            + shoulder
+                * (11. + 7. * spur + stone * 4. + crag * 5. + peak * 7. + bluff * (2. + 8. * spur));
         // At a seam even a last-bit cancellation in the blend can round
         // the two boundary columns to different quantised heights.
         floor = if throat == 1. {
@@ -231,8 +239,19 @@ impl Layout {
         }
         // Bias toward broad meadow banks. Zero is the grass/gravel
         // crossover, so noise centred on zero would look speckled.
-        let gravel = stone * 0.4 + grit * 0.09 + crag * 0.2 - 0.26 + wear * (0.5 + ruts * 0.4);
-        [floor + rim, road, edge.max(throat * shoulder), gravel]
+        let gravel = stone * 0.4 + grit * 0.05 + crag * 0.2 - 0.26 + wear * (0.5 + ruts * 0.4);
+        // The renderer selects one surface per cell. Use a continuous
+        // apron of scree between meadow and bedrock, including on level
+        // ledges high up the cliff where a slope test alone grows grass.
+        let z = floor + rim;
+        let raised = ease((z - lane - 0.65) / 2.);
+        let exposed = edge.max(throat * shoulder).max(raised).max(splitter);
+        // Oblique beds of earth-coloured rock run across the pale cliff.
+        // Their course follows world coordinates through each slot join.
+        let bed = z + 0.12 * x + 0.23 * y + 7. * crag + 1.5 * stone;
+        let ochre = window(bed.rem_euclid(22.), 0., 2., 7., 9.) * exposed;
+        let gravel = gravel.max(exposed - 0.25);
+        [z, road, exposed, gravel, ochre]
     }
 
     pub(super) fn ground(&self) -> Result<Vec<Patch>, String> {
@@ -265,10 +284,10 @@ impl Layout {
                 for r in 0..CELLS {
                     for c in 0..CELLS {
                         let k = r * SAMPLES + c;
-                        let [z, road, rock, grain] = values[k];
+                        let [z, road, rock, grain, ochre] = values[k];
                         let slope = (values[k + 1][0] - z).hypot(values[k + SAMPLES][0] - z) * 2.;
-                        let cliff = ease((slope - 0.42) / 0.68).max(rock);
-                        let stone = ease((grain + 0.25) * 2.);
+                        let cliff = ease((slope - 0.65) / 0.92).max(rock) * (1. - ochre);
+                        let stone = ease((grain + 0.25) * 2.).max(ease((slope - 0.14) / 0.25));
                         let road = (road * 255.).round() as u8;
                         let cliff = (cliff * f32::from(255 - road)).round() as u8;
                         let stone = (stone * f32::from(255 - road - cliff)).round() as u8;
@@ -306,6 +325,26 @@ impl Layout {
 mod tests {
     use super::*;
     use crate::director::live::place::{CANYON, Design, Scale, Side, WIDTH};
+
+    #[test]
+    fn upper_cliffs_show_both_beds_without_grass_islands() {
+        let canyon = Layout {
+            index: 0,
+            x: 0.,
+            len: CANYON,
+            design: Design::default(),
+        };
+        let mut visible = [0usize; 2];
+        for patch in canyon.ground().unwrap() {
+            for (k, cell) in patch.weights.chunks_exact(4).enumerate() {
+                if patch.z(k % CELLS, k / CELLS) > BED + 10. {
+                    assert_eq!(cell[0], 0);
+                    visible[usize::from(cell[2] > cell[1])] += 1;
+                }
+            }
+        }
+        assert!(visible.iter().all(|&cells| cells > 1000));
+    }
 
     #[test]
     fn crown_saddle_stays_below_the_lookout() {
