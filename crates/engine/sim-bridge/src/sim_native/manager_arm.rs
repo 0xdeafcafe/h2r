@@ -137,7 +137,9 @@ mod tests {
             edi: DATA + 0x200,
             ..Default::default()
         };
-        let transfer = super::super::run_manager(body, &mut cpu, &mut ctx, 0x1ddb60).unwrap();
+        // Off `impl.sim.anim-direct`: the call to the resource row goes to the
+        // runner, which runs the callee registered here.
+        let transfer = super::super::run_rows(body, Vec::new(), false, &mut cpu, &mut ctx, 0x1ddb60).unwrap();
         assert_ne!(transfer.resume_pc, 0x1ddb6a);
         let done = runtime::Runner::default().run_from(&mut cpu, &mut ctx, transfer);
         assert_eq!(done, TransferAbi::stop(0), "events: {:?}", ctx.take_events());
