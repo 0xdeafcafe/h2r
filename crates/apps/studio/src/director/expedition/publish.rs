@@ -17,6 +17,8 @@ struct Region<'a> {
     instances: &'a [Instance],
     remove_patches: &'a [String],
     remove_instances: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    walk: Option<&'a Value>,
 }
 
 pub(in crate::director) fn publish(
@@ -53,18 +55,90 @@ pub(in crate::director) fn publish_while(
     if !active() {
         return Ok(None);
     }
+    stage_while(
+        link,
+        epoch,
+        Region {
+            patches: patches.iter().map(Patch::wire).collect(),
+            instances,
+            remove_patches,
+            remove_instances,
+            walk: None,
+        },
+        active,
+    )
+}
+
+/// Bind exactly the solved native strip in the same transaction as the
+/// destination. The initial canyon and ordinary traversal never request it.
+pub(in crate::director) fn publish_destination(
+    link: &mut dyn GameLink,
+    epoch: u64,
+    patches: &[Patch],
+    instances: &[Instance],
+    gate: &[String],
+    native: Option<(u32, f32, &Value)>,
+    active: impl Fn() -> bool,
+) -> Result<Option<Value>, String> {
+    if !active() {
+        return Ok(None);
+    }
+    let walk = if let Some((index, y, report)) = native {
+        let request = &report["checks"]["native_corridor"]["walk"];
+        if !(1..=4).contains(&index)
+            || !matches!(y.abs(), 23. | 34.)
+            || request != &json!({"index":index, "y":y as i32})
+        {
+            return Err("missing or inconsistent native corridor walk request".into());
+        }
+        Some(request)
+    } else {
+        None
+    };
+    stage_while(
+        link,
+        epoch,
+        Region {
+            patches: patches.iter().map(Patch::wire).collect(),
+            instances,
+            remove_patches: &[],
+            remove_instances: gate,
+            walk,
+        },
+        active,
+    )
+}
+
+/// Removal is a tick-boundary edit too. Only remove the named web, with
+/// no stage, replacement geometry or new navigation binding.
+pub(in crate::director) fn remove_web(
+    link: &mut dyn GameLink,
+    epoch: u64,
+    id: &str,
+) -> Result<Value, String> {
+    let receipt = link.call(
+        WORLD_REGION_SET,
+        json!({"epoch":epoch, "remove_instances":[id]}),
+    )?;
+    if receipt["removed_instances"] != 1 || receipt["at"]["map_ticks"].as_u64().is_none() {
+        return Err(format!("unconfirmed portal removal {id}"));
+    }
+    Ok(receipt)
+}
+
+fn stage_while(
+    link: &mut dyn GameLink,
+    epoch: u64,
+    region: Region<'_>,
+    active: impl Fn() -> bool,
+) -> Result<Option<Value>, String> {
     for method in [WORLD_REGION_SET, EDIT_STAGE_PUT] {
         if !link.has(method) {
             return Err(format!("the paired game does not list {method}"));
         }
     }
-    let bytes = serde_json::to_vec(&Region {
-        patches: patches.iter().map(Patch::wire).collect(),
-        instances,
-        remove_patches,
-        remove_instances,
-    })
-    .map_err(|e| format!("encoding the Incursion region: {e}"))?;
+    let bytes =
+        serde_json::to_vec(&region).map_err(|e| format!("encoding the Incursion region: {e}"))?;
 
     let mut stage = None;
     let mut sent = 0;

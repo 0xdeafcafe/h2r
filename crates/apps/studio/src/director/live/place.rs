@@ -21,6 +21,8 @@ const CANYON: f32 = 224.;
 const WIDTH: f32 = 256.;
 const BED: f32 = 4.;
 const DECK: f32 = BED + 3.5;
+// Front to back, measured from the join in the last two roofed bays.
+const WEB_OFFSETS: [f32; 3] = [9., 6., 3.];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
@@ -77,6 +79,7 @@ pub(super) struct Place {
     pub patches: Vec<Patch>,
     pub instances: Vec<Instance>,
     pub gate: Vec<String>,
+    pub webs: Vec<String>,
     pub reveal_x: f32,
     pub entry: Point,
     pub yard: Point,
@@ -200,12 +203,18 @@ impl Layout {
             .collect::<Vec<_>>();
         let mut result = Place {
             patches,
+            webs: instances
+                .iter()
+                .filter(|i| i.id.contains(".web."))
+                .map(|i| i.id.clone())
+                .collect(),
             instances,
             gate,
             reveal_x: if terminal {
                 x + end - 4.
             } else {
-                x + self.len - 65.
+                // Past the blind bend, twelve units before the front leaves.
+                x + self.len - 24.
             },
             entry: if canyon { [0.; 3] } else { [x + 8., 0., BED] },
             yard,
@@ -229,6 +238,7 @@ impl Layout {
             "to_deck":result.to_deck,"arrivals":result.arrivals,"reveal_x":result.reveal_x,
             "waypoints":result.waypoints,"alternative":result.alternative,"checks":checks,
             "patches":result.patches.len(),"instances":result.instances.len(),"gate":result.gate,
+            "webs":result.webs,
         });
         Ok(result)
     }

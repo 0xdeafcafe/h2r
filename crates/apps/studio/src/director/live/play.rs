@@ -125,6 +125,46 @@ impl Prepared {
     }
 }
 
+// The destination is already committed and recorded. Only the outgoing
+// portal can change here. Never retry a lost acknowledgement with a spare.
+fn open_portal(
+    link: &mut dyn GameLink,
+    shared: &Shared,
+    epoch: u64,
+    index: u32,
+    webs: &[String],
+    counts: &mut Value,
+    native: bool,
+) -> Result<bool, String> {
+    use crate::director::expedition::publish::remove_web;
+
+    if native
+        && (counts["commit"].as_u64().is_none()
+            || counts["walk"]["index"] != index
+            || counts["walk"]["generation"].as_u64().is_none())
+    {
+        return Err("unconfirmed native region or walk binding".into());
+    }
+    for id in webs {
+        if !shared.lock().unwrap().active() {
+            return Ok(false);
+        }
+        let receipt = remove_web(link, epoch, id)?;
+        // Keep the full region totals and walk binding, but advance the
+        // tick and nonce together. A stop cannot erase an acknowledged cut.
+        counts["at"] = receipt["at"].clone();
+        counts["commit"] = receipt["commit"].clone();
+        counts["live_instances"] = receipt["live_instances"].clone();
+        let mut state = shared.lock().unwrap();
+        state.info["counts"] = counts.clone();
+        state.record(json!({"kind":"portal","index":index,"released":id,"counts":receipt}));
+        if native && counts["commit"].as_u64().is_none() {
+            return Err(format!("missing native region commit after removing {id}"));
+        }
+    }
+    Ok(shared.lock().unwrap().active())
+}
+
 struct Run {
     epoch: u64,
     traversal: bool,
@@ -519,13 +559,14 @@ impl Run {
         // Reserve another checked continuation BEFORE opening this exit.
         let spare = Prepared::spare(index + 1)?;
         let publish_next = |game: &mut dyn GameLink, next: &Prepared| {
-            publish_while(
+            crate::director::expedition::publish::publish_destination(
                 game,
                 self.epoch,
                 &next.place.patches,
                 &next.place.instances,
-                &[],
                 &self.place.gate,
+                self.native
+                    .then_some((index, next.place.deck[1], &next.place.report)),
                 || shared.lock().unwrap().active(),
             )
         };
@@ -620,6 +661,8 @@ impl Run {
                 state.info["history"] = json!(director.history);
             }
         }
+        let mut counts = counts;
+        let webs = std::mem::take(&mut self.place.webs);
         self.place = place;
         self.current = Some(plan.clone());
         self.spare = spare;
@@ -627,6 +670,20 @@ impl Run {
         // or a failed frame wait. Never send its cleanup to the new index.
         let settled = driver::after_publish(link, self.epoch, &counts, || {
             shared.lock().unwrap().active()
+        })
+        .and_then(|ready| {
+            if !ready {
+                return Ok(false);
+            }
+            open_portal(
+                link,
+                shared,
+                self.epoch,
+                index,
+                &webs,
+                &mut counts,
+                self.native,
+            )
         });
         if let Some(previous) = retiring {
             link.call(

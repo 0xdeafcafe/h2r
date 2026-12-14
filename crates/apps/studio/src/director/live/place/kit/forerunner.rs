@@ -1,7 +1,7 @@
 //! Carve the same void at three scales, from a walkable split in the
 //! median to the high cuts in the cliff. Each stone is a closed solid.
 
-use super::super::Approach;
+use super::super::{Approach, WEB_OFFSETS};
 use super::{BED, Exit, Instance, Kind, Kit, Layout, MAX_INDEX, place_on_chord, site};
 use site::{Face, Hull};
 
@@ -159,6 +159,7 @@ impl Layout {
         self.porch(kit);
         self.mouth(kit);
         self.passage(kit);
+        self.webs(kit);
         Ok(self.seal(kit))
     }
 
@@ -449,6 +450,63 @@ impl Layout {
                 }
                 cap.place(kit, &format!("vault.{i}"), at, slope);
             }
+        }
+    }
+
+    // Each successive pair of inlays falls farther out towards the jambs.
+    // The thin backing closes the entire bore independently of the relief.
+    // Follow the same straight wall chords as passage(), including the shear.
+    fn webs(&self, kit: &mut Kit) {
+        for (i, offset) in WEB_OFFSETS.into_iter().enumerate() {
+            let u = self.len - offset;
+            let bay = self.len - (offset / 8.).ceil() * 8.;
+            let slope = (self.bend(bay + 8.) - self.bend(bay)) / 8.;
+            let y = self.bend(bay) + slope * (u - bay);
+            let mut web = Section::default();
+            web.cut(
+                SLOT,
+                [-0.22, 0.22],
+                1.,
+                &[[-8.7, -0.5], [8.7, -0.5], [8.7, 10.2], [-8.7, 10.2]],
+            );
+            let key = 0.45 + i as f32 * 2.;
+            for s in [-1., 1.] {
+                web.cut(
+                    PANEL,
+                    [-0.46, -0.2],
+                    s,
+                    &[
+                        [key, -0.3],
+                        [8., -0.3],
+                        [8., 9.],
+                        [key + 2.4, 9.],
+                        [key, 4.8],
+                    ],
+                );
+                web.cut(
+                    LIGHT,
+                    [-0.52, -0.44],
+                    s,
+                    &[
+                        [key, 0.35],
+                        [key + 0.17, 0.35],
+                        [key + 0.17, 4.8],
+                        [key, 4.8],
+                    ],
+                );
+                web.cut(
+                    LIGHT,
+                    [-0.52, -0.44],
+                    s,
+                    &[
+                        [key, 4.8],
+                        [key + 0.17, 4.8],
+                        [key + 2.57, 9.],
+                        [key + 2.4, 9.],
+                    ],
+                );
+            }
+            web.place(kit, &format!("web.{i}"), [u, y, 0.], slope);
         }
     }
 

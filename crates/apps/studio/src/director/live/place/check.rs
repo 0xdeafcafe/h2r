@@ -2,7 +2,7 @@
 //! The checks run while a place is still a proposal. A rejection leaves the
 //! previous choice and its gate alone.
 
-use super::{Patch, Place, Point, neural};
+use super::{Patch, Place, Point, WEB_OFFSETS, neural};
 use crate::director::site::Hull;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -259,6 +259,65 @@ fn east_return(place: &Place) -> [Point; 10] {
     ]
 }
 
+// A single convex backing must contain all eight corners, so there is no
+// unsampled crack between panels. Never count either leaf or another web
+// towards the proof. Keep every removable face inside its own narrow slice.
+fn check_webs(place: &Place, world: &World<'_>) -> Result<(), String> {
+    if place.webs.len() != WEB_OFFSETS.len() {
+        return Err("incomplete portal webs".into());
+    }
+    let [end, _, z] = place.exit;
+    let center = |x: f32| {
+        place
+            .waypoints
+            .iter()
+            .find(|p| p[0] == x)
+            .map(|p| p[1])
+            .ok_or("missing portal station")
+    };
+    for (id, offset) in place.webs.iter().zip(WEB_OFFSETS) {
+        let x = end - offset;
+        let bay = end - (offset / 8.).ceil() * 8.;
+        let y = center(bay)?;
+        let slope = (center(bay + 8.)? - y) / 8.;
+        let web = place
+            .instances
+            .iter()
+            .find(|i| i.id == *id)
+            .ok_or("missing portal web")?;
+        if web
+            .hulls
+            .iter()
+            .flat_map(|h| &h.faces)
+            .flat_map(|f| &f.ring)
+            .any(|p| (p[0] - x).abs() > 0.6)
+            || !web.hulls.iter().any(|h| {
+                h.planes.len() == 6
+                    && h.faces.len() == 6
+                    && [x - 0.15, x + 0.15].into_iter().all(|u| {
+                        let mid = y + slope * (u - bay);
+                        [mid - 8.3, mid + 8.3].into_iter().all(|v| {
+                            [z - 0.1, z + 10.]
+                                .into_iter()
+                                .all(|w| intersects(h, [u, v, w], 0., 0.))
+                        })
+                    })
+            })
+        {
+            return Err(format!("invalid portal web {id}"));
+        }
+    }
+    // The trigger must have a sightline through the permanent structure
+    // to the last web, even on the mirrored side of the bend.
+    let start = place.reveal_x;
+    world.sweep_clear(
+        [start, center(start)?, z + 1.],
+        [end, 0., z + 1.],
+        0.25,
+        0.5,
+    )
+}
+
 pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, String> {
     let mut world = World {
         cells: BTreeMap::new(),
@@ -317,7 +376,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
                 }
             }
         }
-        if place.gate.contains(&i.id) {
+        if place.gate.contains(&i.id) || place.webs.contains(&i.id) {
             world.gate.extend(&i.hulls);
         } else {
             world.solids.extend(&i.hulls);
@@ -326,6 +385,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     let main = world.path(&place.waypoints, true)?;
     let alternate = world.path(alternative, true)?;
     if !place.gate.is_empty() {
+        check_webs(place, &world)?;
         // Check both entrances to each gallery and the walk behind its
         // sill. A player behind that lip can stand to see across it.
         for s in [-1., 1.] {
@@ -364,6 +424,8 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
                 return Err(format!("gap in approach gate at {x},{y}"));
             }
         }
+    } else if !place.webs.is_empty() {
+        return Err("unexpected portal webs at extraction".into());
     }
     // All walks must work before the exit opens.
     world.solids.extend_from_slice(&world.gate);
@@ -401,6 +463,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "crown_walk": crown,
         "east_return": escape,
         "exit_sealed": !world.gate.is_empty(),
+        "portal_webs": place.webs.len(),
     });
     if let Some(shape) = place.shape
         && let Some(walk) = world.fork(place, alternative, shape[6] >= 128)?
