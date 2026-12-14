@@ -587,6 +587,7 @@ impl Handle {
         self.start_link(Box::new(link), opts, seat, dir)
     }
 
+    #[cfg(test)]
     pub(crate) fn start_with(
         &mut self,
         link: Box<dyn GameLink + Send>,
@@ -884,8 +885,6 @@ fn prepare(
         plan_idx: named.unwrap_or(0),
         planned: false,
         mode: opts.mode,
-        max_turns: opts.max_turns,
-        cadence_s: opts.cadence_s,
         dry_run: opts.dry_run,
         slot_squads: kit.slots,
         shared,
@@ -964,8 +963,6 @@ struct Core {
     /// A `Row::Plan` was written.
     planned: bool,
     mode: Mode,
-    max_turns: u16,
-    cadence_s: u16,
     dry_run: bool,
     /// The scenario squad of each kit slot.
     slot_squads: Vec<Option<u16>>,

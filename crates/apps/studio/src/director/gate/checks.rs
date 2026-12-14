@@ -48,7 +48,6 @@ struct Local {
     free: u16,
     threat: u16,
     slots_taken: usize,
-    accepted: usize,
 }
 
 pub(super) fn judge(
@@ -96,7 +95,6 @@ pub(super) fn judge(
         free: obs.budget.actors_free,
         threat: obs.budget.threat_left,
         slots_taken: 0,
-        accepted: 0,
     };
     let mut out = Vec::with_capacity(n);
     for (i, action) in reply.actions.iter().enumerate() {
@@ -257,7 +255,8 @@ fn one(
 
     // 5 DirectorBudget, the rest. A manual call is the owner's own.
     if source != Source::Manual {
-        if g.recent.len() + local.accepted >= usize::from(g.tuning.actions_per_10s) {
+        // `recent` holds this reply's accepted actions too.
+        if g.recent.len() >= usize::from(g.tuning.actions_per_10s) {
             return no(i, Check::DirectorBudget, "too many actions in 10 seconds");
         }
         match action {
@@ -337,7 +336,6 @@ fn one(
         _ => {}
     }
     g.recent.push_back(obs.tick);
-    local.accepted += 1;
 
     let (kind, check, why) = match clipped {
         Some(c) => (

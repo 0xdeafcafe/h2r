@@ -346,7 +346,7 @@ fn runs_lists_newest_first() {
     let list = out["runs"].as_array().unwrap();
     assert_eq!(list.len(), 2);
     assert_eq!(list[0]["run"], "20261214-000002-0002");
-    assert_eq!(list[0]["score"]["seconds"], 3);
+    assert_eq!(list[0]["seconds"], 3);
     assert_eq!(
         runs(&dir, &json!({"limit": 1})).unwrap()["runs"]
             .as_array()

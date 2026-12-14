@@ -638,7 +638,12 @@ impl Builder {
                 !player_pts.is_empty() && player_pts.iter().all(|p| dist(*ap, *p) > FAR_WU)
             })
             .count();
-        let live = dir.live_actors;
+        // The script's count leaves out squads placed by `firefight.command`
+        // (`game_rules::rules::firefight`, `live`), so the enemies seen win
+        // when there are more of them.
+        let live = dir
+            .live_actors
+            .max(u16::try_from(enemies.len()).unwrap_or(u16::MAX));
         let threat = Threat {
             live,
             cap: dir.cap,

@@ -177,7 +177,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 | `director.decisions` | no | `{rows, next}` |
 | `director.act` | yes | `{decision, verdicts, now}`: actions through the gate, as source `manual` from the owner or `rush` from the Director's socket (which names `run`); needs a run that is on |
 | `director.rate` | yes | `{run, score}` |
-| `director.runs` | no | `{runs: [{run, started_unix, source, model, rows, score}]}` |
+| `director.runs` | no | `{runs: [{run, started, seconds, source, agent, turns, total, rating}]}`, newest first |
 
 The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, stale, waits, interrupts, fallbacks, act_ms_p50, act_ms_p95, turn_ms_p50, turn_ms_p95, cadence_s, slow, turns_left}`.
 

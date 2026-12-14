@@ -687,7 +687,7 @@ fn slots_take_the_highest_free_and_guard_own_squads() {
         Check::Reach,
     );
     // Gone past the grace: stale.
-    g.slots.refresh(&[], 1200, 5);
+    g.slots.refresh(&[15, 14], 1200, 5);
     let v = judge1(
         &mut g,
         Action::SendSquad {
@@ -698,10 +698,7 @@ fn slots_take_the_highest_free_and_guard_own_squads() {
         Source::Manual,
     );
     assert_eq!((v.kind, v.check), (VerdictKind::Stale, Check::Stale));
-    assert_eq!(
-        g.slots.highest_free(),
-        Some(13).filter(|_| false).or(Some(13))
-    );
+    assert_eq!(g.slots.highest_free(), Some(13));
 }
 
 #[test]

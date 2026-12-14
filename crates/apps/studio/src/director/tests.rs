@@ -74,7 +74,7 @@ fn obs() -> Obs {
         zones: vec![ZoneObs {
             id: 2,
             player_wu: 30.5,
-            reach_s: 12.2,
+            reach_s: 12.25,
             actors: 3,
             looked_30s: true,
             visited: false,
@@ -122,7 +122,7 @@ const OBS: &str = r#"{"v":1,"t":12,"tick":360,"phase":"fighting","set":1,"round"
 "team":{"lives":5,"score":100,"alive":1,"down":0,"skulls":["famine"]},
 "players":[{"id":0,"alive":true,"hp":1.0,"shield":null,"zone":2,"zone_wu":30.5,"base_wu":80.0,"vehicle":null,
 "weapon":"rifle","speed":3.0,"hit_10s":0.0,"deaths":0,"since_death":12,"idle":0,"look_zone":1,"look_at":"enemy"}],
-"zones":[{"id":2,"player_wu":30.5,"reach_s":12.2,"actors":3,"looked_30s":true,"visited":false}],
+"zones":[{"id":2,"player_wu":30.5,"reach_s":12.25,"actors":3,"looked_30s":true,"visited":false}],
 "threat":{"live":3,"cap":20,"reserve":4,"allies":0,"mine":1,"by_class":{"grunt":3},"engaging":2,"nearest_wu":25.0,"far":0},
 "pace":{"now":0.5,"avg_30s":0.25,"avg_120s":0.125,"target":0.5,"kills_30s":2,"since_kill":4,"since_spawn":6,"since_action":8},
 "budget":{"actors_free":17,"threat_left":20,"actions_left_10s":3,"turns_left":100,"frame_ms_p99":null},

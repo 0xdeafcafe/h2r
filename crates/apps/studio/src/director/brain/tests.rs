@@ -355,6 +355,8 @@ fn text_first_message_is_byte_stable_and_complete() {
     assert!(one.contains("The command only talks to Studio."));
     assert!(!one.contains("is denied"));
     assert_eq!(canonical(&json!({"b": 1, "a": [{"d": 1, "c": 2}]})), r#"{"a":[{"c":2,"d":1}],"b":1}"#);
+    // An `f32` fraction reads as written, not as its nearest `f64`.
+    assert_eq!(canonical(&json!({"pace": 0.3f32, "n": 7, "p": [75.5, -0.25]})), r#"{"n":7,"p":[75.5,-0.25],"pace":0.3}"#);
 }
 
 fn player() -> PlayerObs {

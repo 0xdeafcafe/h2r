@@ -24,7 +24,8 @@ pub struct Mine {
 }
 
 /// `value` as JSON with every object's keys sorted, so one catalogue always
-/// gives the same bytes.
+/// gives the same bytes, and every fraction rounded to four places, so an
+/// `f32` of 0.3 reads `0.3`.
 pub fn canonical(value: &Value) -> String {
     fn sorted(v: &Value) -> Value {
         match v {
@@ -38,6 +39,10 @@ pub fn canonical(value: &Value) -> String {
                 Value::Object(out)
             }
             Value::Array(a) => Value::Array(a.iter().map(sorted).collect()),
+            Value::Number(n) if n.is_f64() => {
+                let x = n.as_f64().unwrap_or(0.0);
+                serde_json::json!((x * 1e4).round() / 1e4)
+            }
             other => other.clone(),
         }
     }

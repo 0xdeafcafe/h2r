@@ -695,7 +695,7 @@ fn the_push_lists_the_squads_the_director_placed() {
     rush_act(&mut core, vec![grunts(2)]).unwrap();
     end_turn(&ans, "placed");
     fake.set_wave(3);
-    run_secs(&mut core, &fake, 4, 6);
+    run_secs(&mut core, &fake, 4, 7);
     let second = next_push(&pushes);
     assert_eq!(second.kind, PushKind::Obs);
     assert!(

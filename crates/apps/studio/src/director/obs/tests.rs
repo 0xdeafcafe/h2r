@@ -266,6 +266,8 @@ fn actors_land_in_zones_classes_and_the_threat() {
     ];
     // Squads 0 and 1 are kit slots; the director filled only squad 1.
     b.mine_squads = [1u16].into_iter().collect();
+    // The script counts only the squad it placed itself.
+    g.live = 1;
     let o = at(&mut b, &mut g, 0);
     assert_eq!(
         o.zones.iter().map(|z| z.actors).collect::<Vec<_>>(),
@@ -273,6 +275,9 @@ fn actors_land_in_zones_classes_and_the_threat() {
     );
     assert_eq!(o.threat.engaging, 1);
     assert_eq!(o.threat.mine, 1);
+    // `live` is the three enemies seen, not the script's one.
+    assert_eq!(o.threat.live, 3);
+    assert_eq!(o.budget.actors_free, 17);
     assert_eq!(o.threat.far, 1);
     assert_eq!(o.threat.nearest_wu, Some(10.0));
     assert_eq!(o.threat.by_class.get("grunt"), Some(&1));

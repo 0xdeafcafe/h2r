@@ -885,7 +885,7 @@ mod tests {
             plan: Some("open-field-1".into()),
         };
         let mut v = serde_json::to_value(&snap).unwrap();
-        v["pace"] = json!([[0.0, 0.1, 0.5], [60.0, 0.4, 0.5], [125.0, 0.62, 0.7]]);
+        v["pace"] = json!([[10.0, 0.1, 0.5], [60.0, 0.4, 0.5], [125.0, 0.62, 0.7]]);
         v["decisions"] = json!([{
             "decision": { "id": 3, "reply": { "actions": [{ "verb": "spawn_squad" }], "why": "quiet for 20 s" } },
             "gate": [{ "kind": "clipped", "reason": "count cut to 4" }],
