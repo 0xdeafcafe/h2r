@@ -1671,7 +1671,7 @@ impl H3World {
         world: &World,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
-        parts: &[(native_render::world::Owner, u8)],
+        parts: &[(native_render::world::Owner, u32)],
     ) -> Option<Vec<TransparentDraw>> {
         let stencil = wgpu::StencilState::default();
         if !self.pipelines(device, color, depth, &stencil) {
@@ -1870,7 +1870,7 @@ pub fn transparents(
     color: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
     view: &ViewInputs,
-    parts: &[(native_render::world::Owner, u8)],
+    parts: &[(native_render::world::Owner, u32)],
 ) -> Option<Transparents> {
     gpu.with_family(|h3: &mut H3World, world, vertices, indices| {
         let draws = h3.transparent_draws(device, world, color, depth, parts)?;

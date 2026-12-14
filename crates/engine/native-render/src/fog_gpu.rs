@@ -662,7 +662,7 @@ pub fn has_bump(def: &PixelShaderDef) -> bool {
 /// [`crate::cull_gpu::ORDERED`]).
 pub(crate) struct LayerSlots<'a> {
     pub early: &'a wgpu::Buffer,
-    pub slots: &'a HashMap<(Owner, u8), usize>,
+    pub slots: &'a HashMap<(Owner, u32), usize>,
     pub start: &'a mut [u32],
 }
 
@@ -1132,7 +1132,7 @@ pub struct FogSet {
     ready_formats: HashSet<(wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState, bool)>,
     materials: HashMap<u16, FogMaterial>,
     /// Index range, lightmap page and material for each eligible part.
-    parts: HashMap<(Owner, u8), (u32, u32, Option<LightmapKey>, u16)>,
+    parts: HashMap<(Owner, u32), (u32, u32, Option<LightmapKey>, u16)>,
     /// The lightmap page textures the groups bind, by page, for a live
     /// edit's rewrite ([`FogSet::page_textures`]).
     pages: HashMap<LightmapKey, wgpu::Texture>,
@@ -1150,7 +1150,7 @@ pub struct FogSet {
     default_layers: Option<wgpu::TextureView>,
     /// Each offered part the set does not draw, with why
     /// ([`FogSet::refusal`]).
-    refusals: HashMap<(Owner, u8), &'static str>,
+    refusals: HashMap<(Owner, u32), &'static str>,
     /// The Texture Filtering row's clamp
     /// ([`crate::options::texture_filtering_clamp`]) the groups' samplers
     /// were made for ([`FogSet::refilter`]).
@@ -1242,7 +1242,7 @@ impl FogSet {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         world: &World,
-        parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>,
+        parts: Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))>,
         programs: HashMap<u16, Vec<FogProgram>>,
         stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
         lightmap_image: &mut dyn FnMut(LightmapKey) -> Option<Image>,
@@ -1264,7 +1264,7 @@ impl FogSet {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         world: &World,
-        parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>,
+        parts: Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))>,
         programs: HashMap<u16, Vec<FogProgram>>,
         stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
         lightmap_image: &mut dyn FnMut(LightmapKey) -> Option<Image>,
@@ -1341,8 +1341,8 @@ impl FogSet {
         // A placement part draws only when its material compiled a rigid
         // program for every pass; anything else stays on the D3D path (a
         // material with no placement parts needs none).
-        let mut parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))> = parts;
-        let mut refusals: HashMap<(Owner, u8), &'static str> = HashMap::new();
+        let mut parts: Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))> = parts;
+        let mut refusals: HashMap<(Owner, u32), &'static str> = HashMap::new();
         parts.retain(|&(key, (_, _, _, material))| {
             let Some(m) = materials.get(&material) else {
                 refusals.insert(key, left_out.get(&material).copied().unwrap_or("its material has no fog program built for it"));
@@ -1411,13 +1411,13 @@ impl FogSet {
 
     /// Whether the set draws `part` of `owner` (whatever the shader): the
     /// `prepare_copy` check that every selected part will record.
-    pub fn draws_part(&self, owner: Owner, part: u8) -> bool {
+    pub fn draws_part(&self, owner: Owner, part: u32) -> bool {
         self.parts.get(&(owner, part)).is_some_and(|&(_, count, _, _)| count != 0)
     }
 
     /// Why `part` of `owner` is not drawn, when the set was offered it
     /// and refused it (the first check that failed).
-    pub fn refusal(&self, owner: Owner, part: u8) -> Option<&'static str> {
+    pub fn refusal(&self, owner: Owner, part: u32) -> Option<&'static str> {
         self.refusals.get(&(owner, part)).copied()
     }
 
@@ -1433,7 +1433,7 @@ impl FogSet {
     /// no view then). Refused when another stage's id has no view or a
     /// group does not bind.
     pub fn supply(
-        &mut self, device: &wgpu::Device, views: &HashMap<u8, wgpu::TextureView>, selected: &[(Owner, u8)],
+        &mut self, device: &wgpu::Device, views: &HashMap<u8, wgpu::TextureView>, selected: &[(Owner, u32)],
     ) -> Result<(), &'static str> {
         let Self { materials, parts, pages, page_views, default_view, default_layers, .. } = self;
         let wanted: std::collections::BTreeSet<u16> =
@@ -1558,7 +1558,7 @@ impl FogSet {
         depth: wgpu::TextureFormat,
         target_size: (u32, u32),
         scissor: gfx::ScissorRect,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         view: &ViewInputs,
         fogs: &HashMap<u16, (psh::fog::Fog, [f32; 4])>,
         samples: &LayerSamples,
@@ -1585,7 +1585,7 @@ impl FogSet {
         depth: wgpu::TextureFormat,
         target_size: (u32, u32),
         scissor: gfx::ScissorRect,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         view: &ViewInputs,
         fogs: &HashMap<u16, (psh::fog::Fog, [f32; 4])>,
         device_stencil: &gfx::state::StencilState,
@@ -1764,7 +1764,7 @@ impl FogSet {
         pass: &mut wgpu::RenderPass<'_>,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         samples: &LayerSamples,
     ) -> usize {
         self.draw_stencil(pass, color, depth, selected, samples, &crate::gpu::PassStencil::default())
@@ -1777,7 +1777,7 @@ impl FogSet {
         pass: &mut wgpu::RenderPass<'_>,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         samples: &LayerSamples,
         stencil: &crate::gpu::PassStencil,
     ) -> usize {
@@ -1821,9 +1821,9 @@ impl FogSet {
         &self,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         samples: &LayerSamples,
-    ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
+    ) -> Vec<((Owner, u32), Option<u16>, &'static str)> {
         self.refused_stencil(color, depth, selected, samples, &wgpu::StencilState::default())
     }
 
@@ -1831,10 +1831,10 @@ impl FogSet {
         &self,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
-        selected: &[(Owner, u8)],
+        selected: &[(Owner, u32)],
         samples: &LayerSamples,
         stencil: &wgpu::StencilState,
-    ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
+    ) -> Vec<((Owner, u32), Option<u16>, &'static str)> {
         let mut cull = RunningCull::layer_start();
         selected
             .iter()
@@ -1853,7 +1853,7 @@ impl FogSet {
     fn part_commands(
         &self,
         owner: Owner,
-        part: u8,
+        part: u32,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
         samples: &LayerSamples,
@@ -2101,7 +2101,7 @@ pub(crate) mod tests {
         b.finish()
     }
 
-    pub(crate) type Parts = Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>;
+    pub(crate) type Parts = Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))>;
 
     pub(crate) fn parts(world: &World) -> Parts {
         world
@@ -2111,7 +2111,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    pub(crate) fn selected() -> Vec<(Owner, u8)> {
+    pub(crate) fn selected() -> Vec<(Owner, u32)> {
         vec![(Owner::Cluster(0), 0), (Owner::Instance(5), 0)]
     }
 
@@ -2243,7 +2243,7 @@ pub(crate) mod tests {
         let unknown = (Owner::Cluster(9), 0);
         let cluster = (Owner::Cluster(0), 0);
         let placement = (Owner::Instance(5), 0);
-        let draw = |gpu: &mut GpuWorld, selected: &[(Owner, u8)]| {
+        let draw = |gpu: &mut GpuWorld, selected: &[(Owner, u32)]| {
             let mut recorded = 0;
             let image = render(&ctx, |enc, arena, target| {
                 let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, arena, encoder: enc };
@@ -2499,7 +2499,7 @@ pub(crate) mod tests {
         );
         gpu.set_fog(set);
         let (view, fogs) = (view(), fogs());
-        let draws = |gpu: &mut GpuWorld, selected: &[(Owner, u8)], fogs: &HashMap<u16, (psh::fog::Fog, [f32; 4])>| {
+        let draws = |gpu: &mut GpuWorld, selected: &[(Owner, u32)], fogs: &HashMap<u16, (psh::fog::Fog, [f32; 4])>| {
             gpu.fog_draws(
                 &ctx.device, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE), player_viewport(false),
                 selected, &view, fogs, &LayerSamples::new(),

@@ -12,7 +12,7 @@ only Rust turns an id into geometry.
 
 | Cap today | Value | Held by | Slice |
 |---|---:|---|---|
-| Vertices and indices in a cluster's section | 65,535 | `tags::geometry::Section` (`indices: Vec<u16>`), `u16` part ranges, `u8` part index (`native-render/src/world.rs`) | W1 |
+| Vertices and indices in a cluster's section | 65,535 | `tags::geometry::Section` (`indices: Vec<u16>`), `u16` part ranges | W1 |
 | Collision surfaces, planes, 2D nodes per BSP | 32,767 | the tag's bit-15 flagged `u16` (`h1-convert/src/collision.rs` `MAX_FLAGGED`) | W3 |
 | Collision edges and vertices per BSP | 65,535 | `u16` tag fields | W3 |
 | Surface in a physics key | 16 bits, 13 under a placement | the key packing ([mopp.md](../formats/mopp/mopp.md), "Keys") | W4 |

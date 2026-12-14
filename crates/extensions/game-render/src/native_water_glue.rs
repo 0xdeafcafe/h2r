@@ -40,10 +40,10 @@ pub struct WaterData {
     pub words: HashMap<u16, FogWords>,
     /// The parts the pass draws, in the transparents' order: owner and
     /// part, index range, lightmap page and material.
-    pub parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))>,
+    pub parts: Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))>,
     /// The skip's table: each part with its material's shader by tag
     /// index.
-    pub part_set: HashMap<(Owner, u8), u16>,
+    pub part_set: HashMap<(Owner, u32), u16>,
     /// The distinct render targets the passes sample (their engine
     /// stages' `Target` supplies), ascending.
     pub targets: Vec<u32>,
@@ -76,7 +76,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let mut passes: HashMap<u16, Vec<native_render::fog_gpu::FogPass>> = HashMap::new();
     let mut programs: HashMap<u16, Vec<FogProgram>> = HashMap::new();
     let mut words: HashMap<u16, FogWords> = HashMap::new();
-    let mut parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))> = Vec::new();
+    let mut parts: Vec<((Owner, u32), (u32, u32, Option<LightmapKey>, u16))> = Vec::new();
     let materials = edge_candidates(world, foreign);
     let mut pools = BTreeSet::new();
     if !materials.is_empty() {
@@ -225,7 +225,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let samples_view = passes
         .values()
         .any(|ps| ps.iter().any(|p| p.look.textures.iter().any(|s| water_gpu::supply_of(*s) == Some(Supply::View))));
-    let part_set: HashMap<(Owner, u8), u16> = parts
+    let part_set: HashMap<(Owner, u32), u16> = parts
         .iter()
         .filter_map(|&(k, (_, _, _, m))| Some((k, shaders.get(usize::from(m))?.0 as u16)))
         .collect();
@@ -338,7 +338,7 @@ pub fn install(state: State) {
 struct WaterViewPass {
     ready: Arc<Ready>,
     /// The parts the masks surrendered, in the layer's item order.
-    selected: Vec<(Owner, u8)>,
+    selected: Vec<(Owner, u32)>,
     /// Each material's fog unit and colour, resolved at the ask.
     fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
     samples_view: bool,
