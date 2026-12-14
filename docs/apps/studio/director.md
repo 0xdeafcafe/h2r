@@ -84,9 +84,11 @@ earlier decision.
 
 `director/live/brain.rs` uses the common Rush transport and the
 [Incursion prompt](../../../crates/apps/studio/src/director/live/brain/first.md).
-The first validated sample starts the conversation. New observations go
-out every 15 seconds or on an event at least three game seconds after
-the last push. Studio limits a session to 150 pushes.
+The first validated sample starts the conversation. The game schedules a
+push every 15 seconds or on an event at least three game seconds after
+the last scheduled push. While a turn runs, Studio keeps one pending
+request and sends the latest observation when the turn ends. Studio
+limits a session to 150 pushes.
 
 The session runs `"$H2_STUDIO_EDITOR" call` with an explicit
 `--socket "$H2_STUDIO"`. The match listener accepts only its two tools

@@ -145,14 +145,7 @@ impl RushBrain {
                     if shared.stopping.load(Ordering::SeqCst) {
                         break;
                     }
-                    let mut inv = Invocation::new(&rush, send_args(&id), &env);
-                    inv.input = Some(text);
-                    let failure = match run(&inv) {
-                        Ok((true, _)) => None,
-                        Ok((false, out)) => Some(out),
-                        Err(e) => Some(e.to_string()),
-                    };
-                    if let Some(f) = failure {
+                    if let Err(f) = send(&run, &rush, &env, &id, text) {
                         *shared.send_error.lock().unwrap() = Some(f);
                     }
                 }
@@ -182,15 +175,29 @@ impl RushBrain {
         short_id(&self.id)
     }
 
-    /// Report an asynchronous send failure before the next observation.
-    pub(crate) fn take_send_error(&self) -> Option<String> {
-        self.shared.send_error.lock().unwrap().take()
+    /// Incursion already has a dedicated sender and a latest-only mailbox.
+    /// Wait for Rush's acknowledgement there, so the trace reflects delivery.
+    pub(crate) fn send_now(&self, text: String) -> Result<(), String> {
+        if self.stopped || self.shared.gone.load(Ordering::SeqCst) {
+            return Err("The Director session ended".into());
+        }
+        send(&self.run, &self.rush, &self.env, &self.id, text)
     }
 
     fn run_plain(&self, args: Vec<String>) {
         // A failed interrupt or stop leaves nothing to do; the run goes on
         // by policy.
         let _ = (self.run)(&Invocation::new(&self.rush, args, &self.env));
+    }
+}
+
+fn send(run: &Runner, rush: &Path, env: &[(String, String)], id: &str, text: String) -> Result<(), String> {
+    let mut inv = Invocation::new(rush, send_args(id), env);
+    inv.input = Some(text);
+    match run(&inv) {
+        Ok((true, _)) => Ok(()),
+        Ok((false, out)) => Err(out),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -335,7 +342,7 @@ impl Brain for RushBrain {
         if self.stopped || self.shared.gone.load(Ordering::SeqCst) {
             return Err(BrainError::Gone);
         }
-        if let Some(e) = self.take_send_error() {
+        if let Some(e) = self.shared.send_error.lock().unwrap().take() {
             return Err(BrainError::Send(e));
         }
         match &self.tx {

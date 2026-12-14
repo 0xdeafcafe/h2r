@@ -267,3 +267,25 @@ fn incursion_requires_explicit_source_and_a_pair_before_spawning() {
     }
     assert_eq!(call(json!({"action":"stop"})).unwrap()["state"], "idle");
 }
+
+#[test]
+fn paused_session_never_starts_the_director_or_publishes_the_canyon() {
+    let mut api = Api::new();
+    let mut app = App::new();
+    app.pairing.published = Some(json!({
+        "state":"connected","socket":"unused.sock","session_paused":true
+    }));
+    for source in ["rush", "scripted"] {
+        let e = api
+            .call(
+                &mut app,
+                m::DIRECTOR_INCURSION,
+                json!({"action":"start","source":source}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("Resume"));
+        assert!(!app.incursion.running());
+    }
+    assert!(app.director.account().is_none());
+}

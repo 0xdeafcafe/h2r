@@ -283,7 +283,10 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
     if matches!(app.expedition.status()["state"].as_str(), Some("building" | "driving")) {
         return Err(err(code::REFUSED, "Stop Falls Road before starting Incursion"));
     }
-    let (endpoint, _) = super::preview::paired(app)?;
+    let (endpoint, paused) = super::preview::paired(app)?;
+    if paused {
+        return Err(err(code::REFUSED, "Resume the paired game before starting Incursion"));
+    }
     let run_id = crate::app::chat_session::new_session_id();
     let mut config = live::Config {
         dir: app.data_root().join("director").join("incursion").join(&run_id),

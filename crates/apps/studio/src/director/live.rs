@@ -248,7 +248,10 @@ fn send_observations(
             if !state.active() {
                 break;
             }
-            state.push.take()
+            // Keep only one pending wakeup while the session is busy. A
+            // revision may have landed since it fired, so send the latest
+            // stamped observation, never an earlier view of the same place.
+            (brain.ready() && state.push.take().is_some()).then(|| state.observation.clone())
         };
         if let Some(obs) = next {
             brain.push(&obs)?;
