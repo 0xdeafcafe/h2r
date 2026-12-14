@@ -377,6 +377,8 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
             triangles: 0,
             vertices: 0,
             collision_surfaces: 0,
+            clusters: 1,
+            portals: 0,
             lightmap_side: 0,
             lightmap_density: 0.0,
             file_size: 0,

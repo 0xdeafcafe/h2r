@@ -33,8 +33,11 @@ pub enum Special {
 /// A material name, read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Name {
-    /// The name without its lightmap parameters, suffix and symbols,
-    /// trimmed and lower case.
+    /// The shader collection prefix: the first word, when a space and more
+    /// follow it (`city metal_roof`). A `+` special name has none.
+    pub collection: Option<String>,
+    /// The name without its lightmap parameters, suffix, symbols and
+    /// collection prefix, trimmed and lower case.
     pub base: String,
     pub special: Option<Special>,
     /// The trailing symbols, in the order the name has them, each once.
@@ -49,9 +52,16 @@ pub fn parse(name: &str) -> Name {
     let (rest, lightmap) = take_lightmap(name);
     let rest = strip_duplicate(rest.trim());
     let (rest, symbols) = take_symbols(rest);
-    let base = rest.trim().to_lowercase();
-    let special = special_of(&base);
+    let whole = rest.trim().to_lowercase();
+    let special = special_of(&whole);
+    let (collection, base) = match whole.split_once(char::is_whitespace) {
+        Some((prefix, rest)) if special.is_none() && !whole.starts_with('+') && !rest.trim().is_empty() => {
+            (Some(prefix.to_string()), rest.trim().to_string())
+        }
+        _ => (None, whole),
+    };
     Name {
+        collection,
         base,
         special,
         symbols,
@@ -156,14 +166,64 @@ impl Name {
         !special && !self.has_any(&['!', '$', '.', ';'])
     }
 
-    /// Whether the faces are seen from both sides: `%` or `?`.
-    pub fn two_sided(&self) -> bool {
-        self.has_any(&['%', '?'])
+    /// The name as the whole: the collection prefix, a space and the base.
+    pub fn full(&self) -> String {
+        match &self.collection {
+            Some(c) => format!("{c} {}", self.base),
+            None => self.base.clone(),
+        }
     }
 
-    /// The symbols read that change nothing yet, in name order.
+    /// Whether the faces are seen from both sides: `%`, `?` or `-`.
+    pub fn two_sided(&self) -> bool {
+        self.has_any(&['%', '?', '-'])
+    }
+
+    /// Whether the collision is not drawn: `@` or `*`.
+    pub fn invisible(&self) -> bool {
+        self.has_any(&['@', '*'])
+    }
+
+    /// Whether the collision can be climbed: `^`.
+    pub fn climbable(&self) -> bool {
+        self.has_any(&['^'])
+    }
+
+    /// Whether the faces break: `-`.
+    pub fn breakable(&self) -> bool {
+        self.has_any(&['-'])
+    }
+
+    /// Whether the faces cast no real-time shadow: `=`.
+    pub fn no_shadow(&self) -> bool {
+        self.has_any(&['='])
+    }
+
+    /// Whether a portal lets sight and sound one way only: `<`.
+    pub fn one_way(&self) -> bool {
+        self.has_any(&['<'])
+    }
+
+    /// Whether a portal is a door: `|`.
+    pub fn door(&self) -> bool {
+        self.has_any(&['|'])
+    }
+
+    /// Whether a portal blocks sight: `~`.
+    pub fn blocks_sight(&self) -> bool {
+        self.has_any(&['~'])
+    }
+
+    /// Whether a portal blocks sound: `}` or `&`.
+    pub fn blocks_sound(&self) -> bool {
+        self.has_any(&['}', '&'])
+    }
+
+    /// The symbols read that still change nothing, in name order. `-` is
+    /// here for its breaking, which the import does not do; its two-sided
+    /// part does take effect.
     pub fn inert(&self) -> Vec<char> {
-        let inert = ['#', '*', '^', '-', '&', '=', ')', '>', '<', '|', '~', '(', '{', '}', '['];
+        let inert = ['#', ')', '>', '(', '{', '[', '-'];
         self.symbols.iter().copied().filter(|c| inert.contains(c)).collect()
     }
 }

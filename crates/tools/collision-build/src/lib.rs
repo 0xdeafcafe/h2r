@@ -46,6 +46,10 @@
 //! keeping portal planes and the per-leaf clusters (docs/tools/mesh-edit/modeling.md,
 //! "Sculpting").
 //!
+//! [`zones`] compiles polygons with portal polygons as splitters, so no
+//! leaf straddles a portal, and finds which cluster (room) each leaf is in
+//! and which clusters each portal joins ([`build_zoned`]).
+//!
 //! [`merge`] appends a compiled solid to a level's BSP keeping every
 //! existing index, and [`level`] adds a solid to a structure's level
 //! collision with its per-leaf block and MOPP (docs/tools/mesh-edit/modeling.md,
@@ -65,8 +69,10 @@ pub mod rebuild;
 mod tree;
 mod tree2d;
 pub mod verify;
+pub mod zones;
 
 pub use disjoint::{Disjoint, disjoint};
+pub use zones::{ZonePortal, Zoned, build_zoned};
 
 use tags::collision::{Bsp, Plane, Surface, Vertex};
 
@@ -257,7 +263,17 @@ pub fn build(polygons: &[Polygon]) -> Result<Compiled> {
 /// Compiles `polygons` to a collision BSP. Nothing is returned but a
 /// whole BSP or an error naming what failed.
 pub fn build_with(polygons: &[Polygon], opts: &Options) -> Result<Compiled> {
-    let prepared = prep::prepare(polygons, opts.weld)?;
+    compile(polygons, &[], opts).map(|(c, _, _)| c)
+}
+
+/// Compiles `polygons` with `portals` as splitters (`zones.rs`): the BSP,
+/// the prepared input and what each node kept.
+pub(crate) fn compile(
+    polygons: &[Polygon],
+    portals: &[Vec<[f32; 3]>],
+    opts: &Options,
+) -> Result<(Compiled, prep::Prepared, Vec<tree::Kept>)> {
+    let prepared = prep::prepare(polygons, portals, opts.weld)?;
     if prepared.surfaces.is_empty() {
         return Err(Error::Empty);
     }
@@ -305,11 +321,12 @@ pub fn build_with(polygons: &[Polygon], opts: &Options) -> Result<Compiled> {
             .map(|(p, &e)| Vertex { point: *p, edge: e })
             .collect(),
     };
-    Ok(Compiled {
+    let compiled = Compiled {
         bsp,
         surface_source: prepared.surfaces.iter().map(|s| s.source).collect(),
-        report: prepared.report,
-    })
+        report: prepared.report.clone(),
+    };
+    Ok((compiled, prepared, tree.kept))
 }
 
 #[cfg(test)]
@@ -326,6 +343,9 @@ mod disjoint_tests;
 #[cfg(test)]
 #[path = "merge_tests.rs"]
 mod merge_tests;
+#[cfg(test)]
+#[path = "zones_tests.rs"]
+mod zones_tests;
 
 /// The surface material "none" (-1 as the tag's `i16`): retail collision
 /// carries it on surfaces with no material, and the engine reads it as none.

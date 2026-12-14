@@ -15,6 +15,18 @@
 //! walks a reference only from that side, collision.md), and a 2D tree
 //! over the surfaces of those fragments.
 //!
+//! A fragment is of a surface or of a splitter (a portal piece,
+//! `zones.rs`). Splitter fragments are partitioned like surface ones (kept
+//! at the node on their plane, split when they straddle), but they never
+//! decide a solid side and give a leaf no reference. While a node's
+//! fragments include a surface one, its plane is chosen from the surface
+//! fragments alone, scored on them alone, so the surface tree is the one
+//! the polygons give without portals and every solid side is decided by a
+//! node that keeps a surface. A side holding only splitter fragments is
+//! solid, its splitters dropped, when its node's surfaces make it so;
+//! otherwise it goes on splitting on the splitters' planes, so no open
+//! leaf has portal area inside it.
+//!
 //! The build runs on an explicit stack, so a deep tree cannot overflow the
 //! thread's.
 
@@ -30,8 +42,29 @@ const CANDIDATES: usize = 48;
 
 #[derive(Clone, Debug)]
 struct Frag {
+    /// A surface index, or a portal piece index when `splitter`.
     surface: u32,
+    splitter: bool,
     pts: Vec<V3>,
+}
+
+impl Frag {
+    fn plane(&self, p: &Prepared) -> usize {
+        if self.splitter {
+            p.portals[self.surface as usize].plane
+        } else {
+            p.surfaces[self.surface as usize].plane
+        }
+    }
+}
+
+/// What a node kept, for `zones.rs`: its surface fragments (any facing)
+/// and its splitter fragments (portal piece, points), each clipped by its
+/// ancestors only.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Kept {
+    pub surfaces: Vec<Vec<V3>>,
+    pub splitters: Vec<(u32, Vec<V3>)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +79,7 @@ struct NodeRec {
     back: Child,
     front: Child,
     kept: Vec<(Frag, Facing)>,
+    splitters: Vec<Frag>,
 }
 
 struct Task {
@@ -59,14 +93,22 @@ pub(crate) struct Tree {
     pub leaves: Vec<Leaf>,
     pub refs: Vec<Bsp2dRef>,
     pub nodes_2d: Vec<Node2d>,
+    /// Per node, what it kept.
+    pub kept: Vec<Kept>,
 }
 
 pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
     let frags: Vec<Frag> = (0..p.surfaces.len())
         .map(|s| Frag {
             surface: s as u32,
+            splitter: false,
             pts: p.ring_points(s),
         })
+        .chain(p.portals.iter().enumerate().map(|(i, portal)| Frag {
+            surface: i as u32,
+            splitter: true,
+            pts: portal.pts.clone(),
+        }))
         .collect();
     let mut nodes: Vec<NodeRec> = Vec::new();
     // Each open leaf's path: (node, front side).
@@ -80,14 +122,19 @@ pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
         let plane = choose(p, &task.frags);
         let (n, d) = p.plane64(plane);
         let (mut front, mut back, mut kept) = (Vec::new(), Vec::new(), Vec::new());
+        let mut splitters = Vec::new();
         for f in task.frags {
             let (lo, hi) = geom::extent(&f.pts, n, d);
-            // A surface's own plane always keeps it, so every node keeps
+            // A fragment's own plane always keeps it, so every node keeps
             // at least the fragment it was chosen from.
-            let own = p.surfaces[f.surface as usize].plane == plane;
+            let own = f.plane(p) == plane;
             if own || (lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS) {
-                let facing = facing(p, f.surface as usize, n);
-                kept.push((f, facing));
+                if f.splitter {
+                    splitters.push(f);
+                } else {
+                    let facing = facing(p, f.surface as usize, n);
+                    kept.push((f, facing));
+                }
             } else if lo >= -geom::PLANE_EPS {
                 front.push(f);
             } else if hi <= geom::PLANE_EPS {
@@ -97,12 +144,14 @@ pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
                 if geom::area(&a) > geom::AREA_EPS {
                     front.push(Frag {
                         surface: f.surface,
+                        splitter: f.splitter,
                         pts: a,
                     });
                 }
                 if geom::area(&b) > geom::AREA_EPS {
                     back.push(Frag {
                         surface: f.surface,
+                        splitter: f.splitter,
                         pts: b,
                     });
                 }
@@ -123,12 +172,18 @@ pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
             back: Child::None,
             front: Child::None,
             kept,
+            splitters,
         };
         for (side, list) in [(false, back), (true, front)] {
             let mut path = task.path.clone();
             path.push((at, side));
-            if list.is_empty() {
-                let child = if solid_side(&rec.kept, side) {
+            let surfaceless = list.iter().all(|f| f.splitter);
+            // A side with splitters only is one the polygons alone leave
+            // empty here: solid or open by this node's surfaces, as an
+            // empty side is. An open one splits on its splitters.
+            let solid = surfaceless && solid_side(&rec.kept, side);
+            if list.is_empty() || solid {
+                let child = if solid {
                     Child::None
                 } else {
                     limits.check("leaf", open.len() + 1)?;
@@ -217,6 +272,13 @@ pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
         leaves,
         refs,
         nodes_2d: trees.nodes,
+        kept: nodes
+            .into_iter()
+            .map(|n| Kept {
+                surfaces: n.kept.into_iter().map(|(f, _)| f.pts).collect(),
+                splitters: n.splitters.into_iter().map(|f| (f.surface, f.pts)).collect(),
+            })
+            .collect(),
     })
 }
 
@@ -243,12 +305,12 @@ fn solid_side(kept: &[(Frag, Facing)], front: bool) -> bool {
 }
 
 /// The splitting plane for `frags`: fewest splits, then best balance,
-/// then lowest plane index.
+/// then lowest plane index, over the surface fragments when there are any,
+/// else over the splitter ones.
 fn choose(p: &Prepared, frags: &[Frag]) -> usize {
-    let mut planes: Vec<usize> = frags
-        .iter()
-        .map(|f| p.surfaces[f.surface as usize].plane)
-        .collect();
+    let surfaces = frags.iter().any(|f| !f.splitter);
+    let frags: Vec<&Frag> = frags.iter().filter(|f| f.splitter != surfaces).collect();
+    let mut planes: Vec<usize> = frags.iter().map(|f| f.plane(p)).collect();
     planes.sort_unstable();
     planes.dedup();
     if planes.len() > CANDIDATES {
@@ -261,9 +323,9 @@ fn choose(p: &Prepared, frags: &[Frag]) -> usize {
     for &plane in &planes {
         let (n, d) = p.plane64(plane);
         let (mut splits, mut front, mut back) = (0usize, 0usize, 0usize);
-        for f in frags {
+        for f in &frags {
             let (lo, hi) = geom::extent(&f.pts, n, d);
-            let own = p.surfaces[f.surface as usize].plane == plane;
+            let own = f.plane(p) == plane;
             if own || (lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS) {
                 continue;
             } else if lo >= -geom::PLANE_EPS {

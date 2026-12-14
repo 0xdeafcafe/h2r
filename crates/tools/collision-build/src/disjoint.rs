@@ -134,7 +134,7 @@ pub(crate) fn conflict(a: &Shape, b: &Shape) -> bool {
 }
 
 /// The pieces of `p` outside `k`, in cut order.
-fn cut(p: &[V3], k: &Shape) -> Vec<Vec<V3>> {
+pub(crate) fn cut(p: &[V3], k: &Shape) -> Vec<Vec<V3>> {
     let axes = k.axes();
     let [u, v, _] = axes;
     let polys = [(0u32, k.project(axes))];

@@ -715,6 +715,9 @@ pub struct Report {
     pub triangles: usize,
     pub vertices: usize,
     pub collision_surfaces: usize,
+    /// Clusters and portals of the structure.
+    pub clusters: usize,
+    pub portals: usize,
     /// The lightmap page's side in texels, and its texels to the unit on
     /// a day face.
     pub lightmap_side: u32,
@@ -1169,7 +1172,7 @@ struct Tail {
 fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) -> Result<Built> {
     let Tail {
         layout,
-        facts,
+        mut facts,
         keys,
         scenario: scnr,
         scenario_edit,
@@ -1189,6 +1192,9 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
         own,
         hidden,
     };
+    if let Some(b) = &brushed {
+        facts.read_shaders(&mut stage, &b.base_keys());
+    }
 
     // Roots: the globals, the scenario, the base's kept groups and
     // prefixes, and what the stage's shaders bind.
@@ -1319,6 +1325,8 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
         triangles: installed.triangles,
         vertices: installed.vertices,
         collision_surfaces: installed.surfaces,
+        clusters: installed.clusters,
+        portals: installed.portals,
         lightmap_side: installed.lightmap_side,
         lightmap_density: installed.lightmap_density,
         file_size: out.file_size,

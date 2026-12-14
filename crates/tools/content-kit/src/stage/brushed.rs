@@ -11,6 +11,7 @@
 //!
 //! [`kit::install_with`]: crate::stage::kit::install_with
 
+use h1_convert::clusters::MAX_PORTALS;
 use tags::collision::Bsp;
 use tags::repo::TagKey;
 
@@ -39,6 +40,96 @@ pub struct Picture {
     pub image: Image,
 }
 
+/// How one material is drawn beyond its shader.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MaterialProps {
+    /// The faces cast no real-time shadow (the part kind that does not).
+    pub no_shadow: bool,
+}
+
+/// A portal between two rooms of a structure.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ZonePortal {
+    /// The cluster behind the plane and the one in front.
+    pub clusters: [u16; 2],
+    /// Its plane, an index into `collision.planes`.
+    pub plane: u32,
+    /// Its polygon.
+    pub points: Vec<[f32; 3]>,
+    /// The portal flags (`h1_convert::clusters::Portal::flags`).
+    pub flags: u32,
+}
+
+/// The rooms of a structure: its clusters, the one each face and collision
+/// leaf is in, and the portals between them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Zones {
+    /// The cluster count, 1 to 512.
+    pub clusters: usize,
+    /// Per face of `mesh`, its cluster.
+    pub face: Vec<u16>,
+    /// Per collision leaf, its cluster.
+    pub leaves: Vec<u16>,
+    pub portals: Vec<ZonePortal>,
+    /// Per cluster, whether it has sky faces. Empty: every cluster shows
+    /// the sky.
+    pub sky: Vec<bool>,
+}
+
+impl Zones {
+    fn check(&self, faces: usize, collision: &Bsp) -> Result<()> {
+        let n = self.clusters;
+        if !(1..=512).contains(&n) {
+            return Err(Error::Build(format!("{n} clusters, not 1 to 512")));
+        }
+        if self.face.len() != faces {
+            return Err(Error::Build(format!(
+                "{faces} faces and {} face clusters",
+                self.face.len()
+            )));
+        }
+        if self.leaves.len() != collision.leaves.len() {
+            return Err(Error::Build(format!(
+                "{} collision leaves and {} leaf clusters",
+                collision.leaves.len(),
+                self.leaves.len()
+            )));
+        }
+        if let Some(c) = self.face.iter().chain(&self.leaves).find(|c| usize::from(**c) >= n) {
+            return Err(Error::Build(format!("cluster {c} of {n}")));
+        }
+        if self.portals.len() > MAX_PORTALS {
+            return Err(Error::Build(format!(
+                "{} portals, at most {MAX_PORTALS}",
+                self.portals.len()
+            )));
+        }
+        for (i, p) in self.portals.iter().enumerate() {
+            let [a, b] = p.clusters;
+            if a == b || usize::from(a) >= n || usize::from(b) >= n {
+                return Err(Error::Build(format!("portal {i} joins clusters {a} and {b} of {n}")));
+            }
+            if p.plane as usize >= collision.planes.len() {
+                return Err(Error::Build(format!(
+                    "portal {i} lies in plane {} of {}",
+                    p.plane,
+                    collision.planes.len()
+                )));
+            }
+            if !(3..=64).contains(&p.points.len()) {
+                return Err(Error::Build(format!(
+                    "portal {i} has {} points, not 3 to 64",
+                    p.points.len()
+                )));
+            }
+        }
+        if !self.sky.is_empty() && self.sky.len() != n {
+            return Err(Error::Build(format!("{n} clusters and {} sky flags", self.sky.len())));
+        }
+        Ok(())
+    }
+}
+
 /// A structure made of brushes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Brushed {
@@ -47,12 +138,18 @@ pub struct Brushed {
     /// Per face of `mesh`, its index in `materials`.
     pub material: Vec<u16>,
     pub materials: Vec<Material>,
+    /// Per material, how it is drawn beyond its shader. Empty: every material
+    /// has the defaults ([`MaterialProps::default`]); else one for each of
+    /// `materials`.
+    pub props: Vec<MaterialProps>,
     /// Per face of `mesh`, a unit normal per corner. An inner list that is
     /// empty is a flat face, drawn with its `Face::normal` at every corner;
     /// the outer list is empty when every face is flat.
     pub normals: Vec<Vec<[f32; 3]>>,
     /// The level's collision, its materials the indices of `materials`.
     pub collision: Bsp,
+    /// Its rooms; `None`: one cluster, no portals.
+    pub zones: Option<Zones>,
 }
 
 impl Brushed {
@@ -85,8 +182,20 @@ impl Brushed {
             .collect()
     }
 
+    /// The properties of material `i`.
+    pub fn props_of(&self, i: usize) -> MaterialProps {
+        self.props.get(i).copied().unwrap_or_default()
+    }
+
     /// Whether the parts agree: a material for each face, every index in range.
     pub fn check(&self) -> Result<()> {
+        if !self.props.is_empty() && self.props.len() != self.materials.len() {
+            return Err(Error::Build(format!(
+                "{} materials and {} sets of properties",
+                self.materials.len(),
+                self.props.len()
+            )));
+        }
         if self.material.len() != self.mesh.faces.len() {
             return Err(Error::Build(format!(
                 "{} faces and {} materials",
@@ -162,6 +271,9 @@ impl Brushed {
                 return Err(Error::Build(format!("two pictures named {}", p.name)));
             }
             names.push(&p.name);
+        }
+        if let Some(z) = &self.zones {
+            z.check(self.mesh.faces.len(), &self.collision)?;
         }
         Ok(())
     }
