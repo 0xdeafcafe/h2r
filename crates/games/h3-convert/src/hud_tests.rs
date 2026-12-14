@@ -251,6 +251,31 @@ fn a_crosshair_is_centred_and_flashes_are_left_out() {
 }
 
 #[test]
+fn the_normal_crosshair_keeps_its_hand_and_zoom_gates_without_tracking_overlays() {
+    let point = |name, states: &[&str]| {
+        widget(name, "crosshair", "autoaim", Some(place("crosshair", [0.0; 2], [0.0, -4.0], [1.18; 2])), states)
+    };
+    let mut cross = collection("crosshair", "crosshair", None, vec![
+        point("ordinary", &[
+            "weapon_armed_state.right_hand",
+            "weapon_armed_state.left_hand",
+            "weapon_crosshair_state.enemy",
+            "weapon_crosshair_state.normal",
+        ]),
+        point("track", &["weapon_crosshair_state.plasma_track"]),
+        point("target", &["weapon_crosshair_state.enemy"]),
+    ]);
+    cross.states.insert("unit_zoom_state.unzoomed".into());
+    let plan = plan_weapon(&Chud { collections: vec![cross] });
+    let [p] = &plan.pieces[..] else { panic!("{plan:?}") };
+    assert_eq!(p.name, "ordinary");
+    assert!(weapon_visible(p, 0x40, 1) && weapon_visible(p, 0x40, 2));
+    assert!(!weapon_visible(p, 0x40, 4) && !weapon_visible(p, 0x80, 1) && !weapon_visible(p, 0x100, 2));
+    assert!(plan.losses.iter().any(|s| s.contains("plasma_track")));
+    assert!(plan.losses.iter().any(|s| s.contains("weapon_crosshair_state.enemy")));
+}
+
+#[test]
 fn a_negative_scale_is_a_mirror_and_a_zero_one_is_a_loss() {
     let panel = |scale: [f32; 2]| {
         collection(
@@ -602,6 +627,30 @@ fn disc_guardians_left_panel_shows_the_meter_without_its_flash_only_borders() {
     let meter = plan.pieces.iter().find(|p| p.name == "meter" && p.anchor == Anchor::TopLeft).expect("left meter");
     assert!(weapon_visible(meter, 0x40, 2) && !weapon_visible(meter, 0x40, 1));
     assert!(!plan.pieces.iter().any(|p| p.name == "meter_border_flash_left" || p.name == "meter_border_lowbatt_left"));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardians_normal_plasma_reticle_is_written_for_both_hands() {
+    use h1_objects::health_hud::{NHDT_BITMAP_WIDGETS, widget};
+    let Some(mut m) = guardian() else { return };
+    let path = r"ui\chud\plasma_pistol";
+    let id = m.find_tag(path, h3_map::FourCc::new("chdt").unwrap()).unwrap();
+    let mut plan = plan_weapon(&read(&mut m, id).unwrap());
+    plan.pieces.retain(|p| p.anchor == Anchor::Centre);
+    let [p] = &plan.pieces[..] else { panic!("{:?}", plan.losses) };
+    assert_eq!(p.name, "pistol_crosshair_normal");
+    assert_eq!((p.offset, p.sequence, p.scale), ((0, -2), 10, [1.18 * SCALE; 2]));
+    assert!(weapon_visible(p, 0x40, 1) && weapon_visible(p, 0x40, 2));
+    assert!(!weapon_visible(p, 0x40, 4) && !weapon_visible(p, 0x80, 1));
+    assert!(plan.losses.iter().any(|s| s.contains("pistol_crosshair_trackable")));
+    let (out, skipped) = nhdt(&m, &plan, path, "halo3\\", &Shaders::default(), |_, _| None).unwrap();
+    assert!(skipped.is_empty());
+    let bitmap = out.root.fixups.iter().find_map(|f| match &f.kind {
+        map::build::FixupKind::Block { child, .. } if f.offset as usize == NHDT_BITMAP_WIDGETS => Some(child),
+        _ => None,
+    }).unwrap();
+    assert_eq!(bitmap.bytes[widget::SEQUENCES], 10);
 }
 
 #[test]

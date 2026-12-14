@@ -7,11 +7,20 @@
   "hooks": {
     "PreToolUse": [
       {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/scripts/agent-no-python.sh\""
+          }
+        ]
+      },
+      {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/agent-cargo-guard.py\""
+            "command": "sh \"$CLAUDE_PROJECT_DIR/scripts/agent-hook\" cargo-guard"
           }
         ]
       },
@@ -20,7 +29,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/lane-no-wait.py\""
+            "command": "sh \"$CLAUDE_PROJECT_DIR/scripts/agent-hook\" lane-no-wait"
           }
         ]
       },
@@ -40,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/prune-after-build.py\""
+            "command": "sh \"$CLAUDE_PROJECT_DIR/scripts/agent-hook\" prune-after-build"
           }
         ]
       }

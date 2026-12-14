@@ -103,7 +103,7 @@ pub(super) fn button(
             open = true;
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(format!("{full}\nClick to compare and review this request"));
+            ui.tooltip_text(format!("{full} · Click to compare and review"));
         }
     }
     if open {

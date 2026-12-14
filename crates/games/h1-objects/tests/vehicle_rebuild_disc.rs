@@ -170,7 +170,7 @@ fn vehicle_type_and_flags_match_halo_2s_counterparts() {
 
 /// The tree's tag a local datum names.
 fn local(tree: &Tree, id: TagId) -> Option<&Converted> {
-    if id.0 & 0xffff_0000 != h1_objects::convert::local(0).0 {
+    if h1_objects::convert::local_index(id).is_none() {
         return None;
     }
     tree.tags.get(id.0 as usize & 0xffff).map(|t| &t.1)

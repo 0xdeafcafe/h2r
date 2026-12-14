@@ -41,4 +41,4 @@ fi
 sh "$root/push-game.sh" --install "$kit/pack"
 echo "Launching H2 Standalone on the headset."
 adb shell am start -W -n com.h2recomp.quest.game/android.app.NativeActivity
-exec python3 -I "$root/check_launch.py" --after-install
+exec "$root/quest-tools.sh" check-launch --after-install

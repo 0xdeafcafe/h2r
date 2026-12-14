@@ -633,6 +633,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
 | `sim.bsp.switch` | act | `{bsp}`: switches the structure BSP as HaloScript `switch_bsp` does; answered after the switch with `{from, to, bsp}` ([BSP switch](#the-games-own-functions-teleport-give-spawn)) |
+| `sim.map_cache` | read | `{}` returns `current`, copier `state` (0 idle), `destination` and six `slots` with `slot`, `path` and numeric header `checksum`. Missing indices and an idle destination are null. An empty path prevents reuse even if the slot still holds a checksum. Compare the current slot with `edit.map` after a sandbox switch. See [cache slots](../../runtime/cache-slots.md#changed-maps). |
 | `sim.bsps` | read | `{}`: `{loaded, active, count}`, the loaded and active structure BSP (-1 for none) and the scenario's count; the debug menu's World > Switch BSP lists them |
 | `sim.ai.squads` | read | the loaded scenario's AI squads: `index`, `name`, `team`, `character` (palette row, its `character_tag` and `character_name`), `starts`, live `actors` ([AI squads](#ai-squads-simaisquads-and-simaiplace)) |
 | `sim.ai.place` | act | `{squad, count, pos, spread?, team?}`: the game places `count` actors of a squad (index or name) over a disc around `pos`; answered after the next tick |
@@ -723,12 +724,15 @@ started), `sim_tick_ns` and `sim_loop_ms`, and the sim report's
 
 `profile.counters` also splits the sim thread's whole frame, the span from
 one `render_frame_and_present` entry to the next
-(`engine::frame_ledger`), into mean ns per frame:
+(`engine::frame_ledger`), into mean ns per frame. `sim_frame_count` gives the
+number of closed frames behind the means. For a window, multiply each mean
+by its own count and divide the change in total time by the change in count.
 
 | Row | What it times |
 |---|---|
 | `sim_frame_ns` | the frame, entry to entry |
 | `sim_frame_tick_ns` | the tick body (the tick driver) |
+| `sim_frame_buoyancy_ns`, `_tick_poses_ns`, `_tick_sound_ns` | separate work after the tick driver returns, including both pose builds around the end rows |
 | `sim_frame_scene_begin_ns`, `_seal_ns` | the scene's begin (`scene_step::begin`) and seal and publish (`scene_step::seal`) |
 | `sim_frame_import_ns`, `_view_records_ns`, `_begin_ns` | the sim-table import and frame poses, the view records, the pool suspend and `game_begin` |
 | `sim_frame_frame_copy_ns` | the copy of the sim's objects and players the frame step reads (`frame_world::FrameWorld::copy_timed`), taken after the import |

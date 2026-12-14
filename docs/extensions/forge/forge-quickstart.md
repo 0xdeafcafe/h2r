@@ -97,5 +97,5 @@ The coordinate changes count as one edit when the panel closes.
 
 See [Forge editing](forge-editing.md#controls) for all controls and
 [map variants](forge-map-variants-ui.md) for loading and managing copies.
-The [capture script](../../../scripts/forge-screenshots.py) drives this
+The [capture script](../../../scripts/agentdrive/forge.go) (`scripts/agent-drive forge-screenshots`) drives this
 example in a fresh session and stops short of saving a file.

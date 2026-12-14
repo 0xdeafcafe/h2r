@@ -10,7 +10,7 @@ struct H3Phong {
 
 fn h3_phong(phong: H3Phong, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometric: vec3<f32>,
             eye: vec3<f32>, s0: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>, s3: vec4<f32>,
-            world: vec3<f32>) -> vec3<f32> {
+            world: vec3<f32>, sun: H3SunSample) -> vec3<f32> {
     let zero = vec3<f32>(0.0);
     let n2 = dot(n, n);
     if (phong.strength.x <= 0.0 || mask <= 0.0 || n2 < 0.99) {
@@ -36,7 +36,8 @@ fn h3_phong(phong: H3Phong, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometri
     let rd = dot(r, d);
     var direct = zero;
     if (rd > 0.0 && len2 > 1e-20) {
-        direct = dominant * tint * ((power + 1.0) * 0.159155 * h3_pow(rd, power));
+        let residual_key = (dominant - sun.removed * (n8 * n8)) * sun.ambient;
+        direct = residual_key * tint * ((power + 1.0) * 0.159155 * h3_pow(rd, power));
         // ALU 99-109. Compare the energy of the four green SH values
         // before and after removing the dominant as in xps_lightmap_halo3.
         if (phong.options.z > 0.0) {
@@ -47,12 +48,18 @@ fn h3_phong(phong: H3Phong, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometri
             direct *= h3_pow(removed, 100.0 * phong.options.z);
         }
     }
+    // The stored green-band energy test only describes the original
+    // dominant. The live ray already has its own visibility.
+    let live_rd = dot(r, sun.direction);
+    if (live_rd > 0.0 && any(sun.radiance > zero)) {
+        direct += sun.radiance * (n8 * n8) * tint * ((power + 1.0) * 0.159155 * h3_pow(live_rd, power));
+    }
     let analytical = max(direct, zero);
 
     // ALU 142-155. Slot 149 broadcasts r1.z (red DC from slot 52)
     // over RGB. Environment uses the response before the area weight.
     let band = -r.x * s3.rgb - r.y * s1.rgb + r.z * s2.rgb;
-    let response = tint * (vec3<f32>(0.423142 * s0.r) + 0.380524 * band);
+    let response = tint * h3_phong_bands(sun, r, s0.r, band);
     let area = max(zero, response * phong.strength.y);
     var environment = zero;
     if (batch.env_k[1].z > 0.5 && phong.strength.w > 0.0) {

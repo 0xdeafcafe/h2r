@@ -590,6 +590,7 @@ mod tests {
             },
         });
         let members: [Member; 2] = std::array::from_fn(|i| Member {
+            sectors: None,
             source: campaign::ZoneMember {
                 bsp_index: i + 3,
                 bsp: TagId(10 + i as u32),
@@ -714,6 +715,7 @@ mod tests {
         let mut members = zone.members;
         let mut s = zone.structure;
         members.push(Member {
+            sectors: None,
             source: campaign::ZoneMember {
                 bsp_index: 7,
                 bsp: TagId(14),

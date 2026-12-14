@@ -48,7 +48,9 @@ another object answers `GONE` and never another object's data.
 
   When those paths are missing, the reader searches for the cache header
   name at `+0x198` so a converted level can use a different disc filename.
-  Store images use the tag store's paths.
+  Store images use the tag store's paths. Each map activation refreshes
+  the name table, including a reload of the same level with a different
+  sandbox that reuses the same tag numbers.
 - **Fields.** `pos`, `velocity`, `team`, `tag`, `tag_name`, `vehicle`,
   `weapon`, `name` and `local_user` and `unit` (players), `mounted_on` (a
   turret is a vehicle with `mounted_on` set; its `pos` and `forward` are

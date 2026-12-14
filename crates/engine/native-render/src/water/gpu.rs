@@ -7,7 +7,7 @@
 //!
 //! | Group | Bindings |
 //! |---|---|
-//! | 0 | the view block (`family::frame_bytes`), then the adapter's view block at [`VIEW_BINDING`] (its dynamic lights, written each draw), then the ripples from [`RIPPLE_BINDING`] (window block, slope buffer, sampler) |
+//! | 0 | the view block (`family::frame_bytes`), then the adapter's view block at [`VIEW_BINDING`] (its dynamic lights, written each draw), then the ripples from [`RIPPLE_BINDING`] (window block, slope buffer, sampler) and optional sun block, depth array and comparison sampler |
 //! | 1 | the look block ([`super::look_block`]), the seven maps, the wrap and clamp samplers, then the adapter's light from [`LIGHT_BINDING`] |
 //! | 2 | the frame's reflections (`shaders::psh::ssr::GROUP`, `frame_graph::reflections::group_for`) |
 //! | 3 | the scene's colour and depth copies |
@@ -32,6 +32,23 @@ pub const VIEW_BINDING: u32 = 1;
 /// The first of group 0's three ripple bindings: the window block, the
 /// slope and height buffer, its sampler.
 pub const RIPPLE_BINDING: u32 = 2;
+
+/// Optional shared sun resources after the ripple sampler.
+pub const SUN_BINDING: u32 = RIPPLE_BINDING + 3;
+
+fn sun_entries(sun: super::Sun) -> [wgpu::BindGroupLayoutEntry; 3] {
+    let mut entries = crate::sun_world::SunShared::receive_layout_entries();
+    for (i, entry) in entries.iter_mut().enumerate() {
+        entry.binding = SUN_BINDING + i as u32;
+        // The fragment always reads the block for the live direction.
+        entry.visibility = match (sun.per_vertex, i) {
+            (true, 0) => wgpu::ShaderStages::VERTEX_FRAGMENT,
+            (true, _) => wgpu::ShaderStages::VERTEX,
+            _ => wgpu::ShaderStages::FRAGMENT,
+        };
+    }
+    entries
+}
 
 /// What a light binding holds.
 pub enum LightResource {
@@ -98,7 +115,8 @@ pub struct Water {
     ripple_data: Option<level_packs::water_pack::Ripples>,
     /// The adapter's view block ([`Light::view_bytes`]), group 0.
     view_block: wgpu::Buffer,
-    frame_group: wgpu::BindGroup,
+    frame_group: Mutex<crate::sun_world::Keyed<wgpu::BindGroup>>,
+    sun: Option<super::Sun>,
     source: String,
     pipelines: Mutex<HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), Arc<wgpu::RenderPipeline>>>,
     copies: Mutex<Option<Copies>>,
@@ -213,8 +231,16 @@ impl Water {
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         };
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water view"),
-            entries: &[uniform(0, vf), view_entry, uniform(RIPPLE_BINDING, vf), texture(RIPPLE_BINDING + 1, D::D2, vf), sampler(RIPPLE_BINDING + 2)],
+        let mut frame_entries = vec![
+            uniform(0, vf), view_entry, uniform(RIPPLE_BINDING, vf),
+            texture(RIPPLE_BINDING + 1, D::D2, vf), sampler(RIPPLE_BINDING + 2),
+        ];
+        if let Some(sun) = light.sun {
+            frame_entries.extend(sun_entries(sun));
+        }
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("water view"),
+            entries: &frame_entries,
         });
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water scene"),
@@ -260,17 +286,6 @@ impl Water {
             None => (array_view(solid(device, queue, [128, 255, 255, 255], super::ripple::PATTERN_SLICES, "water ripple stand-in")), false),
         };
         let ripples = Arc::new(super::ripple::Ripples::new(device, &pattern_view, ripples_on));
-        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("water view"),
-            layout: &frame_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: VIEW_BINDING, resource: view_block.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: RIPPLE_BINDING, resource: ripples.window_buffer().as_entire_binding() },
-                wgpu::BindGroupEntry { binding: RIPPLE_BINDING + 1, resource: wgpu::BindingResource::TextureView(ripples.slope_view()) },
-                wgpu::BindGroupEntry { binding: RIPPLE_BINDING + 2, resource: wgpu::BindingResource::Sampler(ripples.sampler()) },
-            ],
-        });
         let wrap = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("water wrap"),
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -289,11 +304,12 @@ impl Water {
         });
         // A missing map's stand-in: no displacement (the range's middle),
         // no slope (0.5 stored biased: 128 + 63.5), white flat maps, a
-        // black cube.
+        // black cube. A missing shape leaves waves unscaled and paints no foam.
         let missing = |slot: usize| -> ([u8; 4], u32) {
             match slot {
                 map::DISPLACEMENT => ([128, 128, 128, 255], 1),
                 map::SLOPE => ([191, 191, 128, 255], 1),
+                map::SHAPE => ([255, 255, 0, 255], 1),
                 map::ENVIRONMENT => ([0, 0, 0, 0], 6),
                 _ => ([255, 255, 255, 255], 1),
             }
@@ -393,7 +409,8 @@ impl Water {
             ripples,
             ripple_data: pack.ripples.clone(),
             view_block,
-            frame_group,
+            frame_group: Mutex::default(),
+            sun: light.sun,
             source,
             pipelines: Mutex::new(HashMap::new()),
             copies: Mutex::new(None),
@@ -403,6 +420,34 @@ impl Water {
             underwater: pack.underwater.clone(),
             under: super::under::Pass::new(device),
         })
+    }
+
+    pub fn sun_irradiance(&self) -> Option<[f32; 3]> {
+        self.sun.and_then(|sun| sun.irradiance)
+    }
+
+    // Retail may have loaded a one-texel placeholder. Rebind the actual
+    // depth array when switching lighting modes without reloading the BSP.
+    fn frame_group(&self, t: &ExternalAttachments) -> wgpu::BindGroup {
+        let sun = self.sun.map(|_| crate::sun_world::shared(&t.device, &t.queue));
+        let generation = sun.as_ref().map_or(0, |s| s.generation);
+        let mut cache = self.frame_group.lock().unwrap_or_else(|e| e.into_inner());
+        cache.get(generation, || {
+            let mut entries = vec![
+                wgpu::BindGroupEntry { binding: 0, resource: self.frame.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: VIEW_BINDING, resource: self.view_block.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: RIPPLE_BINDING, resource: self.ripples.window_buffer().as_entire_binding() },
+                wgpu::BindGroupEntry { binding: RIPPLE_BINDING + 1, resource: wgpu::BindingResource::TextureView(self.ripples.slope_view()) },
+                wgpu::BindGroupEntry { binding: RIPPLE_BINDING + 2, resource: wgpu::BindingResource::Sampler(self.ripples.sampler()) },
+            ];
+            if let Some(shared) = &sun {
+                for (i, mut entry) in shared.receive_entries().into_iter().enumerate() {
+                    entry.binding = SUN_BINDING + i as u32;
+                    entries.push(entry);
+                }
+            }
+            t.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("water view"), layout: &self.frame_layout, entries: &entries })
+        }).clone()
     }
 
     /// The horizontal planes of its surfaces, for the lake mirrors
@@ -616,7 +661,7 @@ impl Water {
         let (color, depth) = (t.color.clone(), t.depth.clone());
         let (colour_src, depth_src) = (t.color.texture().clone(), t.depth.texture().clone());
         let stencil = t.depth_format.has_stencil_aspect();
-        let (frame_buffer, frame_group) = (self.frame.clone(), self.frame_group.clone());
+        let (frame_buffer, frame_group) = (self.frame.clone(), self.frame_group(t));
         let ripples = Arc::clone(&self.ripples);
         let ripple_frame = ripples.frame(ripple_eye);
         let ripple_device = device.clone();
@@ -643,7 +688,7 @@ impl Water {
                     label: Some("water"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &color, depth_slice: None, resolve_target: None, ops: keep() })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &depth, depth_ops: Some(keep()), stencil_ops: stencil.then(keep) }),
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps("water").render(),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
@@ -659,5 +704,20 @@ impl Water {
                 }
             }),
         ))
+    }
+}
+
+#[cfg(test)]
+mod sun_tests {
+    use super::*;
+
+    #[test]
+    fn cascade_texture_and_comparison_sampler_use_one_stage() {
+        use wgpu::ShaderStages as S;
+        for (limit, block, receiver) in [(16, S::VERTEX_FRAGMENT, S::VERTEX), (17, S::FRAGMENT, S::FRAGMENT)] {
+            let entries = sun_entries(super::super::Sun::new(Some([1.0; 3]), limit));
+            assert_eq!(entries.each_ref().map(|e| e.binding), [5, 6, 7]);
+            assert_eq!(entries.map(|e| e.visibility), [block, receiver, receiver]);
+        }
     }
 }

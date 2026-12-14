@@ -232,7 +232,7 @@ fn graph_modes(
 
 /// The tree's tag a local datum names.
 fn local(tree: &Tree, id: TagId) -> Option<&Converted> {
-    if id.0 & 0xffff_0000 != h1_objects::convert::local(0).0 {
+    if h1_objects::convert::local_index(id).is_none() {
         return None;
     }
     tree.tags.get(id.0 as usize & 0xffff).map(|t| &t.1)
@@ -365,13 +365,12 @@ fn every_weapon_equipment_and_projectile_rebuilds() {
             for (p, word, t) in &refs {
                 // Converted sounds and looping sounds (a projectile's Halo 1
                 // attachments) are placeholders the install resolves.
-                let kind = t.0 & 0xffff_0000;
                 let k = t.0 as usize & 0xffff;
-                if kind == h1_objects::convert::sound(0).0 {
+                if *t == h1_objects::convert::sound(k) {
                     assert!(k < c.tree.sounds.len(), "{level} {name} {p}: sound {k}");
                     continue;
                 }
-                if kind == h1_objects::convert::looping(0).0 {
+                if *t == h1_objects::convert::looping(k) {
                     assert!(
                         k < c.tree.loops.len(),
                         "{level} {name} {p}: looping sound {k}"

@@ -354,6 +354,11 @@ fn a_stored_self_illumination_times_diffuse_keeps_its_blend() {
     assert_eq!((glow.detail, glow.intensity, glow.times_diffuse), (false, 2.5, Some(0.25)));
     assert_eq!(glow.maps, [Some(h3_tags::shader::map_key("a\\illum")), None]);
     assert_eq!(s.albedo, h3_tags::shader::Albedo::TwoChangeColor);
+    let panel = halogram_picks(&[("self_illumination", "self_illum_times_diffuse"), ("edge_fade", "none")]);
+    assert_eq!(family_for(RMHG, &panel), Ok(Family::Halogram));
+    let stored_panel = stored(Family::Halogram, &panel, &params, Chart::None).shader;
+    assert_eq!(stored_panel.self_illum.as_ref(), Some(&glow));
+    assert_eq!(stored_panel.layers[0].maps[0], s.layers[0].maps[0]);
     params.floats.retain(|(n, _)| n != "primary_change_color_blend");
     assert_eq!(stored(Family::Standard, &over, &params, Chart::None).shader.self_illum.unwrap().times_diffuse, Some(0.0));
 }
@@ -471,6 +476,36 @@ fn the_terrain_family_takes_up_to_four_layers() {
     assert_eq!(approximations(&spec).len(), 1);
     spec[1].1 = "dynamic".into();
     assert_eq!(approximations(&spec).len(), 2);
+}
+
+#[test]
+fn terrain_detail_bumps_keep_their_blend_channels_and_template_transforms() {
+    let mut params = Params::default();
+    for i in 0..4 {
+        params.floats.push((format!("xform_{i}"), [i as f32, 2.0, 0.5, 0.25]));
+        params.textures.push((format!("bump_map_m_{i}"), Some(format!("b{i}")), None));
+        params.textures.push((format!("detail_bump_m_{i}"), Some(format!("d{i}")), Some(i)));
+    }
+    for mask in 1..16 {
+        let channels = std::array::from_fn(|i| match (mask & (1 << i) != 0, i) {
+            (false, _) => "off",
+            (true, 3) => FOUR_MATERIAL_SPECULAR,
+            (true, _) => "diffuse_only",
+        });
+        let s = stored(Family::Terrain, &terrain_picks(channels), &params, Chart::Page(0));
+        for i in 0..4 {
+            let path = format!("d{i}");
+            let want = mask != 15 && mask & (1 << i) != 0;
+            let key = h3_tags::shader::map_key(&path);
+            assert_eq!(s.bitmaps.contains(&path), want);
+            assert_eq!(s.shader.map_keys().any(|k| k == key), want);
+            assert_eq!(s.shader.terrain_bumps[i], want.then_some(DetailBump {
+                map: Some(key),
+                transform: [i as f32, 2.0, 0.5, 0.25],
+            }));
+        }
+        assert_eq!(Halo3Shader::parse(&s.shader.to_bytes()), Some(s.shader));
+    }
 }
 
 #[test]
@@ -620,6 +655,11 @@ fn the_halogram_stores_scope_blur_plasma_and_its_overlay() {
     let both = halogram_picks(&[("self_illumination", "multilayer_additive"), ("overlay", "multiply_and_additive_detail")]);
     let o = stored(Family::Halogram, &both, &scope, Chart::None).shader.overlay.expect("an overlay");
     assert_eq!((o.kind, o.maps[0]), (OverlayKind::MultiplyAndAdditiveDetail, Some(h3_tags::shader::map_key("p\\grid"))));
+    let additive = halogram_picks(&[("self_illumination", "illum_detail"), ("overlay", "additive")]);
+    assert_eq!(family_for(RMHG, &additive), Ok(Family::Halogram));
+    let single = stored(Family::Halogram, &additive, &scope, Chart::None).shader.overlay.unwrap();
+    assert_eq!((single.kind, single.maps), (OverlayKind::Additive, [None, Some(h3_tags::shader::map_key("p\\dither")), None]));
+    assert_eq!((single.tint, single.intensity), ([0.5, 0.25, 1.0, 1.0], 2.0));
     let multiply = halogram_picks(&[("self_illumination", "plasma"), ("overlay", "multiply")]);
     let o = stored(Family::Halogram, &multiply, &scope, Chart::None).shader.overlay.expect("an overlay");
     assert_eq!((o.kind, o.maps), (OverlayKind::Multiply, [None, Some(h3_tags::shader::map_key("p\\dither")), None]));
@@ -941,9 +981,53 @@ fn only_a_moving_linear_function_is_a_ramp() {
     assert_eq!(ramp_of(&blob(8, 1.0, -1.0)), Some((1.0, -1.0)));
     assert_eq!(ramp_of(&blob(8, 2.0, 2.0)), None, "equal values hold still");
     assert_eq!(ramp_of(&blob(1, 0.0, 1.0)), None, "a constant holds still");
-    assert_eq!(ramp_of(&blob(3, 0.0, 1.0)), None, "a kind not read");
+    assert_eq!(ramp_of(&blob(3, 0.0, 1.0)), None, "no periodic payload");
     assert_eq!(ramp_of(&blob(8, f32::NAN, 1.0)), None);
     assert_eq!(ramp_of(&[8, 0, 0, 0, 0]), None, "short");
+}
+
+#[test]
+fn only_a_scalar_unit_sawtooth_is_a_looping_ramp() {
+    let mut saw = vec![3, 0x34, 0, 0];
+    saw.extend_from_slice(&1.0f32.to_be_bytes());
+    saw.resize(0x1c, 0);
+    saw.extend_from_slice(&20u32.to_be_bytes());
+    saw.extend_from_slice(&[6, 0xcd, 0xcd, 0xcd]);
+    for value in [1.0f32, 0.0, 0.0, 1.0] {
+        saw.extend_from_slice(&value.to_be_bytes());
+    }
+    assert_eq!(ramp_of(&saw), Some((1.0, 0.0)));
+    assert_eq!(ramp_of(&saw[..0x33]), None);
+    for (offset, byte) in [(2, 2), (0x1f, 16), (0x20, 2), (0x24, 0x40), (0x28, 0x3f), (0x2c, 0x3f), (0x30, 0)] {
+        let mut other = saw.clone();
+        other[offset] = byte;
+        assert_eq!(ramp_of(&other), None, "changed byte {offset:#x}");
+    }
+}
+
+#[test]
+#[ignore = "reads the owner's Halo 3 disc"]
+fn disc_narrows_plasma_noise_maps_scroll_in_opposite_directions() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("no Halo 3 disc");
+        return;
+    };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new),
+        "chill",
+    )
+    .unwrap();
+    for index in [8759, 8766] {
+        let id = set.main.tag_id(index).unwrap();
+        let m = read(&mut set.main, id).unwrap();
+        let shader = stored(family(&m.picks).unwrap(), &m.picks, &m.params, Chart::Page(0)).shader;
+        let back = Halo3Shader::parse(&shader.to_bytes()).unwrap();
+        let glow = back.self_illum.unwrap();
+        assert_eq!(glow.glow, h3_tags::shader::Glow::Plasma);
+        assert_eq!(glow.transforms, [[1.0, 1.0, 0.0, 1.0], [1.0, 1.0, 0.0, 0.0]]);
+        assert_eq!(glow.animation, [[0.0; 3], [1.0, 0.0, 2.0], [0.0; 3], [0.0, 1.0, 1.0], [0.0; 3]]);
+        assert_eq!(back.third, Some(h3_tags::shader::map_key(r"levels\solo\100_citadel\bitmaps\plasma_mask")));
+    }
 }
 
 /// A Halo 3 colour function blob (big-endian, 0x34 bytes): `kind`, `count`

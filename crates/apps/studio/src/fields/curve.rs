@@ -19,7 +19,7 @@ use dear_imgui_rs::{ColorEditFlags, Key, Ui};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::effects::function::{Function, FunctionType, Set, Tables};
-use tags::registry::{Field, FieldView, Layout};
+use tags::registry::{Field, Layout};
 
 use super::{Cx, PanelState, Row, write_action};
 use crate::app::{Action, TagAction, TagDoc};
@@ -490,22 +490,21 @@ fn colour_controls(
         return;
     }
     ui.text_disabled("Colour stops");
-    ui.set_item_tooltip("These values affect colour properties only. Click a swatch to edit it.");
+    ui.set_item_tooltip("Click a swatch to edit a colour stop · Only colour properties use these values");
     let [x, y] = ui.cursor_screen_pos();
     let width = PLOT[0];
     let height = 16.0;
     ui.dummy([width, height]);
     let draw = ui.get_window_draw_list();
-    let rgba = |word: u32| super::colour::decode(FieldView::Argb8, &word.to_le_bytes()).rgba;
     // Match function.colours, including the game's fixed-point interpolation.
     for column in 0..128 {
         let left = x + width * column as f32 / 128.0;
         let right = x + width * (column + 1) as f32 / 128.0;
-        let c = rgba(f.output_colour(column as f32 / 127.0));
+        let c = super::colour::unpack_argb(f.output_colour(column as f32 / 127.0));
         draw.add_rect([left, y], [right, y + height], c).filled(true).build();
     }
     for (i, word) in stops.into_iter().enumerate() {
-        let mut colour = rgba(word);
+        let mut colour = super::colour::unpack_argb(word);
         let _off = ui.begin_disabled_with_cond(read_only);
         ui.set_next_item_width(width - 105.0);
         if ui.color_edit4_config(format!("##stop{i}"), &mut colour)

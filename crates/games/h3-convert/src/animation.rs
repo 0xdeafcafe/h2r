@@ -662,15 +662,29 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
     for (i, &(group, _)) in members.iter().enumerate() {
         by_group.entry(group).or_default().push(i);
     }
-    drop(tag);
     let zone = set.main.zone()?;
     let play = set.main.play()?;
+    // Recover only a wholly stripped graph. A bad datum, mixed set of
+    // vacant and populated rows or wrong owner still fails the normal read.
+    let stripped = groups.iter().all(|&d| {
+        d != u32::MAX && zone.resources.get((d & 0xffff) as usize).is_some_and(|e| e.is_vacant())
+    });
+    let mut recovered = Vec::new();
+    let stripped_tag = stripped.then_some(tag);
     for (group, animations) in by_group {
         let datum = *groups
             .get(group)
             .ok_or_else(|| invalid(format!("{path}: resource group {group} of {}", groups.len())))?;
-        let index = resource_of(&zone, id, datum, "animation group")?;
-        let res = set.read_resource(&zone, &play, index)?;
+        let res = if let (Some(local), Some(disc)) = (&stripped_tag, &set.resources) {
+            let candidates = disc.animation_group(&path, local, group)?;
+            let data = indexed_group(&path, group, &candidates)?;
+            let sources = candidates.iter().map(|r| r.0.as_str()).collect::<Vec<_>>().join(", ");
+            recovered.push(format!("empty animation resource {}: exact disc members from {sources}", datum & 0xffff));
+            data
+        } else {
+            let index = resource_of(&zone, id, datum, "animation group")?;
+            set.read_resource(&zone, &play, index)?
+        };
         for i in animations {
             let a = &mut g.animations[i];
             let what = format!("{path}: {}", a.name);
@@ -698,7 +712,36 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
     }
     flatten(&mut |id: H3Id, stack: &mut Vec<H3Id>| read_in(set, id, stack), &mut g, entries, stack, &mut lose)?;
     g.losses = losses.into_iter().map(|(what, n)| format!("{n} {what}")).collect();
+    g.losses.extend(recovered);
     Ok(g)
+}
+
+/// Compare only the referenced members. The rest of the page can contain
+/// unrelated assets, and packed member addresses are local to each map.
+pub(crate) fn indexed_group(path: &str, group: usize, rows: &[(String, ResourceData)]) -> Result<ResourceData> {
+    let Some((first, rest)) = rows.split_first() else {
+        return Err(invalid(format!("{path}: no exact disc match for empty animation group {group}")));
+    };
+    let count = first.1.block(first.1.root)?.0 as usize;
+    if count == 0 || count > first.1.definition.len() / MEMBER_LEN as usize {
+        return Err(invalid(format!("{path}: invalid animation group {group} member count {count}")));
+    }
+    for other in rest {
+        let mismatch = || invalid(format!(
+            "{path}: ambiguous animation group {group}: {} and {} disagree", first.0, other.0
+        ));
+        if other.1.block(other.1.root)?.0 as usize != count {
+            return Err(mismatch());
+        }
+        for i in 0..count {
+            let (_, _, a) = member(&first.1, i, &first.0)?;
+            let (_, _, b) = member(&other.1, i, &other.0)?;
+            if a.header != b.header || a.data != b.data {
+                return Err(mismatch());
+            }
+        }
+    }
+    Ok(first.1.clone())
 }
 
 /// One inheritance list entry: the inherited graph, if it names one, and

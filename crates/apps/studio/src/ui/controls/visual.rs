@@ -91,7 +91,7 @@ pub(crate) fn empty_view(
         top += text_h + gap;
     }
     if cut && ui.is_mouse_hovering_rect([x, y], [x + w, top]) {
-        ui.tooltip_text(format!("{title}\n{hint}"));
+        ui.tooltip_text(format!("{title} · {hint}"));
     }
     let mut pressed = false;
     if let Some(cmd) = action {

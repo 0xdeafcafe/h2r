@@ -240,6 +240,11 @@ with `H2_AGENT` set serves the same API ([agent-api.md](../../extensions/agent/a
 `--serve` gets the API on a real window and GPU. The Aqua LaunchAgent
 runs the host in the logged-in user's graphical session.
 
+When `--level` matches a Halo 2 disc header, the game skips automatic Halo 1
+and Halo 3 conversion for that run. Menu and imported-level runs keep
+[the usual import at startup](import.md#at-start). The host's explicit
+`--own-data` installation is separate.
+
 A `--serve` run of a level can go back to the main menu as a player
 would, with [`game.menu`](../../extensions/agent/agent-api.md#returning-to-the-main-menu), to
 measure the menu after the level:

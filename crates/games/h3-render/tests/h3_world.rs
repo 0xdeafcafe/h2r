@@ -92,7 +92,7 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
 /// [`draw_with`] on a level whose fog is `fog`. The triangle lies in the
 /// plane `z = 0` around the origin, the eye at the origin.
 fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2], fog: LevelFog) -> Option<[u8; 4]> {
-    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None)
+    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None, [0, 1, 2], None)
 }
 
 fn draw_packed(
@@ -103,6 +103,8 @@ fn draw_packed(
     lightmap_uv: [f32; 2],
     fog: LevelFog,
     pack: Option<&level_packs::texture_pack::Pack>,
+    order: [usize; 3],
+    sky: Option<([f32; 3], f32)>,
 ) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
@@ -149,12 +151,19 @@ fn draw_packed(
     constants[3] = [0.0, 0.0, 0.0, 1.0];
     constants[10] = [half, -half, 0.0, 0.0];
     constants[11] = [half, half, 0.0, 0.0];
-    let z = 16_777_215.0;
+    let z = sky.map_or(16_777_215.0, |(_, scale)| scale);
     let view = ViewInputs { eye_view: false, constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: z, w_clip: Some(([0.0, z], false)) };
     for (buffer, offset, bytes) in h3.frame_write(&view) {
         ctx.queue.write_buffer(&buffer, offset, &bytes);
     }
-    let vertices = [vertex(-1.0, -1.0), vertex(3.0, -1.0), vertex(-1.0, 3.0)];
+    if let Some((horizon, _)) = sky {
+        // Exercise the sky view with the same standard fragment stage.
+        let (buffer, offset, _) = h3.view_write(&view);
+        let frame = h3_render::objects::object_frame(&h3_render::objects::sky_view(&view), Some(horizon));
+        ctx.queue.write_buffer(&buffer, offset, bytemuck::cast_slice(&frame));
+    }
+    let triangle = [vertex(-1.0, -1.0), vertex(3.0, -1.0), vertex(-1.0, 3.0)];
+    let vertices = order.map(|i| triangle[i]);
     let vbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: std::mem::size_of_val(&vertices) as u64,
@@ -207,6 +216,25 @@ fn draw_packed(
     let pixels = gfx::readback::read_texture(&ctx, &color, wgpu::TextureAspect::All, 4, (SIZE, SIZE));
     let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
     Some(pixels[at..at + 4].try_into().unwrap())
+}
+
+/// The two sides have identical normals and texels. Only winding can
+/// suppress the second contribution from an additive sheet.
+#[test]
+fn h3_world_additive_sheet_lights_only_its_front() {
+    let b = bundle(&[SH], 1);
+    let m = maps([Curve::Linear; 2]);
+    let shader = Halo3Shader {
+        page: Some(0),
+        blend_mode: h3_tags::shader::BlendMode::ADDITIVE,
+        albedo_color: [1.0; 4],
+        layers: vec![standard(false, 0.85, KEYS.map(Some))],
+        ..Default::default()
+    };
+    let Some(front) = draw(shader.clone(), Some(&b), &m) else { return };
+    assert!(front[..3].iter().any(|&v| v > 0), "front face should light the target");
+    let back = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, None, [0, 2, 1], None).unwrap();
+    assert_eq!(&back[..3], &[0; 3], "back face should leave the target clear");
 }
 
 fn unit(c: [u8; 4]) -> [f32; 3] {
@@ -320,9 +348,32 @@ fn h3_world_phong_blends_two_probes_at_the_last_authored_mip() {
         ..Default::default()
     };
     let m = maps([Curve::Linear; 2]);
-    let Some([r, g, b, _]) = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack))
+    let Some([r, g, b, _]) = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2], None)
         else { return };
     assert!(r > 20 && b > 20 && g <= 1 && r.abs_diff(b) <= 1, "reflection RGB {r}, {g}, {b}");
+}
+
+/// Last Resort's water and islands are opaque sky parts. A dome at
+/// W-depth 1 receives its tint in the fullscreen sky pass instead.
+#[test]
+fn sky_horizon_tints_only_the_opaque_depth_the_sky_pass_misses() {
+    let maps = maps([Curve::Gamma2; 2]);
+    let b = bundle(&[SH], 1);
+    let shader = Halo3Shader {
+        page: Some(0),
+        layers: vec![standard(false, 0.85, KEYS.map(Some))],
+        ..Default::default()
+    };
+    let Some(day) = draw(shader.clone(), Some(&b), &maps) else { return };
+    assert!(day[..3].iter().all(|&c| c > 4 && c < 255), "unclipped reference {day:?}");
+    let tint = [0.75, 0.5, 0.25];
+    let sky = |colour, scale| {
+        draw_packed(shader.clone(), Some(&b), &maps, 1.0, [0.5; 2], LevelFog::Halo2, None, [0, 1, 2], Some((colour, scale))).unwrap()
+    };
+    assert_eq!(sky(tint, 1.0), day, "the dome keeps its one fullscreen tint");
+    assert_eq!(sky([1.0; 3], 4.0), day, "authored daylight is unchanged");
+    let expected = std::array::from_fn(|c| (f32::from(day[c]) * tint[c]).round() as u8);
+    close(sky(tint, 4.0), expected, "opaque horizon at one quarter of the far range");
 }
 
 #[test]
@@ -485,11 +536,59 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
     four.blend = Some(51);
     let Some(got4) = draw(four.clone(), Some(&b), &m4) else { return };
     close(got4, expected(&four, sample(&SH), &m4), "four layers");
+    // Only bit 2 is set. All three maps live in the slots that standard
+    // materials use for the second albedo, alpha test and alpha multiplier.
+    let mut sparse = four.clone();
+    sparse.layers[1].drawn = false;
+    sparse.layers[3].drawn = false;
+    sparse.layers[2] = layer(40, Some(71), 0.8);
+    sparse.layers[2].maps[1] = Some(70);
+    let Some(only_third) = draw(sparse.clone(), Some(&b), &m4) else { return };
+    close(only_third, expected(&sparse, sample(&SH), &m4), "only the third terrain layer");
     let mut three = four.clone();
     three.layers[3] = Layer { drawn: false, ..Default::default() };
     let Some(got5) = draw(three.clone(), Some(&b), &m4) else { return };
     close(got5, expected(&three, sample(&SH), &m4), "the fourth off");
     assert_ne!(got4, got5, "the fourth layer draws");
+}
+
+#[test]
+fn h3_world_terrain_detail_uses_the_spare_triplet_in_channel_order() {
+    use h3_tags::shader::DetailBump;
+    let b = bundle(&[SH], 1);
+    let mut m = maps([Curve::Gamma2; 2]);
+    m.insert(80, ([51, 102, 153, 204], Curve::Linear));
+    for gap in 0..4 {
+        let mut s = Halo3Shader {
+            family: Family::Terrain,
+            page: Some(0),
+            layers: vec![standard(true, 1.0, KEYS.map(Some)); 4],
+            blend: Some(80),
+            ..Default::default()
+        };
+        s.layers[gap] = Layer { drawn: false, ..Default::default() };
+        let mut baked = s.clone();
+        for (i, xy) in [[198, 210], [102, 225], [194, 187], [210, 223]].into_iter().enumerate() {
+            if i == gap {
+                continue;
+            }
+            let map = 100 + i as u64;
+            s.terrain_bumps[i] = Some(DetailBump { map: Some(map), transform: [1.0, 1.0, 0.0, 0.0] });
+            m.insert(map, ([xy[0], xy[1], 0, 255], Curve::Linear));
+            // The signed sum is one sample at base + detail - 0.5.
+            // Half a byte of rounding fits the existing pixel tolerance.
+            let combined = [BUMP[0] - 128 + xy[0], xy[1] - (128 - BUMP[1]), 0, 255];
+            m.insert(map + 10, (combined, Curve::Linear));
+            baked.layers[i].maps[2] = Some(map + 10);
+        }
+        let Some(got) = draw(s.clone(), Some(&b), &m) else { return };
+        close(got, expected(&baked, sample(&SH), &m), "terrain detail normals");
+        let mut absent = m.clone();
+        absent.retain(|k, _| *k < 100);
+        let Some(flat) = draw(s.clone(), Some(&b), &absent) else { return };
+        close(flat, expected(&s, sample(&SH), &absent), "missing details keep the base normal");
+        assert_ne!(got, flat, "gap {gap}");
+    }
 }
 
 #[test]
@@ -581,6 +680,11 @@ fn h3_world_an_alpha_tested_part_is_cut_where_the_map_is_clear() {
     assert_eq!(cut, [0, 0, 0, 255], "clear alpha: the clear colour stays");
     let Some(kept) = draw(s(81), Some(&b), &m) else { return };
     close(kept, expected(&s(81), sample(&SH), &m), "opaque alpha");
+    // The opaque texel must still be cut by its second map, even though
+    // there is no terrain layer or bump to request the shared slot.
+    let multiplied = Halo3Shader { alpha_multiply: Some(80), ..s(81) };
+    let Some(masked) = draw(multiplied, Some(&b), &m) else { return };
+    assert_eq!(masked, cut, "clear alpha multiplier");
     assert!(reference::ALPHA_REFERENCE > 0.0 && 200.0 / 255.0 >= reference::ALPHA_REFERENCE);
 }
 

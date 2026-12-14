@@ -1,6 +1,6 @@
 # crates/extensions
 
-Features we add to the game: the settings and campaign screens, skulls and variants, the debug menu, the agent API, live tag edits, the determinism harness and the Halo 1 hooks. An extension may use `formats`, `runtime`, `platform`, `hooking`, `engine` and `live`, and only `apps` uses it. See [crate-structure.md](../../docs/dev/crate-structure.md); the layering is checked by `scripts/crate-graph.py layers --check`.
+Features we add to the game: the settings and campaign screens, skulls and variants, the debug menu, the agent API, live tag edits, the determinism harness and the Halo 1 hooks. An extension may use `formats`, `runtime`, `platform`, `hooking`, `engine` and `live`, and only `apps` uses it. See [crate-structure.md](../../docs/dev/crate-structure.md); the layering is checked by `cargo xtask crate-graph layers --check`.
 
 | Crate | What it is |
 |---|---|

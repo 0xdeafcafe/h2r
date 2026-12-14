@@ -64,6 +64,10 @@ struct Look {
     reflect: vec4<f32>,
     facing: vec4<f32>,
     grazing: vec4<f32>,
+    // The live atmosphere's multipliers for baked data only.
+    ambient: vec4<f32>,
+    horizon: vec4<f32>,
+    direct: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> look: Look;
@@ -125,6 +129,21 @@ struct WaterFog {
     inscatter: vec3<f32>,
 };
 
+struct WaterLight {
+    diffuse: vec3f,
+    glint: vec3f,
+    glint_ray: vec3f,
+}
+
+fn water_glint(light: vec3f, scale: vec3f) -> vec3f {
+    let light_level = dot(light, vec3f(0.212656, 0.715158, 0.0721856));
+    return pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0) * scale;
+}
+
+fn water_baked(baked: vec3f, r: vec3f) -> WaterLight {
+    return WaterLight(baked * look.ambient.rgb, water_glint(baked, look.direct.rgb), r);
+}
+
 struct VIn {
     @location(0) position: vec3<f32>,
     @location(1) uv: vec2<f32>,
@@ -156,6 +175,7 @@ struct V {
     @location(9) fog_inscatter: vec3<f32>,
     // The ripple buffer's coordinates at the vertex.
     @location(10) ripple: vec2<f32>,
+    @location(11) visibility: f32,
 };
 
 struct Out {
@@ -197,16 +217,16 @@ fn water_displacement(uv: vec2<f32>, z: f32) -> vec3<f32> {
     return vec3<f32>(t.y * r.y - 0.5 * r.y, t.x * r.x - 0.5 * r.x, t.z * r.z - 0.5 * r.z);
 }
 
-// The global shape at `uv`: x the height factor, y the choppiness, z the
-// painted foam.
-fn water_shape(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+// The vertex stage uses the height factor and choppiness independently
+// of the pixel stage's painted foam.
+fn water_shape(uv: vec2<f32>, depth: f32) -> vec2<f32> {
     if (look.diffuse.w > 1.5) {
-        return vec3<f32>(clamp(depth / max(look.waves.z, 1e-6), 0.0, 1.0), 1.0, 0.0);
+        return vec2<f32>(clamp(depth / max(look.waves.z, 1e-6), 0.0, 1.0), 1.0);
     }
     if (look.diffuse.w > 0.5) {
-        return textureSampleLevel(shape_map, clamped_map, uv, 0.0).xyz;
+        return textureSampleLevel(shape_map, clamped_map, uv, 0.0).xy;
     }
-    return vec3<f32>(1.0, 1.0, 0.0);
+    return vec2<f32>(1.0);
 }
 
 @vertex
@@ -217,11 +237,15 @@ fn vs_main(i: VIn) -> V {
     let n = normalize(cross(t, side));
     let shape = water_shape(i.water.zw, i.water.y);
     var d = vec3<f32>(0.0);
-    if (look.slope.z == 0.0) {
+    var top = 0.0;
+    let area = abs(look.displ_xform.x * look.displ_xform.y);
+    if (look.slope.z == 0.0 && area > 0.0) {
         let main = water_displacement(water_xform(i.uv, look.displ_xform), look.chop.w);
         let aux = water_displacement(water_xform(i.uv, look.slope_xform), look.bank.w);
-        let k = i.water.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
+        let k = i.water.x / sqrt(area);
         d = (main * look.waves.x + aux * look.waves.y) * k;
+        // o8.w is the crest bound before the bank damps the actual rise.
+        top = 0.5 * k * look.displ_range.z * (look.waves.x + look.waves.y);
     }
     var forward = d.x * select(look.chop.x, look.chop.y, d.x >= 0.0) * shape.y;
     var across = d.y * look.chop.z * shape.y;
@@ -240,6 +264,7 @@ fn vs_main(i: VIn) -> V {
     }
     let distance = length(i.position - look.eye.xyz);
     out.position = h1_position(p);
+    out.visibility = water_vertex_shadow(out.position.w, p, n);
     out.uv = i.uv;
     out.lightmap = i.lightmap;
     out.normal = n;
@@ -252,10 +277,6 @@ fn vs_main(i: VIn) -> V {
         max(distance / max(look.displ_range.w, 1e-6), 1.0),
         i.water.y,
     );
-    var top = 0.0;
-    if (look.slope.z == 0.0) {
-        top = 0.5 * i.water.x * look.displ_range.z * (look.waves.x + look.waves.y) * shape.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
-    }
     out.foam = vec4<f32>(i.water.zw, up * 10.0, top * 10.0);
     let fog = water_fog(p, look.eye.xyz);
     out.fog_extinction = fog.extinction;
@@ -374,8 +395,9 @@ fn fs_main(v: V) -> Out {
     let distance = length(to_eye);
     let view = to_eye / max(distance, 1e-6);
     let exposure = look.modes.x;
-    let light = water_light(v.lightmap, n);
-    let light_level = dot(light, vec3<f32>(0.212656, 0.715158, 0.0721856));
+    let r = reflect(-view, n);
+    let lighting = water_light(v, n, r);
+    let light = lighting.diffuse;
 
     // The scene behind, bent by the slope.
     let frag_w = 1.0 / v.position.w;
@@ -420,11 +442,17 @@ fn fs_main(v: V) -> Out {
     // The reflection: the cube, its alpha's sun spot where the surface is
     // lit; under Planar and Full the frame's own reflection in place of
     // the cube's sky.
-    let r = reflect(-view, n);
     let cube = textureSampleLevel(environment, clamped_map, r, 0.0);
     let cube_rgb = water_degamma(cube.rgb, 1.0) * look.colour.y * exposure;
-    let sky = cube_rgb * min(cube.a, look.colour.z);
-    let sun = cube_rgb * clamp(cube.a - look.colour.z, 0.0, 1.0) * pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0);
+    let sky = cube_rgb * min(cube.a, look.colour.z) * look.horizon.rgb;
+    var spot = cube;
+    var spot_rgb = cube_rgb;
+    if (any(lighting.glint > vec3f(0.0)) && any(lighting.glint_ray != r)) {
+        // Rotate only the alpha sun spot. The environment stays in place.
+        spot = textureSampleLevel(environment, clamped_map, lighting.glint_ray, 0.0);
+        spot_rgb = water_degamma(spot.rgb, 1.0) * look.colour.y * exposure;
+    }
+    let sun = spot_rgb * clamp(spot.a - look.colour.z, 0.0, 1.0) * lighting.glint;
     let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, xps_ssr_probe_dir(r), 0.0);
     var reflection = sky + sun;
     if (look.modes.y > 0.5) {
@@ -484,8 +512,14 @@ fn fs_main(v: V) -> Out {
     // Foam: by wave height, painted, or the larger.
     let foam_t = textureSample(foam_map, wrap, water_xform(v.uv, look.foam_xform));
     let foam_d = textureSample(foam_detail_map, wrap, water_xform(v.uv, look.foam_detail_xform));
-    let height_foam = pow(clamp((v.foam.z - look.foam.x) / select(v.foam.w - look.foam.x, 1.0, abs(v.foam.w - look.foam.x) < 1e-6), 0.0, 1.0), look.foam.y);
-    let painted = water_shape(v.foam.xy, v.shape.w).z;
+    // Saturate before taking the reciprocal. A negative range would
+    // invert the ramp and cover shallow triangles with foam at rest.
+    let span = clamp(v.foam.w - look.foam.x, 0.0, 1.0);
+    var height_foam = 0.0;
+    if (span > 0.0 && (look.foam.z == 1.0 || look.foam.z == 3.0)) {
+        height_foam = pow(clamp((v.foam.z - look.foam.x) / span, 0.0, 1.0), look.foam.y);
+    }
+    let painted = textureSample(shape_map, clamped_map, v.foam.xy).b;
     var amount = 0.0;
     if (look.foam.z > 2.5) {
         amount = max(height_foam, painted);
@@ -508,7 +542,7 @@ fn fs_main(v: V) -> Out {
         // Cube texels and the live probe are already display colours.
         // Applying the HDR tone curve again bleaches the horizon.
         let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;
-        let reflected = select(cube.rgb, probe.rgb, live) * ramp.rgb;
+        let reflected = select(cube.rgb * look.horizon.rgb, probe.rgb, live) * ramp.rgb;
         let coverage = clamp(bank * ramp.a * look.modes.w, 0.0, 1.0);
         let over = mix(scene_here, reflected, coverage);
         return Out(vec4<f32>(mix(over, water_to_screen(foam), amount), 1.0), depth);

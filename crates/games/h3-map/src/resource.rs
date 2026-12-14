@@ -67,6 +67,8 @@ pub struct ResourceType {
 pub struct ResourceEntry {
     /// The tag that owns the resource.
     pub parent: TagId,
+    /// High half of the populated resource datum at +0x10.
+    pub salt: u16,
     /// Index into [`Zone::types`]; `0xff` for an empty entry.
     pub type_index: u8,
     /// Flags byte (meaning not settled).
@@ -91,6 +93,21 @@ impl ResourceEntry {
     /// Whether the entry is an unused slot.
     pub fn is_empty(&self) -> bool {
         self.type_index == 0xff
+    }
+
+    /// A wholly unused resource slot. An empty type alone does not allow
+    /// reading a different map's payload for a damaged or partial entry.
+    pub fn is_vacant(&self) -> bool {
+        self.is_empty()
+            && self.parent.is_none()
+            && self.salt == u16::MAX
+            && self.flags == 0
+            && self.words == [0; 3]
+            && self.bits == 0
+            && self.segment == -1
+            && self.root == 0
+            && self.fixups == (0, 0)
+            && self.definition_fixups == (0, 0)
     }
 }
 
@@ -223,6 +240,31 @@ pub struct ResourceData {
 }
 
 impl ResourceData {
+    pub(crate) fn read_definition(
+        mem: &mut impl crate::tag::TagMemory,
+        definitions: Option<(u32, u32)>,
+        index: usize,
+        e: &ResourceEntry,
+    ) -> Result<Self> {
+        let (size, addr) = definitions.ok_or_else(|| Error::Invalid("zone has no definition data".into()))?;
+        let (off, len) = (e.words[0], e.words[1]);
+        if off < 0 || len < 0 || off as u64 + len as u64 > size as u64 {
+            return Err(Error::Invalid(format!("resource {index}: definition {off:#x}+{len:#x} past {size:#x}")));
+        }
+        let definition = mem.read_addr(addr.wrapping_add(off as u32), len as usize)?;
+        let root = match Target::decode(e.root)? {
+            Target::Definition(o) => o,
+            t => return Err(Error::Invalid(format!("resource {index}: root {t:?} is not in its definition"))),
+        };
+        let (n, at) = e.fixups;
+        let raw = read_table(mem, at, n, 8, "resource fixups")?;
+        let mut fixups = HashMap::with_capacity(n as usize);
+        for c in raw.chunks_exact(8) {
+            fixups.insert(be32(c, 0), Target::decode(be32(c, 4))?);
+        }
+        Ok(Self { definition, root, fixups, primary: None, secondary: None })
+    }
+
     /// A big-endian word of the definition bytes.
     pub fn word(&self, at: u32) -> Result<u32> {
         let a = at as usize;
@@ -338,17 +380,27 @@ impl Play {
     }
 }
 
+fn read_table(
+    mem: &mut impl crate::tag::TagMemory,
+    addr: u32,
+    count: u32,
+    len: usize,
+    what: &str,
+) -> Result<Vec<u8>> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let total = (count as usize)
+        .checked_mul(len)
+        .filter(|&t| t <= 1 << 28)
+        .ok_or_else(|| Error::Invalid(format!("{what}: {count} entries")))?;
+    mem.read_addr(addr, total)
+}
+
 impl<R: Read + Seek> H3Map<R> {
     /// Reads `count` entries of `len` bytes at `addr`, checking the count.
     fn table(&mut self, addr: u32, count: u32, len: usize, what: &str) -> Result<Vec<u8>> {
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        let total = (count as usize)
-            .checked_mul(len)
-            .filter(|&t| t <= 1 << 28)
-            .ok_or_else(|| Error::Invalid(format!("{what}: {count} entries")))?;
-        self.read_tag_addr(addr, total)
+        read_table(self, addr, count, len, what)
     }
 
     /// Reads the `zone` tag.
@@ -373,6 +425,7 @@ impl<R: Read + Seek> H3Map<R> {
             .chunks_exact(RESOURCE_LEN)
             .map(|c| ResourceEntry {
                 parent: TagId(be32(c, 0xc)),
+                salt: be16(c, 0x10),
                 type_index: c[0x12],
                 flags: c[0x13],
                 words: [be32(c, 0x14) as i32, be32(c, 0x18) as i32, be32(c, 0x1c) as i32],
@@ -479,7 +532,7 @@ pub struct MapSet<R> {
     /// Pages [`MapSet::cached_page`] has inflated, by page index: a level's
     /// geometry and collision share one large page.
     pub cache: HashMap<usize, Arc<Vec<u8>>>,
-    /// Source bitmap and sound records from the same export, shared across levels.
+    /// Source bitmap, sound, model buffer and animation group records from the same export, shared across levels.
     pub resources: Option<Arc<crate::resource_index::ResourceIndex<R>>>,
 }
 
@@ -586,22 +639,7 @@ impl<R: Read + Seek> MapSet<R> {
         if e.is_empty() {
             return Err(Error::Invalid(format!("resource {index} is an empty slot")));
         }
-        let (size, addr) = zone.definitions.ok_or_else(|| Error::Invalid("zone has no definition data".into()))?;
-        let (off, len) = (e.words[0], e.words[1]);
-        if off < 0 || len < 0 || off as u64 + len as u64 > size as u64 {
-            return Err(Error::Invalid(format!("resource {index}: definition {off:#x}+{len:#x} past {size:#x}")));
-        }
-        let definition = self.main.read_tag_addr(addr.wrapping_add(off as u32), len as usize)?;
-        let root = match Target::decode(e.root)? {
-            Target::Definition(o) => o,
-            t => return Err(Error::Invalid(format!("resource {index}: root {t:?} is not in its definition"))),
-        };
-        let (n, at) = e.fixups;
-        let raw = self.main.table(at, n, 8, "resource fixups")?;
-        let mut fixups = HashMap::with_capacity(n as usize);
-        for c in raw.chunks_exact(8) {
-            fixups.insert(be32(c, 0), Target::decode(be32(c, 4))?);
-        }
+        let mut data = ResourceData::read_definition(&mut self.main, zone.definitions, index, &e)?;
         let (mut primary, mut secondary) = (None, None);
         if e.segment >= 0 {
             let seg = *play
@@ -622,6 +660,8 @@ impl<R: Read + Seek> MapSet<R> {
                 *slot = Some((bytes, offset as usize));
             }
         }
-        Ok(ResourceData { definition, root, fixups, primary, secondary })
+        data.primary = primary;
+        data.secondary = secondary;
+        Ok(data)
     }
 }

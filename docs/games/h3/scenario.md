@@ -31,6 +31,24 @@ At run time `h3_sim::coop_roster` registers a roster provider with the engine's 
 
 `squads::placed` checks the player count. The AI Arbiter squad appears only in solo play because seat 1 plays him in co-op. The Marines appear for at most two players. The encounter script checks difficulty separately.
 
+### Sky parents and camera visibility
+
+`scenario/sky_attachments.rs` joins automatic scenery to the sky's object
+name. Both source indices include empty rows. Each binding requires one
+unambiguous parent, matching active BSPs and a supported marker transform.
+
+The object step confirms a binding only after the composed sky is stored.
+Only those confirmed scenery indices leave the ordinary placement block.
+Rows created or referenced by scripts and failed bindings stay on the
+placement path.
+
+Campaign scenarios compact the skies active anywhere along the route.
+For each zone, the importer maps the PVS `visible_sky_indices` through
+that same palette in source BSP and cluster order.
+
+A skyless cluster keeps `-1`. Extra render clusters inherit their source cluster's camera sky.
+The Halo 2 structure writer stores that index at cluster `+0x6e`.
+
 ## What a placement becomes
 
 `scenario::read` takes each placement with its palette tag and multiplayer fields (`game_engine_flags`, team, spawn order and time, abandonment time, boundary shape, teleporter channel) and each `player_starting_profile`. `convert` writes a fresh root (`scenario::fresh_root`, type 1) and:
@@ -53,6 +71,10 @@ At run time `h3_sim::coop_roster` registers a roster provider with the engine's 
 | first `player_starting_profile` | starting equipment `+0x128`, one entry | all 12 game-type slots; primary collection `+0x3c`, secondary `+0x44`, other three a null `itmc` (`scenario::starting`); none when neither weapon has a collection |
 
 Starts, flags and items start as zeroed records of the size in `map::scenario_layout`. The converter writes the scenario's positions, directions and teams. Each item's collection determines its equipment class at `+0x14`.
+
+A generic respawn with a zero mode mask admits all games. A restricted mask becomes groups of up to four starting-location types at the same position, with each mode in exactly one group. For example, High Ground’s mask 0x3fd excludes Slayer. Target training has no corresponding type, so the converter reports a target-training-only location as dropped.
+
+The [rules host](../../formats/rules/rules-engine-host.md) checks each initial spawn’s game type and phase on a standard mode pick. A Slayer start and an Oddball start at nearly the same position remain separate records.
 
 Guardian's red CTF flag spawn is a team 0 crate with palette `objects\multi\ctf\ctf_flag_spawn_point`; it becomes a type 0, team 0 netgame flag at its position and yaw.
 
@@ -157,6 +179,16 @@ Whether the converted flocks fly in a Halo 2 build is not checked here; the floc
 ### Unmapped entries
 
 Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them); the level does not reach those keys, so they refuse nothing. The list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
+
+For campaign placements, `scenario/campaign_objects.rs` keeps bits 0, 6 and 8.
+The report names the omitted bits from the source scenario definition, keeps their
+hex mask and identifies the destination group. A source `bloc` can appear here
+as a `scen` when its collision has no solid cell. The placement keeps its
+position, rotation and scale.
+
+A nonempty `node_orientations` block gets a separate loss with its record count.
+The `store_orientations` flag alone does not establish that rotations are present.
+Both the unsupported flags and the node data remain visible in the import errors.
 
 ### By-design differences
 

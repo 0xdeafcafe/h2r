@@ -107,7 +107,7 @@ fn messages(data: &Value) -> Result<Vec<Message>, String> {
         };
         out.push(Message {
             author: author.to_owned(),
-            text: text.replace('\0', "�"),
+            text: text.replace('\0', r"\0"),
             tool: who == "tool",
             failed: entry["failed"] == true,
         });

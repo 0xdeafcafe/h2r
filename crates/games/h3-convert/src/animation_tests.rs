@@ -1030,3 +1030,42 @@ fn a_sound_event_with_no_sound_is_not_a_loss() {
     assert_eq!(sound_event_kind(-2, 3), PastReferences);
     assert_eq!(sound_event_kind(0, 0), PastReferences);
 }
+
+#[test]
+#[ignore = "reads graph members from the Halo 3 disc ($H3_ISO)"]
+fn disc_chill_stripped_graph_matches_guardian_clips() {
+    let Some(path) = iso_path() else { return };
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let mut set = h3_map::disc::open_set(open, "chill").unwrap();
+    let name = r"objects\vehicles\shade\shade";
+    let graph = h3_map::FourCc::new("jmad").unwrap();
+    let id = set.main.find_tag(name, graph).unwrap();
+    assert!(read(&mut set, id).is_err());
+    let index = h3_map::disc::resource_index(open, |e| eprintln!("{e}")).unwrap();
+    let mut tag = set.main.read_typed(id).unwrap();
+    let mut rows = index.animation_group(name, &tag, 0).unwrap();
+    assert_eq!(rows.len(), 5);
+    let i = tag.root.def.index("animations").unwrap();
+    let h3_map::Value::Block(clips) = &mut tag.root.values[i] else { panic!() };
+    let clip = &mut clips.elements[0];
+    clip.values[clip.def.index("production_checksum").unwrap()] = h3_map::Value::Int(1);
+    assert!(index.animation_group(name, &tag, 0).unwrap().is_empty());
+    assert!(indexed_group(name, 0, &[]).is_err());
+    let bytes = &mut rows[1].1.primary.as_mut().unwrap().0;
+    std::sync::Arc::make_mut(bytes)[0] ^= 1;
+    assert!(indexed_group(name, 0, &rows).unwrap_err().to_string().contains("disagree"));
+
+    set.resources = Some(std::sync::Arc::new(index));
+    let got = read(&mut set, id).unwrap();
+    let mut other = h3_map::disc::open_set(open, "guardian").unwrap();
+    let original = other.main.find_tag(name, graph).unwrap();
+    let expected = read(&mut other, original).unwrap();
+    assert_eq!(got.animations.len(), 5);
+    assert_eq!(got.animations.len(), expected.animations.len());
+    for (local, reference) in got.animations.iter().zip(&expected.animations) {
+        assert_eq!(local.name, reference.name);
+        assert_eq!(local.clip, reference.clip);
+    }
+    assert_eq!(got.losses.iter().filter(|s| s.starts_with("empty animation resource")).count(), 4);
+    convert(&got).unwrap();
+}

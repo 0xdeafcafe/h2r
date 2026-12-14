@@ -162,7 +162,51 @@ fn point(src: &[GpuVertex], t: [u32; 3], w: [u32; 3], n: u32) -> GpuVertex {
 }
 
 /// The floats of the look block (`water.wgsl`'s `Look`).
-pub const LOOK_FLOATS: usize = 4 * 27;
+pub const LOOK_FLOATS: usize = 4 * 30;
+
+/// A water view's baked lighting, from the same frame as the atmosphere.
+/// The adapters also need the two sun directions for local fog.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Daylight {
+    pub authored: [f32; 3],
+    pub to_sun: [f32; 3],
+    pub ambient: [f32; 3],
+    horizon: [f32; 3],
+    direct: [f32; 3],
+}
+
+impl Daylight {
+    /// The held editor view can have the clock and its sky without
+    /// cascades. Retail lighting and the authored sun keep the tag values.
+    pub fn now() -> Option<Self> {
+        if crate::material_look::weight() <= 0.5 {
+            return None;
+        }
+        let sky = crate::atmosphere::noted_tint()?;
+        Self::of(&sky, &crate::sun_live::noted_light()?, crate::sun_live::scale(), crate::day_cycle::sky_3d())
+    }
+
+    fn of(sky: &crate::atmosphere::SkyTint, light: &crate::day_cycle::Light, scale: f32, sky_3d: bool) -> Option<Self> {
+        if sky.to_sun == sky.authored {
+            return None;
+        }
+        Some(Self {
+            authored: sky.authored,
+            to_sun: sky.to_sun,
+            ambient: sky.mean(),
+            horizon: if sky_3d { sky.fog([1.0; 3]) } else { sky.haze },
+            direct: light.moon.unwrap_or(sky.light).map(|v| v * crate::sun_world::live_arm_strength(light, scale)),
+        })
+    }
+
+    /// Only the three baked terms take the day's light. The camera,
+    /// animated values and the live scene samples stay in their own space.
+    pub fn set_look(&self, block: &mut [f32; LOOK_FLOATS]) {
+        for (row, rgb) in block[27 * 4..].chunks_exact_mut(4).zip([self.ambient, self.horizon, self.direct]) {
+            row[..3].copy_from_slice(&rgb);
+        }
+    }
+}
 
 /// How the frame reflects: the Reflections row (docs/engine/native-render/post/graphics-options.md,
 /// "Reflections").
@@ -219,7 +263,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         }
         [p[at], p[at + 1], (p[at + 2] + p[at + 4] * time).rem_euclid(1.0), (p[at + 3] + p[at + 5] * time).rem_euclid(1.0)]
     };
-    let rows: [[f32; 4]; 27] = [
+    let rows: [[f32; 4]; LOOK_FLOATS / 4] = [
         [p[param::SLOPE_RANGE], p[param::SLOPE_RANGE + 1], f32::from(look.paired_normals()), 0.0],
         if look.paired_normals() { scrolled(param::DISPLACEMENT_XFORM, param::NORMAL_SCROLL) } else { v(param::DISPLACEMENT_XFORM, 4) },
         scrolled(param::SLOPE_XFORM, param::SLOPE_SCROLL),
@@ -247,6 +291,9 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         [f32::from(o.cube_reflection), p[param::SLOPE_LOD_BIAS], 0.0, 0.0],
         v(param::FACING, 4),
         v(param::GRAZING, 4),
+        [1.0; 4], // Baked light, static sky and glint until Daylight::set_look.
+        [1.0; 4],
+        [1.0; 4],
     ];
     let mut out = [0.0; LOOK_FLOATS];
     for (i, f) in rows.iter().flatten().enumerate() {
@@ -310,14 +357,33 @@ pub fn source(light: &Light) -> String {
     format!("{}\n{}\n{}\n{}\n{}", crate::family::VIEW, light.wgsl, shaders::psh::ssr::wgsl_water(), ripple::WARP_WGSL, WGSL)
 }
 
+/// The installed level's direct source and the shader stage at which
+/// the water receives its shadow maps. A level without a source keeps
+/// the same bind layout and uses its static lighting.
+#[derive(Clone, Copy, Debug)]
+pub struct Sun {
+    pub irradiance: Option<[f32; 3]>,
+    pub per_vertex: bool,
+}
+
+impl Sun {
+    pub fn new(irradiance: Option<[f32; 3]>, sampled_texture_limit: u32) -> Self {
+        // Fragment textures: ripple, seven material maps, adapter page,
+        // five reflection textures and two scene copies. A seventeenth
+        // slot allows a per-pixel cascade lookup.
+        Self { irradiance, per_vertex: sampled_texture_limit < 17 }
+    }
+}
+
 /// What a surface reads of its game, from the game's adapter: WGSL and the
 /// bindings it reads.
 ///
-/// The WGSL defines three functions the water calls:
+/// The adapter supplies these functions:
 ///
-/// - `fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32>`: the
-///   irradiance over pi a unit normal `n` takes at the surface's lightmap
-///   coordinates.
+/// - `water_vertex_shadow(w, world, geo)` returns the visibility to
+///   interpolate, or one when the fragment takes its own sample.
+/// - `water_light(v, n, r)` gives the body, foam and glint lighting at
+///   the displaced surface. `water_baked` supplies the static response.
 /// - `fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32>`: the
 ///   irradiance the view's dynamic lights give a unit normal `n` at `world`,
 ///   before the albedo, in the units [`reference::lit_by`] adds it in.
@@ -334,6 +400,8 @@ pub struct Light {
     pub wgsl: String,
     pub entries: Vec<wgpu::BindGroupLayoutEntry>,
     pub view_bytes: u64,
+    /// Bind the shared sun in group 0 starting at [`gpu::SUN_BINDING`].
+    pub sun: Option<Sun>,
 }
 
 #[cfg(test)]

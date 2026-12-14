@@ -28,9 +28,9 @@ defines.
 
 | # | Rule | Checked by |
 |---|---|---|
-| 1 | An engine crate (any domain but `games` and `apps`) never depends on a `games` crate | `crate-graph.py layers --check` |
+| 1 | An engine crate (any domain but `games` and `apps`) never depends on a `games` crate | `cargo xtask crate-graph layers --check` |
 | 2 | An engine crate has no `h1_`, `h3_` or `<game>/` module, no `Game::H1` match arm, and no type, constant or table for one game | review |
-| 3 | A crate for one game lives at `crates/games/<game>-<role>` and is listed in `[games]` | `crate-graph.py layers --check` |
+| 3 | A crate for one game lives at `crates/games/<game>-<role>` and is listed in `[games]` | `cargo xtask crate-graph layers --check` |
 | 4 | Data the host owns stays in the engine: another game maps onto it from its own crate (the Halo 2 material table belongs to the engine; the Halo 1 to Halo 2 mapping belongs to `h1-*`) | review |
 | 5 | Dispatch is by content (a tag group, a marker, a field the converter wrote), not by asking which game a map came from | review |
 | 6 | Code two games share and that names neither (a mesh welder, a bitmap packer) goes in the engine domain it fits, not in the first game's crate; offline code of that kind goes in a `tools` crate (`weapon-glyph`: a mesh and markers into a pickup glyph, the glyph file, its font patch; each game gives it a `Layout` and reads its own models) | review |

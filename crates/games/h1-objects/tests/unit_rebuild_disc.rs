@@ -229,7 +229,7 @@ fn turret_role_is_the_retail_turrets_majority() {
 
 /// The tree's tag a local datum names.
 fn local(tree: &Tree, id: TagId) -> Option<&Converted> {
-    if id.0 & 0xffff_0000 != h1_objects::convert::local(0).0 {
+    if h1_objects::convert::local_index(id).is_none() {
         return None;
     }
     tree.tags.get(id.0 as usize & 0xffff).map(|t| &t.1)
@@ -721,7 +721,7 @@ fn resolves(tree: &Tree, base: &Base, id: TagId) -> Option<(FourCC, bool)> {
     }
     match local(tree, id) {
         Some(c) => Some((c.group, true)),
-        None if id.0 & 0xffff_0000 == h1_objects::convert::local(0).0 => None,
+        None if h1_objects::convert::local_index(id).is_some() => None,
         None => base.name(id).map(|n| (n.0, false)),
     }
 }
