@@ -1421,6 +1421,8 @@ pub async fn run_table(
 mod tests {
     use super::*;
 
+    mod havok;
+
     /// A slow callout is described by what it was given: an AI callee's
     /// actor, a Havok pair's agent and both bodies with their objects.
     #[test]

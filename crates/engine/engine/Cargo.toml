@@ -79,6 +79,7 @@ runtime-glue = ["dep:runtime", "dep:mopp", "guest-layout/runtime-glue", "dep:sim
 differential = ["runtime-glue", "dep:analyze", "dep:xbe", "dep:ir", "dep:lift", "sim-core/override", "sim-collision-bridge/differential", "sim-collision/synth", "dep:tags", "dep:xiso", "dep:emit", "dep:lifted", "dep:variants"]
 
 [dev-dependencies]
+sim-objects = { workspace = true, features = ["synth"] }
 hs = { workspace = true, features = ["fixture"] }
 # Synthetic BSPs for the native adapter tests.
 sim-collision = { workspace = true, features = ["synth"] }
