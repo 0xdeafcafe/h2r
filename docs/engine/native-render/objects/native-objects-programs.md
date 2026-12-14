@@ -51,7 +51,7 @@ A level that lights its objects itself answers the level-light seam (`engine::re
 | Step | What |
 |---|---|
 | Ask | the refresh, with the body's bounding sphere (`+0x30`, `+0x3c`) |
-| Write | `light::write_level` over the build's light: ambient, both lights and their directions, the shadow direction, strength 1; a record with no sample is lit too |
+| Write | `light::write_level` supplies the ambient and both lights. The shadow follows the primary direction at strength 1 for caster admission. A record with no sample is lit too. |
 | Who answers | `h3-render` on a Halo 3 level, from its probes ([materials.md](../../../games/h3/materials.md), "Halo 2 and Halo 1 objects"); elsewhere the record is retail's |
 | Seen in | `render.object`: `arm` `level`, `level_source` the source's name |
 

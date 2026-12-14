@@ -49,10 +49,32 @@ impl LevelObjectLight for ProbeLight {
 
     fn light(&self, centre: [f32; 3], radius: f32) -> Option<ObjectLight> {
         let level = crate::objects::level()?;
-        let probe = level.probes().at_sphere(centre, radius);
-        let camera = crate::world::current_camera().unwrap_or_else(|| Camera::of(level.bundle.as_deref()));
-        Some(of_probe(&probe, camera.exposure))
+        Some(level_light(&level, centre, radius))
     }
+}
+
+fn level_light(level: &crate::objects::Level, centre: [f32; 3], radius: f32) -> ObjectLight {
+    let probe = level.probes().at_sphere(centre, radius);
+    let camera = crate::world::current_camera().unwrap_or_else(|| Camera::of(level.bundle.as_deref()));
+    of_probe(&probe, camera.exposure)
+}
+
+/// The projected shadow uses the same cached sphere probe and display
+/// exposure as the object. Without probe data keep the host's own light.
+pub fn tile_direct_share(centre: [f32; 3], radius: f32) -> Option<f32> {
+    let level = crate::objects::level()?;
+    level.bundle.as_ref()?;
+    Some(direct_share(&level_light(&level, centre, radius)))
+}
+
+/// Facing the key the opposite fill contributes zero, so the fitted
+/// display luminance is ambient plus primary. Only primary is occluded.
+/// The receiver applies its own cosine and the caster its own fade.
+fn direct_share(light: &ObjectLight) -> f32 {
+    let lum = |rgb: [f32; 3]| (0..3).map(|k| rgb[k] * LUMINANCE[k]).sum::<f32>();
+    let key = lum(light.primary);
+    let total = key + lum(light.ambient);
+    if total > 0.0 && total.is_finite() { (key / total).clamp(0.0, 1.0) } else { 0.0 }
 }
 
 /// What a Halo 3 part shows for a white albedo facing unit `n`, lit by
@@ -230,10 +252,23 @@ mod tests {
         let probe = crate::probe::white();
         let l = of_probe(&probe, 1.0);
         assert_eq!(dominant(&probe), [0.0, 0.0, 1.0]);
+        assert_eq!(direct_share(&l), 0.0, "a fallback axis is not a light");
         assert!(close(l.primary, [0.0; 3]), "{:?}", l.primary);
         assert!(close(l.secondary, [0.0; 3]), "{:?}", l.secondary);
         let expected = display(&probe, 1.0, [0.0, 0.0, 1.0]).map(|x| 0.5 * x);
         assert!(close(l.ambient, expected), "{:?} against {expected:?}", l.ambient);
+    }
+
+    #[test]
+    fn full_shadow_preserves_the_fitted_ambient_luminance() {
+        let light = of_probe(&from_above(), 1.0);
+        let share = direct_share(&light);
+        assert!(share > 0.0 && share < 1.0);
+        let luma = |v: [f32; 3]| (0..3).map(|k| v[k] * LUMINANCE[k]).sum::<f32>();
+        let lit = luma(drawn(&light, [0.0, 0.0, 1.0]));
+        let side = luma(drawn(&light, [1.0, 0.0, 0.0]));
+        assert!((lit * (1.0 - share) - side).abs() < 1e-5);
+        assert_eq!(direct_share(&of_probe(&[[0.0; 4]; 4], 1.0)), 0.0);
     }
 
     /// The light follows the level's exposure: a darker camera draws the

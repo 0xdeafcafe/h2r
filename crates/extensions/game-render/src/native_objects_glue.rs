@@ -2234,6 +2234,10 @@ impl native_render::sun_casters::CasterModels for SunModels {
     fn cutouts(&self, definition: u32) -> &[Option<Arc<Cutout>>] {
         self.2.get(&definition).map_or(&[], |c| c.cutouts())
     }
+
+    fn tile_direct_share(&self, centre: [f32; 3], radius: f32) -> f32 {
+        h3_render::object_light::tile_direct_share(centre, radius).unwrap_or(1.0)
+    }
 }
 
 /// The map open for model loads.

@@ -142,6 +142,13 @@ The fit (**S**; retail has no Halo 2 object on a Halo 3 level). `D(n) = to_scree
 | primary, its direction | `max(D(d) − D(side), 0) / 2`, travelling `−d` |
 | secondary, its direction | `max(D(−d) − D(side), 0) / 2`, travelling `d` |
 
+The projected object shadow travels along `−d`. Facing `d`, the opposite
+fill contributes zero. The tile therefore removes at most
+`Y(primary) / (Y(ambient) + Y(primary))` of the display colour, where `Y`
+uses the probe's luminance weights. An ambient-only probe has no directional
+shadow. This is a fit to the two-light record (`object_light::tile_direct_share`).
+The live sun's cascade selection is independent of that fit.
+
 The pass then draws `D` exactly at `d`, `−d` (where it is the brighter) and the sides, and never above white. Not matched: the probe's band 2 between those normals, and the tone curve's bend on a dark albedo (a gamma-2 base map times `D` is Halo 3's colour where the curve is near its slope at black). Tests: `h3-render` `object_light::tests`, `engine` `refresh::tests::{a_level_that_lights_its_objects_writes_its_light_over_the_build, a_record_with_no_sample_is_lit_by_its_level}`.
 
 ## The texture pack
