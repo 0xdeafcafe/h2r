@@ -9,8 +9,6 @@
 //!   spawns name, for `h1_convert`'s Halo 1 sandbox.
 //! - [`coll::convert_collision`] builds a Halo 2 `coll` from a Halo 1 one,
 //!   with BSP physics slots (Havok's view) for scenery.
-//! - [`facets`] reads a converted vehicle's own drive points from its
-//!   `h1mv` entry for the level build's `vehicle.drive` fill.
 //! - [`query`] answers points and rays on either game's collision BSP.
 //! - [`physics`] cuts a collision BSP into its solid convex cells, which
 //!   [`rebuild::physics_model`] writes as a Halo 2 physics model for
@@ -38,7 +36,6 @@ pub mod arsenal;
 pub mod base;
 mod biped_hits;
 pub mod coll;
-pub mod facets;
 pub mod functions;
 pub mod globals_sheet;
 pub mod convert;

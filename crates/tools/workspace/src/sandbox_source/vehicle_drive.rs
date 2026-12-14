@@ -1,33 +1,33 @@
-//! `vehicle.drive`'s writer: a donor's Halo 2 drive refitted onto a
-//! converted vehicle's own body (docs/dev/cross-game-data.md, "Catalogue").
+//! `vehicle.drive`'s writer (docs/dev/cross-game-data.md, "`vehicle.drive`"):
+//! a vehicle whose drive is not at home under the gameplay axis's model
+//! climbs the ladder (`facets.yaml`: bound, `refit`) to a donor of its
+//! type: the gameplay sandbox's vehicle of its role or alias (one of
+//! another type is skipped: a Mongoose aliased to a Ghost takes no hover
+//! drive), else that sandbox's donor of its type
+//! (`donors: { vehicle.type1: vehicle.warthog }`). Games register a reader
+//! of their vehicles' own drive and a maker of their own drive record
+//! ([`tags::facets::Drives`]), each by movement model word, so the build
+//! names no game. For a vehicle of own model `O` under gameplay model `T`:
 //!
-//! A vehicle whose drive is not at home under the gameplay axis's model
-//! climbs the ladder (`facets.yaml`: bound, `refit`) to a donor: the
-//! gameplay sandbox's vehicle of its role or alias, else that sandbox's
-//! donor of its type (`donors: { vehicle.type1: vehicle.warthog }`). A
-//! game registers a reader of its vehicles' own drive
-//! ([`tags::facets::DriveReader`], claimed by the tag's format); a vehicle
-//! no reader claims (a Halo 2 or Halo 3 tag) is left alone. For one a
-//! reader claims, the build writes, at level build:
-//!
-//! | Tag | What |
+//! | Registered | The build writes, at level build |
 //! |---|---|
-//! | the vehicle (`vehi`) | the donor's whole drive, one span from one donor ([`DRIVE_SPAN`], gears included, [`GROUND_SPAN`]), its strengths ([`STRENGTHS`], [`GEAR_STRENGTHS`]) scaled by own mass over the donor's; the type's ground points from the vehicle's own points ([`wheeled`]) |
-//! | its render model (`mode`) | a marker on node 0 per own point, rotated from the point's forward and up |
-//! | its physics model (`phmo`) | its own bodies, the mass the vehicle's own (bodies and inertia scaled alike) |
+//! | a reader for `O` (refit: a converted vehicle under Halo 2's drive) | the vehicle (`vehi`): the donor's whole drive, one span from one donor ([`DRIVE_SPAN`], gears included, [`GROUND_SPAN`]), its strengths ([`STRENGTHS`], [`GEAR_STRENGTHS`]) scaled by own mass over the donor's, the type's ground points from the vehicle's own points ([`wheeled`]); its render model (`mode`): a marker on node 0 per own point, rotated from the point's forward and up; its physics model (`phmo`): the vehicle's own mass (bodies and inertia scaled alike) |
+//! | else a maker for `T` (make: a vehicle with Halo 2's drive under another model's step) | the maker's record, from the vehicle's own ground points (its friction points at their markers, placed through its render model's nodes, radius, powered bit) and its physics model's mass, the tuning the donor's; the vehicle marked as naming it ([`Make`]) |
+//! | neither | a build error naming both missing |
 //!
 //! The reader's source (Halo 1's `h1mv` entry) is never changed. A vehicle
 //! of a type with a writer and no donor is a build error naming it; a type
-//! with no writer yet (tread, hover, flying, turret) is left alone.
+//! with no writer yet (tread, hover, flying, turret) is left alone, as is
+//! a vehicle the reader finds no own drive for.
 
 use std::collections::HashMap;
 
 use tags::defs::{Kind, Record, Str, StructDef, Val, default_record};
-use tags::facets::{DriveKind, DriveReader, OwnDrive};
+use tags::facets::{DriveKind, DriveMaker, DrivePoint, DriveReader, OwnDrive};
 use tags::repo::{LooseTag, Result, TagKey, TagSource};
 
 use super::{FourCC, SandboxSource, def_of, sheets};
-use crate::facets::{Rung, Step};
+use crate::facets::{self, Rung, Step};
 use crate::sandbox::Row;
 
 mod wheeled;
@@ -131,18 +131,61 @@ pub(super) enum Part {
     Mass(f32),
 }
 
-/// One vehicle's fill: the step it records and the root fields it sets.
+/// A made fill: the gameplay model's maker, run on the vehicle when it is
+/// read (it marks the vehicle as naming the record) with the vehicle's
+/// own ground points and its donor.
+#[derive(Clone)]
+pub(super) struct Make {
+    pub maker: &'static dyn DriveMaker,
+    pub own: OwnDrive,
+    pub donor: LooseTag,
+}
+
+/// One vehicle's fill: the step it records, and the root fields it sets
+/// (a refit) or the record it is made to name (a make).
 pub(super) struct Plan {
     pub step: Step,
     pub fields: Vec<(String, Val)>,
+    pub make: Option<Make>,
 }
 
-/// Every vehicle's fill and the model tags they change, planned when the
-/// source opens.
+/// Every vehicle's fill, the model tags they change and the tags made for
+/// them, planned when the source opens.
 #[derive(Default)]
 pub(super) struct Plans {
     pub vehicles: HashMap<TagKey, Plan>,
     pub parts: HashMap<TagKey, (TagKey, Part)>,
+    pub made: HashMap<TagKey, LooseTag>,
+}
+
+/// A text string field's value.
+fn text(v: Option<&Val>) -> Option<String> {
+    match v {
+        Some(Val::String(Str::Text(s))) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// An integer field's value.
+fn int(v: Option<&Val>) -> Option<i64> {
+    match v {
+        Some(Val::Int(i)) => Some(*i),
+        Some(Val::Enum(i)) => Some(i64::from(*i)),
+        _ => None,
+    }
+}
+
+/// A block field's elements (none for an empty or absent block).
+fn elements(v: Option<&Val>) -> Vec<Record> {
+    match v {
+        Some(Val::Block(b)) => b.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// A Halo 2-form vehicle's type (`vehicle_type`, `vehi +0x1f0`).
+fn vehicle_kind(rec: &Record) -> Option<DriveKind> {
+    int(rec.get("vehicle_type")).and_then(|w| u16::try_from(w).ok()).and_then(DriveKind::from_word)
 }
 
 /// What a type's writer gives: the root fields of its ground points and
@@ -208,11 +251,10 @@ fn donor_span(donor: &Record, by: f32) -> std::result::Result<Vec<(String, Val)>
 impl<S: TagSource> SandboxSource<S> {
     /// Plans each `vehicle.drive` fill of the ladder's steps (module docs):
     /// a step with a donor, or one whose role the gameplay sandbox has no
-    /// object for (the type's donor then).
+    /// object for (the type's donor then). A vehicle whose own model has
+    /// no reader and whose gameplay model has no maker fails the build,
+    /// naming the reader missing.
     pub(super) fn plan_drives(&mut self) -> Result<()> {
-        if self.drive_readers.is_empty() {
-            return Ok(());
-        }
         let steps: Vec<Step> = self
             .steps
             .iter()
@@ -221,23 +263,50 @@ impl<S: TagSource> SandboxSource<S> {
             .collect();
         for step in steps {
             let Some(tag) = self.inner.read(&step.object)? else { continue };
-            let Some(format) = tag.tree().map(|t| t.format) else { continue };
-            let Some(reader) = self.drive_readers.iter().copied().find(|r| r.claims(format)) else {
+            if tag.tree().is_none() {
                 continue;
-            };
-            let own = self.own_drive(reader, &tag)?;
-            let Some(own) = own else { continue };
-            // One writer per type; the others are later slices.
-            let write: fn(&Record, &OwnDrive, &[f32; 3], &[f32; 4]) -> std::result::Result<Points, String> =
-                match own.kind {
-                    DriveKind::Wheeled => wheeled::points,
-                    _ => continue,
-                };
-            let step = self.drive_donor(step, own.kind)?;
-            let plan = self.plan_drive(&tag, &own, step, write)?;
-            self.drives.vehicles.insert(tag.key.clone(), plan);
+            }
+            let (own_model, target) = self.drive_models(&step.object, &step.sandbox);
+            if let Some(reader) = self.drive_set.reader(&own_model) {
+                let Some(own) = self.own_drive(reader, &tag)? else { continue };
+                // One writer per type; the others are later slices.
+                let write: fn(&Record, &OwnDrive, &[f32; 3], &[f32; 4]) -> std::result::Result<Points, String> =
+                    match own.kind {
+                        DriveKind::Wheeled => wheeled::points,
+                        _ => continue,
+                    };
+                let step = self.drive_donor(step, own.kind)?;
+                let plan = self.plan_drive(&tag, &own, step, write)?;
+                self.drives.vehicles.insert(tag.key.clone(), plan);
+            } else if let Some(maker) = self.drive_set.maker(&target) {
+                let rec = self.rec_of(&tag)?;
+                // One maker per type; the others are later slices.
+                let Some(kind @ DriveKind::Wheeled) = vehicle_kind(&rec) else { continue };
+                let own = self.ground_points(&tag, &rec, kind)?;
+                let step = self.drive_donor(step, kind)?;
+                let plan = self.plan_make(&tag, maker, own, step)?;
+                self.drives.vehicles.insert(tag.key.clone(), plan);
+            } else {
+                return Err(self.fail(
+                    &step.object,
+                    format!(
+                        "{FACET}: no drive reader is registered for its own model {own_model:?}, nor a drive maker for the gameplay's {target:?} (`tags::facets`, registered at start by the game's crate)"
+                    ),
+                ));
+            }
         }
         Ok(())
+    }
+
+    /// The movement model words of `object`'s own sandbox and of the
+    /// gameplay axis's sandbox `axis` (empty when it has none).
+    fn drive_models(&self, object: &TagKey, axis: &str) -> (String, String) {
+        let Some(x) = self.resolved.provider(axis).or_else(|| self.resolved.get(axis)) else {
+            return (String::new(), String::new());
+        };
+        let own = facets::owner(&self.resolved, object, x);
+        let word = |s: &crate::sandbox::Sandbox| facets::model(s, "gameplay").map(|g| g.word().to_owned()).unwrap_or_default();
+        (word(own), word(x))
     }
 
     fn own_drive(&mut self, reader: &'static dyn DriveReader, tag: &LooseTag) -> Result<Option<OwnDrive>> {
@@ -246,12 +315,27 @@ impl<S: TagSource> SandboxSource<S> {
         own.map_err(|e| self.fail(&tag.key, format!("{FACET}: {e}")))
     }
 
-    /// The step with its donor: the ladder's, else the gameplay sandbox's
-    /// donor of the vehicle's type (`donors.vehicle.type<N>`). None is an
-    /// error naming the vehicle.
-    fn drive_donor(&self, mut step: Step, kind: DriveKind) -> Result<Step> {
-        if step.donor.is_some() {
-            return Ok(step);
+    /// A donor's type: its own model's reader's, else its `vehicle_type`.
+    fn donor_kind(&mut self, donor: &TagKey, axis: &str) -> Result<Option<DriveKind>> {
+        let Some(tag) = self.inner.read(donor)? else { return Ok(None) };
+        let (model, _) = self.drive_models(donor, axis);
+        if let Some(reader) = self.drive_set.reader(&model) {
+            return Ok(self.own_drive(reader, &tag)?.map(|o| o.kind));
+        }
+        Ok(vehicle_kind(&self.rec_of(&tag)?))
+    }
+
+    /// The step with its donor: the ladder's when it is of the vehicle's
+    /// type (a role or alias of another type is skipped: a Mongoose aliased
+    /// to a Ghost takes no hover drive), else the gameplay sandbox's donor
+    /// of the vehicle's type (`donors.vehicle.type<N>`). None is an error
+    /// naming the vehicle, as is a type donor of another type.
+    fn drive_donor(&mut self, mut step: Step, kind: DriveKind) -> Result<Step> {
+        if let Some(d) = step.donor.clone() {
+            if self.donor_kind(&d, &step.sandbox)? == Some(kind) {
+                return Ok(step);
+            }
+            step.donor = None;
         }
         let row = format!("vehicle.type{}", kind.word());
         let x = self.resolved.provider(&step.sandbox).or_else(|| self.resolved.get(&step.sandbox));
@@ -266,14 +350,103 @@ impl<S: TagSource> SandboxSource<S> {
             return Err(self.fail(
                 &step.object,
                 format!(
-                    "{FACET} ({}): no donor: sandbox {} has no vehicle for the role or its alias, and no donors.{row}",
+                    "{FACET} ({}): no donor: sandbox {} has no vehicle of its type for the role or its alias, and no donors.{row}",
                     step.role, step.sandbox
                 ),
             ));
         };
+        let got = self.donor_kind(&donor, &step.sandbox)?;
+        if got != Some(kind) {
+            return Err(self.fail(
+                &step.object,
+                format!(
+                    "{FACET} ({}): donors.{row} of sandbox {} is {donor}, of type {:?}",
+                    step.role,
+                    step.sandbox,
+                    got.map(DriveKind::word)
+                ),
+            ));
+        }
         step.rung = Rung::Donor;
         step.donor = Some(donor);
         Ok(step)
+    }
+
+    /// A Halo 2-form vehicle's own ground points: each friction point at
+    /// its marker, placed in the object through its render model's nodes,
+    /// its radius, powered when its powered bit is set (ground friction)
+    /// and steering when a turning bit is; its physics model's mass; its
+    /// render model's node 0. A friction point whose marker the render
+    /// model lacks is an error naming it.
+    fn ground_points(&mut self, tag: &LooseTag, rec: &Record, kind: DriveKind) -> Result<OwnDrive> {
+        let key = tag.key.clone();
+        let fail = |s: &Self, why: String| s.fail(&key, format!("{FACET}: {why}"));
+        let friction = elements(rec.get(wheeled::FRICTION_POINTS));
+        if friction.is_empty() {
+            return Err(fail(self, "it has no friction points".into()));
+        }
+        let (mode, phmo) = self.model_tags(tag)?;
+        let mode = mode.ok_or_else(|| fail(self, "it has no render model for its friction points' markers".into()))?;
+        let phmo = phmo.ok_or_else(|| fail(self, "it has no physics model".into()))?;
+        let mass = self.model_mass(&phmo)?.ok_or_else(|| fail(self, format!("its physics model {phmo} has no mass")))?;
+        let mode_tag =
+            self.inner.read(&mode)?.ok_or_else(|| fail(self, format!("its render model {mode} is not in the store")))?;
+        let mode_rec = self.rec_of(&mode_tag)?;
+        let nodes = elements(mode_rec.get("nodes"));
+        let groups = elements(mode_rec.get("marker_groups"));
+        let mut points = Vec::with_capacity(friction.len());
+        for (i, p) in friction.iter().enumerate() {
+            let name =
+                text(p.get("marker_name")).ok_or_else(|| fail(self, format!("friction point {i} names no marker")))?;
+            let marker = groups
+                .iter()
+                .find(|g| text(g.get("name")).as_deref() == Some(name.as_str()))
+                .and_then(|g| elements(g.get("markers")).into_iter().next())
+                .ok_or_else(|| fail(self, format!("friction point {i}: its render model {mode} has no marker {name}")))?;
+            let t = floats(marker.get("translation")).filter(|v| v.len() == 3).map_or([0.0; 3], |v| [v[0], v[1], v[2]]);
+            let node = int(marker.get("node")).unwrap_or(0);
+            let (nt, nq) =
+                node_pose(&nodes, node).map_err(|e| fail(self, format!("friction point {i} ({name}): {mode}: {e}")))?;
+            let r = rotate(&nq, t);
+            let flags = match p.get("flags") {
+                Some(Val::Flags(f)) => *f,
+                _ => 0,
+            };
+            points.push(DrivePoint {
+                name,
+                position: [nt[0] + r[0], nt[1] + r[1], nt[2] + r[2]],
+                forward: [1.0, 0.0, 0.0],
+                up: [0.0, 0.0, 1.0],
+                radius: float(p.get("radius")).unwrap_or(0.0),
+                powered: flags & wheeled::POWERED != 0,
+                steers: flags & (wheeled::FRONT_TURNING | wheeled::REAR_TURNING) != 0,
+            });
+        }
+        let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
+        Ok(OwnDrive { kind, mass, points, root_node })
+    }
+
+    /// A made fill: the maker run once now, for its errors and the tags it
+    /// adds (served by the source); again on the vehicle when it is read.
+    fn plan_make(&mut self, tag: &LooseTag, maker: &'static dyn DriveMaker, own: OwnDrive, step: Step) -> Result<Plan> {
+        let donor_key = step.donor.clone().expect("drive_donor gives a donor");
+        let donor = self
+            .inner
+            .read(&donor_key)?
+            .ok_or_else(|| self.fail(&tag.key, format!("{FACET} from {donor_key}: the donor is not in the store")))?;
+        let mut probe = tag.clone();
+        let inner = &mut self.inner;
+        let made = maker.make(&mut probe, &own, &donor, &mut |k| inner.read(k));
+        let made = made.map_err(|e| self.fail(&tag.key, format!("{FACET} from {donor_key}: {e}")))?;
+        for t in made {
+            if let Some(other) = self.drives.made.get(&t.key)
+                && *other != t
+            {
+                return Err(self.fail(&tag.key, format!("{FACET}: {} is made for another vehicle too", t.key)));
+            }
+            self.drives.made.insert(t.key.clone(), t);
+        }
+        Ok(Plan { step, fields: Vec::new(), make: Some(Make { maker, own, donor }) })
     }
 
     /// A vehicle's model tags: its render model and physics model.
@@ -348,7 +521,7 @@ impl<S: TagSource> SandboxSource<S> {
         fields.extend(points.fields);
         self.plan_part(&key, mode, Part::Markers(points.markers))?;
         self.plan_part(&key, phmo, Part::Mass(own.mass))?;
-        Ok(Plan { step, fields })
+        Ok(Plan { step, fields, make: None })
     }
 
     /// Records a model tag's change; two vehicles sharing the tag must ask
@@ -367,8 +540,17 @@ impl<S: TagSource> SandboxSource<S> {
     /// tag.
     pub(super) fn vehicle_drive(&mut self, tag: LooseTag) -> Result<(LooseTag, Option<Step>)> {
         let Some(plan) = self.drives.vehicles.get(&tag.key) else { return Ok((tag, None)) };
-        let (step, fields) = (plan.step.clone(), plan.fields.clone());
+        let (step, fields, make) = (plan.step.clone(), plan.fields.clone(), plan.make.clone());
         let key = tag.key.clone();
+        if let Some(m) = make {
+            // The maker marks the vehicle as naming its record; the record
+            // itself was made when planned (`Plans::made`).
+            let mut tag = tag;
+            let inner = &mut self.inner;
+            let made = m.maker.make(&mut tag, &m.own, &m.donor, &mut |k| inner.read(k));
+            made.map_err(|e| self.fail(&key, format!("{FACET}: {e}")))?;
+            return Ok((tag, Some(step)));
+        }
         let mut rec = self.rec_of(&tag)?;
         let mut changed = false;
         for (name, v) in fields {
@@ -509,4 +691,42 @@ pub(super) fn rotate(q: &[f32; 4], v: [f32; 3]) -> [f32; 3] {
 pub(super) fn in_node_zero(p: [f32; 3], t0: &[f32; 3], q0: &[f32; 4]) -> [f32; 3] {
     let inv = [-q0[0], -q0[1], -q0[2], q0[3]];
     rotate(&inv, [p[0] - t0[0], p[1] - t0[1], p[2] - t0[2]])
+}
+
+/// The product of two unit quaternions (`i, j, k, w`): `b` then `a`.
+fn quat_mul(a: &[f32; 4], b: &[f32; 4]) -> [f32; 4] {
+    let (ax, ay, az, aw) = (a[0], a[1], a[2], a[3]);
+    let (bx, by, bz, bw) = (b[0], b[1], b[2], b[3]);
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
+/// Node `i`'s default place in the object: its translation and rotation
+/// through its parents (`parent_index`, `translation`, `orientation`; an
+/// all-zero orientation is the identity). A node out of range or a loop is
+/// an error.
+pub(super) fn node_pose(nodes: &[Record], i: i64) -> std::result::Result<([f32; 3], [f32; 4]), String> {
+    let (mut t, mut q) = ([0.0f32; 3], [0.0f32, 0.0, 0.0, 1.0]);
+    let mut at = i;
+    let mut seen = 0;
+    while at >= 0 {
+        let n = usize::try_from(at).ok().and_then(|a| nodes.get(a)).ok_or_else(|| format!("no node {at}"))?;
+        seen += 1;
+        if seen > nodes.len() {
+            return Err(format!("node {i}'s parents loop"));
+        }
+        let nt = floats(n.get("translation")).filter(|v| v.len() == 3).map_or([0.0; 3], |v| [v[0], v[1], v[2]]);
+        let nq = floats(n.get("orientation"))
+            .filter(|v| v.len() == 4 && v.iter().any(|x| *x != 0.0))
+            .map_or([0.0, 0.0, 0.0, 1.0], |v| [v[0], v[1], v[2], v[3]]);
+        let r = rotate(&nq, t);
+        t = [nt[0] + r[0], nt[1] + r[1], nt[2] + r[2]];
+        q = quat_mul(&nq, &q);
+        at = int(n.get("parent_index")).unwrap_or(-1);
+    }
+    Ok((t, q))
 }

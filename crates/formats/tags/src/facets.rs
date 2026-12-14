@@ -1,16 +1,22 @@
-//! Facet readers a game registers, in neutral terms
-//! (docs/dev/cross-game-data.md, "How a converter fills it").
+//! Facet readers and makers a game registers, in neutral terms
+//! (docs/dev/cross-game-data.md, "`vehicle.drive`").
 //!
-//! The level build (`workspace::sandbox_source`) asks a registered reader
-//! for what a converted object carries of its own: [`DriveReader`] gives a
-//! vehicle's own drive points and mass for `vehicle.drive`, which the build
-//! refits a donor's Halo 2 drive onto. A game registers its reader at start
-//! ([`register_drive`]); a reader claims the tags of its source format, so
-//! nothing here names a game.
+//! The level build (`workspace::sandbox_source`) fills `vehicle.drive` in
+//! either direction between Halo 2's drive fields and a model that keeps
+//! its own drive record:
+//!
+//! | Registered | Answers | For |
+//! |---|---|---|
+//! | [`DriveReader`] | a vehicle's own drive points and mass, from its model's own record | a vehicle of that model under another gameplay: Halo 2's drive refitted onto its points |
+//! | [`DriveMaker`] | the model's own record for a vehicle that has none, from its Halo 2 ground points and a donor of the model | a Halo 2-form vehicle under that model's gameplay |
+//!
+//! Each is keyed by a movement model word (the sandbox files' `movement`),
+//! so nothing here or in the build names a game. A game registers both at
+//! start ([`register_drive`], [`register_drive_maker`]).
 
 use std::sync::RwLock;
 
-use crate::repo::{LooseTag, Result, TagFormat, TagKey};
+use crate::repo::{LooseTag, Result, TagKey};
 
 /// A vehicle's type of drive, in the order both Halo 1's type word and
 /// Halo 2's `vehicle_type` (`vehi +0x1f0`) number them.
@@ -78,34 +84,83 @@ pub struct OwnDrive {
     pub mass: f32,
     /// Its ground points, in its own order.
     pub points: Vec<DrivePoint>,
+    /// The name of its model's node 0, which the points are placed against
+    /// (empty when not known).
+    pub root_node: String,
 }
 
-/// A game's reader of its converted vehicles' own drive.
+/// Reads a tag through the build's source.
+pub type ReadTag<'a> = dyn FnMut(&TagKey) -> Result<Option<LooseTag>> + 'a;
+
+/// A model's reader of its vehicles' own drive.
 pub trait DriveReader: Send + Sync {
-    /// Whether it reads vehicles of `format`.
-    fn claims(&self, format: TagFormat) -> bool;
-    /// The own drive of `vehicle` (a `vehi` of a claimed format), reading
-    /// any tag it names through `read`; `None` when the vehicle carries
-    /// none (no physics of its own).
-    fn read(
+    /// The movement model word whose vehicles it reads (`halo1`).
+    fn model(&self) -> &'static str;
+    /// The own drive of `vehicle`, reading any tag it names through
+    /// `read`; `None` when the vehicle carries none (no physics of its own).
+    fn read(&self, vehicle: &LooseTag, read: &mut ReadTag<'_>) -> std::result::Result<Option<OwnDrive>, String>;
+}
+
+/// A model's maker of its own drive record for a vehicle that has none.
+pub trait DriveMaker: Send + Sync {
+    /// The movement model word it makes records for (`halo1`).
+    fn model(&self) -> &'static str;
+    /// The record for `vehicle` (whose own ground points and mass are
+    /// `own`), its tuning from `donor`, a vehicle of the model: the tags
+    /// to add to the build. It marks `vehicle` as naming them.
+    fn make(
         &self,
-        vehicle: &LooseTag,
-        read: &mut dyn FnMut(&TagKey) -> Result<Option<LooseTag>>,
-    ) -> std::result::Result<Option<OwnDrive>, String>;
+        vehicle: &mut LooseTag,
+        own: &OwnDrive,
+        donor: &LooseTag,
+        read: &mut ReadTag<'_>,
+    ) -> std::result::Result<Vec<LooseTag>, String>;
 }
 
 static DRIVES: RwLock<Vec<&'static dyn DriveReader>> = RwLock::new(Vec::new());
+static MAKERS: RwLock<Vec<&'static dyn DriveMaker>> = RwLock::new(Vec::new());
 
-/// Adds `reader` to the registry; registering the same reader twice
-/// keeps one.
+/// Adds `reader` to the registry; one already registered for its model is
+/// kept.
 pub fn register_drive(reader: &'static dyn DriveReader) {
     let mut all = DRIVES.write().unwrap_or_else(|e| e.into_inner());
-    if !all.iter().any(|r| std::ptr::addr_eq(*r, reader)) {
+    if !all.iter().any(|r| r.model() == reader.model()) {
         all.push(reader);
     }
 }
 
-/// The registered drive readers, in registration order.
-pub fn drive_readers() -> Vec<&'static dyn DriveReader> {
-    DRIVES.read().unwrap_or_else(|e| e.into_inner()).clone()
+/// Adds `maker` to the registry; one already registered for its model is
+/// kept.
+pub fn register_drive_maker(maker: &'static dyn DriveMaker) {
+    let mut all = MAKERS.write().unwrap_or_else(|e| e.into_inner());
+    if !all.iter().any(|m| m.model() == maker.model()) {
+        all.push(maker);
+    }
+}
+
+/// The registered readers and makers.
+#[derive(Clone, Default)]
+pub struct Drives {
+    pub readers: Vec<&'static dyn DriveReader>,
+    pub makers: Vec<&'static dyn DriveMaker>,
+}
+
+impl Drives {
+    /// The reader for model `word`.
+    pub fn reader(&self, word: &str) -> Option<&'static dyn DriveReader> {
+        self.readers.iter().copied().find(|r| r.model() == word)
+    }
+
+    /// The maker for model `word`.
+    pub fn maker(&self, word: &str) -> Option<&'static dyn DriveMaker> {
+        self.makers.iter().copied().find(|m| m.model() == word)
+    }
+}
+
+/// What the process has registered.
+pub fn drives() -> Drives {
+    Drives {
+        readers: DRIVES.read().unwrap_or_else(|e| e.into_inner()).clone(),
+        makers: MAKERS.read().unwrap_or_else(|e| e.into_inner()).clone(),
+    }
 }

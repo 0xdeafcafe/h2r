@@ -84,9 +84,11 @@ donors:
   # (`vehicle.drive`, workspace::sandbox_source::vehicle_drive).
   vehicle.type1: vehicle.warthog
 # This sandbox's vehicles carry Halo 2's drive fields, which Halo 2's
-# vehicle update runs under any gameplay: their drive is at home in each.
+# and Halo 3's gameplay run: their drive is at home in both. Under Halo
+# 1's gameplay a wheeled one gets an `h1mv` record made from its own
+# friction points and Halo 1's Warthog's tuning (`vehicle.drive`).
 homes:
-  vehicle.drive: [halo1, halo2, halo3]
+  vehicle.drive: [halo2, halo3]
 roles:
   # Roles Halo 1 and Halo 2 share.
   weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle' }

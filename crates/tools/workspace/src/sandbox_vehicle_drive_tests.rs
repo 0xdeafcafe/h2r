@@ -1,14 +1,16 @@
 //! A mix's converted wheeled vehicle under another game's gameplay takes
-//! a donor's Halo 2 drive refitted onto its own ground points
-//! (`vehicle.drive`, `sandbox_source::vehicle_drive`). On invented tags
-//! and an invented drive reader; no game data.
+//! a donor's Halo 2 drive refitted onto its own ground points, and a Halo
+//! 2-form one under a converted game's gameplay gets that game's record
+//! made from its own friction points (`vehicle.drive`,
+//! `sandbox_source::vehicle_drive`). On invented tags and an invented
+//! drive reader and maker; no game data.
 
 use std::collections::BTreeSet;
 
 use map::FourCC;
 use tags::defs::{Record, Str, Target, Val, decode, default_record, encode_as};
-use tags::facets::{DriveKind, DrivePoint, DriveReader, OwnDrive};
-use tags::repo::{Body, LooseTag, RawRes, Region, TagFormat, TagKey, TagSource};
+use tags::facets::{DriveKind, DriveMaker, DrivePoint, DriveReader, Drives, OwnDrive, ReadTag};
+use tags::repo::{Body, LooseTag, Node, RawRes, Region, TagFormat, TagKey, TagSource, Tree};
 use vfs::level_map::Mix;
 
 use crate::edit::def_of;
@@ -61,24 +63,68 @@ fn jeep_points() -> Vec<DrivePoint> {
 const OWN_MASS: f32 = 1200.0;
 const DONOR_MASS: f32 = 3000.0;
 
-/// The invented game's reader: every vehicle of Halo 1's format is the jeep.
+/// The invented game's reader (model `halo1`): a vehicle of Halo 1's
+/// format is the jeep (one with `ghost` in its path a hover vehicle); any
+/// other carries no own drive, as a vehicle with no entry.
 struct Jeep;
 
-fn readers() -> Vec<&'static dyn DriveReader> {
+/// The invented game's maker (model `halo1`): a `drvr` tag at the
+/// vehicle's path holding the own points' places and mass, and the vehicle
+/// marked with [`MADE_MARK`] at `+0xa4`; a donor not of Halo 1's format is
+/// an error.
+struct Maker;
+
+const MADE_MARK: u32 = 0x5245_5644;
+
+fn readers() -> Drives {
     let jeep: &'static dyn DriveReader = &Jeep;
-    vec![jeep]
+    Drives { readers: vec![jeep], makers: Vec::new() }
+}
+
+fn both() -> Drives {
+    let maker: &'static dyn DriveMaker = &Maker;
+    Drives { makers: vec![maker], ..readers() }
 }
 
 impl DriveReader for Jeep {
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo1
+    fn model(&self) -> &'static str {
+        "halo1"
     }
-    fn read(
+    fn read(&self, vehicle: &LooseTag, _: &mut ReadTag<'_>) -> Result<Option<OwnDrive>, String> {
+        if vehicle.tree().map(|t| t.format) != Some(TagFormat::Halo1) {
+            return Ok(None);
+        }
+        let kind = if vehicle.key.path.contains("ghost") { DriveKind::Hover } else { DriveKind::Wheeled };
+        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points: jeep_points(), root_node: String::new() }))
+    }
+}
+
+impl DriveMaker for Maker {
+    fn model(&self) -> &'static str {
+        "halo1"
+    }
+    fn make(
         &self,
-        _: &LooseTag,
-        _: &mut dyn FnMut(&TagKey) -> tags::repo::Result<Option<LooseTag>>,
-    ) -> Result<Option<OwnDrive>, String> {
-        Ok(Some(OwnDrive { kind: DriveKind::Wheeled, mass: OWN_MASS, points: jeep_points() }))
+        vehicle: &mut LooseTag,
+        own: &OwnDrive,
+        donor: &LooseTag,
+        _: &mut ReadTag<'_>,
+    ) -> Result<Vec<LooseTag>, String> {
+        if donor.tree().map(|t| t.format) != Some(TagFormat::Halo1) {
+            return Err(format!("donor {} is not Halo 1's", donor.key));
+        }
+        let mut bytes = own.mass.to_le_bytes().to_vec();
+        for p in &own.points {
+            for x in p.position.into_iter().chain([p.radius, if p.powered { 1.0 } else { 0.0 }]) {
+                bytes.extend(x.to_le_bytes());
+            }
+        }
+        let Body::Tree(t) = &mut vehicle.body else { return Err("an alias".into()) };
+        t.nodes[0].bytes[0xa4..0xa8].copy_from_slice(&MADE_MARK.to_le_bytes());
+        let count = bytes.len() as u32;
+        let node = Node { bytes, count, size: 1, align: 4, fields: Vec::new() };
+        let tree = Tree { nodes: vec![node], ..Default::default() };
+        Ok(vec![LooseTag { key: k(b"drvr", &vehicle.key.path), body: Body::Tree(tree) }])
     }
 }
 
@@ -344,7 +390,8 @@ fn a_jeep_with_no_donor_is_an_error_and_the_type_donor_gives_one() {
     assert_eq!((fill.rung, fill.donor.clone()), (Rung::Donor, Some(f.warthog.clone())));
 }
 
-/// A vehicle of Halo 2's format (no reader claims it) is left alone, as is
+/// A vehicle its own model's reader finds no own drive for (one of Halo
+/// 2's format, as a converted vehicle with no entry) is left alone, as is
 /// its model; so is the jeep under its own gameplay.
 #[test]
 fn a_halo_2_format_vehicle_and_a_vehicle_at_home_are_left_alone() {
@@ -372,4 +419,155 @@ fn a_halo_2_format_vehicle_and_a_vehicle_at_home_are_left_alone() {
         .unwrap();
     assert_eq!(src.read(&jeep).unwrap().unwrap(), stored);
     assert!(src.applied().fills.is_empty());
+}
+
+/// Halo 2's buggy (`v\buggy`, type 1): four friction points, the front pair
+/// powered, each at a marker on node 0 of its render model (node 0 half a
+/// unit up), and its physics model's mass 900.
+fn buggy() -> (TagKey, Vec<LooseTag>) {
+    let key = k(b"vehi", r"v\buggy");
+    let hlmt = k(b"hlmt", r"v\buggy");
+    let marks = [("fl", [0.75, 0.5, -0.25], true), ("fr", [0.75, -0.5, -0.25], true), ("bl", [-1.0, 0.5, -0.25], false), ("br", [-1.0, -0.5, -0.25], false)];
+    let def = def_of(FourCC(*b"vehi")).unwrap();
+    let point_def = def.child("friction_points").unwrap();
+    let vehi = tag(b"vehi", &key, TagFormat::Halo2, |r| {
+        r.set("unit.obje.model", reference(&hlmt)).unwrap();
+        r.set("vehicle_type", Val::Enum(1)).unwrap();
+        let points = marks
+            .iter()
+            .map(|(name, _, powered)| {
+                let mut p = default_record(point_def);
+                p.set("marker_name", Val::String(Str::Text((*name).into()))).unwrap();
+                p.set("flags", Val::Flags(if *powered { 0x6 } else { 0x8 })).unwrap();
+                p.set("radius", Val::Float(0.375)).unwrap();
+                p
+            })
+            .collect();
+        r.set("friction_points", Val::Block(points)).unwrap();
+    });
+    let mut tags = model(r"v\buggy", 900.0);
+    let mode_def = def_of(FourCC(*b"mode")).unwrap();
+    let (node_def, group_def) = (mode_def.child("nodes").unwrap(), mode_def.child("marker_groups").unwrap());
+    let marker_def = group_def.child("markers").unwrap();
+    let mode = tag(b"mode", &k(b"mode", r"v\buggy"), TagFormat::Halo2, |r| {
+        let mut node = default_record(node_def);
+        node.set("name", Val::String(Str::Text("frame".into()))).unwrap();
+        node.set("parent_index", Val::Int(-1)).unwrap();
+        node.set("translation", Val::floats(&[0.0, 0.0, 0.5])).unwrap();
+        r.set("nodes", Val::Block(vec![node])).unwrap();
+        let groups = marks
+            .iter()
+            .map(|(name, at, _)| {
+                let mut m = default_record(marker_def);
+                m.set("node", Val::Int(0)).unwrap();
+                m.set("translation", Val::floats(at)).unwrap();
+                let mut g = default_record(group_def);
+                g.set("name", Val::String(Str::Text((*name).into()))).unwrap();
+                g.set("markers", Val::Block(vec![m])).unwrap();
+                g
+            })
+            .collect();
+        r.set("marker_groups", Val::Block(groups)).unwrap();
+    });
+    tags.retain(|t| t.key.group != FourCC(*b"mode"));
+    tags.push(mode);
+    tags.push(vehi);
+    (key, tags)
+}
+
+/// `bb`'s gameplay with `aa`'s vehicles: the buggy under Halo 1's.
+fn gameplay_bb() -> Mix {
+    Mix { vehicles: "aa".into(), gameplay: "bb".into(), ..mix() }
+}
+
+const AA_BUGGY: &str = "roles:\n  vehicle.mongoose: { group: vehi, path: 'v\\buggy' }\n";
+
+/// The fixture with the buggy and a Halo 1 ghost (`b\ghost`, hover).
+fn buggy_source(bb: &str, drives: Drives) -> (Fixture, TagKey, tags::repo::Result<SandboxSource<Mem>>) {
+    let mut f = fixture();
+    let (buggy, tags) = buggy();
+    f.tags.extend(tags);
+    f.tags.push(tag(b"vehi", &k(b"vehi", r"b\ghost"), TagFormat::Halo1, |_| {}));
+    let held: BTreeSet<TagKey> = f.tags.iter().map(|t| t.key.clone()).collect();
+    let set = vec![sandbox("aa", "", "halo2", AA_BUGGY), sandbox("bb", r"b\", "halo1", bb)];
+    let mut r = resolve(set, &held).unwrap();
+    let m = gameplay_bb();
+    r.add_mix(&m).unwrap();
+    let src = SandboxSource::new_with_drives(Mem(f.tags.clone()), r, &m.id(), f.scnr.clone(), f.matg.clone(), drives);
+    (f, buggy, src)
+}
+
+fn floats_of(tag: &LooseTag) -> Vec<f32> {
+    tag.tree().unwrap().nodes[0].bytes.chunks_exact(4).map(|w| f32::from_le_bytes([w[0], w[1], w[2], w[3]])).collect()
+}
+
+/// Under Halo 1's gameplay the buggy gets the maker's record: its own
+/// mass, and its friction points at their markers through node 0, their
+/// radius and powered bit; it is marked as naming it, and the fill is
+/// listed by role from the jeep.
+#[test]
+fn a_halo_2_buggy_under_halo_1s_gameplay_gets_a_record_of_its_own_points() {
+    let bb = "roles:\n  vehicle.mongoose: { group: vehi, path: 'b\\jeep' }\n";
+    let (f, buggy, src) = buggy_source(bb, both());
+    let mut src = src.unwrap();
+    let record = k(b"drvr", r"v\buggy");
+    assert!(src.keys().contains(&record));
+    let made = src.read(&record).unwrap().expect("the made record");
+    let want = [
+        900.0, 0.75, 0.5, 0.25, 0.375, 1.0, 0.75, -0.5, 0.25, 0.375, 1.0, -1.0, 0.5, 0.25, 0.375, 0.0, -1.0, -0.5, 0.25,
+        0.375, 0.0,
+    ];
+    assert_eq!(floats_of(&made), want);
+    let out = src.read(&buggy).unwrap().unwrap();
+    let mark = &out.tree().unwrap().nodes[0].bytes[0xa4..0xa8];
+    assert_eq!(u32::from_le_bytes(mark.try_into().unwrap()), MADE_MARK);
+    let fills: Vec<_> = src.applied().fills.iter().filter(|s| s.facet == "vehicle.drive").collect();
+    assert_eq!(fills.len(), 1);
+    assert_eq!((fills[0].rung, fills[0].donor.clone()), (Rung::Role, Some(f.jeep.clone())));
+    // The Halo 1 jeep under its own gameplay is left alone (at home).
+    assert!(src.applied().fills.iter().all(|s| s.object != f.jeep));
+}
+
+/// An alias of another type (the Mongoose's to a hover Ghost) is skipped
+/// for the type donor (`donors.vehicle.type1`); with none, the build fails
+/// naming the buggy.
+#[test]
+fn an_alias_of_another_type_is_skipped_for_the_type_donor() {
+    let ghost = "aliases:\n  vehicle.mongoose: vehicle.ghost\nroles:\n  vehicle.ghost: { group: vehi, path: 'b\\ghost' }\n  vehicle.warthog: { group: vehi, path: 'b\\jeep' }\n";
+    let (_, _, src) = buggy_source(ghost, both());
+    let text = src.err().expect("no wheeled donor").to_string();
+    for want in [r"v\buggy", "vehicle.drive", "no donor", "donors.vehicle.type1"] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    let typed = format!("donors:\n  vehicle.type1: vehicle.warthog\n{ghost}");
+    let (f, buggy, src) = buggy_source(&typed, both());
+    let mut src = src.unwrap();
+    src.read(&buggy).unwrap();
+    let fill = src.applied().fills.iter().find(|s| s.facet == "vehicle.drive").expect("a fill");
+    assert_eq!((fill.rung, fill.donor.clone()), (Rung::Donor, Some(f.jeep.clone())));
+}
+
+/// A vehicle whose own model has no reader and whose gameplay has no maker
+/// fails the build, naming what is missing, both ways.
+#[test]
+fn a_vehicle_with_no_reader_or_maker_registered_is_an_error() {
+    let f = fixture();
+    let held: BTreeSet<TagKey> = f.tags.iter().map(|t| t.key.clone()).collect();
+    let set = vec![sandbox("aa", "", "halo2", AA), sandbox("bb", r"b\", "halo1", BB)];
+    let mut r = resolve(set, &held).unwrap();
+    let m = mix();
+    r.add_mix(&m).unwrap();
+    let err = SandboxSource::new_with_drives(Mem(f.tags.clone()), r, &m.id(), f.scnr.clone(), f.matg.clone(), Drives::default())
+        .err()
+        .expect("no reader");
+    let text = err.to_string();
+    for want in [r"b\jeep", "no drive reader", "\"halo1\""] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    let bb = "roles:\n  vehicle.mongoose: { group: vehi, path: 'b\\jeep' }\n";
+    let (_, _, src) = buggy_source(bb, readers());
+    let text = src.err().expect("no maker").to_string();
+    for want in [r"v\buggy", "\"halo2\"", "drive maker", "\"halo1\""] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
 }

@@ -21,9 +21,9 @@ pub(super) const FRICTION_POINTS: &str = "friction_points";
 
 /// Friction point flags (`vehi +0x2f0 +0x4`).
 const GETS_DAMAGE_FROM_REGION: u32 = 1 << 0;
-const POWERED: u32 = 1 << 1;
-const FRONT_TURNING: u32 = 1 << 2;
-const REAR_TURNING: u32 = 1 << 3;
+pub(super) const POWERED: u32 = 1 << 1;
+pub(super) const FRONT_TURNING: u32 = 1 << 2;
+pub(super) const REAR_TURNING: u32 = 1 << 3;
 const CAN_BE_DESTROYED: u32 = 1 << 5;
 /// The bits a point takes from its own point or that name a region.
 const OWN_BITS: u32 = GETS_DAMAGE_FROM_REGION | POWERED | FRONT_TURNING | REAR_TURNING | CAN_BE_DESTROYED;

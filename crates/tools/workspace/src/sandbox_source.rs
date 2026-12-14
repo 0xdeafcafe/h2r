@@ -16,7 +16,7 @@
 //! | any HUD (`nhdt`), the zoom copies too | its converted Halo 1 and Halo 3 crosshairs marked to turn red on an aim target ([`crate::sandbox_reticle`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
 //! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms gets its own copy of that HUD when its donor HUD has no zoom piece (the zoom pieces of the `hud` sandbox's nearest-zoom weapon added) or has baked zoom labels (`5x`, `10x`, `2x`) that are not the weapon's magnifications (each label a text of the held weapon's magnification) ([`crate::sandbox_zoom_hud`]) |
-//! | a vehicle (`vehi`) whose `vehicle.drive` the role ladder fills, a reader registered for its format, and its render and physics models | the donor's drive refitted onto the vehicle's own ground points, markers for them on node 0, and its own mass ([`vehicle_drive`]) |
+//! | a vehicle (`vehi`) whose `vehicle.drive` the role ladder fills, and its render and physics models | with a reader registered for its own model, the donor's drive refitted onto the vehicle's own ground points, markers for them on node 0, and its own mass; else, with a maker registered for the gameplay's model, that model's own drive record made from the vehicle's friction points and mass and the donor's tuning, and the vehicle marked as naming it; with neither, an error ([`vehicle_drive`]) |
 //! | a Halo 1 shader (`shad`) in a retail Halo 2 level | the `stem` and `spas` it names, where the level's copy (or a pass under it) is not the store's main file the shader was built on, become `halo1\<path>` copies of the main file ([`templates`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
@@ -275,10 +275,10 @@ pub struct SandboxSource<S> {
     /// globals.
     numbers_apart: Option<TagKey>,
     steps: Vec<Step>,
-    /// The registered readers of a vehicle's own drive
-    /// (`tags::facets::drive_readers`), and the `vehicle.drive` fills
-    /// planned with them ([`vehicle_drive`]).
-    drive_readers: Vec<&'static dyn tags::facets::DriveReader>,
+    /// The registered readers of a vehicle's own drive and makers of a
+    /// model's own drive record (`tags::facets::drives`), and the
+    /// `vehicle.drive` fills planned with them ([`vehicle_drive`]).
+    drive_set: tags::facets::Drives,
     drives: vehicle_drive::Plans,
 }
 
@@ -296,12 +296,11 @@ impl<S: TagSource> SandboxSource<S> {
         scenario: TagKey,
         globals: TagKey,
     ) -> Result<Self> {
-        let readers = tags::facets::drive_readers();
-        Self::new_with_drives(inner, resolved, target, scenario, globals, readers)
+        Self::new_with_drives(inner, resolved, target, scenario, globals, tags::facets::drives())
     }
 
-    /// [`Self::new`] with `readers` as the readers of a vehicle's own
-    /// drive in place of the registered ones (`vehicle.drive`,
+    /// [`Self::new`] with `drives` as the readers of a vehicle's own drive
+    /// and makers of a model's record in place of the registered ones (`vehicle.drive`,
     /// [`vehicle_drive`]). A `vehicle.drive` fill with no donor fails here.
     pub fn new_with_drives(
         inner: S,
@@ -309,7 +308,7 @@ impl<S: TagSource> SandboxSource<S> {
         target: &str,
         scenario: TagKey,
         globals: TagKey,
-        readers: Vec<&'static dyn tags::facets::DriveReader>,
+        drives: tags::facets::Drives,
     ) -> Result<Self> {
         if resolved.get(target).is_none() {
             return Err(invalid(format!(
@@ -345,7 +344,7 @@ impl<S: TagSource> SandboxSource<S> {
             elite_camera: None,
             steps: Vec::new(),
             numbers_apart: None,
-            drive_readers: readers,
+            drive_set: drives,
             drives: Default::default(),
         };
         source.resolve_elite()?;
@@ -2049,6 +2048,7 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         keys.extend(self.pins.iter().flat_map(|p| p.made().keys().cloned()));
         keys.extend(self.strip_bitmaps.keys().cloned());
         keys.extend(self.kit.keys().cloned());
+        keys.extend(self.drives.made.keys().cloned());
         keys
     }
 
@@ -2061,6 +2061,7 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             .or_else(|| self.pins.as_ref().and_then(|p| p.made().get(key)))
             .or_else(|| self.strip_bitmaps.get(key))
             .or_else(|| self.kit.get(key))
+            .or_else(|| self.drives.made.get(key))
         {
             return Ok(Some(t.clone()));
         }

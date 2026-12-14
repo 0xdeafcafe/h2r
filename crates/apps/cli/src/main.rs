@@ -183,10 +183,6 @@ fn main() -> Result<()> {
     // The content packages, for the art's Halo 1 and Halo 3 store levels.
     #[cfg(feature = "desktop")]
     let _ = live_store_levels::PACKAGES.set(|| boot::packages::baked().0);
-    // Halo 1's reader of a converted vehicle's own drive, for the level
-    // build's `vehicle.drive` fill (docs/dev/cross-game-data.md).
-    #[cfg(feature = "desktop")]
-    h1_objects::facets::register();
     let mut args = std::env::args().skip(1);
     let command = args.next();
     if matches!(command.as_deref(), Some("-h" | "--help")) {
