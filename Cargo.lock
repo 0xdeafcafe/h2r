@@ -4773,6 +4773,7 @@ dependencies = [
  "lsp-server",
  "lsp-types",
  "map",
+ "map-pc",
  "rules",
  "scenario-edit",
  "serde_json",
@@ -6620,6 +6621,14 @@ dependencies = [
  "mappack-layout",
  "vfs",
  "xiso",
+]
+
+[[package]]
+name = "map-pc"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "map",
 ]
 
 [[package]]
