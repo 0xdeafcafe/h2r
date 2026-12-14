@@ -313,7 +313,7 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
             let back = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-sun-reset", "Back to the day's path at this hour");
             reset = controls::icon_tool(ui, &back);
         }
-        let bar = ValueBar { label: "Strength", lo: 0.0, hi: crate::play::sun::SCALE_MAX, decimals: 2, unit: "" };
+        let bar = ValueBar { label: "Strength", lo: 0.0, hi: crate::play::sun::SCALE_MAX, decimals: 2, unit: "\u{d7}" };
         set_strength = controls::value_bar(ui, "env-strength", &mut strength, 150.0, bar);
         ui.set_item_tooltip("The sun's strength by day (1: the sky's); night fades it to 0");
         set_playing = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "env-sweep", "Run the day round and round", &mut playing);
@@ -495,18 +495,24 @@ fn shadow_coverage(ui: &Ui, app: &mut App) {
         return;
     };
     for (label, centre, half, texel) in [
-        ("Static", c.centre, c.half, c.texel),
-        ("Moving", c.moving_centre, c.moving_half, c.moving_texel),
+        ("Level's shadow map", c.centre, c.half, c.texel),
+        ("Moving objects' map", c.moving_centre, c.moving_half, c.moving_texel),
     ] {
-        ui.text(format!("{label}   {:.1} wide   {texel:.3} per texel", 2.0 * half));
-        ui.text_disabled(format!("Centre   {:.1}   {:.1}   {:.1}", centre[0], centre[1], centre[2]));
+        controls::note(ui, &coverage_line(label, half, texel), Some(theme::TEXT));
+        controls::note(ui, &format!("Centred at   {:.1}   {:.1}   {:.1} world units", centre[0], centre[1], centre[2]), Some(theme::DIM));
     }
     let [x, y, z] = c.to_light;
-    ui.text_disabled(format!("To light   {x:.2}   {y:.2}   {z:.2}"));
-    ui.text_disabled(format!("Fade   {:.1} – {:.1} world units", c.fade[0], c.fade[1]));
+    controls::note(ui, &format!("Towards the sun   {x:.2}   {y:.2}   {z:.2}"), Some(theme::DIM));
+    controls::note(ui, &format!("Fades out   {:.1} to {:.1} world units from the camera", c.fade[0], c.fade[1]), Some(theme::DIM));
     if let Some(r) = &c.redraw {
-        ui.text(format!("Redrawing   {} / {} bands", r.bands_done, r.bands));
+        controls::note(ui, &format!("Redrawing for a new sun   {} of {} bands", r.bands_done, r.bands), Some(theme::TEXT));
     }
+}
+
+/// One shadow map's line: how much of the world it covers and the size of
+/// one texel, in world units (`native_render::sun_world::SunCoverage`).
+fn coverage_line(label: &str, half: f32, texel: f32) -> String {
+    format!("{label}   {:.1} world units across   {texel:.3} world units a texel", 2.0 * half)
 }
 
 #[cfg(test)]
@@ -556,6 +562,15 @@ mod tests {
         assert_eq!((COVERS[0].1, COVERS[COVERS.len() - 1].1), (0.0, 1.0));
         assert!(COVERS.windows(2).all(|w| w[0].1 < w[1].1));
         assert_eq!(SPEED_NAMES.len(), env::SPEEDS.len());
+    }
+
+    /// A shadow map's line gives its reach and texel in world units.
+    #[test]
+    fn a_shadow_maps_line_says_its_units() {
+        assert_eq!(
+            coverage_line("Level's shadow map", 400.0, 0.4),
+            "Level's shadow map   800.0 world units across   0.400 world units a texel"
+        );
     }
 
     /// The write chip's count is the draft's values its file lacks, from
