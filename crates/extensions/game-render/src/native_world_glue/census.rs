@@ -78,7 +78,7 @@ pub fn bsp<R: Read + Seek>(
         palettes: lightmap_palettes,
         failed_sections,
         ..
-    } = load::load_world(map, &mut raw, index).map_err(|e| e.to_string())?;
+    } = load::load_world(map, &mut raw, index, None).map_err(|e| e.to_string())?;
     files = raw.0;
 
     let mut lightmaps = HashMap::new();

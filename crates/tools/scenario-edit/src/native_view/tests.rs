@@ -1629,7 +1629,7 @@ fn dropped_by_cause(map: &str) -> BTreeMap<(u8, &'static str), usize> {
     let count = load::scenario_bsps(&mut map).map_or(0, |b| b.len());
     let mut out = BTreeMap::new();
     for index in 0..count {
-        let loaded = load::load_world(&mut map, &mut Files(&mut files), index).unwrap();
+        let loaded = load::load_world(&mut map, &mut Files(&mut files), index, None).unwrap();
         let mut images = StageImages::new();
         let mut decoder = ScenePalette::decoder(Some(&palette));
         let mut view = layers_load::load(

@@ -5,10 +5,10 @@
 
 use std::io::{Read, Seek};
 
-use map::{Map, TagId};
+use map::{Map, RawPointer, TagId};
 use tags::geometry::{RawSource, Section, TagView, VertexKind};
 use tags::structure::streams::{baked_colors, stream_lighting_vectors};
-use level_geo::WideSection;
+use level_geo::{GeoCaps, LevelGeo, WideSection, wgeo};
 pub use tags::structure::streams::{
     BucketStreams, bucket_slice, bucket_streams, instance_run, lighting_vectors, program_lighting_vector,
 };
@@ -354,6 +354,162 @@ fn map_section(s: &Section, section: u32) -> Option<SectionInput> {
     Some(input)
 }
 
+/// [`map_section`] for a section of a `wgeo` render block.
+fn map_wide_section(s: &WideSection, section: u32) -> Option<SectionInput> {
+    let mut input = section_input_wide(s)?;
+    input.source = Some(world::light_parts::SourceSection::from_wide(section, s));
+    Some(input)
+}
+
+/// A wide section with no vertices and no parts: an owner with no
+/// geometry, as a retail one whose geometry block is none.
+fn is_empty_wide(s: &WideSection) -> bool {
+    s.vertex_count == 0 && s.parts.is_empty()
+}
+
+/// Where `owner`'s section is in a `wgeo` render block: the structure's
+/// clusters in index order, then its instanced definitions in index order
+/// (docs/engine/wide-geometry.md, "The `wgeo` tag").
+fn wide_index(clusters: usize, owner: SectionOwner) -> usize {
+    match owner {
+        SectionOwner::Cluster(i) => i as usize,
+        SectionOwner::InstanceDefinition(i) => clusters + i as usize,
+    }
+}
+
+/// Whether `geo` is the render of a structure of `clusters` clusters and
+/// `definitions` instanced definitions: one section each, every section
+/// within the tag's limits. `what` names the map and the structure.
+fn check_wide(geo: &LevelGeo, clusters: usize, definitions: usize, what: &dyn std::fmt::Display) -> Result<(), Error> {
+    let want = clusters + definitions;
+    if geo.sections.len() != want {
+        return Err(format!(
+            "{what}: the wgeo render block holds {} sections, the structure has {want} ({clusters} clusters, {definitions} instanced definitions)",
+            geo.sections.len()
+        )
+        .into());
+    }
+    geo.fits().map_err(|n| format!("{what}: a wgeo section is past the tag's limits ({n})"))?;
+    Ok(())
+}
+
+/// A structure's clusters' inputs, its instanced definitions' inputs, and
+/// the count of sections that did not build.
+type StructureInputs = (Vec<Option<SectionInput>>, Vec<Option<SectionInput>>, u32);
+
+/// A structure's sections as builder input, each `None` when the owner
+/// has no geometry or its section does not build. From `wide` when the map
+/// has a `wgeo` render block for the structure ([`check_wide`] first),
+/// else from each owner's own geometry block (`retail`), which the wide
+/// path never reads.
+fn structure_inputs<E>(
+    clusters: usize,
+    definitions: usize,
+    wide: Option<&LevelGeo>,
+    what: &dyn std::fmt::Display,
+    mut retail: impl FnMut(SectionOwner) -> Result<Option<Section>, E>,
+) -> Result<StructureInputs, Error> {
+    if let Some(geo) = wide {
+        check_wide(geo, clusters, definitions, what)?;
+    }
+    let mut failed = 0u32;
+    let mut one = |owner: SectionOwner, index: u32| {
+        let input = match wide {
+            Some(geo) => {
+                let s = &geo.sections[wide_index(clusters, owner)];
+                if is_empty_wide(s) {
+                    return None;
+                }
+                map_wide_section(s, index)
+            }
+            None => match retail(owner) {
+                Ok(Some(s)) => map_section(&s, index),
+                Ok(None) => return None,
+                Err(_) => None,
+            },
+        };
+        if input.is_none() {
+            failed += 1;
+        }
+        input
+    };
+    let cluster_inputs: Vec<_> = (0..clusters as u32).map(|i| one(SectionOwner::Cluster(i), i)).collect();
+    let definition_inputs: Vec<_> =
+        (0..definitions as u32).map(|i| one(SectionOwner::InstanceDefinition(i), i)).collect();
+    Ok((cluster_inputs, definition_inputs, failed))
+}
+
+/// Largest `wgeo` render block read, checked before reading.
+const MAX_RENDER_BLOCK: u32 = 1 << 30;
+
+/// The root of `wgeo` tag `id`.
+fn wgeo_root<R: Read + Seek>(map: &mut Map<R>, id: TagId) -> Result<wgeo::Root, Error> {
+    let tag = map.tag(id)?.clone();
+    let location = tag.location.ok_or("the tag has no payload")?;
+    let bytes = map.read_tag_bytes(id)?;
+    let view = TagView::new(&bytes, location.address);
+    Ok(wgeo::Root::decode(view.at(0, wgeo::SIZE)?)?)
+}
+
+/// The wide geometry of BSP `bsp` (docs/engine/wide-geometry.md, "The
+/// `wgeo` tag"): the map's `wgeo` tag whose root names `bsp`'s scenario
+/// structure slot (`wgeo::Root::structure`), its render block decoded
+/// under the tag's limits, for [`load_world`] and [`load_sections`].
+/// `None` when no tag names the slot or the tag places no render block:
+/// the structure's sections are the `sbsp`'s own. A tag that places a
+/// block this build has no reader for ([`GeoCaps::BUILT`], "Admission"),
+/// two tags for one slot, or a root or block that does not read is a load
+/// error naming the map.
+pub fn wide_geometry<R: Read + Seek>(
+    map: &mut Map<R>,
+    raw: &mut dyn RawSource,
+    bsp: TagId,
+) -> Result<Option<LevelGeo>, Error> {
+    let ids: Vec<TagId> = map.tags().iter().filter(|t| t.group.0 == wgeo::GROUP).map(|t| t.id).collect();
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    let name = map.header().name.clone();
+    let slot = scenario_bsps(map)?
+        .iter()
+        .position(|&(id, _)| id == bsp)
+        .ok_or_else(|| format!("map {name}: BSP {:#010x} is not a scenario structure", bsp.0))?;
+    let mut found = None;
+    for id in ids {
+        let root = wgeo_root(map, id).map_err(|e| format!("map {name}: wgeo tag {:#010x}: {e}", id.0))?;
+        if usize::try_from(root.structure).ok() != Some(slot) {
+            continue;
+        }
+        if found.is_some() {
+            return Err(format!("map {name}: two wgeo tags name structure {slot}").into());
+        }
+        found = Some(root);
+    }
+    let Some(root) = found else { return Ok(None) };
+    let what = format!("map {name}: the wgeo tag of structure {slot}");
+    root.admit(&GeoCaps::BUILT).map_err(|e| format!("{what} is refused ({e})"))?;
+    if root.render == wgeo::RawRef::NONE {
+        return Ok(None);
+    }
+    if root.render.size > MAX_RENDER_BLOCK {
+        return Err(format!("{what}: the render block's {} bytes exceed the read budget", root.render.size).into());
+    }
+    let pointer = RawPointer::decode(root.render.offset).ok_or_else(|| format!("{what}: the render block has no pointer"))?;
+    let bytes = raw
+        .read_raw(pointer, root.render.size)
+        .map_err(|e| format!("{what}: the render block does not read ({e})"))?;
+    let sections = wgeo::decode_render(&bytes, &root.limits).map_err(|e| format!("{what}: {e}"))?;
+    if u32::try_from(sections.len()).ok() != Some(root.section_count) {
+        return Err(format!(
+            "{what}: the render block holds {} sections, the root says {}",
+            sections.len(),
+            root.section_count
+        )
+        .into());
+    }
+    Ok(Some(LevelGeo { limits: root.limits, sections }))
+}
+
 /// The page a cluster's or instance's render info names: none for page
 /// `-1` (unlit), a colour page for palette `-1` (the converted Halo 1
 /// pages, docs/games/h1/assets/bitmaps.md).
@@ -365,11 +521,16 @@ fn key(info: Option<&LightmapRenderInfo>) -> Option<LightmapKey> {
     })
 }
 
-/// Loads BSP `index` of the scenario.
+/// Loads BSP `index` of the scenario. With `wide` (the structure's
+/// [`wide_geometry`]), its clusters' and instanced definitions' sections
+/// are the `wgeo` render block's and their `sbsp` geometry blocks are not
+/// read; a block whose section count is not the structure's clusters plus
+/// definitions, or a section past the tag's limits, is a load error.
 pub fn load_world<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
     index: usize,
+    wide: Option<&LevelGeo>,
 ) -> Result<LoadedWorld, Error> {
     let bsps = scenario_bsps(map)?;
     let &(bsp_id, lightmap) = bsps.get(index).ok_or("no such BSP")?;
@@ -386,34 +547,18 @@ pub fn load_world<R: Read + Seek>(
         .as_ref()
         .map_or((&[][..], &[][..]), |g| (&g.cluster_render_info[..], &g.instance_render_info[..]));
     let materials = Some(bsp.material_count as usize);
-    let mut failed = 0u32;
+    let what = format!("map {} structure {index}", map.header().name);
+    let (cluster_inputs, defs, failed) =
+        structure_inputs(bsp.clusters.len(), bsp.instance_definitions.len(), wide, &what, |owner| match owner {
+            SectionOwner::Cluster(i) => bsp.clusters[i as usize].geometry.load(raw, materials),
+            SectionOwner::InstanceDefinition(i) => bsp.instance_definitions[i as usize].geometry.load(raw, materials),
+        })?;
     let mut b = WorldBuilder::new();
-    for (ci, c) in bsp.clusters.iter().enumerate() {
-        match c.geometry.load(raw, materials) {
-            Ok(Some(s)) => match map_section(&s, ci as u32) {
-                Some(input) => b.add_section(Owner::Cluster(ci as u32), &input, &Placement::IDENTITY, key(clusters.get(ci))),
-                None => failed += 1,
-            },
-            Ok(None) => {}
-            Err(_) => failed += 1,
+    for (ci, input) in cluster_inputs.iter().enumerate() {
+        if let Some(input) = input {
+            b.add_section(Owner::Cluster(ci as u32), input, &Placement::IDENTITY, key(clusters.get(ci)));
         }
     }
-    let defs: Vec<Option<SectionInput>> = bsp
-        .instance_definitions
-        .iter()
-        .enumerate()
-        .map(|(i, d)| match d.geometry.load(raw, materials) {
-            Ok(Some(s)) => map_section(&s, i as u32).or_else(|| {
-                failed += 1;
-                None
-            }),
-            Ok(None) => None,
-            Err(_) => {
-                failed += 1;
-                None
-            }
-        })
-        .collect();
     // An instance's lightmap coordinates are its own, in a bucket of the
     // lightmap group, not the definition's (which every placement shares).
     let buckets = group.as_ref().map(|g| bucket_streams(g, raw)).unwrap_or_default();
@@ -491,15 +636,22 @@ pub enum SectionOwner {
 /// `World::replace_section`). For a live edit's native refresh
 /// (docs/apps/studio/realtime-edits.md, "The native refresh"). An owner that
 /// does not exist or does not decode is an error: the host reloads the
-/// world.
+/// world. With `wide`, the sections are the `wgeo` render block's, as
+/// [`load_world`] takes them.
 pub fn load_sections<R: Read + Seek>(
     map: &mut Map<R>,
     raw: &mut dyn RawSource,
     bsp: TagId,
     wanted: &[SectionOwner],
+    wide: Option<&LevelGeo>,
 ) -> Result<Vec<(Owner, SectionInput)>, Error> {
     let structure = StructureRender::read(map, bsp)?;
     let materials = Some(structure.material_count as usize);
+    let clusters = structure.clusters.len();
+    if let Some(geo) = wide {
+        let what = format!("map {} BSP {:#010x}", map.header().name, bsp.0);
+        check_wide(geo, clusters, structure.instance_definitions.len(), &what)?;
+    }
     let mut out = Vec::new();
     for &owner in wanted {
         let (geometry, owners) = match owner {
@@ -519,9 +671,21 @@ pub fn load_sections<R: Read + Seek>(
                 (&d.geometry, placed)
             }
         };
-        let section = geometry.load(raw, materials)?.ok_or("the section has no geometry")?;
         let index = match owner { SectionOwner::Cluster(i) | SectionOwner::InstanceDefinition(i) => i };
-        let input = map_section(&section, index).ok_or("the section's vertices do not decode")?;
+        let input = match wide {
+            Some(geo) => {
+                let section = &geo.sections[wide_index(clusters, owner)];
+                if is_empty_wide(section) {
+                    return Err("the section has no geometry".into());
+                }
+                map_wide_section(section, index)
+            }
+            None => {
+                let section = geometry.load(raw, materials)?.ok_or("the section has no geometry")?;
+                map_section(&section, index)
+            }
+        };
+        let input = input.ok_or("the section's vertices do not decode")?;
         out.extend(owners.into_iter().map(|o| (o, input.clone())));
     }
     Ok(out)
@@ -1043,6 +1207,7 @@ mod tests {
 #[cfg(test)]
 mod wide_tests {
     use super::*;
+    use level_geo::GeoLimits;
     use crate::world::light_parts::SourceSection;
     use level_geo::render::{WidePart, WideStream};
     use tags::geometry::{BlockResource, GeometryBlockInfo, LoadedBlock, ResourceKind, decode_section};
@@ -1183,5 +1348,49 @@ mod wide_tests {
         let mut short = wide.clone();
         short.parts[1].index_count = 5;
         assert!(section_input_wide(&short).is_none());
+    }
+
+    fn no_geometry() -> WideSection {
+        WideSection { vertex_count: 0, streams: Vec::new(), indices: Vec::new(), parts: Vec::new(), subparts: Vec::new() }
+    }
+
+    /// A structure of two clusters, the second with no geometry, and one
+    /// instanced definition: `load_world`'s section path builds from a
+    /// `wgeo` render block what it builds from the `sbsp`'s blocks, and
+    /// reads no `sbsp` block doing it.
+    #[test]
+    fn a_wgeo_structure_builds_what_its_retail_sections_build() {
+        let retail = |owner: SectionOwner| -> tags::Result<Option<Section>> {
+            Ok((owner != SectionOwner::Cluster(1)).then(retail_section))
+        };
+        let a = structure_inputs(2, 1, None, &"retail", retail).unwrap();
+        let wide = WideSection::from_retail(&retail_section());
+        let geo = LevelGeo { limits: GeoLimits::RETAIL, sections: vec![wide.clone(), no_geometry(), wide] };
+        let unread = |_: SectionOwner| -> tags::Result<Option<Section>> { panic!("the wide path reads an sbsp geometry block") };
+        let b = structure_inputs(2, 1, Some(&geo), &"wide", unread).unwrap();
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+        assert!(a.0[0].is_some() && a.0[1].is_none() && a.1[0].is_some());
+        assert_eq!((a.2, b.2), (0, 0));
+        // The definition's section is the block's third: it carries its own index.
+        let source = |s: &Option<SectionInput>| format!("{:?}", s.as_ref().unwrap().source);
+        assert_eq!(source(&b.1[0]), format!("{:?}", Some(SourceSection::from_wide(0, &geo.sections[2]))));
+    }
+
+    #[test]
+    fn a_wgeo_block_of_another_count_or_past_its_limits_is_a_load_error() {
+        let wide = WideSection::from_retail(&retail_section());
+        let unread = |_: SectionOwner| -> tags::Result<Option<Section>> { Ok(None) };
+        let geo = LevelGeo { limits: GeoLimits::RETAIL, sections: vec![wide.clone(), wide.clone()] };
+        let e = structure_inputs(2, 1, Some(&geo), &"map test structure 0", unread).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "map test structure 0: the wgeo render block holds 2 sections, the structure has 3 (2 clusters, 1 instanced definitions)"
+        );
+        // Retail's limits, and a section of 70,000 vertices.
+        let mut big = wide.clone();
+        big.vertex_count = 70_000;
+        let geo = LevelGeo { limits: GeoLimits::RETAIL, sections: vec![wide, big] };
+        let e = structure_inputs(1, 1, Some(&geo), &"map test structure 0", unread).unwrap_err();
+        assert!(e.to_string().starts_with("map test structure 0: a wgeo section is past the tag's limits ("), "{e}");
     }
 }
