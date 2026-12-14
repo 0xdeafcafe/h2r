@@ -165,20 +165,22 @@ fn indexed_buffers(
     if local.is_some_and(|r| !agrees(r)) {
         return Err(invalid(format!("{path}: geometry resource {index} definition disagrees with {}", first.0)));
     }
-    let read = |(origin, data): &(String, h3_map::resource::ResourceData)| {
-        geometry::read_buffers(data).map_err(|e| invalid(format!("{path}: {origin}: {e}")))
+    let hash = |(origin, data): &(String, h3_map::resource::ResourceData)| {
+        geometry::buffer_hash(data).map_err(|e| invalid(format!("{path}: {origin}: {e}")))
     };
-    let buffers = read(first)?;
+    let digest = hash(first)?;
     for other in rest {
-        if !agrees(&other.1) || read(other)? != buffers {
+        if !agrees(&other.1) || hash(other)? != digest {
             return Err(invalid(format!(
                 "{path}: ambiguous geometry for empty resource {index}: {} and {} disagree",
                 first.0, other.0
             )));
         }
     }
+    // Decode one copy only after all matching sources agree.
+    let buffers = geometry::read_buffers(&first.1)?;
     let sources = rows.iter().map(|(origin, _)| origin.as_str()).collect::<Vec<_>>().join(", ");
-    losses.push(format!("empty render geometry resource {index}: exact disc buffers from {sources}"));
+    losses.push(format!("empty render geometry resource {index}: exact disc buffers from {sources} (SHA-256 {digest})"));
     Ok(buffers)
 }
 

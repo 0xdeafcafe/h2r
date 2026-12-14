@@ -208,10 +208,15 @@ fn indexed_geometry_checks_every_byte_and_reports_ambiguity() {
     let mut changed = vec![1; 24];
     changed[23] = 2;
     let rows = [row("first", vec![1; 24]), row("second", changed)];
+    assert_ne!(geometry::buffer_hash(&rows[0].1).unwrap(), geometry::buffer_hash(&rows[1].1).unwrap());
     let error = indexed_buffers("mesh", 109, &rows, None, &mut notes).unwrap_err().to_string();
     assert!(error.contains("first and second disagree"), "{error}");
     assert!(notes.is_empty());
     let rows = [row("first", vec![1; 24]), row("second", vec![1; 28])];
+    assert_eq!(geometry::buffer_hash(&rows[0].1).unwrap(), geometry::buffer_hash(&rows[1].1).unwrap());
+    let mut different_format = rows[0].1.clone();
+    different_format.definition[65] ^= 1;
+    assert_ne!(geometry::buffer_hash(&rows[0].1).unwrap(), geometry::buffer_hash(&different_format).unwrap());
     let mut local = rows[0].1.clone();
     local.primary = None;
     let mut wrong = local.clone();
@@ -224,6 +229,7 @@ fn indexed_geometry_checks_every_byte_and_reports_ambiguity() {
     let buffers = indexed_buffers("mesh", 109, &rows, Some(&local), &mut notes).unwrap();
     assert_eq!(buffers.vertex[0].data, vec![1; 24]);
     assert!(notes[0].contains("first, second"));
+    assert!(notes[0].contains("SHA-256"));
 }
 
 #[test]
