@@ -266,8 +266,7 @@ fn a_mesh_becomes_a_map_and_comes_back() -> Res<()> {
         Some(&mesh),
     )?;
     let imported = built.report.imported.clone().ok_or("the report has no imported structure")?;
-    let mut rows = built.report.timings.clone();
-    content_kit::stage::timing::with_read(&mut rows, read);
+    let rows = built.report.timings.clone();
     say!("{}", timing_line("level", &rows));
     say!("imported: {}", serde_json::to_string_pretty(&imported)?);
     assert_eq!(imported.problems.len(), 1, "problems: {:?}", imported.problems);
@@ -456,6 +455,9 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         Some(&mesh),
     )?;
     let imported = built.report.imported.clone().ok_or("the report has no imported structure")?;
+    let mut rows = built.report.timings.clone();
+    content_kit::stage::timing::with_read(&mut rows, read);
+    say!("{}", timing_line("level", &rows));
     let count = |kind: &str| imported.materials.iter().filter(|m| m.kind == kind).count();
     say!(
         "level in: {} drawn triangles, {} drawn vertices, {} collision surfaces; materials: {} shader, {} picture, {} dev, {} special",
