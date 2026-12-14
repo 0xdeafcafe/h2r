@@ -6,6 +6,11 @@
 
 use std::collections::VecDeque;
 
+pub mod rush;
+pub mod text;
+#[cfg(test)]
+mod tests;
+
 /// What a push carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PushKind {
