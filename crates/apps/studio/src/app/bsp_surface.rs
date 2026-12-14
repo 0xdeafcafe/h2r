@@ -73,15 +73,15 @@ impl App {
         if !origin.iter().chain(&dir).all(|x| x.is_finite()) || dir == [0.0; 3] {
             return Err("the pointer's ray is not a finite origin and a direction".into());
         }
+        if self.session.source().is_none() {
+            return Err("no level is open".into());
+        }
         let t = asset_tag(&self.tags, asset)?;
         let (group, shader, name) = (t.group, t.id, t.name.clone());
         if group.0 != *b"shad" {
             return Err(format!("{} is not a shader: only a shader changes the material of a surface", leaf(&name)));
         }
         let label = leaf(&name).to_owned();
-        if self.session.source().is_none() {
-            return Err("no level is open".into());
-        }
         let ray = Ray { origin, dir };
         let plan = |says: String, scope, slot, faces, opens| SurfacePlan { says, scope, shader, group: group.as_u32(), label: label.clone(), slot, faces, opens };
         let Some(w) = &self.bsp.whole else {
