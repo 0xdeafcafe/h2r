@@ -2773,7 +2773,7 @@ impl LitObjects {
     /// sampling engine texture 17 binds ([`Self::scene_copy`]), its guest
     /// size [`crate::object_program::SCENE_COPY_SIZE`]. Such a draw is
     /// refused without its copy. The object run supplies
-    /// `atmosphere` for world fog or the first-person daylight scale.
+    /// `atmosphere` for world fog or the scene or first-person sky scale.
     /// `live` samples a level-provided body light at issue time. It
     /// applies to lit opaque body draws in a view with sun cascades.
     #[allow(clippy::too_many_arguments)]
@@ -2891,6 +2891,7 @@ impl LitObjects {
                 let (base, tail) = p.split_at_mut(PixelUniforms::SIZE);
                 pixel.write_bytes(base);
                 let air = atmosphere.filter(|a| crate::surface_fog::for_projection(a, planned.1.drawn_aux_depth().is_some()))
+                    .and_then(|a| crate::surface_fog::for_material(a, &self.models[&planned.0].programs[planned.1.program].pass))
                     .and_then(|a| crate::surface_fog::for_blend(a, planned.1.state.blend));
                 tail.copy_from_slice(bytemuck::bytes_of(air.as_ref().unwrap_or(&crate::surface_fog::OFF)));
             },

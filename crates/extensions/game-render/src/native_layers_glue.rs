@@ -775,7 +775,13 @@ impl LayerViewPass {
         }
         lit.set_debug_grey(native_render::debug_mode::objects_grey());
         let atmosphere = if self.objects_pass == Pass::Objects && native_render::surface_fog::object_layer(self.layer) {
-            native_render::surface_fog::current()
+            native_render::surface_fog::current().or_else(|| {
+                if self.layer == native_render::frame_graph::reflections::LAYER {
+                    native_render::surface_fog::scene_scale(t.lighting)
+                } else {
+                    None
+                }
+            })
         } else {
             None
         };
