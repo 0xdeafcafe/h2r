@@ -1,21 +1,19 @@
 //! Halo 1's health meter in the player units' HUD, added or removed by the
 //! build for the sandbox's `health` (docs/games/h1-runtime/health.md,
-//! "HUD"), on invented tags laid out as the two HUDs it is added to
-//! (`sandbox_health_meter_tests`). No game data.
+//! "HUD"), on invented tags. No game data.
 
 use std::collections::BTreeSet;
 
-use h1_convert::health_hud::{INPUT_BODY, INPUT_SHIELD, METER_SUFFIX, SPECIAL_SHIELD_METER, STRIP_BITMAP};
-use hud_kit_core::walk::{DEPLETION_METER, VITALITY_METER};
+use h1_convert::health_hud::{BACKING_SUFFIX, FILL_SUFFIX, INPUT_BODY, INPUT_SHIELD, SPECIAL_SHIELD_METER, STRIP_BITMAP};
 use map::FourCC;
 use tags::defs::{Record, Target, Val, decode, default_record, encode};
 use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};
 
 use crate::edit::def_of;
 use crate::sandbox::{Sandbox, resolve};
-use crate::sandbox_health::{add_health, plate_of, remove_health, shader};
-use crate::sandbox_health_meter::{Meter, Side};
-use crate::sandbox_health_meter_tests::{h2, h2_shield_key, h2_tracker_key, h3, h3_border_key, h3_ramp_key};
+use crate::sandbox_health::{add_health, remove_health, shaders, shield_of};
+use crate::sandbox_health_strip::{Strips, make};
+use crate::sandbox_health_strip_tests::invented_shield;
 use crate::sandbox_source::SandboxSource;
 
 fn k(group: &[u8; 4], path: &str) -> TagKey {
@@ -28,10 +26,6 @@ fn as_ref(key: &TagKey) -> Val {
 
 fn pair(x: i64, y: i64) -> Val {
     Val::List(vec![Val::Int(x), Val::Int(y)])
-}
-
-fn point(x: f32, y: f32) -> Val {
-    Val::List(vec![Val::Float(x), Val::Float(y)])
 }
 
 #[derive(Default)]
@@ -56,82 +50,39 @@ impl TagSource for Mem {
     }
 }
 
-fn h2_hud() -> TagKey {
-    k(b"nhdt", r"ui\hud\masterchief")
+fn shield_key() -> TagKey {
+    k(b"bitm", r"ui\hud\bitmaps\new_hud\meters\shield_meter")
 }
 
-fn h3_hud() -> TagKey {
-    k(b"nhdt", r"halo3\ui\chud\spartan_h3_hud")
-}
-
-const MODES: [(&str, &str, &str); 3] = [
-    ("sequence_full", "offset_full", "registration_full"),
-    ("sequence_half", "offset_half", "registration_half"),
-    ("sequence_quarter", "offset_quarter", "registration_quarter"),
-];
-
-/// A bitmap widget on `anchor` drawing `bitmap`: its sequence and offset
-/// in each screen mode.
-fn widget(anchor: u32, bitmap: &TagKey, sequences: [i64; 3], offsets: [(i64, i64); 3]) -> Record {
+/// An invented `nhdt`: a plain widget and a shield meter drawing sequence 0
+/// of the invented shield bitmap (1 in split screen).
+fn hud_record() -> Record {
     let def = def_of(FourCC(*b"nhdt")).unwrap();
-    let mut w = default_record(def.child("bitmap_widgets").unwrap());
-    w.set("anchor", Val::Enum(anchor)).unwrap();
-    w.set("bitmap", as_ref(bitmap)).unwrap();
-    for (mode, (sequence, offset, _)) in MODES.into_iter().enumerate() {
-        w.set(sequence, Val::Int(sequences[mode])).unwrap();
-        w.set(offset, pair(offsets[mode].0, offsets[mode].1)).unwrap();
-    }
-    w
-}
-
-fn hud_of(widgets: Vec<Record>) -> Record {
-    let mut rec = default_record(def_of(FourCC(*b"nhdt")).unwrap());
-    rec.set("bitmap_widgets", Val::Block(widgets)).unwrap();
+    let el = def.child("bitmap_widgets").unwrap();
+    let mut plain = default_record(el);
+    plain.set("input_1", Val::Int(20)).unwrap();
+    let mut shield = default_record(el);
+    shield.set("special", Val::Int(SPECIAL_SHIELD_METER.into())).unwrap();
+    shield.set("input_1", Val::Int(16)).unwrap();
+    shield.set("bitmap", as_ref(&shield_key())).unwrap();
+    shield.set("sequence_full", Val::Int(0)).unwrap();
+    shield.set("sequence_half", Val::Int(1)).unwrap();
+    shield.set("sequence_quarter", Val::Int(1)).unwrap();
+    shield.set("offset_full", pair(-1, -98)).unwrap();
+    shield.set("offset_half", pair(-1, -76)).unwrap();
+    shield.set("offset_quarter", pair(-1, -76)).unwrap();
+    let mut rec = default_record(def);
+    rec.set("bitmap_widgets", Val::Block(vec![plain, shield])).unwrap();
     rec
 }
 
-/// An invented `nhdt` laid out as Halo 2's `ui\hud\masterchief`: a plain
-/// widget at the centre of the screen, then at the bottom left the shield
-/// meter, its frame and the motion tracker's background
-/// (`sandbox_health_meter_tests::h2`).
-fn hud_record() -> Record {
-    let mut plain = widget(4, &k(b"bitm", "plain"), [0; 3], [(0, 0); 3]);
-    plain.set("input_1", Val::Int(20)).unwrap();
-    let mut shield = widget(2, &h2_shield_key(), [0, 2, 2], [(-1, -98), (-1, -76), (-1, -76)]);
-    shield.set("special", Val::Int(SPECIAL_SHIELD_METER.into())).unwrap();
-    shield.set("input_1", Val::Int(INPUT_SHIELD.into())).unwrap();
-    let mut frame = widget(2, &h2_shield_key(), [1, 3, 3], [(-1, -99), (-1, -76), (-1, -76)]);
-    frame.set("input_1", Val::Int(22)).unwrap();
-    let tracker = widget(2, &h2_tracker_key(), [0, 1, 1], [(-1, -84), (-1, -63), (-1, -63)]);
-    hud_of(vec![plain, shield, frame, tracker])
-}
-
-/// An invented `nhdt` laid out as the converted Halo 3 HUD: the shield's
-/// border, then its meter on the shield input through `ammo_meter`, both
-/// at the top centre under one scale effect
-/// (`sandbox_health_meter_tests::h3`).
-fn h3_record() -> Record {
-    let def = def_of(FourCC(*b"nhdt")).unwrap();
-    let mut effect = default_record(def.child("bitmap_widgets.effects").unwrap());
-    effect.set("scale_flags", Val::Flags(1)).unwrap();
-    let on_plate = |bitmap: &TagKey| {
-        let mut w = widget(1, bitmap, [0; 3], [(272, -2); 3]);
-        w.set("flags", Val::Flags(0xa100)).unwrap();
-        w.set("effects", Val::Block(vec![effect.clone()])).unwrap();
-        for (_, _, registration) in MODES {
-            w.set(registration, point(0.5, 0.0)).unwrap();
-        }
-        w
-    };
-    let border = on_plate(&h3_border_key());
-    let mut meter = on_plate(&h3_ramp_key());
-    meter.set("input_1", Val::Int(INPUT_SHIELD.into())).unwrap();
-    meter.set("shader", as_ref(&shader())).unwrap();
-    hud_of(vec![border, meter])
-}
-
-fn meter_of(hud: &TagKey) -> Meter {
-    if hud == &h3_hud() { h3().meter(hud) } else { h2().meter(hud) }
+/// The strips the build makes from the invented shield bitmap.
+fn strips() -> Strips {
+    let (tag, raws) = invented_shield(&shield_key());
+    make(&shield_key(), &tag, [0, 1, 1], &mut |r| {
+        raws.iter().find(|(x, _)| x.hash == r.hash).map(|(_, b)| b.clone()).ok_or_else(|| "no raw".to_owned())
+    })
+    .unwrap()
 }
 
 fn tag_of(key: &TagKey, rec: &Record) -> LooseTag {
@@ -156,20 +107,6 @@ fn widgets(tag: &LooseTag) -> Vec<Record> {
     }
 }
 
-fn widgets_of(rec: &Record) -> &[Record] {
-    match rec.get("bitmap_widgets") {
-        Some(Val::Block(w)) => w,
-        _ => panic!("no widgets"),
-    }
-}
-
-fn widgets_mut(rec: &mut Record) -> &mut Vec<Record> {
-    match rec.get_mut("bitmap_widgets") {
-        Some(Val::Block(w)) => w,
-        _ => panic!("no widgets"),
-    }
-}
-
 fn input(w: &Record) -> i64 {
     match w.get("input_1") {
         Some(Val::Int(n)) => *n,
@@ -184,19 +121,20 @@ fn sandbox(health: &str, hud: &str, unit: &str) -> String {
     )
 }
 
-/// A build of sandbox `health` whose player unit `unit` names the HUD
-/// `hud`, over a store that holds both plates' bitmaps and the meter's
-/// shader.
+/// A build of sandbox `health` whose player unit `unit` names the HUD `hud`.
 fn source(health: &str, hud_game: &str, unit_path: &str, hud: LooseTag) -> SandboxSource<Mem> {
+    let (ammo, backing) = shaders();
     let scnr = k(b"scnr", r"levels\test\test");
     let matg = k(b"matg", r"globals\globals");
     let bipd = k(b"bipd", unit_path);
-    let mut tags = vec![unit(&bipd, &hud.key), hud, LooseTag { key: shader(), body: Body::Tree(Default::default()) }];
-    let mut raws = Vec::new();
-    for fixture in [h2(), h3()] {
-        tags.extend(fixture.art.into_values());
-        raws.extend(fixture.raws);
-    }
+    let (shield, raws) = invented_shield(&shield_key());
+    let tags = vec![
+        unit(&bipd, &hud.key),
+        hud,
+        shield,
+        LooseTag { key: ammo, body: Body::Tree(Default::default()) },
+        LooseTag { key: backing, body: Body::Tree(Default::default()) },
+    ];
     let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
     let config = sandbox(health, hud_game, unit_path);
     let set = resolve(vec![Sandbox::parse("bb.sandbox.yaml", &config).unwrap()], &held).unwrap();
@@ -204,219 +142,151 @@ fn source(health: &str, hud_game: &str, unit_path: &str, hud: LooseTag) -> Sandb
 }
 
 #[test]
-fn the_health_widget_is_the_shield_meters_with_the_body_and_the_clock_as_its_inputs() {
-    let ammo = shader();
-    let meter = meter_of(&h2_hud());
+fn the_health_widgets_sit_above_the_shield_meter_with_the_fill_on_the_body_input() {
+    let (ammo, backing) = shaders();
+    let strips = strips();
     let mut rec = hud_record();
-    // The plate is the shield meter, its frame and the tracker; the plain
-    // widget at another corner is no part of it.
-    assert_eq!(plate_of(&rec, &ammo), Ok(Some(h2().plate)));
-    assert_eq!(add_health(&mut rec, &meter, &ammo), Ok(true));
-    let w = widgets_of(&rec);
-    assert_eq!(w.len(), 5);
-    let (shield, health) = (&w[1], &w[4]);
-    assert_eq!(input(health), i64::from(INPUT_BODY));
-    assert_eq!(health.get("input_2"), Some(&Val::Int(2)));
-    assert_eq!(health.get("input_3"), Some(&Val::Int(0)));
-    assert_eq!(health.get("input_4"), Some(&Val::Int(0)));
-    assert_eq!(health.get("special"), Some(&Val::Int(VITALITY_METER.into())));
-    assert_eq!(health.get("bitmap"), Some(&as_ref(&meter.bitmap.key)));
-    assert_eq!(health.get("shader"), Some(&as_ref(&ammo)));
-    assert!(meter.bitmap.key.path.ends_with(METER_SUFFIX));
-    // It is drawn from the shield meter's point, when the shield meter is.
-    for field in ["anchor", "flags", "effects", "show_when_a", "show_when_c", "hide_when_a"] {
-        assert_eq!(health.get(field), shield.get(field), "{field}");
-    }
-    assert_eq!(health.get("anchor"), Some(&Val::Enum(2)));
-    for (mode, (sequence, offset, registration)) in MODES.into_iter().enumerate() {
-        assert_eq!(health.get(offset), shield.get(offset));
+    assert_eq!(add_health(&mut rec, &strips, &ammo, &backing), Ok(true));
+    let Some(Val::Block(w)) = rec.get("bitmap_widgets") else { panic!("widgets") };
+    // The backing, then the fill over it.
+    assert_eq!(w.len(), 4);
+    let (back, fill) = (&w[2], &w[3]);
+    assert_eq!(input(fill), i64::from(INPUT_BODY));
+    assert_ne!(input(back), i64::from(INPUT_BODY));
+    for h in [back, fill] {
+        assert_eq!(h.get("special"), Some(&Val::Int(0)));
         // Sequence 0 is the fullscreen image, 1 the split one.
-        assert_eq!(health.get(sequence), Some(&Val::Int([0, 1, 1][mode])));
-        let at = meter.modes[mode].registration;
-        assert_eq!(health.get(registration), Some(&point(at.0, at.1)));
+        assert_eq!(h.get("sequence_full"), Some(&Val::Int(0)));
+        assert_eq!(h.get("sequence_half"), Some(&Val::Int(1)));
+        assert_eq!(h.get("sequence_quarter"), Some(&Val::Int(1)));
+        // The band starts 2 texels in and 2 down, the strip is 6 high and
+        // 2 above the band's top: the shield's (-1, -98) becomes (1, -104),
+        // and the split screen's (-1, -76) with its own band (1, 2) (0, -82).
+        assert_eq!(h.get("offset_full"), Some(&pair(1, -104)));
+        assert_eq!(h.get("offset_half"), Some(&pair(0, -82)));
+        assert_eq!(h.get("offset_quarter"), Some(&pair(0, -82)));
     }
-    // Fullscreen: 6 texels right of the fill's top left and 9 above it.
-    assert_eq!(health.get("registration_full"), Some(&point(-5.5 / 71.0, 9.5 / 7.0)));
+    assert_eq!(fill.get("bitmap"), Some(&as_ref(&strips.fill.key)));
+    assert_eq!(fill.get("shader"), Some(&as_ref(&ammo)));
+    assert_eq!(back.get("bitmap"), Some(&as_ref(&strips.backing.key)));
+    assert_eq!(back.get("shader"), Some(&as_ref(&backing)));
+    assert!(strips.fill.key.path.ends_with(FILL_SUFFIX));
+    assert!(strips.backing.key.path.ends_with(BACKING_SUFFIX));
     // A second add changes nothing; a remove undoes the first.
-    assert_eq!(add_health(&mut rec, &meter, &ammo), Ok(false));
-    assert_eq!(plate_of(&rec, &ammo), Ok(None));
+    assert_eq!(add_health(&mut rec, &strips, &ammo, &backing), Ok(false));
+    assert_eq!(shield_of(&rec, &ammo).map(|s| s.is_none()), Ok(true));
     assert!(remove_health(&mut rec));
     assert!(!remove_health(&mut rec));
-    assert_eq!(rec, hud_record());
-    // A HUD with no shield meter has no place to take the widget from.
-    let mut bare = hud_of(Vec::new());
-    assert_eq!(add_health(&mut bare, &meter, &ammo), Err("the HUD has no shield meter".into()));
+    let Some(Val::Block(w)) = rec.get("bitmap_widgets") else { panic!("widgets") };
+    assert_eq!(w.len(), 2);
+    // A HUD with no shield meter has no place to take the widgets from.
+    let mut bare = hud_record();
+    bare.set("bitmap_widgets", Val::Block(Vec::new())).unwrap();
+    assert!(add_health(&mut bare, &strips, &ammo, &backing).is_err());
 }
 
 /// A Halo 2 biped (the sandbox's own unit) under Halo 1 health draws the
 /// meter.
 #[test]
 fn a_halo2_biped_under_halo1_health_gets_the_meter() {
-    let hud = h2_hud();
+    let hud = k(b"nhdt", r"ui\hud\masterchief");
     let mut src = source("halo1", "halo2", r"objects\characters\masterchief\masterchief", tag_of(&hud, &hud_record()));
     let out = src.read(&hud).unwrap().unwrap();
     let w = widgets(&out);
-    assert_eq!(w.len(), 5);
-    assert_eq!(input(&w[4]), i64::from(INPUT_BODY));
-    let meter = k(b"bitm", &format!("{}{METER_SUFFIX}", hud.path));
-    assert_eq!(w[4].get("bitmap"), Some(&as_ref(&meter)));
-    assert_eq!(w[4].get("shader"), Some(&as_ref(&shader())));
-    assert_eq!(w[4].get("registration_full"), Some(&point(-5.5 / 71.0, 9.5 / 7.0)));
-    assert_eq!(w[4].get("registration_half"), Some(&point(-3.5 / 56.0, 8.5 / 7.0)));
+    assert_eq!(w.len(), 4);
+    assert_eq!(input(&w[3]), i64::from(INPUT_BODY));
+    let fill = k(b"bitm", &format!("{}{FILL_SUFFIX}", shield_key().path));
+    let backing = k(b"bitm", &format!("{}{BACKING_SUFFIX}", shield_key().path));
+    assert_eq!(w[3].get("bitmap"), Some(&as_ref(&fill)));
+    assert_eq!(w[2].get("bitmap"), Some(&as_ref(&backing)));
+    assert_eq!(w[3].get("shader"), Some(&as_ref(&shaders().0)));
+    assert_eq!(w[2].get("shader"), Some(&as_ref(&shaders().1)));
     assert_eq!(src.applied().health_huds, 1);
-    // The build serves the bitmap it wrote, with its pixels: the
-    // fullscreen meter (71 x 7) and the split-screen one (56 x 7).
-    assert!(src.keys().contains(&meter));
-    let tag = src.read(&meter).unwrap().expect("the written bitmap");
-    let rec = decode(def_of(meter.group).unwrap(), &tag).unwrap();
-    let Some(Val::Block(images)) = rec.get("images") else { panic!("images") };
-    let sizes: Vec<_> = images.iter().map(|i| (i.get("width").cloned(), i.get("height").cloned())).collect();
-    assert_eq!(sizes, [(Some(Val::Int(71)), Some(Val::Int(7))), (Some(Val::Int(56)), Some(Val::Int(7)))]);
-    for image in images {
-        let Some(Val::Raw(tags::defs::RawVal::Res(res))) = image.get("lod_0") else { panic!("pixels") };
-        assert_eq!(src.raw(res).unwrap().len(), res.len as usize);
+    // The build serves the two bitmaps it wrote, with their pixels.
+    assert!(src.keys().contains(&fill) && src.keys().contains(&backing));
+    for key in [&fill, &backing] {
+        let tag = src.read(key).unwrap().expect("a written bitmap");
+        let rec = decode(def_of(key.group).unwrap(), &tag).unwrap();
+        let Some(Val::Block(images)) = rec.get("images") else { panic!("images") };
+        assert_eq!(images.len(), 2);
+        for image in images {
+            let Some(Val::Raw(tags::defs::RawVal::Res(res))) = image.get("lod_0") else { panic!("pixels") };
+            assert_eq!(src.raw(res).unwrap().len(), res.len as usize);
+        }
     }
 }
 
 #[test]
 fn a_plain_shield_with_regenerating_health_gets_a_warning_without_a_body_meter() {
-    let hud = h3_hud();
-    let mut src = source("halo2", "halo3", r"halo3\objects\characters\masterchief", tag_of(&hud, &h3_record()));
+    let hud = k(b"nhdt", r"halo3\ui\chud\spartan_h3_hud");
+    let mut rec = hud_record();
+    let Some(Val::Block(w)) = rec.get_mut("bitmap_widgets") else { panic!("widgets") };
+    w[0].set("input_1", Val::Int(INPUT_SHIELD.into())).unwrap();
+    w[1].set("special", Val::Int(0)).unwrap();
+    w[1].set("shader", as_ref(&shaders().0)).unwrap();
+    let mut src = source("halo2", "halo3", r"halo3\objects\characters\masterchief", tag_of(&hud, &rec));
     let w = widgets(&src.read(&hud).unwrap().unwrap());
     assert_eq!(w.len(), 2);
     assert_eq!(w[0].get("special"), Some(&Val::Int(0)));
     assert_eq!(input(&w[1]), i64::from(INPUT_SHIELD));
     assert_eq!(w[1].get("input_2"), Some(&Val::Int(2)));
-    assert_eq!(w[1].get("special"), Some(&Val::Int(DEPLETION_METER.into())));
-    assert_eq!(w[1].get("bitmap"), Some(&as_ref(&h3_ramp_key())));
+    assert_eq!(w[1].get("special"), Some(&Val::Int(hud_kit_core::walk::DEPLETION_METER.into())));
+    assert_eq!(w[1].get("bitmap"), Some(&as_ref(&shield_key())));
 }
 
 #[test]
-fn halo1_health_with_the_halo3_hud_seats_the_meter_under_the_shield_border_at_the_shields_scale() {
-    let hud = h3_hud();
-    let ammo = shader();
-    // The plate is the ramp, through the legacy shader, and its border.
-    assert_eq!(plate_of(&h3_record(), &ammo), Ok(Some(h3().plate)));
-    let mut src = source("halo1", "halo3", r"halo1\characters\cyborg\cyborg", tag_of(&hud, &h3_record()));
+fn halo1_health_with_the_halo3_hud_centres_the_strip_on_the_ordinary_shield_meter() {
+    let hud = k(b"nhdt", r"halo3\ui\chud\spartan_h3_hud");
+    let ammo_shader = shaders().0;
+    let mut rec = hud_record();
+    let Some(Val::Block(w)) = rec.get_mut("bitmap_widgets") else { panic!("widgets") };
+    // A shield-driven overlay before the meter must not set its position.
+    w[0].set("input_1", Val::Int(INPUT_SHIELD.into())).unwrap();
+    w[1].set("special", Val::Int(0)).unwrap();
+    w[1].set("shader", as_ref(&ammo_shader)).unwrap();
+    let centre = Val::List(vec![Val::Float(0.5), Val::Float(0.0)]);
+    // The strip's own width differs from the shield bitmap's, so its
+    // offset moves by half the difference to stay centred on the band:
+    // full 12 of 16 (band at 2), split 6 of 8 (band at 1).
+    let modes = [
+        ("offset_full", "registration_full", 272, 272),
+        ("offset_half", "registration_half", 136, 136),
+        ("offset_quarter", "registration_quarter", 68, 68),
+    ];
+    for (offset, registration, x, _) in modes {
+        w[1].set(offset, pair(x, 14)).unwrap();
+        w[1].set(registration, centre.clone()).unwrap();
+    }
+    let mut src = source("halo1", "halo3", r"halo1\characters\cyborg\cyborg", tag_of(&hud, &rec));
     let out = src.read(&hud).unwrap().unwrap();
     let w = widgets(&out);
     assert_eq!(src.applied().health_huds, 1);
-    assert_eq!(w.len(), 3);
-    let (shield, health) = (&w[1], &w[2]);
-    // The shield meter keeps its input and gets its own warning; the
-    // health meter is not taken for a shield meter.
-    assert_eq!(input(shield), i64::from(INPUT_SHIELD));
-    assert_eq!(shield.get("special"), Some(&Val::Int(DEPLETION_METER.into())));
-    assert_eq!(input(health), i64::from(INPUT_BODY));
-    assert_eq!(health.get("special"), Some(&Val::Int(VITALITY_METER.into())));
-    // The shield's scale effect, fit flags and point: the meter is scaled
-    // about the same point as the plate it sits under.
-    let Some(Val::Block(effects)) = health.get("effects") else { panic!("effects") };
-    assert_eq!(effects.len(), 1);
-    assert_eq!(health.get("effects"), shield.get("effects"));
-    assert_eq!(health.get("flags"), Some(&Val::Flags(0xa100)));
-    assert_eq!(health.get("anchor"), Some(&Val::Enum(1)));
-    for (sequence, offset, registration) in MODES {
-        assert_eq!(health.get(sequence), Some(&Val::Int(0)));
-        assert_eq!(health.get(offset), Some(&pair(272, -2)));
-        // Centred as the ramp is; its top row 29 texels under the ramp's
-        // (the border's bottom row is 27, then a clear row).
-        assert_eq!(health.get(registration), Some(&point(155.5 / 311.0, -28.5 / 7.0)));
+    assert_eq!(w.len(), 4);
+    assert_eq!(input(&w[1]), i64::from(INPUT_SHIELD));
+    assert_eq!(input(&w[3]), i64::from(INPUT_BODY));
+    for h in [&w[2], &w[3]] {
+        for (offset, registration, _, x) in modes {
+            // Top centre: 6 high, 2 above the band's top row (2).
+            assert_eq!(h.get(offset), Some(&pair(x, 14 + 2 - 2 - 6)));
+            assert_eq!(h.get(registration), Some(&centre));
+        }
     }
-    let meter = k(b"bitm", &format!("{}{METER_SUFFIX}", hud.path));
-    assert_eq!(health.get("bitmap"), Some(&as_ref(&meter)));
-    let rec = decode(def_of(meter.group).unwrap(), &src.read(&meter).unwrap().expect("the written bitmap")).unwrap();
-    let Some(Val::Block(images)) = rec.get("images") else { panic!("images") };
-    assert_eq!(images.len(), 1);
-    assert_eq!((images[0].get("width"), images[0].get("height")), (Some(&Val::Int(311)), Some(&Val::Int(7))));
 }
 
 #[test]
 fn a_special_shield_takes_priority_and_a_shield_mask_alone_is_insufficient() {
-    let ammo = shader();
-    let meter = meter_of(&h2_hud());
+    let (ammo, backing) = shaders();
+    let strips = strips();
     let mut rec = hud_record();
-    // A legacy meter on the shield input before the special shield meter.
-    let w = widgets_mut(&mut rec);
+    let Some(Val::Block(w)) = rec.get_mut("bitmap_widgets") else { panic!("widgets") };
     w[0].set("input_1", Val::Int(INPUT_SHIELD.into())).unwrap();
     w[0].set("shader", as_ref(&ammo)).unwrap();
-    assert_eq!(add_health(&mut rec, &meter, &ammo), Ok(true));
-    let w = widgets_mut(&mut rec);
-    assert_eq!(w[4].get("offset_full"), Some(&pair(-1, -98)));
-    assert_eq!(w[4].get("anchor"), Some(&Val::Enum(2)));
+    assert_eq!(add_health(&mut rec, &strips, &ammo, &backing), Ok(true));
+    let Some(Val::Block(w)) = rec.get_mut("bitmap_widgets") else { panic!("widgets") };
+    assert_eq!(w[3].get("offset_full"), Some(&pair(1, -104)));
     w.truncate(1);
     w[0].set("shader", as_ref(&k(b"shad", r"ui\hud\mask"))).unwrap();
-    assert_eq!(add_health(&mut rec, &meter, &ammo), Err("the HUD has no shield meter".into()));
-}
-
-#[test]
-fn the_meter_goes_on_the_side_of_the_plate_that_faces_the_middle_of_the_screen() {
-    let ammo = shader();
-    for (anchor, side) in [(0, Side::Below), (1, Side::Below), (2, Side::Above), (3, Side::Above)] {
-        let mut rec = hud_record();
-        for w in widgets_mut(&mut rec).iter_mut().skip(1) {
-            w.set("anchor", Val::Enum(anchor)).unwrap();
-        }
-        let plate = plate_of(&rec, &ammo).unwrap().expect("a plate");
-        assert_eq!(plate.side, side, "anchor {anchor}");
-        assert_eq!(plate.others.len(), 2);
-    }
-    // A shield meter at the centre of the screen has no such side.
-    let mut rec = hud_record();
-    widgets_mut(&mut rec)[1].set("anchor", Val::Enum(4)).unwrap();
-    let err = plate_of(&rec, &ammo).unwrap_err();
-    assert!(err.contains("not a corner of the screen"), "{err}");
-    // Nor is the meter fitted to a plate the draw mirrors.
-    let mut rec = hud_record();
-    widgets_mut(&mut rec)[1].set("flags", Val::Flags(1)).unwrap();
-    let err = plate_of(&rec, &ammo).unwrap_err();
-    assert!(err.contains("mirrored"), "{err}");
-}
-
-#[test]
-fn a_widget_drawn_from_another_basis_is_no_part_of_the_plate() {
-    let ammo = shader();
-    // Another registration: the tracker is not a whole number of the
-    // shield image's texels away.
-    let mut rec = hud_record();
-    widgets_mut(&mut rec)[3].set("registration_half", point(0.5, 0.5)).unwrap();
-    let plate = plate_of(&rec, &ammo).unwrap().expect("a plate");
-    assert_eq!(plate.others.iter().map(|l| &l.bitmap).collect::<Vec<_>>(), [&h2_shield_key()]);
-    // Under a scale effect, another point: the border scales about its own.
-    let mut rec = h3_record();
-    widgets_mut(&mut rec)[0].set("offset_full", pair(272, -4)).unwrap();
-    let plate = plate_of(&rec, &ammo).unwrap().expect("a plate");
-    assert!(plate.others.is_empty());
-    // With no effect an offset only moves the image, and it stays.
-    let mut rec = hud_record();
-    widgets_mut(&mut rec)[2].set("offset_full", pair(-1, -120)).unwrap();
-    let plate = plate_of(&rec, &ammo).unwrap().expect("a plate");
-    assert_eq!(plate.others.len(), 2);
-    assert_eq!(plate.others[0].offsets[0], (-1, -120));
-}
-
-/// The converter's copy of a HUD (`<name>_h1_health`) carries the energy
-/// sword's strip on input 17: the build's meter takes its place.
-#[test]
-fn the_converters_strip_is_replaced_by_the_meter() {
-    let ammo = shader();
-    let meter = meter_of(&h2_hud());
-    let mut rec = hud_record();
-    let mut strip = widgets_of(&rec)[1].clone();
-    strip.set("special", Val::Int(0)).unwrap();
-    strip.set("input_1", Val::Int(INPUT_BODY.into())).unwrap();
-    strip.set("bitmap", as_ref(&k(b"bitm", STRIP_BITMAP))).unwrap();
-    strip.set("offset_full", pair(-1, -108)).unwrap();
-    widgets_mut(&mut rec).push(strip);
-    // The strip is neither a body meter of the HUD's own nor part of the plate.
-    assert_eq!(plate_of(&rec, &ammo), Ok(Some(h2().plate)));
-    assert_eq!(add_health(&mut rec, &meter, &ammo), Ok(true));
-    let w = widgets_of(&rec);
-    assert_eq!(w.len(), 5);
-    assert_eq!(w.iter().filter(|w| input(w) == i64::from(INPUT_BODY)).count(), 1);
-    assert_eq!(w[4].get("bitmap"), Some(&as_ref(&meter.bitmap.key)));
-    assert!(remove_health(&mut rec));
-    assert_eq!(rec, hud_record());
+    assert_eq!(add_health(&mut rec, &strips, &ammo, &backing), Err("the HUD has no shield meter".into()));
 }
 
 /// A Halo 1 biped (its HUD copy carries the widget) under Halo 2 health
@@ -424,13 +294,13 @@ fn the_converters_strip_is_replaced_by_the_meter() {
 #[test]
 fn a_halo1_biped_under_halo2_health_does_not() {
     let hud = k(b"nhdt", r"halo1\ui\hud\masterchief_h1_health");
-    let ammo = shader();
+    let (ammo, backing) = shaders();
     let mut rec = hud_record();
-    assert_eq!(add_health(&mut rec, &meter_of(&hud), &ammo), Ok(true));
+    add_health(&mut rec, &strips(), &ammo, &backing).unwrap();
     let mut src = source("halo2", "halo2", r"halo1\characters\cyborg\cyborg", tag_of(&hud, &rec));
     let out = src.read(&hud).unwrap().unwrap();
     let w = widgets(&out);
-    assert_eq!(w.len(), 4);
+    assert_eq!(w.len(), 2);
     assert!(w.iter().all(|w| input(w) != i64::from(INPUT_BODY)));
     assert_eq!(src.applied().health_huds, 1);
 }
@@ -438,29 +308,29 @@ fn a_halo1_biped_under_halo2_health_does_not() {
 /// A HUD no player unit names is the level's own, under either health.
 #[test]
 fn a_hud_no_player_unit_names_is_left_alone() {
-    let hud = h2_hud();
+    let hud = k(b"nhdt", r"ui\hud\masterchief");
     let other = k(b"nhdt", r"ui\hud\scoreboard");
     let mut src = source("halo1", "halo2", r"objects\characters\masterchief\masterchief", tag_of(&hud, &hud_record()));
     src.inner_mut().0.push(tag_of(&other, &hud_record()));
     let out = src.read(&other).unwrap().unwrap();
-    assert_eq!(widgets(&out).len(), 4);
+    assert_eq!(widgets(&out).len(), 2);
     assert_eq!(src.applied().health_huds, 0);
 }
 
-/// A store that lacks a bitmap of the shield plate or the shader the meter
+/// A store that lacks the shield meter's bitmap or a shader the meter
 /// draws through is a named build error, not a meter without it.
 #[test]
 fn a_store_lacking_a_tag_the_meter_needs_fails_naming_it() {
-    let hud = h2_hud();
-    for (lacking, named) in
-        [(h2_shield_key(), "shield_meter"), (h2_tracker_key(), "motion_sensor"), (shader(), "ammo_meter")]
-    {
-        let unit = r"objects\characters\masterchief\masterchief";
-        let mut src = source("halo1", "halo2", unit, tag_of(&hud, &hud_record()));
-        src.inner_mut().0.retain(|t| t.key != lacking);
-        let err = src.read(&hud).unwrap_err().to_string();
-        assert!(err.contains(named) && err.contains("which the store lacks"), "{err}");
-    }
+    let hud = k(b"nhdt", r"ui\hud\masterchief");
+    let mut src = source("halo1", "halo2", r"objects\characters\masterchief\masterchief", tag_of(&hud, &hud_record()));
+    src.inner_mut().0.retain(|t| t.key != shield_key());
+    let err = src.read(&hud).unwrap_err().to_string();
+    assert!(err.contains("shield_meter"), "{err}");
+    let mut src = source("halo1", "halo2", r"objects\characters\masterchief\masterchief", tag_of(&hud, &hud_record()));
+    let backing = shaders().1;
+    src.inner_mut().0.retain(|t| t.key != backing);
+    let err = src.read(&hud).unwrap_err().to_string();
+    assert!(err.contains("widget_gradient_flash"), "{err}");
 }
 
 /// Halo 1's own HUD (converted from its `unhi`) draws its health meter on
@@ -468,18 +338,19 @@ fn a_store_lacking_a_tag_the_meter_needs_fails_naming_it() {
 /// already has health, so nothing is added and nothing is refused.
 #[test]
 fn a_hud_with_its_own_body_meter_already_has_health() {
-    let ammo = shader();
-    let meter = meter_of(&h2_hud());
+    let (ammo, backing) = shaders();
+    let strips = strips();
     let h1_meter = k(b"bitm", "halo1\\ui\\hud\\bitmaps\\combined\\hud_unit_meters_meter");
-    let mut w = widget(2, &h1_meter, [0; 3], [(0, 0); 3]);
+    let def = def_of(FourCC(*b"nhdt")).unwrap();
+    let mut rec = default_record(def);
+    let mut w = default_record(def.child("bitmap_widgets").unwrap());
     w.set("input_1", Val::Int(INPUT_BODY.into())).unwrap();
-    let mut rec = hud_of(vec![w.clone()]);
-    assert_eq!(plate_of(&rec, &ammo), Ok(None));
-    assert_eq!(add_health(&mut rec, &meter, &ammo), Ok(false));
-    assert!(!remove_health(&mut rec), "Halo 1's own meter is not the added one");
+    w.set("bitmap", as_ref(&h1_meter)).unwrap();
+    rec.set("bitmap_widgets", Val::Block(vec![w.clone()])).unwrap();
+    assert_eq!(add_health(&mut rec, &strips, &ammo, &backing), Ok(false));
+    assert!(!remove_health(&mut rec), "Halo 1's own meter is not the added strip");
     // The converter's copy draws the energy sword's strip: that one goes.
     w.set("bitmap", as_ref(&k(b"bitm", STRIP_BITMAP))).unwrap();
-    let mut rec = hud_of(vec![w]);
+    rec.set("bitmap_widgets", Val::Block(vec![w])).unwrap();
     assert!(remove_health(&mut rec));
-    assert!(widgets_of(&rec).is_empty());
 }

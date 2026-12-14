@@ -404,57 +404,16 @@ fn a_depleted_meter_pulses_red_until_the_first_recharge() {
 }
 
 #[test]
-fn a_vitality_meter_is_yellow_at_half_and_pulses_red_at_a_quarter() {
-    // The body (input 17, record +0x28) fills it; the clock (input 2)
-    // paces the pulse.
-    let mut w = bitmap(2, 1, 0);
-    w[4..8].copy_from_slice(&[0x11, 2, 0, 0]);
-    let mut r = record();
-    let mut s = session();
-    s.clock = (0, 0.1);
-    let read = |w: &[u8], r: &[u8], s: &Session| vitality_colour(w, &inputs(&w[4..8], r, None, s));
-    // Unmarked, a meter keeps its shader's colour at any fill.
-    put_f32(&mut r, 0x28, 0.1);
-    assert_eq!(read(&w, &r, &s), None);
-    put_u16(&mut w, 0x60, VITALITY_METER);
-    let states = [
-        (1.0, None),
-        (0.625, None),
-        (0.5001, None),
-        (0.5, Some(CAUTION_COLOUR)),
-        (0.375, Some(CAUTION_COLOUR)),
-        (0.2501, Some(CAUTION_COLOUR)),
-        (0.25, Some(0xff60_2525)),
-        (0.125, Some(0xff60_2525)),
-        (0.0, Some(0xff60_2525)),
-        (f32::NAN, None),
-    ];
-    for (fill, colour) in states {
-        put_f32(&mut r, 0x28, fill);
-        assert_eq!(read(&w, &r, &s), colour, "{fill}");
-    }
-    assert_eq!(CAUTION_COLOUR, 0xfffe_e181);
-    // The pulse is the empty shield meter's: its peak 0.3 s in.
-    put_f32(&mut r, 0x28, 0.125);
-    s.clock.0 = 3;
-    assert_eq!(read(&w, &r, &s), Some(0xfff0_2525));
-    // It is no depleted meter, and a depleted meter no vitality meter.
-    assert_eq!(depletion_colour(&w, &inputs(&w[4..8], &r, None, &s)), None);
-    put_u16(&mut w, 0x60, DEPLETION_METER);
-    assert_eq!(read(&w, &r, &s), None);
-}
-
-#[test]
 fn our_special_types_stay_clear_of_the_digits_and_the_reticle_halves() {
     // 0x0400 and 0x0401 are the dual reticle's halves (h1_contract::hud);
     // a digit widget has bit 0x0100 (tags::hud_digit); retail's are below 8.
-    for ours in [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER, VITALITY_METER] {
+    for ours in [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER] {
         assert!(!matches!(ours, 0x0400 | 0x0401), "{ours:#x}");
         assert_eq!(ours & 0x0300, 0, "{ours:#x}");
         assert!(ours >= 8, "{ours:#x}");
     }
     assert_eq!(RETICLE_HALVES, [0x0400, 0x0401]);
-    let all = [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER, VITALITY_METER];
+    let all = [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER];
     assert!(all.iter().enumerate().all(|(i, a)| all[i + 1..].iter().all(|b| a != b)));
 }
 

@@ -324,25 +324,6 @@ charge. An explicit seam colour takes priority. `hud_native::tint_meter`
 changes only the RGB endpoints selected by `widget_legacy_meter` in
 stages 2 and 3, preserving the fill test, shape and opacity.
 
-### Health meter colours
-
-The health meter a `health: halo1` build adds to a player HUD
-([health.md](../../../games/h1-runtime/health.md), "The health meter in the HUD")
-is a legacy meter with bitmap special type `0x0805`
-(`walk::VITALITY_METER`): the body on input 1, the HUD clock on input 2.
-`walk::vitality_colour` gives its colour by its fill:
-
-| Fill | Colour |
-|---|---|
-| above `VITALITY_CAUTION` (0.5) | the shader's own |
-| down to `VITALITY_DANGER` (0.25) | `CAUTION_COLOUR`, `#fee181` (Halo 2's `ui\hud\shaders\dashlight_yellow`, colour 3), steady |
-| at or under it | the empty shield's pulse: `#602525` to `#f02525` every 0.6 seconds |
-
-`render_bridge::native_hud::walk` takes it where `depletion_colour` gives
-none, and `hud_native::tint_meter` applies it the same way, so a lit
-segment and an unlit one share the colour and differ in opacity. Test:
-`a_vitality_meter_is_yellow_at_half_and_pulses_red_at_a_quarter`.
-
 ### Target reticles
 
 Halo 2's own crosshairs turn red on HUD input `0x12` (the unit's

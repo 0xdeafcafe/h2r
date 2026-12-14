@@ -132,7 +132,7 @@ pub mod sandbox_globals;
 mod sandbox_health;
 mod sandbox_reticle;
 mod sandbox_zoom_hud;
-mod sandbox_health_meter;
+mod sandbox_health_strip;
 pub mod sandbox_source;
 pub mod level_sandbox;
 mod rewrite;
@@ -185,7 +185,7 @@ mod sandbox_health_tests;
 #[cfg(test)]
 mod sandbox_reticle_tests;
 #[cfg(test)]
-mod sandbox_health_meter_tests;
+mod sandbox_health_strip_tests;
 #[cfg(test)]
 mod sandbox_tests;
 #[cfg(test)]

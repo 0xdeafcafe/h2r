@@ -428,8 +428,7 @@ fn lay_out(
         anchor: u32::from(draw.anchor), point: draw.point, bitmap: draw.bitmap, shader: draw.shader,
         // On a target a converted reticle is red, over any seam colour.
         colour: walk::target_colour(&w, inputs).or_else(|| seam::colour(mem, at)),
-        // An empty shield meter's pulse, or the health meter's low colours.
-        meter_colour: walk::depletion_colour(&w, inputs).or_else(|| walk::vitality_colour(&w, inputs)),
+        meter_colour: walk::depletion_colour(&w, inputs),
         quads,
     };
     Ok(Some((widget, draw.writes)))
