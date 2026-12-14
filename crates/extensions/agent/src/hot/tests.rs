@@ -97,6 +97,36 @@ fn level() -> Guest {
 }
 
 #[test]
+fn a_new_activation_can_reuse_both_scenario_and_object_datums() {
+    use crate::TagNames;
+    use crate::sim::calls::{MapTags, Tags};
+    use std::cell::Cell;
+
+    let g = level();
+    let reads = Cell::new(0);
+    let mut editor = Editor::new().with_names(Box::new(move |_| {
+        let name = ["old", "current"][reads.get()];
+        reads.set(reads.get() + 1);
+        Some(hot_tags::Names::new(
+            0xe000_0000,
+            [(0xe111_0001, map::FourCC(*b"shad"), name.to_owned())],
+        ))
+    }));
+    let previous = render_bridge::native_map_work::generation().wrapping_sub(1);
+    editor.at_epoch(&g, previous, previous).unwrap();
+    assert_eq!(editor.names_of(&g, &[0xe111_0001])[0].as_deref(), Some("old"));
+
+    let guest = Mutex::new(g);
+    let mut tags = MapTags {
+        editor,
+        guest: Arc::new(move |f| f(&mut guest.lock().unwrap())),
+    };
+    assert_eq!(tags.names(&[0xe111_0001])[0].as_deref(), Some("current"));
+    assert_eq!(tags.find("current", &["shad"]).unwrap().datum, 0xe111_0001);
+    assert!(tags.find("old", &["shad"]).is_err());
+}
+
+#[test]
 fn edit_methods_read_write_list_and_revert() {
     let guest = Arc::new(Mutex::new(level()));
     let agent = Agent::new();
