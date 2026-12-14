@@ -783,11 +783,13 @@ fn fs_main(v: V) -> Out {
         s3 = textureSample(sh, clamped, at, 3);
     }
     let e_retail = h3_irradiance(s0, s1, s2, s3, n);
-    // Lighting Dynamic: the sun's share of the dominant light, cast live
-    // (`h3_sun_live`, lights.wgsl); zero under the other values.
     let geo = normalize(v.normal);
     let probe = batch.params.y > 2.5;
-    let e = max(e_retail + h3_sun_live(e_retail, s0, s1, s2, s3, n, v.position, v.world, geo, probe), vec3<f32>(0.0));
+    // A reflected lobe can face the light even where the diffuse cosine
+    // vanishes. Share both live shadow maps across all surface responses.
+    let receive = dot(n, xps_sun.light.xyz) > 0.0 || batch.env.w > 0.5 || batch.phong.strength.x > 0.0;
+    let sun = h3_sun_sample(s0, s1, s2, s3, v.position, v.world, geo, receive);
+    let e = max(h3_sun_irradiance(e_retail, sun, n, probe), vec3f(0.0));
     // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
     // dynamic_light, albedo times the light times the diffuse coefficient.
     var light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);
@@ -803,7 +805,7 @@ fn fs_main(v: V) -> Out {
     var env_add = vec3<f32>(0.0);
     if (batch.env.w > 0.5) {
         let cube = textureSample(env_cube, wrap, refl);
-        let env_irr = h3_irradiance(s0, s1, s2, s3, refl);
+        let env_irr = h3_sun_irradiance(h3_irradiance(s0, s1, s2, s3, refl), sun, refl, probe);
         let contribution = dot(w, vec4<f32>(batch.env_k[0].x, batch.env_k[1].x, batch.env_k[2].x, batch.env_k[3].x));
         let steepness = dot(w, vec4<f32>(batch.env_k[0].y, batch.env_k[1].y, batch.env_k[2].y, batch.env_k[3].y));
         let f0 = batch.env_s[0].rgb * w.x + batch.env_s[1].rgb * w.y + batch.env_s[2].rgb * w.z + batch.env_s[3].rgb * w.w;
@@ -891,10 +893,10 @@ fn fs_main(v: V) -> Out {
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit + env_add;
     if (batch.phong.strength.x > 0.0 && batch.params.y < 2.5) {
-        lit += h3_phong(batch.phong, albedo, albedo_alpha, n, geo, to_eye, s0, s1, s2, s3, v.world);
+        lit += h3_phong(batch.phong, albedo, albedo_alpha, n, geo, to_eye, s0, s1, s2, s3, v.world, sun);
     }
     if (batch.cook.strength.x > 0.0) {
-        lit += h3_cook(batch.cook, albedo, albedo_alpha, n, normalize(v.normal), to_eye, v.sh0, v.sh1, v.sh2, v.sh3);
+        lit += h3_cook(batch.cook, albedo, albedo_alpha, n, geo, to_eye, v.sh0, v.sh1, v.sh2, v.sh3, sun);
         if (batch.env_k[1].z > 0.5) {
             // static_sh flips the reflection's Y before the two cube fetches.
             let direction = refl * vec3<f32>(1.0, -1.0, 1.0);

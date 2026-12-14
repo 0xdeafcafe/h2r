@@ -29,6 +29,13 @@ fn disc_flood_ship_handoff_retires_only_factory_arm_b_crates() {
     let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
     let mut program = Program::read(&mission.scenario.root).unwrap();
     let plan = workertown_to_warehouse(&set.main, &mission, &program).unwrap();
+    let corridor = plan.corridor(&mission, &program).unwrap();
+    assert_eq!(corridor.map(|d| (d.machine, d.mask, d.position)), [(0, 1, 0.875), (11, 2, 1.)]);
+    let wh = program.script("gs_wh_doors", "static").unwrap();
+    let value = &mut program.scripts[wh].root.args[1].args[1].kind;
+    let original = std::mem::replace(value, Kind::Literal(0));
+    assert!(plan.corridor(&mission, &program).is_err());
+    program.scripts[wh].root.args[1].args[1].kind = original;
     let ship = &plan.floodship;
     let switch = &ship.switch;
     assert_eq!((switch.from, switch.to, switch.to_mask), (5, 6, 0xe0));

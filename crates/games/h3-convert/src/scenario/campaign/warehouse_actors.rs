@@ -20,7 +20,7 @@ struct Pure<'a> {
 }
 
 pub(super) struct Room<'a> {
-    pub(super) exit: Option<(usize, i16, h3_map::campaign::squads::WorkertownExit)>,
+    pub(super) exit: Option<(usize, i16, h3_map::campaign::squads::WorkertownExit, bool)>,
     disposal: Vec<disposal::Step>,
     groups: &'a std::collections::BTreeMap<usize, i16>,
     pure: Option<Pure<'a>>,
@@ -38,14 +38,15 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
     opening: &Opening,
-    destination: &[ZoneMember],
+    destination: &[crate::structure::zone::Member],
     written: &BTreeSet<TagKey>,
     selection: WorkertownWaves,
 ) -> Result<Vec<String>> {
     let workertown = read_workertown_waves(map, mission, opening, selection)?;
     let source = &workertown.program;
     let plan = workertown_to_warehouse(map, mission, source)?;
-    let last = destination_ready(converted, &plan, opening, destination)?;
+    let members: Vec<_> = destination.iter().map(|m| m.source.clone()).collect();
+    let last = destination_ready(converted, &plan, opening, &members)?;
     let room = read_warehouse_room(map, mission, source, &plan)?;
     let start = workertown.actors.squads.len();
     let mut all = squads::merge(&workertown.actors, &room.actors)?;
@@ -156,7 +157,14 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
                 let group = *bindings.groups.get(&exit.group)
                     .ok_or_else(|| invalid("missing Workertown main group"))?;
                 let tail = tail.ok_or_else(|| invalid("missing Workertown placement script"))?;
-                Some((tail, group, exit))
+                let order = (|| -> Result<()> {
+                    let areas = exit.room_a_areas(map, mission, source, &plan)?;
+                    super::order::install(&mut candidate.root, mission, destination, areas)
+                })();
+                if let Err(why) = &order {
+                    omissions.push(format!("Workertown Room A order omitted: {why}"));
+                }
+                Some((tail, group, exit, order.is_ok()))
             }
             Err(why) => {
                 omissions.push(format!("Workertown exit prompt omitted: {why}"));

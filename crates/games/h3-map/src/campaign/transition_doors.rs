@@ -13,7 +13,7 @@ pub struct Door {
     pub object_name: usize,
     /// Corresponding machine placement and its manual BSP mask.
     pub machine: usize,
-    /// Manual structure mask on the source machine.
+    /// Structure mask authorized by the source machine policy.
     pub mask: u32,
     /// Normalized value passed to the setter.
     pub position: f32,
@@ -62,11 +62,20 @@ fn device(mission: &Mission, call: &Expr) -> Result<Door> {
     if !object.named(&name)
         || row.enum_name("type") != Some("machine")
         || p.int("name_index")? != object_name as i64
-        || placement.enum_name("bsp_policy") != Some("manual_bsp_index")
     {
         return Err(bad());
     }
-    let mask = p.u32("manual_bsp_flags")?;
+    let mask = match placement.enum_name("bsp_policy") {
+        Some("manual_bsp_index") => p.u32("manual_bsp_flags")?,
+        Some("default")
+            if name == "door_sm_wh01"
+                && p.int("origin_bsp_index")? == 1
+                && p.u32("can_attach_to_bsp_flags")? == 2 =>
+        {
+            2
+        }
+        _ => return Err(bad()),
+    };
     super::super::check_mask(mask, mission.bsps.len())?;
     Ok(Door {
         expression: call.id,
@@ -300,5 +309,102 @@ impl LockPhase {
             }
         }
         Ok(out)
+    }
+}
+
+impl Warehouse {
+    /// Static door states shared by placement commands and the joined AI graph.
+    /// The other Warehouse doors have distinct dependencies and stay separate.
+    pub fn corridor(&self, mission: &Mission, p: &Program) -> Result<[Door; 2]> {
+        let bad = || invalid("unverified Workertown/Warehouse corridor");
+        let active = |e: &Expr| e.builtin("current_zone_set_fully_active") && e.args.is_empty();
+        let script = p.script("gs_door_positions", "continuous")?;
+        let [wait, cases_ref, done] = p.scripts[script].root.args.as_slice() else {
+            return Err(bad());
+        };
+        let wt = p.script("gs_wt_doors", "static")?;
+        let wh = p.script("gs_wh_doors", "static")?;
+        let state = wait.arg(0)?.arg(1)?;
+        let Kind::Global(slot) = state.kind else {
+            return Err(bad());
+        };
+        if !wait.builtin("sleep_until")
+            || !wait.arg(0)?.builtin("!=")
+            || !active(wait.arg(0)?.arg(0)?)
+            || wait.arg(1)?.short() != Some(1)
+            || !state.named("g_current_zone_set_active")
+            || p.globals.get(slot).and_then(|g| g.root.short()) != Some(100)
+            || !done.builtin("set")
+            || done.arg(0)?.kind != state.kind
+            || !active(done.arg(1)?)
+        {
+            return Err(bad());
+        }
+        // A compiled if/else arm may carry a single expression in a begin.
+        fn arm(mut e: &Expr) -> &Expr {
+            while e.builtin("begin") && e.args.len() == 1 {
+                e = &e.args[0];
+            }
+            e
+        }
+        let mut cases = cases_ref;
+        for zone in 0..=1 {
+            let test = cases.arg(0)?;
+            let calls = arm(cases.arg(1)?);
+            if !cases.builtin("if")
+                || !test.builtin("=")
+                || !active(test.arg(0)?)
+                || test.arg(1)?.kind != Kind::Literal(zone)
+                || !calls.builtin("begin")
+                || !calls.arg(0)?.builtin("if")
+                || !calls.arg(0)?.arg(0)?.named("debug")
+                || !calls.arg(1)?.builtin("set")
+                || calls.arg(2)?.kind != Kind::Call(wt)
+                || calls.arg(3)?.kind != Kind::Call(wh)
+            {
+                return Err(bad());
+            }
+            cases = arm(cases.arg(2)?);
+        }
+        let wt_door = device(mission, p.scripts[wt].root.arg(1)?)?;
+        let wh_door = device(mission, p.scripts[wh].root.arg(1)?)?;
+        let seam = self
+            .locks
+            .get(2)
+            .and_then(|p| p.doors.first())
+            .ok_or_else(bad)?;
+        if (
+            wt_door.name.as_str(),
+            wt_door.machine,
+            wt_door.mask,
+            wt_door.position,
+        ) != ("door_sm_wt01", 0, 1, 0.875)
+            || (
+                wh_door.name.as_str(),
+                wh_door.machine,
+                wh_door.mask,
+                wh_door.position,
+            ) != ("door_sm_wh01", 11, 2, 1.0)
+            || (seam.name.as_str(), seam.machine, seam.mask, seam.position)
+                != ("door_sm_wt02", 1, 3, 0.75)
+            || (self.switch.from, self.switch.to, self.retirement.to) != (0, 1, 2)
+        {
+            return Err(bad());
+        }
+        // Reject other writers to the same devices. The lock script closes
+        // the shared door only on retirement, in a different H2 structure.
+        for door in [&wt_door, &wh_door, seam] {
+            let expected = if door.machine == seam.machine { 4 } else { 1 };
+            if p.scripts
+                .iter()
+                .flat_map(|s| s.root.walk())
+                .filter(|e| e.ty == "device" && e.named(&door.name))
+                .count()
+                != expected
+            {
+                return Err(bad());
+            }
+        }
+        Ok([wt_door, wh_door])
     }
 }

@@ -357,14 +357,33 @@ pub fn source(light: &Light) -> String {
     format!("{}\n{}\n{}\n{}\n{}", crate::family::VIEW, light.wgsl, shaders::psh::ssr::wgsl_water(), ripple::WARP_WGSL, WGSL)
 }
 
+/// The installed level's direct source and the shader stage at which
+/// the water receives its shadow maps. A level without a source keeps
+/// the same bind layout and uses its static lighting.
+#[derive(Clone, Copy, Debug)]
+pub struct Sun {
+    pub irradiance: Option<[f32; 3]>,
+    pub per_vertex: bool,
+}
+
+impl Sun {
+    pub fn new(irradiance: Option<[f32; 3]>, sampled_texture_limit: u32) -> Self {
+        // Fragment textures: ripple, seven material maps, adapter page,
+        // five reflection textures and two scene copies. A seventeenth
+        // slot allows a per-pixel cascade lookup.
+        Self { irradiance, per_vertex: sampled_texture_limit < 17 }
+    }
+}
+
 /// What a surface reads of its game, from the game's adapter: WGSL and the
 /// bindings it reads.
 ///
-/// The WGSL defines three functions the water calls:
+/// The adapter supplies these functions:
 ///
-/// - `fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32>`: the
-///   irradiance over pi a unit normal `n` takes at the surface's lightmap
-///   coordinates.
+/// - `water_vertex_shadow(w, world, geo)` returns the visibility to
+///   interpolate, or one when the fragment takes its own sample.
+/// - `water_light(v, n, r)` gives the body, foam and glint lighting at
+///   the displaced surface. `water_baked` supplies the static response.
 /// - `fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32>`: the
 ///   irradiance the view's dynamic lights give a unit normal `n` at `world`,
 ///   before the albedo, in the units [`reference::lit_by`] adds it in.
@@ -381,6 +400,8 @@ pub struct Light {
     pub wgsl: String,
     pub entries: Vec<wgpu::BindGroupLayoutEntry>,
     pub view_bytes: u64,
+    /// Bind the shared sun in group 0 starting at [`gpu::SUN_BINDING`].
+    pub sun: Option<Sun>,
 }
 
 #[cfg(test)]

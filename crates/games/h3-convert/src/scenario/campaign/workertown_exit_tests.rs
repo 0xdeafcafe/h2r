@@ -2,6 +2,39 @@
 use super::*;
 
 pub(super) fn check(root: &Block, bytes: &[u8]) {
+    use super::super::tests::child;
+    let (1, zone) = child(root, 0x168) else {
+        panic!("missing Room A zone")
+    };
+    assert_eq!(&zone.bytes[0x24..0x26], &1u16.to_le_bytes());
+    let (143, points) = child(zone, 0x28) else {
+        panic!("missing Room A points")
+    };
+    let (7, areas) = child(zone, 0x30) else {
+        panic!("missing Room A areas")
+    };
+    let (1, order) = child(root, 0x240) else {
+        panic!("missing Room A order")
+    };
+    let (7, targets) = child(order, 0x54) else {
+        panic!("missing order references")
+    };
+    for (id, row) in targets.bytes.chunks_exact(8).enumerate() {
+        assert_eq!(row[..6], [0; 6]);
+        assert_eq!(row[6..], (id as u16).to_le_bytes());
+    }
+    // Source point 0 and point 484 in the noncontiguous last area (19).
+    for (index, area, cluster, sector) in [(0, 0u16, 42u16, 6823u32), (134, 6, 35, 5604)] {
+        let p = &points.bytes[index * 0x20..];
+        assert_eq!(p[0x10..0x12], area.to_le_bytes());
+        assert_eq!(p[0x12..0x14], cluster.to_le_bytes());
+        assert_eq!(p[0x14..0x18], sector.to_le_bytes());
+    }
+    let last = &areas.bytes[6 * 0x88..];
+    assert!(last.starts_with(b"areas_20\0"));
+    assert_eq!(last[0x38..0x3c], [134, 0, 9, 0]);
+    assert_eq!(last[0x3c..0x44], [0, 0, 0, 0, 8, 0, 0, 0]);
+
     let scenario = fade::tests::decode(root);
     for name in ["sc_wt_disperse", "cs_wt_navpoint_end"] {
         assert_eq!(scenario.script(name).unwrap().kind(), 1);
@@ -19,12 +52,23 @@ pub(super) fn check(root: &Block, bytes: &[u8]) {
     let image = VmImage::from_xbe(&exe, &catalog).unwrap();
     // Early Warehouse entry suppresses the prompt. Otherwise the player
     // either gets close to the flag or enters Warehouse from farther away.
-    for (entry, approach) in [(700, false), (1190, false), (i32::MAX, true)] {
+    for (entry, approach, section) in [(700, false, 1), (1190, false, 2), (i32::MAX, true, 1)] {
         let mut host = RecordingEngine::new(Policy::Neutral);
         host.keep = 16384;
         let mut vm = Vm::new(&scenario, &catalog, &image);
         vm.bindings
             .bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
+        // A late crossing must survive restore independently of the marker.
+        vm.bindings.bind(
+            510,
+            Box::new(move |engine, _| {
+                Ok(Cell::from_short(if !approach && engine.game_time() < 900 {
+                    0
+                } else {
+                    section
+                }))
+            }),
+        );
         vm.bindings.bind(
             33,
             Box::new(move |engine, call| {
@@ -81,6 +125,20 @@ pub(super) fn check(root: &Block, bytes: &[u8]) {
         assert!(history.windows(2).all(|p| p[1] - p[0] == 5));
         let released = *history.last().unwrap();
         assert!((560..565).contains(&released));
+        let orders = host
+            .log
+            .iter()
+            .filter(|c| c.index == 333)
+            .collect::<Vec<_>>();
+        if section == 1 {
+            assert_eq!(orders.len(), 1);
+            assert_eq!(orders[0].arguments[0], group);
+            assert_eq!(orders[0].arguments[1] as u16, 0);
+            let due = if approach { released } else { 900 };
+            assert!((due..=due + 1).contains(&orders[0].tick));
+        } else {
+            assert!(orders.is_empty());
+        }
         let calls = host
             .log
             .iter()

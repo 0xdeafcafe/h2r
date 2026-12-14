@@ -61,6 +61,10 @@ pub struct ObjectLight {
     pub secondary_direction: [f32; 3],
 }
 
+/// Sphere sampler for one view. Its primary already includes the live
+/// direction, colour and strength. The receiver applies visibility only.
+pub type LiveObjects = Box<dyn Fn([f32; 3], f32) -> ObjectLight>;
+
 /// A kind of level that lights its objects itself.
 pub trait LevelObjectLight: Send + Sync {
     /// Who answers, for the log and `render.object`.
@@ -71,6 +75,12 @@ pub trait LevelObjectLight: Send + Sync {
     /// `radius`; `None` when the loaded level is not one this source
     /// lights.
     fn light(&self, centre: [f32; 3], radius: f32) -> Option<ObjectLight>;
+
+    /// Called at opaque issue after this view published its sun. By
+    /// default the receiver keeps the record and scales its direct part.
+    fn live_objects(&self) -> Option<LiveObjects> {
+        None
+    }
 }
 
 /// The registered [`LevelObjectLight`]s, in the order they were
@@ -110,6 +120,12 @@ pub fn register(source: Box<dyn LevelObjectLight>) {
 /// [`LevelLights::answer`] over the registered sources.
 pub fn answer(centre: [f32; 3], radius: f32) -> Option<ObjectLight> {
     SOURCES.answer(centre, radius)
+}
+
+/// The level's sampler, if the source provides a live fit for this view.
+/// Release the registry before sampling any objects.
+pub fn live_objects() -> Option<LiveObjects> {
+    SOURCES.0.read().unwrap_or_else(|e| e.into_inner()).iter().find_map(|s| s.live_objects())
 }
 
 /// [`LevelLights::claimed`] over the registered sources.

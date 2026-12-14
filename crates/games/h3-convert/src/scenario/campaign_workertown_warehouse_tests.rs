@@ -232,7 +232,7 @@ fn check_route<R: Read + Seek>(
     assert_eq!(vm.global(1).unwrap().short(), 13);
     assert_eq!(vm.global(wh).unwrap().short(), 1);
     assert_eq!(host.counts.get(&588), Some(&6));
-    assert_eq!(host.counts.get(&258), Some(&4));
+    assert_eq!(host.counts.get(&258), Some(&7));
     assert!(!host.counts.contains_key(&52));
     let saved = vm.export_state().encode();
     let mut resumed = Vm::new(&scenario, &catalog, &image);
@@ -309,7 +309,7 @@ fn check_route<R: Read + Seek>(
             // are both pending, with the previous doors already retired.
             assert_eq!((next, lake), (6, 0));
             assert_eq!(lake_saves, [0]);
-            assert_eq!(host.counts.get(&258), Some(&12));
+            assert_eq!(host.counts.get(&258), Some(&15));
             let saved = resumed.export_state().encode();
             resumed = Vm::new(&scenario, &catalog, &image);
             resumed
@@ -350,27 +350,29 @@ fn check_route<R: Read + Seek>(
         .iter()
         .map(|call| f32::from_bits(call.arguments[1]))
         .collect();
-    let expected = [0.75, 0.75, 0.75, 0., 0., 0., 1., 0., 0., 1., 0.85, 0.];
+    let expected = [
+        0.75, 0.75, 0.875, 0.75, 0., 0.875, 1., 0., 0., 1., 0., 0., 1., 0.85, 0.,
+    ];
     assert_eq!(
         positions,
         &expected[..if lakebed {
-            12
+            15
         } else if retire {
-            7
+            10
         } else {
-            4
+            7
         }]
     );
-    assert!(doors[..2].iter().all(|c| c.tick < 50));
-    assert!(doors[2..4].iter().all(|c| (50..100).contains(&c.tick)));
+    assert!(doors[..3].iter().all(|c| c.tick < 50));
+    assert!(doors[3..7].iter().all(|c| (50..100).contains(&c.tick)));
     assert!(
         doors
             .iter()
-            .skip(4)
+            .skip(7)
             .take(3)
             .all(|c| (100..180).contains(&c.tick))
     );
-    assert!(doors.iter().skip(7).all(|c| c.tick >= 180));
+    assert!(doors.iter().skip(10).all(|c| c.tick >= 180));
     // The identity fixture emits 28 scenery and 98 crates. One other
     // crate has no BSPs and the campaign writer excludes direct bipeds.
     // Warehouse retires 50 scenery and 70 crates between its two closing
@@ -441,10 +443,35 @@ fn check_room_a<R: Read + Seek>(
         written.extend(squads::required(&actors).unwrap());
         waves.push(actors);
     }
+    // Synthetic descriptors model the full graph in destination slot one.
+    // Independent graph tests exercise the rebasing at composition time.
+    let mut members: Vec<_> = members.iter().cloned().map(|source| {
+        let (clusters, sectors) = match source.bsp_index {
+            0 => (0..31, 0..5322),
+            1 => (31..48, 5322..6889),
+            2 => (48..55, 6889..7381),
+            7 => (55..56, 7381..7570),
+            _ => unreachable!(),
+        };
+        crate::structure::zone::Member {
+            source, checksum: 0, clusters, sectors: Some(sectors),
+            placements: 0..0, materials: 0..0, surfaces: vec![],
+        }
+    }).collect();
     let mut converted = base.clone();
     if ship {
+        let saved = members[1].sectors.take();
+        let mut partial = base.clone();
+        let omitted = schedule_warehouse_actors(
+            &mut partial, map, mission, opening, &members, &written, selection,
+        ).unwrap();
+        assert_eq!(omitted.len(), 1);
+        assert!(omitted[0].contains("missing complete Warehouse navigation"));
+        assert!(!partial.root.fixups.iter().any(|f| matches!(f.offset, 0x168 | 0x240)));
+        assert!(fade::tests::decode(&partial.root).script("cs_wt_navpoint_end").is_ok());
+        members[1].sectors = saved;
         let skipped = schedule_warehouse_actors(
-            &mut converted, map, mission, opening, members, &written, selection,
+            &mut converted, map, mission, opening, &members, &written, selection,
         ).unwrap();
         assert!(skipped.is_empty(), "{skipped:?}");
         check_disposal(&converted.root, bytes);
@@ -459,7 +486,7 @@ fn check_room_a<R: Read + Seek>(
             map,
             mission,
             opening,
-            members,
+            &members,
             &missing,
             WorkertownWaves::Marines
         )
@@ -471,7 +498,7 @@ fn check_room_a<R: Read + Seek>(
     let mut no_carrier = written.clone();
     no_carrier.retain(|key| !key.path.ends_with("flood_carrier"));
     let skipped = schedule_warehouse_actors(
-        &mut partial, map, mission, opening, members, &no_carrier, selection,
+        &mut partial, map, mission, opening, &members, &no_carrier, selection,
     ).unwrap();
     assert_eq!(skipped.len(), 1);
     assert!(skipped[0].contains("flood_carrier"));
@@ -484,7 +511,7 @@ fn check_room_a<R: Read + Seek>(
         map,
         mission,
         opening,
-        members,
+        &members,
         &written,
         selection,
     )

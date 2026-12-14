@@ -448,25 +448,27 @@ fn the_atmosphere_and_the_lamps_compose_over_the_surface() {
     assert!((w[1] - (f[1] + 0.5)).abs() < 1e-6);
 }
 
-/// A stand-in adapter: the three functions and the binding the water
+/// A stand-in adapter: the adapter functions and the binding the water
 /// declares for them, over nothing of any game.
 fn stub() -> Light {
     Light {
         wgsl: format!(
             "@group(0) @binding({}) var<storage, read> stub_view: array<vec4<f32>>;
-fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32> {{ return vec3<f32>(lightmap, n.z); }}
+fn water_vertex_shadow(w: f32, world: vec3f, geo: vec3f) -> f32 {{ return 1.0; }}
+fn water_light(v: V, n: vec3f, r: vec3f) -> WaterLight {{ return water_baked(vec3f(v.lightmap, n.z), r); }}
 fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {{ return stub_view[0].xyz * dot(world, n); }}
 fn water_fog(world: vec3<f32>, eye: vec3<f32>) -> WaterFog {{ return WaterFog(vec3<f32>(0.5), vec3<f32>(length(eye - world))); }}",
             gpu::VIEW_BINDING
         ),
         entries: Vec::new(),
         view_bytes: 16,
+        sun: None,
     }
 }
 
 /// The water's module with an adapter that only holds the contract is
 /// valid WGSL (no reserved word an identifier, every binding declared
-/// once), defines the contract's three functions, and the pixel's
+/// once), defines the contract's adapter functions, and the pixel's
 /// composition is written in the form the CPU reference states:
 /// `fogged`, then `with_lamps` over `lit_by`.
 #[test]
@@ -487,9 +489,9 @@ fn the_water_module_is_valid_and_composes_as_the_reference_does() {
     assert!(flat.contains("let painted = textureSample(shape_map, clamped_map, v.foam.xy).b;"));
     // lit_by: the water's colour times its coefficient times the irradiance.
     assert!(flat.contains("lamps = colour * look.colour.x * water_dynamic(v.world, n);"));
-    for name in ["water_light", "water_dynamic", "water_fog"] {
+    for (name, argc) in [("water_vertex_shadow", 3), ("water_light", 3), ("water_dynamic", 2), ("water_fog", 2)] {
         let f = module.functions.iter().find(|(_, f)| f.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name} is not defined")).1;
-        assert_eq!(f.arguments.len(), 2, "{name}");
+        assert_eq!(f.arguments.len(), argc, "{name}");
         assert!(f.result.is_some(), "{name} returns");
     }
 }
@@ -549,10 +551,12 @@ fn water_daylight_changes_only_baked_terms() {
 #[test]
 fn water_daylight_leaves_live_scene_samples_alone() {
     let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains("let light = baked * look.ambient.rgb;"));
-    assert!(flat.contains("let light_level = dot(baked,"));
+    assert!(flat.contains("WaterLight(baked * look.ambient.rgb, water_glint(baked, look.direct.rgb), r)"));
+    assert!(flat.contains("let light_level = dot(light,"));
     assert!(flat.contains("let sky = cube_rgb * min(cube.a, look.colour.z) * look.horizon.rgb;"));
-    assert!(flat.contains("pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0) * look.direct.rgb;"));
+    assert!(flat.contains("pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0) * scale;"));
+    assert!(flat.contains("let light = lighting.diffuse;"));
+    assert!(flat.contains("let sun = spot_rgb * clamp(spot.a - look.colour.z, 0.0, 1.0) * lighting.glint;"));
     assert!(flat.contains("let refraction = mix(water_body, scene,"));
     assert!(flat.contains("if (xps_ssr.eye.w > 0.5) { base = probe.rgb; }"));
     assert!(flat.contains("got = mix(base, h.rgb, h.a);"));

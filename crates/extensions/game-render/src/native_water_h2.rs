@@ -639,14 +639,16 @@ pub fn discover<R: std::io::Read + std::io::Seek>(
     out
 }
 
-/// The water's light WGSL: the contract's three functions over a lightmap
+/// The water's light WGSL: the adapter functions over a lightmap
 /// page (group 1, [`LIGHT_BINDING`] the page, the next its sampler).
 const LIGHT_WGSL: &str = r#"
 @group(1) @binding(LIGHT_PAGE) var water_page: texture_2d<f32>;
 @group(1) @binding(LIGHT_SAMPLER) var water_page_sampler: sampler;
 
-fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
-    return textureSample(water_page, water_page_sampler, lightmap).rgb;
+fn water_vertex_shadow(w: f32, world: vec3f, geo: vec3f) -> f32 { return 1.0; }
+
+fn water_light(v: V, n: vec3f, r: vec3f) -> WaterLight {
+    return water_baked(textureSample(water_page, water_page_sampler, v.lightmap).rgb, r);
 }
 
 fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
@@ -677,6 +679,7 @@ pub fn light() -> Light {
             entry(LIGHT_BINDING + 1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
         ],
         view_bytes: 0,
+        sun: None,
     }
 }
 
