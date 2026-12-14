@@ -40,7 +40,7 @@ pub use walk::{GlyphQuad, ScreenDraw};
 use walk::{Bitmap as _, Kind, Refusal};
 
 use super::seam::{self, At};
-use super::{HudVertices, charge, grenades, hud_inputs};
+use super::{HudVertices, charge, grenades, hud_inputs, zoom};
 
 /// One quad of a widget Rust draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -140,6 +140,7 @@ pub fn enter(
     let definition = weapon_hud.map_or(definition, |hud| hud.definition);
     grenades::ensure_registered();
     charge::ensure_registered();
+    zoom::ensure_registered();
     // The player's state is the sim's (`crate::sim_view`).
     let read = || {
         crate::sim_view::with_sim_owned(mem, |mem| {

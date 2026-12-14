@@ -28,6 +28,15 @@ donors:
 # scope effect of the weapon here whose zoom is nearest its own; among
 # equals, the first listed. One level near 2x is the battle rifle's.
 zoom_donors: [weapon.rifle.battle, weapon.carbine, weapon.sniper, weapon.beam.rifle]
+# The zoom label of a Halo 2 weapon HUD is baked art (a bitmap widget named
+# for its number), so a weapon of another game whose zoom is not these
+# numbers draws a text widget of its own magnification in its place. Per
+# HUD tag path: the numbers its label widgets show, in zoom order. A HUD
+# with a zoom label that is not listed here fails the build.
+zoom_labels:
+  'ui\hud\sniper_rifle': [5, 10]
+  'ui\hud\rocket_launcher': [2]
+  'ui\hud\battle_rifle': [2]
 roles:
   # Weapons. `precision` is the tag a precision variant (battle rifle,
   # carbine or sniper rifle start) places instead.

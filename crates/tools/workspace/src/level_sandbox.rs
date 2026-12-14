@@ -72,7 +72,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 26;
+pub const SANDBOX_BUILD_VERSION: u32 = 27;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
