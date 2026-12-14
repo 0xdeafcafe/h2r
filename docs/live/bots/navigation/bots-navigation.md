@@ -4,6 +4,30 @@ Status: part of [bots-perception-navigation.md](bots-perception-navigation.md); 
 
 ## 3.2 Navigation
 
+### Orders on live ground
+
+On Incursion, the published terrain and buildings can extend well beyond
+the starting pad. A Phantom Clanker following a `GoUntilCleared` or `Hold`
+order uses those surfaces when either end of the walk lies on a live
+patch. [The planner](../../../../crates/live/bots/src/mind/live.rs) reads
+the same solid terrain grids and convex hulls as collision. A destination
+is a world position at foot height. The encounter can check it first with
+`bots::mind::live::route`, which returns the walking points after the start.
+
+The planner checks a direct walk first. A detour uses half-unit spacing
+and keeps separate heights at the same XY so a tunnel and a deck can both
+carry traffic. Each step needs support and standing clearance. A change
+to the destination or published collision triggers a fresh plan. A failed
+plan stops the bot. The search covers local orders up to 256 world units
+apart and visits at most 4,096 nodes. Longer journeys use intermediate
+destinations. The Clanker still moves through ordinary controller input.
+
+Live ridges and solid buildings also occlude sight. When the cached map
+is unavailable, the host checks sight only between points covered by
+published ground. The ordinary visual range and field of view still apply.
+
+### The cached map
+
 Every map gets a nav mesh, built offline from the BSP collision by our own
 tool and cached by map fingerprint. `bots::autonav::build_map` reads the
 scenario and builds one `<map>.<bsp>.bots` per BSP. `bots::cache::build`
