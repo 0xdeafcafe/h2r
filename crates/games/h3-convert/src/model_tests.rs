@@ -117,6 +117,22 @@ fn a_part_naming_a_material_the_model_lacks_is_an_error() {
     assert!(e.contains("material 1 of 1"), "{e}");
 }
 
+/// A part with no material (-1), as the invisible blockers' meshes have
+/// in a model of no materials, draws nothing in Halo 3 and is left out;
+/// another negative index is still an error.
+#[test]
+fn a_part_with_no_material_is_left_out() {
+    let mut m = model(vec![mesh(2, false)]);
+    m.meshes[0].mesh.parts[0].material = -1;
+    m.materials.clear();
+    let h1 = to_halo1(&m, false).unwrap();
+    assert_eq!(h1.geometries.len(), 1);
+    assert!(h1.geometries[0].parts.is_empty());
+    assert!(h1.shaders.is_empty());
+    m.meshes[0].mesh.parts[0].material = -2;
+    assert!(to_halo1(&m, false).is_err());
+}
+
 #[test]
 fn halogram_decal_and_water_methods_draw_transparent() {
     for g in ["rmhg", "rmd ", "rmw "] {

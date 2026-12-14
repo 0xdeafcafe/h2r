@@ -810,6 +810,7 @@ pub const UNIQUE_ID_HIGH: u32 = 0x4833;
 
 /// Halo 2 object types, a placement's `+0x2e` (docs/formats/tags/objects.md).
 pub mod object_type {
+    pub const BIPED: u8 = 0;
     pub const SCENERY: u8 = 6;
     pub const MACHINE: u8 = 7;
     pub const CONTROL: u8 = 8;

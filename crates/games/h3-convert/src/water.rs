@@ -356,6 +356,8 @@ pub fn build(
             ("bump_detail_map", 6) if bump => Some(param::SLOPE_SCROLL + 1),
             ("time_warp", 0) => Some(param::TIME_WARP_PERIOD),
             ("time_warp_aux", 0) => Some(param::TIME_WARP_AUX_PERIOD),
+            ("wave_displacement_array", 5) => Some(param::DISPLACEMENT_SCROLL),
+            ("wave_displacement_array", 6) => Some(param::DISPLACEMENT_SCROLL + 1),
             ("wave_slope_array", 5) => Some(param::SLOPE_SCROLL),
             ("wave_slope_array", 6) => Some(param::SLOPE_SCROLL + 1),
             ("foam_texture", 5) => Some(param::FOAM_SCROLL),
