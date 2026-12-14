@@ -64,6 +64,7 @@ pub fn stats() -> Vec<Stats> {
 pub fn set_kernels(switches: &hooks::Switches) {
     use sim_seats::kernels::{Kernel, set};
     set(Kernel::StackProbe, switches.implementation("sim.seat-probe", true));
+    set(Kernel::SpatialVisit, switches.implementation("sim.phantom-visit", true));
 }
 
 fn reset_stats() {

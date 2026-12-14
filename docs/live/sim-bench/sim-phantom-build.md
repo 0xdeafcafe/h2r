@@ -366,6 +366,7 @@ guest as before (**Code**).
 | Kernel | Answers | Where | Switch | Proof |
 |---|---|---|---|---|
 | `sim_seats::probe` | `_chkstk` `0x320560`, the target search's 0x1808-byte frame: the return address at the call's slot and the frame's bottom, `ecx`'s save, the pages read, the flags of the last `test` | in the search's entry segment, which goes on to the BSP leaf call | `impl.sim.seat-probe` | `aim_search_probe` (the seat from its entry against the original through the probe, every byte of RAM); `probe::tests` |
+| `sim_seats::kernels::spatial_visit` | the object spatial visit `0xbb050`, whole: the flood, the clusters' and objects' marks, the handles, `eax` and `ret 0x1c`, over `sim_collision::WORLD`; a decline runs the generated visit (`body::VISIT_DECLINED`) | an override in the phantom executor's dispatch, main arm only (`body::install_visit`); the live game keeps `sim_objects`' body | `impl.sim.phantom-visit` | `object_visit_matches_the_guest` in `sim_collision_differential.rs` (the typed visit against the lifted one, 800 cases); `the_phantom_body_holds_the_builder_its_search_and_the_seats_under_it` |
 
 Measured savings are pending: the next sim run on the fixture gives
 `phantom_handoffs_per_tick` and `phantom_build_ms_per_tick` against 0142.
