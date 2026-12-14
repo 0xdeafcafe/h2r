@@ -498,7 +498,9 @@ fn load_map_data(
     last.seen = identity;
     let editor = last.editor.clone();
     drop(last);
-    let name = String::from_utf8_lossy(&raw[..end]).into_owned();
+    // A Firefight kit plays on its base map's nav data, not under its alias.
+    let opened = String::from_utf8_lossy(&raw[..end]).into_owned();
+    let name = crate::new_maps::kit_base(&opened).unwrap_or(opened);
     let (generation, retired) = autonav::map_loaded(&name);
     let kind = mem
         .u16(MAP_KIND)

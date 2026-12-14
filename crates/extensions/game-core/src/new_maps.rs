@@ -102,6 +102,23 @@ pub fn mounted_packages() -> vfs::ContentMaps {
     MAPS.get_or_init(vfs::ContentMaps::default).clone()
 }
 
+/// The base map a Firefight kit plays on, when `name` (the name the game
+/// opened the map under: a kit staged beside its base gets an alias) is a
+/// mounted Firefight kit. The bots read their nav mesh, visibility grid
+/// and spots under this name, the base map's (`h2 bots nav <base>`;
+/// docs/live/bots/bots-vehicles-firefight.md).
+pub fn kit_base(name: &str) -> Option<String> {
+    kit_base_in(&mounted_packages(), name)
+}
+
+fn kit_base_in(maps: &vfs::ContentMaps, name: &str) -> Option<String> {
+    use content::manifest::{MODE_FIREFIGHT, MODE_FIREFIGHT_PROBE};
+    let map = maps.by_name(name)?;
+    let manifest = &map.package.manifest;
+    matches!(manifest.package.mode.as_deref(), Some(MODE_FIREFIGHT | MODE_FIREFIGHT_PROBE))
+        .then(|| manifest.base.map.clone())
+}
+
 /// The list length the last [`install_at_boot`] needs ([`Report::list_slots`]).
 static LIST_SLOTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 

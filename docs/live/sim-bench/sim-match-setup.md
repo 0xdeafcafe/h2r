@@ -244,8 +244,9 @@ again when the game's end returns (`sim_glue`, `on_end`).
 
 `game_type = "firefight"` plays a Firefight match
 ([firefight.md](../../formats/firefight/firefight.md)) on a map that carries the kit:
-a Slayer game with team play on and, unless the file sets one, no time
-limit. The bots are the players.
+a Slayer game with team play on, no score to win (a `score_limit` above 0
+is refused) and, unless the file sets one, no time limit, so only
+Firefight's own rules end the match. The bots are the players.
 
 ```toml
 map = "firefight-beavercreek"   # the kit package `h2 firefight kit beavercreek` installs

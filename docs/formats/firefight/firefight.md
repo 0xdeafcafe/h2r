@@ -128,7 +128,8 @@ replication:
 | Rounds and the round timer | the game engine globals entity | **E** (field labels) |
 | Respawn, weapons on the map, vehicles | the variant | **Code**, `crates/formats/variants` |
 
-Slayer's rules do not run: the score to win is unreachable, a kill scores
+Slayer's rules do not run: the record has no score to win (setting 2 is 0,
+as the time limit, setting 10, is; `GameVariant::firefight`), a kill scores
 nothing by itself, and the game ends only when
 the director says so (a `Finish` command through the engine's own game
 end). A player kill scores only through the director's `Score`
