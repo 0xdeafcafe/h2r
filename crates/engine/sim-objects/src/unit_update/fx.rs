@@ -92,10 +92,17 @@ impl Fx {
     }
     /// `_CIacos` (`322bd8`) of the float `x`, left on the stack unrounded:
     /// `atan2(sqrt((1 + x) * (1 - x)), x)` for `|x| < 1`, and 0 or pi at
-    /// plus or minus one. Outside `[-1, 1]` (a NaN too) the CRT answers its
-    /// domain error, which the typed system does not take.
+    /// plus or minus one. With exceptions masked, the movement code sees
+    /// a quieted NaN (`327fb0`) or the domain indefinite (`322c77`).
     pub(crate) fn acos(&mut self, x: f32) {
-        assert!(x.abs() <= 1.0, "unit_update: acos({x}) is a domain error, which is not modelled");
+        if x.is_nan() {
+            self.fld(f32::from_bits(x.to_bits() | 0x0040_0000));
+            return;
+        }
+        if x.abs() > 1.0 {
+            self.fld(f32::from_bits(0xffc0_0000));
+            return;
+        }
         self.fld(x);
         if x.abs() < 1.0 {
             self.fld1();
@@ -204,6 +211,22 @@ pub(crate) fn normalise(v: [f32; 3], small: f32) -> ([f32; 3], f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acos_domain_preserves_nan_payload_and_stack() {
+        for (input, result) in [
+            (0x7f80_1234, 0x7fc0_1234),
+            (0xffc0_4321, 0xffc0_4321),
+            (0x3f80_0001, 0xffc0_0000),
+            (0xff80_0000, 0xffc0_0000),
+        ] {
+            let mut x = Fx::new();
+            x.fld(2.0);
+            x.acos(f32::from_bits(input));
+            assert_eq!(x.fstp_f32().to_bits(), result);
+            assert_eq!(x.fstp_f32(), 2.0);
+        }
+    }
 
     #[test]
     fn a_three_four_five_vector_is_made_unit_and_a_short_one_stays() {

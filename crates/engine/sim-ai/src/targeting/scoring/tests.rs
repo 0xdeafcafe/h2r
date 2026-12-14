@@ -241,7 +241,7 @@ fn an_alertness_of_5_goes_to_the_level_6_and_starts_the_behaviour() {
     with_cx!(w, cx, f2662f0(&mut cx, a).await);
     assert_eq!(w.actor_ref(a).level2(), 6);
     assert_eq!(w.actor_ref(a).o8c(), 0);
-    assert_eq!(w.calls_to(0x1a8220), 1);
+    assert_eq!(w.actor_ref(a).bytes[0x1c4], 7);
 }
 
 #[test]

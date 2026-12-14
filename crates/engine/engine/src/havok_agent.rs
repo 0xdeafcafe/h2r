@@ -40,7 +40,8 @@
 use std::collections::BTreeMap;
 
 use guest_layout::memory::{GuestMemory, MemFault};
-use sim_havok::halo::removal;
+use sim_havok::halo::{process, removal};
+use sim_havok::{convex, sphere};
 use sim_havok::jacobian::Fpu;
 use sim_havok::mem::{Journal, Words};
 
@@ -119,6 +120,88 @@ impl Words for GuestWords<'_> {
     fn get(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }
+}
+
+/// The two island pair passes call the same process virtual, including
+/// the adaptive pass on a collector with no points.
+pub(crate) fn process_points(
+    m: &mut dyn GuestMemory,
+    progress: &mut Option<process::Refresh>,
+    manager: u32,
+    a: u32,
+    b: u32,
+    collector: u32,
+    event: u32,
+) -> R<process::Action> {
+    let words = GuestWords(m);
+    let mut journal = Journal::new(&words);
+    let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+    if progress.is_none() {
+        let vt = m.u32(manager)?;
+        let target = m.u32(vt.wrapping_add(0xc))?;
+        assert_eq!(target, process::PROCESS, "physics.process: unsupported manager {manager:#x}, table {vt:#x}, target {target:#x}");
+        *progress = process::begin(&mut journal, manager, a, b, collector)
+            .unwrap_or_else(|reason| panic!("physics.process: manager {manager:#x}, collidables {a:#x}/{b:#x}: {reason:x?}"));
+    }
+    let action = if let Some(refresh) = progress {
+        refresh.advance(&mut journal, fpu, event)
+            .unwrap_or_else(|reason| panic!("physics.process: {refresh:x?}: {reason:x?}"))
+    } else {
+        process::Action::Done
+    };
+    let writes = journal.finish();
+    apply(m, writes)?;
+    Ok(action)
+}
+
+/// A positive cached bound with no manifold needs no query or manager.
+pub(crate) fn cached_separation(m: &mut dyn GuestMemory, args: convex::Args) -> R<bool> {
+    let words = GuestWords(m);
+    let j = Journal::new(&words);
+    let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+    let bound = convex::cached_separation(&j, &args, fpu)
+        .unwrap_or_else(|reason| panic!("physics.convex: {args:x?}: {reason:x?}"));
+    let Some(bound) = bound else { return Ok(false) };
+    m.set_u32(args.agent.wrapping_add(convex::field::BOUND), bound)?;
+    Ok(true)
+}
+
+/// The sphere agent keeps its ID between frames. A separated pair
+/// retires it through the same manager as an agent being destroyed.
+pub(crate) fn sphere_pair(m: &mut dyn GuestMemory, args: convex::Full) -> R<Option<u32>> {
+    let words = GuestWords(m);
+    let mut j = Journal::new(&words);
+    let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+    let action = sphere::collide(&mut j, fpu, args)
+        .unwrap_or_else(|reason| panic!("physics.spheres: {args:x?}: {reason:x?}"));
+    let point = match action {
+        sphere::Action::Remove { id } => {
+            let manager = m.u32(args.agent.wrapping_add(8))?;
+            let target = m.u32(m.u32(manager)?.wrapping_add(8))?;
+            assert_eq!(target, MANAGER_REMOVE, "physics.spheres: unsupported remove {target:#x}");
+            let frame = (args.esp.wrapping_sub(4) & !15).wrapping_sub(0x30);
+            removal::remove(&mut j, fpu, manager, u32::from(id), frame.wrapping_sub(8))
+                .unwrap_or_else(|reason| panic!("physics.spheres: manager {manager:#x}, id {id}: {reason:x?}"));
+            j.store(args.agent.wrapping_add(0xc), 2, 0xffff).expect("sphere ID was read above");
+            None
+        }
+        sphere::Action::Add { point } => Some(point),
+        sphere::Action::Done => None,
+    };
+    let mut writes = j.finish();
+    // Only the removal event lives below the sphere frame.
+    writes.retain(|&at, _| !(args.esp.wrapping_sub(0x80)..args.esp).contains(&at));
+    apply(m, writes)?;
+    Ok(point)
+}
+
+pub(crate) fn sphere_added(m: &mut dyn GuestMemory, agent: u32, collector: u32, point: u32, id: u16) -> R<()> {
+    let words = GuestWords(m);
+    let mut j = Journal::new(&words);
+    sphere::added(&mut j, agent, collector, point, id)
+        .unwrap_or_else(|reason| panic!("physics.spheres: agent {agent:#x}, point {point:#x}: {reason:x?}"));
+    let writes = j.finish();
+    apply(m, writes)
 }
 
 /// What a destroy is made of: the calls it owes and the `esp` the removal's event sits under.

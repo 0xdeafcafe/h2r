@@ -77,7 +77,7 @@ use std::collections::VecDeque;
 
 use crate::havok_agent::{Destroy, Item};
 use crate::havok_array::{ArrayOp, ISLAND_CONSTRAINT_LEAVE, entity_bytes, island_constraint_leave, merge_records};
-use crate::havok_passes::{Agents, Broadphase, LIFO, Pairs, Step, frame};
+use crate::havok_passes::{Agents, Broadphase, LIFO, PairStep, Pairs, Step, frame};
 use crate::havok_split::Split;
 use crate::sim_tick::{Callee as Declared, Callouts, RowFuture, WorldRow};
 
@@ -132,7 +132,8 @@ pub enum Callee {
     Control,
     /// A listener's virtual `[[l] + 4]` (thiscall, `ecx` = the listener,
     /// `(first, step)`, `ret 8`): the island listeners' `(island, step)` and
-    /// the step listeners' `(world, step)`.
+    /// the step listeners' `(world, step)`. Contact listeners take one
+    /// event pointer through slot 2, `ret 4`.
     Listener,
     /// The broadphase's `vt[+0x0c]`: the proxies of an entity's body (thiscall broadphase, `(key, array)`, `ret 8`).
     BroadphaseQuery,
@@ -168,8 +169,8 @@ pub enum Callee {
     Substep,
     /// An agent's collide, `vt[+0x10]` (thiscall agent, `(a, b, input, &points)`).
     AgentCollide,
-    /// An agent's manager's process, `vt[+0x0c]` (thiscall manager, `(a, b, input, &points)`).
-    AgentProcess,
+    /// A sphere pair's new point, manager slot 1 (a, b, input, point).
+    ContactAdd,
     /// A body's `vt[+0x14]` in the deactivation test: whether its island's first time may pass (thiscall body, `(&time, entity)`, `ret 8`, `eax` = a byte).
     Quiet,
     /// A body's `vt[+0x18]`: the same for the second time.
@@ -234,7 +235,7 @@ pub const CALLEES: [Declared; 31] = [
     declared(0x0037_28c0, "havok_pair_update", BOTH, BOTH),
     declared(0x0031_6460, "havok_pair_substep", BOTH, BOTH),
     declared(0, "havok_agent_collide", BOTH, BOTH),
-    declared(0, "havok_agent_process", BOTH, BOTH),
+    declared(0, "havok_contact_add", BOTH, BOTH),
     // Not functions: the targets are the bodies' tables', read at the call.
     declared(0, "havok_body_quiet", BOTH, BOTH),
     declared(0, "havok_body_quiet_rest", BOTH, BOTH),
@@ -287,6 +288,8 @@ pub struct Want {
     pub ecx: Option<u32>,
     pub edi: Option<u32>,
     pub esi: Option<u32>,
+    /// Live child collidables below the shell's block during list traversal.
+    pub(crate) below_block: u32,
     /// Stack arguments, first first.
     pub args: Vec<u32>,
     /// MXCSR becomes `(mxcsr & and) | or` before the call.
@@ -295,7 +298,7 @@ pub struct Want {
 
 impl Want {
     pub(crate) fn new(callee: Callee) -> Self {
-        Want { callee, target: CALLEES[callee as usize].entry, eax: None, ecx: None, edi: None, esi: None, args: Vec::new(), mxcsr: None }
+        Want { callee, target: CALLEES[callee as usize].entry, eax: None, ecx: None, edi: None, esi: None, below_block: 0, args: Vec::new(), mxcsr: None }
     }
 
     pub(crate) fn eax(mut self, v: u32) -> Self {
@@ -328,7 +331,7 @@ impl Want {
     /// checkpoint bracket's entry has no tick record
     /// ([`crate::havok_bracket`]).
     pub fn guest_call_reserving(&self, reserve: u32) -> GuestCall {
-        let mut call = GuestCall::new(self.target).reserve(reserve).args(self.args.iter().copied());
+        let mut call = GuestCall::new(self.target).reserve(reserve + self.below_block).args(self.args.iter().copied());
         if let Some(v) = self.eax {
             call = call.eax(v);
         }
@@ -853,8 +856,13 @@ impl Shell {
                 Stage::IslandPairing { i, island } => {
                     let Some(Pass::Pairs(pass)) = self.pass.as_mut() else { unreachable!("the pair pass is made before it runs") };
                     match pass.advance(m, eax)? {
-                        Step::Call(want) => return Ok(self.call(want)),
-                        Step::Done => {
+                        PairStep::Call(want) => return Ok(self.call(want)),
+                        PairStep::Activate { world, island } => {
+                            assert_eq!(world, self.step_world, "physics.process: impulse crossed worlds");
+                            self.after_wake = self.stage;
+                            self.stage = Stage::Wake { island };
+                        }
+                        PairStep::Done => {
                             self.pass = None;
                             self.stage = Stage::IslandPaired { i, island };
                         }
@@ -2762,7 +2770,20 @@ fn row_body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowF
                 Next::Done => return Ok(()),
                 Next::Call(want) => {
                     let callee = CALLEES[want.callee as usize];
-                    let regs = c.call(a, &callee, want.guest_call()).await?;
+                    let regs = if want.callee == Callee::AgentCollide {
+                        let Some(Pass::Pairs(pairs)) = shell.pass.as_mut() else { unreachable!("agent outside a pair pass") };
+                        // Keep one store seam around the entire list. All
+                        // child frames and the shared collector are guest
+                        // memory. The World sees the completed pair.
+                        c.call_sequence(a, &callee, want.guest_call(), || {
+                            if !pairs.has_sibling_work() {
+                                return Ok(None);
+                            }
+                            Ok(c.write(|m| pairs.next_sibling(m))?.map(|leaf| leaf.guest_call()))
+                        }).await?
+                    } else {
+                        c.call(a, &callee, want.guest_call()).await?
+                    };
                     eax = regs.eax;
                 }
             }
@@ -3356,7 +3377,7 @@ mod tests {
             if c.entry != 0 {
                 assert!(seen.insert(c.entry), "{} is declared twice", c.name);
             }
-            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::AgentProcess, C::Listener1, C::LifoAlloc, C::LifoFree, C::BroadphaseQuery, C::Quiet, C::QuietRest, C::ConstraintStep, C::EntityStep, C::EntityFinish]
+            let virtual_call = [C::Destroy, C::Listener, C::LifoBlock, C::LifoRelease, C::LifoGrow, C::LifoTake, C::Aabb, C::BroadphaseUpdate, C::AgentCollide, C::ContactAdd, C::Listener1, C::LifoAlloc, C::LifoFree, C::BroadphaseQuery, C::Quiet, C::QuietRest, C::ConstraintStep, C::EntityStep, C::EntityFinish]
                 .iter()
                 .any(|v| *v as usize == i);
             assert_eq!(virtual_call, c.entry == 0, "only the virtuals have no fixed entry");

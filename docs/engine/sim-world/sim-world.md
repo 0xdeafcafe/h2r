@@ -169,6 +169,14 @@ To write one:
    `System`, and set the row's `callout_rows` lines in
    `sim-bridge/seam-ledger.toml` in the same commit.
 
+Virtual calls declare entry zero. The driver identifies their store sets
+by the declared name so the Havok allocator touches only physics while
+collision agents also synchronize objects. `Callouts::call_sequence`
+shares one scatter and import across consecutive calls to a single slot.
+Between calls the row can advance guest frames, with no access to World
+records. The [Havok pair passes](../sim-havok/havok-collide.md#the-pair-passes)
+use this for a list's child agents.
+
 `Ledger::callouts(row)` and `total_callouts()` count the calls per row
 (`sim.ledger` reads the same ledger). `seam-ledger.toml`'s `[callout_rows]`
 table is the ratchet: per store, `engine::sim_tick::callout_rows` counts the
@@ -234,7 +242,7 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | effects | `sim_effects::EffectTable` (`crates/engine/sim-effects/src/table.rs`), `Effect` via `record!` | the effects array (`[4ea93c]`, `0x190`-byte elements), each slot the element bytes | the `World` holds it as `sim_effects::table::EffectsStore`; `world::effects()` is its handle, imported with the objects |
 | scripts | `sim_script::ScriptTable`, holding `hs::vm::VmState` (`crates/engine/sim-script/src/table.rs`) | the thread pool (`0x140` slots, salts and allocation cursor kept), each thread's frames, the global cells and the host strings | `sim_script::ScriptRuntime` updates it each tick; the `World` holds it as `sim_script::ScriptStore` |
 | players | `sim_players::PlayersState` (`crates/engine/sim-players`) | the players array (16 slots of `0x21c` bytes), the players' globals block (`0x130` bytes), the first-person block (`0x8330` bytes) | held by value in the `World` (`World::get::<PlayersState>()`); no static and no lock |
-| physics | `sim_havok::heap::Heap` (`crates/engine/sim-havok/src/heap.rs`) | none: one byte store, the heap at its retail addresses | `sim_bridge::world::HAVOK_HEAP`; the `World` holds it as `world::PhysicsStore` |
+| physics | `sim_havok::heap::Heap` (`crates/engine/sim-havok/src/heap.rs`) | none: one byte store, the heap at its retail addresses | held by value in the `World` as `sim_bridge::world::PhysicsStore` |
 | game | `sim_game::GameState` (`crates/engine/sim-game`) | none: records for the results block, game over, timers, the timed block, the save policy, the engine globals (`engine::State`), the rounds, the cluster sets and the clock (`time::Clock`); derived `Inputs` (not saved, not hashed) carry what the rows read from the guest | `sim_game::GAME`; the `World` holds it as `sim_game::GameStore` |
 | activity | `sim_havok::activity::Activity` | the physics activity pool (`0xa0`-byte entries) and its rank list | `sim_havok::activity::ACTIVITY`; `ActivityStore` |
 | sound history | `sim_sound::history::History` | the snd! history bit cells | `sim_sound::history::HISTORY`; `HistoryStore` |
@@ -293,21 +301,20 @@ of the guest-memory `UnitView`. The unit update's typed systems
 that also carries their callouts; see [sim-world-design.md](sim-world-design.md),
 slice K1.
 
-The live host is `sim_bridge::sim_units::UnitCalls`: the entries
-for `c6b30`, `c60c0` and `111650` work on one table kept between them. An
-entry reads the unit's object tree again (`ObjectTable::resync_tree`: the
-root it rides in and every child, the slots the systems read) and imports
-the whole array only when the allocation state moved or a tree slot is not
-the table's. It writes the slots the systems changed before each callout
-(`scatter_slots`) and reads the tree again after it.
+The unit, animation and biped systems (`sim_bridge::sim_units::UnitCalls`
+and `sim_bridge::sim_biped::BipedCalls`) run on the World's object table.
+`sim_bridge::object_writes::UpdateObjects` takes it for the synchronous
+part of an update, publishes dirty records and returns it before every
+callout. A nested update takes the same records. On return the World's
+write watch picks up changes anywhere in the pool, including contacts
+outside the biped's tree. See [Reading the guest again](../sim-objects/sim-rewrite-objects.md#reading-the-guest-again).
 
 `PoolMem` shows the table as guest memory (the objects global, the array
 header, headers, bitmap, and bodies at their real addresses) for the
 readers that still take guest memory (`sim_objects::Objects`,
 `scene-extract`, `render-bridge`), handed `PoolMem::new(&table)`. The guest's own writers (`object_new` `b7b40`, the deletes `b83b0`
 and `b8460`, the memory collection `bf380`, the flag writes) still write the
-arena, so until each is a Rust body the table is filled by `import` and
-nothing drives it. A checkpoint is
+arena, so the World reads their edits at each boundary. A checkpoint is
 the world's section plus the arena's machine snapshot, taken in one call
 (`SimWorld`'s snapshot section); `ObjectStore::install` puts the decoded
 pool in the table and the arena returns with its snapshot. Tests:
@@ -394,9 +401,19 @@ hands out. A section is `globals | u32 len | bytes`; a base of 0 (no heap
 reserved) has no bytes, and a length or size word other than retail's is
 `Corrupt`.
 
-`sim_bridge::world::import_heap` reads the guest's heap in at the tick's
-exit, after the object table, since the guest's Havok code still writes
-it; `Heap::scatter` gives the writes that put it back. A checkpoint is
+`PhysicsStore::import` in `crates/engine/sim-bridge/src/physics_store.rs`
+refreshes the heap after a port or guest row that writes physics. The store
+owns its write subscription. Each refresh reads the globals, then copies
+consecutive dirty pages together, clipped to the block.
+
+A new base, a restore, a changed mapping or a memory without a valid watch requires
+a full read. A zero base clears the block.
+
+The watch is excluded from saves
+and hashes. The `world import physics` row in `profile.stores` counts block
+bytes copied and kept, excluding the globals.
+
+`Heap::scatter` gives the writes that put it back. A checkpoint is
 the section plus the machine snapshot, as for the objects. Tests:
 `the_heap_imports_from_its_base_and_scatters_back_byte_for_byte`,
 `a_save_restores_the_same_heap_and_a_bad_one_is_refused_by_name`,

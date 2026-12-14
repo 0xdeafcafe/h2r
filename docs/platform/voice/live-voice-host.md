@@ -27,6 +27,24 @@ touch guest memory.
 The codec is in the title (traced, 3.3): XVOICE code linked into .text
 encodes and decodes. The host needs no codec of its own.
 
+The shared image keeps the original DPC at `0x332f4c` as an explicit root.
+`voice::hle::register` resolves that body before installing the completion
+wrapper. The XPP media object entries stay available for boots without
+local I/O. [Lift pruning](../../recompiler/emit/lift-pruning.md#cold-ranges)
+excludes only the audited, unreferenced transform variants in the codec.
+
+The codec drivers at `0x355708` and `0x3559f8` call `0x35fba0`,
+`0x360710`, `0x3612c0` and `0x361e30` directly. Their indexed calls use
+four tables at `0x465298..0x4652d8`. None selects the alternate routines
+at `0x3629e0`, `0x363450`, `0x364070` and `0x364ae0`.
+
+No pointer in the retail image names those entries or their four nested
+gap discoveries. Boot's `VOICE_TRANSFORMS` in
+`crates/apps/boot/src/registration/profiles.rs` pins them to the FNV-1a
+fingerprint of the entire file. The retail test
+`the_audio_cut_keeps_the_container_and_voice_callbacks` checks the direct
+and indexed targets, the original voice DPC and the WMA reader.
+
 ### 3.2 Capture and playback
 
 A host `voice` module beside the audio crate, built on the pause-settings

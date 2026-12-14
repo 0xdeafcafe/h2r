@@ -52,7 +52,7 @@ pub struct Root {
 }
 
 /// A [`Root`]'s feature when the host answers the entry, not a plan hook:
-/// `host:` and the answering layer (`bink`, `d3d`, `xapi`, or `data` for an
+/// `host:` and the answering layer (`bink`, `d3d`, `dsound`, `xapi`, `live`, or `data` for an
 /// address that no code enters). Boot checks these against its switches
 /// instead of its plan (`boot::registration::check_host_answers`).
 pub const HOST_PREFIX: &str = "host:";
@@ -62,6 +62,8 @@ pub const HOST_PREFIX: &str = "host:";
 /// (`boot::registration::lift_replaced`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Replaced {
+    /// Whole replacements, including individual host overrides in a library
+    /// that must still be partially lifted.
     pub entries: BTreeMap<u32, Root>,
     pub calls: BTreeSet<u32>,
     /// Library entries the host answers with an override registered in
@@ -70,6 +72,36 @@ pub struct Replaced {
     /// starts with [`HOST_PREFIX`]. An entry outside every library is
     /// ignored.
     pub declared: BTreeMap<u32, Root>,
+    /// Optional image-specific proof that some gap discoveries are not roots.
+    pub gap_audit: Option<GapAudit>,
+}
+
+/// Exact gap discoveries which the composition root has audited on one
+/// image. Only the discovery itself loses root status. Any real edge, extra
+/// root, stored pointer or stronger discovery still keeps the function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GapAudit {
+    /// [`crate::fnv64`] of the entire XBE file.
+    pub image: u64,
+    pub entries: &'static [u32],
+}
+
+impl GapAudit {
+    fn cold(self, image: &[u8], graph: &analyze::prune::Graph) -> Vec<(u32, u32)> {
+        let mut cold = COLD.to_vec();
+        if crate::fnv64(image) == self.image {
+            for &entry in self.entries {
+                if graph.functions.get(&entry).is_some_and(|n| n.source == analyze::Source::GapScan)
+                    && !graph.stored.contains(&entry)
+                {
+                    // Cold ranges also ignore stored roots, hence the check
+                    // above and a single address per discovery.
+                    cold.push((entry, entry.saturating_add(1)));
+                }
+            }
+        }
+        cold
+    }
 }
 
 /// Code the image holds that nothing live runs, `[start, end)`
@@ -96,7 +128,8 @@ impl Replaced {
         let libs = analyze::prune::libraries(xbe);
         let in_library = |a: u32| libs.iter().any(|l| l.ranges.iter().any(|&(s, e)| (s..e).contains(&a)));
         let declared: BTreeSet<u32> = self.declared.keys().copied().filter(|&a| in_library(a)).collect();
-        analyze::prune::keep_libraries(&graph, &replaced, &declared, &extra, COLD, &libs)
+        let cold = self.gap_audit.map(|audit| audit.cold(xbe.data(), &graph));
+        analyze::prune::keep_libraries(&graph, &replaced, &declared, &extra, cold.as_deref().unwrap_or(COLD), &libs)
     }
 }
 
@@ -278,6 +311,30 @@ pub fn write_c(dir: &Path, table: Option<&Table>) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audited_gaps_lose_only_their_discovery_root_on_the_matching_image() {
+        use analyze::Source;
+        use analyze::prune::{Graph, Node, keep_cold};
+        let audit = GapAudit { image: crate::fnv64(b"test"), entries: &[10, 20, 30, 40, 50, 60] };
+        let mut g = Graph::default();
+        for entry in [10, 11, 20, 30, 40, 50, 60] {
+            g.functions.insert(entry, Node {
+                source: if entry == 30 { Source::DataPointer } else { Source::GapScan },
+                targets: BTreeSet::new(),
+                refs: BTreeSet::new(),
+                data_refs: BTreeSet::new(),
+                data_addrs: BTreeSet::new(),
+                bytes: 1,
+            });
+        }
+        g.stored.insert(20);
+        g.functions.get_mut(&11).unwrap().targets.insert(40);
+        g.functions.get_mut(&11).unwrap().refs.insert(50);
+        let keep = |image: &[u8]| keep_cold(&g, &BTreeSet::new(), &BTreeSet::from([60]), &audit.cold(image, &g));
+        assert!(keep(b"other").dropped.is_empty());
+        assert_eq!(keep(b"test").kept, BTreeSet::from([11, 20, 30, 40, 50, 60]));
+    }
 
     #[test]
     fn the_switch_is_on_unless_zero() {

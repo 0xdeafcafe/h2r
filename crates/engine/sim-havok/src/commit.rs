@@ -257,7 +257,7 @@ fn activation_listeners_empty(j: &Journal, world: u32, island: u32) -> Result<()
 /// moved from the inactive list (`+0x14`, count `+0x18`) to the active one
 /// (`+0x08`, count `+0x0c`), flagged active, its two timers cleared, then
 /// the activation walk `0x00318540`.
-fn activate(j: &mut Journal, world: u32, island: u32) -> Result<(), Fallback> {
+pub fn activate(j: &mut Journal, world: u32, island: u32) -> Result<(), Fallback> {
     let array = world.wrapping_add(8);
     let capacity = word(j, world.wrapping_add(0x10))? & 0x7fff_ffff;
     if word(j, world.wrapping_add(0x0c))? == capacity {

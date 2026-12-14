@@ -187,10 +187,10 @@ Not in the store:
 
 | State | Home | Why |
 |---|---|---|
-| Behaviour scratch: `0x46f348`, `0x4ee4ec` to `0x4f0a5c`, `0x557c40` | locals of `behaviour::update` (**S**: `1a7cc0` rebuilds them per call; the stamp `0x46f348` only needs to differ between calls) | transient |
+| Behaviour scratch: `0x46f348`, `0x4ee4ec` to `0x4f0a5c`, `0x557c40` | `behaviour::table::Pass` holds the stamp and masks for one call. The selector callbacks read their guest mirrors and the impulse columns | transient |
 | `0x46fbe4` (`0xffff`), `0x46fbe8` (`0xfffe`) | constants | nothing stores to them; 111 and 54 AI readers |
-| The behaviour table `0x46eeb8` | `behaviour::TABLE`, a Rust static | code; but each descriptor's `+8` is written: `1a7cc0` stores the stamp there (`1a7e05`) and `1a7030`, `1a73c0` compare it, so the stamp becomes a per-call visited set |
-| `0x4f0a60` and `0x4f2cc0` (`0x50` a behaviour, 131), read by `1a73c0` | beside `behaviour::TABLE`, as `1a6d80` with `1a6ea0` builds them at init from the descriptors and `0x470e70` | static, derived; `1a6d80` lies outside the windows (the owner map gives `0x1a1000` to `0x1a6f70` to players) and only `1c7790` calls it |
+| The behaviour table `0x46eeb8` | `behaviour::table` reads the live descriptors. The visit stamp at `+8` and the active stack stamp at `+0xc` are shared with the descriptor callbacks | transient |
+| `0x4f0a60` and `0x4f2cc0` (`0x50` a behaviour, 131), read by `1a73c0` | `1a6d80` with `1a6ea0` builds them at init from the descriptors and `0x470e70` | static, derived |
 | `0x5044d8` to `0x5047f4` | `Ai::flock_tables` (`flocks::FlockTables`), as `292130` builds it at init (x87 `fsin`, `fcos` through `X87::sin`, `cos`) | static, derived; lane 1 |
 | Characters, styles, dialogue tags, the scenario's squads, zones, firing positions, orders, point sets and flocks | `AiTags` (`sim-ai/src/tags.rs`), typed views read at map load by `AiTags::load_guest` through `sim_tags::TagBytes` (`sim_objects::defs::GuestTags` over the guest), with the offsets of `crates/formats/tag-defs-data/defs/*.txt`: the scenario's flocks (`scnr+0x350`), the structure bsp's cluster bytes and planes (`sbsp+0x9c`, `+0x64`), the globals tag's AI block (`matg+0xc8`), every vehicle's flags, kind and seats, every character's parent chain and blocks (`+0x34`, `+0x64`, `+0xcc`, `+0xdc`), the scenario's style palette (`+0x150`) and squad block (`+0x240`, the palette index at `+0x20`) with every `styl` tag's byte `+0x32` and word `+0x24` (what `272a00` answers), and the word at `+0xbc` of each unit, item and projectile definition and at `+0xe6` of a projectile's | static |
 | Structure planes and sound tables | `AiTags` and `Lane2Tags` | Character queries can precede BSP activation. `guest::tags` refreshes these views when the active BSP pointer changes. |
@@ -208,20 +208,28 @@ flags are 0 (**S**: the byte is not read from a running image).
 
 ### Behaviours
 
-```text
- actor.stack[layer].behaviour: u16 ──> TABLE[131] ──> &dyn Behaviour
-                                        16 null        leaf:  1 hook  (0x14-byte descriptor, 44 of them)
-                                                       group: up to 13 hooks, slots +0x10 to +0x4c (71 of them)
-```
+`crates/engine/sim-ai/src/behaviour/table.rs` runs `1a7cc0` for the World
+actor loop and the call at `1e3574` (return address `1e3579`). The latter
+uses the `AI_UPDATE_BEHAVIORS` replacement in `sim_ai_entries`. Both check
+`Host::behaviour_held` before advancing the update stamp.
 
-`BehaviourId` is a `u8` enum with retail's indices, because the actor
-record stores them. `trait Behaviour` has one method per used slot (`+0x10`,
-`+0x14`, `+0x18`, `+0x1c`, `+0x24`, `+0x28`, `+0x2c`, `+0x30`, `+0x34`,
-`+0x40`, `+0x44`, `+0x48`, `+0x4c`); a default body returns what the
-dispatcher does for a null slot. Hook names come from the dispatcher's call
-sites (`1a7cc0`, `1a80e0`, `1a82d0`, `1a8320`), which lane 6 ports first. A
-callback shared by several descriptors (`1a8370` by 7, the joint set
-`26e4b0` to `26e710` by 8) is one function several impls call.
+| State | Owner and readers |
+|---|---|
+| Four 64-byte layers and three pending impulses | `Ai::actors`. The stack lookup, impulse insertion, root install, child selection and unwind all use this record. |
+| Eligibility | `1a7b30` takes the command script, squad or default mask and intersects it with the applicable object or character style. `1a7ad0` requires both the actor level and target state. |
+| Selector input | `Pass` publishes the masks and groups impulses by owner for `1a7030` and `1a73c0`. Each selector gets a zeroed 64-byte request. |
+| Transition | A selector can stop, keep its child or nominate a child. `1a8080` selects a layer by parent. `1a80e0` tests entry before retiring old layers from the top down. |
+| Action | Acceptance ages impulses via `perception::f25aba0` and refreshes the active stack stamp. `1a82d0` and `1a8320` run the action slots around `1e3860`. |
+
+The table has 16 null slots, 44 short descriptors (only a ranking
+callback at `+0x10`) and 71 selectors or actions. Only these last two
+kinds have enter, leave, event and update slots. The action slots at
+`+0x44` and `+0x48` hold count and data on selectors.
+
+Local layer and timer edits run in `behaviour/callbacks.rs`. The remaining callbacks
+use `engine::ai_update::callees::TABLE`, including the imported campaign's
+uncover hooks. Callback calls operate on the current actor layer or a
+request buffer. The dispatcher holds no actor borrow across a callback.
 
 ### The skeleton
 
@@ -403,7 +411,7 @@ Tables: 0x44ad94 (16 targeting roots) and 0x470fb4 (6 clump roots) become a matc
 Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
   An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
 Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
-Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push after each height. No docs.
+Write against the live descriptor table. Do not compile or run. Push after each height. No docs.
 Report in 12 lines: ported, gaps by name, entries marked, questions.
 ```
 
@@ -429,7 +437,7 @@ The open list's comparison and tie order decide the path: keep both exactly.
 Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
   An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
 Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
-Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push after each height. No docs.
+Write against the live descriptor table. Do not compile or run. Push after each height. No docs.
 Report in 12 lines: ported, gaps by name, entries marked, questions.
 ```
 
@@ -452,7 +460,9 @@ to try first, by turning angles or by path length) and `find_corner` (`2c3030`: 
 round, by walking links, hints and the ring of links at a vertex). They read the graph through `path/net.rs` (`Net`, a
 borrowed view of the pathfinding element) and leave the island through `Gate` (`1fa6b0`) and `SmoothCut` (`322bd8`
 `2104b0`, `26ccb0` with its found flag, `26c4e0`); the 4 waypoints, the 20 units of reach and the 50 links around a
-vertex are `SmoothLimits`. The head is `path/head.rs`: `270930` (`f270930`), `270d90`, `26f3f0` and `270400`, which only `270930`
+vertex are `SmoothLimits`.
+
+The head is `path/head.rs`: `270930` (`f270930`), `270d90`, `26f3f0` and `270400`, which only `270930`
 reaches. `path/region.rs` binds `Gate`, `Cut`, `RouteCut` and `SmoothCut` to the `x::path` wrappers
 (`1fa6b0`, `26ccb0`, `26c590`, `26c4e0`, `2104b0`, `210690`, `272700`, `270240`, `26d100`;
 `322bd8` is `fp::acos`) and reads the pathfinding element, path state and actor from guest memory. The one
@@ -482,7 +492,7 @@ Unit calls (26 targets, 110ab0 most) are x::unit::f<addr>; write no unit field y
 Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
   An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
 Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
-Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push after each height. No docs.
+Write against the live descriptor table. Do not compile or run. Push after each height. No docs.
 Report in 12 lines: ported, gaps by name, entries marked, questions.
 ```
 
@@ -509,7 +519,7 @@ Records: Squad, SquadGroup, CommandScript, JointCommandScript, CsContext, Script
 Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
   An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
 Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
-Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push per height. No docs.
+Write against the live descriptor table. Do not compile or run. Push per height. No docs.
 Report in 12 lines: ported, gaps by name, entries marked, questions.
 ```
 
@@ -526,9 +536,8 @@ Report in 12 lines: ported, gaps by name, entries marked, questions.
 Lane 6 of docs/engine/sim-ai/ai-port-plan.md: the behaviour table and its 115 behaviours.
 Read: that page's "The skeleton", "Behaviours", "Rules for every lane", "Lane 6";
   docs/engine/sim-ai/notes/2026-11-29-ai-census.md "Lane 6" and "The behaviour table".
-Pass 1: the dispatch 1a7cc0 1a6f70 1a7ad0 1a7b30 1a8080 1a80e0 1a82d0 1a8320; trait Behaviour (one
-  method per slot +0x10 to +0x4c, named from the dispatch's call sites); BehaviourId (u8, retail
-  indices); TABLE[131]; the shared callbacks 1a8370 1adcd0 1ad550 1b75a0 1bced0 26e4b0-26e710.
+Pass 1: extend behaviour::table and behaviour::callbacks with the shared callbacks
+  1a8370 1adcd0 1ad550 1b75a0 1bced0 26e4b0-26e710.
 Pass 2: indices 1 to 65. Pass 3: 66 to 130. One file per behaviour in sim-ai/src/behaviour/, leaf first.
 Windows: 0x1a6f70-0x1c2330, 0x2551c0-0x257d00, 0x26e3d0-0x26f150.
 Records: Joint; the actor's stack, impulses and state blocks. Scratch globals (0x46f348,
@@ -536,7 +545,7 @@ Records: Joint; the actor's stack, impulses and state blocks. Scratch globals (0
 Source: target/play/h2 disasm <addr> <count>. A call outside your list: x::<group>::f<addr>(cx, ..).
   An unported case: gap!(name, addr). No lifted call, no default. Rules 5 and 6 for floats and RNG.
 Tests: case! rows per function in sim-ai/tests/differential/; ENTRIES row and replaces_guest() per entry.
-Write against the skeleton table; do not wait for lane 1. Do not compile or run. Push per pass. No docs.
+Write against the live descriptor table. Do not compile or run. Push per pass. No docs.
 Report in 12 lines: behaviours ported by index, gaps by name, questions.
 ```
 
@@ -558,7 +567,7 @@ Report in 12 lines: behaviours ported by index, gaps by name, questions.
 - The lane windows are the port's unit, not ownership forever: after G4 a function lives where its data does.
 - AI entries and kernels are `async` behind host traits, as the sim-objects ports are, so any of them can reach a `Callouts::call` seam.
 - `AiHooks` are handed the tables they read (as `UnitHost` is) and never lock a store themselves; a hook re-entering a held `Arc<Mutex>` is a bug.
-- An entry is marked `replaces_guest` when no `gap!` remains under it. The Halo 1 raw hooks on `1a7cc0` and `1e4390` stay raw until those functions are ported. `265d30` (`AI_TARGET_SCORE`) is ported (`targeting::f265d30`, with `265050`, `265290`, `2651e0`, `265550`, `264940` and `265c30`; `28fb50` in `swarms`, `25d810` in `perception`); its entry is `replaces_guest`, and the Halo 1 `after` hook on that point runs over the port's result. The perception chain is ported for `264330` (`targeting`), `25d020`, `25c230`, `25c3a0`, `25bcb0`, `25bcf0`, `25ae40` and `25d420` (`perception`); `25b6b0`, `25b120`, `25b440`, `25a380`, `25b9f0`, `25c9d0` and `25cb60` are ported in `perception` (their `x::ai` wrappers run the Rust bodies), as are `1e4500` (`actors`) and the clump maintenance `268510` (`clumps`), and `26c180` (`perception`, with `26be90`). The clump queries `26b660` to `26bfa0` (less `26b7a0`, `26b230` and `26be90`, ported in `perception`) are ported in `clumps::queries`, with `20f040` as `x::game::f20f040`; the `x::ai` wrappers of `26ba40`, `26ba60`, `26bf10` and `26bfa0` run those ports, and `26bfa0` still calls `dfdb0`, `f1070`, `26d100` and `210420` as guest callouts. `268510` still calls `268700`, `268840`, `269870`, `26a210` and `26b290` as guest callouts, and the perception ports call `263810`, `26bfa0`, `26c2d0`, `26d0e0`, `1f4460` and `210850` the same way; the entries above them stay off `replaces_guest` until those are ported. The Halo 1 `after` hook on `265d30` runs over guest callers and over the entry; a Rust caller goes through `targeting::f265d30_scored`, which asks the host for the same hooks (`Host::target_score_after`, set for the guest by `sim_bridge::sim_ai_host::TARGET_SCORE_AFTER`, which `h1_ai_control` fills with the preference bonus). The differential oracle writes a case's `Fixture::tags` into the guest's memory with `AiTags::write_guest` (`sim-ai/src/tags/write.rs`), the inverse of `AiTags::load`: a tag's datum salt is kept when a fixture or the load gave it, and a slot's group is taken from the views that name it. `15e020` takes the reference word whole (its salt in the high half) at the `265d30` bonus site.
+- An entry is marked `replaces_guest` when no `gap!` remains under it. The Halo 1 combat timer registers `BEHAVIOUR_HELD` for `1a7cc0`. Its movement hook remains at `1e4390`. `265d30` (`AI_TARGET_SCORE`) is ported (`targeting::f265d30`, with `265050`, `265290`, `2651e0`, `265550`, `264940` and `265c30`; `28fb50` in `swarms`, `25d810` in `perception`); its entry is `replaces_guest`, and the Halo 1 `after` hook on that point runs over the port's result. The perception chain is ported for `264330` (`targeting`), `25d020`, `25c230`, `25c3a0`, `25bcb0`, `25bcf0`, `25ae40` and `25d420` (`perception`); `25b6b0`, `25b120`, `25b440`, `25a380`, `25b9f0`, `25c9d0` and `25cb60` are ported in `perception` (their `x::ai` wrappers run the Rust bodies), as are `1e4500` (`actors`) and the clump maintenance `268510` (`clumps`), and `26c180` (`perception`, with `26be90`). The clump queries `26b660` to `26bfa0` (less `26b7a0`, `26b230` and `26be90`, ported in `perception`) are ported in `clumps::queries`, with `20f040` as `x::game::f20f040`; the `x::ai` wrappers of `26ba40`, `26ba60`, `26bf10` and `26bfa0` run those ports, and `26bfa0` still calls `dfdb0`, `f1070`, `26d100` and `210420` as guest callouts. `268510` still calls `268700`, `268840`, `269870`, `26a210` and `26b290` as guest callouts, and the perception ports call `263810`, `26bfa0`, `26c2d0`, `26d0e0`, `1f4460` and `210850` the same way; the entries above them stay off `replaces_guest` until those are ported. The Halo 1 `after` hook on `265d30` runs over guest callers and over the entry; a Rust caller goes through `targeting::f265d30_scored`, which asks the host for the same hooks (`Host::target_score_after`, set for the guest by `sim_bridge::sim_ai_host::TARGET_SCORE_AFTER`, which `h1_ai_control` fills with the preference bonus). The differential oracle writes a case's `Fixture::tags` into the guest's memory with `AiTags::write_guest` (`sim-ai/src/tags/write.rs`), the inverse of `AiTags::load`: a tag's datum salt is kept when a fixture or the load gave it, and a slot's group is taken from the views that name it. `15e020` takes the reference word whole (its salt in the high half) at the `265d30` bonus site.
 - `sim_ai::ENTRIES` is data (`Sig` rows); `sim-bridge/src/sim_ai_entries.rs` installs each as an `implement_async` hook that builds the `AiCx` of one call (the AI imported from the guest, the objects the last entry left read again for what the guest wrote since (`sim-bridge/src/object_writes.rs`), the players, the tags, the stream, a `GuestHost`) and writes the stores back after. Not installed: `1c83c0`, which the AI row owns, `1c79e0` (the new map: the Firefight gate hooks inside it, `guest_layout::points::ai_gates`) and `25c170`, whose Rust body makes Rust arrays only while lifted readers of the guest's prop arrays remain. A new entry needs a `points::AI_*` point (the hook panics by name without one). Every other entry is installed with its point (`AI_PLAYER_NOTICE` `1ca2d0`, `AI_PLAYER_NOTICE_ACTOR` `1ca630`, `AI_ACTOR_RESET` `1e1500`, `AI_ACTOR_CLEAR_REFS` `1e23c0`, `AI_ACTOR_DAMAGE_NOTE` `1e2570`, `AI_CHARACTER_FLAGS` `1e4990`, `AI_PROP_REF_TAKE` `25c570`, `AI_PROP_REFS_SWEEP` `25db60`, `AI_SWARM_OBJECT_DROP` `28fc50`, `AI_SWARM_OBJECTS_CLEAR` `28fdf0`), each `replaces_guest` (the map lifecycle's `AI_MAP_DISPOSE` `1c7b20`, `AI_RECORDED_NEW_MAP` `1fb330` and `AI_RECORDED_DISPOSE_MAP` `1fb350` are installed without it, as `sim_ai::lifecycle`) with differential cases. The perception-kind table's out-of-range rows (`actors::position_record`, `f1e2570`) stay named `gap!`s that log and carry on.
 - The AI row (`engine/src/ai_update/row.rs`) refreshes the AI at `enter`, runs the six systems over the `Ai` in the shared `sim_ai::guest::AI` handle and scatters at `leave`; its callees are `ai_update::callees::TABLE` (generated: the 131 behaviour callbacks of the descriptor table and the groups the update reaches). Each AI callout scatters the dirty AI, objects and stream, calls the guest and refreshes them again; the AI's records stay in the guest and load on first touch ([ai-boundary.md](ai-boundary.md), "Two copies, one state").
 - The `Players` and `Game` stores are read, not written, by the callees in the set; a callee that writes them leaves them stale until a later row imports them.

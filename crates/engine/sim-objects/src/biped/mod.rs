@@ -3,7 +3,7 @@
 //! [`ObjectRecord`] in the host's [`ObjectTable`]: the systems read and
 //! write it through typed fields ([`BipedPart`], the unit part, the core)
 //! and the host puts the changed slots in the guest before each callout and
-//! reads the biped's object tree after it. The host also reads the guest's
+//! reads changed object pages after it. The host also reads the guest's
 //! memory for what is not an object (the image's constants, tag data,
 //! globals, the physics components, the kernel's stack frames) and answers
 //! the guest functions a system still needs; the live host is
@@ -97,11 +97,6 @@ pub trait BipedHost {
     fn body_addr(&self, object: u32) -> u32 {
         self.rec(object).body_addr
     }
-    /// `object`'s slot read again from the guest, for an object outside the
-    /// biped's tree that a system reads (a contact's object): the host keeps
-    /// the tree's slots current, no others.
-    fn refresh_object(&mut self, _object: u32) {}
-
     /// A tag's data (`[[tags] + (datum & ffff) * 16 + 8]`).
     fn tag_data(&self, datum: u32) -> u32 {
         let tags = self.read32(points::TAG_ENTRIES.base);

@@ -221,6 +221,7 @@ impl Baseline {
             self.0.resize_with(i + 1, || None);
         }
         match &mut self.0[i] {
+            Some(v) if v.as_slice() == body => {}
             Some(v) => {
                 v.clear();
                 v.extend_from_slice(body);
@@ -422,6 +423,43 @@ impl ObjectTable {
         self.clear_dirty();
         Ok(())
     }
+    /// Publish an update to existing bodies with no intervening guest
+    /// writes (the caller's watch must prove this). Return false before
+    /// writing anything when the update also touches the heap or headers,
+    /// or the table lacks a baseline. Such edits need the full slot scatter.
+    pub fn publish_bodies<M: MemMut + ?Sized>(&mut self, m: &mut M) -> Result<bool, Fault> {
+        if self.heap.is_dirty() {
+            return Ok(false);
+        }
+        let slots = self.dirty_slots();
+        let shadow = self.shadow.get_mut().unwrap_or_else(|e| e.into_inner());
+        let Some(array) = shadow.array else { return Ok(false) };
+        if !shadow.is_of(array) || array.0 != self.data_addr || array.2 != self.pool.high_water() {
+            return Ok(false);
+        }
+        for &slot in &slots {
+            let Some(h) = self.pool.handle_at(slot) else { return Ok(false) };
+            let record = self.pool.get(h).expect("live slot");
+            let offset = usize::from(slot) * STRIDE as usize;
+            if shadow.headers[offset..offset + STRIDE as usize] != header_bytes(h, record)
+                || self.imported.get(slot).is_none_or(|b| b.len() != record.body.len())
+            {
+                return Ok(false);
+            }
+        }
+        for slot in slots {
+            let h = self.pool.handle_at(slot).expect("validated live slot");
+            let r = self.pool.get(h).expect("live record");
+            let base = self.imported.0[usize::from(slot)].as_mut().expect("validated baseline");
+            if base.as_slice() != r.body.as_slice() {
+                m.write_bytes(r.body_addr, &r.body)?;
+                base.copy_from_slice(&r.body);
+            }
+        }
+        self.clear_dirty();
+        Ok(true)
+    }
+
     /// The guest array's data address, 0 before an import read it.
     pub fn data_addr(&self) -> u32 {
         self.data_addr
@@ -711,8 +749,12 @@ impl ObjectTable {
         let mut bufs = std::mem::take(&mut self.bufs);
         // Out of the table while the read runs: a read that fails leaves none.
         let mut shadow = std::mem::take(self.shadow.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let mut recount = true;
         let read = match &listed {
-            Some(w) => self.read_listed(m, &mut bufs, &mut shadow, array, unwritten, w),
+            Some(w) => self.read_listed(m, &mut bufs, &mut shadow, array, unwritten, w).map(|changed| {
+                recount = changed;
+                true
+            }),
             None => self.read_slots(m, &mut bufs, &mut shadow, array, unwritten, strict),
         };
         self.bufs = bufs;
@@ -728,7 +770,12 @@ impl ObjectTable {
             self.bodies.array = None;
             self.bodies.stale = Some(array);
         }
-        self.pool.sync_state(high, next_salt, scan).map_err(ImportError::Corrupt)?;
+        // Only sync_slot can change a slot's liveness. A listed read of
+        // bodies alone preserves the count, the salts and the scan start,
+        // so even a busy object page costs no walk of the whole pool.
+        if recount || high != self.high_water() || next_salt != self.next_salt() || scan != self.free_scan_start() {
+            self.pool.sync_state(high, next_salt, scan).map_err(ImportError::Corrupt)?;
+        }
         // The guest's array is what the table now agrees with.
         self.graves.get_mut().unwrap().clear();
         self.imported.truncate(high as usize);
@@ -762,6 +809,7 @@ impl ObjectTable {
     /// Every other slot's header, bit and body lie on pages the guest did
     /// not write since the last read, which left the table as the guest
     /// had them. The index is rebuilt when a visited slot's body moved.
+    /// Returns whether any handle changed and the pool needs a recount.
     #[allow(clippy::too_many_arguments)]
     fn read_listed<M: Mem + ?Sized>(
         &mut self,
@@ -815,6 +863,7 @@ impl ObjectTable {
             m.read_bytes(bitmap, &mut bufs.words)?;
         }
         let mut moved = false;
+        let mut changed = false;
         for &slot in &visit {
             let s = u32::from(slot);
             let (mut h, mut word) = ([0u8; STRIDE as usize], [0u8; 4]);
@@ -826,7 +875,9 @@ impl ObjectTable {
                 m.read_bytes(data + s * STRIDE, &mut h)?;
                 m.read_bytes(bitmap + (s >> 5) * 4, &mut word)?;
             }
+            let old = self.pool.handle_at(slot);
             self.read_slot(m, bufs, slot, &h, u32::from_le_bytes(word), unwritten, false)?;
+            changed |= old != self.pool.handle_at(slot);
             shadow.put((data, bitmap), slot, &h, word);
             let now = self
                 .pool
@@ -850,7 +901,7 @@ impl ObjectTable {
                 shadow.set((data, bitmap, high), &bufs.headers, &bufs.words);
             }
         }
-        Ok(true)
+        Ok(changed)
     }
 
     /// The slots of [`Self::read_in`]; `false` when `strict` refuses one.
@@ -983,6 +1034,15 @@ impl ObjectTable {
             }
         }
         Ok(true)
+    }
+
+    /// Build the body index once when a whole read starts a watch.
+    /// Otherwise every clean return walks the entire pool for its extent
+    /// until the first written page triggers a listed read.
+    pub fn index_for_watch(&mut self) {
+        if let Some(array) = self.bodies.stale {
+            self.bodies.rebuild(&self.pool, array);
+        }
     }
 
     /// The span a read's write watch should cover for the listed reads

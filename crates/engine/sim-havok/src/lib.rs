@@ -30,6 +30,7 @@ pub mod penetration;
 pub mod shape_support;
 pub mod solver;
 pub mod space;
+pub mod sphere;
 pub mod structure;
 pub mod support;
 pub mod view;

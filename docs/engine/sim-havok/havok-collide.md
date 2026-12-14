@@ -1,6 +1,6 @@
 # The Havok collide phase
 
-Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. Their callees (the pair manager's update, the agents' virtuals, merges, removals) run lifted. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
+Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. The pair manager's update, substeps, new sphere contact commits and several agent classes still call the guest. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
 Code: `crates/engine/engine/src/havok_passes.rs` (the four island passes), `crates/engine/engine/src/sim_physics/world_passes.rs`, `crates/engine/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_world_passes` (`crates/engine/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
@@ -102,6 +102,49 @@ Per pair with an agent, the point count is cleared, the agent's
 `vt[+0x10](a, b, input, &points)` collides, and the agent's manager
 (`agent+8`) `vt[+0x0c](a, b, input, &points)` processes the points. The
 plain pass skips the process call when no point came back.
+
+`engine::havok_passes::collide` dispatches by the target in the agent's
+table. A stack of pending children and normal reversals carries a nested
+collision across calls.
+
+| Target | Work inside the pass |
+|---|---|
+| `0x002eda30` | Capture the list's count and child pointers array once. Read each shape through A's current shape array at stride 8, then collide the child with A's motion, its index and a link to A. |
+| `0x002e6690` | Unwrap A's shape at `+0x0c`, preserving the key and motion in a child linked to A. |
+| Reversed methods in [the agent table](havok-step.md#collision-agents) | Exchange A and B. After the direct agent finishes, XOR the sign bits of all four normal lanes of the points it appended. Read the collector again in case it grew. |
+| `0x002ed7f0` | The phantom and empty methods return immediately. |
+| `0x002eeb40` | `sim_havok::convex::cached_separation` projects the separating axis. The pass stores the projected bound for a still separated pair with no manifold. The closest-feature and retirement paths use the convex call with the original bound. |
+| `0x002efe60` | `sim_havok::sphere` compares the squared distance to the squared sum of the tolerance and both radii. It appends the contact, reuses its cached ID or asks the manager's slot 1 for a new ID. A refusal decrements the array count. Separation retires the ID through `halo::removal`. |
+
+The ordinary and welded trees, biped agent and other shape methods still
+run through `havok_agent_collide`. The tick holds a single store seam
+around successive child calls through that slot. Each child keeps its own
+count and time.
+
+A sphere's `havok_contact_add` has its own seam. The
+manager can activate an island and create new agents on its first contact.
+
+`sim_havok::halo::process` handles the manager's `0x00318fb0` in the pass.
+It copies the two vectors of every point to its slot through the manager's
+ID map, then decrements the callback timer. At zero, it reloads one plus
+the smaller unsigned interval at `entity+0x5c`.
+
+It walks the world
+(`0x00318440`), then entities A and B (`0x00315e00`) in that order.
+Each walk visits the listeners in reverse and compacts null slots.
+Halo's `0x00278100` follows both root collidables, selects the component
+and matches its contacts by ID, other component and signed body indices
+(`0x001d0770`). Each match reaches `halo::contact_effects::response`.
+
+An impulse on a sleeping body suspends the walk. `contact_effects::Wake`
+removes the pending reference (`0x0030c560`), yielding a destructor call
+if needed. The shell's `Stage::Wake` activates the island (`0x0030ccd0`)
+and runs its listeners before the impulse reads the motion again.
+Other contact listeners take the five-word event through `havok_listener`.
+
+`contact_process_matches_lifted`, `sphere_agent_matches_lifted` and
+`list_pair_pass_matches_lifted` in `engine/tests/sim_havok_differential.rs`
+compare the stores against retail.
 
 The adaptive pass sets the collide input `[W+0x254]`: `+0x0c = 2`, and
 `+0x10` the pair's time of impact, `state * W+0x248 + W+0x244` (x87, `fild`

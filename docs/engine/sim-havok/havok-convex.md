@@ -326,10 +326,15 @@ object built by `0x00277840`: its `+4` is the sub-object with vtable
 A call the ports do not transcribe is `halo::Fallback::Virtual` with its
 address: the effect code under the holds (`0x00177260`, `0x0018a6c0`,
 `0x00175fa0`, `0x00189650`, `0x0017b030`, `0x002284c0`, `0x00227af0`), the
-body wake `0x0030c560`/`0x0030ccd0`, the curve types of `0x0013b390` that
+curve types of `0x0013b390` that
 call the sine ramp and `pow`, a constraint's destructor, and a constraint
 whose `vt[+0x28]` is not `0x0031bd90` (the event constraint
 `[0x00480770]` after `0x00315340`). The commit counts each as `first`.
+
+The [pair pass](havok-collide.md#the-pair-passes) can suspend an impulse
+while the shell runs an island's activation listeners. A standalone
+journal handles the body's pending reference and the island move, declining
+when a destructor or activation listener must run.
 
 ## The triangle case
 

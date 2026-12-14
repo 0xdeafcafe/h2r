@@ -115,6 +115,7 @@ impl AiTags {
         let raw = self.l2.chars.get(&slot);
         let parent = parsed.map(|c| c.parent).or_else(|| raw.map(|r| r.parent)).unwrap_or(u32::MAX);
         w32(&mut head, 8, parent);
+        w32(&mut head, 0x20, parsed.map_or(u32::MAX, |c| c.style));
         for &(off, stride) in CHAR_BLOCKS {
             let off = off as usize;
             let from_raw = raw.and_then(|r| r.blocks.get(&(off as u32))).filter(|b| b.count > 0);
@@ -246,7 +247,10 @@ impl AiTags {
                     b"char" => self.write_char(&mut o, slot)?,
                     b"styl" => {
                         let s = &self.styles[&slot];
-                        let mut b = vec![0u8; 0x40];
+                        let mut b = vec![0u8; 0x4c];
+                        for (i, &bits) in s.behaviours.iter().enumerate() {
+                            w32(&mut b, 0x38 + i * 4, bits);
+                        }
                         w16(&mut b, 0x24, s.word_24);
                         w16(&mut b, 0x20, s.word_20 as u16);
                         for (i, pick) in s.picks.iter().enumerate() {

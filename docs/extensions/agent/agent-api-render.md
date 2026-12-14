@@ -82,8 +82,12 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   pair's `agent` and the agent's table `agent_vt`, and for each body
   `body_a`/`body_b` (the collidable), `entity_a`/`entity_b` and
   `object_a`/`object_b` (the Halo object of the entity's component, left
-  out when it has none). `havok_agent_collide` and `havok_agent_process`
-  name the same from their `ecx` and first two arguments. A read that
+  out when it has none). `havok_agent_collide` names the leaf agent
+  from `ecx` and the two collidables from its first two arguments.
+  Nested shapes report their own address and the root entity and object.
+  The manager's process runs inside the pair pass. A new sphere contact's
+  `havok_contact_add` reports the manager in `ecx` and the contact pointer
+  in `arg3`. A read that
   faults leaves its field out (`engine::sim_tick::slow_args`; the
   callee's counter keeps its slowest call between tick marks,
   `engine::store_stats::Seam::is_slowest`).

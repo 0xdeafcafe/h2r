@@ -516,13 +516,13 @@ fn inputs(g: &Guest, target: u32, r: &Raw) -> Vec<u32> {
         0x1daea0 => vec![edx, a[0]],
         0x1d9240 => vec![ecx, ebx & 0xff, a[0]],
         0xd6660 => vec![a[0]],
-        0xd7b80 => vec![a[1], a[2], a[3], a[4], a[5], u32::from(g.u16(a[0].wrapping_add(0x7c)).unwrap())],
-        0x1c9c80 => vec![eax, edx, a[0], a[1], a[2], a[3]],
+        0xd7b80 => vec![eax, ecx, esi, a[1], a[2], a[3], a[4], a[5], u32::from(g.u16(a[0].wrapping_add(0x7c)).unwrap())],
+        0x1c9c80 => vec![eax, ecx, edx, esi, a[0], a[1], a[2], a[3]],
         0x189210 => [vec![eax, esi], w(edi, 4)].concat(),
         0x100430 => vec![a[0], a[1] & 0xffff, a[2]],
         0xe6fe0 => vec![eax, ecx],
         0x100880 => vec![eax, ebx],
-        0xd0080 => vec![eax, esi],
+        0xd0080 => vec![eax, esi, ebx],
         0xc7070 => vec![ecx],
         // The movement's callouts.
         0xc4970 => vec![ecx],
@@ -548,6 +548,7 @@ fn pop(target: u32) -> u32 {
 #[derive(Clone, Copy, Default)]
 struct Ans {
     eax: u32,
+    ecx: u32,
     xmm0: Option<u32>,
 }
 
@@ -560,6 +561,7 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
     }
     h = (h ^ n as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let v = (h >> 24) as u32;
+    let mut ecx = 0x1357;
     let eax = match target {
         0xc4970 | 0xbba20 => v & 1,
         0xd0080 => {
@@ -591,12 +593,15 @@ fn answer(g: &mut Guest, ram: &ir::interp::FlatMemory, seed: u64, n: usize, targ
             let at = 0x47_d8e0usize;
             let word = u16::from_le_bytes([ram.bytes[at], ram.bytes[at + 1]]);
             w16(g, raw.edx.wrapping_add(0x7c), word);
-            0
+            // d6685..d669f leaves the notice's +0x22 word in ecx and none in eax.
+            let at = 0x46_86c4usize;
+            ecx = u32::from(u16::from_le_bytes([ram.bytes[at], ram.bytes[at + 1]]));
+            u32::MAX
         }
         0x113da0 | 0x113df0 | 0xf42f0 | 0xcc380 | 0xc7070 | 0x110ab0 | 0xe6fe0 | 0x100880 => v & 1,
         _ => 0,
     };
-    Ans { eax, xmm0: None }
+    Ans { eax, ecx, xmm0: None }
 }
 
 /// The lifted function from `root` over `g`, its callouts logged and
@@ -633,6 +638,16 @@ fn run_lifted(image: &Image, g: &mut Guest, root: u32, unit: u32, seed: u64, inl
             continue;
         }
         let sp = cpu.gpr[4];
+        // A domain error in the movement clamp's acos reaches the CRT's
+        // per-thread data accessor. The rig has no kernel TLS. Give it
+        // reserved space above the entry frame so _errno can return +8.
+        // The lifted CRT still selects the error and writes errno itself.
+        if root == points::UNIT_MOVEMENT.base && target == 0x326079 {
+            cpu.gpr[0] = STACK + 0x100;
+            cpu.eip = g.u32(sp).unwrap();
+            cpu.gpr[4] = sp + 4;
+            continue;
+        }
         let a = [0, 4, 8, 12, 16, 20].map(|k| g.u32(sp + 4 + k).unwrap());
         let [eax, ecx, edx, ebx, _, _, esi, edi] = cpu.gpr;
         let raw = Raw { eax, ecx, edx, ebx, esi, edi, a };
@@ -644,7 +659,7 @@ fn run_lifted(image: &Image, g: &mut Guest, root: u32, unit: u32, seed: u64, inl
             cpu.xmm[0] = u128::from(x);
         }
         cpu.gpr[0] = ans.eax;
-        cpu.gpr[1] = 0x1357;
+        cpu.gpr[1] = ans.ecx;
         // `d6660` leaves `edx` as it found it (the notice's address, which
         // its caller pushes next).
         cpu.gpr[2] = if target == 0xd6660 { edx } else { 0x2468 };
@@ -694,7 +709,7 @@ where
                 log.push((c.target, i));
                 drop(g);
                 let xmm0 = ans.xmm0.map_or(regs.xmm0, u128::from);
-                entry::resume(&cx, Regs { eax: ans.eax, xmm0, ..regs });
+                entry::resume(&cx, Regs { eax: ans.eax, ecx: ans.ecx, xmm0, ..regs });
             }
         }
     }
@@ -870,6 +885,9 @@ fn the_typed_movement_matches_c60c0() {
         0x11ce20,
         0x1201a0,
         0x11f0d0,
+        // The acos domain error path, _87except, masked exception and control word,
+        // matherr, errno selection and _errno.
+        0x327f47, 0x3293f0, 0x3246b5, 0x324c0d, 0x324be9, 0x333108, 0x3248a2, 0x3250e5,
     ];
     inline.extend(AIM_CALLEES);
     body(&points::UNIT_MOVEMENT, &inline, 400, movement_entry);

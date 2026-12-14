@@ -34,6 +34,10 @@ use super::callees::TABLE;
 use super::ENTRY;
 use crate::sim_tick::{Callouts, RowFuture, System, WorldRow};
 
+/// Shared by the world row and the AI entry bridge, including lifted callers.
+pub type BehaviourHeld = fn(&dyn GuestMemory, u32) -> bool;
+pub static BEHAVIOUR_HELD: std::sync::OnceLock<BehaviourHeld> = std::sync::OnceLock::new();
+
 /// Row 3.
 pub const ROW: WorldRow = WorldRow { body, callees: TABLE };
 
@@ -95,13 +99,14 @@ impl Host for RowHost<'_, '_, '_> {
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, mut st: Stores<'a>) -> HostFuture<'a> {
         Box::pin(async move {
             assert_eq!(args.regs[6], 0, "sim-ai: callout {addr:#x} needs ebp, which a guest call does not set");
-            let Some(callee) = TABLE.iter().find(|c| c.entry == addr) else {
+            let Ok(index) = TABLE.binary_search_by_key(&addr, |c| c.entry) else {
                 // A named gap: the call is skipped and answers eax 0, st0 0.0; nothing was written.
                 return logging::gap!(
                     Ret { eax: 0, float: 0.0 },
                     "sim-ai: callout {addr:#x} is not in engine::ai_update::callees::TABLE"
                 );
             };
+            let callee = &TABLE[index];
             // The pointer arguments go in scratch below the record, each block on a 16-byte
             // boundary; the call is made below the scratch.
             let total: u32 = args.mem.iter().flatten().map(|m| block_bytes(m.words.len() as u16)).sum();
@@ -185,6 +190,10 @@ impl Host for RowHost<'_, '_, '_> {
         let out_at = out_at.unwrap_or_else(|| self.c.scratch(out.len() as u32 + 0x100));
         let frame_at = self.c.scratch(out.len() as u32 + 0x2000);
         self.c.read(|m| super::marker_lookup::lookup(m, objects, object, name, capacity, frame_at, out_at, out))
+    }
+
+    fn behaviour_held(&mut self, actor: u32) -> bool {
+        BEHAVIOUR_HELD.get().is_some_and(|held| self.c.read(|m| held(m, actor)))
     }
 
     fn read_mem(&mut self, addr: u32, out: &mut [u8]) {

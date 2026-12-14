@@ -136,13 +136,14 @@ matches its row. `BUDGET` bounds the count.
 
 ## Point shapes
 
-`guest_layout::point_shapes` (`engine::point_shapes`) says what each hook point expects at its address:
-a few x86 encoding facts, never the image's bytes. By default a function
-point (any signature but `Site`) must start a function (a return or
-padding right before it); a site is not checked. `DECLARED` overrides
-that per point: call sites are `call rel32` or `call r/m32`, and the few
-function points the image reaches by falling through are checked for a
-frame prologue or not at all.
+`guest_layout::point_shapes` (`engine::point_shapes`) describes each hook
+point with x86 instruction forms. By default a function point must follow
+a return or padding. A `Site` has no default check.
+
+`DECLARED` overrides the default for individual points. Call sites use
+`call rel32` or `call r/m32`. A fallthrough entry can require a frame
+prologue or opt out of the check. `COLLISION_SPHERE_RECORDS` shares the
+query frame and requires the alignment instruction `mov edi, edi`.
 
 At install (`hooks::verify`), each chain's point is checked against the
 loaded image. A point that is not what it says turns its features off

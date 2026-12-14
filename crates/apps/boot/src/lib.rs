@@ -2032,7 +2032,12 @@ fn run_configured(
     // Likewise the library entries the host answers need their layer.
     registration::check_host_answers(
         &module.pruned,
-        registration::HostAnswers { bink: opts.bink, d3d: opts.d3d, xapi: opts.xapi },
+        registration::HostAnswers {
+            bink: opts.bink,
+            d3d: opts.d3d,
+            dsound: ds.as_ref().is_some_and(|audio| audio.wma.is_some()),
+            xapi: opts.xapi,
+        },
     )?;
     let verbose_plan = hooks::plan_verbose();
     let installed = timeline::launch::timed("hook plan install", || plan.install(&loaded.runtime))

@@ -75,7 +75,7 @@ fn fistp(v: f32) -> i32 {
 
 /// `e0ef0`; `entry` is the callee's `ESP` at its first instruction.
 #[allow(unused_assignments, unused_variables, clippy::too_many_lines)]
-pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
+pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_edi: u32) -> u8 {
     let t = entry.wrapping_sub(0x4c);
     // `ebx`, `ebp` and `esi` are pushed; `edi` joins them past the gates.
     let a = t.wrapping_sub(12);
@@ -94,7 +94,7 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
         if h.read_u8(body.wrapping_add(0xc1)) & 1 != 0 {
             return res;
         }
-        h.call("biped state fallback e18d0", GuestCall::new(FALLBACK).eax(object).args([1])).await;
+        h.call("biped state fallback e18d0", GuestCall::new(FALLBACK).eax(object).ebx(body).args([1])).await;
         return res;
     }
     if state == 1 {
@@ -161,15 +161,16 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
         return res;
     }
     let held = (h.read_u32(body.wrapping_add(0x134)) >> 27) & 1 != 0 && (esi >> 9) & 1 == 0;
-    let r = h.call("biped state 0 state gate 138fa0", GuestCall::new(STATE_GATE).args([u32::from(!held)])).await;
+    let gate_arg = u32::from(!held);
+    let r = h.call("biped state 0 state gate 138fa0", GuestCall::new(STATE_GATE).ecx(gate_arg).args([gate_arg])).await;
     if r.eax as u8 == 0 {
         h.write_u8(body.wrapping_add(0x349), h.read_u8(body.wrapping_add(0x349)) | 2);
         return res;
     }
-    let first = h.call("biped state 0 animation 10f720", GuestCall::new(ANIMATION_READY).eax(object).args([1])).await.eax;
-    esi = first;
-    let second = h.call("biped state 0 animation 10f720", GuestCall::new(ANIMATION_READY).eax(object).args([0])).await.eax;
-    if (h.read_u32(body.wrapping_add(0x134)) >> 27) & 1 == 0 && (first == 2 || second == 2) {
+    let first = h.call("biped state 0 animation 10f720", GuestCall::new(ANIMATION_READY).eax(object).ecx(r.ecx).esi(esi).args([1])).await;
+    esi = first.eax;
+    let second = h.call("biped state 0 animation 10f720", GuestCall::new(ANIMATION_READY).eax(object).ecx(first.ecx).esi(esi).args([0])).await;
+    if (h.read_u32(body.wrapping_add(0x134)) >> 27) & 1 == 0 && (first.eax == 2 || second.eax == 2) {
         return res;
     }
     h.write_u8(body.wrapping_add(0x34b), 1);
@@ -180,7 +181,8 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32) -> u8 {
     }
     let held_bit = ((u32::from(h.read_u16(body.wrapping_add(0x348))) >> 9) & 1) as u8;
     h.write_u8(a.wrapping_add(0x0f), held_bit);
-    let r = h.call("biped state 0 animation start e16b0", GuestCall::new(ANIMATION_START).eax(u32::from(held_bit)).args([object])).await;
+    let start = GuestCall::new(ANIMATION_START).eax(u32::from(held_bit)).ebx(body).esi(esi).edi(entry_edi).args([object]);
+    let r = h.call("biped state 0 animation start e16b0", start).await;
     if r.eax as u8 == 0 {
         h.write_u8(body.wrapping_add(0x34b), 0);
         h.write_u16(body.wrapping_add(0x348), h.read_u16(body.wrapping_add(0x348)) | esi as u16);

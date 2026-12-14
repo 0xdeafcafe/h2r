@@ -94,6 +94,7 @@ use sim_objects::biped::{self, BipedHost};
 use sim_objects::{ObjectCore, ObjectTable};
 
 use crate::callouts::{Scratch, call};
+use crate::object_writes::UpdateObjects;
 use crate::sim_damage_appliers::callees::Rt;
 
 #[cfg(test)]
@@ -206,14 +207,14 @@ const PLAYER_CONTROL_FULL_SPEED: u32 = 0x2c;
 /// the ground probe `e30c0` makes down from a biped.
 const RAY_FLAGS: u32 = 0x000e_323e;
 
-/// The live host: the arena's objects imported into a table, the guest's
+/// The live host: the World's objects through [`UpdateObjects`], the guest's
 /// other memory and guest calls through the entry's `Cx`.
 pub struct BipedCalls {
     cx: Cx,
     /// The bytes of guest stack the kernel's frames hold ([`BipedHost::frame`]).
     held: u32,
-    table: ObjectTable,
-    /// The object being updated: a callout's return reads its tree again.
+    table: UpdateObjects,
+    /// The object being updated.
     object: u32,
     /// The game stores a registered step reads, taken from the process the
     /// first time the step asks ([`BipedHost::step_store`]) and given back
@@ -262,11 +263,6 @@ fn damage_send(packet: u32, object: u32, setup_ecx: u32) -> GuestCall {
     GuestCall::new(DAMAGE_SEND).eax(packet).ecx(setup_ecx).esi(object).args([packet, object, NONE, NONE, NONE, 0])
 }
 
-/// The table the last biped entry worked on, for the next one
-/// ([`BipedCalls::new`]). An entry takes it and puts its own back at its
-/// end, so an entry that runs inside another's callout imports its own.
-static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
-
 /// Each vector occupies a 16-byte slot. Zero the padding and any output
 /// record in the same write, before the guest can observe the frame.
 fn vector_frame<const BYTES: usize>(vectors: &[[f32; 3]]) -> [u8; BYTES] {
@@ -286,66 +282,26 @@ impl BipedCalls {
         movement_flags(self.read32(RAY_FLAGS), self.solid)
     }
 
-    /// The host for one entry on `object`. The table is the one the last
-    /// entry left ([`HELD`]) when it still stands for the arena: the
-    /// allocation state agrees and `object`'s tree reads again
-    /// ([`ObjectTable::resync_tree`]); otherwise the arena is imported.
     pub fn new(cx: Cx, object: u32) -> Self {
-        let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(mut table) = held {
-            if cx.read(|m| table.resync_tree(m, object)).unwrap_or(false) {
-                // A read again is not a change to write back.
-                table.clear_dirty();
-                return Self { cx, held: 0, table, object, stores: None, solid: false };
-            }
-        }
-        let table = cx
-            .read(|m| ObjectTable::import(m))
-            .unwrap_or_else(|e| panic!("biped: the objects array does not import: {e:?}"))
-            .unwrap_or_else(|| panic!("biped: the update ran with no objects array"));
+        let table = UpdateObjects::new(&cx);
         Self { cx, held: 0, table, object, stores: None, solid: false }
     }
 
-    /// The entry's end: the changed slots go back to the arena and the
-    /// table is kept for the next entry.
     pub fn finish(mut self) {
-        self.flush();
-        *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
+        self.publish();
     }
 
-    /// Publish both kinds of state before calling another entry. A movement
-    /// request can send falling damage through `d7b80`, whose aftermath needs
-    /// the same store even when the object table has no changes to scatter.
-    fn flush(&mut self) {
+    /// A nested damage update needs the movement stores even when the
+    /// biped has no dirty slots.
+    fn publish(&mut self) {
         if let Some(stores) = self.stores.take() {
             sim_objects::steps::put_stores(stores);
         }
-        let dirty = self.table.dirty_slots();
-        if dirty.is_empty() {
-            return;
-        }
-        self.cx
-            .write(|m| self.table.scatter_slots_at(m, &dirty, "sim_biped flush"))
-            .unwrap_or_else(|e| panic!("biped: the changed slots do not scatter: {e:?}"));
-        self.table.clear_dirty();
+        self.table.publish(&self.cx);
     }
 
-    /// The table, as the arena has it after a callee wrote: imported again
-    /// when the arena's allocation state moved, else the object's tree (the
-    /// root it rides in and every child below) is read again.
     fn reload(&mut self) {
-        self.cx
-            .read(|m| self.table.reload_after_call(m, self.object))
-            .unwrap_or_else(|e| panic!("biped: object reload after a callout failed: {e:?}"));
-    }
-
-    /// Object `raw`'s slot read again from the arena; nothing when the
-    /// table holds no live object in it.
-    fn refresh_slot(&mut self, raw: u32) {
-        let Some(h) = self.table.handle_at(raw as u16) else { return };
-        self.cx
-            .read(|m| self.table.refresh(m, h))
-            .unwrap_or_else(|e| panic!("biped: the slot of {raw:08x} is unreadable after a callout: {e:?}"));
+        self.table.resume(&self.cx);
     }
 
     /// Run the same collision query for both the contact plane and the
@@ -376,7 +332,7 @@ impl BipedCalls {
     /// A callout with its frame below the kernel's own frames: the table
     /// goes out before it and comes back after it.
     async fn go(&mut self, what: &str, g: GuestCall) -> Regs {
-        self.flush();
+        self.publish();
         let reserve = g.reserve.max(self.held);
         let regs = call(&self.cx, what, g.reserve(reserve)).await;
         self.reload();
@@ -398,7 +354,7 @@ impl BipedCalls {
     /// and comes back after it, as for a guest call, and its guest callees
     /// go below the kernel's frames.
     async fn impact(&mut self, slot: u32, object: u32, kind: u32, weight: u32) {
-        self.flush();
+        self.publish();
         let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         impact::fall_impact(&mut rt, entry, slot, object, kind, weight).await;
@@ -507,11 +463,6 @@ impl BipedHost for BipedCalls {
     }
     fn table_mut(&mut self) -> &mut ObjectTable {
         &mut self.table
-    }
-    fn refresh_object(&mut self, object: u32) {
-        self.refresh_slot(object);
-        // A read again is not a change to write back.
-        self.table.clear_dirty();
     }
     fn read8(&self, addr: u32) -> u8 {
         self.cx.read(|m| m.u8(addr)).unwrap_or_else(|e| panic!("biped: read {addr:#x}: {e:?}"))
@@ -719,7 +670,7 @@ impl BipedHost for BipedCalls {
     async fn facing_update(&mut self, object: u32, record: u32) -> bool {
         // `e01d0`: the kernel over guest memory
         // (`sim_objects::biped::facing_update`), as `e0ef0` below.
-        self.flush();
+        self.publish();
         let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         let al = sim_objects::biped::facing_update::facing_update(&mut rt, entry, object, record).await;
@@ -729,7 +680,7 @@ impl BipedHost for BipedCalls {
     async fn movement_input(&mut self, object: u32, out: u32) {
         // `dc5c0`: the kernel over guest memory
         // (`sim_objects::biped::movement_input`), as `e01d0` above.
-        self.flush();
+        self.publish();
         let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         sim_objects::biped::movement_input::movement_input(&mut rt, entry, object, out).await;
@@ -742,7 +693,7 @@ impl BipedHost for BipedCalls {
     async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool {
         // `e24f0`: the kernel over guest memory
         // (`sim_objects::biped::movement_step`), as `dc5c0` above.
-        self.flush();
+        self.publish();
         let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         let al = sim_objects::biped::movement_step::movement_step(&mut rt, entry, object, record, out).await;
@@ -753,7 +704,7 @@ impl BipedHost for BipedCalls {
         // The request half of `e24f0`
         // (`sim_objects::biped::movement_step::animation_request`), over
         // guest memory as the kernels above.
-        self.flush();
+        self.publish();
         let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
         sim_objects::biped::movement_step::animation_request(&mut rt, entry, object, record, out).await;
@@ -763,10 +714,11 @@ impl BipedHost for BipedCalls {
         // `e0ef0`: the kernel over guest memory
         // (`sim_objects::biped::state3_step`), the table out before and back
         // after, its guest callees below its frames.
-        self.flush();
+        self.publish();
         let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
-        let al = state3_step::state3_step(&mut rt, entry, object).await;
+        // dd378 loads the object into EDI and dd6b8 pushes that same register.
+        let al = state3_step::state3_step(&mut rt, entry, object, object).await;
         self.reload();
         al != 0
     }
@@ -1308,7 +1260,7 @@ fn scaled_landing_does_not_force_depletion_even_at_full_share() {
     let mut host = BipedCalls {
         cx: Cx::new(Mutex::new(guest), Regs::default()),
         held: 0,
-        table: ObjectTable::default(),
+        table: UpdateObjects::empty(),
         object: 1,
         stores: None,
         solid: false,
@@ -1340,7 +1292,7 @@ fn a_nested_damage_call_releases_the_movement_stores_even_with_a_clean_table() {
     let mut host = BipedCalls {
         cx: Cx::new(Mutex::new(runtime::guest::Guest::new()), Regs::default()),
         held: 0,
-        table: ObjectTable::default(),
+        table: UpdateObjects::empty(),
         object: 1,
         stores: Some(Default::default()),
         solid: false,

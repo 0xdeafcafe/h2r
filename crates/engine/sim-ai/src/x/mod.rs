@@ -80,6 +80,11 @@ pub trait Host: Send {
         None
     }
 
+    /// An imported campaign can suspend the decision pass while its timer runs.
+    fn behaviour_held(&mut self, _actor: u32) -> bool {
+        false
+    }
+
     /// The `after` hooks of `265d30` (`AI_TARGET_SCORE`) a Rust caller of the port skips: given the
     /// actor, the prop reference and the score the port returned, the score the guest's callers see.
     /// A host with no such hooks returns the score unchanged.

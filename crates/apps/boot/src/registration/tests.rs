@@ -1717,12 +1717,33 @@ fn the_host_answers_name_their_layer() {
     }
     // A host root is checked against the boot's switches, not its plan.
     let roots: Vec<_> = declared.values().cloned().collect();
-    super::check_host_answers(&roots, super::HostAnswers { bink: true, d3d: true, xapi: true }).unwrap();
-    let err = super::check_host_answers(&roots, super::HostAnswers { bink: false, d3d: true, xapi: true })
+    let host = super::HostAnswers { bink: true, d3d: true, dsound: true, xapi: true };
+    super::check_host_answers(&roots, host).unwrap();
+    let err = super::check_host_answers(&roots, super::HostAnswers { bink: false, ..host })
         .unwrap_err()
         .to_string();
     assert!(err.contains("BinkOpen") && err.contains("--no-bink") && err.contains("H2_LIFT_PRUNE=0"), "{err}");
+    let err = super::check_host_answers(&roots, super::HostAnswers { dsound: false, ..host })
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("DirectSoundCreate") && err.contains("WmaCreateDecoder") && err.contains("--no-dsound"), "{err}");
     super::check_pruned(&roots, &plan(&Case::full("")).unwrap()).unwrap();
+}
+
+#[test]
+fn audio_overrides_replace_individual_entries_in_every_profile() {
+    let lift = super::lift_replaced();
+    for (entry, name) in dsound::overrides::ENTRIES.iter().map(|e| (e.va, e.name))
+        .chain(dsound::xwma::ENTRIES.map(|(entry, name, _)| (entry, name)))
+    {
+        let root = &lift.entries[&entry];
+        assert_eq!(root.feature, "host:dsound");
+        assert_eq!(root.point, name);
+        assert!(!lift.declared.contains_key(&entry));
+    }
+    assert!(lift.calls.contains(&dsound::xwma::INPUT_CALLBACK));
+    #[cfg(feature = "local-io")]
+    assert!(lift.calls.contains(&voice::hle::addr::ENGINE_DPC));
 }
 
 /// What the retail plan must replace at least, and what the walk must then

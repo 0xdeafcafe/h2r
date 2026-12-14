@@ -109,7 +109,8 @@ flowchart TD
   SQ --> CL[268510 clump upkeep: Rust]
   CL --> A[1e2f50 actor loop: Rust]
   A --> S[sense: 25a380 perception, 262ba0 266640 267c50 targets, 26dde0 firing positions: Rust]
-  S --> D[decide: 1a6f70 1a7cc0 1a82d0 1a8320 behaviours, 204ca0 squad, 258660 command script: retail]
+  S --> D[decide: behaviour dispatch 1a6f70 1a7cc0 1a82d0 1a8320 in Rust]
+  D --> CB[descriptor callbacks, 204ca0 squad, 258660 command script: retail]
   D --> Q[queries back: props, targets, firing positions, 270930 path request: Rust]
   D --> X[act: 1f3190 1f38c0 look, 298370 move, 1fc7e0 fire: retail]
   X --> U[1e4390 control hand-off to the unit: Rust]
@@ -292,7 +293,7 @@ Stage 3, closing the boundary:
 
 | # | Lane | Work |
 |---:|---|---|
-| 26 | Behaviour slots | a table of Rust functions by descriptor and slot over the behaviour table, empty by default; `x::ai::behaviour_hook` calls the Rust function when one is set |
+| 26 | Behaviour slots | `behaviour::table` owns dispatch and stack changes. `behaviour::callbacks` handles local actions and notifications. Other slots use declared descriptor calls |
 | 27 | Close | every owned function is hooked or a named two-copy reader; `x::ai` holds only the 105 retail callees; the owned windows leave the lift where no retail caller remains; [ai-port-plan.md](ai-port-plan.md) lanes 4 to 6 and gate G4 are deleted |
 
 ### Limits
@@ -301,7 +302,7 @@ Stage 3, closing the boundary:
 - A two-copy reader is proved the same as any port, by its differential; the lifted copy is not pruned.
 - The written senses (lane 3) are hooked in `perception.rs` and `firing_positions.rs` (`sim-bridge/src/sim_ai_entries.rs`, `SENSE_POINTS`), each `replaces_guest` but three. `25bcb0` and `25bcf0` are hooked without it: `25d020` under them reads its second observation through the record pointer retail keeps, which is null when the reference was found there (the zero page: kind 0, track slot 0). `25d610`, `25d970` and `25da00` take the prop reference's record (`[ecx+0x18]`, `[eax+0x24]`), not its handle; their thunks turn the pointer into the slot with the array's data (`[[0x502418]+0x44]`, `0x3c` a record), and the differential names the record with `PROP_REF_RECORD | slot`. `25d670` is a two-copy reader, not hooked: it answers a guest pointer into the prop or track array, which the Rust copy cannot give. `x::ai` `25c050`, `25c170`, `25d770` and `26b230` call their Rust ports; `25c170` is still not installed as a hook (the guest allocates its prop arrays).
 - A raised limit is safe only for a count no retail function repeats as a constant. [ai-port-plan.md](ai-port-plan.md), "Fixed counts" lists them; one that exists puts its function on the owned list.
-- The Halo 1 raw hooks on `1a7cc0` and `1e4390` are unchanged by A and B; lane 9 makes `1e4390`'s a typed hook.
+- The Halo 1 hold on `1a7cc0` uses `Host::behaviour_held` for the World row and lifted callers. The movement hold uses the raw hook on `1e4390`. See [Behaviours](ai-port-plan.md#behaviours).
 
 ## Evidence
 

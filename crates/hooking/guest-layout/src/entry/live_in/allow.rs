@@ -240,8 +240,8 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
     ),
     n(
         0x0014cdd0,
-        EBX | ESI | EDI,
-        "ebx: before the write at 0x14ce9b the only use is the call at 0x14ce7a to 0x1ca670, which calls 0x1ca2d0, which does not read ebx (see 0x1ca2d0 below); push 0x14ce9a saves; lea ebx,[ebx] at 0x14ceaa is a no-op; esi: push esi at 0x14cdd8 saves it; mov esi,[4E8C20h] at 0x14cdd9 writes it before any read; edi: the entry edi reaches only 0xcc170 (0x14ce66) before push edi at 0x14cea9 saves it and mov edi,ecx at 0x14cedb writes it; 0xcc170 saves it and hands it unchanged only to 0xbaeb0 (0xcc19f), which writes di at 0xbaec1 and then uses only di (movsx ecx,di 0xbaf03; mov [ebp+6],di 0xbaf0d, 0xbaf20, 0xbaf2b): the upper half inc edi at 0xbaee2 carries reaches nothing, and pop edi restores it. The walk's own read at 0x14d004 (al from 0x14e970) is that callee's stack-argument dependency mapped onto this frame's saved slots",
+        EBX | ESI,
+        "ebx: before the write at 0x14ce9b the only use is the call at 0x14ce7a to 0x1ca670, which calls 0x1ca2d0, which does not read ebx (see 0x1ca2d0 below); push 0x14ce9a saves; lea ebx,[ebx] at 0x14ceaa is a no-op; esi: push esi at 0x14cdd8 saves it; mov esi,[4E8C20h] at 0x14cdd9 writes it before any read",
     ),
     n(
         0x0014f2e0,
@@ -332,51 +332,6 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         0x001cb710,
         EAX | EBX | EDI,
         "eax: only al is read before a full write (xor al,al 0x1cb732 / mov al,[esp+0Eh] 0x1cb756, read at 0x1cb752 and 0x1cb75e); every exit path writes eax fully at 0x1cb82e (mov eax,esi) and returns al from [esp+0Eh] (0x1cb909); ebx: push ebx at 0x1cb711 saves it; or ebx,-1 at 0x1cb71d sets it to -1 before every use; pop at 0x1cb90f; edi: push edi at 0x1cb713 saves it; 0x1cb71b mov edi,esi writes it before the first read (0x1cb725); pop at 0x1cb90d",
-    ),
-    n(
-        0x000b8600,
-        EAX | EDI,
-        "After sub esp,60h, mov eax,[esp+64h] at 0xb8603 loads the first stack argument. push edi at 0xb8628 saves the caller's value. mov edi,[esp+78h] at 0xb8629 loads the second stack argument before test edi,edi at 0xb8632 or any call.",
-    ),
-    n(
-        0x000ccff0,
-        EBX,
-        "push ebx at 0xccffc saves it. or bl,-1 at 0xcd017 sets all eight bits before the comparisons and stores. Only bl is used until pop ebx at 0xcd0b1.",
-    ),
-    n(
-        0x001086e0,
-        ECX | EBX,
-        "push ecx reserves a word, mov ecx,[esp+8] at 0x1086e1 replaces it. push ebx at 0x108717 saves it. The helper at 0x1cb4c0 clears bl, then mov bl,al at 0x108731 sets the only byte used before pop ebx at 0x1087ab.",
-    ),
-    n(
-        0x001087c0,
-        ECX | EBX,
-        "push ecx reserves a word, mov ecx,[esp+8] at 0x1087c1 replaces it. push ebx at 0x1087f7 saves it. The helper at 0x1cb4c0 clears bl, then mov bl,al at 0x108811 sets the only byte used before pop ebx at 0x10888b.",
-    ),
-    n(
-        0x0014b360,
-        EAX,
-        "xor al,al at entry sets the output byte stored at 0x14b36c. Only al is used through the final store at 0x14b409, never the upper bits.",
-    ),
-    n(
-        0x0014f820,
-        EBX | ESI | EDI,
-        "Saves ebx/esi/edi at 0x14f82f/3e/3f. mov edi,edx at 0x14f840 and lea ebx,[eax+2*eax] at 0x14f860 set the offsets. mov esi,0xfffd at 0x14f8a1 sets esi. The earlier conditional call to 0x151c10 saves esi and replaces it from ecx at 0x151c20.",
-    ),
-    n(
-        0x00188980,
-        EDX | EBX | ESI | EDI,
-        "Only the active path saves edi and calls 0x18bb80, which initializes esi from memory, clears ebx/edi and computes edx locally. The caller does not use ebx/esi. mov edi,[global] at 0x1889a9 sets the destination. mov dx,ax, shl edx,16 and mov dx,ax at 0x1889af/ba/bd define both halves of the fill word.",
-    ),
-    n(
-        0x001c7bb0,
-        EBX | ESI | EDI,
-        "push esi at 0x1c7bb3 saves it before a global load at 0x1c7bb4. Only the active path saves ebx/edi at 0x1c7bca/cc. It loads edi from a global at 0x1c7bcd and copies edi to ebx at 0x1c7bd3 before use.",
-    ),
-    n(
-        0x001cd070,
-        EBX | ESI | EDI,
-        "Animation transition saves ebx/esi/edi at 0x1cd077/7d/84. mov esi,eax at 0x1cd07e and mov edi,ecx at 0x1cd085 replace both immediately. mov ebx,[esp+58h] at 0x1cd0e4 dominates its uses. The only earlier call, 0x1daea0 at 0x1cd0d2, saves ebx at 0x1daeaf and overwrites it from the stack at 0x1daeb0.",
     ),
     n(
         0x001e3400,
@@ -472,5 +427,155 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         0x00321aae,
         ECX,
         "ecx: push ecx; push ecx at 0x321ab1/0x321ab2 only reserve the 8-byte slot [ebp-8]. The kernel import thunk 0x3303f3 (jmp [411588h], the system time) fills that slot through the pointer pushed at 0x321ab6, and it is read back at 0x321abc/0x321abf. ecx is written before the next read (0x321abf, 0x321adb)",
+    ),
+    n(
+        0x000b8600,
+        EAX | EDI,
+        "0xb8603 loads eax from stack argument 1. 0xb8607 and 0xb860d load ecx and edx from the object table. The pushes at 0xb8610, 0xb8627 and 0xb8628 save ebx, esi and edi for the pops at 0xb87a2..0xb87a5. 0xb8624 sets ebx to the header and 0xb8629 loads edi from argument 2. With no second pointer, 0xb8639 sets esi before the calls to 0x11bed0. Both paths load esi at 0xb86c7 before 0xb88e0.",
+    ),
+    n(
+        0x000baeb0,
+        EDI,
+        "push edi at 0xbaec0 saves it. mov di,[ebp+6] at 0xbaec1 loads the iterator index. inc edi at 0xbaee2 changes the high half only on carry and test bx,bx replaces its flags. Only di is consumed at 0xbaec5, 0xbaf03, 0xbaf0d, 0xbaf20 and 0xbaf2b before pop edi on each exit",
+    ),
+    n(
+        0x000bd970,
+        EBX | ESI | EDI,
+        "0xbd976 saves ebx and 0xbd977 sets all bits with or ebx,-1. 0xbd97d and 0xbd98c save esi and edi. The jump at 0xbd9d0 skips the loop tail and its mov edi,edi. 0xbd9fe loads esi and 0xbda1c loads edi before any call or use, with the empty loop exiting straight to the restores at 0xbdb48..0xbdb4b.",
+    ),
+    n(
+        0x000cc460,
+        EBX,
+        "0xcc46d saves ebx. The alignment instruction lea ebx,[ebx] at 0xcc47a has no effect. 0xcc4a9 clears bl on both paths, 0xcc576 optionally sets it to 1 and 0xcc57b returns that byte before 0xcc57d restores ebx. 0xb67a0 and 0x1d0c00 take no ebx. 0x168f40 saves ebx at 0x168f49 and clears bl at 0x168f4f before using it, with a full write at 0x168f8e before any wider use.",
+    ),
+    n(
+        0x000ccff0,
+        EBX,
+        "0xccffc saves ebx. 0xcd017 sets bl to 0xff with or bl,0xff. Only that byte is compared and stored at 0xcd01a, 0xcd01d, 0xcd05f and 0xcd065. The callees 0xe6900 and 0xccf20 save ebx and overwrite it at 0xe6907 and 0xccf25. 0xcd0b1 restores ebx.",
+    ),
+    n(
+        0x000e3700,
+        ECX | EBX | ESI | EDI,
+        "The entry saves ebx, esi and edi at 0xe370c, 0xe3717 and 0xe3718. It loads ecx at 0xe3714, edi at 0xe3719 and esi at 0xe3723 before the first branch. Both arms initialise bl at 0xe376e or 0xe3772. Only bl is tested at 0xe37d3 and 0xe385a before the full ebx load at 0xe389a.",
+    ),
+    n(
+        0x001086e0,
+        ECX | EBX,
+        "push ecx reserves the result slot. 0x1086e1 loads ecx from the stack argument. 0x10875c passes the slot to 0x1dbc80, which writes it on every exit (0x1dc75e, 0x1dc772, 0x1dc780) before 0x108770 tests it. push ebx at 0x108717 saves it. 0x1cb4c0 clears bl at 0x1cb4c5 and sets ebx before 0x1cb410. Its other callee 0x1dd0b0 sets ebx at 0x1dd0c4. 0x108731 sets bl from al before the test and return. 0x1dbc80 sets ebx at 0x1dbcf0, 0x1c6470 never uses it and 0xb7360 sets bl at 0xb738d",
+    ),
+    n(
+        0x001087c0,
+        ECX | EBX,
+        "push ecx reserves the result slot. 0x1087c1 loads ecx from the stack argument. 0x10883c passes the slot to 0x1dbc80, which writes it on every exit (0x1dc75e, 0x1dc772, 0x1dc780) before 0x108850 tests it. push ebx at 0x1087f7 saves it. As at 0x1086e0 the callees ignore entry ebx (0x1cb4c5 clears bl, 0x1dbcf0 sets ebx, 0x1c6470 never uses it and 0xb738d sets bl). 0x108811 sets bl from al before the test and return",
+    ),
+    n(
+        0x0010b850,
+        EBX | ESI | EDI,
+        "0x10b856 loads ecx from [4E0300h]. 0x10b866 saves esi, 0x10b867 loads the stack argument into esi and 0x10b86e copies it into eax. 0x10b8c6 and 0x10b8c7 save ebx and edi for 0x10c843..0x10c845. The first call 0x10b360 only saves the incoming pair before writing ebx at 0x10b379 and edi at 0x10b430. The main path sets edi at 0x10b8eb and ebx at 0x10b90a. The 0x10c217 branch sets ebx at 0x10c240 for 0xb8d30 (ecx, ebx) and edi at 0x10c269 for rep movsd. Paths skipping these writes only reach the restores or 0x30bf0 (eax).",
+    ),
+    n(
+        0x0010f430,
+        EBX | ESI | EDI,
+        "The saves at 0x10f43a, 0x10f452 and 0x10f462 immediately precede the assignments of ebx from eax at 0x10f43b and of esi and edi from the object offsets at 0x10f453 and 0x10f463. All three assignments precede the first branch and call.",
+    ),
+    n(
+        0x00114330,
+        ECX | EBX | ESI | EDI,
+        "push ecx reserves the output slot for 0x1dbc80, written on each exit at 0x1dc75e, 0x1dc772 or 0x1dc780. The code reloads ecx at 0x114331, saves esi and edi immediately before setting them at 0x114347 and 0x114357, and saves ebx at 0x1143a4 before loading 0x803f at 0x1143b8. The earlier call to 0x1dbc80 sets its own ebx at 0x1dbcf0.",
+    ),
+    n(
+        0x00114c60,
+        EBX,
+        "0x114c63 loads ecx from [4E0300h] before any use. 0x114c6c saves ebx for 0x114e54. Only bl is used, set to 1 at 0x114d00 before the first call and all four stores at 0x114d77, 0x114daf, 0x114dec and 0x114e20. 0x20b140 has only eax live in and 0x1891d0, 0x20d220, 0x20d570 and 0x20fd50 overwrite ebx at 0x1891da, 0x20d22d, 0x20d574 and 0x20fd51 respectively.",
+    ),
+    n(
+        0x0013bfc0,
+        ECX,
+        "both paths zero cl before storing it (xor cl,cl at 0x13bfd0 or 0x13bfdc). Only cl is used for the stores at 0x13bfd2..0x13bfd8 or 0x13bfde..0x13bfe1. No calls",
+    ),
+    n(
+        0x0013c780,
+        EAX,
+        "0x13c7ae tests the AL result of 0x147d13 (cleared at 0x147d16). The bar path loads eax at 0x13c7d4 and the loop loads AX at 0x13c860 before sign extension at 0x13c871. edi is saved at 0x13c786 and loaded at 0x13c787. The bar path sets esi, eax, ecx and edx at 0x13c820–0x13c82a. 0x13ccf0 sets BL at 0x13cd03/17 and 0x13c050 uses no ebx (0x52040 saves it at 0x5205e and loads it at 0x52161). The loop sets ebx at 0x13c84f and ecx, edx and esi at 0x13c874/7c/8b before any call. Even the null path to 0x13cf00 calls 0x13cbf0 first, which sets eax, BL, edx and ecx at 0x13cbfc/cc04/cc3c/cc48 and sets esi/edi before string operations. The two push ecx at 0x33039d/e reserve output slots addressed at 0x3303a3/a7. 0x13cf00 sets esi at 0x13cf34 and ebx at 0x13cf96. Its earlier font lookup 0x1224c0 takes ecx and sets esi at 0x1224f9 before 0x120ce0 saves ebx and clears BL at 0x120ce9",
+    ),
+    n(
+        0x0014b360,
+        EAX,
+        "xor al,al at 0x14b360 defines the byte stored at 0x14b36c. The success path sets al at 0x14b3ef before the optional store at 0x14b409. No calls or wider eax reads before ret at 0x14b40c. The caller consumes only al",
+    ),
+    n(
+        0x0014f820,
+        EBX | ESI | EDI,
+        "0x14f82f, 0x14f83e and 0x14f83f save ebx, esi and edi. 0x14f840 sets edi from edx and 0x14f860 sets ebx from eax before any use. The only call before 0x14f8a1 sets esi to 0xfffd is 0x151c10 at 0x14f880. It saves esi at 0x151c1f and immediately writes esi from ecx at 0x151c20. The restores are at 0x15028f, 0x1502a7 and 0x1502a9.",
+    ),
+    n(
+        0x0015ed60,
+        EBX,
+        "0x19f240 takes only esi. The loop saves ebx at 0x15ed9b and clears bl at 0x15edaa before any use. It can set bl at 0x15edc0 and reads just bl at 0x15edd4 and 0x15edd8. The pop at 0x15ee23 restores ebx.",
+    ),
+    n(
+        0x0016cee0,
+        EBX,
+        "0x16cefb switches through four addresses at 0x16cf90–9f. The apparent bh, edi and ebx operands there are table bytes after ret at 0x16cf8c. esi is saved at 0x16ceed and set to -1 at 0x16ceee. 0x14a280 loads esi/edi at 0x14a284/88 and 0x11bff0 takes only eax. 0x16cfa0 clears BL at 0x16cfb7, sets edi at 0x16cfc1 after 0x1caed0 (eax only), and loads ebx at 0x16d00b before full use. 0x16c2b0 sets edi at 0x16c2b8 and 0x23bc90 sets edi at 0x23bcd2 after 0xcafc0 sets its own ebx/edi at 0xcafd3/cafe0. 0x23bc90 saves ebx at 0x23bd1d and writes it at 0x23bd28",
+    ),
+    n(
+        0x0016e950,
+        EBX,
+        "The push at 0x16e959 saves ebx. Both paths start with mov bl,1 at 0x16e96f, test only bl at 0x16e991 or 0x16ea0c, and return it in al before popping ebx at 0x16e9b7 or 0x16ea57. The shared callee 0x12dcb0 does not read ebx.",
+    ),
+    n(
+        0x0016ea60,
+        EBX,
+        "The push at 0x16ea69 saves ebx. The loop flag bl starts at 1 at 0x16ea89, is tested at 0x16eae3 and returned in al at 0x16eb14. No other bits are used. The only callee 0x218850 saves ebx at 0x218857 and loads it from eax at 0x218861 before use. The caller restores ebx at 0x16eb16.",
+    ),
+    n(
+        0x00175c70,
+        EAX,
+        "xor al,al at 0x175c7c zeroes the only byte used. The six stores at 0x175c7e..0x175ca5 all take al. No calls",
+    ),
+    n(
+        0x0017b8a0,
+        EAX,
+        "0x17b8ac clears al with xor al,al. Only the zero byte goes to the two valid flags at 0x17b8ae and 0x17b8b1 before ret. The upper bits of eax are unused.",
+    ),
+    n(
+        0x00188980,
+        EDX | EBX | ESI | EDI,
+        "The null path at 0x18898a returns directly. The call at 0x18898f enters 0x18bb80, which saves ebx, esi and edi and defines them at 0x18bba5, 0x18bb9a and 0x18bba7. Its first iteration has edi=0, so 0x18bbdf writes edx before use. Back in the caller, mov dx,ax at 0x1889af and shl edx,16 at 0x1889ba discard the incoming bits before the second mov dx,ax. The stosd destination is loaded at 0x1889a9 and edi restored at 0x1889c4.",
+    ),
+    n(
+        0x0019c1d0,
+        EAX,
+        "0x19c1dc clears al with xor al,al. Only the zero byte goes to the two valid flags at 0x19c1de and 0x19c1e1 before ret. The upper bits of eax are unused.",
+    ),
+    n(
+        0x001c7b20,
+        EBX,
+        "0x1c7b28 saves ebx for the pop at 0x1c7baa. 0x1c7b29 clears bl before the enabled test and all flag stores. The two disposal calls save ebx and initialise it independently at 0x28d9d9 and 0x292e19 or 0x292e25.",
+    ),
+    n(
+        0x001c7bb0,
+        EBX | ESI | EDI,
+        "The pushes save esi, ebx and edi. The code loads esi from [4F55D0h] at 0x1c7bb4, edi from [51E9D8h] at 0x1c7bcd and ebx from edi at 0x1c7bd3 before any use. After the pops, the tail jump at 0x1c7e5b reaches 0x292f10, which reloads esi at 0x292f11, zeroes edi at 0x292f1e and compares only bx loaded at 0x292f25. Its callee zeroes ebx at 0x2930c7.",
+    ),
+    n(
+        0x001cc3f0,
+        EBX | ESI | EDI,
+        "The pushes at 0x1cc3f3, 0x1cc3f5 and 0x1cc3f6 save ebx, esi and edi. The code sets edi from ecx at 0x1cc3f7 and esi from edx at 0x1cc402. The first call at 0x1cc42c reaches 0x1cc2f0, which saves ebx and loads it from [esp+8] at 0x1cc2f6. The caller sets ebx with lea ebx,[edi+4] at 0x1cc457 before using it.",
+    ),
+    n(
+        0x001ccda0,
+        ESI | EDI,
+        "The push at 0x1ccdaf saves esi and or esi,-1 at 0x1ccdb0 sets every bit. After push edi at 0x1cce57 the code defines di from si at 0x1cce91 and uses only that word until mov edi,5 at 0x1ccf4d or a later reload. Mov edi,edi at 0x1ccefe is padding. The intervening callees load edi from the stack at 0x1dc8d2 or zero it at 0x1daed8, and 0x1dd9d0 sets it from edx at 0x1dda05 before use.",
+    ),
+    n(
+        0x001cd070,
+        EBX | ESI | EDI,
+        "0x1cd077, 0x1cd07d and 0x1cd084 save ebx, esi and edi. The writes at 0x1cd07e (esi = eax) and 0x1cd085 (edi = ecx) precede all uses. The only call before 0x1cd0e4 loads ebx from the stack is 0x1daea0 at 0x1cd0d2. It either returns early or saves ebx at 0x1daeaf and overwrites it at 0x1daeb0.",
+    ),
+    n(
+        0x00278f00,
+        ECX | EDX | EBX,
+        "Both early exits test only al. The island walk reloads edx at 0x278f51, loads esi from [edx+4] at 0x278f55 and zeroes ecx at 0x278f58. The active and inactive array branches at 0x278f35 and 0x278f44 each load their own world pointer. The code tests only bl after mov bl,[eax+0AEh] at 0x278f67, then sets bl at 0x279025 or 0x27902f. Both object loops define full ebx at 0x2790e7 or 0x279221 before any call. The code zeroes edi at 0x278f88 and 0x2790c1 before use. The pushes of ebx, esi and edi save them for the pops at 0x2792b2, 0x2792a2 and 0x2792a1.",
     ),
 ];

@@ -41,7 +41,7 @@ async fn entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let object = cx.arg(0)?;
     let mut rt = Rt::new(&cx, e.esp);
-    let al = state3_step::state3_step(&mut rt, e.esp, object).await;
+    let al = state3_step::state3_step(&mut rt, e.esp, object, e.edi).await;
     Ok(Ret::new(u32::from(al), 4))
 }
 

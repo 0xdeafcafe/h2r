@@ -120,7 +120,7 @@ pub async fn f1dfb90(cx: &mut AiCx<'_>, character: u32) -> u32 {
     };
     cx.actor_mut(actor).spawn_init_before_behaviour(init);
     let behaviour = if flags & 1 == 0 { 1 } else { 0x72 };
-    x::ai::f1a80e0(cx, actor, behaviour, 0).await;
+    crate::behaviour::table::f1a80e0(cx, actor, 0, behaviour, None).await;
     let rate = cx.tick.rate_hz as i16;
     cx.actor_mut(actor).spawn_init_after_behaviour(rate, fp::FORWARD, fp::ZERO);
     if flags >> 3 & 1 != 0 {

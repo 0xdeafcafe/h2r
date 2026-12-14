@@ -129,7 +129,7 @@ pub fn find_property(j: &Journal, object: u32, key: u32) -> Result<Option<u32>, 
 }
 
 /// The root of a collidable: `+0x0c` followed to null.
-fn root(j: &Journal, mut c: u32) -> Result<u32, Fallback> {
+pub(super) fn root(j: &Journal, mut c: u32) -> Result<u32, Fallback> {
     for _ in 0..CHAIN {
         let parent = word(j, c.wrapping_add(0x0c))?;
         if parent == 0 {
@@ -141,7 +141,7 @@ fn root(j: &Journal, mut c: u32) -> Result<u32, Fallback> {
 }
 
 /// A root collidable's entity: `+0x20` when its `+0x18` is `1`, else null.
-fn entity(j: &Journal, root: u32) -> Result<u32, Fallback> {
+pub(super) fn entity(j: &Journal, root: u32) -> Result<u32, Fallback> {
     if word(j, root.wrapping_add(0x18))? == 1 { word(j, root.wrapping_add(0x20)) } else { Ok(0) }
 }
 
