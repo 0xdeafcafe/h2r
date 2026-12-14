@@ -458,3 +458,21 @@ fn disc_covenant_hornet_pilot_keeps_its_variant_and_parent() {
     assert!(units.remove(&unit));
     assert!(tower(&mut map, prefix, &units, &mut style_template).is_err());
 }
+
+#[test]
+#[ignore = "reads Crow's Nest characters from $H3_ISO"]
+fn disc_hangar_characters() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/020_base.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::JUNGLE_ACTORS.into_iter()
+        .map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    assert!(hangar(&mut map, prefix, &units, &mut style_template).is_err());
+    units.insert(key(prefix, BIPD, crate::characters::JACKAL_ACTOR.biped()));
+    let output = hangar(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(output.tags.len(), 12);
+    for path in [BRUTE, BRUTE_MAJOR, GRUNT, JACKAL, CAPTAIN, CAPTAIN_MAJOR, CAPTAIN_ULTRA] {
+        assert!(output.tags.iter().any(|t| t.key == key(prefix, CHAR, path)));
+    }
+    assert!(!output.tags.iter().any(|t| t.key == key(prefix, CHAR, PHANTOM_PILOT)));
+}

@@ -515,6 +515,20 @@ pub fn storm<R: Read + Seek>(
     export(map, prefix, units, templates, "040_voi", &roles)
 }
 
+/// Hangar A pilots use the regular Brute character. The two cargo
+/// captains have their own promotion chain on the same biped.
+pub fn hangar<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    let mut roles: Vec<_> = JUNGLE_ROLES.iter().copied()
+        .filter(|r| !matches!(r.0, NO_GRENADE | HEAVY)).collect();
+    roles.extend([(JACKAL, Some(GENERIC), Some(JACKAL_MAJOR)), (JACKAL_MAJOR, Some(JACKAL), None)]);
+    export(map, prefix, units, templates, "020_base", &roles)
+}
+
 const PHANTOM_PILOT: &str = r"objects\characters\brute\ai\brute_phantom";
 
 /// The Ark's infantry, transport pilot and their parents and promotions.

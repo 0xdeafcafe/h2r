@@ -1,6 +1,7 @@
 //! Script-selected campaign squads. Squad definitions and placement calls. See
 //! docs/games/h3/scenario.md for the remaining encounters and AI work.
 use super::*;
+use h3_map::campaign::squads::hangar::PILOTS;
 use h3_map::campaign::squads::{ark_transport, Allies, Condition, Fireteam, Palette, Squad, Start, Workertown};
 
 const GROUPS: u32 = 0x158;
@@ -206,7 +207,9 @@ fn palette_keys(allies: &Allies, storm: bool) -> Result<BTreeMap<SourceSlot, Tag
         {
             if load.equipment.is_some()
                 || (load.vehicle.is_some() && !storm && !jungle::phantom(squad)
-                    && !(i == 0 && (squad.name == ark_transport::SQUADS[0] || squad.name == ark_transport::hunters::HUNTERS[0])
+                    && !(i == 0 && (squad.name == ark_transport::SQUADS[0] || squad.name == ark_transport::hunters::HUNTERS[0]
+                        || squad.name == ark_transport::clear::ORDERS[0]
+                        || PILOTS.iter().any(|&(id, name)| squad.index == id && squad.name == name))
                         && load.vehicle.as_ref().is_some_and(|v| v.path == ark_transport::UNIT))
                     && !(i == 0 && h3_map::campaign::transition::AIRCRAFT.contains(&squad.name.as_str())
                         && load.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet"))
@@ -324,6 +327,7 @@ pub(super) fn extend(
 
 #[derive(Clone, Copy, PartialEq)]
 enum Encounter {
+    Hangar,
     Bowl,
     Crater,
     JungleWalk,
@@ -335,6 +339,7 @@ enum Encounter {
 }
 
 fn location(
+    squad: &Squad,
     team: &Fireteam,
     s: &Start,
     slots: &BTreeMap<SourceSlot, i16>,
@@ -351,7 +356,9 @@ fn location(
     let battery = encounter == Encounter::Tower && s.bsp == 5 && team.loadout.vehicle.is_some();
     let carrier = encounter == Encounter::Bowl && team.loadout.vehicle.as_ref()
         .is_some_and(|v| v.path == ark_transport::UNIT);
-    let valid_bsp = if encounter == Encounter::SierraGround {
+    let valid_bsp = if encounter == Encounter::Hangar {
+        matches!(s.bsp, -1 | 2 | 8) && s.seat == 0 && s.script == -1
+    } else if encounter == Encounter::SierraGround {
         matches!(s.bsp, -1 | 3..=7) && s.seat == 0 && s.script == -1
     } else if storm {
         (0..=2).contains(&s.bsp) && s.script == -1 && matches!(s.seat, 0 | 2 | 3 | 6)
@@ -365,7 +372,11 @@ fn location(
     } else if encounter == Encounter::Bowl {
         // The Bowl 2 sniper starts have no BSP hint. The encounter reader
         // checks the exact squad and requires world-space coordinates.
-        matches!(s.bsp, -1 | 0)
+        if ark_transport::clear::ORDERS[1..].contains(&squad.name.as_str()) {
+            s.bsp == 1
+        } else {
+            matches!(s.bsp, -1 | 0)
+        }
     } else if warehouse {
         matches!(s.bsp, -1 | 1..=5)
     } else {
@@ -435,7 +446,7 @@ fn location(
     for (off, value) in [
         (0, &s.name),
         (0x30, &s.actor_variant),
-        (0x34, if (storm || battery) && b.vehicle_variant.is_empty() {
+        (0x34, if (storm || battery || encounter == Encounter::Hangar) && b.vehicle_variant.is_empty() {
             &a.vehicle_variant
         } else {
             &b.vehicle_variant
@@ -545,6 +556,14 @@ pub(super) fn write_summit<'a>(
     write_rows(scenario, actors, written, Encounter::Summit, None)
 }
 
+pub(super) fn write_hangar<'a>(
+    scenario: &mut Converted,
+    actors: &'a Allies,
+    written: &BTreeSet<TagKey>,
+) -> Result<Bindings<'a>> {
+    write_rows(scenario, actors, written, Encounter::Hangar, None)
+}
+
 pub(super) fn write_bowl<'a>(
     scenario: &mut Converted,
     actors: &'a Allies,
@@ -569,6 +588,7 @@ fn write_rows<'a>(
     warehouse_from: Option<usize>,
 ) -> Result<Bindings<'a>> {
     let path = match opening {
+        Encounter::Hangar => r"levels\solo\020_base\020_base",
         Encounter::Bowl => r"levels\solo\070_waste\070_waste",
         Encounter::Storm => r"levels\solo\040_voi\040_voi",
         Encounter::Crater => r"levels\solo\010_jungle\010_jungle",
@@ -655,7 +675,9 @@ fn write_rows<'a>(
         let jungle = encounter == Encounter::JungleWalk;
         let i = index(squad_rows.len())?;
         if squads.insert(s.index, i).is_some()
-            || (!jungle && s.flags != 0 && !(encounter == Encounter::Tower && s.flags == 32
+            || (!jungle && s.flags != 0
+                && !(encounter == Encounter::Hangar && s.index == 1 && s.flags == 32)
+                && !(encounter == Encounter::Tower && s.flags == 32
                 && matches!(s.name.as_str(), "cell_c_aa_right" | "cell_c_aa_left")))
             || (s.team != 0 && !(encounter == Encounter::Workertown && s.team == 4))
             || s.fireteams.is_empty()
@@ -665,11 +687,14 @@ fn write_rows<'a>(
         let names;
         // The lake captain and the four-of-six Grunt pool each have
         // a quota. One H2 squad would allow five Grunts and no captain.
-        let rows = if encounter == Encounter::SierraGround {
+        let rows = if encounter == Encounter::Hangar && matches!(s.index, 8 | 118) {
+            let grunts = if s.index == 8 { "hangar_a_drop_a_grunts" } else { "hangar_a_init_drop_grunts" };
+            vec![(s.name.as_str(), &s.fireteams[..1], 0), (grunts, &s.fireteams[1..], 0)]
+        } else if encounter == Encounter::SierraGround {
             grunt::rows(s)
         } else if (encounter == Encounter::Bowl && (matches!(s.name.as_str(),
             h3_map::campaign::squads::BOWL_SNIPERS | h3_map::campaign::squads::BOWL_PACK)
-            || s.name == ark_transport::SQUADS[2]))
+            || s.name == ark_transport::SQUADS[2] || s.name == ark_transport::clear::ORDERS[1]))
             || split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
             names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
@@ -729,6 +754,7 @@ fn write_rows<'a>(
                         )));
                     }
                     let (row, character) = location(
+                        s,
                         team,
                         start,
                         &slots,
@@ -747,7 +773,7 @@ fn write_rows<'a>(
                 let requested = team.count as usize;
                 desired += requested;
                 if available < requested
-                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::SierraGround | Encounter::Bowl)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::SierraGround | Encounter::Bowl | Encounter::Hangar)
                         && available != requested)
                 {
                     return Err(invalid(format!(

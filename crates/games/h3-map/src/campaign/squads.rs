@@ -7,6 +7,9 @@ use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, refer
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
+#[path = "squads_hangar.rs"]
+pub mod hangar;
+
 #[path = "squads_ark.rs"]
 mod ark;
 pub use ark::{BOWL_SNIPERS, read_ark_bowl};
@@ -524,7 +527,10 @@ impl<R: Read + Seek> Reader<'_, R> {
             && self.members.iter().map(|m| m.bsp_index).eq([4, 5, 6, 10, 12])
             && substation::patrol(row)?;
         let bowl = self.map.header().name == "070_waste" && ark::patrol(row)?;
-        if !camp && !station && !bowl && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
+        let hangar = self.map.header().name == "020_base" && hangar::inactive(row)?;
+        let right = self.map.header().name == "020_base" && point_set == 4
+            && number(row, "activity")? == 0 && fields(row).block("points")?.is_empty();
+        if !camp && !station && !bowl && !hangar && !right && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
             return Err(invalid("unexpected patrol route in fireteam or start"));
         }
         Ok(index)
@@ -640,7 +646,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         let triggers = scenario.block("triggers")?;
         // Script-placed squads on these missions use zero even when
         // there is no AI trigger table. Never bind it to row zero.
-        let trigger = if matches!(self.map.header().name.as_str(), "040_voi" | "050_floodvoi" | "070_waste" | "100_citadel" | "120_halo")
+        let trigger = if matches!(self.map.header().name.as_str(), "020_base" | "040_voi" | "050_floodvoi" | "070_waste" | "100_citadel" | "120_halo")
             && triggers.is_empty()
             && trigger == 0
         {

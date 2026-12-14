@@ -222,7 +222,7 @@ This selection approximates the retail probe selector. A missing probe set leave
 | Standard environment maps outside these charted panels and constant dynamic objects | nothing |
 | Simple (dynamic) lights' gel and specular | the diffuse arm alone ([dynamic-lighting.md](dynamic-lighting.md)) |
 
-Culling is off, depth tests `LessEqual`, as Halo 1's world families; an opaque material writes depth, a blended one does not ("Blend modes").
+World materials test depth with `LessEqual`. Opaque materials write depth and draw both sides. Blended structure materials draw their front faces without writing depth ("Blend modes").
 
 ### The atmosphere
 
@@ -406,6 +406,8 @@ Alpha tested, not blended, a foliage part draws in the opaque pass (`structure::
 
 A native material whose mode is not 0 is a transparent part of the BSP (`h3_convert::structure::part_kind`): it leaves the opaque pass and joins the sorted transparent list (layer 15) with the structure's own transparent parts and the objects', keyed by its bounds' centre along the view as they are (`h3::world::sort_key`, class 2, no radius), drawn farthest first (`layer_sort::transparent_order`). `native_layers_glue/h3.rs` keys them and draws each run of them at its place in the list (`H3TransparentStage`): depth tested `LessEqual`, no depth write, the mode's blend. The families cover the six named options (0 to 5); `blend_state` holds the whole table, and a mode with no blend written (11, 12) draws unblended, named in the load. A multiview pass does not draw them yet.
 
+The [sorted queue](notes/2026-12-06-blend-evidence.md#sorted-structure-faces) sets back-face culling before drawing transparent parts. `h3::world::states` keeps the counter-clockwise fronts of blended BSP triangles, the winding that `h1_convert::structure::fix_winding` selects for the level. A folded additive sheet contributes once per visible front. Projected decals have a separate pass and keep both faces.
+
 What a blended pixel writes (`standard.wgsl`, CPU reference `h3::reference::blended`):
 
 | Material | Colour | Alpha |
@@ -579,7 +581,7 @@ Rolled up in [import.md](import.md), "What's left".
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
 - Exposure (**S**): the luminance feedback's start and its measure of Halo 2's LDR frame ("Exposure"); the law, the clamp, the scale, the weight map and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
-- Culling: Halo 3's cull mode per material is not read.
+- Culling follows the sorted pass for supported blended BSP materials. Per-material overrides and other passes' cull modes are untraced.
 - Blend (**S**): the blended alpha is written as if `g_exposure.w` were 1; separate alpha blending (0x2e44 bit 1) is taken as off; the sort key is Halo 2's (class 2, the bounds' centre), not Halo 3's own transparent sort, which is not traced. Glass takes the atmosphere as the standard family does (slot 195), before its alpha scales the colour.
 - `g_alt_exposure`: the settings and the formula are retail's; a Guardian imported before the alt settings were read draws self-illumination at 1 until it is imported again.
 - To the screen (**S**): the LDR target's format and whether the hardware ungammas the composite's fetch are not traced; the composite is taken to read it linear (the depth-of-field variant squares it under `ldr_gamma2`, the plain one does not). The frame takes the curve's output as `sqrt`, as the LDR target under `ldr_gamma2`; retail's front buffer format and `gamma_correct`'s path (`c^(1/1.95)`) are not traced. The hue and saturation matrix is taken as the identity with no screen effect (its TLS block at `r13 + 0x21c` is not read). No bloom.

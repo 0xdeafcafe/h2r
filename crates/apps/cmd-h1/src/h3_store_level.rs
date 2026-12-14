@@ -941,6 +941,20 @@ fn convert_and_enter<R: Read + Seek>(
         Some(c) => scenario::campaign::convert_slots(&set.main, &c.mission, &c.opening, &src, &level, &c.slots),
         None => scenario::convert(&src, &level),
     }.map_err(|e| e.to_string())?;
+    if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "020_base" && c.onward.len() == 2) {
+        let install = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Hangar)
+            .and_then(|_| {
+                let written = objects.written.keys().cloned().collect();
+                scenario::campaign::schedule_hangar(&mut c, &set.main, &campaign.mission, &campaign.opening, &written)
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(why) = install {
+            step.objects_failed += 1;
+            objects.losses.push((losses_key(&path), format!("Hangar A attack not scheduled: {why}")));
+        } else {
+            objects.losses.push((losses_key(&path), "Hangar A links the first three Phantoms and their infantry. Marines, crane Pelican, H3 pilot physics and shadows, objectives, recycling, music, later waves and the return remain unlinked.".into()));
+        }
+    }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "070_waste") {
         let install = (|| -> Result<_, String> {
             if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::ArkBowl) {
@@ -961,7 +975,7 @@ fn convert_and_enter<R: Read + Seek>(
                 step.objects_failed += 1;
                 objects.losses.push((losses_key(&path), format!("Ark placements not scheduled from {why}")));
             } else {
-                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits the passenger Phantom’s turret command, BFG carrier, allied migration, reinforcements and the whole-area clearance gate".into()));
+                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits turret orders, allied migration, music, the Legendary crystal side thread and onward dispatch".into()));
             }
             Ok(candidate)
         })();
@@ -1430,10 +1444,13 @@ pub(crate) fn ai_characters<R: Read + Seek>(
     for unit in units {
         // Each failure is recorded under that role's biped. Continue with
         // independent roles and their materials even on a partial disc.
-        let _ = unit_step(
+        if let Err(why) = unit_step(
             store, source, set, globals, &mut out, &mut variants, step,
             unit.role, unit.actor(), sounds, particles,
-        );
+        ) {
+            let key = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), unit.biped));
+            step.unmapped.push((key, why));
+        }
     }
     step.losses.extend(out.losses);
     store_materials(store, source, set, &out.materials, &mut variants, step)
@@ -2198,7 +2215,11 @@ fn character_step<R: Read + Seek>(
     let player = match source.level {
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
-            if source.stem == "070_waste" {
+            if source.stem == "020_base" {
+                for actor in h3_convert::characters::JUNGLE_ACTORS.into_iter().chain([h3_convert::characters::JACKAL_ACTOR]) {
+                    unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
+                }
+            } else if source.stem == "070_waste" {
                 for actor in h3_convert::characters::JUNGLE_ACTORS.into_iter()
                     .chain([h3_convert::characters::JACKAL_ACTOR, h3_convert::characters::HUNTER_ACTOR])
                 {
@@ -2330,6 +2351,7 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
 }
 
 enum Encounter {
+    Hangar,
     ArkBowl,
     Storm,
     Crater,
@@ -2359,6 +2381,7 @@ fn encounter_characters<R: Read + Seek>(
         .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
         .cloned().collect();
     let export = match encounter {
+        Encounter::Hangar => h3_convert::characters::ai::hangar,
         Encounter::ArkBowl => h3_convert::characters::ai::ark_bowl,
         Encounter::Summit => h3_convert::characters::ai::summit,
         Encounter::ControlRoom => h3_convert::characters::ai::control_room,

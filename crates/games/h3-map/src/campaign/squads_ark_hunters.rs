@@ -1,10 +1,10 @@
-//! The Ark. Both pilots follow the same departure, including checking
+//! The Ark. All three pilots follow the same departure, including checking
 //! the players in the outbound volume before erasing only their own squad.
 use super::*;
 
 /// The first set in the converted scenario belongs to the insertion.
 pub const SET: &str = "pts_b2_phantom";
-/// Source order, preserving the point indices used by both commands.
+/// Source order, preserving the point indices used by the commands.
 pub const POINTS: [&str; 11] = [
     "p0", "face_at", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9",
 ];
@@ -34,7 +34,7 @@ pub const CARGO: [(&str, u32); 5] = [
 fn bad() -> Error {
     invalid("unexpected Ark Phantom route, cargo, Hunters or checkpoint gates")
 }
-fn point(e: &Expr, i: usize) -> bool {
+pub(super) fn point(e: &Expr, i: usize) -> bool {
     atom(e, &format!("{SET}/{}", POINTS[i]), 0x80000 | i as u32)
 }
 fn fly(e: &Expr, i: usize) -> bool {
@@ -43,11 +43,11 @@ fn fly(e: &Expr, i: usize) -> bool {
 fn pause(e: &Expr, t: i16) -> bool {
     builtin(e, "sleep", "void", 1) && e.args[0].short() == Some(t)
 }
-fn toggle(e: &Expr, name: &str, on: bool) -> bool {
+pub(super) fn toggle(e: &Expr, name: &str, on: bool) -> bool {
     builtin(e, name, "void", 1)
         && e.args[0].kind == Kind::Literal(if on { 0x01ff_ffff } else { 0x00ff_ffff })
 }
-fn flag(p: &Program, e: &Expr, name: &str) -> bool {
+pub(super) fn flag(p: &Program, e: &Expr, name: &str) -> bool {
     e.builtin("set")
         && matches!(e.args.as_slice(),[a,b] if global(p,a,name)&&b.kind==Kind::Literal(0x01ff_ffff))
         && p.globals
@@ -55,7 +55,7 @@ fn flag(p: &Program, e: &Expr, name: &str) -> bool {
             .any(|g| g.name == name && g.root.kind == Kind::Literal(0x00ff_ffff))
 }
 
-fn exit(p: &Program, cmd: &[Expr]) -> Result<()> {
+pub(super) fn exit(p: &Program, cmd: &[Expr]) -> Result<()> {
     let [first, cleanup, next, last, erase] = cmd else {
         return Err(bad());
     };
@@ -101,7 +101,7 @@ fn exit(p: &Program, cmd: &[Expr]) -> Result<()> {
 }
 
 /// Resolve the common set from actual scenario points, retaining position
-/// and orientation. Both pilot commands reference world-space points in BSP 0.
+/// and orientation. The pilot commands reference world-space points in BSP 0.
 pub fn route<R: Read + Seek>(
     map: &H3Map<R>,
     m: &Mission,
@@ -147,7 +147,7 @@ pub fn route<R: Read + Seek>(
         .collect()
 }
 
-fn trickle(m: &Mission, cmd: &[Expr], vehicle: TagId) -> Result<()> {
+pub(in crate::campaign::squads) fn trickle(m: &Mission, cmd: &[Expr], vehicle: TagId) -> Result<()> {
     let masks = fields(&m.scenario.root).block("unit_seats_mapping")?;
     if cmd.len() != 13
         || !builtin(&cmd[0], "ai_place", "void", 1)

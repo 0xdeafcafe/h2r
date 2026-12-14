@@ -87,19 +87,19 @@ The exit omits the H3 films, cinematic zone switch, beacon and light cleanup, te
 
 ## Crow's Nest campaign opening
 
-`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero from `mission_base` to the command centre. `h3-convert/src/scenario/campaign/crows_nest.rs` uses the four authored player flags. The mission waits for a player, clears objective state, closes the cinematic door and runs the camera handoff. The title and initial objective have independent threads.
+`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero in `mission_base`. `h3-convert/src/scenario/campaign/crows_nest.rs` uses four authored player flags, waits for a player, clears objectives, closes the cinematic door and runs the camera handoff. The title, objective and encounter threads run independently. `disc_campaign_source_scenarios` runs the serialized scripts in the Halo 2 VM and restores state in Cave A and at the Hangar A entrance.
 
 | Trigger | Halo 2 script action |
 |---|---|
-| Camera handoff finishes | Set `g_insertion_index` to 1, wake `020_command_center_start`, close the cinematic door, set `base_obj_control` to 10 and request a save |
-| Title waits finish | Request the separate `020_title1` checkpoint |
+| Camera handoff finishes | Set `g_insertion_index` to 1, wake `020_command_center_start`, close the cinematic door, set `base_obj_control` to 10 and request a save. `020_title1` separately requests its checkpoint after the title waits |
 | Player enters `command_center_intro_marines` | Wait 270 ticks and show objective slot 0 |
 | Player enters `cave_a_start_trig` | Request a save, set control to 20 and wait for `cave_a_marine_1` on the Cave A thread |
-| Section 1 is active and a player enters `highway_a_start_trig` | Request a save and set control to 30 |
+| Section 1 active and player enters `highway_a_start_trig` | Request a save and set control to 30. Volume 154 prepares `020_00_01_encounter` and 153 activates it |
+| Player enters `hangar_a_start_trig` (one-tick poll) | Wake `020_04_hangar_a`, poll section 2 every five ticks, set control to 40 and sleep one tick. Volume 156 prepares `020_01_03_encounter` and either 155 or 207 activates it |
+| Player enters `hangar_a_entrance_trig` (five-tick polls from here) | Request a save, regroup partners outside the box at `hangar_a_coop_flag` and close `020_03_d2` |
+| Player enters `hangar_a_door_entrance_trig`, `hangar_a_var02`, `hangar_a_var03` in order | Set `var_hangar_a_pos` to 1, 2 and 3 |
 
-The Highway A thread requires the complete `020_00_01_encounter` destination and its switch row. Source volume 154 prepares the zone and volume 153 activates it. The mission checks the active section separately from the Cave A encounter.
-
-The objective slot follows the player-volume branch. Miranda's dialogue branch, localized objective text, cutscene and encounter AI are outside this conversion. `disc_campaign_source_scenarios` runs the serialized script tables in the Halo 2 VM with controlled player, volume and active-section inputs and restores a save taken in Cave A.
+With all three zones and the local actor and vehicle tags, `crows_nest/attack.rs` places five ground squads and starts the three Phantom paths. The initial pilot signals at path B point 0, then the attack needs either zero surviving assault troops or position above 1. Phantom 01_5 drops a captain with three Grunts and then two Jackals before releasing 01 to unload another captain and three Grunts one seat at a time. The Marines, crane Pelican, H3 pilot physics and shadow toggles, orders, music, dialogue, later waves and return remain unlinked, so `hangar_a_done` stays false and volumes 195 and 196 stay disabled.
 
 ## Tsavo Highway campaign opening
 
@@ -242,9 +242,11 @@ The mission polls `vol_b2_cave_0` each tick, even with surviving Bowl 1 defender
 
 At tick five the encounter protects `b2_bfg` and blinds the Jackals and passengers until combat, control 26, primary input or grenade input. Either pack fireteam reaching active status, both fireteams dying or control 40 starts combat. `h3-map/src/campaign/squads_ark_transport.rs` checks the entire `gr_cov_b2_initial` group before linking the ten-tick poll for seven or fewer survivors, then a second wait for six or fewer or both named Captains dead. Control 27 satisfies either wait and completing both sets `b_b2_elites_charge`.
 
-`h3-map/src/campaign/squads_ark_hunters.rs` binds the Hunter transport after the charge. It protects the carrier and pilot, requests a save after a safe window or 450 ticks, and waits for the hover point or a lost carrier. At the hover point the pilot waits 30 ticks, then boards and unloads each Hunter separately through the four centre seats. Both Phantom departures check the four players in `vol_b2_kill_players` after p1 and erase only their own squad after p3.
+`h3-map/src/campaign/squads_ark_hunters.rs` binds the Hunter transport after the charge. It protects the carrier and pilot, requests a save after a safe window or 450 ticks, and waits for the hover point or a lost carrier. At the hover point the pilot waits 30 ticks, then boards and unloads each Hunter separately through the four centre seats. All three Phantom departures check the four players in `vol_b2_kill_players` after p1 and erase only their own squad after p3.
 
-After 300 ticks the encounter waits for one surviving Hunter or fewer, then none, before requesting a save with a 150-tick safety limit. Missing transport dependencies leave the preceding infantry active. The wider clearance waits require the BFG carrier and both reinforcement squads, which remain unlinked along with the turret order, allied migration, music and onward dispatch. The opening still omits Pelican pilots, passengers, seat transfers, shunts, passenger cleanup, dialogue and localised chapter artwork.
+At tick two the cargo Phantom creates `b2_bfg_neck`, attaches it at `large_cargo` and `gun_joint`, and flies p7 and p8 at speed 0.3 until control 20 and combat release it to drop the crate at p6 at full speed. After the tick-five wake the reinforcement thread polls for zone one every ten ticks before placing four of six Grunts with a Captain and three separate Grunts. Each squad holds until it takes damage, control reaches 27 or both Hunters die.
+
+After 300 ticks the encounter waits for at most one Hunter, then none, before requesting a save with a 150-tick safety limit. `h3-map/src/campaign/squads_ark_clear.rs` checks the whole `gr_cov_b2` subtree before linking the unbounded wait for at most two survivors. Only the zero-survivor wait has a 28,800-tick limit, polling every 30 ticks before setting `b_b2_finished`. An absent cargo crate or zone commit leaves the Hunter orders intact. Remaining gaps include turret orders, allied migration, music, the Legendary crystal puzzle, onward dispatch and the Pelican pilots, passengers, seat transfers, shunts, passenger cleanup, dialogue and localised chapter artwork.
 
 `disc_campaign_source_scenarios` runs the timeout path and tests each arrival signal separately. It rewinds the serialised Halo 2 VM to the chapter save request and compares the remaining route on every tick.
 

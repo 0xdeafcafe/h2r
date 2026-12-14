@@ -1,23 +1,11 @@
-//! Two real pilot command threads share one set of scenario points.
+//! Three real pilot command threads share one set of scenario points.
 //! Only the Hunter carrier uses the five central cargo masks.
 use super::*;
 use h3_map::campaign::squads::ark_transport::hunters::*;
 
-fn call(n: &mut Syntax, op: u16, name: &str, ty: u16, args: &[usize]) -> usize {
-    let (id, mut head) = n.typed_call(op, name, ty);
-    for &arg in args {
-        n.link(head, arg);
-        head = arg;
-    }
-    id
-}
-fn action(n: &mut Syntax, prev: usize, op: u16, name: &str, args: &[usize]) -> usize {
-    let node = call(n, op, name, 4, args);
-    n.link(prev, node);
-    node
-}
+pub(super) use crate::scenario::campaign::opening_threads::{action, call};
 
-fn point(n: &mut Syntax, i: usize) -> usize {
+pub(super) fn point(n: &mut Syntax, i: usize) -> usize {
     let name = n.token(&format!("{SET}/{}", POINTS[i]));
     n.push(28, 28, 9, name, 0x1_0000 | i as u32)
 }
@@ -149,7 +137,7 @@ impl Hunters {
         globals: &mut Block,
         charge: usize,
         script: u32,
-    ) -> Result<usize> {
+    ) -> Result<(usize, usize)> {
         let slot = (globals.bytes.len() / 0x28) as u32;
         let command = self.command(n, globals)?;
         let run = dispatch(n, charge, self.pilot, HUNTERS[0], DROP, script);
@@ -177,9 +165,6 @@ impl Hunters {
         let none = query(n, self.group, "gr_cov_b2_hunters", Some(0));
         let clear = poll(n, last, none, None);
         let dead = mark(n, globals, clear, DEAD)?;
-        checkpoint(n, dead, 150);
-        // The wider group also holds the BFG carrier and both optional
-        // reinforcements. Its two clearance tests need those bindings.
-        Ok(command)
+        Ok((command, checkpoint(n, dead, 150)))
     }
 }

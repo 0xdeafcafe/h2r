@@ -978,20 +978,23 @@ pub fn blend_state(mode: BlendMode) -> Result<Option<wgpu::BlendState>, BlendMod
 
 /// The primitive, depth and colour state of a family's pipeline for
 /// `mode` ([`pipeline`]), and what its world packets report
-/// ([`H3World::described`]): two-sided until the winding Halo 3's state
-/// culls is read (the converter fixes winding per mesh, `fix_winding`);
-/// an opaque mode writes depth, a blended one tests it and writes none,
+/// ([`H3World::described`]). The sorted queue calls 0x825a4e88 with 2
+/// at 0x8217f868, culling back faces. Converted BSP triangles wind CCW
+/// about the front normal (`fix_winding`). Projected decals use their own
+/// pass. An opaque mode writes depth, a blended one tests it and writes none,
 /// as the sorted transparents do. A mode with no traced blend draws
 /// opaque ([`blend_state`]; the load names it).
 fn states(
     color: wgpu::TextureFormat,
     depth: Option<wgpu::TextureFormat>,
     stencil: &wgpu::StencilState,
+    family: Family,
     mode: BlendMode,
 ) -> (wgpu::PrimitiveState, Option<wgpu::DepthStencilState>, wgpu::ColorTargetState) {
     let blend = blend_state(mode).unwrap_or(None);
+    let cull_mode = (family != Family::Decal && blend.is_some()).then_some(wgpu::Face::Back);
     (
-        wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+        wgpu::PrimitiveState { front_face: wgpu::FrontFace::Ccw, cull_mode, ..Default::default() },
         depth.map(|format| wgpu::DepthStencilState {
             format,
             depth_write_enabled: Some(!mode.blended()),
@@ -1001,6 +1004,33 @@ fn states(
         }),
         wgpu::ColorTargetState { format: color, blend, write_mask: wgpu::ColorWrites::ALL },
     )
+}
+
+#[test]
+fn sorted_world_culls_backs_and_keeps_the_blend_and_depth_test() {
+    use wgpu::TextureFormat::{Depth32Float, Rgba8Unorm};
+    let state = |family, mode| states(Rgba8Unorm, Some(Depth32Float), &Default::default(), family, mode);
+    for (family, mode) in [
+        (Family::Standard, BlendMode::ADDITIVE),
+        (Family::Standard, BlendMode::PRE_MULTIPLIED_ALPHA),
+        (Family::Halogram, BlendMode::ADDITIVE),
+    ] {
+        let (primitive, depth, target) = state(family, mode);
+        assert_eq!(primitive.front_face, wgpu::FrontFace::Ccw);
+        assert_eq!(primitive.cull_mode, Some(wgpu::Face::Back));
+        let depth = depth.unwrap();
+        assert_eq!(depth.depth_compare, Some(wgpu::CompareFunction::LessEqual));
+        assert_eq!(depth.depth_write_enabled, Some(false));
+        assert_eq!(target.blend, blend_state(mode).unwrap());
+    }
+    for (family, mode) in [
+        (Family::Standard, BlendMode::OPAQUE),
+        (Family::Terrain, BlendMode::OPAQUE),
+        (Family::Decal, BlendMode::ADDITIVE),
+        (Family::Standard, BlendMode(11)),
+    ] {
+        assert_eq!(state(family, mode).0.cull_mode, None);
+    }
 }
 
 /// The pipeline of `family` drawn with blend `mode` over the structure's
@@ -1024,7 +1054,7 @@ pub fn pipeline(
         immediate_size: 0,
     });
     let attributes = vertex_attributes();
-    let (primitive, depth_stencil, target) = states(color, depth, stencil, mode);
+    let (primitive, depth_stencil, target) = states(color, depth, stencil, family, mode);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("h3 pipeline"),
         layout: Some(&layout),
@@ -1514,7 +1544,7 @@ impl ShaderFamily for H3World {
         stencil: &wgpu::StencilState,
     ) -> Option<gfx::pipeline::PipelineKey> {
         let look = self.looks.get(&material)?;
-        let (primitive, depth_stencil, color_target) = states(color, Some(depth), stencil, look.shader.blend_mode);
+        let (primitive, depth_stencil, color_target) = states(color, Some(depth), stencil, look.shader.family, look.shader.blend_mode);
         Some(gfx::pipeline::PipelineKey {
             shader: native_render::program::WORLD_FAMILY_PROGRAM,
             vertex_buffers: Vec::new(),

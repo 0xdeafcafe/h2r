@@ -82,7 +82,7 @@ pub(super) fn homes(slots: &[ActiveSlot], opening: &Opening) -> Result<Vec<u16>>
     Ok(home)
 }
 
-fn change(volume: usize, from: usize, to: u16) -> Result<Block> {
+pub(super) fn change(volume: usize, from: usize, to: u16) -> Result<Block> {
     if volume > i16::MAX as usize || from > 15 || to > 15 || from == usize::from(to) {
         return Err(invalid("invalid campaign switch volume or structure"));
     }

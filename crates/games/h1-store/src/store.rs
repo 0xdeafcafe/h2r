@@ -107,6 +107,9 @@ pub struct Store {
     index: BTreeMap<TagKey, Vec<IndexEntry>>,
     levels: BTreeMap<String, LevelEntry>,
     errors: Vec<ErrLine>,
+    // Some sources share a tag name but require different inputs. Their
+    // errors can only be retired by exporting the affected source again.
+    source_diagnostics: bool,
     sources: Vec<SourceLine>,
     disc_wins: BTreeMap<String, usize>,
     revision: String,
@@ -186,6 +189,7 @@ impl Store {
             disc_wins: BTreeMap::new(),
             revision: String::new(),
             run_converter: None,
+            source_diagnostics: false,
             reached: BTreeMap::new(),
             memo: Default::default(),
         };
@@ -527,6 +531,7 @@ impl Store {
     /// is left with no error: what still fails is found again. Memo entries
     /// recorded under other converters are dropped.
     pub fn start_import(&mut self, converter: &str, drop_older: bool) {
+        self.source_diagnostics = false;
         self.run_converter = Some(converter.to_owned());
         self.memo_keep_only(converter);
         if !drop_older {
@@ -537,6 +542,16 @@ impl Store {
             ErrLine::Refused { .. } => true,
         });
         self.drop_unexplained_refusals();
+    }
+
+    /// Start an import where errors describe individual source conversions,
+    /// even when another source can supply a usable tag under the same key.
+    /// The exporter clears each scope with [`Store::clear_level_errors`] when
+    /// it retries that source. A normal [`Store::start_import`] restores
+    /// key-wide clearing on a successful write.
+    pub fn start_source_import(&mut self, converter: &str, drop_older: bool) {
+        self.start_import(converter, drop_older);
+        self.source_diagnostics = true;
     }
 
     /// Drops each refusal whose key no level has an error for.
@@ -682,7 +697,7 @@ impl Store {
             *self.disc_wins.entry(source.stem.clone()).or_default() += 1;
         }
         if a != Action::Convert {
-            self.clear_errors(key);
+            self.accept_key(key);
         }
         Ok(a)
     }
@@ -696,7 +711,13 @@ impl Store {
             .retain(|e| !matches!(e, ErrLine::Error { level: l, .. } if l == level));
     }
 
-    /// A key that is in the store has no recorded error: one from an earlier
+    fn accept_key(&mut self, key: &TagKey) {
+        if !self.source_diagnostics {
+            self.clear_errors(key);
+        }
+    }
+
+    /// In key-wide mode a stored key has no recorded error. One from an earlier
     /// import, since fixed, no longer refuses the levels that reach it. Its
     /// error and refusal lines go from every level ([`Store::put`] and
     /// [`Store::decide`] call it; the import calls it for a key the disc
@@ -775,7 +796,7 @@ impl Store {
         } else {
             lines.push(line);
         }
-        self.clear_errors(key);
+        self.accept_key(key);
         outcome
     }
 
@@ -841,7 +862,7 @@ impl Store {
         let upgrade = main_version.is_none_or(|v| converter > v);
         if !upgrade && let Some(entry) = entries.iter().find(|e| e.inputs == inputs) {
             let variant = entry.variant.clone();
-            self.clear_errors(key);
+            self.accept_key(key);
             return Ok(Outcome::Reused { variant });
         }
         for raw in raws {

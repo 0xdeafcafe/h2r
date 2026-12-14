@@ -796,6 +796,11 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
                 slots = Some(slots.unwrap_or(PRIMARY | OFF_HAND | BACKPACK) & allowed);
                 continue;
             }
+            // The ordinary aim point is visible even without a target. A
+            // tracking-only or headshot-only overlay still needs its own gate.
+            if c.class == "crosshair" && flags.contains(&"weapon_crosshair_state.normal") {
+                continue;
+            }
             if flags.iter().any(|f| HOLDS.contains(f)) {
                 continue;
             }

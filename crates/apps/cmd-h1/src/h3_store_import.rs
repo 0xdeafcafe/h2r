@@ -68,8 +68,8 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Static sky attachments travel with their parent model in the selected sky.
-pub const CONVERTER: u32 = 224;
+/// Preserve shared reject receipts alongside per-cluster sky selections.
+pub const CONVERTER: u32 = 236;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -102,11 +102,11 @@ static HELP: Help = Help {
             "NOTES",
             &[
                 ("Halo 2 first", "extract Halo 2 into the store first (`h2 tags extract`)"),
-                ("errors", "a tag that does not convert is named; see `h2 h1 store errors`"),
+                ("errors", "unresolved conversions return a nonzero exit status, including cached and shared errors. See tags/halo3/errors.txt"),
                 ("skipped", "a map whose SHA-256 is recorded under this converter"),
             ],
         ),
-        ("EXIT STATUS", &[("0", "every map imported"), ("1", "a map could not be imported")]),
+        ("EXIT STATUS", &[("0", "no map failed and no named conversion errors remain"), ("1", "a map failed or a conversion error remains")]),
     ],
     examples: &["h2 import halo3", "h2 import halo3 --map guardian --dry-run", "h2 import halo3 --map guardian --lightmaps-only"],
     see: &[],
@@ -183,6 +183,8 @@ pub struct MapReport {
     /// Each tag that did not convert: its key and the named reason. All are
     /// recorded in the store.
     pub errors: Vec<(TagKey, String)>,
+    /// Leading errors from the bitmap and sound passes shared with the cast.
+    pub cast_error_count: usize,
     /// The HUD step (`h3_store_hud`).
     pub hud: crate::h3_store_hud::HudStep,
     /// The level step: the scenario, its unmapped entries, the entry.
@@ -193,6 +195,15 @@ pub struct MapReport {
 }
 
 impl MapReport {
+    fn cached(store: &Store, stem: &str) -> Self {
+        let errors = store.errors_in(stem).into_iter().map(|(key, why)| (key.clone(), why.to_owned())).collect();
+        Self { stem: stem.to_owned(), skipped: true, errors, ..Self::default() }
+    }
+
+    fn rejection_count(&self) -> usize {
+        self.errors.len() + self.level.unmapped.len()
+    }
+
     /// The short line the console prints as the map's tags convert, in the
     /// Halo 1 import's shape ([`crate::h1_store_console::map_line`]): name,
     /// time, keys new and reused (bitmaps, sounds and structures), errors so
@@ -209,7 +220,10 @@ impl MapReport {
     /// The full line, for the log.
     pub fn line(&self) -> String {
         if self.skipped {
-            return format!("{}: imported already", self.stem);
+            return match self.errors.len() {
+                0 => format!("{}: imported already", self.stem),
+                n => format!("{}: cached with {n} unresolved conversion error(s)", self.stem),
+            };
         }
         if let Some(why) = &self.failed {
             return format!("{}: not imported: {why}", self.stem);
@@ -225,7 +239,11 @@ impl MapReport {
             s.new,
             s.reused,
             self.errors.len(),
-            self.level.line()
+            if self.stem.starts_with("shared-") {
+                format!("shared character export, {} unmapped tag(s)", self.level.unmapped.len())
+            } else {
+                self.level.line()
+            }
         )
     }
 }
@@ -426,19 +444,61 @@ pub fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let sum = import(&req, &mut |s| println!("{s}"))?;
-    let errors: usize = sum.maps.iter().chain(&sum.shared).map(|m| m.errors.len() + m.level.unmapped.len()).sum();
     let entered: Vec<&str> =
         sum.maps.iter().filter(|m| m.level.entered).map(|m| m.stem.as_str()).collect();
     println!(
-        "{} map(s) imported, {errors} named error(s); levels entered: {}; store {}",
+        "{} map(s) converted, {} named error(s); levels entered: {}; store {}",
         sum.maps.iter().filter(|m| !m.skipped && m.failed.is_none()).count(),
+        sum.rejection_count(),
         if entered.is_empty() { "none".to_owned() } else { entered.join(", ") },
         content::store::tags_root(&data).display()
     );
-    let failed: Vec<String> =
-        sum.maps.iter().filter_map(|m| m.failed.as_ref().map(|why| format!("{}: {why}", m.stem))).collect();
-    if !failed.is_empty() {
-        return Err(anyhow!("{} map(s) not imported:\n  {}", failed.len(), failed.join("\n  ")));
+    sum.check_complete()
+}
+
+impl Summary {
+    fn rejection_count(&self) -> usize {
+        self.maps.iter().chain(&self.shared).map(MapReport::rejection_count).sum()
+    }
+
+    // Registering the scenario and converting all its tags are independent.
+    // Check the explicit command after all writes, so other maps still finish.
+    fn check_complete(&self) -> Result<()> {
+        let mut problems = Vec::new();
+        for m in self.maps.iter().chain(&self.shared) {
+            if let Some(why) = &m.failed {
+                problems.push(format!("{}: not imported: {why}", m.stem));
+            }
+            let n = m.rejection_count();
+            if n > 0 {
+                problems.push(format!("{}: {n} unresolved conversion error(s)", m.stem));
+            }
+        }
+        if !problems.is_empty() {
+            return Err(anyhow!("incomplete Halo 3 import (see tags/halo3/errors.txt):\n  {}", problems.join("\n  ")));
+        }
+        Ok(())
+    }
+}
+
+/// Shared cast diagnostics have their own scope. A cache hit for the
+/// requested maps also reuses the cast, so carry its unresolved keys.
+/// Replace those scopes only after a fresh cast export returns.
+fn cast_diagnostics(store: &mut Store, cast: &mut Vec<MapReport>, refreshed: bool) -> Result<()> {
+    let scopes: BTreeSet<_> = store.error_lines().into_iter()
+        .filter(|(stem, _, why)| stem.starts_with("shared-") && why.is_some())
+        .map(|(stem, _, _)| stem.to_owned())
+        .collect();
+    if refreshed {
+        for stem in scopes {
+            store.clear_level_errors(&stem);
+        }
+        for m in cast {
+            let errors = m.errors.iter().chain(&m.level.unmapped);
+            store.record_errors(&m.stem, errors.map(|(k, why)| (k, why.as_str())))?;
+        }
+    } else {
+        cast.extend(scopes.into_iter().map(|stem| MapReport::cached(store, &stem)));
     }
     Ok(())
 }
@@ -456,7 +516,7 @@ fn begin_import(store: &mut Store, version: &str, force: bool) -> Result<bool> {
     let stale = store.converter().as_deref() != Some(version) || sheet_missing;
     // A partial export can read campaign tags from maps it never enters.
     // Version their diagnostics too, before committing the reset receipts.
-    store.start_import(version, force || stale);
+    store.start_source_import(version, force || stale);
     // The store's sources were done under the converter it records; under
     // a new one none is, the maps this run leaves alone included.
     if stale {
@@ -513,7 +573,8 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     }
     let mut cast = Vec::new();
     let finish_tags = || -> Result<()> {
-        if maps.iter().any(exported_level) {
+        let refresh_cast = maps.iter().any(exported_level);
+        if refresh_cast {
             let t = Instant::now();
             if active.as_ref().is_none_or(|g| g.level != LevelKind::Campaign) {
                 let (repo, gameplay) = Gameplay::read(&root, LevelKind::Campaign, say)?;
@@ -524,6 +585,8 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             cast = shared_cast(r.iso, &list, &mut store, gameplay, &mut run, &maps, say)?;
             run.timings.add("shared campaign characters", t.elapsed());
         }
+        cast_diagnostics(&mut store, &mut cast, refresh_cast)?;
+        distinct_cast_errors(&maps, &mut cast);
         glyphs.finish(say)?;
         Ok(())
     };
@@ -563,6 +626,10 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
     }
     let sum = Summary { maps, shared: cast };
+    if sum.rejection_count() != 0 {
+        let log = root.join(Game::Halo3.dir()).join("errors.txt");
+        say(format!("incomplete Halo 3 conversion: {} named error(s), see {}", sum.rejection_count(), log.display()));
+    }
     let committing = Instant::now();
     store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
@@ -651,8 +718,24 @@ fn exported_level(report: &MapReport) -> bool {
 /// Use an exact, completed source from this pass. A skipped level has no
 /// sound receipts in memory. A different level may resolve different tag
 /// variants even if it contains all the same names.
-fn cast_sounds<'a>(maps: &'a [MapReport], stem: &str) -> Option<&'a BTreeSet<TagKey>> {
-    maps.iter().find(|m| m.stem == stem && exported_level(m)).map(|m| &m.sounds.stored)
+fn cast_sounds<'a>(maps: &'a [MapReport], stem: &str, cast: &mut MapReport) -> Option<&'a BTreeSet<TagKey>> {
+    let source = maps.iter().find(|m| m.stem == stem && exported_level(m))?;
+    // A later request may omit this level and reuse only the shared export.
+    // Persist its input failures there too, without inheriting HUD or BSP errors.
+    cast.errors.extend_from_slice(&source.errors[..source.cast_error_count]);
+    Some(&source.sounds.stored)
+}
+
+/// Count identical reports once when the requested map also exported the cast.
+/// Apply after saving both scopes so any subset of cached maps stays complete.
+fn distinct_cast_errors(maps: &[MapReport], cast: &mut [MapReport]) {
+    for shared in cast {
+        let Some(stem) = shared.stem.strip_prefix("shared-") else { continue };
+        let Some(map) = maps.iter().find(|m| m.stem == stem) else { continue };
+        let covered: BTreeSet<_> = map.errors.iter().chain(&map.level.unmapped).collect();
+        shared.errors.retain(|row| !covered.contains(row));
+        shared.level.unmapped.retain(|row| !covered.contains(row));
+    }
 }
 
 /// Export loose character dependencies once per import. No source level,
@@ -689,10 +772,15 @@ fn shared_cast(
         }
     }
     let sources = cast_sources(candidates);
+    let mut missing = MapReport { stem: "shared-cast".into(), ..MapReport::default() };
     for (i, unit) in AI_UNITS.iter().enumerate() {
         if !sources.iter().any(|(_, roles)| roles.contains(&i)) {
-            say(format!("  campaign characters: missing bipd {}", unit.biped));
+            let key = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), unit.biped));
+            missing.errors.push((key, format!("no indexed campaign biped for {}", unit.role)));
         }
+    }
+    if !missing.errors.is_empty() {
+        reports.push(missing);
     }
     for (stem, roles) in sources {
         let units: Vec<_> = roles.iter().map(|&i| AI_UNITS[i]).collect();
@@ -705,7 +793,7 @@ fn shared_cast(
         // The source owns the diagnostics even when no level from it is
         // requested. Keep its receipts out of every other level's loops.
         let mut report = MapReport { stem: format!("shared-{stem}"), ..MapReport::default() };
-        let keys = if let Some(keys) = cast_sounds(maps, stem) {
+        let keys = if let Some(keys) = cast_sounds(maps, stem, &mut report) {
             keys
         } else {
             let mut variants = BTreeMap::new();
@@ -1115,7 +1203,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         {
             glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
         }
-        let line = MapReport { stem: source.stem, skipped: true, ..MapReport::default() };
+        let line = MapReport::cached(store, &source.stem);
         say(line.line());
         return Ok(line);
     }
@@ -1136,6 +1224,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     run.timings.add("bitmaps", t.elapsed());
     let t = Instant::now();
     sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
+    report.cast_error_count = report.errors.len();
     run.timings.add("sounds", t.elapsed());
     let t = Instant::now();
     let digits = run.digits.get_or_insert_with(|| {
