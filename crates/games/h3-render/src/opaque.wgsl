@@ -81,7 +81,7 @@ fn fs_cutout(v: V) -> Out {
 // Compute gradients before testing the blend texel. This keeps the same
 // anisotropic footprint across layer boundaries while skipping each
 // unweighted layer's base, detail, bump and colour conversion.
-fn h3_ground_layer(i: u32, weight: f32, uv: vec2f, extra: vec2f,
+fn h3_ground_layer(i: u32, weight: f32, relief: f32, uv: vec2f, extra: vec2f,
                    base: texture_2d<f32>, detail: texture_2d<f32>, bump: texture_2d<f32>,
                    bx: vec4f, dx: vec4f, nx: vec4f) -> H3Layer {
     let b = h3_xform(uv, bx);
@@ -96,12 +96,17 @@ fn h3_ground_layer(i: u32, weight: f32, uv: vec2f, extra: vec2f,
     if (weight == 0.0) {
         return H3Layer(vec3f(0.0), vec3f(0.0));
     }
+    let colour = textureSampleGrad(base, wrap, b, bu, bv);
+    let grain = textureSampleGrad(detail, wrap, d, du, dv);
+    if (relief == 0.0) {
+        let albedo = h3_degamma(colour.rgb, batch.base_curve[i]) * h3_degamma(grain.rgb, batch.detail_curve[i]);
+        return H3Layer(albedo, vec3f(0.0, 0.0, 1.0));
+    }
     var normal = vec4f(0.0);
     if (batch.bump[i] > 0.5) {
         normal = textureSampleGrad(bump, wrap, n, nu, nv);
     }
-    return h3_layer(i, textureSampleGrad(base, wrap, b, bu, bv),
-        textureSampleGrad(detail, wrap, d, du, dv), normal, extra);
+    return h3_layer(i, colour, grain, normal, extra);
 }
 
 // A spare triplet's maps hold detail normals for the OTHER three
@@ -119,7 +124,13 @@ fn h3_ground_extra(tex: texture_2d<f32>, at: vec2f, needed: bool) -> vec2f {
 fn fs_ground(v: V) -> Out {
     let uv = v.uv;
     let w = h3_weights(uv, u32(batch.params.w + 0.5));
-    let use_extra = select(vec4f(0.0), w, batch.bump > vec4f(1.5)) != vec4f(0.0);
+    // Water already softens the distant image. Fade fine relief to the
+    // mesh normal, avoiding all bump reads past the end of the fade.
+    var relief = 1.0;
+    if (h3_eye.eye.w == 0.0) {
+        relief = 1.0 - smoothstep(12.0, 36.0, distance(h3_eye.eye.xyz, v.world));
+    }
+    let use_extra = select(vec4f(0.0), w * relief, batch.bump > vec4f(1.5)) != vec4f(0.0);
     var extra: mat4x2<f32>;
     switch u32(batch.ext.w) {
         case 1u: {
@@ -144,16 +155,17 @@ fn fs_ground(v: V) -> Out {
         }
         default: {}
     }
-    let a = h3_ground_layer(0u, w.x, uv, extra[0], base_0, detail_0, bump_0,
+    let a = h3_ground_layer(0u, w.x, relief, uv, extra[0], base_0, detail_0, bump_0,
         batch.xforms[0], batch.xforms[1], batch.xforms[2]);
-    let b = h3_ground_layer(1u, w.y, uv, extra[1], base_1, detail_1, bump_1,
+    let b = h3_ground_layer(1u, w.y, relief, uv, extra[1], base_1, detail_1, bump_1,
         batch.xforms[3], batch.xforms[4], batch.xforms[5]);
-    let c = h3_ground_layer(2u, w.z, uv, extra[2], base_2, detail_2, bump_2,
+    let c = h3_ground_layer(2u, w.z, relief, uv, extra[2], base_2, detail_2, bump_2,
         batch.xforms[6], batch.xforms[7], batch.xforms[8]);
-    let d = h3_ground_layer(3u, w.w, uv, extra[3], base_3, detail_3, bump_3,
+    let d = h3_ground_layer(3u, w.w, relief, uv, extra[3], base_3, detail_3, bump_3,
         batch.xforms_3[0], batch.xforms_3[1], batch.xforms_3[2]);
     let base = a.albedo * w.x + b.albedo * w.y + c.albedo * w.z + d.albedo * w.w;
-    let normal = a.normal * w.x + b.normal * w.y + c.normal * w.z + d.normal * w.w;
+    let mapped = a.normal * w.x + b.normal * w.y + c.normal * w.z + d.normal * w.w;
+    let normal = select(mix(vec3f(0.0, 0.0, 1.0), mapped, relief), mapped, relief == 1.0);
     let albedo = base * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb;
     let surface = h3_light_surface(v, albedo, 1.0, normal, dot(w, batch.diffuse), w,
         vec3f(0.0), true, false, false);

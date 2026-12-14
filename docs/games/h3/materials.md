@@ -552,6 +552,8 @@ The cutout entry reads alpha first. It computes gradients across the whole quad 
 
 Terrain reads its blend map first. It computes derivatives of each transformed coordinate before testing the channel weight and passes them to `textureSampleGrad`. A zero weight skips the corresponding base, detail and normal reads. When `ext.w` selects a spare triplet for detail normals, each normal follows the weight of its receiving channel.
 
+In a planar reflection or a live cube face, terrain normals fade to the mesh normal between 12 and 36 world units from the reflected eye. Beyond 36 units the shader skips both normal maps per active layer. It keeps the blend, albedo, lighting and shadow lookups. The main camera keeps full terrain detail.
+
 One-layer materials reuse the other slots for albedo options, self-illumination, alpha testing and overlays. Vertex-lit parts and object probes carry the four SH rows in the interpolators and skip the lightmap texture reads.
 
 The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.

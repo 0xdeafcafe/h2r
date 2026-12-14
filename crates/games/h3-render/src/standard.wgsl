@@ -145,6 +145,7 @@ struct Batch {
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
 // position. Negative w selects the live cube for eligible world panels.
+// Zero marks a world replay into a planar mirror or a cube face.
 struct H3Eye {
     eye: vec4<f32>,
 };
