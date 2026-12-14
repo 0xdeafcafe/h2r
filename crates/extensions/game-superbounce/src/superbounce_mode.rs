@@ -1161,7 +1161,7 @@ const CACHE_CHECKSUM: u32 = live_telemetry::layout::CACHE_MAP_NAME - 0x198 + 0x2
 /// The scan key of the loaded map and its active structure BSP.
 fn scan_key(m: &dyn GuestMemory) -> Option<ScanKey> {
     use crate::skulls_custom::{GAME_GLOBALS, GLOBALS_ACTIVE_BSP};
-    let map = crate::health::loaded_map_name(m)
+    let map = crate::health::loaded_nav_key(m)
         .ok()
         .filter(|n| !n.is_empty())?;
     let g = m.u32(GAME_GLOBALS).ok().filter(|&g| g != 0)?;

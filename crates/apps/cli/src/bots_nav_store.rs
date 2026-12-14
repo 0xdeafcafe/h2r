@@ -50,8 +50,8 @@ pub(super) fn source(
     let Some(map) = store_map(disc, data, name)? else {
         return Ok(None);
     };
-    let (_, stem) = split_map_name(&map).context("unqualified store level")?;
-    boot::store_status::nav_source(data, &map, stem).map(Some)
+    split_map_name(&map).context("unqualified store level")?;
+    boot::store_status::nav_source(data, &map).map(Some)
 }
 
 #[cfg(test)]

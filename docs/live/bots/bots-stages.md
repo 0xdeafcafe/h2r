@@ -63,7 +63,18 @@ Sections 5 and 6 describe the join and action path.
   walkable space never see each other, so `Walls::clear` skips the ray
   (§3.1, "Visibility grid"). Built and written by the same worker,
   versioned on its own (`vis::VERSION`).
-- **The file.** `<data>/bots/<map>.<bsp>.bots`: magic `H2BT`, format
+- **The file.** `<data>/bots/<map>.<bsp>.bots`, where `<map>` is the map's
+  **nav key** (`bots::cache::nav_key`), unique across games: a Halo 2 map's
+  plain name (`beavercreek`), an imported level's carries its game
+  (`halo1_beavercreek`, `halo3_zanzibar`), so Halo 1's Beaver Creek and
+  Halo 2's never share a file. The nav key is the loaded map's header name
+  with the game of the store image the level is served from
+  (`game_core::sandbox::nav_key`); the worker, `h2 bots nav`, the game's
+  load, `agent_route`, Studio's bot layers, the lab's `simbench::bot_data`
+  and the host's `require_nav` all name files by it, and
+  `bots::cache::nav_key_of` reads a name as a person or a match file writes
+  it (`halo1/beavercreek`, `halo2/beavercreek`). `.vis`, `.spots`,
+  `.verified`, `.learned` and `.ghosts` follow the same key. Magic `H2BT`, format
   version 4, the **stamp** (the generator version
   `cache::GENERATOR` and the source map's fingerprint), then the mesh
   (`nav::NavMesh::to_bytes`, magic `H2NV`, version 2: each polygon's
