@@ -1,0 +1,4 @@
+# builder/main.rs selects the platform bindings and builds the bundled AWS-LC archive.
+[buildscript.run]
+rustc_link_lib = true
+rustc_link_search = true

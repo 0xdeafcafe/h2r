@@ -277,7 +277,7 @@ func flattenMultilineEnv(buck string) {
 		}
 		kept = append(kept, line)
 	}
-	writeFile(buck, []byte(strings.Join(kept, "\n")))
+	writeFile(buck, []byte(normalizeGitRules(strings.Join(kept, "\n"))))
 }
 
 func updateThirdParty(ws *Workspace) {

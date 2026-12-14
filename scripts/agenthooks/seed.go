@@ -10,7 +10,7 @@ package main
 // cloned into its `<profile>` directory, with `cp -c` APFS clones, so the first
 // build there starts warm. Workspace crates are never copied. A profile
 // directory Cargo has already started is left alone.
-// (docs/dev/build-speed.md, "2. Worktrees".)
+// (docs/dev/build-speed.md, "2. Target directories".)
 
 import (
 	"bufio"

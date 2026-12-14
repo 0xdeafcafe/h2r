@@ -1935,7 +1935,10 @@ fn flat_span_matches_checked_stores_aliases_and_fault_order() {
     let text = emit::c::function(&o.func, &emit::c::OwnerShape {
         selectors: &o.selectors, loops: &o.loops, accounting: false, block_clock: false, fp: Default::default(), functions: None,
     });
-    assert!(text.contains("H2_SPAN_ST(sp_"), "{text}");
+    // The two ESI stores use the pair path. The EDI read and the
+    // read-modify-write still share a three-access span.
+    assert_eq!(text.matches("H2_PAIR_ST(sp_").count(), 2, "{text}");
+    assert_eq!(text.matches("H2_SPAN_ST(sp_").count(), 1, "{text}");
     let (lib, dispatch) = compile_module_defines(
         "flat-store-order", vec![f], false, true, emit::opt::Passes::ALL, emit::Codegen::default(),
         "#undef H2_FLAT_RAM\n#define H2_FLAT_RAM 0\n#undef H2_FLAT_SPAN\n#define H2_FLAT_SPAN 1\n",

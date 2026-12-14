@@ -10,7 +10,9 @@ guest access, a guest call and a handler exit cheap while the runtime
 still sees exactly the state the checked Rust path would leave: the same
 registers, memory, dirty pages, access count and slice boundary. The rule
 that holds for all of them: with the switch off, the result is identical
-(the tests below run each path against the reference path). The ABI
+(the tests below run each path against the reference path).
+
+The ABI
 between a module and the runtime is in
 [RUNTIME-CONTRACT.md](../../../crates/recompiler/emit/RUNTIME-CONTRACT.md); the profiling
 tools are in [profiling.md](../../tools/perf/profiling.md). The measurements for every path
@@ -42,7 +44,9 @@ and a physical page inside RAM is one load or store of constant width at the
 host address (`H2_HELD_TRY` in `h2fastmem.h`; `H2_LD` and `H2_ST` in `h2gen.h`). Anything else (gate not
 held, a page-crossing span, no permission, MMIO, an atomic) is one call to
 `h2_access_cold`, which is out of line, cold and `preserve_most`: it takes
-the gate and retries, or releases it and runs the Rust helper. The hold is
+the gate and retries, or releases it and runs the Rust helper.
+
+The hold is
 dropped before anything that takes the context, on every exit, and after
 `H2_GATE_TRIPS` (32) loop headers or REP trips. A Rust guard that finds the
 gate held marks it wanted; the handler gives way at its next loop header.
@@ -51,8 +55,10 @@ see them, and the hold remembers the last page it marked.
 
 In the paged model, `c/span.rs` groups three or more straight-line
 accesses with one unchanged base and constant offsets. `H2_SPAN` in
-`h2gen.h` checks the whole range and the combined permissions once under
-the gate. A watched group with a store marks the physical page once.
+`h2gen.h` inlines one range and permissions check under the gate, so
+Clang can use the group's constant size and access rights. A watched
+group with a store marks the physical page once.
+
 Each instruction still executes and charges its own access. A page
 crossing or failed check retries each site in order through
 `h2_span_retry`, so earlier writes and the faulting PC are preserved.
@@ -124,7 +130,9 @@ call counts as one trip of the hold (`h2_gate_tick`), so a waiting Rust
 guard ends it there and a hold still lasts at most `H2_GATE_TRIPS` loop
 headers and calls. The callee adopts the hold, and its way out hands back
 what it still holds (`H2_GATE_OUT_`), so neither the callee's first access
-nor the caller's first after the call is cold. A hand-up passes the hold up
+nor the caller's first after the call is cold.
+
+A hand-up passes the hold up
 to the next direct caller, or drops it in the handler the runner invoked.
 The host-call thunk releases a hold lent to it before its Rust code runs
 (`direct_take_lent`, `crates/runtime/runtime/src/direct.rs`). At the main
