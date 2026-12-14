@@ -77,6 +77,13 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     found.extend(crate::ui::controls::check_overlay(&h.overlay, rect(h, "viewport")));
     found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
     found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    // Nothing overlaps, is cut, out of reach, outside its panel or squeezed
+    // under the minimum width (docs/apps/studio/ui-quality-gate.md).
+    let size = h.size;
+    let geometry = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+        .into_iter()
+        .chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows));
+    found.extend(geometry.map(|f| f.line()));
     assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
