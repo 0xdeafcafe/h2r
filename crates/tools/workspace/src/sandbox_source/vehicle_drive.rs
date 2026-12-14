@@ -26,7 +26,7 @@
 use std::collections::HashMap;
 
 use tags::defs::{Kind, Record, Str, StructDef, Val, default_record};
-use tags::facets::{DriveKind, DriveMaker, DrivePoint, DriveReader, OwnDrive};
+use tags::facets::{DriveKind, DriveMaker, DrivePoint, DriveReader, DriveSuspension, OwnDrive};
 use tags::repo::{LooseTag, Result, TagKey, TagSource};
 
 use super::{FourCC, SandboxSource, def_of, sheets};
@@ -111,10 +111,11 @@ pub(super) const GEAR_STRENGTHS: &[&str] = &[
     "coast_at_double_limit",
 ];
 
-/// `obje +0x34`: the model (`hlmt`); `hlmt +0x0` its render model and
-/// `+0x20` its physics model.
+/// `obje +0x34`: the model (`hlmt`); `hlmt +0x0` its render model, `+0x10`
+/// its animation graph and `+0x20` its physics model.
 const OBJECT_MODEL: usize = 0x34;
 const RENDER_MODEL: usize = 0x0;
+const ANIMATION_GRAPH: usize = 0x10;
 const PHYSICS_MODEL: usize = 0x20;
 
 /// A marker the build adds to a render model: on node 0, in node 0's space.
@@ -175,6 +176,36 @@ pub(super) const TURRET: &str = "a turret: no drive to refit or make";
 /// A vehicle its own model's reader finds no drive for (no movement
 /// entry: Halo 1 runs no physics for it).
 pub(super) const NO_OWN_DRIVE: &str = "no own drive (no movement record)";
+
+/// The vehi field of the wheels' circumference.
+const WHEEL_CIRCUMFERENCE: &str = "wheel_circumference";
+
+/// Where the render model's marker `name` sits in the object (its group's
+/// first marker, placed through its node); `None` when the model has no
+/// such marker.
+fn marker_place(groups: &[Record], nodes: &[Record], name: &str) -> std::result::Result<Option<[f32; 3]>, String> {
+    let Some(marker) = groups
+        .iter()
+        .find(|g| text(g.get("name")).as_deref() == Some(name))
+        .and_then(|g| elements(g.get("markers")).into_iter().next())
+    else {
+        return Ok(None);
+    };
+    let t = floats(marker.get("translation")).filter(|v| v.len() == 3).map_or([0.0; 3], |v| [v[0], v[1], v[2]]);
+    let node = int(marker.get("node")).unwrap_or(0);
+    let (nt, nq) = node_pose(nodes, node)?;
+    let r = rotate(&nq, t);
+    Ok(Some([nt[0] + r[0], nt[1] + r[1], nt[2] + r[2]]))
+}
+
+/// The point nearest `at`, of those powered or lifting when there are
+/// any (a point a made entry's mass point rides a powered point for).
+fn nearest(points: &[DrivePoint], at: [f32; 3]) -> Option<usize> {
+    let gap = |p: &DrivePoint| (0..3).map(|a| (p.position[a] - at[a]).powi(2)).sum::<f32>();
+    let driven: Vec<usize> = (0..points.len()).filter(|&i| points[i].powered || points[i].lifts).collect();
+    let from: Vec<usize> = if driven.is_empty() { (0..points.len()).collect() } else { driven };
+    from.into_iter().min_by(|&a, &b| gap(&points[a]).total_cmp(&gap(&points[b])))
+}
 
 /// A text string field's value.
 fn text(v: Option<&Val>) -> Option<String> {
@@ -451,28 +482,23 @@ impl<S: TagSource> SandboxSource<S> {
             }
             let points = self.body_points(&phmo, &nodes).map_err(|e| fail(self, e))?;
             let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
-            return Ok(OwnDrive { kind, mass, points, root_node });
+            let wheel_circumference = float(rec.get(WHEEL_CIRCUMFERENCE)).filter(|c| *c > 0.0).unwrap_or(0.0);
+            return Ok(OwnDrive { kind, mass, points, root_node, suspension: Vec::new(), wheel_circumference });
         }
         let mut points = Vec::with_capacity(contacts.len());
         for (i, (what, p)) in contacts.iter().enumerate() {
             let lifts = *what != "friction point";
             let name = text(p.get("marker_name")).ok_or_else(|| fail(self, format!("{what} {i} names no marker")))?;
-            let marker = groups
-                .iter()
-                .find(|g| text(g.get("name")).as_deref() == Some(name.as_str()))
-                .and_then(|g| elements(g.get("markers")).into_iter().next())
+            let position = marker_place(&groups, &nodes, &name)
+                .map_err(|e| fail(self, format!("{what} {i} ({name}): {mode}: {e}")))?
                 .ok_or_else(|| fail(self, format!("{what} {i}: its render model {mode} has no marker {name}")))?;
-            let t = floats(marker.get("translation")).filter(|v| v.len() == 3).map_or([0.0; 3], |v| [v[0], v[1], v[2]]);
-            let node = int(marker.get("node")).unwrap_or(0);
-            let (nt, nq) = node_pose(&nodes, node).map_err(|e| fail(self, format!("{what} {i} ({name}): {mode}: {e}")))?;
-            let r = rotate(&nq, t);
             let flags = match p.get("flags") {
                 Some(Val::Flags(f)) if !lifts => *f,
                 _ => 0,
             };
             points.push(DrivePoint {
                 name,
-                position: [nt[0] + r[0], nt[1] + r[1], nt[2] + r[2]],
+                position,
                 forward: [1.0, 0.0, 0.0],
                 up: [0.0, 0.0, 1.0],
                 radius: float(p.get("radius")).unwrap_or(0.0),
@@ -482,7 +508,54 @@ impl<S: TagSource> SandboxSource<S> {
             });
         }
         let root_node = nodes.first().and_then(|n| text(n.get("name"))).unwrap_or_default();
-        Ok(OwnDrive { kind, mass, points, root_node })
+        let suspension = self.graph_suspension(tag, &points, &groups, &nodes).map_err(|e| fail(self, e))?;
+        let wheel_circumference = float(rec.get(WHEEL_CIRCUMFERENCE)).filter(|c| *c > 0.0).unwrap_or(0.0);
+        Ok(OwnDrive { kind, mass, points, root_node, suspension, wheel_circumference })
+    }
+
+    /// A vehicle's own graph's suspension animations (its model's `jmad`,
+    /// `vehicle_suspension`), in the graph's order: each on the contact
+    /// point of its marker's name, else the contact point (powered or
+    /// lifting first) nearest its marker, its depths moved from the marker
+    /// to that point's height. None for a vehicle with no graph; a marker
+    /// the render model lacks is an error naming it (Halo 2's `f6670`
+    /// drives no animation without its marker).
+    fn graph_suspension(
+        &mut self,
+        tag: &LooseTag,
+        points: &[DrivePoint],
+        groups: &[Record],
+        nodes: &[Record],
+    ) -> std::result::Result<Vec<DriveSuspension>, String> {
+        let Some(graph) = self.model_graph(tag).map_err(|e| e.to_string())? else { return Ok(Vec::new()) };
+        let jmad = self
+            .inner
+            .read(&graph)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("its animation graph {graph} is not in the store"))?;
+        let rec = self.rec_of(&jmad).map_err(|e| e.to_string())?;
+        elements(rec.get("vehicle_suspension"))
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let name = text(s.get("marker_name")).unwrap_or_default();
+                let at = marker_place(groups, nodes, &name)
+                    .map_err(|e| format!("{graph} suspension {i} ({name}): {e}"))?
+                    .ok_or_else(|| format!("{graph} suspension {i}: the render model has no marker {name}"))?;
+                let point = points
+                    .iter()
+                    .position(|p| p.name == name)
+                    .or_else(|| nearest(points, at))
+                    .ok_or_else(|| format!("{graph} suspension {i} ({name}): no contact point"))?;
+                let rise = at[2] - points[point].position[2];
+                let depth = |field: &str| float(s.get(field)).unwrap_or(0.0) - rise;
+                Ok(DriveSuspension {
+                    point,
+                    extension: depth("full_extension_ground_depth"),
+                    compression: depth("full_compression_ground_depth"),
+                })
+            })
+            .collect()
     }
 
     /// A physics model's bodies as lifting points: each at its bounding
@@ -552,6 +625,19 @@ impl<S: TagSource> SandboxSource<S> {
         let root = model.tree().and_then(|t| t.nodes.first());
         let at = |o: usize, g: &[u8; 4]| root.and_then(|r| sheets::ref_at(r, o)).filter(|k| k.group == FourCC(*g));
         Ok((at(RENDER_MODEL, b"mode"), at(PHYSICS_MODEL, b"phmo")))
+    }
+
+    /// A vehicle's model's animation graph (`hlmt +0x10`, a `jmad`).
+    fn model_graph(&mut self, vehicle: &LooseTag) -> Result<Option<TagKey>> {
+        let hlmt = vehicle
+            .tree()
+            .and_then(|t| t.nodes.first())
+            .and_then(|root| sheets::ref_at(root, OBJECT_MODEL))
+            .filter(|k| k.group == FourCC(*b"hlmt"));
+        let Some(hlmt) = hlmt else { return Ok(None) };
+        let Some(model) = self.inner.read(&hlmt)? else { return Ok(None) };
+        let root = model.tree().and_then(|t| t.nodes.first());
+        Ok(root.and_then(|r| sheets::ref_at(r, ANIMATION_GRAPH)).filter(|k| k.group == FourCC(*b"jmad")))
     }
 
     /// A physics model's mass: its root's, else its bodies' sum.

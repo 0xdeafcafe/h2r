@@ -1168,12 +1168,16 @@ enum EngineNeed {
 }
 
 /// The Halo 2 state behind Halo 3's game engine state `flag`; none for a
-/// state Halo 2 has no word for (the variant's name, possession, the
-/// round's start, the variant's own flags).
+/// state Halo 2 has no word for (possession, the round's start, the
+/// variant's own flags).
 fn engine_need(flag: &str) -> Option<EngineNeed> {
     Some(match flag {
         // Halo 2 shows the viewer's row in every multiplayer game (D 0x30).
         "game_engine_state.friendly_score_available" => EngineNeed::Always,
+        // Halo 2 shows its variant's name in every multiplayer game (D
+        // 0x30), and every multiplayer game has a variant: the name is
+        // there whenever Halo 3 asks for it.
+        "game_engine_state.variant_name_available" => EngineNeed::Always,
         // Another row to show (record +0x1d0): D 0x100, or 0x200.
         "game_engine_state.enemy_score_available" => EngineNeed::Bit(0x100, Some(0x200)),
         // A time limit (record +0x174): D 0x40, or 0x80.

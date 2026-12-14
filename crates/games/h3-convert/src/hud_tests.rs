@@ -784,15 +784,9 @@ fn disc_guardians_scoreboard_plans_halo_2s_rows_in_halo_3s_art() {
         })
         .collect();
     names.sort();
-    // The variant's name draws only if Halo 3 does not gate it on a state
-    // Halo 2 has no word for; then it is a named loss.
-    if !names.contains(&"variant_name") {
-        assert!(plan.losses.iter().any(|l| l.contains("variant_name") && l.contains("no state")), "{:?}", plan.losses);
-    }
-    names.retain(|n| *n != "variant_name");
     assert_eq!(
         names,
-        ["bomb_defusal", "other_player_score", "other_player_score", "player_score", "player_score", "talking_player", "time_left"],
+        ["bomb_defusal", "other_player_score", "other_player_score", "player_score", "player_score", "talking_player", "time_left", "variant_name"],
         "losses:\n{}",
         plan.losses.join("\n")
     );
@@ -1018,10 +1012,10 @@ fn a_scaled_score_is_centred_on_its_meter_from_the_fonts_ink() {
     assert_eq!(text.offset.1, -18, "9 rows of ink centre at {s}, not Halo 2's unscaled 11");
 }
 
-/// Halo 3's own gates: the variant's name on `variant_name_available`, a
-/// state Halo 2's HUD has no word for, is a loss and not drawn all game;
-/// the time left and the talking player take the words of their states;
-/// an ungated variant name keeps Halo 2's every-game words.
+/// Halo 3's own gates: the variant's name on `variant_name_available`
+/// keeps Halo 2's every-game words; one on the round's start, a state
+/// Halo 2's HUD has no word for, is a loss and not drawn all game; the
+/// time left and the talking player take the words of their states.
 #[test]
 fn scoreboard_pieces_carry_halo_3s_gates() {
     let text = |name: &str, states: &[&str]| Widget {
@@ -1032,9 +1026,11 @@ fn scoreboard_pieces_carry_halo_3s_gates() {
     };
     let at = || Some(place("bottom_right", [0.0; 2], [0.0; 2], [1.0; 2]));
     let plan_of = |c: &str, w: Widget| plan_scoreboard(&Chud { collections: vec![collection(c, "undefined_use_parent", at(), vec![w])] });
-    let gated = plan_of("variant_name", text("variant_name", &["game_engine_state.variant_name_available", "game_state.multi_ffa"]));
-    assert!(gated.pieces.is_empty(), "{:?}", gated.pieces);
-    assert!(gated.losses[0].contains("variant_name_available") && gated.losses[0].contains("no state"), "{:?}", gated.losses);
+    // Halo 3's own: the collection's `variant_name_available` (the disc's
+    // `ui\chud\scoreboard`).
+    let named = plan_of("variant_name", text("variant_name", &["game_engine_state.variant_name_available"]));
+    assert!(named.losses.is_empty(), "{:?}", named.losses);
+    assert_eq!(named.pieces[0].state, retail::VARIANT_NAME.state);
     let start = plan_of("variant_name", text("variant_name", &["game_engine_state.round_start_period"]));
     assert!(start.pieces.is_empty() && start.losses[0].contains("round_start_period"), "{:?}", start.losses);
     let always = plan_of("variant_name", text("variant_name", &["game_state.multi_team"]));

@@ -137,6 +137,17 @@ input 2. `hud_kit_core::walk::depletion_colour` uses a 0.6 second pulse
 peaking at the default palette's flash red. The cadence is approximate.
 The native HUD walk applies the colour while keeping the empty ramp.
 
+Under `health: halo1` the build adds Halo 1's health meter under the shield
+border ([health.md](../h1-runtime/health.md), "The health meter in the
+HUD"): a cross and eight segments, 311 x 7 texels, one clear texel row
+under the border's bottom row. The widget is the shield meter's with
+another bitmap and registration: its top-centre point, fit flags and scale
+effect are the shield's, so the meter is as wide as the border and stays
+under it at every aspect. It draws through `ammo_meter` with the shield
+ramp's own split (`0xb7` lit: alpha `0x2d`, green `0x8a`), is yellow from
+half health down and pulses the flash red from a quarter
+(`hud_kit_core::walk::vitality_colour`).
+
 Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or the brighter of its red and green when the alpha is flat or next to nothing; never blue, which Halo 3 reads as the fill order), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
 
 The shield border and meter use linear 311 × 28 DXT5 images. Each of their seven rows contains 78 blocks with a [pitch of 96 blocks](bitmaps.md#untiling). The decoder skips the padding before building the mask. The source sequence selects the sprite from the atlas, then `hud::nhdt` writes sequence 0 for all screen modes because each generated ramp contains just that sprite.
@@ -145,7 +156,7 @@ Where the shape lives depends on the shader (`ramp::Shader`).
 
 Halo 2's legacy meter shader (`ammo_meter`) shows a texel's alpha plus, on the filled side, its green (`h1hud::legacy_meter_alpha`, **V**), so its ramp splits the shape (`ramp::legacy_split`): alpha a quarter of it, green the rest. A filled texel shows the shape whole, an unfilled one a quarter, as Halo 3's empty ticks and shield segments dim.
 
-Both score rows use this split so a score of zero has a dim backing. The quarter-strength backing is an approximation. The bomb arming meter uses `Shader::LegacyFilledOnly` with all coverage in green and zero alpha, stored as `<bitmap path>_ramp<sequence>_filled`. A ramp with the whole shape in the alpha shows the same on both sides, so the meter reads as neither filled nor empty (an art whose alpha is a solid bar drew as a solid bar at any fill; one whose alpha is an outline drew only the outline).
+Both score rows use this split too, but their shader is `widget_meter_custom`, and an empty converted row draws no backing through it (the owner's Epitaph frame at score 0). Halo 2's own `score_meter` shows a dark empty bar through the same shader, from texels this ramp does not copy. The bomb arming meter uses `Shader::LegacyFilledOnly` with all coverage in green and zero alpha, stored as `<bitmap path>_ramp<sequence>_filled`. A ramp with the whole shape in the alpha shows the same on both sides, so the meter reads as neither filled nor empty (an art whose alpha is a solid bar drew as a solid bar at any fill; one whose alpha is an outline drew only the outline).
 
 | Halo 3 external input | Halo 2 input |
 |---|---|
@@ -202,10 +213,20 @@ Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**
 | `friendly_area` / `friendly_score` text | `player_score` text | `scoreboard_playerscore`; `text_flash` |
 | `enemy_area` / `enemy_score` meter | `other_player_score` | inputs 65, 66; special 4; show D `0x130`, hide D `0x200` |
 | `enemy_area` / `enemy_score` text | `other_player_score` text | `scoreboard_otherplayerscore` |
-| `variant_name` text | `scoreboard_variantname` | show D `0x30` |
+| `variant_name` text | `scoreboard_variantname` | show D `0x30` (every multiplayer game) |
 | `time_remaining` text | `scoreboard_timeleft` | show D `0x40`, hide D `0x80` |
 | `speaker_name` text | `blahblahblah`, text flag 8 | show D `0x800` |
 | `arming_meter` / `arming_meter_1st_person` | `bomb_defusal` | input 67; `bomb_defusal_meter`; show D `0x400` |
+
+A Halo 3 row is its meter and its score text, nothing else (**V** `ui\chud\scoreboard` of `lockout.map`; Epitaph's import report names the same widgets). `friendly_area` holds the meter (`meter_single_color`, `scoreboard_meter`) and the score at (-140, 4). `enemy_area` holds the same and three possession icons. Neither row has a track, a frame or an emblem, so the converted plate has none: Halo 2's `player_emblem` and its team icon have no Halo 3 piece to take a place from.
+
+| Halo 3 collection | Gate (`game_engine_state`) | Widgets |
+|---|---|---|
+| `variant_name` | `variant_name_available` | the name, at (0, -50) |
+| `friendly_area` | `friendly_score_available` | meter, score |
+| `enemy_area` | `enemy_score_available` | meter, score; flag, hill and bomb possession (`game_state` CTF, assault) |
+| `time_remaining` | `time_left_available` | the time, at (0, -72) |
+| `posession_markers` | none | `who_am_i` (`posession` sprite on `s_b_friendly_score_offset`, (-145, -2)); the possession icons and CTF alerts |
 
 Each text draws at its Halo 3 font's size ([Text size](#text-size)). `hud::align_score_rows` centres each score's digit ink on its scaled meter, the font's ink rows at the score's scale (`hud::ink_rows`). It keeps the source x offset and right justification. The importer uses the sprite height saved with the ramp, including when both rows share its bitmap. A missing meter leaves the text at its source placement.
 
@@ -214,11 +235,12 @@ Halo 3's gates (`state_data` of the collection and the widget, `hud::scoreboard_
 | Halo 3 `game_engine_state` | Halo 2 word D | Applied |
 |---|---|---|
 | `friendly_score_available` | every multiplayer game (`0x30`) | nothing more |
+| `variant_name_available` | every multiplayer game (`0x30`): every game has a variant, and Halo 2 shows its name all game | nothing more |
 | `enemy_score_available` | `0x100` another row, `0x200` none (record `+0x1d0`) | hide `0x200` |
 | `time_left_available` | `0x40` a time limit, `0x80` none (`+0x174`) | hide `0x80` |
 | `arming_meter_available` | `0x400` (`+0x21c`), no complement | the only show word, on a piece otherwise shown in every game |
 | `talking_player_available` | `0x800` (`+0x224`), no complement | as the arming meter |
-| `variant_name_available`, `round_start_period`, possession, `variant_custom_*`, `test_enabled` | none | the piece is a loss, named, never shown all game |
+| `round_start_period`, possession, `variant_custom_*`, `test_enabled` | none | the piece is a loss, named, never shown all game |
 
 Two engine states in one word with no shared bit, or a state other gates cannot ask with the piece's show words, is a loss too. The other state words are read as a unit's ([`gate`](#gates), `HOLDS`).
 
@@ -275,4 +297,5 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 - Centred ammo and grenade counts use the Conduit 18 sheet from the disc font package. The importer stores one sequence of ten sprites with 12-pixel advances. The digit widgets share a centre and keep the source scale. If the sheet cannot be built, the report names the failure and counts use the Halo 2 text path at their font's size. Scoreboard text also uses that path.
 - That Halo 2's `nhdt` draw takes Halo 3 bitmaps' sprite sequences as authored (it takes the converted sequence's first sprite).
 - That Halo 3's and Halo 2's nominal Conduit sizes (18, 13) measure alike: the text scale takes their ratio.
-- Which game engine states Guardian's scoreboard widgets gate on: the import report names each piece a state leaves out.
+- When Halo 3 clears `variant_name_available`: the plan reads it as every multiplayer game.
+- What `widget_meter_custom` draws of a texel on the unfilled side, and so how an empty row could show a backing.
