@@ -22,6 +22,7 @@ pub mod bsp;
 pub mod clusters;
 pub mod hulls;
 pub mod layout;
+pub mod live_faces;
 pub mod mem;
 pub mod mopp;
 pub mod pill;

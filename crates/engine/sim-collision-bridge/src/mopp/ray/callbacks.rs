@@ -740,7 +740,7 @@ pub fn level_key(g: &impl Memory, key: u32) -> Result<bool, Bail> {
 }
 
 /// The empty shape a rejected key gets: references 1, then the vtable.
-fn empty_shape(g: &mut impl CollisionMemory, buffer: u32) -> Result<u32, Bail> {
+pub(crate) fn empty_shape(g: &mut impl CollisionMemory, buffer: u32) -> Result<u32, Bail> {
     if buffer == 0 {
         return Ok(0);
     }

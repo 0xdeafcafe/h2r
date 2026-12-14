@@ -24,16 +24,17 @@ impl Encoder for Bytes {
 }
 
 /// The invented game: answers what the calls need and records every call.
-/// `renders` and `collides` are what its instance consumers say.
+/// `renders`, `collides` and `bodies` are what its instance consumers say.
 struct Game {
     log: Vec<(String, Value)>,
     renders: bool,
     collides: bool,
+    bodies: bool,
 }
 
 impl Default for Game {
     fn default() -> Self {
-        Game { log: Vec::new(), renders: true, collides: true }
+        Game { log: Vec::new(), renders: true, collides: true, bodies: true }
     }
 }
 
@@ -51,7 +52,7 @@ impl GameLink for Game {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, GameError> {
         self.log.push((method.to_owned(), params));
         Ok(match method {
-            "world.instance.set" => json!({"set": 1, "live": 1, "drawn": self.renders, "collides": self.collides}),
+            "world.instance.set" => json!({"set": 1, "live": 1, "drawn": self.renders, "collides": self.collides, "bodies": self.bodies}),
             "edit.map" => json!({"epoch": 3}),
             "edit.tags" => json!({"tags": [{"tag": "0xe1000001", "group": "sbsp", "name": "levels\\yard\\yard"}]}),
             "edit.collision.pairs" => json!({"pairs": {"nodes": {"count": 4, "address": 4096}}}),
@@ -262,13 +263,46 @@ fn what_the_live_path_does_not_cover_falls_back_and_says_why() {
 fn a_game_that_does_not_draw_instances_falls_back_named() {
     let before = courtyard();
     let after = with_extra(&before);
-    for (renders, collides) in [(false, true), (true, false), (false, false)] {
-        let (mut live, mut game) = (live_of(&before, &after), Game { renders, collides, ..Game::default() });
-        let Done::Reload(why) = run(&mut game, &Bytes, &mut live) else { panic!("{renders} {collides}") };
-        assert!(why.contains("does not draw or collide"), "{why}");
+    for (renders, collides, bodies) in [
+        (false, true, true),
+        (true, false, true),
+        (true, true, false),
+        (false, false, false),
+    ] {
+        let (mut live, mut game) = (live_of(&before, &after), Game { renders, collides, bodies, ..Game::default() });
+        let Done::Reload(why) = run(&mut game, &Bytes, &mut live) else { panic!("{renders} {collides} {bodies}") };
+        assert!(why.contains("does not draw, collide with or give bodies"), "{why}");
         assert_eq!(game.names(), ["world.instance.set"], "nothing else is sent to such a game");
         assert!(live.held.is_empty(), "the edit is not held as shown");
     }
+}
+
+#[test]
+fn a_game_with_no_bodies_gets_the_fallback_row_and_one_with_all_three_does_not() {
+    let before = courtyard();
+    let after = with_extra(&before);
+    let t = std::env::temp_dir().join(format!("h2-blockout-live-bodies-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&t);
+    std::fs::create_dir_all(&t).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.join("data"));
+    app.blockout.open_in_memory("yard", before.clone(), None);
+
+    let mut live = live_of(&before, &after);
+    let mut game = Game { bodies: false, ..Game::default() };
+    let done = run(&mut game, &Bytes, &mut live);
+    assert!(matches!(done, Done::Reload(_)), "bodies false falls back");
+    app.blockout.live.finish(done);
+    app.refresh_problems(Some("build"));
+    assert_eq!(app.problems.rows.iter().filter(|p| p.code == CODE).count(), 1, "{:?}", app.problems.rows);
+
+    let mut live = live_of(&before, &after);
+    let done = run(&mut Game::default(), &Bytes, &mut live);
+    assert!(matches!(done, Done::Live { .. }), "drawn, collides and bodies go live");
+    app.blockout.live.finish(done);
+    app.refresh_problems(Some("build"));
+    assert!(app.problems.rows.iter().all(|p| p.code != CODE));
+    let _ = std::fs::remove_dir_all(&t);
 }
 
 #[test]

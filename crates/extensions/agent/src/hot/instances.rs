@@ -8,7 +8,8 @@
 //! This module is the set and its methods: it validates what comes in,
 //! keeps it for the map it was made for (a map change drops it) and says,
 //! in every answer, whether anything draws it and whether anything
-//! collides with it. The renderer reads [`latest`] and says so with
+//! collides with it or has it as a body (`bodies`: the level's collection
+//! answers live keys). The renderer reads [`latest`] and says so with
 //! [`Consumers::set_drawn`] (`game::instance_draw`); the collision world
 //! reads the hulls this module publishes after every change
 //! (`sim_collision::hulls`) and says so by registering with its query, which
@@ -147,6 +148,7 @@ impl Set {
 pub struct Consumers {
     drawn: AtomicBool,
     collides: AtomicBool,
+    bodies: AtomicBool,
 }
 
 impl Consumers {
@@ -158,12 +160,20 @@ impl Consumers {
         self.collides.store(on, Ordering::Relaxed);
     }
 
+    pub fn set_bodies(&self, on: bool) {
+        self.bodies.store(on, Ordering::Relaxed);
+    }
+
     pub fn drawn(&self) -> bool {
         self.drawn.load(Ordering::Relaxed)
     }
 
     pub fn collides(&self) -> bool {
         self.collides.load(Ordering::Relaxed)
+    }
+
+    pub fn bodies(&self) -> bool {
+        self.bodies.load(Ordering::Relaxed)
     }
 }
 
@@ -311,7 +321,9 @@ fn json_of(i: &Instance) -> Value {
 fn flags() -> Value {
     // The collision world says it reads the set when its query is installed.
     consumers().set_collides(sim_collision::hulls::registered());
-    json!({"drawn": consumers().drawn(), "collides": consumers().collides()})
+    // The level's collection says it answers live keys when it registers.
+    consumers().set_bodies(sim_collision::live_faces::bodies());
+    json!({"drawn": consumers().drawn(), "collides": consumers().collides(), "bodies": consumers().bodies()})
 }
 
 pub(super) fn add_methods<S>(agent: &Agent, guest: &WithGuest, session: &Arc<S>)
@@ -374,6 +386,16 @@ where
         at_epoch_locked(&mut set, ctx.map_epoch);
         let mut reply = flags();
         reply["rev"] = json!(set.rev());
+        let b = sim_collision::live_faces::stats();
+        reply["body"] = json!({
+            "faces": b.faces,
+            "queries": b.queries,
+            "keys": b.keys,
+            "children": b.children,
+            "stale": b.stale,
+            "dropped": b.dropped,
+            "declined": b.declined,
+        });
         reply["instances"] = json!(set.iter().map(json_of).collect::<Vec<_>>());
         Ok(reply)
     });
@@ -469,6 +491,10 @@ mod tests {
         assert_eq!(hit.plane, [0.0, 0.0, 1.0, 2.0], "its top face");
         assert!((hit.fraction - 0.3).abs() < 1e-6);
         assert!(sim_collision::hulls::contains(&hulls, [1.0, 1.0, 1.0]));
+        assert_eq!(sim_collision::live_faces::stats().faces, 6, "a cube has six faces");
+        assert_eq!(flags()["bodies"], json!(false), "false until register_bodies");
+        sim_collision::live_faces::register_bodies();
+        assert_eq!(flags()["bodies"], json!(true), "true once the level's collection registers");
 
         assert!(set.remove("box"));
         publish_collision(&set);
@@ -487,6 +513,8 @@ mod tests {
         let c = Consumers::default();
         assert!(!c.drawn() && !c.collides());
         c.set_drawn(true);
-        assert!(c.drawn() && !c.collides());
+        assert!(c.drawn() && !c.collides() && !c.bodies());
+        c.set_bodies(true);
+        assert!(c.bodies());
     }
 }
