@@ -69,7 +69,14 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
    menu's (Cmd+Z, Shift+Cmd+Z, `doc.undo`) while the track's tab is in
    front take the same step (`App::camera_track_step`; the tab's
    `doc_can` is the open track's history), and the menu names the track
-   ("Undo in camera\test").
+   ("Undo in camera\test"). Each is off when the track's history has no
+   step. Undo and Redo look at the step without taking it
+   (`Edit::peek`) and move it between the stacks only once its write
+   lands (`Edit::stepped`), so a refused write can be tried again. Each
+   track keeps its own history of at most 64 steps (`HISTORY`): opening
+   another keeps the first's for when it opens again (`Edit::switch`,
+   `Edit::kept`). A track whose file changed elsewhere in the meantime
+   opens with no history, and the editor says it was cleared.
 6. **New.** `camera_track_new` copies `globals\default_unit_camera_track`
    (or `from`) and conjugates every orientation when its pitch falls
    (`jma::camera_track::falls`, `flip`). New tag seeds a `trak` the same
@@ -185,10 +192,11 @@ track's gizmo takes precedence over the placement gizmo, as a picked
 cinematic camera point's does. **Hide in World** drops the anchor. With
 live preview on, each committed edit (a drag's end, a typed value, a menu
 edit, undo and redo) is written onto the paired game's loaded track, so
-its third-person camera follows. Live preview and the anchor belong to
-the open track: opening another (another tab, `camera_track.select
-{track}`) keeps them for the first and starts the other with its own
-(none until set for it), and drops what the editor last said
+its third-person camera follows. Live preview, the anchor and the undo
+history belong to the open track: opening another (another tab,
+`camera_track.select {track}`) keeps them for the first and starts the
+other with its own (none until set for it), and drops what the editor
+last said
 (`App::camera_track_open`, `Edit::kept`). Previewing onto a game track
 other than the open track's own path takes `camera_track.select {live}`
 naming it.

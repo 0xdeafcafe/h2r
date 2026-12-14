@@ -85,14 +85,20 @@ pub(super) fn draw(ui: &Ui, app: &mut App, asset: &str) {
 
 /// Undo, redo, flip, deselect, ride on the selection, live preview.
 fn controls(ui: &Ui, app: &mut App, asset: &str, anchored: bool, live: Option<&str>, key: &str) {
-    // The same step as the Edit menu's Undo and Redo while this tab is in front.
+    // The same step as the Edit menu's Undo and Redo while this tab is in
+    // front, off when this track's own history has none.
+    let (can_undo, can_redo) = app.camera_track_can(asset);
+    let off = ui.begin_disabled_with_cond(!can_undo);
     if theme::button(ui, "Undo##ct", theme::ButtonKind::Secondary) {
         app.camera_track_step(true);
     }
+    drop(off);
     ui.same_line();
+    let off = ui.begin_disabled_with_cond(!can_redo);
     if theme::button(ui, "Redo##ct", theme::ButtonKind::Secondary) {
         app.camera_track_step(false);
     }
+    drop(off);
     ui.same_line();
     if theme::button(ui, "Flip##ct", theme::ButtonKind::Secondary) {
         edit(app, asset, &PointEdit::Flip);
