@@ -914,5 +914,13 @@ fn fs_main(v: V) -> Out {
         }
         return Out(vec4<f32>(colour, alpha), decal_depth);
     }
+    // The sky model includes solid horizons. They write real depth and
+    // miss the fullscreen sky tint below SKY_DEPTH. Apply the low sky's
+    // multiplier to their exposed colour, including the baked inscatter.
+    // A blended card keeps the depth behind it. The dome receives its
+    // directional tint later. All non-sky views have a zero cutoff.
+    if (mode == 0.0 && depth < frame.fog_colour.w) {
+        colour *= frame.fog_colour.rgb;
+    }
     return Out(vec4<f32>(colour, alpha), depth);
 }

@@ -748,7 +748,9 @@ impl H3Objects {
         };
         let view = if sky { sky_view(view) } else { *view };
         let view = &view;
-        let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&native_render::family::frame_bytes(view)));
+        let horizon = sky.then(|| native_render::atmosphere::fog_colour([1.0; 3]));
+        let frame = object_frame(view, horizon);
+        let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&frame));
         let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
         for live in &self.lives {
             live.write(queue, camera.time);
@@ -943,6 +945,17 @@ struct Recorded {
 /// draws opaque), depth written when opaque only.
 pub fn sky_states(mode: h3_tags::shader::BlendMode) -> (Option<wgpu::BlendState>, bool) {
     (world::blend_state(mode).unwrap_or(None), !mode.blended())
+}
+
+/// The family's last view row is the fog colour. Only sky geometry
+/// carries a horizon multiplier in RGB and the sky pass's W-depth cutoff
+/// in alpha. Other draws keep the empty row from `family::frame_bytes`.
+pub fn object_frame(view: &ViewInputs, horizon: Option<[f32; 3]>) -> [f32; native_render::family::FRAME_FLOATS] {
+    let mut frame = native_render::family::frame_bytes(view);
+    if let Some([r, g, b]) = horizon {
+        frame[native_render::family::FRAME_FLOATS - 4..].copy_from_slice(&[r, g, b, native_render::sky_draw::SKY_DEPTH]);
+    }
+    frame
 }
 
 /// The view a sky's parts draw under: `view` with its W range clamped
@@ -1406,6 +1419,11 @@ mod tests {
         let view = ViewInputs { constants: [[0.0; 4]; native_render::program::VIEW_CONSTANTS], guest_size: (640, 480), size: (640, 480), z_scale: 1024.0, eye_view: false, w_clip: Some(([0.0, 900.0], false)) };
         assert_eq!(sky_view(&view).w_clip, Some(([0.0, 900.0], true)));
         assert_eq!(sky_view(&ViewInputs { w_clip: None, ..view }).w_clip, Some(([0.0, 1024.0], true)));
+        let ordinary = native_render::family::frame_bytes(&view);
+        assert_eq!(object_frame(&view, None), ordinary);
+        let sky = object_frame(&sky_view(&view), Some([0.6, 0.3, 0.2]));
+        assert_eq!(&sky[44..], &[0.6, 0.3, 0.2, native_render::sky_draw::SKY_DEPTH]);
+        assert_eq!(&sky[32..36], &ordinary[32..36], "the real W range still occludes the sun");
         assert_eq!(sky_states(h3_tags::shader::BlendMode::OPAQUE), (None, true));
         let (blend, write) = sky_states(h3_tags::shader::BlendMode(3));
         assert!(blend.is_some() && !write, "alpha_blend");

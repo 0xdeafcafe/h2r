@@ -92,7 +92,7 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
 /// [`draw_with`] on a level whose fog is `fog`. The triangle lies in the
 /// plane `z = 0` around the origin, the eye at the origin.
 fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2], fog: LevelFog) -> Option<[u8; 4]> {
-    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None)
+    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None, None)
 }
 
 fn draw_packed(
@@ -103,6 +103,7 @@ fn draw_packed(
     lightmap_uv: [f32; 2],
     fog: LevelFog,
     pack: Option<&level_packs::texture_pack::Pack>,
+    sky: Option<([f32; 3], f32)>,
 ) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
@@ -149,10 +150,16 @@ fn draw_packed(
     constants[3] = [0.0, 0.0, 0.0, 1.0];
     constants[10] = [half, -half, 0.0, 0.0];
     constants[11] = [half, half, 0.0, 0.0];
-    let z = 16_777_215.0;
+    let z = sky.map_or(16_777_215.0, |(_, scale)| scale);
     let view = ViewInputs { eye_view: false, constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: z, w_clip: Some(([0.0, z], false)) };
     for (buffer, offset, bytes) in h3.frame_write(&view) {
         ctx.queue.write_buffer(&buffer, offset, &bytes);
+    }
+    if let Some((horizon, _)) = sky {
+        // Exercise the sky view with the same standard fragment stage.
+        let (buffer, offset, _) = h3.view_write(&view);
+        let frame = h3_render::objects::object_frame(&h3_render::objects::sky_view(&view), Some(horizon));
+        ctx.queue.write_buffer(&buffer, offset, bytemuck::cast_slice(&frame));
     }
     let vertices = [vertex(-1.0, -1.0), vertex(3.0, -1.0), vertex(-1.0, 3.0)];
     let vbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
@@ -320,9 +327,32 @@ fn h3_world_phong_blends_two_probes_at_the_last_authored_mip() {
         ..Default::default()
     };
     let m = maps([Curve::Linear; 2]);
-    let Some([r, g, b, _]) = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack))
+    let Some([r, g, b, _]) = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack), None)
         else { return };
     assert!(r > 20 && b > 20 && g <= 1 && r.abs_diff(b) <= 1, "reflection RGB {r}, {g}, {b}");
+}
+
+/// Last Resort's water and islands are opaque sky parts. A dome at
+/// W-depth 1 receives its tint in the fullscreen sky pass instead.
+#[test]
+fn sky_horizon_tints_only_the_opaque_depth_the_sky_pass_misses() {
+    let maps = maps([Curve::Gamma2; 2]);
+    let b = bundle(&[SH], 1);
+    let shader = Halo3Shader {
+        page: Some(0),
+        layers: vec![standard(false, 0.85, KEYS.map(Some))],
+        ..Default::default()
+    };
+    let Some(day) = draw(shader.clone(), Some(&b), &maps) else { return };
+    assert!(day[..3].iter().all(|&c| c > 4 && c < 255), "unclipped reference {day:?}");
+    let tint = [0.75, 0.5, 0.25];
+    let sky = |colour, scale| {
+        draw_packed(shader.clone(), Some(&b), &maps, 1.0, [0.5; 2], LevelFog::Halo2, None, Some((colour, scale))).unwrap()
+    };
+    assert_eq!(sky(tint, 1.0), day, "the dome keeps its one fullscreen tint");
+    assert_eq!(sky([1.0; 3], 4.0), day, "authored daylight is unchanged");
+    let expected = std::array::from_fn(|c| (f32::from(day[c]) * tint[c]).round() as u8);
+    close(sky(tint, 4.0), expected, "opaque horizon at one quarter of the far range");
 }
 
 #[test]
