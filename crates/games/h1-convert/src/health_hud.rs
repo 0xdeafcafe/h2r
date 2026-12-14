@@ -31,13 +31,13 @@ pub const SHIELD_SIZE: [(i16, i16); 3] = [(128, 32), (64, 32), (64, 32)];
 pub const GAP: i16 = 2;
 
 /// The meter the build draws in a HUD (`workspace::sandbox_health`,
-/// `workspace::sandbox_health_meter`): a cross and a row of [`SEGMENTS`]
-/// segments seated on the shield plate's edge, in one bitmap the build
-/// writes for the HUD, drawn through [`METER_SHADER`].
+/// `workspace::sandbox_health_meter`): a band of [`SEGMENTS`] segments
+/// around the shield plate with a cross at its middle, in one bitmap the
+/// build writes for the HUD, drawn through [`METER_SHADER`].
 ///
-/// Halo 1's own health meter is a cross beside eight segments (V:
-/// `ui\hud\bitmaps\combined\hud_unit_meters`, the row of eight cells with
-/// the cross sprite at its left).
+/// Halo 1's own health meter is a cross and eight segments (V:
+/// `ui\hud\bitmaps\combined\hud_unit_meters`, the row of eight cells
+/// and the cross sprite).
 pub const SEGMENTS: usize = 8;
 /// Halo 2's legacy meter shader: a texel is lit where its blue is below
 /// `hud_input1`, and shows its alpha plus, lit, its green.
@@ -45,14 +45,15 @@ pub const METER_SHADER: &str = STRIP_SHADER;
 /// A texel of a HUD image is shown when the alpha it draws with is at
 /// least this (a sixteenth: under it a block-compressed image's fringe).
 pub const SHOWN_ALPHA: u8 = 0x10;
-/// Clear texel rows between the plate's edge and the meter.
-pub const SEAT: usize = 1;
-/// The meter is a third of the shield meter's shown rows high, and never
-/// under this.
-pub const MIN_HEIGHT: usize = 4;
-/// A plate whose edge leaves a segment narrower than this has no room for
-/// the meter.
-pub const MIN_SEGMENT: usize = 2;
+/// Clear texels between the plate's outline and the band: the weight of
+/// the plate's own stroke (V: the outline of Halo 2's `shield_meter` frame
+/// and of Halo 3's `shield_border` is one texel at full strength).
+pub const BAND_GAP: usize = 1;
+/// The band is one in this many of the plate's rows thick, to the nearest
+/// texel (3 on Halo 2's 24 and 22 row plates, 4 on Halo 3's 28).
+pub const BAND_ROWS: usize = 8;
+/// The band is never thinner than this: a cross needs three texels.
+pub const BAND_MIN: usize = 3;
 /// What the build adds to the HUD's path for the meter's bitmap
 /// (`ui\hud\masterchief` draws `ui\hud\masterchief_h1_health_meter`).
 pub const METER_SUFFIX: &str = "_h1_health_meter";

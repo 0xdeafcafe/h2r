@@ -2,7 +2,7 @@
 
 Status: **Built.** The hooks and the switch are confirmed in a game run; the
 meter's placement is not.
-Code: `crates/extensions/game-core/src/health.rs` (feature `h1-health`), `crates/tools/workspace/src/sandbox_health.rs` (the meter in a build), `crates/tools/workspace/src/sandbox_health_meter.rs` (its fit and image), `crates/games/h1-convert/src/health_hud.rs` (its numbers), `crates/engine/hud-kit-core/src/walk.rs` (its low-health colours), `crates/games/h1-objects/src/health_hud.rs` (the converter's copy). Tests: `crates/extensions/game-core/src/health/tests.rs`, `crates/apps/boot/tests/health_xbe.rs`.
+Code: `crates/extensions/game-core/src/health.rs` (feature `h1-health`), `crates/tools/workspace/src/sandbox_health.rs` (the meter in a build), `crates/tools/workspace/src/sandbox_health_meter.rs` (its fit and image), `crates/tools/workspace/src/sandbox_health_band.rs` (the band's shape), `crates/games/h1-convert/src/health_hud.rs` (its numbers), `crates/engine/hud-kit-core/src/walk.rs` (its colours), `crates/games/h1-objects/src/health_hud.rs` (the converter's copy). Tests: `crates/extensions/game-core/src/health/tests.rs`, `crates/apps/boot/tests/health_xbe.rs`.
 Switch: `H2_HEALTH_MODEL` (debug override), listed in [switches.md](../../runtime/switches.md).
 
 Halo 1 has a shield that recharges over a health bar that doesn't, and
@@ -171,76 +171,166 @@ overlay. The sandbox's `health` decides, not the biped:
   | Field | Value |
   |---|---|
   | inputs | **17** (body), 2 (the HUD clock) |
-  | special type | `0x0805` (`hud_kit_core::walk::VITALITY_METER`): the low-health colours below. The shield code of `0x22aff1` doesn't run |
+  | special type | `0x0807` (`hud_kit_core::walk::LAYERED_VITALITY_METER`) beside the special type 5 shield, `0x0805` (`VITALITY_METER`) beside a legacy one: the colours below. The shield code of `0x22aff1` doesn't run |
   | shader | `ui\hud\shaders\ammo_meter` (template `widget_legacy_meter`) |
   | bitmap | `<HUD path>_h1_health_meter`, written by the build |
   | sequences, registrations | one per screen mode, from the fit below |
 
-**The look.** Halo 1 draws health as a cross and a row of eight segments (D:
-`halo1\ui\hud\bitmaps\combined\hud_unit_meters_meter`). The meter is that
-row, made of the target HUD's own parts:
+**The look.** Halo 1 draws health as a cross and eight segments (D:
+`halo1\ui\hud\bitmaps\combined\hud_unit_meters_meter`). The meter is those,
+bent around the target HUD's shield plate, so the two read as one
+instrument: the shield fills the plate, the health the band around it.
 
 | Part | Source |
 |---|---|
-| Shape | a cross as high as the meter, then `SEGMENTS` = 8 segments |
-| Shader and colours | `ammo_meter`, the shader Halo 2's weapon meters and the converted Halo 3 shield draw through: lit `#4b95de`, unlit `#1f62a5` (D: `shared.map`) |
+| Shape | a band along the plate's outline: around the side that faces the middle of the screen and both ends, to the plate's far edge |
+| Corners | the outline's own, mitred: the band turns where the plate's chamfers do |
+| Gap | `BAND_GAP` = 1 clear texel, the weight of the plate's stroke (D: one full-strength texel on Halo 2's frame and on Halo 3's border) |
+| Thickness | one in `BAND_ROWS` = 8 of the plate's rows, `BAND_MIN` = 3 at least: 3 texels on Halo 2, 4 on Halo 3 |
+| Segments | `SEGMENTS` = 8 of one length along the outline, cut on the chamfers' diagonal: rising in the left half, falling in the right |
+| Cross | a plus as thick as the band at its middle, in place of the middle cut, always lit |
+| Fill | from the far edge's left end around to its right: the eighth segment goes dim first |
+| Shader | `ammo_meter`, which Halo 2's weapon meters and the converted Halo 3 shield draw through |
 | Opacity | lit, the median alpha of the shield meter's own shown texels; unlit, a quarter of it |
-| Height | a third of the shield meter's shown rows, `MIN_HEIGHT` = 4 at least |
-| Width | the flat run of the plate's edge |
-| Place | `SEAT` = 1 clear row off the plate's edge that faces the middle of the screen |
-| Half health or less | `#fee181`, steady (D: `ui\hud\shaders\dashlight_yellow`, colour 3) |
-| A quarter or less | the pulse of an empty shield meter, `#602525` to `#f02525` every 0.6 s ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md) "Empty shield warning") |
 
-**The fit** (`workspace::sandbox_health_meter`), for each screen mode:
+The colour is the shield meter's own on each HUD
+(`hud_kit_core::walk::vitality_colour`):
 
-1. **Plate.** The shield meter, and every other bitmap widget drawn on its
-   basis (`sandbox_health::plate_of`): the same anchor, flags, registrations
-   and effects, and under effects the same offsets. Each image is laid in
-   the shield image's texel space at `floor(registration * shield size) -
-   floor(registration * its size) + (its offset - the shield's)`
-   (`shift`); one that doesn't meet the shield image's rectangle is left
-   out. A texel is shown when it draws with an alpha of `SHOWN_ALPHA` =
-   `0x10` or more: its alpha, plus its green through `ammo_meter`. Every
-   sprite or image of a sequence counts (the Master Chief's and the
-   Elite's).
+| Health | Beside Halo 2's layered shield (`0x0807`) | Beside a legacy shield (`0x0805`, the Halo 3 HUD) |
+|---|---|---|
+| above half | the shield meter's first layer: `#0078f0`, the Elite's `#9c46c1` (`walk::shield_layer_colours`) | `ammo_meter`'s own, which the shield meter draws in: lit `#4b95de`, unlit `#1f62a5` (D: `shared.map`) |
+| half or less | `#fee181`, steady (D: `ui\hud\shaders\dashlight_yellow`, colour 3) | the same |
+| a quarter or less | `#910000` to `#ff0000` (D: `widget_gradient_flash`'s flash pair) | `#602525` to `#f02525` (Halo 3's `flash`) |
+
+The red flashes as an empty shield does: 0.15 s up and 0.15 s down
+([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md)
+"Empty shield warning").
+
+**The fit** (`workspace::sandbox_health_meter`,
+`workspace::sandbox_health_band`), for each screen mode, in whole numbers:
+
+1. **Plate** (`measure`). The shield meter, and every other bitmap widget
+   drawn on its basis (`sandbox_health::plate_of`): the same anchor, flags,
+   registrations and effects, and under effects the same offsets. Each
+   image is laid in the shield image's texel space at `floor(registration *
+   shield size) - floor(registration * its size) + (its offset - the
+   shield's)` (`shift`); one that doesn't meet the shield image's rectangle
+   is left out. A texel is shown when it draws with an alpha of
+   `SHOWN_ALPHA` = `0x10` or more: its alpha, plus its green through
+   `ammo_meter`. Every sprite or image of a sequence counts (the Master
+   Chief's and the Elite's).
+   - The plate is the shield meter and each picture whose shown texels
+     enclose the shield meter's (the frame, the border), less stray rows:
+     the rows around the widest that are half as wide or more
+     (`Outline::body`).
+   - Every other picture (the motion tracker) is an obstacle: a band texel
+     on one fails the build.
 2. **Side** (`Side`). A shield meter anchored at the bottom of the screen
-   (anchor 2 or 3) gets the meter above the plate, one at the top (0 or 1)
-   below it.
-3. **Edge** (`Outline::run`). The longest run of columns whose shown rows
-   reach the plate's first row (above) or last row (below).
-4. **Layout** (`layout`). With `h` the height: the cross is `h` x `h`, its
-   arms `h / 3` wide (one more where that centres them); the gap between
-   segments is `(h + 2) / 4`, one more after the cross; the eight segments
-   share the rest, the left ones a texel wider where it does not divide.
-5. **Image** (`meter_rgba`), one per distinct fit, linear `ARGB8888`
+   (anchor 2 or 3) is wrapped over its top, one at the top (0 or 1) under
+   its bottom. The far edge, toward the screen's edge, stays open.
+3. **Outline** (`sandbox_health_band::path`). The convex hull of the
+   plate's texels, less the far edge: texel corners from that edge's left
+   end around the plate to its right end.
+4. **Band** (`wrap`). Every texel whose centre is more than the gap and at
+   most the gap plus the thickness outside one edge of the outline and no
+   further outside another, in the plate's rows on the far side.
+5. **Cuts.** With `L` the outline's length, `t` the thickness and `g` the
+   gap, a segment is `(L - t - 2g) / 8` long: cut `k` is `k` segments from
+   the left end in the first half and `8 - k` from the right end in the
+   second. A cut is moved to the nearest place on a level or upright edge
+   `t` texels or more from a corner, and is one diagonal of texels across
+   the band. The cross is `t` x `t` with arms `t - 2 * (t / 3)` wide, `g`
+   clear columns on either side.
+6. **Segments.** The pieces the cuts leave, each numbered by the cuts it
+   touches. A band that does not come apart into eight is refused by name.
+7. **Image** (`meter_rgba`), one per distinct fit, linear `ARGB8888`
    (`tags::rgba_bitmap::argb8888_linear`):
 
    | Texel | R, G, B, A |
    |---|---|
    | cross | 0, 0, 0, lit |
    | segment `i` | 0, lit - lit / 4, `threshold(i)`, lit / 4 |
-   | elsewhere | 0, 0, the nearer segment's `threshold`, 0 |
+   | clear, touching a segment | 0, 0, the `threshold` of the highest segment it touches, 0 |
+   | elsewhere | 0, 0, 0, 0 |
 
    `threshold(i)` is `ceil(255 * i / 8)`, and 1 for the first: 1, 32, 64,
    96, 128, 160, 192, 224. The shader lights a texel whose blue is below
    `hud_input1` and adds its green to its alpha there, so each eighth of
    health lights a segment (four at half), any health lights the first and
    the cross is always lit.
-6. **Registration** (`registration`). The widget keeps the shield meter's
+8. **Registration** (`registration`). The widget keeps the shield meter's
    offset; its registration is `(floor(registration * shield size) - origin
-   + 0.5) / meter size`, the half texel keeping the draw's `floor` and
-   `ceil` on whole texels. Scale effects then scale the meter and the plate
+   + 0.5) / band size`, the half texel keeping the draw's `floor` and
+   `ceil` on whole texels. Scale effects then scale the band and the plate
    about one point.
 
-| HUD, screen mode | Plate edge, in the shield image's texels | Meter | Segments |
-|---|---|---|---|
-| Halo 2, fullscreen | the frame's top row -1, columns 6..76 | 71 x 7 at (6, -9) | 6, 6, 6, 6, 6, 6, 6, 5 |
-| Halo 2, split | the frame's top row 0, columns 4..59 | 56 x 7 at (4, -8) | 4 each |
-| Halo 3 (converted), every mode | the border's bottom row 27, columns 0..310 | 311 x 7 at (0, 29) | 36 seven times, 35 |
+Measured, in the shield image's texels (D: the two stores' bitmaps;
+`sandbox_health_meter_tests` paints the same row spans):
 
-At 640 x 480 fullscreen Halo 2's meter is x 53..123, y 337..343, over the
-frame's top row at y 345. Halo 3's is drawn at the shield's scale (544 /
-920): 184 x 4 pixels under the border ([hud.md](../h3/hud.md) "Meters").
+| HUD, screen mode | Plate | Outline, texel corners | Band | Texels of segments 0..7 |
+|---|---|---|---|---|
+| Halo 2, fullscreen | rows -1..22, columns 0..82 | (10, 23) (0, 13) (0, 5) (6, -1) (77, -1) (83, 5) (83, 13) (73, 23) | 91 x 28 at (-4, -5), 3 thick | 48, 54, 39, 48, 48, 39, 54, 48 |
+| Halo 2, split | rows 0..21, columns 0..63 | (4, 22) (0, 18) (0, 4) (4, 0) (60, 0) (64, 4) (64, 17) (59, 22) | 72 x 26 at (-4, -4), 3 thick | 36, 52, 27, 36, 39, 27, 52, 37 |
+| Halo 3 (converted), every mode | rows 0..27, columns 0..310 | (8, 0) (0, 8) (0, 28) (311, 28) (311, 8) (303, 0) | 321 x 33 at (-5, 0), 4 thick | 207, 180, 180, 182, 178, 180, 180, 207 |
+
+Halo 2's fullscreen band, one character a texel (`:` the frame's outline,
+`.` inside it, a digit the segment, `+` the cross). At 640 x 480 its top
+left texel is pixel (43, 341): the shield image's is (47, 346).
+
+```text
+        11111 2222222222222 333333333333333  +  444444444444444 5555555555555 66666
+       11111 2222222222222 3333333333333333 +++ 4444444444444444 5555555555555 66666
+      11111 2222222222222 33333333333333333  +  44444444444444444 5555555555555 66666
+     1111                                                                         6666
+    1111  :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::  6666
+   1111  :.......................................................................:  6666
+  1111  :.........................................................................:  6666
+ 1111  :...........................................................................:  6666
+1111  :.............................................................................:  6666
+111  :...............................................................................:  666
+111 :.................................................................................: 666
+111 :.................................................................................: 666
+111 :.................................................................................: 666
+11  :.................................................................................:  66
+1 0 :.................................................................................: 7 6
+ 00 :.................................................................................: 77
+000 :.................................................................................: 777
+000 :.................................................................................: 777
+000  :...............................................................................:  777
+0000  :.............................................................................:  7777
+ 0000  :...........................................................................:  7777
+  0000  :.........................................................................:  7777
+   0000  :.......................................................................:  7777
+    0000  :.....................................................................:  7777
+     0000  :...................................................................:  7777
+      0000  :.................................................................:  7777
+       0000  :...............................................................:  7777
+        0000  :::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::  7777
+```
+
+Halo 3's band is under the border and up both its ends, the left 48 of its
+321 columns here. It is drawn at the shield's scale (544 / 920 at 640 x
+480): 190 x 20 pixels around the border's 184 x 17 ([hud.md](../h3/hud.md)
+"Meters").
+
+```text
+     000000  :::::::::::::::::::::::::::::::::::
+    000000  :...................................
+   000000  :....................................
+  000000  :.....................................
+ 000000  :......................................
+000000  :.......................................
+00000  :........................................
+0000  :.........................................
+0000 :..........................................
+       (18 rows more of the same)
+0000 :::::::::::::::::::::::::::::::::::::::::::
+0000
+000000000000000000000 11111111111111111111111111
+00000000000000000000 111111111111111111111111111
+0000000000000000000 1111111111111111111111111111
+000000000000000000 11111111111111111111111111111
+```
 
 The bitmap is the build's own tag: `SandboxSource` serves it and its pixels
 (`strip_bitmaps`, `strip_pixels`), it carries no low-detail picture, and
@@ -255,11 +345,15 @@ safe area. No hook is involved.
 **Where it exists.** In every build whose sandbox has `health: halo1`, with
 whatever player unit the sandbox names. A `health: halo2` build has none, a
 retail map under `H2_HEALTH_MODEL=halo1` has no meter. A `halo1` build
-fails naming the tag (nothing falls back) when its store lacks a bitmap of
-the shield plate or the `ammo_meter` shader, its shield meter shows no
-texel, the plate's edge is too short for eight segments of `MIN_SEGMENT` =
-2 texels, the shield meter is anchored at the centre of the screen or drawn
-mirrored, or its player `nhdt` has no shield meter.
+fails naming the tag (nothing falls back) when:
+
+- its store lacks a bitmap of the shield plate or the `ammo_meter` shader;
+- its shield meter shows no texel, or its player `nhdt` has no shield meter;
+- the band does not come apart into eight segments (a plate too small, or
+  one with no level edge at its middle for the cross);
+- a band texel is on another widget drawn with the shield meter;
+- the shield meter is anchored at the centre of the screen or drawn
+  mirrored.
 
 The converter's own copy, for the converted cyborg, still skips its strip
 with `HUD: no health meter: ...` in the biped's report.
@@ -297,21 +391,27 @@ the Halo 2 assets setting the player is Halo 2's biped.
   hold rule, which objects are sampled, write-back, the log lines, and the
   hooks on a feature plan around stand-ins for the damage update and body restore.
 - `cargo xtask test -p workspace sandbox_health` (plates painted from the
-  measured row spans of both HUDs): each plate measures as its images do;
-  the meter is a cross and eight segments that end where the plate's flat
-  run does, one clear row off it, with no texel on the plate or the
-  tracker; the registration draws it there through the widget draw's
-  corners; a segment lights above its share of the fill; the image is lit
-  as the plate and dim where unlit; a Halo 2 biped under `halo1` health
-  gets the widget (inputs 17 and 2, special type `0x0805`); the Halo 3 HUD
-  keeps the shield's scale effect; the converter's strip is replaced; a
-  Halo 1 biped under `halo2` health loses it; a HUD no player unit names is
-  left alone; a store lacking a tag the meter needs, a plate too short and
-  a shield meter at the centre of the screen fail by name; add and remove
-  are idempotent.
+  measured row spans of both HUDs):
+  - each plate measures as its images do, and its outline runs from the far
+    edge's left end around to its right;
+  - the band of each plate is the picture above, texel for texel, with no
+    texel on or against the plate or on the tracker;
+  - the segments light from the left end around to the right, the cross
+    between the fourth and the fifth;
+  - the registration draws the band at its place through the widget draw's
+    corners; a segment lights above its share of the fill; the image is lit
+    as the plate and dim where unlit;
+  - a Halo 2 biped under `halo1` health gets the widget (inputs 17 and 2,
+    special type `0x0807`); the Halo 3 HUD's is `0x0805`, keeps the
+    shield's scale effect, and its border is marked to flash with the empty
+    shield; the converter's strip is replaced; a Halo 1 biped under `halo2`
+    health loses it; a HUD no player unit names is left alone;
+  - a store lacking a tag the meter needs, a plate too small, a widget in
+    the band's way and a shield meter at the centre of the screen fail by
+    name; add and remove are idempotent.
 - `cargo xtask test -p hud-kit-core walk`
-  (`a_vitality_meter_is_yellow_at_half_and_pulses_red_at_a_quarter`): the
-  low-health colours and their cut-offs.
+  (`a_vitality_meter_is_yellow_at_half_and_flashes_red_at_a_quarter`): the
+  colours of both kinds and their cut-offs.
 - `cargo xtask test -p h1-objects health_hud` (5, invented bytes and
   `ui\hud\masterchief`'s offsets): the health widget reads input 17, has no
   special type or effects, keeps every byte gate `0x13ac87` reads, overlaps
@@ -326,15 +426,17 @@ the Halo 2 assets setting the player is Halo 2's biped.
 To check in a run, play a map with `health: halo1` on the Halo 2 HUD and on
 the Halo 3 HUD; stderr shows `health: game start: Halo 1 model ...`.
 
-- Halo 2: bottom left, a cross and eight segments sit on the shield plate's
-  flat top with one clear row between, from the plate's top-left corner to
-  its top-right one.
-- Halo 3: top centre, the same under the shield border's bottom edge, as
-  wide as the border.
+- Halo 2: bottom left, a band in the shield's blue (the Elite's purple)
+  runs up the plate's left end, over its top and down its right end, one
+  clear pixel off the frame and turning on the frame's corners, with a
+  small cross over the middle of the top.
+- Halo 3: top centre, the same band runs down the border's left end, under
+  its bottom and up its right end, the cross under the middle.
 - Both: take damage until the shield breaks and hide. The body must **not**
   come back (stderr says `held a player's body at ...` once). A segment
-  goes dim for each eighth lost; the meter is yellow from four segments
-  down and pulses red from two; it hides with the rest of the HUD.
+  goes dim for each eighth lost, from the right end; the band is yellow
+  from four segments down and flashes red from two; it hides with the rest
+  of the HUD.
 
 If it sits wrong, change the numbers in `h1_convert::health_hud` and bump
 `SANDBOX_BUILD_VERSION`.
@@ -344,10 +446,9 @@ If it sits wrong, change the numbers in `h1_convert::health_hud` and bump
 | Item | State | Where |
 |---|---|---|
 | The hold is invisible: no flicker of the HUD or the recharging effect | needs a game run | `health.rs` |
-| The meter's look against the shield plate on both HUDs, fullscreen and split: its seat, cross, segments and colours | needs a game run | `workspace::sandbox_health_meter` |
+| The band's look around the shield plate on both HUDs, fullscreen and split: its gap, thickness, cuts, cross and colours | needs a game run | `workspace::sandbox_health_meter` |
 | Unlit segments show at a quarter of the lit opacity (the shader's unfilled side, as the converted Halo 3 shield's empty bar) | needs a game run | `widget_legacy_meter` |
 | A health pack in a real level | none in retail maps; needs a converted map or a Forge-placed type 5 | `eqip` `+0x12c` |
-| The Elite's HUD: the meter is `ammo_meter`'s blue beside the Elite's purple shield | open | `hud_kit_core::walk::vitality_colour` |
 | The cut-offs (half, a quarter) are the meter's own: Halo 1's `unhi` cut-offs are not read | open | `hud_kit_core::walk` |
 | Converted AI bodies regenerating | open: the character vitality block decides; the hold is for players | `health::hold` |
 | Network | the hold runs where the sim runs (host); a client predicts retail's rule and is corrected. Not checked | `health.rs` |
