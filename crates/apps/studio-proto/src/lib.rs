@@ -81,6 +81,14 @@ pub mod method {
     /// (docs/apps/studio/studio-agent.md, "Fence 3: the scope").
     pub const SESSION_BIND: &str = "session.bind";
     pub const LOG: &str = "session.log";
+    /// Take or decline the safe start offered after a run that did not end
+    /// (docs/apps/studio/frame.md, "The session and a safe start").
+    pub const SESSION_SAFE_START: &str = "session.safe_start";
+    /// Get Started: the install state and what Continue would reopen, and
+    /// whether it checks out (docs/apps/studio/home.md, "Get Started").
+    pub const GET_STARTED_READ: &str = "get_started.read";
+    /// Get Started's Continue: check the held session, then reopen it.
+    pub const GET_STARTED_CONTINUE: &str = "get_started.continue";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
@@ -95,6 +103,8 @@ pub mod method {
     pub const JOB_LOG: &str = "job.log";
     /// Preview, run, inspect or cancel a local device recipe.
     pub const DEVICE_BUILD: &str = "device.build";
+    /// The devices and game content Device builds can pick from.
+    pub const DEVICES_LIST: &str = "devices.list";
 
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";
@@ -116,8 +126,8 @@ pub mod method {
     /// Each BSP's lightmap on disk, the bake's state and the World's
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
-    /// The Lightmaps window (Content > Lightmaps): open, close, its Bake
-    /// confirm and the World's shading.
+    /// The lightmaps in the World (Content > Lightmaps): show the
+    /// Environment tool's Bake section, and the World's shading.
     pub const LIGHTING_VIEW: &str = "lighting.view";
 
     pub const DOC_LIST: &str = "doc.list";
@@ -218,7 +228,7 @@ pub mod method {
     pub const CHAIN_FORWARD: &str = "chain.forward";
     pub const CHAIN_CLOSE: &str = "chain.close";
     pub const CHAIN_LAYOUT: &str = "chain.layout";
-    // Where each panel sits: read the dock, set a preset, move a panel
+    // The fixed regions: the side panel, its width, the drawer, the World tool
     // (api/layout.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
     pub const LAYOUT_GET: &str = "layout.get";
     pub const LAYOUT_SET: &str = "layout.set";
@@ -245,6 +255,9 @@ pub mod method {
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
     pub const WORLD_SUN: &str = "world.sun";
     pub const BENCH_ENGINE: &str = "bench.engine";
+    // The Engine pages' live reads of the paired game: Session, Rendering
+    // and Objects (api/bench.rs; docs/apps/studio/frame-world.md, "Engine pages").
+    pub const ENGINE_LIVE: &str = "engine.live";
     // The Light bench's volumetric clouds panel (api/world.rs;
     // docs/apps/studio/benches.md, G5): the paired game's `clouds.*`
     // `render.param` parameters, read and set live.
@@ -288,6 +301,14 @@ pub mod method {
     pub const ENV_SUN: &str = "env.sun";
     pub const ENV_SKY: &str = "env.sky";
     pub const ENV_TAB: &str = "env.tab";
+    // The 3D sky's preset library (api/sky.rs; docs/apps/studio/sky-library.md):
+    // every preset, its draft, live on the worn sky, saved into a local package.
+    pub const SKY_LIST: &str = "sky.list";
+    pub const SKY_GET: &str = "sky.get";
+    pub const SKY_SET: &str = "sky.set";
+    pub const SKY_REVERT: &str = "sky.revert";
+    pub const SKY_SAVE: &str = "sky.save";
+    pub const SKY_NEW: &str = "sky.new";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -352,6 +373,9 @@ pub mod method {
     pub const STRINGS_LIST: &str = "strings.list";
     pub const STRINGS_SET: &str = "strings.set";
     pub const STRINGS_RESET: &str = "strings.reset";
+    pub const STRINGS_DRAFT_LIST: &str = "strings.draft.list";
+    pub const STRINGS_DRAFT_SAVE: &str = "strings.draft.save";
+    pub const STRINGS_DRAFT_DISCARD: &str = "strings.draft.discard";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
@@ -545,6 +569,13 @@ pub mod method {
     pub const VARIANTS_USE: &str = "variants.use";
     pub const VARIANTS_TARGET: &str = "variants.target";
     pub const VARIANTS_PICKER: &str = "variants.picker";
+    // Game content and the game type page (docs/apps/studio/game-setup.md;
+    // api/game_setup.rs).
+    pub const GAME_CONTENT_LIST: &str = "game_content.list";
+    pub const GAME_CONTENT_OPEN: &str = "game_content.open";
+    pub const GAME_TYPE_STATUS: &str = "game_type.status";
+    pub const GAME_TYPE_LENS: &str = "game_type.lens";
+    pub const GAME_TYPE_SAVE: &str = "game_type.save";
     pub const MAP_NEW: &str = "map.new";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
@@ -634,6 +665,7 @@ pub mod method {
     pub const GAME_DISCONNECT: &str = "game.disconnect";
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
+    pub const GAME_DEBUG_DROP_LINK: &str = "game.debug.drop_link";
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";
     pub const GAME_CONTROL: &str = "game.control";
@@ -759,6 +791,9 @@ pub mod method {
     pub const BLOCKOUT_MEASURE: &str = "blockout.measure";
     pub const BLOCKOUT_GET: &str = "blockout.get";
     pub const BLOCKOUT_BUILD: &str = "blockout.build";
+    pub const STRUCTURE_IMPORT: &str = "structure.import";
+    pub const STRUCTURE_GET: &str = "structure.get";
+    pub const STRUCTURE_EXPORT: &str = "structure.export";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";
@@ -959,6 +994,18 @@ pub mod method {
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";
     pub const CINE_SET: &str = "cine.set";
+    // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
+    // editor's selection and pitch, and the paired game's preview
+    // (docs/apps/studio/camera-tracks.md).
+    pub const CAMERA_TRACK_READ: &str = "camera_track.read";
+    pub const CAMERA_TRACK_SET: &str = "camera_track.set";
+    pub const CAMERA_TRACK_NEW: &str = "camera_track.new";
+    pub const CAMERA_TRACK_IMPORT: &str = "camera_track.import";
+    pub const CAMERA_TRACK_CHECK: &str = "camera_track.check";
+    pub const CAMERA_TRACK_ASSIGN: &str = "camera_track.assign";
+    pub const CAMERA_TRACK_SELECT: &str = "camera_track.select";
+    pub const CAMERA_TRACK_SCRUB: &str = "camera_track.scrub";
+    pub const CAMERA_TRACK_PREVIEW: &str = "camera_track.preview";
     // The main menu's screens as elements (docs/apps/studio/main-menu.md).
     pub const MENU_READ: &str = "menu.read";
     pub const MENU_SET: &str = "menu.set";
@@ -967,6 +1014,12 @@ pub mod method {
     pub const FILM_OPEN: &str = "film.open";
     pub const FILM_CONTROL: &str = "film.control";
     pub const SCREENSHOTS_LIST: &str = "screenshots.list";
+    // Theater's saved clips of a film (docs/apps/studio/films.md, "Clips").
+    pub const FILMS_CLIPS_LIST: &str = "films.clips.list";
+    pub const FILMS_CLIPS_OPEN: &str = "films.clips.open";
+    pub const FILMS_CLIPS_ADD: &str = "films.clips.add";
+    pub const FILMS_CLIPS_RENAME: &str = "films.clips.rename";
+    pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";

@@ -124,6 +124,19 @@ fn a_water_look_no_decode_covers_is_refused() {
     assert!(build("w", &depth, &floats, &textures, &animated).unwrap_err().contains("globalshape_infuence_depth"));
 }
 
+/// The displacement array's translation (Sierra 117's rivers, types 5
+/// and 6) is the main wave's scroll, not a loss.
+#[test]
+fn a_displacement_array_translation_scrolls_the_main_wave() {
+    let (picks, floats, textures, mut animated) = riverworld();
+    animated.push(Animated { parameter: "wave_displacement_array".into(), kind: 5, period: 30.0, from: 0.0, to: 1.0 });
+    animated.push(Animated { parameter: "wave_displacement_array".into(), kind: 6, period: 40.0, from: 0.0, to: -1.0 });
+    let (l, _, losses) = build("w", &picks, &floats, &textures, &animated).unwrap();
+    assert!(losses.is_empty(), "{losses:?}");
+    assert_eq!(l.params[param::DISPLACEMENT_SCROLL..param::DISPLACEMENT_SCROLL + 2], [1.0 / 30.0, -1.0 / 40.0]);
+    assert_eq!(l.params[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2], [-1.0 / 30.0, 1.0 / 20.0], "the aux wave keeps its own");
+}
+
 /// An animated value the water does not read is named, not dropped.
 #[test]
 fn an_animated_value_the_water_does_not_read_is_named() {

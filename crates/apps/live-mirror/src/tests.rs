@@ -198,3 +198,26 @@ fn cameras_come_from_the_left_capture_unblended() {
     assert_eq!(store.at_tick(2).unwrap().cameras, b.cameras);
     assert_eq!(store.sample(start, true).unwrap().cameras, b.cameras);
 }
+
+#[test]
+fn a_first_delta_is_refused_not_unwrapped() {
+    let mut store = Store::new(30.0, 1).unwrap();
+    let (a, b) = (world(1.0), world(2.0));
+    let err = store
+        .apply(&frame(1, 5, 1, Some(&a), &b), Instant::now())
+        .unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert!(store.sample(Instant::now(), true).is_none());
+}
+
+#[test]
+fn a_blend_with_no_orientation_keeps_the_left_one() {
+    let mut a = world(0.0).objects[0];
+    let b = Object {
+        forward: [0.0, 1.0, 0.0],
+        ..a
+    };
+    let (forward, up) = (a.forward, a.up);
+    blend(&mut a, &b, f32::NAN, 0.1);
+    assert_eq!((a.forward, a.up), (forward, up));
+}

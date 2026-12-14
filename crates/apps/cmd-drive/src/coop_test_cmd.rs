@@ -61,6 +61,7 @@ static HELP_TEST: Help = Help {
         ("--server-port <N>", "the in-process Live server's port (default 8075)"),
         ("--extras", "install the map pack and Halo 1 into each game's data"),
         ("--fresh", "forget the server and the accounts, not the game data"),
+        ("--own-data", "each game imports into its own data folder (about 100 GB each with --extras) instead of sharing the main data folder's imports"),
         ("--dry-run", "print what would run and start nothing"),
         ("-- <PLAY ARGS>", "everything after is passed to `h2 play`"),
     ],
@@ -136,6 +137,9 @@ pub struct Opts {
     pub pad_on_guest: bool,
     pub extras: bool,
     pub fresh: bool,
+    /// The data folder whose imported games every game shares
+    /// ([`link_shared`]); `None` with `--own-data`.
+    pub shared: Option<PathBuf>,
     pub dry_run: bool,
     pub play_args: Vec<String>,
 }
@@ -182,6 +186,7 @@ pub fn parse(
     let mut pad_on_guest = false;
     let mut extras = false;
     let mut fresh = false;
+    let mut own_data = false;
     let mut dry_run = false;
     let mut play_args = Vec::new();
     while let Some(a) = it.next() {
@@ -232,6 +237,7 @@ pub fn parse(
             },
             "--extras" => extras = true,
             "--fresh" => fresh = true,
+            "--own-data" => own_data = true,
             "--dry-run" => dry_run = true,
             "--" => {
                 play_args.extend(it.by_ref());
@@ -256,9 +262,11 @@ pub fn parse(
     if port == 0 || last > 65535 {
         bail!("--port {port}: the games need {port} to {last}");
     }
+    let app = host_dirs::data_dir(host, |name| env(name).map(Into::into));
+    let shared = if own_data { None } else { app.as_ref().map(|a| a.join("data")) };
     let root = match root {
         Some(r) => r,
-        None => host_dirs::data_dir(host, |name| env(name).map(Into::into))
+        None => app
             .context("application data directory is unavailable; pass --root")?
             .join("coop-test"),
     };
@@ -279,6 +287,7 @@ pub fn parse(
         pad_on_guest,
         extras,
         fresh,
+        shared,
         dry_run,
         play_args,
     }))
@@ -358,6 +367,11 @@ pub fn plan(opts: &Opts, server: &str, ip: Ipv4Addr, sockets: &Path) -> Vec<Game
             if opts.drive {
                 env.push(("H2_UI_WATCH".into(), "1".into()));
             }
+            if opts.game != Title::Halo3 {
+                // Halo 3's import is the largest by far; a run of another
+                // game has no use for it.
+                env.push(("H2_HALO3".into(), "0".into()));
+            }
             if host && tags.len() > 2 {
                 // Past two players the host's co-op limit must let them in
                 // (coop.max_players); guests take the host's limit.
@@ -392,18 +406,96 @@ pub fn window_title(tag: &str, host: bool) -> String {
     format!("Halo 2 — {tag} ({})", if host { "host" } else { "guest" })
 }
 
-/// This Mac's LAN address (the one a packet to the internet would leave
-/// from), else loopback.
+/// This Mac's LAN address: the one a packet to the internet would leave
+/// from, when a datagram sent to it arrives. A VPN's tunnel address (a
+/// default route through utun) swallows datagrams sent to itself, so the
+/// games could never reach each other; then the first broadcast
+/// interface's address that does deliver. Else loopback (which Halo
+/// treats as in-process, so co-op won't join; the test says so).
 fn lan_ip() -> Ipv4Addr {
-    (|| {
+    let default = (|| {
         let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
         s.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
         match s.local_addr().ok()? {
             std::net::SocketAddr::V4(a) => Some(*a.ip()),
             _ => None,
         }
-    })()
-    .unwrap_or(Ipv4Addr::LOCALHOST)
+    })();
+    if let Some(ip) = default.filter(|ip| delivers_to_itself(*ip)) {
+        return ip;
+    }
+    if let Some(ip) = broadcast_ips().into_iter().find(|ip| delivers_to_itself(*ip)) {
+        if let Some(d) = default {
+            eprintln!(
+                "coop test: datagrams to the default route's {d} never arrive (a VPN tunnel?); \
+                 the games use {ip}"
+            );
+        }
+        return ip;
+    }
+    eprintln!("coop test: no LAN address delivers to itself; using loopback");
+    Ipv4Addr::LOCALHOST
+}
+
+/// Whether a datagram sent to `ip` from `ip` arrives.
+fn delivers_to_itself(ip: Ipv4Addr) -> bool {
+    let Ok(s) = UdpSocket::bind((ip, 0)) else {
+        return false;
+    };
+    let Ok(at) = s.local_addr() else { return false };
+    if s.set_read_timeout(Some(Duration::from_millis(300))).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 8];
+    for _ in 0..3 {
+        if s.send_to(b"coop", at).is_err() {
+            return false;
+        }
+        if matches!(s.recv_from(&mut buf), Ok((4, from)) if from == at) {
+            return true;
+        }
+    }
+    false
+}
+
+/// IPv4 addresses of interfaces that are up, broadcast and not loopback or
+/// point-to-point (Wi-Fi and Ethernet, not tunnels).
+#[cfg(unix)]
+fn broadcast_ips() -> Vec<Ipv4Addr> {
+    let mut out = Vec::new();
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs fills `list`, walked read-only and freed once.
+    unsafe {
+        if libc::getifaddrs(&mut list) != 0 {
+            return out;
+        }
+        let mut at = list;
+        while !at.is_null() {
+            let i = &*at;
+            let flags = i.ifa_flags as libc::c_int;
+            let wanted = flags & libc::IFF_UP != 0
+                && flags & libc::IFF_BROADCAST != 0
+                && flags & (libc::IFF_LOOPBACK | libc::IFF_POINTOPOINT) == 0;
+            if wanted
+                && !i.ifa_addr.is_null()
+                && (*i.ifa_addr).sa_family as libc::c_int == libc::AF_INET
+            {
+                let sin = &*(i.ifa_addr as *const libc::sockaddr_in);
+                let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+                if !ip.is_link_local() && !out.contains(&ip) {
+                    out.push(ip);
+                }
+            }
+            at = i.ifa_next;
+        }
+        libc::freeifaddrs(list);
+    }
+    out
+}
+
+#[cfg(not(unix))]
+fn broadcast_ips() -> Vec<Ipv4Addr> {
+    Vec::new()
 }
 
 /// A shell line for `game` (for the plan and the user to rerun one game).
@@ -539,6 +631,11 @@ fn test(opts: Opts) -> Result<()> {
         .map(Path::to_path_buf)
         .unwrap_or_else(std::env::temp_dir);
     let games = plan(&opts, &server, ip, &sockets);
+    if let Some(shared) = &opts.shared && !opts.dry_run {
+        for g in &games {
+            link_shared(shared, &g.data)?;
+        }
+    }
     let target = resolve_target(&opts, &games[0].data)?;
     let exe_s = exe.display().to_string();
     if opts.dry_run {
@@ -960,6 +1057,19 @@ impl Drive {
                     )?,
                 }
             }
+            if self.drivers[i].wants_rows()
+                && now.saturating_sub(self.campaign_at[i]) >= CAMPAIGN_READ_MS
+            {
+                self.campaign_at[i] = now;
+                match self.read_rows(i, game) {
+                    Ok(Some(r)) => self.drivers[i].rows(now, r),
+                    Ok(None) => {}
+                    Err(e) => sup.note(
+                        i,
+                        &format!("coop-drive: {}: ui.audit failed: {e:#}", game.tag),
+                    )?,
+                }
+            }
             if let Some(p) = self.drivers[i].poll(now) {
                 let line = self.drivers[i].press_line(&p);
                 sup.note(i, &line)?;
@@ -985,6 +1095,24 @@ impl Drive {
             Err(e) => {
                 self.clients[i] = None;
                 bail!("ui.campaign: {e}");
+            }
+        }
+    }
+
+    /// The focused list of the game's `ui.audit`, for its lobby level pick.
+    fn read_rows(
+        &mut self,
+        i: usize,
+        game: &Game,
+    ) -> Result<Option<crate::bots_drive::map::Rows>> {
+        let c = self.client(i, game)?;
+        match c.call(agent_proto::method::UI_AUDIT, serde_json::json!({})) {
+            Ok(v) => Ok(Some(
+                crate::bots_drive::map::rows_from_audit(&v).unwrap_or_default(),
+            )),
+            Err(e) => {
+                self.clients[i] = None;
+                bail!("ui.audit: {e}");
             }
         }
     }
@@ -1330,3 +1458,67 @@ mod help_tests {
         cli_help::assert_help_documented!([super::HELP_TEST, super::HELP_VERDICT], PLAY_ARGS);
     }
 }
+
+/// What each game keeps for itself in its own data folder: its disk and
+/// cache partitions (two games on one `disk/Partition5` corrupt it), its
+/// profile and saves, films, logs and settings. Everything else (the
+/// imported games, maps, packages, nav meshes and their stamps) is a link
+/// into `shared`, so the games share one import and the main game's.
+pub const OWN: &[&str] = &[
+    "disk",
+    "metadata",
+    "cloud-saves",
+    "films",
+    "logs",
+    "screenshots",
+    "settings.toml",
+    "jobs",
+    "studio",
+    "h2-editor.ini",
+];
+
+/// Links `data`'s shared entries to `shared`'s (see [`OWN`]). The shared
+/// folder's top-level folders and stamp files are linked by name, the ones
+/// an import makes too, so an import in any game lands in `shared` once.
+/// An entry already in `data` that is not a link is left alone and named.
+pub fn link_shared(shared: &Path, data: &Path) -> Result<()> {
+    fs::create_dir_all(shared).with_context(|| format!("making {}", shared.display()))?;
+    fs::create_dir_all(data).with_context(|| format!("making {}", data.display()))?;
+    let mut names: Vec<String> = SHARED_DIRS.iter().map(|s| s.to_string()).collect();
+    for e in fs::read_dir(shared)?.flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    for n in names.iter().filter(|n| !OWN.contains(&n.as_str()) && !n.starts_with('.')) {
+        let at = data.join(n);
+        let to = shared.join(n);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => continue,
+            Ok(_) => {
+                eprintln!(
+                    "coop test: {} is its own copy, not shared; remove it to share {}",
+                    at.display(),
+                    to.display()
+                );
+                continue;
+            }
+            Err(_) => {}
+        }
+        if SHARED_DIRS.contains(&n.as_str()) && !to.exists() {
+            fs::create_dir_all(&to)?;
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&to, &at)
+            .with_context(|| format!("linking {} to {}", at.display(), to.display()))?;
+    }
+    Ok(())
+}
+
+/// The folders an import writes, linked even before the main data folder
+/// has them, so the first import lands there.
+const SHARED_DIRS: &[&str] = &[
+    "tags", "maps", "campaigns", "h1", "h3", "bots", "packages", "lightmaps", "materials",
+    "updates", "game-variants", "disc", "finish", "workspace", "ark", "voices", "sunlight",
+];

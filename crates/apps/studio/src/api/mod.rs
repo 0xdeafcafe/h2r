@@ -38,6 +38,7 @@ mod bitmaps;
 mod card;
 pub(crate) mod blockout;
 mod blockout_doc;
+mod structure;
 mod blockout_edit;
 mod plan;
 mod concepts;
@@ -102,6 +103,7 @@ mod world;
 mod light_tools;
 mod physics_lab;
 mod environment;
+mod sky;
 mod place;
 mod water;
 mod inspect;
@@ -131,6 +133,7 @@ mod director;
 mod playlists;
 mod playtest;
 mod scenario;
+pub(crate) mod camera_track;
 pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
 pub(crate) mod encounters;
@@ -293,9 +296,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::STATUS,
-        "The editor: protocol, window or headless, the tool shown, the source and every document",
+        "The editor: protocol, window or headless, the tool shown, the source, every document, and the safe start on offer after a run that did not end (null when none; held: a session waits for Restore)",
         "{}",
-        r#"{"protocol":"integer","window":"boolean","tool":"string","source":"string|null","docs":"[doc.list entry]"}"#,
+        r#"{"protocol":"integer","window":"boolean","tool":"string","source":"string|null","docs":"[doc.list entry]","safe_start":"null|{held:boolean}"}"#,
         "null",
     ),
     def(
@@ -318,6 +321,27 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"last?":"integer (default 20)"}"#,
         r#"[{"at":"number","error":"boolean","text":"string"}]"#,
         r#"{"last":5}"#,
+    ),
+    def(
+        m::SESSION_SAFE_START,
+        "Answer the safe start Studio offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        r#"{"choice":"safe|restore"}"#,
+        r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
+        r#"{"choice":"safe"}"#,
+    ),
+    def(
+        m::GET_STARTED_READ,
+        "Get Started as the window shows it: whether it is showing (home), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off and the parts left out. continue is null when no session is held",
+        "{}",
+        r#"{"home":"boolean","content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string]}","continue_failed":"string|null"}"#,
+        "{}",
+    ),
+    def(
+        m::GET_STARTED_CONTINUE,
+        "Get Started's Continue: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "{}",
+        r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
+        "{}",
     ),
     def(
         m::SOURCE_OPEN,
@@ -692,17 +716,17 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LAYOUT_GET,
-        "Where each panel of the window sits (the workspace in front: map or repository). The tree of places and splits (`tree`: `tabs` with the `active` one, or `split` across or down with its `ratio` and whether it `follows_window`), the panels that `floating` with their rects, those `closed`, and each panel's `state` (docked or floating), `open`, the panels it shares a place `with`, whether it was `shown` in the last frame and its `rect` there. Every panel of the Window menu is listed: world, library (the Tags home), inspector, outliner, tags (the scenario's), environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics, console, problems, jobs, patches, imports",
+        "The window's three fixed regions for the workspace in front (map or repository): the main region (world or library, the Tags home), the side panel (the inspector or a World tool: outliner, tags, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window), and the drawer under both (`drawer`: console, problems, jobs, patches or imports, null when closed; `drawer_height`, null for the default share). `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null follows the share). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`. Nothing floats and nothing moves between regions",
         "{}",
-        r#"{"workspace":"map|repository","locked":"boolean","presets":"[string]","tree":"node","floating":"[{panel,rect}]","closed":"[string]","panels":"[{id,label,state,open,shown,with,rect}]"}"#,
+        r#"{"workspace":"map|repository","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
         "null",
     ),
     def(
         m::LAYOUT_SET,
-        "Set the layout, as the Workspace and Window menus and a drag of a tab do. `preset` puts both workspaces back to default, mapping (the viewport large, the Outliner and the scenario's tags at its right) or content; then `move` puts a panel as a tab beside another (`tab`), split beside it (`left_of`, `right_of`, `above`, `below`), along the window's edge (`window`: left, right, top, bottom) or floating (`float`: true or [x, y, w, h] in points); `close` hides a panel in its place and `open` shows it again there. REFUSED while the layout is locked, or for a move beside the panel itself or a panel that floats; a refused request changes nothing. Answers layout.get",
-        r#"{"preset?":"default|mapping|content","move?":{"panel":"string","tab?":"panel","left_of?":"panel","right_of?":"panel","above?":"panel","below?":"panel","window?":"left|right|top|bottom","float?":"true|[x, y, w, h]"},"open?":"panel","close?":"panel"}"#,
-        r#"{"workspace":"map|repository","locked":"boolean","presets":"[string]","tree":"node","floating":"[{panel,rect}]","closed":"[string]","panels":"[{id,label,state,open,shown,with,rect}]"}"#,
-        r#"{"preset":"mapping","move":{"panel":"tags","right_of":"outliner"}}"#,
+        "Set the layout, as the Workspace menu and the dividers do: `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` opens the drawer on one of its five panels (null closes it), `drawer_height` pins the drawer's height (null for the default share), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null follows the share). Any other key, the old preset, move, open and close among them, is INVALID_PARAMS naming these; REFUSED for a side or size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
+        r#"{"side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|patches|imports|null","drawer_height?":"number|null","world_mode?":"string","world_beside?":"boolean|null"}"#,
+        r#"{"workspace":"map|repository","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]"}"#,
+        r#"{"side":"left","drawer":"problems","world_mode":"environment"}"#,
     ),
     def(
         m::DOC_LIST,
@@ -769,9 +793,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_TABS,
-        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it)",
+        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (World pinned first), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
         "{}",
-        r#"{"front":"string|null","home":"boolean","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?,preview?,scope?}]"}"#,
+        r#"{"front":"string|null","home":"boolean","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
         "null",
     ),
     def(
@@ -790,16 +814,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, menu opens a command ribbon in this capture only. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"content|rules|engine","components?":"comfortable|compact"}"#,
-        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","windows":"[{name,rect,docked,transient}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, menu opens a command ribbon in this capture only. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"content|rules|engine","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
+        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
     def(
         m::SHELL_OPEN,
-        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `fields` a `tag:` asset opens as fields: its tab shows the field panel in place of its group's editor (`editor` field_panel and `fields` true on the tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab)",
-        r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","fields?":"boolean","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
-        r#"{"tab":"{doc,kind,title,tool,dirty,can_undo,can_redo,front,...}","front":"string|null","log":"[string]"}"#,
+        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `fields` a `tag:` asset opens as fields: its tab shows the field panel in place of its group's editor (`editor` field_panel and `fields` true on the tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab). `page` opens a page by its key, as shell.tabs lists it under frame.strip, and takes nothing else; it runs the menu rows' and the strip's own command, and there is one of each page, so a page already open comes forward: `home`, `world`, `tags`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `vr`, `films`, `packages`, `strings` and `fonts`, `ui` and `hud` (open with no screen or HUD in them), an open tab's key or id, or a tool document's name (`playlists`, `rules`, `game-setup`, `forge`, `package`) that opens it. None needs a game, headset or screen: each page says what it is missing. An unknown key is INVALID_PARAMS with the strip's keys; a page that cannot open now (World with no level) is REFUSED",
+        r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","fields?":"boolean","page?":"string (a page key from shell.tabs frame.strip, home, or a tool document's name)","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
+        r#"{"tab":"{doc,kind,title,tool,dirty,can_undo,can_redo,front,...}|null","front":"string|null","page?":"string (with page: the key in front)","home?":"boolean","frame?":"object (with page: as shell.tabs frame)","log":"[string]"}"#,
         r#"{"tag":"itmc:objects\\test\\kit"}"#,
     ),
     def(
@@ -811,9 +835,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CLOSE,
-        "Close a tab. A tool's document closes (refused over unsaved edits unless discard); a tag's tab closes and its edits stay the map's. The tab to its left comes to the front",
-        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)","discard?":"boolean"}"#,
-        r#"{"closed":"boolean","front":"string|null","log":"[string]"}"#,
+        "Close a tab. A tool's document closes (refused over unsaved edits unless discard); a tag's tab closes and its edits stay the map's. Closing the front tab brings forward the tab used most recently, then World, then Home; a tab behind the front closes without moving it. `world` is refused: World is pinned, and the scenario closes as `map`. A link page's key (`session`, `devices`, `films`, ...) as doc, tab or page takes it out of the strip, as its Close page does; the page under it shows again",
+        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)","page?":"string (a link page's key)","discard?":"boolean"}"#,
+        r#"{"closed":"boolean","front?":"string|null","page?":"string (a link page closed: the key in front)","frame?":"object","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
@@ -1472,6 +1496,7 @@ impl Api {
         let p = P(&params);
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
+            "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods),
@@ -1551,7 +1576,9 @@ impl Api {
                 "tool": tool_name(app.tool),
                 "source": app.source().map(|s| s.path().display().to_string()),
                 "docs": docs::list(app),
+                "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             })),
+            m::SESSION_SAFE_START => safe_start(app, p),
             m::METHODS => methods_list(&self.methods(), p),
             // A grant is checked on the agent listener (`scope::gate`).
             // Here it binds nothing: a client that meant to bind has the
@@ -1902,6 +1929,52 @@ impl Api {
     pub fn frame_waiting(&self) -> usize {
         self.frame_waits.len()
     }
+}
+
+/// `get_started.read` and `get_started.continue`: Get Started's state and
+/// its Continue (`ui/workspace/get_started.rs`, `app/restore.rs`).
+fn get_started(app: &mut App, method: &str) -> Reply {
+    match method {
+        m::GET_STARTED_READ => Ok(json!({
+            "home": app.frame.home,
+            "content": app.content_summary().json(),
+            "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
+            "continue": app.continue_check().map(|plan| plan.json()),
+            "continue_failed": app.continue_failed(),
+        })),
+        m::GET_STARTED_CONTINUE => {
+            let plan = app.continue_session().map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({"continue": plan.json(), "home": app.frame.home, "tool": tool_name(app.tool)}))
+        }
+        _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
+    }
+}
+
+/// `session.safe_start`: Get Started's Start safe ([`App::keep_safe_start`]) or
+/// Restore last session ([`App::restore_after_crash`]).
+fn safe_start(app: &mut App, p: &P) -> Reply {
+    let choice = p.str("choice")?;
+    if !matches!(choice, "safe" | "restore") {
+        return Err(err(code::INVALID_PARAMS, "choice is safe or restore"));
+    }
+    if app.frame.safe_start.is_none() {
+        return Err(err(
+            code::REFUSED,
+            "no safe start is on offer: Studio offers one only after a run that did not end",
+        ));
+    }
+    let restored = if choice == "safe" {
+        app.keep_safe_start();
+        false
+    } else {
+        app.restore_after_crash().map_err(|why| err(code::REFUSED, why))?
+    };
+    Ok(json!({
+        "choice": choice,
+        "restored": restored,
+        "tool": tool_name(app.tool),
+        "home": app.frame.home,
+    }))
 }
 
 /// `session.methods`: the methods named by `prefix` and `match`, whole or

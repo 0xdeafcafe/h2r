@@ -45,6 +45,7 @@ pub(crate) static INDEX: Index = Index {
             rows: &[
                 ("maps", "list the maps on the disc; `maps install` writes content offers"),
                 ("tags MAP", "list a map's tags; `tags extract|build` is the tag repository"),
+                ("cache export|check MAP", "export a map for retail Xbox, this engine or MCC"),
                 ("tag MAP NAME", "decode one tag"),
                 ("ui MAP SCREEN", "print a UI screen's widget tree"),
                 ("bitmap MAP TAG", "decode a bitmap tag to PNG"),
@@ -418,7 +419,7 @@ mod tests {
             "extract", "extract-xbe", "info", "ls", "lift", "emit", "analyze", "fpstats", "symbols", "disasm",
             "graph", "port", "ghidra", "pogo", "flood-pod", "firefight", "forge", "package", "testmap", "rules",
             "variants", "collision", "object", "strings", "effect", "lights", "shader", "hs", "extract-shaders",
-            "superbounce", "siege", "hud", "sandbox", "map", "h1", "render-census", "profile", "bench", "complete",
+            "superbounce", "siege", "hud", "sandbox", "map", "cache", "h1", "render-census", "profile", "bench", "complete",
         ] {
             assert!(listed.contains(word), "`{word}` is not in the h2 command list");
         }

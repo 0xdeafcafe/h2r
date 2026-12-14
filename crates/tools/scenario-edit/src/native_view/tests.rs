@@ -1354,7 +1354,7 @@ fn the_preview_shapes_face_outward() {
     let facing = |sec: &SectionInput| {
         let mut out = 0usize;
         for t in &sec.parts[0].triangles {
-            let [a, b, c] = (*t).map(|i| sec.positions[usize::from(i)]);
+            let [a, b, c] = (*t).map(|i| sec.positions[i as usize]);
             let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
             let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
             let n = [
@@ -1367,14 +1367,14 @@ fn the_preview_shapes_face_outward() {
                 (a[1] + b[1] + c[1]) / 3.0,
                 (a[2] + b[2] + c[2]) / 3.0,
             ];
-            let outward = sec.normals[usize::from(t[0])];
+            let outward = sec.normals[t[0] as usize];
             let dir = if sec.positions.len() == 4 { outward } else { mid };
             let dot = n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2];
             // A pole's triangles have no area: they face nowhere.
             if dot < -1e-7 {
                 out += 1;
             }
-            assert!(t.iter().all(|&i| usize::from(i) < sec.positions.len()));
+            assert!(t.iter().all(|&i| (i as usize) < sec.positions.len()));
         }
         out
     };
@@ -1629,7 +1629,7 @@ fn dropped_by_cause(map: &str) -> BTreeMap<(u8, &'static str), usize> {
     let count = load::scenario_bsps(&mut map).map_or(0, |b| b.len());
     let mut out = BTreeMap::new();
     for index in 0..count {
-        let loaded = load::load_world(&mut map, &mut Files(&mut files), index).unwrap();
+        let loaded = load::load_world(&mut map, &mut Files(&mut files), index, None).unwrap();
         let mut images = StageImages::new();
         let mut decoder = ScenePalette::decoder(Some(&palette));
         let mut view = layers_load::load(

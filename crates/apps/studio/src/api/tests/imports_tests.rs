@@ -155,45 +155,40 @@ fn lighting_lightmaps_reads_the_disk_and_the_shadings() {
     assert_eq!(r["view"]["shading"], "lightmap_density");
 }
 
-/// `lighting.view` opens and closes the Lightmaps window, asks and drops
-/// its Bake confirm, sets the shading, and says what the game was told
-/// (nothing with no game).
+/// `lighting.view` shows the World's Environment tool on its Bake section
+/// (the lightmaps' home, with no window of their own), sets the shading,
+/// and says what the game was told (nothing with no game). The Bake
+/// confirm is lighting.bake's.
 #[test]
-fn lighting_view_drives_the_lightmaps_window() {
-    let t = Temp::new("lightmaps-window");
+fn lighting_view_shows_the_bake_section_in_the_world() {
+    let t = Temp::new("lightmaps-section");
     let mut app = app(&t);
     let mut api = Api::new();
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({}));
-    assert_eq!((v["open"].clone(), v["confirm"].clone(), v["shading"].clone()), (json!(false), json!(false), json!("game")));
+    assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(false), json!("game")));
+    assert!(v.get("confirm").is_none());
     assert_eq!(v["game"], json!({"told": null, "mode": null}));
-    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
+    for bad in [json!({"confirm": true}), json!({"open": false}), json!({"shading": "nope"})] {
+        assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    // The side panel the session kept hidden shows the section.
+    let index = app.dock_index();
+    app.frame.docks[index].side_hidden = true;
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true, "shading": "lightmap"}));
     assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(true), json!("lightmap")));
     assert_eq!(app.lighting.id(), "lightmap");
-    // The open map ships its own lighting: no Bake to confirm.
-    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
-    // Made a custom map (as File > New map writes one), it bakes.
-    let map = app.light_bake_map(None).unwrap_or_else(|| {
-        // No level named: the paired game's map is the window's.
-        app.pairing.engine.cloud_layer = Some(json!({"map": "courtyard"}));
-        "courtyard".to_owned()
-    });
-    crate::app::light_bake::gate::studio_map(&t.path("data"), &map);
-    app.package_sets.changed();
-    let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"confirm": true}));
-    assert_eq!(v["confirm"], true);
-    let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": false}));
-    assert_eq!((v["open"].clone(), v["confirm"].clone()), (json!(false), json!(false)));
-    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"shading": "nope"}))), code::INVALID_PARAMS);
-    // Content > Lightmaps is the same open, and brings the World forward.
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
+    assert_eq!(app.env_tab.now, "bake");
+    assert!(app.frame.docks[app.dock_index()].side_open());
+    // Content > Lightmaps is the same, and brings the World forward.
+    app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
     app.frame.home = true;
     app.dispatch(crate::app::Action::OpenLightmaps);
-    assert!(app.lightmaps_view.open);
+    assert!(app.lightmaps_shown());
     assert!(!app.frame.home, "the World is in front of Home");
-    call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": false}));
-    app.frame.home = true;
-    call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true}));
-    assert!(!app.frame.home, "lighting.view opens it the same way");
+    // With no level, there is nothing to show.
+    let mut blank = App::new();
+    assert_eq!(code_of(api.call(&mut blank, m::LIGHTING_VIEW, json!({"open": true}))), code::REFUSED);
 }
 
 /// The Bake button asks first: `ask` does what the click does and starts

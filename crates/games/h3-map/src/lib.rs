@@ -16,7 +16,8 @@
 //! (`docs/games/h3/materials.md`). [`sound`] reads a `snd!` through the
 //! `ugh!` gestalt to its permutations' bytes (`docs/games/h3/sound.md`).
 //! [`level_info`] reads a level's menu data (names, descriptions, picture)
-//! from the disc (`docs/games/h3/level-info.md`). [`biped`] reads the numbers Halo 3's biped step uses from a `bipd`, its
+//! from the disc (`docs/games/h3/level-info.md`). [`locale`] reads the
+//! language tables and the string lists that select their rows. [`biped`] reads the numbers Halo 3's biped step uses from a `bipd`, its
 //! `hlmt` damage information and the `matg` player blocks
 //! (`docs/games/h3/bipeds.md`). [`weapon`] reads the numbers Halo 3's weapon
 //! kinds use from a `weap`, a `proj` and the `matg` grenade slots
@@ -37,6 +38,7 @@ pub mod finder;
 pub mod font;
 mod header;
 pub mod level_info;
+pub mod locale;
 mod map;
 pub mod material;
 pub mod resource;
@@ -51,6 +53,8 @@ pub mod xenos;
 mod biped_tests;
 #[cfg(test)]
 mod level_info_tests;
+#[cfg(test)]
+mod locale_tests;
 #[cfg(test)]
 mod shader_tests;
 #[cfg(test)]

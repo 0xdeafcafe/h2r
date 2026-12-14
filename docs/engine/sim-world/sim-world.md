@@ -120,12 +120,10 @@ imports what the row reads from outside the stores (derived state in the
 world: `World::input`, a store's `env`) and `Seam::leave` writes what the
 guest's remaining readers take from it. The tests' seam does neither.
 
-The Havok shell and its callees work directly on the arena. Nested object
-writers refresh and flush each edit there (`sim_objects::writers`). The bridge
-normally scatters and refreshes objects once per call sequence, which can
-include sibling calls through one virtual slot. With grouping enabled, one
-scatter precedes the shell and one refresh follows it, even on error. Object
-comparison keeps per-sequence checks. The ledger counts each call.
+The Havok shell and its callees use the arena directly, where nested writers refresh and flush each edit (`sim_objects::writers`).
+The bridge normally scatters and refreshes objects once per call sequence, including sibling calls through one virtual slot.
+With grouping enabled, one scatter precedes the shell and one refresh follows it, even on error.
+Object comparison still checks each sequence and the ledger counts each call.
 
 The game store's import replaces every record, so the bridge's leave
 (`engine::game_seam::leave`, from `sim_bridge::tick::WorldSeam::leave`)
@@ -360,6 +358,7 @@ The object walks install first-person reload and weapon switch animations
 in the arena through `0x168896` and `0x166992`. On entry to the
 effects walk, `sim_bridge::tick::WorldSeam::enter` captures the block once
 after all three walks, including the update of newly spawned objects.
+
 The effects walk publishes that block before the first update. Later
 updates can reuse the guest copy when plain reads prove every byte still
 matches. A nested write or a refused comparison triggers a full publication.

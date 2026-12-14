@@ -15,7 +15,7 @@ use std::{
 
 // Small objects cost more to map and index on disk than to decode privately.
 pub(super) const MIN_BYTES: u64 = 64 << 10;
-const MAGIC: &[u8; 8] = b"H2BSP001";
+const MAGIC: &[u8; 8] = b"H2BSP002";
 const HEADER: usize = 96;
 const ALIGN: usize = 32;
 

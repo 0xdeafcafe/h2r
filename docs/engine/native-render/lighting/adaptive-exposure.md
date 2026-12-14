@@ -44,7 +44,7 @@ One `ExposureDoc` per map, the `"exposure"` object of `<data root>/environment/<
 |---|---|---|---|
 | `target` | log2 mean luminance of the frame | -8 to 0 | -2 |
 | `day_min`, `day_max` | stops | within +-6, min <= max | -0.5, 0.5 |
-| `night_min`, `night_max` | stops | within +-6, hold the day's band | -1, 3 |
+| `night_min`, `night_max` | stops | within +-6, hold the day's band | -1, 0.75 |
 | `rate` | share of the way to the target a tick (30 a second) moves | 0.001 to 0.2 | 0.02 |
 
 | Call | Does |

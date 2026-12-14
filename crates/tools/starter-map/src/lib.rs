@@ -46,7 +46,10 @@ pub mod build;
 pub mod coverage;
 pub mod template;
 
-pub use build::{BLOCKOUT_FILE, Built, Request, Written, build, open, write};
+pub use build::{
+    BLOCKOUT_FILE, Built, Mesh, RESTRUCTURED, Request, Written, build, build_over_with, build_with,
+    load_mesh, open, package_map, restructure, shader_of, write,
+};
 pub use coverage::Census;
 pub use template::{FlagKind, Kind, Mode, Template, Volume};
 

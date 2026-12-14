@@ -414,8 +414,9 @@ Not drawn: the red and blue powerups (orbs picked up with no prompt) and the
 deployable equipment (not converted, [weapons.md](../../games/h3/weapons.md)).
 
 **Pickup and swap rows.** A converted Halo 3 weapon carries no
-`pickup_message` or `swap_message` today (`h3_convert::arsenal` does not copy
-them, and the import converts no Halo 3 text), so there is no row yet to name
+`pickup_message` or `swap_message` (`h3_convert::arsenal` does not copy
+them; the import stores Halo 3's string lists, [import.md](../../games/h3/import.md#strings),
+but no route reads a weapon's rows from them), so there is no row yet to name
 the glyph in. `prompt_argument` is the argument the rows take, and the Halo 1
 sandbox's route (`h1_assets::text::multiplayer::PickupText`: an event `hmt `
 attached at `scnr +0x208`, its route keys written into the item's `+0xcc..+0xdc`

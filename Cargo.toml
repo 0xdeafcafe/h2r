@@ -33,6 +33,7 @@ license = "WTFPL"
 [workspace.dependencies]
 mem-watch = { path = "crates/runtime/mem-watch" }
 hs = { path = "crates/formats/hs" }
+jma = { path = "crates/formats/jma" }
 tags = { path = "crates/formats/tags" }
 tag-repo-build = { path = "crates/formats/tag-repo-build" }
 tag-writers = { path = "crates/formats/tag-writers" }
@@ -105,6 +106,8 @@ light-bake = { path = "crates/tools/light-bake" }
 host-dirs = { path = "crates/formats/host-dirs" }
 hostfs = { path = "crates/formats/hostfs" }
 mappack-layout = { path = "crates/formats/mappack-layout" }
+map-pc = { path = "crates/formats/map-pc" }
+pc-tags = { path = "crates/formats/pc-tags" }
 live-proto = { path = "crates/live/live-proto" }
 live-net = { path = "crates/live/live-net" }
 live-server = { path = "crates/live/live-server" }
@@ -211,6 +214,14 @@ opt-level = 2
 
 # The tracer's proof test walks a million rays through the CPU BVH.
 [profile.dev.package.light-bake]
+opt-level = 2
+
+# The structure import compiles a level's collision BSP and cuts its faces
+# into rooms (the starter-map disc tests); unoptimised that is half a minute
+# for a multiplayer level and minutes for a campaign one.
+[profile.dev.package.collision-build]
+opt-level = 2
+[profile.dev.package.structure-import]
 opt-level = 2
 
 # Small codec and checksum crates that tests push whole images and maps

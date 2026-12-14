@@ -25,9 +25,9 @@ mod inspect;
 mod layout;
 mod light;
 mod light_bake;
+mod mesh_ask;
 mod imports_panel;
 mod light_dialog;
-mod lightmaps_window;
 mod light_ab;
 mod light_inspect;
 mod physics_lab;
@@ -40,6 +40,7 @@ pub mod library;
 pub mod tag_tree;
 mod tags_side;
 mod source_view;
+pub(crate) mod camera_track;
 mod new_tag;
 mod new_map_dialog;
 mod dialog_sync;
@@ -71,6 +72,7 @@ mod package;
 mod package_bar;
 mod bring;
 mod patches;
+mod pending_edits;
 mod perf_overlay;
 mod pixels;
 mod play;
@@ -87,6 +89,12 @@ pub mod playtest;
 pub mod simulation;
 pub mod render_passes;
 pub mod bench;
+// The Engine pages of the running game: Session, Rendering and Objects
+// (`play::engine::live`). Each is a draw of `(ui, app)` a tab can host.
+pub mod engine_objects;
+pub mod engine_page;
+pub mod engine_rendering;
+pub mod engine_session;
 pub(crate) mod message;
 pub(crate) mod toast;
 pub mod engine;
@@ -615,10 +623,6 @@ impl Studio {
         if matches!(bar_command, Some(bar::Command::Devices)) {
             self.workspace.device_builds(app);
         }
-        // A document, map or tool took focus from the full-page workspace.
-        if !app.frame.home {
-            app.frame.devices = false;
-        }
         if let Some(target) = app.device_build.open_target.take() {
             self.workspace.open_target(app, target);
         }
@@ -658,7 +662,6 @@ impl Studio {
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
             asset_maker::window(ui, app);
             new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
-            lightmaps_window::window(ui, app, &mut self.map_list, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
         {
@@ -1199,6 +1202,10 @@ impl Studio {
                 self.window_menu_item(ui, app, item, actions);
             }
             ui.separator();
+            for item in [ImportMesh, ReplaceStructure, ExportStructure] {
+                self.window_menu_item(ui, app, item, actions);
+            }
+            ui.separator();
             self.tool_file_menu(ui, app, actions);
             ui.separator();
             let save = app.front_doc().and_then(|doc| app.doc_save_action(doc));
@@ -1210,6 +1217,7 @@ impl Studio {
             ) {
                 actions.extend(save);
             }
+            self.window_menu_item(ui, app, CloseScenario, actions);
             self.window_menu_item(ui, app, OpenPackage, actions);
             self.window_menu_item(ui, app, DeviceBuilds, actions);
             ui.separator();
@@ -1347,40 +1355,51 @@ impl Studio {
 
     /// Game setup's Skulls, Campaigns and Game variants pages (docs/apps/studio/game-setup.md):
     /// the page switch and the page's list, its cards or missions, and its
-    /// inspector.
+    /// inspector; or, while it shows Game content, the filters, the rows
+    /// and the selected row's detail.
     fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
         use crate::app::game_setup::SetupPage;
         let page = app.game_setup.page;
+        let content = app.game_setup.hub;
         let gs = &mut self.game_setup;
         frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| {
             game_setup::page_switch(ui, app, actions);
             match page {
+                _ if content => game_setup::content_filters(ui, app, actions),
                 SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
                 SetupPage::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
                 SetupPage::Variants => game_setup::variants_list(ui, app, gs, actions),
             }
         });
         frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match page {
+            _ if content => game_setup::content_rows(ui, app, actions),
             SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
             SetupPage::Variants => game_setup::variants_form(ui, app, actions),
         });
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match page {
+            _ if content => game_setup::content_detail(ui, app, actions),
             SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_inspector(ui, app, actions),
             SetupPage::Variants => game_setup::variants_inspector(ui, app, gs, actions),
         });
     }
 
-    /// The game type script editor over the whole bench.
+    /// The game type page over the whole bench: the lens switch, then the
+    /// script editor, the game type's variants or its map setup.
     fn rules_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect) {
-        let flags = if app.rules_view.enabled {
+        let flags = if app.rules_view.enabled && app.game_setup.game_type.lens == crate::app::game_setup::game_type::Lens::Script {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
         } else {
             WindowFlags::empty()
         };
+        let (fonts, dialogs, gs) = (&self.fonts, self.dialogs, &mut self.game_setup);
+        let mut actions = Vec::new();
         frame::pinned(ui.window(&self.keys.rules), r, flags)
-            .build(|| game_script::window(ui, app, &self.fonts, self.dialogs));
+            .build(|| game_script::game_type_page(ui, app, fonts, dialogs, gs, &mut actions));
+        for action in actions {
+            app.dispatch(action);
+        }
     }
 
     fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -1987,32 +2006,15 @@ impl Studio {
     }
 
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        mesh_ask::draw(ui, app);
         // Unsaved changes.
         if app.pending().is_some() && app.edits.picker.is_none() && !ui.is_popup_open(UNSAVED) {
             ui.open_popup(UNSAVED);
         }
         if let Some(_m) = controls::auto_dialog(ui, UNSAVED, None) {
-            if let Some(drafts) = app.pending_drafts() {
-                let restart = matches!(app.pending(), Some(Action::RestartStudio));
-                let width = controls::dialog_width(ui, 420.0);
-                ui.text("These drafts have unsaved changes.");
-                theme::bounded_list(ui, "##quit-drafts", width, theme::row_h(), drafts.len(), 8, || {
-                    for name in drafts {
-                        controls::note(ui, name, Some(theme::TEXT));
-                    }
-                });
-                let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-                ui.text_disabled("Cancel to save them in their editors.");
-                drop(wrap);
-                let label = if restart { "Discard and restart" } else { "Discard and quit" };
-                let (cancel, discard) = controls::action_group(ui, |row| {
-                    (row.ghost("Cancel", "quit-drafts-cancel"), row.button(label, theme::ButtonKind::Danger))
-                });
-                if cancel || ui.is_key_pressed(Key::Escape) {
-                    app.resolve(Answer::Cancel);
-                } else if discard {
-                    app.resolve(Answer::Discard);
-                }
+            // An exit or a map change: every unsaved edit, one list.
+            if app.pending_list().is_some() {
+                pending_edits::draw(ui, app);
                 if app.pending().is_none() {
                     ui.close_current_popup();
                 }
@@ -2055,6 +2057,12 @@ impl Studio {
             let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
             ui.text_disabled(format!("Save them before {what}?"));
+            // The other editors that hold unsaved changes: Discard here
+            // leaves them, and the prompt comes back for each.
+            let others = app.pending_tool().map(|t| app.other_dirty_names(t)).unwrap_or_default();
+            if !others.is_empty() {
+                ui.text_disabled(format!("Also unsaved: {}.", others.join(", ")));
+            }
             drop(wrap);
             ui.spacing();
             let answer = controls::action_group(ui, |row| {
@@ -2208,8 +2216,8 @@ fn menu_action(
 ) {
     let item = command.item(app);
     let label = match icon {
-        Some(icon) => format!("{icon} {}", item.label),
-        None => item.label.to_owned(),
+        Some(icon) => format!("{icon} {}", item.title()),
+        None => item.title(),
     };
     if ui.menu_item_enabled_selected_with_shortcut(
         label,

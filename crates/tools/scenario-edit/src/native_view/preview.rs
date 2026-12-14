@@ -1105,7 +1105,7 @@ pub fn sphere() -> SectionInput {
         }
     }
     let row = SPHERE_SEGMENTS + 1;
-    let at = |r: usize, k: usize| (r * row + k) as u16;
+    let at = |r: usize, k: usize| (r * row + k) as u32;
     let mut triangles = Vec::new();
     for r in 0..SPHERE_RINGS {
         for k in 0..SPHERE_SEGMENTS {
@@ -1276,7 +1276,7 @@ fn object_section<R: Read + Seek>(
             parts: vec![PartInput {
                 material: 0,
                 transparent: false,
-                triangles,
+                triangles: triangles.into_iter().map(|t| t.map(u32::from)).collect(),
             }],
             ..Default::default()
         },

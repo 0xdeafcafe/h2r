@@ -29,6 +29,18 @@ It:
    `live: playing as Alpha` (after any build into `--out`) the guests'
    windows, the same way with their own data. `--dry-run` prints these
    lines, variables included, and starts nothing.
+
+   Each game's data folder keeps only what is its own
+   (`coop_test_cmd::OWN`: `disk` and `metadata`, since two games on one
+   `disk/Partition5` corrupt it, `cloud-saves`, `films`, `logs`,
+   `settings.toml`). Everything else, the imported games, maps, packages,
+   nav meshes and their stamps, is a link into the main data folder
+   (`<app data>/data`, `coop_test_cmd::link_shared`), so the games share
+   one import with each other and with the main game. A folder already
+   copied into a game's data is left alone and named; remove it to share.
+   `--own-data` gives each game its own imports instead (about 100 GB a
+   game with `--extras` and Halo 3 on the disc). A run of Halo 1 or Halo 2 sets
+   `H2_HALO3=0` in every game, so it never imports Halo 3.
 4. Once the host is at its main menu (it asks the host's agent socket:
    `session.wait {"phase":"menu","map_ticks":60}`, up to 10 minutes),
    prints one line saying what to press next, for example:
@@ -184,7 +196,7 @@ Checked in the code, not by a run:
 
 | Shared thing | How the games keep apart |
 |---|---|
-| XNet ports | Base 31000 and 31010 (`--port`, 10 up per game) on `--ip` (this Mac's LAN address, else loopback). Each game binds base to base+6 (title channels +0, +1, +5, +6; QoS and the co-op ping +2; the co-op channel +4); `NetworkConfig::validate` wants bases 7 apart on one IP. `H2_XNET_LOOPBACK_PEERS` names the others for discovery. |
+| XNet ports | Base 31000 and 31010 (`--port`, 10 up per game) on `--ip` (this Mac's default-route address when a datagram sent to it arrives; else the first Wi-Fi or Ethernet address that delivers to itself, since a VPN's tunnel address swallows datagrams to itself and the games never find each other; else loopback). Each game binds base to base+6 (title channels +0, +1, +5, +6; QoS and the co-op ping +2; the co-op channel +4); `NetworkConfig::validate` wants bases 7 apart on one IP. `H2_XNET_LOOPBACK_PEERS` names the others for discovery. |
 | Data | `--data <root>/<gamertag>/data` each: profiles, settings, saves. |
 | Live account | `H2_LIVE_DIR` each: `accounts.json` and `play-accounts.json` (the one account handed to the game). Without it two games on one Mac write the same `play-accounts.json`, and the one that reads last may sign in as the other. |
 | The game image | One `--out` (default `$TMPDIR/h2boot`), read by both. Only the host may build it: the guests open after the host's `live: playing as`, which `h2 play` prints after its build. Set `H2_OPT` as you do for `h2 play`, or the image rebuilds. |
@@ -302,7 +314,7 @@ without a press. The three parts of 12.5:
 |---|---|
 | every game | No press until the main menu, which a data folder with a signed-in profile reaches by itself about 19 s after the agent socket is up. Without one (a fresh or cloned data folder), the game stops on the title screen: from 25 s after the first chance, once the screen has held 4 s with no press, A on the title screen and each new-profile dialog, and DOWN, A on the account picker (`dialog 0x14`), at most 12 presses (`coop_drive::BOOT_PRESSES`). Main menu: DOWN, A (Xbox Live). That opens the players' screen `0x1e` in mode 3; A there opens the Live menu. If what opened says the cursor was on another row (`0xee` for Campaign, mode 1 for Split Screen, mode 2 for System Link), the driver presses B and moves to Xbox Live. The guests come back to Xbox Live a second time with A, corrected the same way |
 | host | Live menu (`0xba`): from the restored row to row 3 (Co-op Campaign, directly above Custom Game), A. Wait for `coop-live: hosting`; `custom games: opening the browser` means it landed on row 7, so B and try again. Wait for every lobby guest's `coop-live: guest: joined`, then A on Start Game (the lobby's row 0, `0x250fb3` → `0x251050`). If `session start returned 1` or `simulation mode sync-server` doesn't follow, UP, A |
-| guest | Live menu: B back to the main menu, where the invitation reader runs (12.1). Once `coop-auto: accepting`: DOWN, UP (the reader runs on an event, perhaps a controller event). If the game hasn't joined 20 s after the acceptance (or 5 min with no acceptance), A for Xbox Live, row 7 (Custom Game Browser), A. Once the browser has probed a game (`live: join: qos lookup`) and 1.5 s have passed, A on the first game. Done at `coop-live: guest: joined` |
+| guest | Live menu: B back to the main menu, where the invitation reader runs (12.1). Once `coop-auto: accepting`: DOWN, UP (the reader runs on an event, perhaps a controller event). If the game hasn't joined 20 s after the acceptance (or 5 min with no acceptance), from the main menu's row DOWN to Xbox Live, A, then the Live menu's row 6 (Custom Game Browser), A. Once a lookup reached a host (`live: join: qos lookup: ... contacted`) and 1.5 s have passed, DOWN past Create New Game (the browser's row 0) and A on the first game. No host answering, or a join that didn't take: B out of the browser and in again for a fresh list, never A on Create New Game. Done at `coop-live: guest: joined` |
 | late guest | As a guest, but the browser fallback waits until 120 s after the host invited it, so it joins in progress |
 
 **What runs showed** (with `H2_UI_WATCH=1`):
@@ -393,10 +405,22 @@ With `--drive` the host (`coop_drive::Driver::with_target`):
    last game picked, [campaign-picker.md](../../games/h1-runtime/campaign-picker.md));
    on `levels` with that `game`, B three times; on `other`, the main
    menu. Xbox Live and Co-op Campaign follow as in 12.6.
-2. On `coop-live: hosting`, in the lobby: DOWN to Change Level
-   (`coop_drive::LOBBY_LEVEL_ROW`, row 1; retried one row down), A, the
-   level list (screen 11), DOWN to the level's place, A, then UP to Start
-   Game and the usual wait for the guests.
+2. On `coop-live: hosting`, in the lobby, by the focused list's rows
+   that `ui.audit` reads (the harness feeds them to `Driver::rows`; the
+   lobby and its dialogs read as no screen):
+
+   | Where | Rows | Press |
+   |---|---|---|
+   | lobby (screen 14) | START GAME, GAME SETUP side by side; no focus for about 2 s after it opens | wait for the focus, RIGHT to GAME SETUP, A |
+   | Game Setup (dialog 0x17) | Change Level..., Change Difficulty... | A on Change Level |
+   | Select Level (dialog 0x0b) | the campaign's levels, named up to the host's progress, `Mission NN` after | the level's name, else DOWN to its place; A |
+   | NOT UNLOCKED YET | Cancel, Continue | DOWN, A |
+   | the level list over the lobby | | B |
+   | lobby | | LEFT to START GAME; then the usual wait for the guests |
+
+   `coop-live: the lobby holds NAME on DIFFICULTY` says which level the
+   lobby took. A phase that times out backs out to the lobby and tries
+   again.
 
 The lobby's list offers only the levels the host's progress has opened
 (campaign-picker.md "Only the first level listed"), so a level past the first

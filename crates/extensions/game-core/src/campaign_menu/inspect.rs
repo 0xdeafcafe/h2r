@@ -182,8 +182,11 @@ fn inspect_menu(
         }
         _ => None,
     };
-    json!({"installed": true, "page": page, "game": selected, "rows": rows,
-        "focused_row": focus, "focused": focus.and_then(|i| rows.get(i)),
+    // The campaign the level lists follow on any page (the lobby's Select
+    // Level is a dialog, so `game` is null there).
+    let shown = key(s.selection.campaign());
+    json!({"installed": true, "page": page, "game": selected, "selected": shown,
+        "rows": rows, "focused_row": focus, "focused": focus.and_then(|i| rows.get(i)),
         "pick": pick, "list": list_state, "card": card})
 }
 

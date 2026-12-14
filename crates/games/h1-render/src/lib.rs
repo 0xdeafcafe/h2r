@@ -94,6 +94,21 @@ impl LiveCubeLevel for ConvertedLevel {
 /// hemisphere is half the upper; every light placement was baked.
 pub struct ConvertedClusters;
 
+/// The converter's `h1_assets::bitmaps::atlas::to_halo2_light` stores
+/// full illumination as half a page unit. Give the sun the remaining
+/// luminance after the open hemisphere, preserving its hue. Apply this
+/// before the live dials so a player can still change the balance.
+fn page_sun(sun: [f32; 3], sky: [f32; 3]) -> [f32; 3] {
+    let luma = |[r, g, b]: [f32; 3]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let room = (0.5 - luma(sky) * native_render::cluster_light::dials::AMBIENT).max(0.0);
+    let direct = luma(sun);
+    if direct > room {
+        sun.map(|c| c * (room / direct))
+    } else {
+        sun
+    }
+}
+
 impl native_render::cluster_light::ClusterSource for ConvertedClusters {
     fn name(&self) -> &'static str {
         "halo 1"
@@ -109,7 +124,7 @@ impl native_render::cluster_light::ClusterSource for ConvertedClusters {
 
     fn day(&self, facts: &native_render::cluster_light::LevelFacts<'_>) -> native_render::cluster_light::SkyFollow {
         let mut day = native_render::cluster_light::SkyFollow {
-            light: facts.sky.sun,
+            light: page_sun(facts.sky.sun, facts.sky.hemisphere[0]),
             hemisphere: facts.sky.hemisphere,
             fog_tint: facts.sky.fog_tint,
             exposure: 1.0,
@@ -139,6 +154,13 @@ pub fn register() {
         live_cubes::register(Box::new(ConvertedLevel));
         engine::render::level_light::register_footprint(scenery_footprint);
         native_render::cluster_light::register(Box::new(ConvertedClusters));
+        // The converter's animated Chicago stream, fall and shoreline
+        // passes encode their own colour and opacity, with no lightmap.
+        native_render::layers_load::register_sky_layers(&[
+            r"h1\transparent\masked_stream",
+            r"h1\transparent\masked_fall",
+            r"h1\transparent\masked_waves",
+        ]);
     });
 }
 
@@ -170,6 +192,18 @@ mod tests {
         }
         assert!(scenery_footprint(&mem, 0).is_empty());
         assert!(scenery_footprint(&level(0), 6).is_empty());
+    }
+
+    #[test]
+    fn direct_light_fits_the_converted_page_without_lifting_a_dim_sun() {
+        let sky = [0.25; 3];
+        let full = page_sun([1.0; 3], sky);
+        assert!((full[0] + 0.25 * native_render::cluster_light::dials::AMBIENT - 0.5).abs() < 1e-6);
+        let warm = page_sun([1.0, 0.5, 0.25], sky);
+        assert_eq!(warm[0], warm[1] * 2.0);
+        assert_eq!(warm[1], warm[2] * 2.0);
+        assert_eq!(page_sun([0.1; 3], sky), [0.1; 3]);
+        assert_eq!(page_sun([0.0; 3], [1.0; 3]), [0.0; 3]);
     }
 
     #[test]

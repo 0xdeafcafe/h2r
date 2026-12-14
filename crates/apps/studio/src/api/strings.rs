@@ -1,4 +1,4 @@
-//! `strings.list`, `strings.set` and `strings.reset`: every `unic` string of
+//! `strings.list`, `strings.set`, `strings.reset` and `strings.draft.*`: every `unic` string of
 //! the open map by name and language, searched (docs/apps/studio/rich-editors.md,
 //! "Strings"), and the text a package overrides.
 //!
@@ -8,7 +8,9 @@
 //! target's `strings/<map>.yaml`, the file of a `strings` item
 //! (`workspace::strings`), which the map's build lays over the tables. The
 //! list shows the write target's lines in place of the game's text and says
-//! which rows they are.
+//! which rows they are. A staged edit (`strings.set {stage: true}`) is a
+//! draft of the app (`app/string_drafts.rs`), written only by
+//! `strings.draft.save`.
 
 use std::path::Path;
 
@@ -26,6 +28,7 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::package_doc as doc;
 use crate::app::patch_store::SCRATCH;
+use crate::app::string_drafts::{DraftFilter, DraftKey};
 
 const LIST: MethodDef = def(
     m::STRINGS_LIST,
@@ -37,9 +40,9 @@ const LIST: MethodDef = def(
 
 const SET: MethodDef = def(
     m::STRINGS_SET,
-    "Override one string of the open map in one language: written as a line of the write target's strings/<map>.yaml (the package edits go to, scratch when none is chosen), which the map's build lays over the locale table; the game shows it from the map's next load. Every row of the key in that language changes, a key repeated across unic tags in each. Icons are private-use characters (U+E000 to U+F8FF) in the text. An id the map lacks in that language is REFUSED",
-    r#"{"id":"string (0x08000001 or a number, as strings.list gives it)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)"}"#,
-    r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","text":"string","changed":"boolean (false: the line already said it)"}"#,
+    "Override one string of the open map in one language: written as a line of the write target's strings/<map>.yaml (the package edits go to, scratch when none is chosen), which the map's build lays over the locale table; the game shows it from the map's next load. Every row of the key in that language changes, a key repeated across unic tags in each. Icons are private-use characters (U+E000 to U+F8FF) in the text. An id the map lacks in that language is REFUSED. With stage true nothing is written: the text is a draft for that map, language, id and package, which the Text pane shows and strings.draft.save writes",
+    r#"{"id":"string (0x08000001 or a number, as strings.list gives it)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)","stage?":"boolean (draft the text in the app, write nothing; strings.draft.save writes it)"}"#,
+    r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","text":"string","changed?":"boolean (false: the line already said it)","staged":"boolean","drafts?":"integer (drafts held, when staged)"}"#,
     r#"{"id":"0x08000001","language":"en","text":"Hello"}"#,
 );
 
@@ -49,6 +52,30 @@ const RESET: MethodDef = def(
     r#"{"id":"string","language":"string","package?":"string (default the write target)"}"#,
     r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","removed":"boolean"}"#,
     r#"{"id":"0x08000001","language":"en"}"#,
+);
+
+const DRAFT_LIST: MethodDef = def(
+    m::STRINGS_DRAFT_LIST,
+    "The unsaved string drafts the app holds (staged by strings.set or typed in the Text pane), by map, language, string id and package; any of map, language, id and package narrow them",
+    r#"{"map?":"string","language?":"string","id?":"string","package?":"string"}"#,
+    r#"{"count":"integer","drafts":"[{map,language,id,package,file,text}]"}"#,
+    "{}",
+);
+
+const DRAFT_SAVE: MethodDef = def(
+    m::STRINGS_DRAFT_SAVE,
+    "Write the drafts named (any of map, language, id and package, or all true) as lines of each draft's own package; a written draft is spent, one that failed stays and is named in failed",
+    r#"{"map?":"string","language?":"string","id?":"string","package?":"string","all?":"boolean (every draft)"}"#,
+    r#"{"saved":"[{map,language,id,package,file,text,changed}]","failed":"[{map,language,id,package,file,text,error}]","remaining":"integer"}"#,
+    r#"{"all":true}"#,
+);
+
+const DRAFT_DISCARD: MethodDef = def(
+    m::STRINGS_DRAFT_DISCARD,
+    "Drop the drafts named (any of map, language, id and package, or all true) without writing them",
+    r#"{"map?":"string","language?":"string","id?":"string","package?":"string","all?":"boolean (every draft)"}"#,
+    r#"{"discarded":"integer","remaining":"integer"}"#,
+    r#"{"all":true}"#,
 );
 
 /// The longest text one override holds, in 16-bit units: the game's UI wrapper copies at most 255 (docs/formats/tags/localization.md).
@@ -62,7 +89,7 @@ pub(super) struct Strings;
 
 impl Provider for Strings {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, SET, RESET]
+        vec![LIST, SET, RESET, DRAFT_LIST, DRAFT_SAVE, DRAFT_DISCARD]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -70,6 +97,9 @@ impl Provider for Strings {
             m::STRINGS_LIST => Some(list(app, &P(params))),
             m::STRINGS_SET => Some(set(app, &P(params))),
             m::STRINGS_RESET => Some(reset(app, &P(params))),
+            m::STRINGS_DRAFT_LIST => Some(draft_list(app, &P(params))),
+            m::STRINGS_DRAFT_SAVE => Some(draft_save(app, &P(params))),
+            m::STRINGS_DRAFT_DISCARD => Some(draft_discard(app, &P(params))),
             _ => None,
         }
     }
@@ -188,6 +218,9 @@ fn decorate(app: &App, v: &mut Value) {
         .map(|map| read_lenient(&app.data_root(), &package, map))
         .unwrap_or_default();
     v["package"] = json!(package);
+    // The map the listing read: what a draft, Save and Reset of its rows
+    // are keyed on (`strings.set` and `strings.reset` take it as `map`).
+    v["map"] = json!(open_name(app));
     overlay(v, &list);
 }
 
@@ -326,19 +359,33 @@ fn need_map(app: &App) -> Result<String, RpcError> {
     })
 }
 
-fn set(app: &mut App, p: &P) -> Reply {
-    let id = id_param(p)?;
-    let language = language_param(p)?;
-    let text = p.str("text")?;
+/// A write that names the map its listing read is refused once another
+/// map is open: the row it shows is not the open map's.
+fn same_map(p: &P, open: &str) -> Result<(), RpcError> {
+    match p.opt_str("map")? {
+        Some(listed) if !listed.eq_ignore_ascii_case(open) => Err(err(
+            code::REFUSED,
+            format!("the listing is of {listed} and {open} is open: strings.list again"),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The text of an override: up to the game's UI buffer, no NUL.
+fn check_text(text: &str) -> Result<(), RpcError> {
     if text.encode_utf16().count() > MAX_TEXT || text.contains('\0') {
         return Err(err(
             code::INVALID_PARAMS,
             format!("text: up to {MAX_TEXT} UTF-16 units, with no NUL"),
         ));
     }
+    Ok(())
+}
+
+/// The open map's name, when it holds string `id` in `language`: an
+/// override of another key is a line the build skips.
+fn check_key(app: &App, id: StringId, language: Language) -> Result<String, RpcError> {
     let map = need_map(app)?;
-    // The key has to be one the map holds in that language: an override of
-    // another is a line the build skips.
     let mut open = open_map(app)?;
     let loc = Localization::read(&mut open).map_err(|e| {
         err(
@@ -356,27 +403,87 @@ fn set(app: &mut App, p: &P) -> Reply {
             ),
         ));
     }
-    let package = p
-        .opt_str("package")?
-        .map(str::to_owned)
-        .unwrap_or_else(|| app.patch_package(None));
+    Ok(map)
+}
+
+fn draft_key(map: &str, package: &str, id: StringId, language: Language) -> DraftKey {
+    DraftKey {
+        map: map.to_owned(),
+        language: language.code().to_owned(),
+        id: overrides::id_text(id),
+        package: package.to_owned(),
+    }
+}
+
+fn draft_row(key: &DraftKey, text: &str) -> Value {
+    json!({
+        "map": key.map,
+        "language": key.language,
+        "id": key.id,
+        "package": key.package,
+        "file": overrides::file_for(&key.map),
+        "text": text,
+    })
+}
+
+/// Write one override to `package` and note the reload it waits on; whether
+/// the file changed. The string's draft for that package is spent.
+fn write_one(
+    app: &mut App,
+    map: &str,
+    package: &str,
+    id: StringId,
+    language: Language,
+    text: &str,
+) -> Result<bool, RpcError> {
     let changed = put(
         &app.data_root(),
-        &package,
-        &map,
+        package,
+        map,
         Override {
             id,
             language,
             text: text.to_owned(),
         },
     )?;
+    app.string_drafts.remove(&draft_key(map, package, id, language));
     if changed {
         app.packages_changed();
         app.note_reload(
-            &package,
+            package,
             &format!("strings {map} {} {}", overrides::id_text(id), language.code()),
         );
     }
+    Ok(changed)
+}
+
+fn set(app: &mut App, p: &P) -> Reply {
+    let id = id_param(p)?;
+    let language = language_param(p)?;
+    let text = p.str("text")?;
+    check_text(text)?;
+    let stage = p.bool("stage")?;
+    let map = check_key(app, id, language)?;
+    same_map(p, &map)?;
+    let package = p
+        .opt_str("package")?
+        .map(str::to_owned)
+        .unwrap_or_else(|| app.patch_package(None));
+    if stage {
+        let key = draft_key(&map, &package, id, language);
+        app.string_drafts.set(key.clone(), text.to_owned());
+        return Ok(json!({
+            "package": package,
+            "file": overrides::file_for(&map),
+            "map": map,
+            "id": key.id,
+            "language": language.code(),
+            "text": text,
+            "staged": true,
+            "drafts": app.string_drafts.len(),
+        }));
+    }
+    let changed = write_one(app, &map, &package, id, language, text)?;
     Ok(json!({
         "package": package,
         "file": overrides::file_for(&map),
@@ -385,6 +492,7 @@ fn set(app: &mut App, p: &P) -> Reply {
         "language": language.code(),
         "text": text,
         "changed": changed,
+        "staged": false,
     }))
 }
 
@@ -392,11 +500,14 @@ fn reset(app: &mut App, p: &P) -> Reply {
     let id = id_param(p)?;
     let language = language_param(p)?;
     let map = need_map(app)?;
+    same_map(p, &map)?;
     let package = p
         .opt_str("package")?
         .map(str::to_owned)
         .unwrap_or_else(|| app.patch_package(None));
     let removed = take(&app.data_root(), &package, &map, id, language)?;
+    // The game's own text shows again: a draft over the line is not wanted.
+    app.string_drafts.remove(&draft_key(&map, &package, id, language));
     if removed {
         app.packages_changed();
         app.note_reload(
@@ -412,6 +523,83 @@ fn reset(app: &mut App, p: &P) -> Reply {
         "language": language.code(),
         "removed": removed,
     }))
+}
+
+/// The drafts a call names: any of `map`, `language`, `id` and `package`
+/// narrow them. A call that changes drafts names at least one, or `all`.
+fn draft_filter(p: &P, changes: bool) -> Result<DraftFilter, RpcError> {
+    let filter = DraftFilter {
+        map: p.opt_str("map")?.map(str::to_owned),
+        language: p
+            .opt_str("language")?
+            .map(|_| language_param(p).map(|l| l.code().to_owned()))
+            .transpose()?,
+        id: p
+            .opt_str("id")?
+            .map(|_| id_param(p).map(overrides::id_text))
+            .transpose()?,
+        package: p.opt_str("package")?.map(str::to_owned),
+    };
+    if changes && filter.is_empty() && !p.bool("all")? {
+        return Err(err(
+            code::INVALID_PARAMS,
+            "name the drafts: map, language, id or package, or all: true",
+        ));
+    }
+    Ok(filter)
+}
+
+fn draft_list(app: &App, p: &P) -> Reply {
+    let filter = draft_filter(p, false)?;
+    let drafts: Vec<Value> = app
+        .string_drafts
+        .matching(&filter)
+        .iter()
+        .map(|(k, t)| draft_row(k, t))
+        .collect();
+    Ok(json!({ "count": drafts.len(), "drafts": drafts }))
+}
+
+fn draft_save(app: &mut App, p: &P) -> Reply {
+    let filter = draft_filter(p, true)?;
+    let mut saved = Vec::new();
+    let mut failed = Vec::new();
+    for (key, text) in app.string_drafts.matching(&filter) {
+        // The key was checked when it was staged.
+        let written = overrides::parse_id(&key.id)
+            .map_err(|e| err(code::INVALID_PARAMS, e))
+            .and_then(|id| {
+                let language = key
+                    .language
+                    .parse::<Language>()
+                    .map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
+                write_one(app, &key.map, &key.package, id, language, &text)
+            });
+        match written {
+            Ok(changed) => {
+                let mut row = draft_row(&key, &text);
+                row["changed"] = json!(changed);
+                saved.push(row);
+            }
+            // A draft that did not write stays, for the next save.
+            Err(e) => {
+                let mut row = draft_row(&key, &text);
+                row["error"] = json!(e.message);
+                failed.push(row);
+            }
+        }
+    }
+    Ok(json!({
+        "saved": saved,
+        "failed": failed,
+        "remaining": app.string_drafts.len(),
+    }))
+}
+
+fn draft_discard(app: &mut App, p: &P) -> Reply {
+    let filter = draft_filter(p, true)?;
+    let discarded = app.string_drafts.discard(&filter);
+    Ok(json!({ "discarded": discarded, "remaining": app.string_drafts.len() }))
 }
 
 fn id_name(id: StringId, names: &[Option<String>]) -> Option<String> {
@@ -856,6 +1044,104 @@ mod tests {
         assert_eq!(got.code, code::REFUSED);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "strings: [oops");
         assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    fn draft(map: &str, language: &str, package: &str, id: u32) -> DraftKey {
+        DraftKey {
+            map: map.into(),
+            language: language.into(),
+            id: format!("{id:#010x}"),
+            package: package.into(),
+        }
+    }
+
+    #[test]
+    fn a_write_for_another_maps_listing_is_refused() {
+        let other = json!({"map": "beta"});
+        assert_eq!(same_map(&P(&other), "alpha").unwrap_err().code, code::REFUSED);
+        assert!(same_map(&P(&json!({"map": "Alpha"})), "alpha").is_ok());
+        assert!(same_map(&P(&json!({})), "alpha").is_ok(), "a call that names no map writes the open one");
+    }
+
+    #[test]
+    fn staging_needs_a_map_and_a_valid_text_like_a_write() {
+        let mut app = App::new();
+        let mut api = Api::new();
+        let ok = json!({"id": "0x08000001", "language": "en", "text": "Hi", "stage": true});
+        let got = api.call(&mut app, m::STRINGS_SET, ok.clone()).unwrap_err();
+        assert_eq!(got.code, code::NO_DOCUMENT);
+        let mut long = ok.clone();
+        long["text"] = json!("x".repeat(MAX_TEXT + 1));
+        let got = api.call(&mut app, m::STRINGS_SET, long).unwrap_err();
+        assert_eq!(got.code, code::INVALID_PARAMS);
+        assert!(app.string_drafts.is_empty());
+    }
+
+    #[test]
+    fn drafts_list_save_to_their_own_package_and_discard_by_filter() {
+        let data = temp("drafts");
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        let mut api = Api::new();
+        app.string_drafts.set(draft("tiny", "en", SCRATCH, GREETING), "Hi".into());
+        app.string_drafts.set(draft("tiny", "de", SCRATCH, GREETING), "Hallo".into());
+        app.string_drafts.set(draft("other", "en", SCRATCH, FAREWELL), "Bye".into());
+        // Reading them back, whole and narrowed.
+        let all = api.call(&mut app, m::STRINGS_DRAFT_LIST, json!({})).unwrap();
+        assert_eq!(all["count"], 3);
+        let de = api
+            .call(&mut app, m::STRINGS_DRAFT_LIST, json!({"map": "tiny", "language": "de"}))
+            .unwrap();
+        assert_eq!(de["drafts"][0]["text"], "Hallo");
+        assert_eq!(de["drafts"][0]["id"], "0x08000001");
+        assert_eq!(de["count"], 1);
+        // Staging wrote nothing.
+        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        // A change names what it changes.
+        for method in [m::STRINGS_DRAFT_SAVE, m::STRINGS_DRAFT_DISCARD] {
+            let got = api.call(&mut app, method, json!({})).unwrap_err();
+            assert_eq!(got.code, code::INVALID_PARAMS);
+        }
+        assert_eq!(app.string_drafts.len(), 3);
+        // Save one map's drafts: its lines are written, the other map's stay.
+        let saved = api
+            .call(&mut app, m::STRINGS_DRAFT_SAVE, json!({"map": "tiny"}))
+            .unwrap();
+        assert_eq!(saved["saved"].as_array().unwrap().len(), 2);
+        assert_eq!(saved["failed"], json!([]));
+        assert_eq!(saved["remaining"], 1);
+        let list = read_lenient(&data, SCRATCH, "tiny");
+        assert_eq!(
+            list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(),
+            [(Language::English, "Hi"), (Language::German, "Hallo")]
+        );
+        assert!(read_lenient(&data, SCRATCH, "other").is_empty());
+        // Discard drops the rest without writing it.
+        let gone = api
+            .call(&mut app, m::STRINGS_DRAFT_DISCARD, json!({"all": true}))
+            .unwrap();
+        assert_eq!(gone["discarded"], 1);
+        assert!(app.string_drafts.is_empty());
+        assert!(read_lenient(&data, SCRATCH, "other").is_empty());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_draft_is_written_to_its_own_package() {
+        let data = temp("packages");
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        let mut api = Api::new();
+        // The same string drafted for two packages is two drafts.
+        app.string_drafts.set(draft("tiny", "en", SCRATCH, GREETING), "Scratch".into());
+        doc::new(&data, "mine", "Mine").unwrap();
+        app.string_drafts.set(draft("tiny", "en", "mine", GREETING), "Mine".into());
+        assert_eq!(app.string_drafts.len(), 2);
+        api.call(&mut app, m::STRINGS_DRAFT_SAVE, json!({"package": "mine"})).unwrap();
+        assert_eq!(read_lenient(&data, "mine", "tiny")[0].text, "Mine");
+        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        assert_eq!(app.string_drafts.len(), 1);
         let _ = std::fs::remove_dir_all(&data);
     }
 }

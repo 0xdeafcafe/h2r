@@ -366,7 +366,7 @@ fn three_games_with_no_invitation_reader_join_through_the_browser_and_start() {
         assert!(
             has(
                 &w.lines,
-                &format!("{g}: press a on screen 0xba row 5 (Custom Game Browser)")
+                &format!("{g}: press a on screen 0xba row 6 (Custom Game Browser)")
             ),
             "{all}"
         );
@@ -443,7 +443,7 @@ fn the_late_guest_joins_after_the_start() {
     assert!(
         has(
             &w.lines,
-            "Charlie: press a on screen 0xba row 5 (Custom Game Browser)"
+            "Charlie: press a on screen 0xba row 6 (Custom Game Browser)"
         ),
         "{all}"
     );
@@ -518,14 +518,18 @@ fn a_main_menu_that_comes_back_on_campaign_is_corrected() {
     w.run(&mut d, 600_000);
     let all = w.lines.join("\n");
     assert!(d.iter().all(|d| matches!(d.step, Step::Done)), "{all}");
-    // Bravo's fallback A landed on Campaign: B, DOWN, A.
+    // Bravo's fallback goes DOWN from Campaign to Xbox Live before its A
+    // (run 13 pressed A on Campaign), so it never opens the campaign.
+    let fallback = at_of(&w.lines, "Bravo: press a on screen none (Xbox Live, for the browser)");
     assert!(
-        has(
-            &w.lines,
-            "Bravo: press b on screen 0xee (the campaign: that was Campaign)"
-        ),
+        w.lines[..fallback]
+            .iter()
+            .rev()
+            .find(|l| l.contains("Bravo: press"))
+            .is_some_and(|l| l.contains("press down") && l.contains("to Xbox Live")),
         "{all}"
     );
+    assert!(!has(&w.lines, "Bravo: press b on screen 0xee"), "{all}");
     assert!(!has(&w.lines, "Alpha | ui: screen 0xd1"), "{all}");
 }
 
@@ -872,15 +876,41 @@ fn the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for() {
     d.line(100, "Alpha", "coop-live: hosting a co-op campaign in the game's own lobby");
     assert!(matches!(d.step, Step::PickLevel { .. }));
     let mut t = 100;
-    d.line(t, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
-    // Change Level is the lobby's row 1.
-    assert_eq!(presses(&mut d, &mut t, 5000), ["down", "a"]);
-    // The level list: DOWN to the level's place, A.
-    d.line(t, "Alpha", "ui: screen 0x0b (window 3, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 8000), ["down", "down", "down", "a"]);
-    // Back in the lobby: up to Start Game, then it waits for Bravo.
-    d.line(t, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 4000), ["up"]);
+    let rows = |labels: &[&str], focus: u32| Rows {
+        rows: labels.iter().enumerate().map(|(i, s)| (i as u32, s.to_string())).collect(),
+        focus: Some(focus),
+    };
+    let lobby = ["START GAME", "GAME SETUP"];
+    let setup = ["Change Level...", "Change Difficulty..."];
+    let levels = ["The Pillar of Autumn", "Halo", "The Truth and Reconciliation", "Halo", "Assault on the Control Room"];
+    // Nothing pressed until the lobby's rows are read with a focus.
+    assert!(presses(&mut d, &mut t, 3000).is_empty());
+    d.rows(t, Rows { focus: None, ..rows(&lobby, 0) });
+    assert!(presses(&mut d, &mut t, 2000).is_empty(), "no focus yet");
+    d.rows(t, rows(&lobby, 0));
+    // Side by side: RIGHT, not DOWN.
+    assert_eq!(presses(&mut d, &mut t, 3000), ["right", "a"], "Game Setup");
+    // Rows read before the presses settled are not taken.
+    d.rows(t, rows(&lobby, 1));
+    t += 2000;
+    d.rows(t, rows(&setup, 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["a"], "Change Level");
+    t += 2000;
+    // The level by its name, not its place: a30 is the second "Halo"'s
+    // place, but the name finds the first; a name the list holds wins.
+    d.rows(t, rows(&levels, 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "the level");
+    t += 2000;
+    // A locked level: Continue.
+    d.rows(t, rows(&["Cancel", "Continue"], 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "Continue");
+    t += 2000;
+    // The level list still open over the lobby: B.
+    d.rows(t, Rows::default());
+    assert_eq!(presses(&mut d, &mut t, 3000), ["b"], "back to the lobby");
+    t += 2000;
+    d.rows(t, rows(&lobby, 1));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["left"], "to Start Game");
     assert!(matches!(d.step, Step::Lobby { .. }));
     assert!(presses(&mut d, &mut t, 4000).is_empty());
     d.line(t, "Bravo", "coop-live: guest: joined Alpha's co-op session 839a");
@@ -926,4 +956,15 @@ fn the_unnamed_live_menu_is_learnt_after_the_players_screen() {
     assert_eq!(p.last(), Some(&"a"), "{p:?}");
     assert!(p[..p.len() - 1].iter().all(|b| *b == "down"), "{p:?}");
     assert_eq!(p.len() as u32, COOP_ROW + 1, "{p:?}");
+}
+
+/// The main menu came back on Xbox Live (row 1, run 20261214-160933): UP
+/// to Campaign before A, not A on Xbox Live.
+#[test]
+fn the_pick_starts_from_the_main_menus_remembered_row() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
+    d.line(0, "Alpha", "coop-live: lobby mode 4294967295");
+    d.line(10, "Alpha", "ui: screen none (slot 4: window 5 active 0x84539070 pending 0x0 list [0x1/0xe16e0001]; slot 0: no window)");
+    let mut t = 0;
+    assert_eq!(presses(&mut d, &mut t, 5000), ["up", "a"]);
 }

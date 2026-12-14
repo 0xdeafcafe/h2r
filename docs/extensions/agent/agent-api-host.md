@@ -287,6 +287,7 @@ answers `UNAVAILABLE` ([`crates/extensions/game-core/src/host_metrics.rs`](../..
 | `late_ticks` | Number of intervals in that same window longer than 36 ms. Both interval fields are `null` outside the light profile. |
 | `cpu_percent` | Whole-process CPU over the wall interval; 100 is one fully used core |
 | `cpu_seconds` | User and system CPU seconds consumed by this game process through the request |
+| `thermal_state` | Machine-wide thermal pressure when the agent receives the request. macOS reports `nominal`, `fair`, `serious` or `critical` through `NSProcessInfo`. Unknown states and other platforms return `null`. |
 | `package_idle_wakeups`, `interrupt_wakeups` | Process-lifetime counts from macOS `proc_pid_rusage` (`ri_pkg_idle_wkups` and `ri_interrupt_wkups`). Each successful request samples both counters together. |
 | `wakeups_at_ns` | Monotonic sample time in nanoseconds, or `null` when wakeup counters are unavailable. For two readings from the same process, divide the change in each count by the change in `wakeups_at_ns` and multiply by 1e9 for wakeups per second. |
 | `rss_bytes` | Resident bytes at the end of the interval on macOS and Linux, including resident shared pages |
@@ -595,6 +596,8 @@ or the game's UI state without UI watch. All are read-only except
   A Halo 2-only installation also reports `page`
   (`home`, `picker`, `options`, `levels`, `rally`, `difficulty`, `skulls`, `sandbox`, `review`, `dialog` or `other`),
   `game` (the selected campaign key on the game-specific pages),
+  `selected` (the campaign key the level lists follow, on every page, the
+  co-op lobby's Select Level dialog included),
   `rows`, `focused_row` (zero-based) and `focused`; unknown selection or
   focus is null. Home rows are `resume.<game>` for each available save,
   `new_campaign` and `co_op`. A focused save reports `card.save` with

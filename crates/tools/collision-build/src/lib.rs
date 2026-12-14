@@ -30,7 +30,8 @@
 //! right-hand normal points out of the solid. A two-sided polygon
 //! ([`TWO_SIDED`]) is open on both sides.
 //!
-//! What the packed fields cannot hold is refused ([`Limits::HALO2`]).
+//! What the packed fields cannot hold is refused ([`Limits::HALO2`], or
+//! [`Limits::STRUCTURE`] for a level's structure).
 //! [`verify::check`] is the acceptance: `Bsp::validate`, the centroid
 //! walk, the reference side and the leaf flag rule; [`query`] is the
 //! engine's walks, which tests run random segments through.
@@ -39,11 +40,16 @@
 //! rebuilds the permutation's BSP physics slots and stages the eight
 //! blocks for `edit.collision.stage` (docs/apps/studio/realtime-edits.md,
 //! "Collision"). [`from_render`] makes collision polygons from a render
-//! section's triangles.
+//! section's triangles, and [`disjoint()`] cuts apart polygons that
+//! overlap on one plane, which the 2D trees cannot hold.
 //!
 //! [`rebuild`] compiles a level again from its edited render surface,
 //! keeping portal planes and the per-leaf clusters (docs/tools/mesh-edit/modeling.md,
 //! "Sculpting").
+//!
+//! [`zones`] compiles polygons with portal polygons as splitters, so no
+//! leaf straddles a portal, and finds which cluster (room) each leaf is in
+//! and which clusters each portal joins ([`build_zoned`]).
 //!
 //! [`merge`] appends a compiled solid to a level's BSP keeping every
 //! existing index, and [`level`] adds a solid to a structure's level
@@ -52,6 +58,7 @@
 
 pub mod cell;
 pub mod coll;
+pub mod disjoint;
 mod edges;
 pub mod from_render;
 mod geom;
@@ -63,6 +70,10 @@ pub mod rebuild;
 mod tree;
 mod tree2d;
 pub mod verify;
+pub mod zones;
+
+pub use disjoint::{Disjoint, disjoint};
+pub use zones::{Idle, Leak, OpenLink, PortalCross, ZonePortal, Zoned, build_zoned};
 
 use tags::collision::{Bsp, Plane, Surface, Vertex};
 
@@ -120,7 +131,8 @@ pub struct Limits {
     /// 2D references: a leaf's `u16` first reference, `0xffff` none, as
     /// retail stores it. A leaf can hold 23 bits
     /// (`tags::collision::LEAF_FIRST_LIMIT`), which every engine query
-    /// reads; [`Limits::HALO2`] keeps retail's 16.
+    /// reads; [`Limits::HALO2`] keeps retail's 16 and [`Limits::STRUCTURE`]
+    /// takes the 23.
     pub refs: usize,
     /// 3D nodes: 23 bits of a 24-bit child.
     pub nodes: usize,
@@ -143,6 +155,17 @@ impl Limits {
         nodes: 0x80_0000,
         leaves: 0x7f_ffff,
         leaf_refs: 0xff,
+    };
+
+    /// [`Limits::HALO2`] with 2D references up to what a leaf's first
+    /// reference holds: its 16 bits at `+2` and 7 more in its flags byte
+    /// (`tags::collision::LEAF_FIRST_LIMIT`), which every engine query
+    /// reads. Retail never sets the 7 (its structures stay under `0xffff`
+    /// references); a large imported level needs them.
+    /// `h1_convert::scenery_collision` compiles to the same bound.
+    pub const STRUCTURE: Limits = Limits {
+        refs: tags::collision::LEAF_FIRST_LIMIT as usize - 1,
+        ..Limits::HALO2
     };
 
     pub(crate) fn check(&self, what: &'static str, value: usize) -> Result<()> {
@@ -253,7 +276,17 @@ pub fn build(polygons: &[Polygon]) -> Result<Compiled> {
 /// Compiles `polygons` to a collision BSP. Nothing is returned but a
 /// whole BSP or an error naming what failed.
 pub fn build_with(polygons: &[Polygon], opts: &Options) -> Result<Compiled> {
-    let prepared = prep::prepare(polygons, opts.weld)?;
+    compile(polygons, &[], opts).map(|(c, _, _)| c)
+}
+
+/// Compiles `polygons` with `portals` as splitters (`zones.rs`): the BSP,
+/// the prepared input and what each node kept.
+pub(crate) fn compile(
+    polygons: &[Polygon],
+    portals: &[Vec<[f32; 3]>],
+    opts: &Options,
+) -> Result<(Compiled, prep::Prepared, Vec<tree::Kept>)> {
+    let prepared = prep::prepare(polygons, portals, opts.weld)?;
     if prepared.surfaces.is_empty() {
         return Err(Error::Empty);
     }
@@ -301,11 +334,12 @@ pub fn build_with(polygons: &[Polygon], opts: &Options) -> Result<Compiled> {
             .map(|(p, &e)| Vertex { point: *p, edge: e })
             .collect(),
     };
-    Ok(Compiled {
+    let compiled = Compiled {
         bsp,
         surface_source: prepared.surfaces.iter().map(|s| s.source).collect(),
-        report: prepared.report,
-    })
+        report: prepared.report.clone(),
+    };
+    Ok((compiled, prepared, tree.kept))
 }
 
 #[cfg(test)]
@@ -317,8 +351,14 @@ mod build_tests;
 #[path = "coll_tests.rs"]
 mod coll_tests;
 #[cfg(test)]
+#[path = "disjoint_tests.rs"]
+mod disjoint_tests;
+#[cfg(test)]
 #[path = "merge_tests.rs"]
 mod merge_tests;
+#[cfg(test)]
+#[path = "zones_tests.rs"]
+mod zones_tests;
 
 /// The surface material "none" (-1 as the tag's `i16`): retail collision
 /// carries it on surfaces with no material, and the engine reads it as none.

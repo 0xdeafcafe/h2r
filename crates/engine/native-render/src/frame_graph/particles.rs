@@ -1,9 +1,11 @@
 //! GPU particle systems in the frame graph (docs/engine/native-render/objects/native-particles.md,
 //! "The frame graph's particle stage"). The sealed frame carries a [`Set`].
 //! Each game view of the frame gets
-//! one stage in slot 9 (the transparents and effects), after the view's
-//! last stage before the sorted transparents `0x0001e370`: the last of its
-//! slots up to `AfterLights`, which spans slots 5 to 9. The
+//! one stage in slot 9 (the transparents and effects): at the effects'
+//! place in its sorted list (`super::EffectsPlace`, after every entry of a
+//! class below the effects'), or, for a view whose list has none, after
+//! its last stage before the sorted transparents `0x0001e370` (the last of
+//! its slots up to `AfterLights`, which spans slots 5 to 9). The
 //! stage mirrors each system's births (`GpuParticles::mirror`) and draws
 //! it with `ParticleDraw::w_buffered` on the scene's colour and depth,
 //! with the view's camera, inside its viewport, sampling the system's
@@ -26,7 +28,7 @@ use crate::snapshot_gpu::{ColourCopies, ColourCopy, can_copy};
 use crate::program::ViewInputs;
 use crate::stage::{Frame, FrameOp, Stage, StageWork};
 
-use super::{Cameras, GUEST, guest_rect, last_stages, nothing, texel_viewport};
+use super::{Cameras, GUEST, effects_anchors, guest_rect, nothing, texel_viewport};
 
 
 /// One device's kernels, pipelines and sprite textures, kept across
@@ -195,8 +197,8 @@ impl Held {
     }
 }
 
-/// The slots before a view's sorted transparents: its particle stage
-/// follows the last stage in them.
+/// The slots before a view's sorted transparents: without an effects
+/// place, its particle stage follows the last stage in them.
 fn before_transparents(slot: Slot) -> bool {
     matches!(slot, Slot::Opaque | Slot::AfterOpaque | Slot::AfterLights)
 }
@@ -222,23 +224,25 @@ pub(crate) fn plan(frame: &Frame, cameras: &Cameras) -> Vec<(usize, SlotAt, Box<
     };
     stages(set, &frame.ops, cameras)
         .into_iter()
-        .map(|(i, view, stage)| (i, SlotAt { slot: Slot::AfterLights, view }, Box::new(stage) as Box<dyn Stage>))
+        .map(|(i, at, stage)| (i, at, Box::new(stage) as Box<dyn Stage>))
         .collect()
 }
 
-/// Each view's stage for `set`, by the index of the op it follows.
-fn stages(set: &Arc<Set>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, u8, ParticleStage)> {
+/// Each view's stage for `set`, by the index of the op it follows: the
+/// view's effects place in its sorted list, else its last stage before
+/// the sorted transparents ([`super::effects_anchors`]).
+fn stages(set: &Arc<Set>, ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, SlotAt, ParticleStage)> {
     if !set.draws() {
         return Vec::new();
     }
     let mut out = Vec::new();
-    for (i, view) in last_stages(ops, before_transparents) {
+    for (i, view, slot) in effects_anchors(ops, before_transparents) {
         let Some((camera, rect)) = cameras.get(view).and_then(|c| guest_rect(&c).map(|r| (c, r))) else {
             note(|s| s.no_camera += 1);
             continue;
         };
         note(|s| s.views += 1);
-        out.push((i, view, ParticleStage { set: Arc::clone(set), camera, sealed: cameras.sealed(view), rect, view }));
+        out.push((i, SlotAt { slot, view }, ParticleStage { set: Arc::clone(set), camera, sealed: cameras.sealed(view), rect, view }));
     }
     out
 }
@@ -775,12 +779,31 @@ mod tests {
         let sprite = bitmap(0xe5a0_0010);
         let set = Arc::new(Set { systems: vec![system(&sprite, 3)] });
         let placed = stages(&set, &ops(), &cameras());
-        let at: Vec<(usize, u8)> = placed.iter().map(|(i, v, _)| (*i, *v)).collect();
-        assert_eq!(at, [(2, 0), (7, 1)]);
+        let at: Vec<(usize, SlotAt)> = placed.iter().map(|(i, at, _)| (*i, *at)).collect();
+        let after_lights = |view| SlotAt { slot: Slot::AfterLights, view };
+        assert_eq!(at, [(2, after_lights(0)), (7, after_lights(1))]);
         for (_, _, p) in &placed {
             assert_eq!(p.rect, (0, 0, 640, 480));
             assert!(Arc::ptr_eq(&p.set.systems[0].bitmap, &sprite), "the system's own bitmap");
         }
+    }
+
+    /// A view whose sorted list has an effects place draws its particles
+    /// there, in the transparents' slot, after the list's lower classes
+    /// (a Halo 3 glass panel among them); a view without one keeps its
+    /// last stage before the sorted transparents.
+    #[test]
+    fn a_view_with_an_effects_place_draws_its_particles_there() {
+        let mut ops = ops();
+        // View 0: glass (op 3), the place (op 4), a class-3 part (op 5).
+        ops.insert(4, FrameOp::Stage { slot: SlotAt { slot: Slot::Transparents, view: 0 }, stage: Box::new(super::super::EffectsPlace) });
+        ops.insert(5, op(Slot::Transparents, 0));
+        let set = Arc::new(Set { systems: vec![system(&bitmap(1), 1)] });
+        let at: Vec<(usize, SlotAt)> = stages(&set, &ops, &cameras()).iter().map(|(i, at, _)| (*i, *at)).collect();
+        assert_eq!(
+            at,
+            [(4, SlotAt { slot: Slot::Transparents, view: 0 }), (9, SlotAt { slot: Slot::AfterLights, view: 1 })]
+        );
     }
 
     #[test]

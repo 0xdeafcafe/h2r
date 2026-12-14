@@ -32,7 +32,7 @@ fn a_cone_falls_to_none_at_its_edge() {
 }
 
 fn sphere_light(colour: [f32; 3]) -> Light {
-    Light { handle: 7, position: [0.0, 0.0, 1.0], forward: [0.0, 0.0, 1.0], colour, falloff: Falloff::sphere(2.0) }
+    Light { handle: 7, position: [0.0, 0.0, 1.0], forward: [0.0, 0.0, 1.0], colour, falloff: Falloff::sphere(2.0), first_person_spot: false }
 }
 
 /// The diffuse arm: colour times falloff times `n . l`, nothing on a face
@@ -107,6 +107,30 @@ fn a_sphere_light_takes_its_volume_and_its_passes_colour() {
 fn spotlight() -> Light {
     let v = LightVolume::Projected { kind: FRUSTUM, origin: [0.0; 3], axis: [1.0, 0.0, 0.0], near: 0.0, far: 4.0, far_extent: [3.0, 1.0] };
     of_scene(&scene(v, [1.0; 3], 0)).unwrap()
+}
+
+#[test]
+fn dynamic_flashlight_concentrates_the_core_and_keeps_a_soft_edge() {
+    let v = LightVolume::Projected { kind: FRUSTUM, origin: [0.0; 3], axis: [1.0, 0.0, 0.0], near: 0.0, far: 4.0, far_extent: [3.0, 1.0] };
+    let mut input = scene(v, [1.0; 3], 0);
+    let uploaded = |light: Light, live| record(&bytes(&[light], [0.0; 3], None, live, None, None), 0);
+    let u = &mut input.candidate.as_mut().unwrap().constants.as_mut().unwrap().unshadowed;
+    u.definition_flags = u32::from(engine::light_passes::DEFINITION_BIT_5);
+    assert!(!of_scene(&input).unwrap().first_person_spot, "no gel");
+    input.candidate.as_mut().unwrap().constants.as_mut().unwrap().unshadowed.gel = Some(1);
+    let l = of_scene(&input).unwrap();
+    assert!(l.first_person_spot);
+    let retail = uploaded(l, false);
+    let live = uploaded(l, true);
+    assert_eq!(retail, uploaded(spotlight(), true), "ordinary cones keep the original response");
+    let mut expected = retail;
+    expected.colour[3] = native_render::glow_lights::DEFAULT_FOCUS.powi(2);
+    assert_eq!(live, expected);
+    let beam = Falloff { cone_exponent: live.colour[3], ..l.falloff };
+    assert!(close(beam.attenuation(1.0, 1.0), l.falloff.attenuation(1.0, 1.0)), "same central intensity");
+    let shoulder = beam.attenuation(1.0, 0.9);
+    assert!(shoulder > 0.0 && shoulder < l.falloff.attenuation(1.0, 0.9));
+    assert!(close(beam.attenuation(1.0, 0.8), 0.0));
 }
 
 /// A frustum lights from its apex along its axis, out to its far corner,
@@ -239,6 +263,86 @@ fn specular_sun_shader() -> String {
 }
 "#);
     source
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn terrain_lobes_use_the_blended_mask_and_replace_the_baked_sun() {
+    use h3_tags::shader::{Family, Halo3Shader, Layer, TerrainEnv, TerrainSpecular};
+    use level_packs::texture_pack::Curve;
+
+    // Isolate area on red and direct on alpha. No environment bitmap.
+    let shader = Halo3Shader {
+        family: Family::Terrain,
+        page: Some(0),
+        layers: vec![Layer::default(); 4],
+        env: Some(TerrainEnv { map: None, tint: [1.0; 3], layers: [[0.0, 5.0, 1.0, 1.0, 1.0]; 4] }),
+        terrain_specular: [
+            Some(TerrainSpecular { coefficient: 0.5, power: 1.0, area: 0.1, analytical: 0.0, albedo_blend: 0.0 }),
+            None,
+            None,
+            Some(TerrainSpecular { coefficient: 0.2, power: 22.0, area: 0.0, analytical: 0.5, albedo_blend: 0.0 }),
+        ],
+        ..Default::default()
+    };
+    let pack = |lit| crate::world::batch_uniform(&shader, lit, [[Curve::Gamma2; 2]; 4], [false; 4]);
+    let rows = pack(true);
+    assert_eq!(rows[4], 1.0);
+    assert_eq!(rows[crate::world::ENV + 3], 0.0, "no cube");
+    assert_eq!(pack(false)[4], 0.0, "no highlight on a fallback texel");
+
+    // The test dispatch reads the actual Batch offsets through its storage binding.
+    let source = [include_str!("sun_response.wgsl"), include_str!("terrain_specular.wgsl"), r#"
+struct Inputs {
+    prefix: array<vec4f, 40>,
+    glow_b: vec4f, glow_c: vec4f, glow_p: vec4f, glow_q: vec4f,
+    middle: array<vec4f, 9>,
+    env_k: array<vec4f, 4>, env_s: array<vec4f, 4>,
+};
+@group(0) @binding(4) var<storage, read> batch: Inputs;
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@compute @workgroup_size(1) fn main() {
+    let up = vec3f(0.0, 0.0, 1.0);
+    let z = vec4f(0.0);
+    let key = vec4f(0.0, 0.0, 1.0, 1.0);
+    let w = vec4f(0.0, 0.5, 0.0, 0.5);
+    var sun = h3_no_sun();
+    let green = h3_terrain_specular(vec4f(1.0,0.0,0.0,0.0), up, 1.0, up, up, up, vec4f(0.0,1.0,0.0,0.0), z, z, z, sun);
+    let baked = h3_terrain_specular(w, up, 0.5, up, up, up, z, z, key, z, sun);
+    sun.removed = up;
+    sun.baked_direction = up;
+    let shadow = h3_terrain_specular(w, up, 0.5, up, up, up, z, z, key, z, sun);
+    sun.direction = up;
+    sun.radiance = up;
+    let relit = h3_terrain_specular(w, up, 0.5, up, up, up, z, z, key, z, sun);
+    samples = vec4f(green.g, baked.b, shadow.b, relit.b);
+}
+"#].join("\n");
+    let Some([area, baked, shadow, live]) = light_samples(source, bytemuck::cast_slice(&rows)) else { return };
+    let power = (0.001 + 0.5 * 22.0) / 0.501;
+    let direct = 0.5 * 0.5 * 0.5 * 0.2 * 0.5 * (power + 1.0) * 0.159155;
+    assert!(close(area, 0.5 * 0.1 * 0.886227 * 0.318310));
+    assert!(close(baked, direct) && close(shadow, 0.0) && close(live, direct));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn plasma_crossing_the_eye_fades_the_whole_sheet() {
+    let source = [include_str!("plasma_visibility.wgsl"), r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@group(0) @binding(4) var<storage, read> normal: vec4f;
+@compute @workgroup_size(1) fn main() {
+    samples = vec4f(
+        h3_plasma_visibility(vec3f(0.0, 0.08, -0.0111), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 1.37, -0.0111), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 1.37, 0.07), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 0.08, -0.14), normal.xyz));
+}
+"#].join("\n");
+    let normal = [0.0f32, 0.0, -0.9, 0.0];
+    let Some([near, far, middle, clear]) = light_samples(source, bytemuck::cast_slice(&normal)) else { return };
+    assert_eq!([near, far, clear], [0.0, 0.0, 1.0]);
+    assert!(close(middle, 0.5));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -531,7 +635,7 @@ fn box_at(min: [f32; 3], max: [f32; 3]) -> native_render::world::Aabb {
 }
 
 fn lamp(handle: u32, at: [f32; 3], radius: f32) -> Light {
-    Light { handle, position: at, forward: [0.0, 0.0, 1.0], colour: [1.0; 3], falloff: Falloff::sphere(radius) }
+    Light { handle, position: at, forward: [0.0, 0.0, 1.0], colour: [1.0; 3], falloff: Falloff::sphere(radius), first_person_spot: false }
 }
 
 /// A sphere's attenuation ends at its radius; a falloff that never ends

@@ -10,10 +10,17 @@
 //! | [`Kind::Overlap`] | partly covers another in its window, neither holding the other (a button over a label) |
 //! | [`Kind::Clipped`] | is cut by its window's edge where the window cannot scroll that way, or by the screen's |
 //! | [`Kind::Unreachable`] | lies wholly outside its window or the screen where nothing scrolls it into view |
+//! | [`Kind::Outside`] | sits in a child window and is cut or hidden by a panel around it that cannot scroll that way |
+//! | [`Kind::TextCut`] | is narrower than its own label's text, so the text is cut off |
+//! | [`Kind::Narrow`] | is narrower than [`MIN_WIDTH`]: squeezed past use |
 //!
 //! A widget that holds another (a row and the buttons in it) is not an
 //! overlap. Widgets that scroll out of a window that scrolls are not
 //! findings: the scroll reaches them.
+//!
+//! [`check`] finds the first three; `shell.capture` answers them.
+//! [`check_items`] and [`check_text`] find the other three for the gate and
+//! the frame's screens (`headless::gate`, `headless::frame_shots`).
 
 use crate::probe::{Item, Window};
 
@@ -23,6 +30,9 @@ pub enum Kind {
     Overlap,
     Clipped,
     Unreachable,
+    Outside,
+    TextCut,
+    Narrow,
 }
 
 impl Kind {
@@ -31,6 +41,9 @@ impl Kind {
             Kind::Overlap => "overlap",
             Kind::Clipped => "clipped",
             Kind::Unreachable => "unreachable",
+            Kind::Outside => "outside",
+            Kind::TextCut => "text-cut",
+            Kind::Narrow => "narrow",
         }
     }
 }
@@ -43,7 +56,7 @@ pub struct Finding {
     pub window: String,
     /// The widget's label.
     pub item: String,
-    /// The other widget, for an overlap.
+    /// The other widget, for an overlap; the panel, for [`Kind::Outside`].
     pub other: Option<String>,
     pub rect: [f32; 4],
 }
@@ -54,7 +67,10 @@ impl Finding {
         let other = self
             .other
             .as_deref()
-            .map(|o| format!(" over {o:?}"))
+            .map(|o| match self.kind {
+                Kind::Outside => format!(" outside panel {o:?}"),
+                _ => format!(" over {o:?}"),
+            })
             .unwrap_or_default();
         format!(
             "{} in {:?}: {:?}{other} at [{:.0} {:.0} {:.0} {:.0}]",
@@ -91,6 +107,10 @@ pub const SLOP: f32 = 2.0;
 /// item spacing (`theme.rs`, 8 by 6), as a selectable's hit area grows by
 /// half of it on each side, so neighbours in a row overlap by it.
 pub const SPACING: [f32; 2] = [8.0, 6.0];
+
+/// The narrowest (points) a widget may be: less than one glyph and its
+/// padding, so a field or button squeezed to it shows nothing usable.
+pub const MIN_WIDTH: f32 = 12.0;
 
 fn size(r: [f32; 4]) -> [f32; 2] {
     [r[2] - r[0], r[3] - r[1]]
@@ -193,6 +213,122 @@ pub fn check(items: &[Item], windows: &[Window], display: [f32; 2]) -> Vec<Findi
         }
     }
     out
+}
+
+/// A widget the checks judge: not a window reporting itself, and with area.
+fn is_widget(i: &Item) -> bool {
+    i.label != i.window && size(i.rect).iter().all(|&s| s > 0.0)
+}
+
+/// Dear ImGui's own parts (`#SCROLLY`, `#CLOSE`, `#COLLAPSE`): one `#`
+/// then a name, which no label of Studio's starts with.
+fn is_internal(label: &str) -> bool {
+    label.starts_with('#') && !label.starts_with("##")
+}
+
+/// The text a widget's label shows: what comes before `##`, as Dear ImGui
+/// draws it. `None` for a label that shows nothing.
+pub fn visible_text(label: &str) -> Option<&str> {
+    if is_internal(label) {
+        return None;
+    }
+    let text = label.split("##").next().unwrap_or_default();
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// The windows around a child window, nearest first: Dear ImGui names a
+/// child `<parent>/<name>_<id>`, so each `/` ends an ancestor's name.
+fn ancestors<'a>(name: &'a str, windows: &'a [Window]) -> impl Iterator<Item = &'a Window> + 'a {
+    let mut ends: Vec<usize> = name.match_indices('/').map(|(n, _)| n).collect();
+    ends.reverse();
+    ends.into_iter().filter_map(move |n| {
+        windows
+            .iter()
+            .find(|w| w.name == name[..n] && w.inner[2] > w.inner[0] && w.inner[3] > w.inner[1])
+    })
+}
+
+/// The panel findings [`check`] leaves out: a widget of a child window cut
+/// or hidden by a panel around it ([`Kind::Outside`]), and a widget
+/// narrower than [`MIN_WIDTH`] ([`Kind::Narrow`]).
+///
+/// Only the part of a widget its own window shows is held against the
+/// panels around it: what the window itself cuts, [`check`] reports, and
+/// what a window scrolls out of view, the scroll reaches. A panel that
+/// scrolls along an axis carries its children with it on that axis.
+pub fn check_items(items: &[Item], windows: &[Window]) -> Vec<Finding> {
+    let mut out = Vec::new();
+    for i in items.iter().filter(|i| is_widget(i)) {
+        let s = size(i.rect);
+        // A splitter or a rule is thin on purpose; a squeezed field or
+        // button is a line high.
+        if !is_internal(&i.label) && s[0] < MIN_WIDTH && s[1] < 4.0 * MIN_WIDTH {
+            out.push(Finding {
+                kind: Kind::Narrow,
+                window: i.window.clone(),
+                item: i.label.clone(),
+                other: None,
+                rect: i.rect,
+            });
+        }
+        // The part its own window shows.
+        let mut eff = i.rect;
+        if let Some(w) = windows
+            .iter()
+            .find(|w| w.name == i.window && w.inner[2] > w.inner[0] && w.inner[3] > w.inner[1])
+        {
+            for axis in 0..2 {
+                eff[axis] = eff[axis].max(w.inner[axis]);
+                eff[axis + 2] = eff[axis + 2].min(w.inner[axis + 2]);
+            }
+        }
+        for p in ancestors(&i.window, windows) {
+            if size(eff).iter().any(|&s| s <= 0.0) {
+                break;
+            }
+            let mut outside = false;
+            for axis in 0..2 {
+                let (lo, hi) = (p.inner[axis], p.inner[axis + 2]);
+                if p.scrolls(axis) {
+                    eff[axis] = eff[axis].max(lo);
+                    eff[axis + 2] = eff[axis + 2].min(hi);
+                } else if eff[axis] < lo - SLOP || eff[axis + 2] > hi + SLOP {
+                    outside = true;
+                }
+            }
+            if outside {
+                out.push(Finding {
+                    kind: Kind::Outside,
+                    window: i.window.clone(),
+                    item: i.label.clone(),
+                    other: Some(p.name.clone()),
+                    rect: i.rect,
+                });
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Widgets narrower than the text their label shows ([`Kind::TextCut`]).
+/// `width_of` measures a text in the frame's font, in points; a text it
+/// cannot measure is not judged.
+pub fn check_text(items: &[Item], width_of: impl Fn(&str) -> Option<f32>) -> Vec<Finding> {
+    items
+        .iter()
+        .filter(|i| is_widget(i))
+        .filter_map(|i| {
+            let text = visible_text(&i.label)?;
+            (width_of(text)? > size(i.rect)[0] + SLOP).then(|| Finding {
+                kind: Kind::TextCut,
+                window: i.window.clone(),
+                item: i.label.clone(),
+                other: None,
+                rect: i.rect,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -328,5 +464,83 @@ mod tests {
             got.iter().map(|f| f.kind).collect::<Vec<_>>(),
             [Kind::Clipped, Kind::Unreachable]
         );
+    }
+
+    /// 7 points a character: the tests' stand-in for the frame's font.
+    fn width_of(text: &str) -> Option<f32> {
+        Some(7.0 * text.chars().count() as f32)
+    }
+
+    #[test]
+    fn a_label_longer_than_its_widget_is_text_cut() {
+        let items = [
+            // 15 characters, 105 points, in 60.
+            item("Rebuild the map##rebuild", "w", [0.0, 0.0, 60.0, 24.0]),
+            // Fits.
+            item("Save##save", "w", [0.0, 30.0, 60.0, 54.0]),
+            // Shows no text: not judged.
+            item("##a-field-with-no-label", "w", [0.0, 60.0, 20.0, 84.0]),
+            item("#SCROLLY", "w", [290.0, 0.0, 300.0, 200.0]),
+        ];
+        let got = check_text(&items, width_of);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!((got[0].kind, got[0].item.as_str()), (Kind::TextCut, "Rebuild the map##rebuild"));
+        assert_eq!(visible_text("Rebuild the map##rebuild"), Some("Rebuild the map"));
+        assert_eq!(visible_text("Scene###outliner"), Some("Scene"));
+        assert_eq!(visible_text("##name"), None);
+        assert_eq!(visible_text("#CLOSE"), None);
+    }
+
+    #[test]
+    fn a_widget_squeezed_under_the_minimum_is_narrow() {
+        let w = window("w", [0.0, 0.0, 300.0, 200.0], [0.0, 0.0]);
+        let items = [
+            item("##path", "w", [10.0, 10.0, 16.0, 34.0]),
+            // A splitter is thin on purpose, and Dear ImGui's own parts are
+            // not Studio's.
+            item("##split", "w", [150.0, 0.0, 154.0, 200.0]),
+            item("#CLOSE", "w", [280.0, 2.0, 290.0, 12.0]),
+            item("##wide", "w", [20.0, 10.0, 120.0, 34.0]),
+        ];
+        let got = check_items(&items, std::slice::from_ref(&w));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!((got[0].kind, got[0].item.as_str()), (Kind::Narrow, "##path"));
+    }
+
+    #[test]
+    fn a_child_wider_than_its_panel_puts_widgets_outside_it() {
+        let panel = window("Props###props", [0.0, 0.0, 300.0, 200.0], [0.0, 0.0]);
+        // The child runs 200 points past the panel, which cannot scroll
+        // sideways.
+        let child = window("Props###props/rows_1A2B", [0.0, 20.0, 500.0, 120.0], [0.0, 0.0]);
+        let items = [
+            item("Name##name", "Props###props/rows_1A2B", [10.0, 30.0, 120.0, 54.0]),
+            item("Apply##apply", "Props###props/rows_1A2B", [260.0, 30.0, 340.0, 54.0]),
+            item("Reset##reset", "Props###props/rows_1A2B", [400.0, 30.0, 480.0, 54.0]),
+        ];
+        let windows = [panel.clone(), child.clone()];
+        let got = check_items(&items, &windows);
+        let got: Vec<_> = got.iter().map(|f| (f.kind, f.item.as_str(), f.other.as_deref())).collect();
+        assert_eq!(
+            got,
+            [
+                (Kind::Outside, "Apply##apply", Some("Props###props")),
+                (Kind::Outside, "Reset##reset", Some("Props###props")),
+            ]
+        );
+        // A panel that scrolls sideways reaches them.
+        let scrolls = Window {
+            scroll_max: [200.0, 0.0],
+            ..panel
+        };
+        assert_eq!(check_items(&items, &[scrolls, child.clone()]), []);
+        // What the child scrolls out of its own view is the child's to reach.
+        let below = [item("Last##last", "Props###props/rows_1A2B", [10.0, 400.0, 120.0, 424.0])];
+        let child_scrolls = Window {
+            scroll_max: [0.0, 300.0],
+            ..child
+        };
+        let panel = window("Props###props", [0.0, 0.0, 300.0, 200.0], [0.0, 0.0]);
+        assert_eq!(check_items(&below, &[panel, child_scrolls]), []);
     }
 }

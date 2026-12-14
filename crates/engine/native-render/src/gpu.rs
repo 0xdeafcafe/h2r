@@ -389,6 +389,11 @@ impl PassStencil {
 #[derive(Default)]
 pub struct WorldSelection {
     pub texaccum: Option<(u32, u32)>,
+    /// A mirror or probe sharing the view's lighting and exposure
+    /// ([`crate::family::ShaderFamily::replay_write`]).
+    pub replay: bool,
+    /// A selected family material requests a live environment cube.
+    pub live_probe: bool,
     spans: Vec<(usize, usize, usize)>,
     pub(crate) materials: HashMap<u16, MaterialUse>,
     pub(crate) vertices: HashSet<(u16, Option<u32>)>,
@@ -1434,12 +1439,15 @@ impl GpuWorld {
                 .entry(cut_key)
                 .or_insert_with(|| {
                     let none = crate::sun_casters::Cutout {
-                        width: 1,
-                        height: 1,
-                        alpha: vec![255],
-                        transform: [1.0, 1.0, 0.0, 0.0],
-                        address: [crate::sun_casters::CutoutAddress::Repeat; 2],
-                        linear: false,
+                        map: crate::sun_casters::CutoutMap {
+                            width: 1,
+                            height: 1,
+                            alpha: vec![255],
+                            transform: [1.0, 1.0, 0.0, 0.0],
+                            address: [crate::sun_casters::CutoutAddress::Repeat; 2],
+                            linear: false,
+                        },
+                        multiply: None,
                         compare: crate::sun_casters::AlphaCompare::Always,
                         reference: 0,
                     };
@@ -2477,7 +2485,11 @@ impl GpuWorld {
             if draw.index_count == 0 {
                 return None;
             }
-            let family = self.programs.as_ref().is_some_and(|p| p.has_family(draw.material));
+            let family = self.programs.as_ref().and_then(|p| p.families().find(|f| f.has(draw.material)));
+            if !selection.live_probe {
+                selection.live_probe = family.is_some_and(|f| f.live_probe(draw.material));
+            }
+            let family = family.is_some();
             match levels.get(part).copied().unwrap_or(0) {
                 0 => selection.push(slot, draw, family),
                 level => {

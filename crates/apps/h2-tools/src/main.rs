@@ -12,6 +12,8 @@ use cli_common::{default_disc, load_xbe, open_iso, safe_out};
 
 mod anim;
 mod anim_usage;
+mod cache_cmd;
+mod cache_info;
 mod collision;
 mod effects;
 mod extract_shaders;
@@ -65,6 +67,7 @@ fn main() -> Result<()> {
         "package" => package_cmd::run(rest),
         "sandbox" => sandbox_cmd::run(rest),
         "map" => map_testbuild::run(rest),
+        "cache" => cache_cmd::run(rest),
         "testmap" => testmap_cmd::run(rest),
         "tags" if tag_repo_cmd::handles(&rest) => tag_repo_cmd::run(rest),
         "tags" if tag_project_cmd::handles(&rest) => tag_project_cmd::run(rest),

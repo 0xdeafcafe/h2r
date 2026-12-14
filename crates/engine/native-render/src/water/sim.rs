@@ -41,6 +41,7 @@ pub fn wave_look(look: &Look) -> WaveLook {
     let four = |i: usize| -> [f32; 4] { at(i, 4).try_into().expect("4") };
     WaveLook {
         displ_xform: four(param::DISPLACEMENT_XFORM),
+        displ_scroll: [p[param::DISPLACEMENT_SCROLL], p[param::DISPLACEMENT_SCROLL + 1]],
         slope_xform: four(param::SLOPE_XFORM),
         slope_scroll: [p[param::SLOPE_SCROLL], p[param::SLOPE_SCROLL + 1]],
         range: [p[param::DISPLACEMENT_RANGE], p[param::DISPLACEMENT_RANGE + 1], p[param::DISPLACEMENT_RANGE + 2]],

@@ -35,7 +35,8 @@ The Halo 2 `effe` fields checked on retail and Halo 1's `effe` layout (root, eve
 (E `0x00178360`; a part with no location record is skipped, `0x0017a380`).
 Name 0 resolves to nothing. Any other name is looked up in the creator's
 list (a projectile impact, `0x001763a0`: normal, forward, backward,
-reflection, gravity, up; an object effect, `0x00176330`: gravity, up), then
+reflection, gravity, up; a projectile detonation, `0x000fcbc0`: forward,
+gravity, up, backward; an object effect, `0x00176330`: gravity, up), then
 as an object marker (`0x000b8d30`; `root` is the origin). Halo 1 has its
 own point names and gives an empty or unknown name its first, "normal"
 (H1 E `0x00094c70`). `rebuild::effect_location` writes the name Halo 2
@@ -48,11 +49,16 @@ resolves to the same place:
 | "" in an effect of point names only | normal | Halo 1's entry 0 |
 | "" in an effect naming a marker | root | an object effect (D) |
 | "" in an effect with no other name | up | in both creators' lists (D) |
+| "", normal or reflection in a projectile's detonation effect | up | a detonation gives no normal or reflection; up is a resting grenade's normal (D) |
 | any other | unchanged | normal, reflection, gravity and markers mean the same |
 
 `rebuild::effect_place` sorts an effect by its names. Without this, Halo 1
 bullet decals (at negative incident) and every part at "" (impact sounds,
-explosion lights, debris) never play. Object attachments' particle effects
+explosion lights, debris) never play. A projectile's detonation effect of
+point names is its own `_detonation` copy (`Converter::effect_after_detonation`,
+`rebuild::detonation_place`), so the same effect at an impact keeps
+normal; with normal at a detonation, a grenade's or rocket's explosion
+(frag: "", normal, gravity) plays nothing. Object attachments' particle effects
 map their marker the same way (`particles::attached_particle_effect`).
 
 **Audio placeholders.** Converted sounds and looping sounds need the map's
@@ -245,6 +251,19 @@ Building one starts from the definition default, then:
 
 **The blast's push.** `arsenal::damage` writes Halo 1's `jpt! +0x1f4` twice: in `h1_death_impulse` (the dialogue test) and in Halo 2's `instantaneous_acceleration` (`+0x40`). Halo 2's damage report reads `+0x40` times the victim's `acceleration_scale` (`obje +0x14`, copied from Halo 1's object) and returns before moving anything when the product is at most 0.001 (`damage::report::impulse`, `ReportHost::effect_scale`). The value is copied as Halo 1 holds it, with no unit scale: its unit against Halo 2's is not checked in a game run. Both the projectile's primary `jpt!` and the effect's impulse-only `jpt!` go through this one function. A loose Halo 1 weapon or equipment item has no `phmo` (`Converter::weapon`), so it has no rigid body for the impulse to act on.
 
+**The screen flash.** `arsenal::damage` writes Halo 1's flash (type `+0x24`,
+duration `+0x34`, fade `+0x38`, intensity `+0x44`, colour ARGB
+`H1_FLASH_COLOUR` `+0x4c..+0x5c`, after a pad word that is zero on every
+disc `jpt!`) into each of the three Halo 2 `player_responses`. Halo 2 gives
+it only to an object its area damage lists: inside the larger of the
+radius's upper bound, `ai_stun_radius` and `emp_radius`
+(`damage::area`), the last two zero on a converted tag. V
+(Gephyrophobia): the frag's `explosion` flash is lighten 0.7 for 1 s in
+yellow (ARGB 0, 1, 1, 0), `globals\falling` red (0.5, 1, 0, 0), the plasma
+grenade's `explosion` lighten 0.7 in 0, 0.008, 0.992, 0.035 within its 2
+world units; its `shock wave` (3.5 to 8) has no flash. Proof:
+`damage_flash_colour_is_read_after_the_pad` (`provenance.rs`).
+
 **What a shot and a reload play.** Each barrel's `firing_effects` (`0x34`) holds one entry per
 Halo 1 trigger entry (`+0x108`, stride `0x84`, `h1::FiringEffect`), including both shot count bounds at `+0`.
 `arsenal::FIRING_EFFECT_REFS` maps Halo 1 `+0x24/+0x34/+0x44` to `firing_effect`, `misfire_effect` and
@@ -428,6 +447,113 @@ sets the size's output modifier to multiply by selector 9, the effect's
 primary function, as the rate does. V: the flamethrower's `defoliant
 flames` (2.4).
 
+### Particle creation physics
+
+A `pctl` type's creation physics (`+0x54`: 0 default, 1 explosion, 2 jet)
+places and launches each particle it makes, from three constants
+(`+0x5c`). The converter writes the kind and constants into the emitter's
+initial speed (magic `H1R1` or `H1R2`, `particles::H1ParticleBirth`), on
+the systems an effect's `pctl` part makes and on attached systems alike;
+`h1_runtime::h1_particle_physics` applies them to each particle born
+(`apply_birth`, after `0x00249170`). With creation physics 0 the speed
+stays a plain constant.
+
+| Explosion (H1 E `0x0010f2d0`) | Value |
+|---|---|
+| direction | a random unit vector `d` (the table at `0x00277698`) |
+| offset from the location | `(c0 d.x, c0 d.y, c1 d.z)` (`0x0010f356..0x0010f36a`) |
+| velocity | the offset times `c2`, plus the system's velocity (`0x0010f3b9..0x0010f3e1`) |
+| system byte `+0x54` | folds `z` up (`fabs`, `0x0010f377`); not carried (D: its source is not found) |
+
+Jet (`0x0010f150`) mixes a random direction and the location's forward
+by `c1` at `0.05 c0` (`birth_motion`).
+
+**Frames.** Halo 1 adds the explosion's offset to the location's point
+and sets its velocity unturned: world axes, `z` up. Halo 2 turns what
+the birth leaves by the emitter's matrix (`emitter + 0x10`, `0x00143070`
+from `0x00247c8a` and `0x00247cb3`: `x a0 + y a1 + z a2`), so the hook
+writes the explosion's offset and velocity as the local vectors that
+turn to them (`world_to_local`, the dots with the three axes; the emitter
+instance is EBX at the hook). The jet's kick stays local, along the
+location's forward. Unturned, a detonation's upward burst lay along the
+floor (live 2026-12-14 on Epitaph: the frag's 35 `fire` particles in a box
+0.6 by 3 by 0.4 m, a flat orange strip).
+
+**Sprite.** A `pctl` particle is made at frame -1 (`0x0010f850`) and its
+first draw picks a random sprite (`0x001108d4..0x00110910`), so the
+state's `prt3` takes a random first frame (`H1ParticleState::as_particle`,
+`part` flag `0x4`; [Particle frame](#particle-frame)). D: the sprite is
+picked over the state's sequence; a rotational type (`+0x28` 1, every one
+on the disc) counts the next sequence's sprites (`0x001108b5`) for its
+rotational draw `0x00059a20`, which is not carried.
+
+V (Gephyrophobia, the disc's `pctl` words):
+
+| `pctl` | Type, count | Kind, constants | Halo 1 burst |
+|---|---|---|---|
+| frag grenade `explosion med` (the frag's and the rocket's) | `fire to smoke`, 35 | 1: 0.012, 0.08, 200 | 0.08 up or down at up to 16 a second, 0.012 out at up to 2.4, then drag (`fire explosion`) |
+| plasma grenade `explosion` | `c fire`, 10 | 1: 0.02, 0.035, 250 | 0.035 up or down at up to 8.75, 0.02 out at up to 5 |
+
+Without it every particle of the burst was made still at the grenade: the
+frag's 35 `fire` sprites (span 0.72, additive) drew as one blob half
+under the floor, and the explosion looked like its smoke alone (live
+2026-12-14: 35 live, `particle_additive`, colour 1, 0.71, 0.46, every
+particle at one point).
+
+Proof: `a_detonation_pctl_system_keeps_its_creation_physics` in
+`particles.rs`;
+`explosion_birth_scales_x_y_by_the_first_z_by_the_second_speed_by_the_third`
+`birth_velocity_uses_the_marker_axis_and_source_scatter` and
+`explosion_scatter_is_turned_back_into_the_emitters_frame` in
+`h1_particle_physics.rs`.
+
+### Particle state sequence
+
+A `pctl` particle moves through its type's particle states in order. It
+holds each for its duration, then crossfades into the next over the
+state's transition: the old state at weight `f`, the new at `1 - f`
+(`0x00110a27`, `0x00110ba9`; one draw that lerps scale and colour when
+both share a bitmap and sequence, `0x00110881`). The converter makes one
+system per lasting state, all born together, so each state's `prt3`
+shows only in its window of the particle's life
+(`particles::state_windows`, by the mids of the bounds):
+
+```
+alpha  fire ────┐                  smoke  ┌────────┐
+                 \                       /          \
+                  \___              ____/            \___
+       0      0.15   0.6        0.15   0.6       1.05   1.6 s
+```
+
+| Window | From | To |
+|---|---|---|
+| fade in (0 to 1) | start less the previous state's transition | start (the previous states' durations and transitions) |
+| hold | start | start plus duration |
+| fade out (1 to 0) | start plus duration | that plus the transition: the particle's lifespan |
+
+The window is the `prt3`'s alpha over the particle's life
+(`StateWindow::fade`, the [Particle fade](#particle-fade) curve) and its
+end is the emitter's lifespan (`H1ParticleState::as_particle`). A type
+whose particle states loop (flag `0x4`, D) keeps each state drawn at
+once for its duration plus transition. D: the state's scale and colour
+do not lerp into the next one's.
+
+V (Gephyrophobia):
+
+| `pctl` state | Shows | Was |
+|---|---|---|
+| frag `fire` | full 0 to 0.15 s, out by 0.6 | the same, under the smoke |
+| frag `smoke plume` | in 0.15 to 0.6, full to 1.05, out by 1.6 | full alpha 0 to 1 s, born over the fire |
+| plasma `fuelrod burst` | 1 to 0 over 0.45 s | full alpha for 0.45 s |
+| plasma `c energy smoke` | in 0 to 0.45, out by 2.325 | full alpha for 1.875 s |
+
+Without it the frag's dark `smoke plume` (alpha blend) was born at full
+alpha over the 35 additive `fire` sprites, so the explosion read as a
+brown-black blob with a few orange spots at its edge (live 2026-12-14,
+`boom13`).
+
+Proof: `pctl_states_show_in_turn_and_crossfade` in `particles.rs`.
+
 ### Particle life
 
 A Halo 1 `part` dies at its lifespan or when its sprite sequences have
@@ -595,5 +721,7 @@ Proof: `physics_tests` in `particles.rs`;
 | Water current (`0x00057810`, the medium's velocity in liquid) | not carried: drag in liquid pulls toward rest | `h1_particle_physics` |
 | Halo 1 level wind into the converted structure's wind palette | open: converted structures have none, so Halo 1 levels have still air | `h1-convert` structure |
 | Particle minimum and cull sizes in pixels, sprite frame animation | not carried (D) | [Particle size](#particle-size) |
+| `pctl` in an effect: the scale and colour lerp across a state transition ([Particle state sequence](#particle-state-sequence) carries the alpha), the rotational draw of the sprite (`0x00059a20`, two sequences), the rotation rate, the system instance's scale `+0xc` and colour `+0x18` multipliers (`0x00110752`, `0x001107fa`; source not found), and the system states' emission after the burst (the plasma grenade's `birth`: 15 a second for 0.25 s, then a 1 s ramp down) | not carried | `Converter::effect_particle_systems` |
+| The system byte `+0x54` that folds an explosion's scatter upward | not carried; source not found | [Particle creation physics](#particle-creation-physics) |
 | Maximum-blend (6) and premultiplied (7) particles: glass, goo, ice | converted on stems under `h1\transparent\` that the native particle draw has no template for: each system is refused as `template_particle_maximum` and the like, counted in `render.stats` `effects.particles.refused` and logged once with its `prt3` path | `native_particle_systems::TEMPLATES` |
 | Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Read `render.stats` `effects` (`systems`, `unseen`, `sorted_draws`, `particles.walks`, `particles.refused`) to see where a system is lost. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |

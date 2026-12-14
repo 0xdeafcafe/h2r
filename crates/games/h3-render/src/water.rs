@@ -483,8 +483,8 @@ mod tests {
         use crate::lights::{Falloff, Light};
         use native_render::water::reference::{Lamp, lamp};
         let lights = [
-            Light { handle: 1, position: [0.0, 0.0, 6.0], forward: [0.0, 0.0, 1.0], colour: [1.0, 0.8, 0.4], falloff: Falloff::sphere(10.0) },
-            Light { handle: 2, position: [2.0, 1.0, 5.0], forward: [0.0, 0.0, -1.0], colour: [0.2, 0.9, 0.5], falloff: Falloff::cone(12.0, 0.7) },
+            Light { handle: 1, position: [0.0, 0.0, 6.0], forward: [0.0, 0.0, 1.0], colour: [1.0, 0.8, 0.4], falloff: Falloff::sphere(10.0), first_person_spot: false },
+            Light { handle: 2, position: [2.0, 1.0, 5.0], forward: [0.0, 0.0, -1.0], colour: [0.2, 0.9, 0.5], falloff: Falloff::cone(12.0, 0.7), first_person_spot: false },
         ];
         let normals = [[0.0, 0.0, 1.0], [0.6, 0.0, 0.8], [0.0, 0.0, -1.0]];
         let points = [[0.0, 0.0, 0.0], [3.0, -2.0, 1.0], [30.0, 0.0, 0.0], [2.0, 1.0, 5.0]];

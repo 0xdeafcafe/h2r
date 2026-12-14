@@ -381,9 +381,6 @@ pub struct Frame {
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The Home page is in front of the open documents.
     pub home: bool,
-    /// Devices uses the full Home area, leaving the current scope, chain
-    /// and editor in place for Return to editor.
-    pub devices: bool,
     /// The global tag browser can be in front while a map stays open.
     pub repository: bool,
     pub chain: Chain,
@@ -447,14 +444,22 @@ pub struct Frame {
     pub tags_show_all: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
-    /// Where each panel sits, one dock for each of the repository and the
-    /// map (`panel_index`), kept by the session (`app::dock`).
+    /// The layout of the fixed regions (the side panel's edge, whether it
+    /// shows, its width), one for each of the repository and the map
+    /// (`panel_index`), kept by the session (`app::dock`).
     pub docks: [super::dock::Dock; 2],
     /// The rectangles of the panels the last frame drew, for `layout.get`.
     pub dock_seen: Vec<(super::dock::Panel, super::dock::Area)>,
-    /// The drawer tab the dock last agreed on with `drawer`: a change of
-    /// `drawer` since moves the dock, else the dock's front drawer is it.
-    pub drawer_seen: Option<Drawer>,
+    /// The body the last frame drew under the bar: `first_start` (Home),
+    /// `scripts`, `cinematics`, `bench` or `dock`; `None` before any frame
+    /// (`shell.tabs` reports it).
+    pub body_drawn: Option<&'static str>,
+    /// A safe start on offer after a run that did not end
+    /// (`App::begin_run`); Home shows it.
+    pub safe_start: Option<super::restore::SafeStart>,
+    /// The last session, held at an ordinary start for Get Started's
+    /// Continue (`App::load_session_snapshot`, `App::continue_session`).
+    pub held_session: Option<super::restore::HeldSession>,
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.

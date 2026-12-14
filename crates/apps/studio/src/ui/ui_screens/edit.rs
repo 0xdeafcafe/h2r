@@ -454,11 +454,7 @@ pub fn selected(
                 && let Some(json) = app.ui_screens.edit_widget_json(&w.id)
             {
                 let text = serde_json::to_string_pretty(&json).unwrap_or_default();
-                if let Ok(text) = std::ffi::CString::new(text) {
-                    // SAFETY: a frame is being built, so ImGui has a
-                    // current context; the string outlives the call.
-                    unsafe { dear_imgui_rs::sys::igSetClipboardText(text.as_ptr()) };
-                }
+                crate::ui::console::copy_text(ui, &text);
             }
             ui.same_line();
             if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Revert widget", icon::UNDO)) {

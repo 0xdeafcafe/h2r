@@ -362,6 +362,7 @@ fn the_package_is_refused_inside_a_git_checkout() {
         session,
         report: report_stub(placed),
         structure: None,
+        mesh: None,
     };
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(matches!(build::write(&built, here, false), Err(Error::Package(_))));
@@ -385,6 +386,7 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
         placed: placed.counts,
         notes: placed.notes,
         structure: None,
+        imported: None,
         modes: Vec::new(),
         ai: None,
         stage: content_kit::stage::map::Report {
@@ -403,6 +405,8 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
             triangles: 0,
             vertices: 0,
             collision_surfaces: 0,
+            clusters: 1,
+            portals: 0,
             lightmap_side: 0,
             lightmap_density: 0.0,
             file_size: 0,
@@ -411,6 +415,8 @@ fn report_stub(placed: scenario_edit::recipe::Built) -> build::Report {
             scenario_edit: Default::default(),
             gestalt: None,
             gestalt_whole: None,
+            timings: Vec::new(),
         },
+        timings: Vec::new(),
     }
 }

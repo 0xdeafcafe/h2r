@@ -67,6 +67,8 @@ use setup::StageReady;
 pub struct Ready {
     /// Applied once, when this exact world becomes the drawn BSP.
     instance_preload: Mutex<Option<crate::instance_draw::Preload>>,
+    material_probes_only: bool,
+    pub(super) glows: crate::native_glow_lights::structure::Patches,
     retire: Option<crate::native_map::RetireQueue>,
     pub(super) sun_world: Option<native_render::sun_casters::SharedWorld>,
     gpu: Mutex<Option<GpuWorld>>,
@@ -800,7 +802,9 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
     };
     let mut raw = Raw(files);
     let sections = match ready.bsp_tag.filter(|_| !plan.sections.is_empty()) {
-        Some(bsp) => match load::load_sections(&mut map, &mut raw, bsp, &plan.sections) {
+        Some(bsp) => match load::wide_geometry(&mut map, &mut raw, bsp)
+            .and_then(|wide| load::load_sections(&mut map, &mut raw, bsp, &plan.sections, wide.as_ref()))
+        {
             Ok(sections) => sections,
             Err(e) => return reload(e.to_string()),
         },
@@ -1280,6 +1284,10 @@ pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: 
 impl native_render::stage::Stage for WorldPass {
     fn name(&self) -> &'static str { "world" }
 
+    fn live_probe(&self) -> bool { self.selection.live_probe }
+
+    fn material_probes_only(&self) -> bool { self.ready.material_probes_only }
+
     /// The view's casters as the frame draws them: a display frame's
     /// blended nodes, and none under Shadows Off.
     fn set_casters(&mut self, scene: &frame_scene::FrameScene, shadows: native_render::options::Shadows) {
@@ -1301,7 +1309,13 @@ impl native_render::stage::Stage for WorldPass {
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
-        self.mirrored_draws(t, request)
+        self.mirrored_draws(t, request, None)
+    }
+
+    fn record_mirrored_in(
+        &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs, rect: gfx::ScissorRect,
+    ) -> native_render::stage::StageWork {
+        self.mirrored_draws(t, request, Some(rect))
     }
 
     /// The accumulation target when the view's selection samples it, or a
@@ -1526,9 +1540,14 @@ impl WorldPass {
     /// put back for the layers after.
     fn mirrored_draws(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
+        scissor: Option<gfx::ScissorRect>,
     ) -> native_render::stage::StageWork {
         // The parts are chosen before the GPU lock, as the view's are.
-        let parts = self.mirror_parts(request);
+        let frustum = match scissor {
+            Some(rect) => native_render::frame_graph::mirror::frustum_in(request, t.size, rect),
+            None => native_render::frame_graph::mirror::frustum_of(request),
+        };
+        let parts = self.mirror_parts(&frustum);
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world mirror: geometry not uploaded at the stage") };
         if !gpu.has_programs() { unimplemented!("world mirror: fixed stage with no material programs") }
@@ -1600,15 +1619,14 @@ impl WorldPass {
 
     /// The mirror's own parts, not the view's: the resident parts of every
     /// section whose bounds meet the mirrored view's volume and the water's
-    /// side of its plane (`mirror::frustum_of` of `request`, the mirrored
-    /// view's inputs, made from the camera the view is drawn with), so a
+    /// side of its plane (`mirror::frustum_in` for a scissored lake,
+    /// `mirror::frustum_of` for the complete view), so a
     /// wall above the view's own screen is in the reflection of a view that
     /// looks down. No portal flood is made: the depth buffer settles what
     /// the mirror's walls hide.
-    fn mirror_parts(&self, request: &native_render::program::ViewInputs) -> Vec<(Owner, u8)> {
-        let frustum = native_render::frame_graph::mirror::frustum_of(request);
+    fn mirror_parts(&self, frustum: &native_render::cull::Frustum) -> Vec<(Owner, u8)> {
         let bounds = self.ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
-        let mut parts = display_section_parts(self.ready.section_parts.keys().copied(), &self.ready.section_parts, &bounds, &frustum);
+        let mut parts = display_section_parts(self.ready.section_parts.keys().copied(), &self.ready.section_parts, &bounds, frustum);
         drop(bounds);
         native_render::structure_toggles::retain_drawn(3, &mut parts);
         parts
@@ -1623,6 +1641,7 @@ impl WorldPass {
         let Some(mut selection) = gpu.select_unculled(parts) else {
             return logging::gap!(None, "world mirror: a part chosen for the mirror has no resident draw; the reflection has no world");
         };
+        selection.replay = true;
         let size = native_render::frame_graph::targets::game(1).expect("world mirror: accumulation target").size;
         gpu.select_accumulation_size(&mut selection, Some(size));
         gpu.animate_selection(&mut selection, self.time).expect("world mirror: BSP material animation");
@@ -1762,6 +1781,10 @@ fn load_ready(
     let index = active_scenario_bsp(&addresses, key.index, key.bsp).ok_or("the active BSP index is not a scenario BSP at the active BSP's address")?;
     let bsp_tag = bsps[index].0;
     let mut raw = Raw(files);
+    // A wide map's structure takes its sections from its `wgeo` tag's render
+    // block (docs/engine/wide-geometry.md, "One store, two sources"); a map
+    // with none loads the `sbsp`'s own.
+    let wide = load::wide_geometry(&mut map, &mut raw, bsp_tag)?;
     let LoadedWorld {
         checksum,
         mut world,
@@ -1773,7 +1796,7 @@ fn load_ready(
         failed_sections,
         cluster_atmospheres,
         ..
-    } = load::load_world(&mut map, &mut raw, index)?;
+    } = load::load_world(&mut map, &mut raw, index, wide.as_ref())?;
     let mut files = raw.0;
     if !key.current() { return Ok(()); }
     let instance_preload = crate::instance_draw::preload_incursion(key, &mut map, &mut files);
@@ -1870,7 +1893,7 @@ fn load_ready(
     // (native-shadows.md, "Cutout casters"), read for a BSP with no bundle
     // of ours (a level whose family names its sun); a bundle's sun map
     // keeps the parts solid.
-    let sun_cutouts = if bundle.is_none() {
+    let mut sun_cutouts = if bundle.is_none() {
         native_render::cutouts::world_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
     } else {
         HashMap::new()
@@ -1908,11 +1931,23 @@ fn load_ready(
     let h2_water = crate::native_water_h2::build(&world, &h2_shaders, checksum);
     let h2_water_parts: HashSet<(Owner, u8)> = h2_water.parts.clone();
     let edge_foreign: HashSet<u16> = foreign.iter().chain(h2_shaders.keys()).copied().collect();
+    // Both conversions use the same lightmap writer and carry its h1lm
+    // word. The installed family knows which surfaces actually read a cube.
+    let material_probes_only = !h3_looks.is_empty();
+    if material_probes_only {
+        let pages = h3_looks.values().filter(|l| l.shader.page.is_some()).count();
+        let vertex = h3_looks.values().filter(|l| l.shader.per_vertex).count();
+        let phong = h3_looks.values().filter(|l| l.shader.phong.is_some()).count();
+        logging::info!(target: "native_world", "{} BSP {}: {} Halo 3 materials ({pages} page, {vertex} vertex, {phong} two-lobe Phong)", key.map, key.index, h3_looks.len());
+    }
     let h3_bundle = if h3_looks.is_empty() { None } else { halo3_import(key, checksum).map(Arc::new) };
     if h3_bundle.is_none() && !h3_looks.is_empty() {
         logging::info!(target: "native_world", "{} BSP {}: no halo 3 lightmap bundle for structure {checksum:#010x}; halo 3 materials draw in white light", key.map, key.index);
     }
     let h3_pack = if h3_looks.is_empty() { None } else { halo3_textures(key, checksum).map(Arc::new) };
+    if let Some(pack) = h3_pack.as_deref() {
+        sun_cutouts.extend(h3_render::world::sun_cutouts(&h3_looks, pack));
+    }
     if !h1_looks.is_empty() && hooks::native_verbose() {
         let mut by_group = BTreeMap::<&str, usize>::new();
         for look in h1_looks.values() {
@@ -2003,6 +2038,7 @@ fn load_ready(
         .map(|t| (t.owner, t.part))
         .collect();
     let mut published: Option<native_render::cluster_light::SharedClusters> = None;
+    let mut glows = crate::native_glow_lights::structure::Patches::default();
     let uses_h3_water_pack;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
@@ -2107,7 +2143,9 @@ fn load_ready(
         }
         // No bundle of ours drawn: Lighting Dynamic draws the live sky term
         // and no baked page in the world; the objects take retail's path.
-        if let Some(sky) = &light.sky {
+        // The Halo 2 lightmap arm has no work on a world drawn entirely
+        // through imported materials. Those shaders handle their own sun.
+        if let Some(sky) = &light.sky && !(material_probes_only && native.is_empty()) {
             // The no-bake path's sun: the one the level's sky names
             // (dynamic-live-gi.md, "No bake"); with none, the sky term alone.
             if light.sky_sun.is_none() {
@@ -2134,6 +2172,7 @@ fn load_ready(
         let clusters = crate::native_cluster_glue::install(&mut set, &device, crate::native_cluster_glue::Level {
             map: &mut map,
             world: &world,
+            pages: &lightmaps,
             name: &key.map,
             bsp_tag,
             lightmap: bsps.get(index).and_then(|b| b.1),
@@ -2169,6 +2208,7 @@ fn load_ready(
                 })
                 .unwrap_or_default();
             let to_sun = light.sky_sun.as_ref().map_or(native_render::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
+            glows = crate::native_glow_lights::structure::patches(&mut map, &mut files, bsp_tag, &world, &layer3.shaders);
             match native_render::level_world::gi_volume::for_level(&mut map, &mut files, &world, &layer3.shaders, interiors, lights, to_sun, true) {
                 Some(volume) => set.install_volume(&device, &queue, Arc::new(volume)),
                 None => logging::debug!(target: "native_world", "{} BSP {}: no structure triangle for Dynamic's probe volume", key.map, key.index),
@@ -2221,6 +2261,8 @@ fn load_ready(
     let sun_world = Arc::new(sun_world.with_current(move || bsp.current()));
     if !send(StageReady::World(Arc::new(Ready {
         instance_preload: Mutex::new(instance_preload),
+        material_probes_only,
+        glows,
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),
         texaccum: AtomicBool::new(gpu.any_texaccum()),

@@ -51,6 +51,7 @@
 //! | `0x5c0` | the halogram's overlay (extras bit 4, [`Overlay`]): `u32` kind, `overlay_tint` (4 `f32`), `overlay_intensity` (`f32`), then the multiply, overlay and detail maps' keys (3 x `u64`) and transforms (3 x 4 `f32`) |
 //! | `0x620` | the halogram's warp (extras bit 5, [`Warp`]): the map's transform (4 `f32`), its key (`u64`), `warp_amount_x`, `warp_amount_y` (2 `f32`), 8 zero bytes |
 //! | `0x640` | a waterfall's scrolling layers (extras bit 6, [`Halo3Shader::scroll`]): 6 [`Ramp`]s of 3 `f32` (from, to, period), the translation x and y of `waterfall_layer0`, `waterfall_layer1` and `waterfall_layer2`, a zero period holds still |
+//! | `0x640` | terrain highlights (extras bits 12..15, one per drawn specular layer, exclusive with bit 6): four [`TerrainSpecular`] rows of 5 `f32` each. Tint and Fresnel share [`TerrainEnv`]. |
 //! | `0x3d0` | the self-illumination colours' functions ([`Halo3Shader::colour_fns`]): 3 x `0x80` bytes, each [`ColourFn`]: `u32` flags (bit 0 present, bit 1 periodic, bit 2 transition, bits 8 to 15 the wave, bits 16 to 23 the colour count, bits 24 to 31 the input), `period`, `frequency`, `phase`, `from`, `to` (5 `f32`), 3 colours of 3 `f32`, `u32` piece count, 3 pieces of 3 `f32` (end, slope, intercept) |
 //!
 //! Everything little-endian.
@@ -132,6 +133,8 @@ const TERRAIN_BUMPS_FLAG: u32 = 1 << 11;
 const WARP: usize = 0x620;
 /// A waterfall's scrolling layers (extras bit 6).
 const SCROLL: usize = 0x640;
+const TERRAIN_SPECULAR: usize = SCROLL;
+const TERRAIN_SPECULAR_BIT: u32 = 1 << 12;
 
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
@@ -366,7 +369,8 @@ pub struct SelfIllum {
     /// `channel_b` then `channel_c` (`color` is `channel_a`).
     pub colors: [[f32; 4]; 2],
     /// The glow's scalars: a plasma's `thinness_medium`, `thinness_wide`,
-    /// `thinness_sharp`; a multilayer's `layer_depth`, `layer_contrast`,
+    /// `thinness_sharp`, luminance mask flag (1 reads red, 0 alpha).
+    /// A multilayer's `layer_depth`, `layer_contrast`,
     /// `layers_of_4`, `texcoord_aspect_ratio`, `depth_darken`.
     pub scalars: [f32; 8],
     /// The animated parameters that move ([`Ramp`]s): the map's translation
@@ -754,13 +758,29 @@ impl TwoLobePhong {
     }
 }
 
-/// A terrain's `environment_map` (`per_pixel` or `dynamic`): the cube, and
+/// A terrain's `diffuse_plus_specular` layer. Its tint and Fresnel
+/// exponent are shared with the environment response, even without a cube.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TerrainSpecular {
+    /// Scale of both direct and area highlights.
+    pub coefficient: f32,
+    /// Reflection lobe exponent.
+    pub power: f32,
+    /// Contribution of reflected SH irradiance.
+    pub area: f32,
+    /// Contribution of the dominant light.
+    pub analytical: f32,
+    /// Fraction of albedo in the normal-incidence tint.
+    pub albedo_blend: f32,
+}
+
+/// A terrain's optional `environment_map` (`per_pixel` or `dynamic`): the cube, and
 /// what the family reflects it by (docs/games/h3/materials.md, "The terrain
 /// family").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainEnv {
-    /// The cube's key ([`map_key`]); `None` for a material that names none
-    /// (a `dynamic` one whose cube is made at run time).
+    /// The cube's key ([`map_key`]). A terrain can use the Fresnel rows
+    /// without a cube, or request a `dynamic` cube made at run time.
     pub map: Option<u64>,
     /// `env_tint_color`.
     pub tint: [f32; 3],
@@ -962,7 +982,9 @@ pub struct Halo3Shader {
     pub terrain_bumps: [Option<DetailBump>; LAYERS],
     /// `parallax=simple` or `interpolated`.
     pub parallax: Option<Parallax>,
-    /// A terrain's environment map.
+    /// Terrain highlights in blend channel order, including gaps.
+    pub terrain_specular: [Option<TerrainSpecular>; LAYERS],
+    /// Terrain Fresnel and tint parameters and an optional environment map.
     pub env: Option<TerrainEnv>,
     /// Constant-parameter Cook–Torrance reflection on standard materials.
     pub cook: Option<CookTorrance>,
@@ -980,8 +1002,8 @@ pub struct Halo3Shader {
     pub overlay: Option<Overlay>,
     /// The halogram's `warp=from_texture`.
     pub warp: Option<Warp>,
-    /// A waterfall's scrolling layers: the translation x and y ramps of
-    /// `waterfall_layer0`, `waterfall_layer1` and `waterfall_layer2`.
+    /// Translation x and y ramps for the detail, second and third maps,
+    /// including the three layers of a waterfall.
     pub scroll: Option<[Ramp; 6]>,
 }
 
@@ -1015,6 +1037,7 @@ impl Default for Halo3Shader {
             detail_bump: None,
             terrain_bumps: [None; LAYERS],
             parallax: None,
+            terrain_specular: [None; LAYERS],
             env: None,
             cook: None,
             phong: None,
@@ -1093,6 +1116,18 @@ impl Halo3Shader {
                 }
             }
         }
+        let mut terrain_specular = [None; LAYERS];
+        for (i, slot) in terrain_specular.iter_mut().enumerate() {
+            if extras & (TERRAIN_SPECULAR_BIT << i) == 0 {
+                continue;
+            }
+            if family != Family::Terrain || extras & (4 | 64) != 4 || !layers.get(i).is_some_and(|l| l.drawn) {
+                return None;
+            }
+            let at = TERRAIN_SPECULAR + 20 * i;
+            let [coefficient, power, area, analytical] = vec4_at(b, at);
+            *slot = Some(TerrainSpecular { coefficient, power, area, analytical, albedo_blend: f32_at(b, at + 16) });
+        }
         // The terrain cube and both standard BRDFs share the same bytes.
         if (extras & (4 | 128 | PHONG_FLAG)).count_ones() > 1
             || (extras & (128 | PHONG_FLAG) != 0 && family != Family::Standard)
@@ -1160,6 +1195,7 @@ impl Halo3Shader {
                 scale: f32_at(b, PARALLAX + 0x18),
                 interpolated: b[PARALLAX + 0x1c] == 2,
             }),
+            terrain_specular,
             env: (extras & 4 != 0).then(|| TerrainEnv {
                 map: key_at(b, TERRAIN_ENV),
                 tint: std::array::from_fn(|k| f32_at(b, TERRAIN_ENV + 8 + 4 * k)),
@@ -1428,6 +1464,13 @@ impl Halo3Shader {
             b[WARP + 0x18..WARP + 0x1c].copy_from_slice(&w.amount[0].to_le_bytes());
             b[WARP + 0x1c..WARP + 0x20].copy_from_slice(&w.amount[1].to_le_bytes());
         }
+        if self.family == Family::Terrain {
+            for (i, slot) in self.terrain_specular.iter().enumerate() {
+                let Some(s) = slot else { continue };
+                extras |= TERRAIN_SPECULAR_BIT << i;
+                floats(&mut b, TERRAIN_SPECULAR + 20 * i, &[s.coefficient, s.power, s.area, s.analytical, s.albedo_blend]);
+            }
+        }
         if let Some(r) = &self.scroll {
             extras |= 64;
             for (k, ramp) in r.iter().enumerate() {
@@ -1467,6 +1510,25 @@ impl Halo3Shader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_lobes_do_not_alias_scrolls_or_the_camera_table() {
+        let lobe = TerrainSpecular { coefficient: 1.0, power: 22.0, area: 0.8, analytical: 0.5, albedo_blend: 0.25 };
+        let t = Halo3Shader {
+            family: Family::Terrain,
+            layers: vec![Layer::default(); 4],
+            terrain_specular: [Some(lobe), None, None, Some(lobe)],
+            env: Some(TerrainEnv { map: Some(23), tint: [1.0; 3], layers: [[1.0; 5]; 4] }),
+            camera_atmospheres: vec![ATMOSPHERE_OFF],
+            ..Default::default()
+        };
+        let mut bytes = t.to_bytes();
+        assert_eq!(Halo3Shader::parse(&bytes), Some(t));
+        bytes[EXTRAS] |= 64;
+        assert!(Halo3Shader::parse(&bytes).is_none());
+        bytes[EXTRAS] &= !(64 | 4);
+        assert!(Halo3Shader::parse(&bytes).is_none());
+    }
 
     #[test]
     fn terrain_details_cannot_alias_an_overlay_or_occupy_all_four_layers() {

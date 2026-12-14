@@ -310,3 +310,14 @@ fn the_pose_callback_looks_up_its_animation_and_samples_it() {
     });
     assert_eq!(run.result, Ok(Ret::new(7, 0x1c)));
 }
+
+#[test]
+fn a_stepped_vehicles_slide_starts_once_and_again_after_a_tick_without() {
+    // One object number no other test uses.
+    let object = 0xe7a1_0f31;
+    assert!(slide_starts(object, 100), "the first sliding tick");
+    assert!(!slide_starts(object, 100), "another point on the same tick");
+    assert!(!slide_starts(object, 101), "the next tick of the same slide");
+    assert!(slide_starts(object, 103), "after a tick without, a new slide");
+    assert!(slide_starts(object ^ 1, 103), "each vehicle its own");
+}

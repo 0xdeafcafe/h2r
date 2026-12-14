@@ -78,6 +78,23 @@ starting: [weapon.rifle.automatic, weapon.pistol]
 # the multiplayer Spartan's HUD.
 donors:
   unit: player.multiplayer
+  # A vehicle of another game whose drive is not at home under this
+  # sandbox's gameplay (a converted Halo 1 vehicle) and that has no role
+  # or alias of its type here takes the drive of the vehicle of its type:
+  # `vehicle.type<N>` by the type word, 0 tread, 1 wheeled, 4 hover, 5 flying; no sandbox has a
+  # multiplayer boat (2) or plane (3: the Pelican, the Hornet) (`vehicle.drive`,
+  # workspace::sandbox_source::vehicle_drive). A type with no row here is a
+  # build error naming the vehicle and the row.
+  vehicle.type0: vehicle.scorpion
+  vehicle.type1: vehicle.warthog
+  vehicle.type4: vehicle.ghost
+  vehicle.type5: vehicle.banshee
+# This sandbox's vehicles carry Halo 2's drive fields, which Halo 2's
+# and Halo 3's gameplay run: their drive is at home in both. Under Halo
+# 1's gameplay each gets an `h1mv` record made from its own contact
+# points and the tuning of Halo 1's vehicle of its type (`vehicle.drive`).
+homes:
+  vehicle.drive: [halo2, halo3]
 roles:
   # Roles Halo 1 and Halo 2 share.
   weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle' }

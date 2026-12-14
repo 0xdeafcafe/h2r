@@ -1,5 +1,5 @@
 //! The New map dialog (docs/apps/studio/editor-scenario.md, "New map"):
-//! File > New map... and `shell.dialog {id: "new-map"}` open it. A name, a
+//! File > New scenario... and `shell.dialog {id: "new-map"}` open it. A name, a
 //! kind and a starter (the tiles `map.templates` lists, each with what it is
 //! and what a map made from it holds), then **Build map**. The build runs
 //! in the background (`App::start_new_map`); the dialog shows its progress,

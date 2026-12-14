@@ -36,7 +36,7 @@ cranelift-native = { version = "=0.137.2", default-features = false, features = 
 cranelift-object = { version = "=0.137.2", default-features = false, features = ["default", "unwind"] }
 crc32fast = { version = "=1.5.5", default-features = false, features = ["default", "std"] }
 curve25519-dalek = { version = "=4.1.3", default-features = false, features = ["alloc", "default", "digest", "precomputed-tables", "zeroize"] }
-dear-imgui-rs = { version = "=0.23.0", default-features = false, features = ["default", "test-engine", "wasm", "wasm-font-atlas-experimental"] }
+dear-imgui-rs = { version = "=0.23.0", default-features = false, features = ["default", "system-clipboard", "test-engine", "wasm", "wasm-font-atlas-experimental"] }
 dear-imgui-wgpu = { version = "=0.23.0", default-features = false, features = ["default", "wasm", "wasm-font-atlas-experimental", "webgpu", "webgpu-wgpu30", "wgpu-30"] }
 dear-imgui-winit = { version = "=0.23.0", default-features = false, features = ["default"] }
 dear-imguizmo = { version = "=0.23.0", default-features = false }
@@ -89,7 +89,7 @@ rustls = { version = "=0.23.46", default-features = false, features = ["log", "l
 ruzstd = { version = "=0.9.1", default-features = false, features = ["default", "hash", "std"] }
 s3s = { version = "=0.17.0", default-features = false }
 s3s-fs = { version = "=0.17.0", default-features = false }
-serde = { version = "=1.0.229", default-features = false, features = ["alloc", "default", "derive", "rc", "serde_derive", "std"] }
+serde = { version = "=1.0.230", default-features = false, features = ["alloc", "default", "derive", "rc", "serde_derive", "std"] }
 serde_json = { version = "=1.0.154", default-features = false, features = ["default", "float_roundtrip", "raw_value", "std"] }
 serde_yaml_ng = { version = "=0.10.0", default-features = false }
 sha1 = { version = "=0.10.7", default-features = false, features = ["default", "std"] }
@@ -156,7 +156,7 @@ ndk-context = { version = "=0.1.1", default-features = false }
 [target."cfg(target_os = \"macos\")".dependencies]
 block2 = { version = "=0.6.2", default-features = false, features = ["alloc", "default", "std"] }
 objc2 = { version = "=0.6.5", default-features = false, features = ["alloc", "default", "std"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSAlert", "NSApplication", "NSButton", "NSControl", "NSImage", "NSOpenPanel", "NSPanel", "NSPopUpButton", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSTextField", "NSView", "NSWindow", "alloc", "bitflags", "block2", "objc2-uniform-type-identifiers", "std"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["NSAlert", "NSApplication", "NSButton", "NSControl", "NSImage", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSPopUpButton", "NSResponder", "NSRunningApplication", "NSSavePanel", "NSTextField", "NSView", "NSWindow", "alloc", "bitflags", "block2", "objc2-core-graphics", "objc2-uniform-type-identifiers", "std"] }
 objc2-avf-audio = { version = "=0.3.2", default-features = false, features = ["AVAudioChannelLayout", "AVAudioEngine", "AVAudioEnvironmentNode", "AVAudioFormat", "AVAudioIONode", "AVAudioMixerNode", "AVAudioMixing", "AVAudioNode", "AVAudioSession", "AVAudioSessionTypes", "AVAudioSourceNode", "AVAudioTypes", "alloc", "bitflags", "block2", "objc2-core-audio-types", "std"] }
 objc2-core-audio-types = { version = "=0.3.2", default-features = false, features = ["CoreAudioBaseTypes", "alloc", "bitflags", "objc2", "std"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["CFArray", "CFAttributedString", "CFAvailability", "CFBag", "CFBase", "CFBinaryHeap", "CFBitVector", "CFBundle", "CFByteOrder", "CFCGTypes", "CFCalendar", "CFCharacterSet", "CFData", "CFDate", "CFDateFormatter", "CFDictionary", "CFError", "CFFileDescriptor", "CFFileSecurity", "CFLocale", "CFMachPort", "CFMessagePort", "CFNotificationCenter", "CFNumber", "CFNumberFormatter", "CFPlugIn", "CFPlugInCOM", "CFPreferences", "CFPropertyList", "CFRunLoop", "CFSet", "CFSocket", "CFStream", "CFString", "CFStringEncodingExt", "CFStringTokenizer", "CFTimeZone", "CFTree", "CFURL", "CFURLAccess", "CFURLEnumerator", "CFUUID", "CFUserNotification", "CFUtilities", "CFXMLNode", "CFXMLParser", "alloc", "bitflags", "block2", "default", "dispatch2", "libc", "objc2", "std"] }

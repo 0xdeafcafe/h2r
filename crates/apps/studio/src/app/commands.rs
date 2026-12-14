@@ -48,6 +48,20 @@ pub(crate) struct MenuItem {
     pub label: &'static str,
     pub shortcut: String,
     pub action: Option<Action>,
+    /// What the command would do now, when that depends on the front edit
+    /// (Undo and Redo name their owner).
+    pub detail: Option<String>,
+}
+
+impl MenuItem {
+    /// The menu's words: Undo and Redo name the editor they act on ("Undo
+    /// in ascension") while they can run, the plain label otherwise.
+    pub fn title(&self) -> String {
+        match (&self.detail, &self.action) {
+            (Some(detail), Some(_)) => detail.clone(),
+            _ => self.label.to_owned(),
+        }
+    }
 }
 
 impl MenuCommand {
@@ -81,6 +95,7 @@ impl MenuCommand {
                     label: "Save",
                     shortcut: super::shortcuts::text(K::Save),
                     action: app.front_doc().and_then(|doc| app.doc_save_action(doc)),
+                    detail: None,
                 };
             }
             Self::SavePlaylist => (
@@ -144,6 +159,11 @@ impl MenuCommand {
             // The key is the one table's (`app::shortcuts`).
             shortcut: shortcut.map(super::shortcuts::text).unwrap_or_default(),
             action: enabled.then_some(action),
+            detail: match self {
+                Self::Undo => Some(app.edit_menu_text(true)),
+                Self::Redo => Some(app.edit_menu_text(false)),
+                _ => None,
+            },
         }
     }
 }
@@ -779,11 +799,11 @@ impl App {
     /// it logged, or why it did nothing. An action that would drop unsaved
     /// edits is refused unless `discard`, never held for a prompt.
     pub fn perform(&mut self, action: Action, discard: bool) -> Result<Vec<String>, Refused> {
-        if !discard && matches!(action, Action::Quit | Action::RestartStudio) {
-            let drafts = self.unsaved_drafts();
-            if !drafts.is_empty() {
-                return Err(Refused::Failed(format!("Unsaved drafts in {}", drafts.join(", "))));
-            }
+        // Quit, Restart and a map change hold for every unsaved edit beyond
+        // the tools (`app/pending_edits.rs`); `discard` drops them.
+        let held = self.pending_beyond_tools(&action, discard);
+        if !held.is_empty() {
+            return Err(Refused::Failed(format!("Unsaved edits in {}", held.join(", "))));
         }
         if let Some(tool) = action.discards(self) {
             if !discard {

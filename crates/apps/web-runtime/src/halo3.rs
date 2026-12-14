@@ -68,6 +68,8 @@ pub fn convert(
         force: false,
         dry_run: false,
         verbose: false,
+        // The browser has no folder beside the disc.
+        loose: &[],
     };
     let summary = import(&request, say).map_err(|e| format!("Halo 3: {e:#}"))?;
     let entered = summary.maps.iter().filter(|m| m.level.entered).count();

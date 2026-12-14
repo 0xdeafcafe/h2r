@@ -4,7 +4,7 @@ Status: Built (headless and API; the window's painting in a windowed Studio is n
 
 ```mermaid
 flowchart LR
-  E[Content > New picture..., File, command bar] --> K[pick a kind]
+  E[File > New picture..., command bar] --> K[pick a kind]
   K --> P[say what it shows]
   P --> Z[size, art brief, package]
   Z -->|Make picture| G[image job at the size, Codex by default]
@@ -84,7 +84,10 @@ separate step.
 ## New tag
 
 Choose a type, path and destination in New tag (`src/ui/new_tag.rs`).
-**Create tag** writes the defaults and opens the tag in the editor.
+**Create tag** writes the defaults and opens the tag in the editor. A camera
+track (`trak`) starts from `globals\default_unit_camera_track`, its pitch
+turned to rise ([camera-tracks.md](camera-tracks.md)); without it, the
+empty defaults, and the log says so.
 `App::new_tag_check` (`src/app/assets/creation.rs`) checks the path, open
 maps, tag repository and selected package as the inputs change. A refusal
 keeps the dialog open with the reason and the draft intact.

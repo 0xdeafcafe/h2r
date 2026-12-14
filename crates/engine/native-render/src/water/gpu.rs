@@ -121,6 +121,7 @@ pub struct Water {
     pipelines: Mutex<HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), Arc<wgpu::RenderPipeline>>>,
     copies: Mutex<Option<Copies>>,
     planes: Vec<WaterPlane>,
+    mirror_bounds: Vec<Aabb>,
     /// The pack's surfaces, in `surfaces`' order, for [`Self::retessellate`].
     sources: Vec<level_packs::water_pack::Surface>,
     /// The eye the surfaces were last tessellated for; none: every edge
@@ -415,6 +416,7 @@ impl Water {
             pipelines: Mutex::new(HashMap::new()),
             copies: Mutex::new(None),
             planes: super::planes(pack),
+            mirror_bounds: super::mirror::bounds(pack),
             sources: pack.surfaces.clone(),
             eye: Mutex::new(None),
             underwater: pack.underwater.clone(),
@@ -454,6 +456,11 @@ impl Water {
     /// ([`super::planes`]).
     pub fn planes(&self) -> &[WaterPlane] {
         &self.planes
+    }
+
+    /// The filtered water shader's sample footprint in mirror pixels.
+    pub fn mirror_scissor(&self, camera: &frame_scene::RenderCamera, height: f32, size: (u32, u32)) -> Option<gfx::ScissorRect> {
+        super::mirror::scissor(&self.mirror_bounds, camera, height, size)
     }
 
     /// The level's underwater settings, in the sky's order.

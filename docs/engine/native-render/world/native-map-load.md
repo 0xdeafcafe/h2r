@@ -26,10 +26,12 @@ first game tick, first game view
 reset. A BSP switch or a revert (`BSP_SWITCH`, `GAME_STATE_REVERT`) to
 another BSP reloads it (`native_map_work::reload_bsp`, once) and runs
 `finish` again. The BSP is identified by the map load's generation, the
-tag data's address (`0x4e0348`) and the index (`0x4e033c`), recorded when
-its load starts (`native_map_work::bsp_load_started`); a revert into the
-BSP already loaded matches it and keeps its world and pipelines, with no
-reload and no wait. Each poll takes the guest's memory for
+tag data's address (`0x4e0348`) and the signed index at `[GAME_GLOBALS] + 2`.
+
+The loader and draw stages share `native_map_work::active_bsp_index`.
+A different index requires a load even when the structure reuses the same
+address. A revert to the loaded BSP keeps its world and pipelines.
+Each poll takes the guest's memory for
 that poll only, so other threads read it in between.
 
 | Set (`map_load::Set`) | Resident when | Idle when |

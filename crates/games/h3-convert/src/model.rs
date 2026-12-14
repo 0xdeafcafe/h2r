@@ -18,7 +18,8 @@
 //! Triangles are put in Halo 2's winding as the structure's are: counter-
 //! clockwise about their first vertex's normal, decided once for the whole
 //! model by majority ([`wind`]). A model whose meshes name more than one
-//! compression record per mesh, a part naming a material the model lacks,
+//! compression record per mesh, a part naming a material the model lacks
+//! (a part of material -1 draws nothing and is left out),
 //! and a skinned vertex naming a node the model lacks are errors. Actor attachments
 //! become a model variant region. Other instance placements and each
 //! mesh's PRT stream (checked by
@@ -502,6 +503,9 @@ pub fn stream_colour(c: [f32; 3]) -> VertexColour {
     [b(c[2]), b(c[1]), b(c[0]), 255]
 }
 
+/// A mesh part's material index for none: the part is not drawn.
+const NO_MATERIAL: i16 = -1;
+
 /// The sections of the meshes `meshes`: each a list of Halo 1 parts, one
 /// per mesh part, split where a section would pass [`SECTION_LIMIT`]
 /// vertices or indices.
@@ -517,7 +521,9 @@ fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Section> {
     };
     let (mut verts, mut indices) = (0usize, 0usize);
     for m in meshes {
-        for p in &m.mesh.parts {
+        // A part with no material (-1) draws nothing in Halo 3: an
+        // invisible blocker's mesh. It has no Halo 2 part either.
+        for p in m.mesh.parts.iter().filter(|p| p.material != NO_MATERIAL) {
             let mut b = Building::new(p.material, m.node);
             for t in &p.triangles {
                 let new = t.iter().filter(|i| !b.map.contains_key(i)).count();
@@ -590,7 +596,7 @@ pub fn to_halo1_skinned(model: &RenderModel, strips: bool) -> Result<(h1m::Model
             .mesh
             .parts
             .iter()
-            .find(|p| p.material < 0 || p.material as usize >= model.materials.len())
+            .find(|p| p.material != NO_MATERIAL && (p.material < 0 || p.material as usize >= model.materials.len()))
         {
             return Err(invalid(format!(
                 "{}: mesh {i} part material {} of {}",

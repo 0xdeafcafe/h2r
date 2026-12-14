@@ -395,6 +395,58 @@ fn an_exit_while_playing_is_not_restarted() {
     assert_eq!(app.pairing.exited.as_ref().and_then(|e| e.code), Some(101));
 }
 
+/// A level that fell back to the game's menu leaves the game alive and
+/// paired: the World says the level didn't load (not "Exited") with Stop
+/// on, and Reload level ends that game and its link, so the open level
+/// starts again instead of the same failure coming back. The reason stays
+/// until the new start spawns a game.
+#[test]
+fn a_failed_level_load_is_reloaded_and_keeps_its_reason_until_the_new_start() {
+    use super::recovery::Phase;
+    let (_t, _game, mut app, mut play) = playing("load-failed");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    app.pairing.play_state = PlayState::Idle;
+    app.pairing.live_world = true;
+    let why = "example did not open in the live view.";
+    app.pairing.start_failure = Some(why.into());
+    play.publish(&mut app);
+    assert_eq!(app.pairing.phase, Phase::LoadFailed);
+    assert_eq!(app.pairing.recovery.name(), "load_failed");
+
+    play.reload_world(&mut app, Instant::now());
+    assert!(play.child.is_none(), "the game on its menu is ended");
+    assert!(!play.is_paired() && !play.link_open(), "and its link");
+    play.publish(&mut app);
+    assert_eq!(app.pairing.recovery.name(), "retrying");
+    assert_eq!(app.pairing.recovery.reason().as_deref(), Some(why), "the reason stays");
+    assert_eq!(app.pairing.phase, Phase::Starting);
+    app.pairing.requests.clear();
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest], "the level starts again");
+
+    // A new failure replaces the kept reason.
+    app.pairing.start_failure = Some("h2 not found".into());
+    play.drive_rest(&mut app, Instant::now());
+    play.publish(&mut app);
+    assert_eq!(app.pairing.recovery.name(), "failed");
+    assert!(play.retrying.is_none());
+}
+
+/// Stop is on for a level that fell back to the menu and ends the game.
+#[test]
+fn stop_ends_a_game_whose_level_failed_to_load() {
+    use super::recovery::Phase;
+    let (_t, _game, mut app, mut play) = playing("load-failed-stop");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    app.pairing.start_failure = Some("menu".into());
+    play.publish(&mut app);
+    assert_eq!(app.pairing.phase, Phase::LoadFailed);
+    play.stop_world(&mut app);
+    play.publish(&mut app);
+    assert!(play.child.is_none());
+    assert_eq!(app.pairing.phase, Phase::Stopped);
+}
+
 type Views = std::sync::Arc<std::sync::Mutex<Vec<Value>>>;
 
 /// Studio's own game at rest that records every `render.view`.
@@ -822,7 +874,7 @@ fn the_switch_rule_covers_every_state() {
 }
 
 /// Play with no Spartan yet is Walk here: the game at rest mounts in place
-/// and he stands at the camera's ground point.
+/// and he stands at the camera's position.
 #[test]
 fn play_with_no_spartan_walks_here() {
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("mode-walk");

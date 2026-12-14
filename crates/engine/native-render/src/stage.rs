@@ -393,6 +393,19 @@ pub trait Stage: Send {
         Vec::new()
     }
 
+    /// Whether every water plane from this stage samples the mirror
+    /// through the resolution-aware bilinear water shader. Pixel-addressed
+    /// lake and pool passes need the full-size target.
+    fn filtered_water_mirrors(&self) -> bool {
+        false
+    }
+
+    /// A conservative rectangle of all mirror texels this stage can read
+    /// at the selected height. None keeps the whole target.
+    fn water_mirror_scissor(&self, _camera: &frame_scene::RenderCamera, _height: f32, _size: (u32, u32)) -> Option<gfx::ScissorRect> {
+        None
+    }
+
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
     /// then reported as `reflection_march`.
@@ -409,6 +422,25 @@ pub trait Stage: Send {
     /// and objects do, and the sky in a lake's, with
     /// [`Stage::record_mirrored`].
     fn mirrors(&self) -> bool {
+        false
+    }
+
+    /// An opaque world material in this view reads the live probe. The
+    /// frame graph shares a scheduled cube or budgets one face per frame.
+    fn live_probe(&self) -> bool {
+        false
+    }
+
+    /// The material family owns probe selection. A shared conversion
+    /// format can mark its lightmaps for a different reflection path.
+    fn material_probes_only(&self) -> bool {
+        false
+    }
+
+    /// This view's opaque objects can draw into a Full world-material
+    /// probe. Implementations must exclude the player's body and first
+    /// person and cull to the face with [`crate::frame_graph::probe::ObjectCull`].
+    fn probe_objects(&self) -> bool {
         false
     }
 
@@ -439,6 +471,21 @@ pub trait Stage: Send {
     /// colour or light is touched.
     fn far_layer(&self) -> bool {
         false
+    }
+
+    /// Whether the stage is its view's place of the effects in the sorted
+    /// list ([`crate::frame_graph::EffectsPlace`]): the view's particle and
+    /// ribbon stages follow it in place of its last stage before the
+    /// sorted transparents.
+    fn effects_place(&self) -> bool {
+        false
+    }
+
+    /// A mirror replay restricted to a rectangle in attachment pixels.
+    /// A world stage can reject geometry outside it before making packets.
+    /// The frame graph also intersects the returned draws with the scissor.
+    fn record_mirrored_in(&mut self, t: &ExternalAttachments, view: &ViewInputs, _rect: gfx::ScissorRect) -> StageWork {
+        self.record_mirrored(t, view)
     }
 
     /// The stage's work for the mirror: [`Stage::record`] under the

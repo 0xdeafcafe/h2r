@@ -1,0 +1,236 @@
+//! Who owns the front edit: the one answer Undo, Redo, the Edit menu's
+//! text, the `doc.undo` and `doc.redo` calls and the unsaved-changes
+//! prompt all take (docs/apps/studio/studio-flow.md, "Undo and unsaved
+//! changes").
+//!
+//! The owner of a direction is the first of the front chain
+//! ([`App::edit_chain`]: the document in front, Water, Environment, then
+//! the active tool) that has a step to take. When none has and the map is
+//! dirty, the stacks the map's unsaved mark counts (the scenario session,
+//! tags, bitmaps, scripts) and the other dirty tools follow
+//! ([`App::edit_fallback`]). Whether a direction can run, what runs and
+//! what the menu says are all this one lookup, so they cannot disagree. A
+//! dirty editor that has no step still shows in [`App::dirty_names`], and
+//! Undo's message names it.
+
+use super::{App, Doc, ToolKind};
+
+/// One edit stack Undo and Redo can take a step from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditOwner {
+    /// A document's own stack (a tag tab in front, the bitmap on the
+    /// Textures canvas).
+    Doc(Doc),
+    /// The Water tool's.
+    Water,
+    /// The Environment tab's history.
+    Environment,
+    /// A tool's stack: for the scenario, the plan draft, block-out
+    /// document, edit-mode target or session in that order (the one
+    /// `App::undo_redo` runs).
+    Tool(ToolKind),
+}
+
+impl App {
+    /// The owners Undo and Redo try, front first.
+    fn edit_chain(&self) -> Vec<EditOwner> {
+        // A document in front claims the key outright.
+        if let Some(doc) = self.undo_target() {
+            return vec![EditOwner::Doc(doc)];
+        }
+        let mut chain = Vec::new();
+        if self.water.takes_undo() {
+            chain.push(EditOwner::Water);
+        }
+        if self.environment_takes_undo() {
+            chain.push(EditOwner::Environment);
+        }
+        chain.push(EditOwner::Tool(self.tool));
+        chain
+    }
+
+    /// The stacks the dirty mark counts that are not in front: the map's
+    /// session, tags, bitmaps and scripts while the map is dirty, and any
+    /// other dirty tool.
+    fn edit_fallback(&self, undo: bool) -> Vec<EditOwner> {
+        // Undo looks only where there is something unsaved; Redo looks at
+        // every stack, since the Undo it follows can leave everything clean.
+        let map = !undo || self.session.is_dirty();
+        [
+            ToolKind::Scenario,
+            ToolKind::Tags,
+            ToolKind::Textures,
+            ToolKind::Scripts,
+            ToolKind::Playlists,
+            ToolKind::UiScreens,
+            ToolKind::Hud,
+        ]
+        .into_iter()
+        .filter(|&t| match t {
+            ToolKind::Tags | ToolKind::Scripts | ToolKind::Scenario => map,
+            t => !undo || self.tool_dirty(t),
+        })
+        .map(EditOwner::Tool)
+        .collect()
+    }
+
+    /// `owner`'s stack can undo, and redo.
+    pub fn edit_can(&self, owner: EditOwner) -> (bool, bool) {
+        match owner {
+            EditOwner::Doc(doc) => self.doc_can(doc),
+            EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
+            EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
+            EditOwner::Tool(tool) => match tool {
+                ToolKind::Scenario => {
+                    if self.plan_takes_undo() {
+                        let draft = self.blockout.map().and_then(|m| self.plan_draft_of(m));
+                        return draft.map_or((false, false), |d| (!d.undo.is_empty(), !d.redo.is_empty()));
+                    }
+                    if self.blockout.takes_undo() {
+                        return (self.blockout.can_undo(), self.blockout.can_redo());
+                    }
+                    if self.modeling.session.active.is_some() {
+                        let g = &self.modeling.session;
+                        return (g.can_undo(), g.can_redo());
+                    }
+                    (self.session.can_undo(), self.session.can_redo())
+                }
+                ToolKind::Playlists => (self.hoppers.can_undo(), self.hoppers.can_redo()),
+                ToolKind::UiScreens => (self.ui_can_undo_redo(false), self.ui_can_undo_redo(true)),
+                ToolKind::Hud => self.hud.session.as_ref().map_or((false, false), |s| (s.can_undo(), s.can_redo())),
+                ToolKind::Tags => (self.tags.can_undo(), self.tags.can_redo()),
+                // The compiles into the map's scripts.
+                ToolKind::Scripts => self.scripts.edit.as_ref().map_or((false, false), |d| {
+                    let (undo, redo) = d.depth();
+                    (undo > 0, redo > 0)
+                }),
+                ToolKind::Textures => (self.textures.can_undo(), self.textures.can_redo()),
+                ToolKind::Package => (false, false),
+            },
+        }
+    }
+
+    /// The owner Undo (`undo`) or Redo takes its step from, if any has one.
+    pub fn edit_owner(&self, undo: bool) -> Option<EditOwner> {
+        let can = |o: &EditOwner| {
+            let (u, r) = self.edit_can(*o);
+            if undo { u } else { r }
+        };
+        self.edit_chain().into_iter().find(can).or_else(|| self.edit_fallback(undo).into_iter().find(can))
+    }
+
+    /// Undo can run: the menu enables it on this, and `Action::Undo` runs
+    /// the owner it names.
+    pub fn can_undo(&self) -> bool {
+        self.edit_owner(true).is_some()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.edit_owner(false).is_some()
+    }
+
+    /// What the owner is called to the person: the tab, the tool or the map.
+    pub fn edit_owner_name(&self, owner: EditOwner) -> String {
+        match owner {
+            EditOwner::Doc(doc) => self.doc_title(doc),
+            EditOwner::Water => "Water".into(),
+            EditOwner::Environment => "Environment".into(),
+            EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
+            EditOwner::Tool(tool) => tool.title().to_owned(),
+        }
+    }
+
+    /// Take one step from the owner of `undo`, or say why there is none.
+    /// A step from an editor behind the one in front brings that editor
+    /// forward, so the change is in sight, and says whose step it was
+    /// ("Undid in ascension").
+    pub(super) fn edit_run(&mut self, undo: bool) {
+        let owner = self.edit_owner(undo);
+        let behind = owner.filter(|o| !self.edit_chain().contains(o));
+        match owner {
+            Some(EditOwner::Doc(doc)) => self.undo_redo_doc(doc, undo),
+            Some(EditOwner::Water) => {
+                self.water_undo_redo(undo);
+            }
+            Some(EditOwner::Environment) => {
+                self.environment_undo_redo(undo);
+            }
+            Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
+            None => self.edit_nothing(undo),
+        }
+        if let Some(owner) = behind {
+            self.bring_owner_forward(owner);
+            let name = self.edit_owner_name(owner);
+            self.info(format!("{} in {name}", if undo { "Undid" } else { "Redid" }));
+        }
+    }
+
+    /// Put `owner`'s editor in front, by the route opening it takes.
+    fn bring_owner_forward(&mut self, owner: EditOwner) {
+        match owner {
+            EditOwner::Doc(doc) => self.focus_tab(doc),
+            EditOwner::Water => self.bring_tool_forward(ToolKind::Scenario),
+            EditOwner::Environment => {
+                self.choose_level_tab(super::level_tab::LevelTab::Environment);
+            }
+            EditOwner::Tool(tool) => self.bring_tool_forward(tool),
+        }
+    }
+
+    /// The line for an Undo or Redo with no step to take. It names the
+    /// editors that hold unsaved changes, so it never says there is nothing
+    /// while the prompt offers to discard something.
+    pub(super) fn edit_nothing(&mut self, undo: bool) {
+        let text = self.edit_nothing_text(undo);
+        self.info(text);
+    }
+
+    fn edit_nothing_text(&self, undo: bool) -> String {
+        let verb = if undo { "undo" } else { "redo" };
+        let dirty = self.dirty_names();
+        if dirty.is_empty() {
+            format!("nothing to {verb}")
+        } else {
+            format!("nothing to {verb}; unsaved changes in {} (Discard drops them)", dirty.join(", "))
+        }
+    }
+
+    /// The Edit menu's text for Undo or Redo: the owner it acts on, or
+    /// that there is nothing and which editors are dirty.
+    pub fn edit_menu_text(&self, undo: bool) -> String {
+        let verb = if undo { "Undo" } else { "Redo" };
+        match self.edit_owner(undo) {
+            Some(owner) => format!("{verb} in {}", self.edit_owner_name(owner)),
+            None => capital(&self.edit_nothing_text(undo)),
+        }
+    }
+
+    /// Every editor with unsaved changes, by name: the dirty tools, then
+    /// the drafts. [`App::is_dirty`] is whether this has any, and the
+    /// unsaved-changes prompt lists it.
+    pub fn dirty_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = ToolKind::ALL
+            .into_iter()
+            .filter(|&t| self.tool_dirty(t))
+            .map(|t| self.edit_owner_name(EditOwner::Tool(t)))
+            .collect();
+        names.extend(self.unsaved_drafts());
+        names
+    }
+
+    /// [`Self::dirty_names`] without `tool`'s own: what the prompt about
+    /// `tool` adds ("Also unsaved").
+    pub fn other_dirty_names(&self, tool: ToolKind) -> Vec<String> {
+        let own = self.edit_owner_name(EditOwner::Tool(tool));
+        let mut names = self.dirty_names();
+        if let Some(i) = names.iter().position(|n| *n == own) {
+            names.remove(i);
+        }
+        names
+    }
+}
+
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}

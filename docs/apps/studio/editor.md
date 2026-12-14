@@ -196,10 +196,15 @@ no menu bar of its own: the menus are the system's
 - **Status bar**: the latest message, a hint for the viewport or toolbar
   control under the pointer, and the frame rate.
 - **Unsaved changes**: anything that would drop a tool's unsaved edits
-  asks first, naming the tool: another source or map (scenario), another
+  asks first, naming the tool and listing the other editors with unsaved
+  changes (`App::dirty_names`): another source or map (scenario), another
   or new playlist file (playlists). Save (Save as...
   for an untitled playlist file), Discard or Cancel.
-  Quitting asks about each tool with unsaved edits in turn.
+  Quit, Restart, another map, Close scenario and Open ask one list of
+  every edit they would drop: dirty tools, string drafts, the
+  environment, a typed water height, variants, scripts and other drafts,
+  with Save all, Review per row, Discard and Cancel
+  ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit").
 
 Shortcuts include Cmd/Ctrl+O to open, Cmd/Ctrl+S to save, Shift+Cmd/Ctrl+S
 to export a map or save a playlist to a chosen path, Cmd/Ctrl+P to open Go to

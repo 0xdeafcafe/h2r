@@ -2,6 +2,7 @@
 
 mod lab;
 mod loading;
+mod recovery;
 pub(super) mod possession;
 mod toasts;
 mod vr_bench;
@@ -91,6 +92,13 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .filter(|e| e.mode != crate::play::mode::Mode::Default)
         .filter(|e| needle.is_empty() || e.label.to_lowercase().contains(&needle) || e.group.to_lowercase().contains(&needle))
         .collect()
+}
+
+/// **Launch**'s words on the World's strip, beside the primary **Walk
+/// here**: what it starts. A campaign mission starts at once; any other
+/// level opens the game type picker first.
+pub(crate) fn launch_label(campaign: bool) -> &'static str {
+    if campaign { "Launch mission" } else { "Launch round\u{2026}" }
 }
 
 /// The World's line while the game asked for in Play is not
@@ -363,7 +371,7 @@ impl PlayUi {
         app.game_window.raise();
     }
 
-    /// **Walk here**: the Spartan at `at` (else the camera's ground point)
+    /// **Walk here**: the Spartan at `at` (else the camera's position)
     /// in the game at rest, its simulation mounted; the World shows his view.
     pub(super) fn walk_here(&mut self, app: &mut App, at: Option<scenario_edit::geometry::Vec3>) {
         use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -537,9 +545,12 @@ impl PlayUi {
         if let Some(pick) = walk_picked {
             self.walk_pick(app, pick, None);
         }
-        super::controls::same_line_if_fits(ui, "Launch");
+        // One primary start (Walk here); Launch is the named alternative,
+        // a secondary button that says what it starts.
+        let launch_label = launch_label(campaign);
+        super::controls::same_line_if_fits(ui, launch_label);
         let launch_off = (!view.can_play && !held).then_some("Wait until the live view of the level is ready");
-        if super::controls::primary_action_off(ui, "Launch", "launch-level", launch_off) {
+        if super::controls::action_off(ui, launch_label, "launch-level", launch_off) {
             if campaign {
                 self.launch(app, None);
             } else {
@@ -907,6 +918,35 @@ impl PlayUi {
             }
             return;
         }
+        // Starting, lost, restarting or gone: the loading and recovery
+        // screen (`play::recovery`), set by `Play::publish` this frame.
+        if !matches!(app.pairing.recovery, play::recovery::Recovery::None) {
+            let shown = app.pairing.recovery.clone();
+            let off = recovery::retry_off(
+                app.pairing.phase,
+                Request::StartOwn.refusal(&link),
+                app.pairing.resolver.may_replace_map().err(),
+                link.paired || link.can_stop,
+            );
+            let run = app.pairing.run.clone();
+            let screen = recovery::Screen {
+                recovery: &shown,
+                phase: app.pairing.phase,
+                run: &run,
+                map: Some(level),
+                retry_off: off,
+                reload_off: app.pairing.resolver.may_replace_map().err(),
+                own_game: link.can_stop,
+            };
+            match recovery::draw(ui, [x, y, w, h], &screen) {
+                Some(recovery::Act::Retry) => self.play.retry_world(app, std::time::Instant::now()),
+                Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
+                Some(recovery::Act::Reload) => self.play.reload_world(app, std::time::Instant::now()),
+                Some(recovery::Act::Stop) => self.play.stop_world(app),
+                None => {}
+            }
+            return;
+        }
         let idle = !app.pairing.live_world && app.pairing.play_state == play::warm::PlayState::Idle
             && !link.paired && !link.can_stop && !self.play.restarting();
         if !failed && !idle {
@@ -1218,5 +1258,13 @@ mod walk_split_tests {
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
         ui.switch_mode(&mut app, false, false);
         assert!(matches!(ui.play.queued_last(), Some(Request::Mode { play: false, here: false })));
+    }
+
+    /// Walk here is the one primary start; Launch beside it names what it
+    /// starts, and only a multiplayer level's opens a picker (…).
+    #[test]
+    fn launch_names_the_game_it_starts() {
+        assert_eq!(launch_label(true), "Launch mission");
+        assert_eq!(launch_label(false), "Launch round\u{2026}");
     }
 }

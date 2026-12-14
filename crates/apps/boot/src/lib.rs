@@ -133,8 +133,22 @@ pub fn perf_env_note(
 /// HUD, the rules and the converters read. Every binary that can read a
 /// definition calls it first (`h2`'s `main`, Studio's); [`run`] and its
 /// variants call it too. Idempotent.
+///
+/// It registers the games' facet readers and makers the level build calls
+/// too ([`register_level_build`]), so every build that reads a tag
+/// assembles a sandbox level the same way (a headless host's, the lab's,
+/// Studio's and the desktop's).
 pub fn install_tag_definitions() {
     tags::defs::install(tag_defs_data::FILES);
+    register_level_build();
+}
+
+/// The games' readers and makers for the level build's facet fills
+/// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
+/// 1's, which `h1_sim::register` also registers beside its movement step.
+/// Idempotent.
+pub fn register_level_build() {
+    h1_sim::drive_facets::register();
 }
 
 /// Register the retail image's hooked interior sites (the render sites, the

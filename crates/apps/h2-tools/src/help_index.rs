@@ -30,6 +30,7 @@ pub(crate) static INDEX: Index = Index {
                 ("tags extract|build", "the tag repository"),
                 ("tags project|edits", "the workspace's projects and edit files"),
                 ("tag MAP NAME [GROUP]", "decode one tag"),
+                ("cache export|check MAP", "export a map for retail Xbox, this engine or MCC"),
                 ("strings MAP", "a map's localized text"),
             ],
         },
@@ -103,7 +104,7 @@ mod tests {
         assert!(text.lines().all(|l| l.chars().count() <= cli_help::WIDTH), "{text}");
         let listed = INDEX.commands();
         for tool in [
-            "rules", "variants", "firefight", "forge", "package", "sandbox", "map", "testmap", "maps", "tags", "tag",
+            "rules", "variants", "firefight", "forge", "package", "sandbox", "map", "cache", "testmap", "maps", "tags", "tag",
             "sound", "anim", "collision", "superbounce", "siege", "hud", "object", "strings", "effect", "lights",
             "shader", "hs", "extract-shaders",
         ] {

@@ -40,9 +40,9 @@
 //!   pages read as no screen): New Campaign on its home page, the game's
 //!   row in the picker, which sets the game (the lobby's level list shows
 //!   the last game picked, docs/games/h1-runtime/campaign-picker.md); its
-//!   levels page, then B three times back to the main menu. Once `coop-live: hosting`, in the lobby: Change Level
-//!   ([`LOBBY_LEVEL_ROW`]), A, the level list (screen [`LOBBY_LEVEL_SCREEN`]),
-//!   DOWN to the level, A, then back up to Start Game.
+//!   levels page, then B three times back to the main menu. Once `coop-live: hosting`, in the lobby, by the rows
+//!   `ui.audit` reads ([`Driver::rows`]): Game Setup, its Change Level, the
+//!   level's row by its name, then B and up to Start Game.
 
 use std::collections::BTreeSet;
 
@@ -50,23 +50,14 @@ use agent_proto::sim::menu::{Mode, inserted_rows};
 
 use crate::coop_level::Target;
 
+use crate::bots_drive::map::Rows;
+
 /// Screen ids, the players' screen's modes and the menu rows, shared with
 /// `h2 agent sim lobby` (`agent_proto::sim::menu`).
 pub use agent_proto::sim::menu::{
     BROWSER, BROWSER_ROW, CAMPAIGN_SCREENS, COOP_ROW, JOIN_SCREEN, LIVE_MENU, MAIN_LIVE_ROW,
     MAIN_MENU, MODE_INVITE, MODE_LIVE, MODE_SPLIT, MODE_SYSTEM_LINK,
 };
-
-/// Campaign Options (`game::campaign_menu::options`, screen `0xda`), where
-/// a press in the game picker lands.
-pub const OPTIONS_SCREEN: u32 = 0xda;
-/// The lobby's level list (screen 11, `0x2b13b3`;
-/// docs/live/coop/notes/2026-12-03-coop-game-setup-rows.md).
-pub const LOBBY_LEVEL_SCREEN: u32 = 0x0b;
-/// The lobby row of Change Level: Start Game is row 0 and the co-op list
-/// holds Change Level then Change Difficulty. A run that lands elsewhere
-/// is retried one row down.
-pub const LOBBY_LEVEL_ROW: u32 = 1;
 
 /// Between two presses: the menus take a press per frame at a few frames
 /// a second with three games on one Mac.
@@ -224,6 +215,8 @@ impl CampaignView {
 enum LevelPhase {
     /// In the lobby, before Change Level.
     Opening,
+    /// Game Setup pressed; waiting for its Change Level.
+    Setup,
     /// Change Level pressed; waiting for the level list.
     List,
     /// The level pressed; waiting for the lobby.
@@ -302,6 +295,10 @@ pub struct Driver {
     campaign_since: u64,
     /// The campaign view (its `campaign_since`) a press was planned on.
     campaign_acted: Option<u64>,
+    /// The focused list `ui.audit` last read (the lobby's level pick),
+    /// and when.
+    rows: Option<crate::bots_drive::map::Rows>,
+    rows_at: u64,
     /// The lobby mode the game last set (the main menu's is
     /// [`MAIN_MENU_MODE`]).
     lobby_mode: Option<u32>,
@@ -309,6 +306,8 @@ pub struct Driver {
     /// screen after A on the players' screen.
     live_screen: Option<u32>,
     learn_live: bool,
+    /// The main menu's cursor row, from its list value's low 16 bits.
+    main_row: Option<u32>,
 }
 
 /// The main menu's lobby mode (-1).
@@ -351,9 +350,12 @@ impl Driver {
             campaign: None,
             campaign_since: 0,
             campaign_acted: None,
+            rows: None,
+            rows_at: 0,
             lobby_mode: None,
             live_screen: None,
             learn_live: false,
+            main_row: None,
         }
     }
 
@@ -361,6 +363,18 @@ impl Driver {
     /// host picking its imported campaign's game.
     pub fn wants_campaign(&self) -> bool {
         matches!(self.step, Step::PickGame { .. })
+    }
+
+    /// Whether the driver reads the focused list (`ui.audit`): the lobby's
+    /// Game Setup, Change Level and the level, found by their text.
+    pub fn wants_rows(&self) -> bool {
+        matches!(self.step, Step::PickLevel { .. })
+    }
+
+    /// The focused list the harness read at `now`.
+    pub fn rows(&mut self, now: u64, rows: crate::bots_drive::map::Rows) {
+        self.rows = Some(rows);
+        self.rows_at = now;
     }
 
     /// What `ui.campaign` says now.
@@ -419,6 +433,16 @@ impl Driver {
                 }
             }
             if let Some((mut screen, mut row, mode)) = parse_screen(text) {
+                if screen.is_none()
+                    && self.menu_seen
+                    && let Some(n) = crate::bots_drive::none_line(text)
+                    && n.window == 5
+                    && n.mask == Some(1)
+                    && n.active.is_some()
+                    && n.active != self.live_screen
+                {
+                    self.main_row = n.value.map(|v| v & 0xffff).filter(|r| *r <= 5);
+                }
                 // The Live menu reads as no screen (run 20261214-153656):
                 // the window 5 screen learnt after A on the players' screen,
                 // under the main menu's lobby mode (the lobby reuses its
@@ -457,6 +481,7 @@ impl Driver {
             } else if text.starts_with("coop-live: guest: joined ") {
                 self.finish(now, "joined the host's session");
             } else if text.starts_with("live: join: qos lookup: ")
+                && text.contains(": contacted, ")
                 && matches!(self.step, Step::Browsing { .. })
             {
                 self.probed.get_or_insert(now);
@@ -622,7 +647,7 @@ impl Driver {
         p.row = self.cursor;
         if let Some(c) = &mut self.cursor {
             match p.button {
-                "down" => *c = (*c + 1).min(5),
+                "down" => *c = (*c + 1).min(BROWSER_ROW),
                 "up" => *c = c.saturating_sub(1),
                 _ => {}
             }
@@ -715,8 +740,9 @@ impl Driver {
                             show(screen)
                         ));
                     } else if self.at_main() {
-                        // A again: what it opens says where the cursor was.
-                        self.queue = vec![press("a", "Xbox Live, again")];
+                        let mut q = self.main_to(MAIN_LIVE_ROW, "to Xbox Live");
+                        q.push(press("a", "Xbox Live, again"));
+                        self.queue = q;
                         self.step = Step::ToLive {
                             at: now,
                             tries: tries + 1,
@@ -844,8 +870,10 @@ impl Driver {
                             ""
                         }
                     ));
-                    // The cursor was left on Xbox Live.
-                    self.queue = vec![press("a", "Xbox Live, for the browser")];
+                    // From the main menu's row (the reader's nudge moves it).
+                    let mut q = self.main_to(MAIN_LIVE_ROW, "to Xbox Live");
+                    q.push(press("a", "Xbox Live, for the browser"));
+                    self.queue = q;
                     self.step = Step::ToLive { at: now, tries: 0 };
                 }
             }
@@ -877,24 +905,28 @@ impl Driver {
                     .probed
                     .is_some_and(|p| now.saturating_sub(p) >= SETTLE_MS);
                 match pressed {
-                    None if probed || now.saturating_sub(since) > self.step_ms => {
-                        self.queue = vec![press("a", "the first game in the browser")];
+                    // Row 0 is Create New Game; the first game is row 1.
+                    None if probed => {
+                        self.queue = vec![
+                            press("down", "past Create New Game"),
+                            press("a", "the first game in the browser"),
+                        ];
                         self.step = Step::Browsing {
                             since,
                             pressed: Some(now),
                             tries,
                         };
                     }
+                    // No host answered its lookup: a fresh list, not A on
+                    // Create New Game.
+                    None if now.saturating_sub(since) > self.step_ms => {
+                        self.browse_again(now, tries, "no game in the browser answered");
+                    }
                     Some(p) if now.saturating_sub(p) > self.step_ms => {
                         if tries + 1 >= TRIES {
                             self.stuck("the browser's game never let it join".into());
                         } else if screen == Some(BROWSER) || screen == Some(LIVE_MENU) {
-                            self.queue = vec![press("a", "the first game in the browser, again")];
-                            self.step = Step::Browsing {
-                                since,
-                                pressed: Some(now),
-                                tries: tries + 1,
-                            };
+                            self.browse_again(now, tries, "the join didn't take");
                         } else {
                             // A dialog (unable to join): close it.
                             self.queue = vec![press("a", "close a dialog")];
@@ -915,9 +947,20 @@ impl Driver {
     }
 
     /// On the main menu with an imported campaign to pick: A on Campaign.
+    /// The main menu remembers its row (runs 20261214-160933 and later
+    /// came back on Xbox Live): the presses from the row its list value
+    /// shows (row 0 when unknown) to `row`.
+    fn main_to(&self, row: u32, what: &str) -> Vec<Press> {
+        let from = self.main_row.unwrap_or(0);
+        let (button, n) = if from <= row { ("down", row - from) } else { ("up", from - row) };
+        (0..n).map(|_| press(button, what)).collect()
+    }
+
     fn start_pick(&mut self, now: u64) {
         self.picked = Picked::Doing;
-        self.queue = vec![press("a", "Campaign: the game picker")];
+        let mut q = self.main_to(0, "to Campaign");
+        q.push(press("a", "Campaign: the game picker"));
+        self.queue = q;
         self.step = Step::PickGame {
             at: now,
             tries: self.pick_tries,
@@ -1030,84 +1073,155 @@ impl Driver {
         }
     }
 
+    /// The lobby's level, by the rows `ui.audit` reads (run 13, by hand):
+    /// the lobby's START GAME and GAME SETUP sit side by side (RIGHT and
+    /// LEFT move between them, DOWN does nothing); GAME SETUP opens dialog
+    /// 0x17 (Change Level..., Change Difficulty...); Change Level opens
+    /// dialog 0x0b, the campaign's levels, named only up to the host's
+    /// progress (`Mission 02` after), so the row is the level's name, else
+    /// its place; a locked level asks NOT UNLOCKED YET (Cancel, Continue);
+    /// then B to the lobby and LEFT to START GAME. A lobby row is pressed
+    /// only once its focus reads (none just after the lobby opens).
     fn plan_pick_level(&mut self, now: u64, at: u64, tries: u32, phase: LevelPhase) {
-        let screen = self.screen;
         let Some(target) = self.target.clone() else {
             return;
         };
-        let held = self.held(now, SETTLE_MS);
-        let in_lobby = screen.is_some_and(|s| {
-            s != LIVE_MENU && s != LOBBY_LEVEL_SCREEN && s != OPTIONS_SCREEN && s != MAIN_MENU
-        });
-        match phase {
-            LevelPhase::Opening if held && in_lobby && self.fresh(now) => {
-                let mut q: Vec<Press> = (0..if tries == 0 { LOBBY_LEVEL_ROW } else { 1 })
-                    .map(|_| press("down", "to Change Level"))
-                    .collect();
-                q.push(press("a", "Change Level"));
-                self.queue = q;
-                self.step = Step::PickLevel {
-                    at: now,
-                    tries,
-                    phase: LevelPhase::List,
-                };
-                return;
+        // Rows read after the last press settled, once each.
+        let rows = if self.rows_at >= self.last_press + SETTLE_MS {
+            self.rows.take()
+        } else {
+            None
+        };
+        let lobby = |r: &Rows| r.find("Start Game").is_some();
+        let setup = |r: &Rows| r.find("Change Level").is_some();
+        let confirm = |r: &Rows| r.find("Continue").is_some() && r.find("Cancel").is_some();
+        // The lobby's row `i`: across, not down.
+        let across = |r: &Rows, i: u32, label: &str| -> Vec<Press> {
+            r.go_to(i, label)
+                .into_iter()
+                .map(|mut p| {
+                    p.button = match p.button {
+                        "down" => "right",
+                        "up" => "left",
+                        b => b,
+                    };
+                    p
+                })
+                .collect()
+        };
+|r: &Rows| r.find("Start Game").is_some();
+        let setup = |r: &Rows| r.find("Change Level").is_some();
+        let next = |phase| Step::PickLevel { at: now, tries, phase };
+        if let Some(r) = &rows {
+            match phase {
+                LevelPhase::Opening if setup(r) || (lobby(r) && r.focus.is_some()) => {
+                    if let Some(i) = r.find("Change Level") {
+                        self.queue = r.go_to(i, "Change Level");
+                        self.step = next(LevelPhase::List);
+                    } else if let Some(i) = r.find("Game Setup") {
+                        self.queue = across(r, i, "Game Setup");
+                        self.step = next(LevelPhase::Setup);
+                    } else {
+                        self.stuck(format!(
+                            "the lobby's list has no Game Setup or Change Level ({})",
+                            r.said()
+                        ));
+                    }
+                    return;
+                }
+                LevelPhase::Setup if setup(r) => {
+                    let i = r.find("Change Level").expect("setup() found it");
+                    self.queue = r.go_to(i, "Change Level");
+                    self.step = next(LevelPhase::List);
+                    return;
+                }
+                LevelPhase::List if !lobby(r) && !setup(r) && !confirm(r) && !r.rows.is_empty() => {
+                    let row = r.find(&target.name).or_else(|| {
+                        r.rows
+                            .get(target.level_index as usize)
+                            .map(|(i, _)| *i)
+                    });
+                    let Some(i) = row else {
+                        self.stuck(format!(
+                            "the level list has no {} ({}) ({})",
+                            target.name,
+                            target.map,
+                            r.said()
+                        ));
+                        return;
+                    };
+                    self.queue =
+                        r.go_to(i, &format!("the level {} ({})", target.map, target.name));
+                    self.step = next(LevelPhase::Closing);
+                    return;
+                }
+                LevelPhase::Closing if confirm(r) => {
+                    let i = r.find("Continue").expect("confirm() found it");
+                    self.queue = r.go_to(i, "Continue: play the locked level");
+                    return;
+                }
+                LevelPhase::Closing if lobby(r) && r.focus.is_some() => {
+                    let i = r.find("Start Game").expect("lobby() found it");
+                    let mut q = across(r, i, "Start Game");
+                    q.pop(); // The Lobby step presses A when the guests are in.
+                    self.queue = q;
+                    self.say(format!("picked the level {} ({})", target.map, target.name));
+                    self.step = Step::Lobby { since: now };
+                    return;
+                }
+                // Game Setup or the level list (or nothing read) still
+                // open: back toward the lobby.
+                LevelPhase::Closing if !lobby(r) => {
+                    self.queue = vec![press("b", "back to the lobby")];
+                    return;
+                }
+                _ => {}
             }
-            LevelPhase::List if held && screen == Some(LOBBY_LEVEL_SCREEN) && self.fresh(now) => {
-                let mut q: Vec<Press> = (0..target.level_index)
-                    .map(|_| press("down", &format!("toward {}", target.map)))
-                    .collect();
-                q.push(press("a", &format!("the level {} ({})", target.map, target.name)));
-                self.queue = q;
-                self.step = Step::PickLevel {
-                    at: now,
-                    tries,
-                    phase: LevelPhase::Closing,
-                };
-                return;
-            }
-            LevelPhase::Closing if held && in_lobby && self.fresh(now) => {
-                // Back in the lobby with the cursor on Change Level: up to
-                // Start Game for the Lobby step.
-                self.queue = (0..LOBBY_LEVEL_ROW + tries)
-                    .map(|_| press("up", "to Start Game"))
-                    .collect();
-                self.say(format!("picked the level {} ({})", target.map, target.name));
-                self.step = Step::Lobby { since: now };
-                return;
-            }
-            _ => {}
+            self.rows = Some(r.clone());
         }
-        if now.saturating_sub(at) > self.step_ms {
+        if self.queue.is_empty() && now.saturating_sub(at) > self.step_ms {
+            let seen = self.rows.as_ref().map_or("no rows read".into(), Rows::said);
             if tries + 1 >= TRIES {
                 self.stuck(format!(
-                    "the lobby's level list never took {} (on {})",
-                    target.map,
-                    show(screen)
+                    "the lobby's level list never took {} ({:?}; {seen})",
+                    target.map, phase
                 ));
             } else {
-                // Back to the lobby's top, one row further on the next try.
-                self.queue = if screen == Some(LOBBY_LEVEL_SCREEN) {
-                    vec![press("b", "the level list, again")]
-                } else {
+                // Back out to the lobby and again.
+                let in_lobby = self.rows.as_ref().is_some_and(lobby);
+                self.queue = if in_lobby {
                     Vec::new()
+                } else {
+                    vec![press("b", "back to the lobby, again")]
                 };
+                self.say(format!("level pick: {phase:?} timed out ({seen}); again"));
                 self.step = Step::PickLevel {
                     at: now,
                     tries: tries + 1,
                     phase: LevelPhase::Opening,
                 };
-                self.screen_since = now;
-                self.acted = None;
             }
         }
     }
 
+    /// Out of the browser (B) and into it again, for a fresh list.
+    fn browse_again(&mut self, now: u64, tries: u32, why: &str) {
+        if tries + 1 >= TRIES {
+            self.stuck(format!("the browser never joined a game: {why}"));
+            return;
+        }
+        self.say(format!("browser: {why}; again"));
+        self.probed = None;
+        self.queue = vec![press("b", &format!("out of the browser: {why}"))];
+        self.step = Step::ToBrowser {
+            at: now,
+            tries: tries + 1,
+        };
+    }
+
     /// On the main menu: DOWN to Xbox Live, A.
     fn go_live(&mut self, now: u64, tries: u32) {
-        let mut q: Vec<Press> = (0..MAIN_LIVE_ROW)
-            .map(|_| press("down", "to Xbox Live"))
-            .collect();
+        let mut q = self.main_to(MAIN_LIVE_ROW, "to Xbox Live");
         q.push(press("a", "Xbox Live (signs in)"));
         self.queue = q;
         self.step = Step::ToLive { at: now, tries };

@@ -19,6 +19,7 @@ pub mod sound_replace;
 pub mod bot_nav;
 pub mod ground;
 pub mod commands;
+pub mod edit_owner;
 pub mod content_sources;
 pub mod disc;
 pub mod disc_search;
@@ -28,6 +29,7 @@ pub mod game_window;
 pub mod window_capture;
 mod favourites;
 pub(crate) mod new_map;
+pub mod structure;
 pub mod history;
 mod restore;
 pub mod hud;
@@ -54,6 +56,8 @@ mod map_facts;
 pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
+pub mod string_drafts;
+pub mod pending_edits;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -83,6 +87,7 @@ pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
 pub mod sky_presets;
+pub mod sky_library;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
@@ -340,17 +345,18 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Content > Lightmaps: the glance at the open level's lightmaps
-    /// (`ui::lightmaps_window`, `lighting.view`).
+    /// Content > Lightmaps: the World's Environment tool on its Bake
+    /// section, each BSP's lightmap and the shading views
+    /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
     /// Content > Sky: the open level's Environment tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
     OpenSky,
-    /// Content > Water: the Water tool in hand on the open level
+    /// Environment > World > Place water: the Water tool in hand on the open level
     /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
-    /// File > New map: build a starter map of the kind, called `title`,
+    /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
         title: String,
@@ -530,8 +536,10 @@ pub enum Action {
     /// Show another tool.
     SetTool(ToolKind),
     OpenEngineVr,
-    /// The Engine bench (render passes and frame timing), from the Engine menu.
-    OpenEngineBench,
+    /// A page of the strip by its key, as `shell.tabs` lists it
+    /// (`App::open_page`): every menu row that opens a page and
+    /// `shell.open {page}` run this.
+    OpenPage(String),
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -794,11 +802,11 @@ impl Action {
     }
 }
 
-/// Tool saves have a shared command. Independent drafts are saved by
-/// their own editors and can only be discarded together on exit.
+/// Tool saves have a shared command; an exit or a map change asks about
+/// every unsaved edit it drops in one list (`app/pending_edits.rs`).
 enum Unsaved {
     Tool(ToolKind),
-    Drafts(Vec<String>),
+    List(pending_edits::PendingList),
 }
 
 /// The answer to the unsaved-changes prompt.
@@ -959,7 +967,9 @@ pub struct App {
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
-    /// A map package was written under `<data>/maps` (File > New map, a
+    /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
+    structure_read: f32,
+    /// A map package was written under `<data>/maps` (File > New scenario, a
     /// block-out build, a package saved again): the paired game reads its
     /// map list again (`maps.rescan`, `play::send_maps_rescan`), so the
     /// map is in Custom Maps at once.
@@ -977,6 +987,9 @@ pub struct App {
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
     pub map_text: map_text::MapText,
+    /// Unsaved string edits, kept across a switch of map, language or
+    /// package (`app/string_drafts.rs`).
+    pub string_drafts: string_drafts::StringDrafts,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1003,6 +1016,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
+    pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
     pub imports: imports::Imports,
     /// The playtest result the layers draw and the Playtest panel lists
@@ -1056,10 +1071,13 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
-    /// The Lightmaps window (`ui::lightmaps_window`).
+    /// The BSPs' atlas thumbnails in the Bake section (`app::lightmaps_view`).
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The Environment tool's section (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
+    /// The 3D sky's preset library: the drafts `sky.*` edits and the root
+    /// its local packages live under (`app::sky_library`).
+    pub sky_library: sky_library::SkyLibrary,
     /// The New map dialog and the popups agents open (`app::dialogs`).
     pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
@@ -1163,6 +1181,7 @@ impl App {
             new_asset: Default::default(),
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
+            sky_library: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -1176,6 +1195,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            mesh_ask: None,
             imports: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
@@ -1241,6 +1261,7 @@ impl App {
             new_map: None,
             new_map_error: None,
             new_map_written: None,
+            structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: UiScreens::default(),
             hud: HudTool::default(),
@@ -1249,6 +1270,7 @@ impl App {
             font_edit: font_edit::FontEdit::default(),
             films: films::Films::default(),
             map_text: map_text::MapText::default(),
+            string_drafts: string_drafts::StringDrafts::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             game_setup: game_setup::GameSetup::default(),
@@ -1391,7 +1413,7 @@ impl App {
 
     /// Any tool has unsaved edits.
     pub fn is_dirty(&self) -> bool {
-        ToolKind::ALL.into_iter().any(|t| self.tool_dirty(t)) || !self.unsaved_drafts().is_empty()
+        !self.dirty_names().is_empty()
     }
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
@@ -1419,13 +1441,6 @@ impl App {
     pub fn pending_tool(&self) -> Option<ToolKind> {
         match &self.pending {
             Some((_, Unsaved::Tool(tool))) => Some(*tool),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn pending_drafts(&self) -> Option<&[String]> {
-        match &self.pending {
-            Some((_, Unsaved::Drafts(names))) => Some(names),
             _ => None,
         }
     }
@@ -1469,61 +1484,6 @@ impl App {
             names.push("Siege layout".into());
         }
         names
-    }
-    /// The active tool can undo or redo: the document `Self::undo_target`
-    /// names (a tag tab in front, the bitmap on the Textures canvas), else
-    /// the tool's own stack.
-    pub fn can_undo(&self) -> bool {
-        if let Some(doc) = self.undo_target() {
-            return self.doc_can(doc).0;
-        }
-        if self.water.takes_undo() {
-            return self.water.can_undo();
-        }
-        if self.environment_takes_undo() && self.environment_can_undo(true) {
-            return true;
-        }
-        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
-            return self.blockout.can_undo();
-        }
-        match self.tool {
-            ToolKind::Scenario if self.modeling.session.active.is_some() => {
-                self.modeling.session.can_undo()
-            }
-            ToolKind::Scenario => self.session.can_undo(),
-            ToolKind::Playlists => self.hoppers.can_undo(),
-            ToolKind::UiScreens => self.ui_can_undo_redo(false),
-            ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_undo()),
-            ToolKind::Tags => self.tags.can_undo(),
-            // The compiles into the map's scripts.
-            ToolKind::Scripts => self.scripts.edit.as_ref().is_some_and(|d| d.depth().0 > 0),
-            ToolKind::Textures => self.textures.can_undo(),
-            ToolKind::Package => false,
-        }
-    }
-    pub fn can_redo(&self) -> bool {
-        if let Some(doc) = self.undo_target() {
-            return self.doc_can(doc).1;
-        }
-        if self.water.takes_undo() {
-            return self.water.can_redo();
-        }
-        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
-            return self.blockout.can_redo();
-        }
-        match self.tool {
-            ToolKind::Scenario if self.modeling.session.active.is_some() => {
-                self.modeling.session.can_redo()
-            }
-            ToolKind::Scenario => self.session.can_redo(),
-            ToolKind::Playlists => self.hoppers.can_redo(),
-            ToolKind::UiScreens => self.ui_can_undo_redo(true),
-            ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_redo()),
-            ToolKind::Tags => self.tags.can_redo(),
-            ToolKind::Scripts => self.scripts.edit.as_ref().is_some_and(|d| d.depth().1 > 0),
-            ToolKind::Textures => self.textures.can_redo(),
-            ToolKind::Package => false,
-        }
     }
     /// The agent API socket the status bar names in a tooltip.
     pub fn agent_socket(&self) -> Option<&std::path::Path> {
@@ -1687,16 +1647,14 @@ impl App {
     /// Run an action. One that would drop unsaved edits is held instead,
     /// and [`Self::pending`] asks the user ([`Self::resolve`]).
     pub fn dispatch(&mut self, action: Action) {
+        // Every edit an exit or a map change drops, in one list.
+        if let Some(list) = self.pending_list_for(&action) {
+            self.pending = Some((action, Unsaved::List(list)));
+            return;
+        }
         if let Some(tool) = action.discards(self) {
             self.pending = Some((action, Unsaved::Tool(tool)));
             return;
-        }
-        if matches!(action, Action::Quit | Action::RestartStudio) {
-            let names = self.unsaved_drafts();
-            if !names.is_empty() {
-                self.pending = Some((action, Unsaved::Drafts(names)));
-                return;
-            }
         }
         self.run(action);
     }
@@ -1710,14 +1668,7 @@ impl App {
         };
         let tool = match owner {
             Unsaved::Tool(tool) => tool,
-            Unsaved::Drafts(names) => {
-                if answer == Answer::Discard && action.discards(self).is_none() && names == self.unsaved_drafts() {
-                    self.run(action);
-                } else if answer != Answer::Cancel {
-                    self.dispatch(action);
-                }
-                return;
-            }
+            Unsaved::List(list) => return self.resolve_list(action, list, answer),
         };
         if matches!(answer, Answer::Save)
             && self.edits.uses_target()
@@ -1797,6 +1748,7 @@ impl App {
         let again = matches!(action, Action::OpenAsset { .. } | Action::OpenFields { .. })
             .then(|| action.clone());
         let started = self.loads.generation();
+        let open_before: Vec<Doc> = self.tabs().iter().map(|t| t.doc).collect();
         match action {
             Action::InLevelPanel(inner) => self.run_action(*inner),
             action => self.run_action(action),
@@ -1806,6 +1758,23 @@ impl App {
         }
         self.packages_changed();
         self.sync_tool_tabs(!docked);
+        // A tool's document the action opened and brought to the front is
+        // a page of the strip like any other: Home and the Tags home give
+        // way to it rather than hide it (docs/apps/studio/frame.md, "Pages
+        // and focus"). The map's tab and a tag's are left to their opens.
+        if let Some(front) = self.front_doc()
+            && frame::sync::off_chain(front)
+            && !open_before.contains(&front)
+        {
+            self.frame.home = false;
+            self.frame.repository = false;
+            // As `sync_bench` does once the frame sees it: a document with
+            // no address shows at Here, unless the link in front brought it.
+            if !self.frame.chain.current().is_some_and(|link| frame::sync::brought_by(link, front)) {
+                self.frame.chain.restore(None);
+            }
+        }
+        self.sync_pages();
     }
 
     fn run_action(&mut self, action: Action) {
@@ -1813,7 +1782,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1883,9 +1852,9 @@ impl App {
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::OpenLightmaps => {
-                // The window shades the World: show the World with it.
-                self.bring_world_forward();
-                self.lightmaps_view.open = true;
+                if let Err(why) = self.show_lightmaps() {
+                    self.error(why);
+                }
             }
             Action::OpenSky => {
                 if self.choose_level_tab(level_tab::LevelTab::Environment) {
@@ -1929,18 +1898,10 @@ impl App {
                     self.opened_package = Some(dir);
                 }
             }
-            Action::Undo => match self.undo_target() {
-                Some(doc) => self.undo_redo_doc(doc, true),
-                None if self.water.takes_undo() && self.water_undo_redo(true) => {}
-                None if self.environment_takes_undo() && self.environment_undo_redo(true) => {}
-                None => self.undo_redo(self.tool, true),
-            },
-            Action::Redo => match self.undo_target() {
-                Some(doc) => self.undo_redo_doc(doc, false),
-                None if self.water.takes_undo() && self.water_undo_redo(false) => {}
-                None if self.environment_takes_undo() && self.environment_undo_redo(false) => {}
-                None => self.undo_redo(self.tool, false),
-            },
+            // One owner answers the menu, the key and the API
+            // (`app::edit_owner`).
+            Action::Undo => self.edit_run(true),
+            Action::Redo => self.edit_run(false),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),
@@ -2185,24 +2146,10 @@ impl App {
             Action::Concept(a) => self.run_concept(a),
             Action::Look(a) => self.run_look(a),
             Action::OpenCinematicDrafts { create } => self.open_cinematic_drafts(create),
-            Action::OpenText => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "text".into(), rest: "Text".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
-            Action::OpenFonts => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "font".into(), rest: "Fonts".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
+            // The old open actions, translated into the page they open
+            // (`App::open_page`) until each caller names the page.
+            Action::OpenText => self.open_link_page(shell::LinkPage::Strings),
+            Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {
@@ -2214,23 +2161,11 @@ impl App {
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
-            Action::OpenEngineVr => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "game".into(), rest: "vr".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
-            }
-            Action::OpenEngineBench => {
-                self.frame.peek = None;
-                self.frame.chain.open(frame::Link {
-                    address: graph::Address::Other { kind: "game".into(), rest: "session".into() },
-                    lens: "primary".into(),
-                    selection: None,
-                    scope: frame::Scope::Everywhere,
-                });
+            Action::OpenEngineVr => self.open_link_page(shell::LinkPage::Vr),
+            Action::OpenPage(key) => {
+                if let Err(why) = self.open_page(&key) {
+                    self.error(why);
+                }
             }
             Action::SetTool(tool) => {
                 self.set_tool(tool);
@@ -2450,9 +2385,12 @@ impl App {
                 r.is_some()
             }
         };
+        // The map's unsaved mark counts the tag editor's, the textures' and
+        // the scripts' edits as well as the scenario's own steps: the owner
+        // lookup (`App::edit_owner`) reaches those stacks before this runs,
+        // so an empty stack here only happens for an explicit `UndoIn`.
         match (done, undo) {
-            (false, true) => self.info("nothing to undo"),
-            (false, false) => self.info("nothing to redo"),
+            (false, _) => self.edit_nothing(undo),
             (true, _)
                 if !matches!(
                     tool,

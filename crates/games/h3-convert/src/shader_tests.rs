@@ -72,7 +72,7 @@ fn a_chart_key_names_its_page_and_splits_back() {
 }
 
 #[test]
-fn two_lobe_phong_requires_charted_opaque_materials_with_a_complete_dynamic_probe() {
+fn two_lobe_phong_keeps_charted_highlights_independent_of_environment_mapping() {
     let mut params = Params {
         floats: vec![
             ("specular_coefficient".into(), [0.2; 4]),
@@ -125,6 +125,12 @@ fn two_lobe_phong_requires_charted_opaque_materials_with_a_complete_dynamic_prob
     assert!(params.phong(&p).is_none());
     params.floats.pop();
     assert!(params.phong(&p).is_none());
+    params.floats.retain(|(n, _)| !n.starts_with("env"));
+    let no_cube = picks(&[("environment_mapping", "none")]);
+    let shader = stored(Family::Standard, &no_cube, &params, Chart::Vertex).shader;
+    let phong = Halo3Shader::parse(&shader.to_bytes()).unwrap().phong.unwrap();
+    assert_eq!(phong.rows()[0], [0.2, 0.4, 0.5, 0.0]);
+    assert_eq!(phong.dynamic, None);
 }
 
 #[test]
@@ -466,16 +472,43 @@ fn the_terrain_family_takes_up_to_four_layers() {
     assert_eq!(family_for(RMTR, &terrain_picks(["off", "off", "off", "off"])), Err("material_0..3=off".into()));
     assert!(family_for("rmhg", &[]).is_err());
     assert_eq!(family_for(RMSH, &picks(&[])), Ok(Family::Standard));
-    // Specular and a dynamic environment map are named as drawn simpler; a
-    // per_pixel one draws its cube.
+    // Only the dynamic environment map is approximated.
     let mut spec = terrain_picks(["diffuse_plus_specular", "off", "off", "off"]);
-    assert_eq!(approximations(&spec).len(), 1);
-    assert_eq!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_SPECULAR])).len(), 1);
+    assert!(approximations(&spec).is_empty());
+    assert!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_SPECULAR])).is_empty());
     assert!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE])).is_empty());
     spec[1].1 = "per_pixel".into();
-    assert_eq!(approximations(&spec).len(), 1);
+    assert!(approximations(&spec).is_empty());
     spec[1].1 = "dynamic".into();
-    assert_eq!(approximations(&spec).len(), 2);
+    assert_eq!(approximations(&spec).len(), 1);
+}
+
+#[test]
+fn terrain_highlights_keep_their_own_channels_without_a_cube() {
+    let mut params = Params::default();
+    // riverworld_ground_snow: the alpha channel is a shiny layer.
+    for (name, value) in [
+        ("specular_coefficient", 0.5), ("specular_power", 1.0), ("specular_tint", 1.0),
+        ("fresnel_curve_steepness", 5.0), ("area_specular_contribution", 0.1),
+        ("analytical_specular_contribution", 1.0), ("albedo_specular_tint_blend", 0.0),
+    ] {
+        for i in [1, 3] {
+            params.floats.push((format!("{name}_m_{i}"), [value; 4]));
+        }
+    }
+    let picks = terrain_picks(["off", "diffuse_only", "diffuse_only", FOUR_MATERIAL_SPECULAR]);
+    let t = stored(Family::Terrain, &picks, &params, Chart::Page(0)).shader;
+    assert_eq!(t.terrain_specular, [None, None, None, Some(h3_tags::shader::TerrainSpecular {
+        coefficient: 0.5, power: 1.0, area: 0.1, analytical: 1.0, albedo_blend: 0.0,
+    })]);
+    let env = t.env.unwrap();
+    assert_eq!(env.map, None);
+    assert_eq!(env.layers[3], [0.0, 5.0, 1.0, 1.0, 1.0]);
+    assert_eq!(Halo3Shader::parse(&t.to_bytes()), Some(t));
+    params.floats.pop();
+    let incomplete = stored(Family::Terrain, &picks, &params, Chart::Page(0)).shader;
+    assert_eq!(incomplete.terrain_specular, [None; 4]);
+    assert_eq!(incomplete.env, None);
 }
 
 #[test]
@@ -822,6 +855,10 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!(s.transforms, [[1.0, 2.0, 0.0, 0.0], [3.0, 3.0, 0.5, 0.0]]);
     assert_eq!((s.color, s.colors), ([0.0, 0.5, 1.0, 1.0], [[0.1, 0.2, 0.3, 0.4], [1.0; 4]]));
     assert_eq!((s.intensity, &s.scalars[0..3]), (4.0, &[16.0, 4.0, 32.0][..]));
+    assert_eq!(s.scalars[3], 0.0, "ordinary masks retain their own alpha");
+    let y8 = Params { plasma_mask_luminance: true, ..params.clone() };
+    let masked = stored(Family::Standard, &plasma_picks, &y8, Chart::None).shader;
+    assert_eq!(Halo3Shader::parse(&masked.to_bytes()).unwrap().self_illum.unwrap().scalars[3], 1.0);
     assert_eq!((plasma.third, plasma.third_transform), (Some(map_key("p\\mask")), [4.0, 4.0, 0.0, 0.25]));
     assert_eq!(h3_tags::shader::Halo3Shader::parse(&plasma.to_bytes()), Some(plasma));
 
@@ -1024,6 +1061,7 @@ fn disc_narrows_plasma_noise_maps_scroll_in_opposite_directions() {
         let back = Halo3Shader::parse(&shader.to_bytes()).unwrap();
         let glow = back.self_illum.unwrap();
         assert_eq!(glow.glow, h3_tags::shader::Glow::Plasma);
+        assert_eq!(glow.scalars[3], 1.0, "Narrows' Y8 beam mask carries coverage in red");
         assert_eq!(glow.transforms, [[1.0, 1.0, 0.0, 1.0], [1.0, 1.0, 0.0, 0.0]]);
         assert_eq!(glow.animation, [[0.0; 3], [1.0, 0.0, 2.0], [0.0; 3], [0.0, 1.0, 1.0], [0.0; 3]]);
         assert_eq!(back.third, Some(h3_tags::shader::map_key(r"levels\solo\100_citadel\bitmaps\plasma_mask")));
@@ -1192,6 +1230,25 @@ fn a_decals_change_color_and_fully_modulated_tint_are_native() {
     assert_eq!(family_for(RMD, &decal("emblem_change_color", "none")), Err("albedo=emblem_change_color".into()));
     assert!(refusal_note("albedo=emblem_change_color").contains("emblem"));
     assert_eq!(refusal_note("albedo=palettized"), "");
+}
+
+#[test]
+fn sky_detail_scrolls_follow_the_bound_layers_and_leave_static_masks_alone() {
+    let params = Params {
+        animated: vec![
+            ("detail_map".into(), 5, [0.0, -1.0, 225.0]),
+            ("detail_map2".into(), 6, [0.0, -1.0, 300.0]),
+            ("detail_map_overlay".into(), 5, [0.0, 1.0, 22.0]),
+            ("self_illum_map".into(), 6, [0.0, 1.0, 8.0]),
+        ],
+        ..Default::default()
+    };
+    for (option, period) in [("two_detail_black_point", 0.0), ("two_detail_overlay", 22.0)] {
+        let sky = stored(Family::Standard, &picks(&[("albedo", option)]), &params, Chart::None).shader;
+        let ramps = Halo3Shader::parse(&sky.to_bytes()).unwrap().scroll.unwrap();
+        assert_eq!(ramps.map(|r| r[2]), [225.0, 0.0, 0.0, 300.0, period, 0.0]);
+        assert_eq!(ramps[0][1], -1.0);
+    }
 }
 
 /// A custom shader's albedo=waterfall: the mask, three layers, bump maps

@@ -52,7 +52,7 @@ fn in_game_reloads_the_script_on_studios_paired_game() {
 fn a_map_studio_writes_is_rescanned_by_the_paired_game() {
     let (_temp, game, mut app, mut play) = paired("maps-rescan", "example", SessionKind::Local);
     assert!(game.calls(agent_proto::method::MAPS_RESCAN).is_empty(), "nothing written yet");
-    // File > New map, a block-out build or a package saved again set it.
+    // File > New scenario, a block-out build or a package saved again set it.
     app.game_maps_stale = true;
     until(&mut play, &mut app, "maps.rescan", |_, _| {
         !game.calls(agent_proto::method::MAPS_RESCAN).is_empty()

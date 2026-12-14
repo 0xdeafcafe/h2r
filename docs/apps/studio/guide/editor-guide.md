@@ -243,7 +243,8 @@ The window is made of panels that dock together:
 
 - **The document strip** sits below the global bar. Click a tab to show the
   open level, tag or tool document. A `*` marks unsaved changes. Right-click
-  a tab for **Close document**, or middle-click it. **Documents ▾** lists
+  a tab for **Close page**, or middle-click it. World stays: **File > Close
+  scenario** closes the scenario. **Documents ▾** lists
   every open document when the strip overflows. Open a document from the
   Browser, command bar, a link or a Problems row. The **game session** menu
   is at the right of the global bar.
@@ -268,7 +269,7 @@ The window is made of panels that dock together:
   while one runs; the Browser does not repeat it), an icon whose tooltip
   names the agent API's socket, and the frame rate.
 
-The **File** menu holds **Save**, **Export map...**, open, packages and quit.
+The **File** menu holds **Save**, **Export map...**, open, packages and quit, and the three mesh items ([structure-import.md](../structure-import.md#in-the-window)).
 **Edit** holds **Command bar...**, **Quick open...**, **Undo**, **Redo**, **Duplicate**,
 **Delete**, **Allow growing full blocks** and **Allow unverified geometry
 writes**. **View** holds **Frame scenario**, **Focus selection**, the gizmo mode

@@ -144,7 +144,7 @@ fn fs_main(v: V) -> Out {
     }
     // A cut-out material (leaves, grates) keeps its holes, as its program
     // and its sun shadow do.
-    if (cut.test.x != 7u && !passes(alpha(v.uv * cut.transform.xy + cut.transform.zw))) {
+    if (cut.test.x != 7u && !passes(alpha(v.uv))) {
         discard;
     }
     var light = vec3<f32>(1.0);

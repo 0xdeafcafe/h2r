@@ -753,7 +753,7 @@ fn host_lights(mem: &dyn GuestMemory) -> Vec<frame_scene::Light> {
 /// the light host draws them as host lights in frames whose Lighting
 /// emits glow alone. Called once a game view, inside the step's lock, so
 /// the source must not reach the step.
-pub type GlowLights = fn(&dyn GuestMemory, &frame_scene::FrameScene, &frame_scene::View) -> Vec<frame_scene::Light>;
+pub type GlowLights = Arc<dyn Fn(&dyn GuestMemory, &frame_scene::FrameScene, &frame_scene::View) -> Vec<frame_scene::Light> + Send + Sync>;
 
 static GLOW_LIGHTS: Mutex<Option<GlowLights>> = Mutex::new(None);
 
@@ -765,7 +765,7 @@ pub fn set_glow_lights(source: Option<GlowLights>) {
 /// The open game view's glow lights ([`GlowLights`]); none with no source
 /// or no open view.
 pub(crate) fn glow_lights(mem: &dyn GuestMemory) -> Vec<frame_scene::Light> {
-    let Some(source) = *GLOW_LIGHTS.lock().unwrap_or_else(|e| e.into_inner()) else {
+    let Some(source) = GLOW_LIGHTS.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return Vec::new();
     };
     with_step(|step| match step.builder.open() {

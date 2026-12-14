@@ -1,0 +1,391 @@
+//! Raw resources between the Xbox and Vista forms on invented pictures and
+//! sections. Every byte here is made up.
+use crate::raws::*;
+use map::{FourCC, ResourceFile};
+use map_pc::PcKind;
+use std::collections::HashMap;
+use tags::geometry::{BlockResource, ResourceKind};
+use tags::geometry_write::{EncodedSection, ResourceData, SectionData, encode_section, pack_normpacked3};
+use tags::pc_bitmap::{self, FLAG_PC, FLAG_SWIZZLED, Image};
+use tags::pc_geometry::{self, PcVertexKind};
+use tags::repo::{Body, Error, LooseTag, Node, Origin, RawRes, Result, TagKey, Tree, Value, sha256};
+use tags::structure::BUCKET_SECTION;
+use tags::{PixelFormat, TextureKind};
+
+const KEY: &str = "test\\resources";
+
+fn put16(b: &mut [u8], at: usize, v: u16) {
+    b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+}
+fn put32(b: &mut [u8], at: usize, v: u32) {
+    b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+}
+fn word(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+fn half(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes(b[at..at + 2].try_into().unwrap())
+}
+
+fn node(size: u32, count: u32, fields: Vec<(u32, Value)>) -> Node {
+    Node {
+        bytes: vec![0; (size * count) as usize],
+        count,
+        size,
+        align: 4,
+        fields,
+    }
+}
+
+fn local(bytes: &[u8]) -> RawRes {
+    RawRes {
+        origin: Origin::Local,
+        len: bytes.len() as u32,
+        hash: sha256(bytes),
+    }
+}
+
+fn tag(group: &[u8; 4], nodes: Vec<Node>, raws: Vec<RawRes>) -> LooseTag {
+    LooseTag {
+        key: TagKey::new(FourCC(*group), KEY),
+        body: Body::Tree(Tree {
+            nodes,
+            raws,
+            ..Tree::default()
+        }),
+    }
+}
+
+fn tree(t: &LooseTag) -> &Tree {
+    t.tree().expect("a tree")
+}
+
+/// Reads resources from `store` by hash.
+fn reader(store: &HashMap<[u8; 32], Vec<u8>>) -> impl FnMut(&RawRes) -> Result<Vec<u8>> + '_ {
+    |r| {
+        store
+            .get(&r.hash)
+            .cloned()
+            .ok_or_else(|| Error::Invalid("not in the store".into()))
+    }
+}
+
+fn store_of<'a>(parts: impl IntoIterator<Item = &'a Vec<u8>>) -> HashMap<[u8; 32], Vec<u8>> {
+    parts.into_iter().map(|b| (sha256(b), b.clone())).collect()
+}
+
+fn kind_id(kind: TextureKind) -> u16 {
+    match kind {
+        TextureKind::D2 => 0,
+        TextureKind::D3 => 1,
+        TextureKind::Cube => 2,
+        TextureKind::Unknown(n) => n,
+    }
+}
+
+/// A `bitm` of `images`, each with its LOD 0 resource `pixels` (as stored).
+fn bitmap(images: &[(Image, Vec<u8>)]) -> LooseTag {
+    let n = images.len() as u32;
+    let mut root = node(0x4c, 1, vec![(0x44, Value::Block(1))]);
+    put32(&mut root.bytes, 0x44, n);
+    let fields = (0..n).map(|i| (i * 0x74 + 0x1c, Value::Raw(i))).collect();
+    let mut elements = node(0x74, n, fields);
+    for (i, (image, pixels)) in images.iter().enumerate() {
+        let e = &mut elements.bytes[i * 0x74..][..0x74];
+        put32(e, 0, FourCC(*b"bitm").as_u32());
+        put16(e, 4, image.width);
+        put16(e, 6, image.height);
+        e[8] = image.depth;
+        put16(e, 0xa, kind_id(image.kind));
+        put16(e, 0xc, pc_bitmap::format_id(image.format));
+        put16(e, 0xe, image.flags);
+        put16(e, 0x14, image.mip_count);
+        put32(e, 0x34, pixels.len() as u32);
+    }
+    let raws = images.iter().map(|(_, p)| local(p)).collect();
+    tag(b"bitm", vec![root, elements], raws)
+}
+
+fn picture(width: u16, height: u16, format: PixelFormat, mip_count: u16, len: usize) -> Image {
+    Image {
+        width,
+        height,
+        depth: 1,
+        kind: TextureKind::D2,
+        format,
+        mip_count,
+        flags: 0,
+        pixels: (0..len).map(|i| (i * 7 + 3) as u8).collect(),
+    }
+}
+
+/// Two Xbox images made from invented PC pictures: a swizzled A8 chain
+/// and a DXT1 chain.
+fn xbox_images() -> Vec<(Image, Vec<u8>)> {
+    [
+        picture(8, 8, PixelFormat::A8, 3, 64 + 16 + 4 + 1),
+        picture(8, 8, PixelFormat::Dxt1, 3, 32 + 8 + 8 + 8),
+    ]
+    .iter()
+    .map(|pc| {
+        let x = pc_bitmap::from_pc(pc).unwrap();
+        let pixels = x.pixels.clone();
+        (x, pixels)
+    })
+    .collect()
+}
+
+#[test]
+fn bitmaps_go_to_vista_and_back() {
+    let images = xbox_images();
+    let xbox = bitmap(&images);
+    let store = store_of(images.iter().map(|(_, p)| p));
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store)).unwrap();
+    assert_eq!(pc.made.len(), 2);
+    let t = tree(&pc.tag);
+    for (i, (x, _)) in images.iter().enumerate() {
+        let (res, packed) = &pc.made[i];
+        assert_eq!(t.raws[i], *res, "image {i}: the tree names the new resource");
+        assert_eq!((res.origin, res.len, res.hash), (Origin::Local, packed.len() as u32, sha256(packed)));
+        let want = pc_bitmap::to_pc(x).unwrap();
+        assert_eq!(pc_bitmap::unpack_vista(packed).unwrap(), want.pixels, "image {i}: the Vista pixels");
+        let e = &t.nodes[1].bytes[i * 0x74..][..0x74];
+        assert_eq!(word(e, 0x34), res.len, "image {i}: LOD 0 size follows the bytes");
+        assert_eq!(half(e, 0xc), pc_bitmap::format_id(want.format));
+        assert_eq!(half(e, 0xe), want.flags);
+        assert_eq!(half(e, 0x14), want.mip_count);
+        assert_eq!(half(e, 0xe) & (FLAG_PC | FLAG_SWIZZLED), FLAG_PC, "image {i}: PC flags");
+    }
+    let made = store_of(pc.made.iter().map(|(_, b)| b));
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
+    assert_eq!(back.tag, xbox, "the tree comes back");
+    for (i, (_, pixels)) in images.iter().enumerate() {
+        assert_eq!(back.made[i].1, *pixels, "image {i}: the Xbox bytes come back");
+    }
+}
+
+#[test]
+fn a_widened_format_is_written_with_its_bytes() {
+    // A single A4R4G4B4 level: linear on the Xbox, A8R8G8B8 on Vista.
+    let x = pc_bitmap::from_pc(&picture(4, 4, PixelFormat::Argb4444, 0, 32)).unwrap();
+    let pixels = x.pixels.clone();
+    let xbox = bitmap(&[(x, pixels.clone())]);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&pixels]))).unwrap();
+    let e = &tree(&pc.tag).nodes[1].bytes[..0x74];
+    assert_eq!(half(e, 0xc), pc_bitmap::format_id(PixelFormat::Argb8888));
+    assert_eq!(word(e, 0x34), pc.made[0].1.len() as u32);
+    assert_eq!(pc_bitmap::unpack_vista(&pc.made[0].1).unwrap().len(), 4 * 4 * 4);
+    // Back, the format stays wide: the Xbox reads A8R8G8B8 too.
+    let made = store_of(pc.made.iter().map(|(_, b)| b));
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
+    let e = &tree(&back.tag).nodes[1].bytes[..0x74];
+    assert_eq!(half(e, 0xc), pc_bitmap::format_id(PixelFormat::Argb8888));
+    assert_eq!(word(e, 0x34), back.made[0].1.len() as u32);
+}
+
+#[test]
+fn p8_bump_to_vista_is_refused_naming_the_tag() {
+    let mut bump = picture(4, 4, PixelFormat::P8Bump, 0, 128);
+    bump.flags = FLAG_SWIZZLED;
+    let pixels = bump.pixels.clone();
+    let xbox = bitmap(&[(bump, pixels.clone())]);
+    let e = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&pixels]))).unwrap_err().to_string();
+    assert!(e.contains(KEY) && e.contains("P8 bump"), "{e}");
+}
+
+#[test]
+fn an_unreadable_shared_resource_is_refused_naming_the_tag() {
+    let images = xbox_images();
+    let mut xbox = bitmap(&images[..1]);
+    if let Body::Tree(t) = &mut xbox.body {
+        t.raws[0].origin = Origin::External {
+            file: ResourceFile::Shared,
+            offset: 0x1000,
+        };
+    }
+    let mut none = |_: &RawRes| -> Result<Vec<u8>> { Err(Error::Invalid("no shared cache".into())) };
+    let e = to_pc(&xbox, PcKind::Vista, &mut none).unwrap_err().to_string();
+    assert!(e.contains(KEY) && e.contains("Shared"), "{e}");
+}
+
+#[test]
+fn mcc_is_refused_naming_mcc() {
+    let images = xbox_images();
+    let xbox = bitmap(&images);
+    let store = store_of(images.iter().map(|(_, p)| p));
+    let e = to_pc(&xbox, PcKind::Mcc, &mut reader(&store)).unwrap_err().to_string();
+    assert!(e.contains(KEY) && e.contains("MCC"), "{e}");
+}
+
+#[test]
+fn other_groups_and_tags_without_resources_are_left_as_they_are() {
+    let scnr = tag(b"scnr", vec![node(4, 1, vec![(0, Value::Raw(0))])], vec![local(&[1, 2, 3])]);
+    let mut never = |_: &RawRes| -> Result<Vec<u8>> { panic!("nothing to read") };
+    let out = to_pc(&scnr, PcKind::Vista, &mut never).unwrap();
+    assert_eq!((out.tag, out.made.len()), (scnr, 0));
+    let empty = bitmap(&[]);
+    let out = to_xbox(&empty, PcKind::Mcc, &mut never).unwrap();
+    assert_eq!(out.tag, empty);
+}
+
+/// A section with only vertex streams: `(type, stride, bytes)` each.
+fn section(streams: &[(u8, u8, Vec<u8>)]) -> EncodedSection {
+    let res = |kind, secondary, bytes: Vec<u8>| ResourceData {
+        kind,
+        unknown_1: 2,
+        field: 0,
+        secondary,
+        declared_size: bytes.len() as u32,
+        bytes: Some(bytes),
+    };
+    let descriptors = streams
+        .iter()
+        .flat_map(|(t, s, _)| {
+            let mut d = [0u8; 0x20];
+            d[0] = *t;
+            d[1] = *s;
+            d
+        })
+        .collect();
+    let mut resources = vec![res(ResourceKind::Block, 0x20, descriptors)];
+    for (i, (_, _, bytes)) in streams.iter().enumerate() {
+        resources.push(res(ResourceKind::VertexBuffer, i as u16, bytes.clone()));
+    }
+    encode_section(&BUCKET_SECTION, &SectionData::new(vec![0; 8], resources)).unwrap()
+}
+
+fn bytes_of<T: Copy, const N: usize>(v: &[T], f: impl Fn(T) -> [u8; N]) -> Vec<u8> {
+    v.iter().flat_map(|x| f(*x)).collect()
+}
+
+fn frames() -> Vec<u8> {
+    let axes: [[f32; 3]; 3] = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let words: Vec<u32> = (0..2).flat_map(|_| axes.map(pack_normpacked3)).collect();
+    bytes_of(&words, u32::to_le_bytes)
+}
+
+/// Structure streams in world units: float positions and texture
+/// coordinates, a tangent frame.
+fn structure_section() -> EncodedSection {
+    section(&[
+        (0x01, 12, bytes_of(&[1.5f32, -2.0, 3.25, 0.0, 8.0, -0.5], f32::to_le_bytes)),
+        (0x18, 8, bytes_of(&[0.25f32, 0.5, 0.75, 1.0], f32::to_le_bytes)),
+        (0x1b, 12, frames()),
+    ])
+}
+
+/// Model streams in the compression box: s16 positions and texture
+/// coordinates, a tangent frame.
+fn model_section() -> EncodedSection {
+    section(&[
+        (0x02, 6, bytes_of(&[0i16, 32767, -32767, 100, -12000, 5000], i16::to_le_bytes)),
+        (0x19, 4, bytes_of(&[16000i16, -3, 32767, 0], i16::to_le_bytes)),
+        (0x1b, 12, frames()),
+    ])
+}
+
+/// Where a test tree's geometry block info sits: the group, the root's
+/// size and block field, the element's size and its raw pointer.
+struct Place {
+    group: &'static [u8; 4],
+    root: u32,
+    block: u32,
+    element: u32,
+    raw: u32,
+}
+
+const SBSP_INSTANCE: Place = Place {
+    group: b"sbsp",
+    root: 0x23c,
+    block: 0x214,
+    element: 0xac,
+    raw: 0x10,
+};
+const MODE_SECTION: Place = Place {
+    group: b"mode",
+    root: 0x84,
+    block: 0x24,
+    element: 0x5c,
+    raw: 0x38,
+};
+
+/// A tag holding `s` at `p`; a `mode` section gets compression `flags`.
+fn geometry_tag(p: &Place, s: &EncodedSection, flags: u16) -> LooseTag {
+    let mut root = node(p.root, 1, vec![(p.block, Value::Block(1))]);
+    put32(&mut root.bytes, p.block as usize, 1);
+    let mut info = node(p.element, 1, vec![(p.raw, Value::Raw(0)), (p.raw + 0x10, Value::Block(2))]);
+    let r = p.raw as usize;
+    put32(&mut info.bytes, r + 4, s.block.len() as u32);
+    put32(&mut info.bytes, r + 8, s.section_size);
+    put32(&mut info.bytes, r + 0xc, s.resource_size);
+    put32(&mut info.bytes, r + 0x10, s.resources.len() as u32);
+    if p.group == b"mode" {
+        put16(&mut info.bytes, 0x1a, flags);
+    }
+    let mut table = node(0x10, s.resources.len() as u32, Vec::new());
+    table.bytes = s.resources.iter().flat_map(BlockResource::encode).collect();
+    tag(p.group, vec![root, info, table], vec![local(&s.block)])
+}
+
+/// The section and resource area sizes a tree's block info at `p` holds,
+/// checking its block size and table count against `bytes` and the table.
+fn sizes_of(t: &LooseTag, p: &Place, bytes: &[u8]) -> (u32, u32) {
+    let t = tree(t);
+    let info = &t.nodes[1].bytes;
+    let r = p.raw as usize;
+    assert_eq!(word(info, r + 4) as usize, bytes.len(), "the block size follows the bytes");
+    assert_eq!(word(info, r + 0x10), t.nodes[2].count, "the table count follows the table");
+    (word(info, r + 8), word(info, r + 0xc))
+}
+
+fn geometry_round_trip(p: &Place, xbox_section: EncodedSection, flags: u16) {
+    let xbox = geometry_tag(p, &xbox_section, flags);
+    let store = store_of([&xbox_section.block]);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store)).unwrap();
+    let want = pc_geometry::to_pc(&xbox_section).unwrap();
+    assert_eq!(pc.made.len(), 1);
+    assert_eq!(pc.made[0].1, want.block, "the Vista block");
+    assert_eq!(tree(&pc.tag).raws[0], pc.made[0].0, "the tree names the new resource");
+    let sizes = sizes_of(&pc.tag, p, &pc.made[0].1);
+    assert_eq!(sizes, (want.section_size, want.resource_size), "the sizes follow the bytes");
+    let table: Vec<u8> = want.resources.iter().flat_map(BlockResource::encode).collect();
+    assert_eq!(tree(&pc.tag).nodes[2].bytes, table, "the resource table follows the bytes");
+    let kinds: Vec<PcVertexKind> = pc_geometry::pc_streams(&want).unwrap().iter().map(|s| s.kind).collect();
+    assert_eq!(kinds, [PcVertexKind::Position, PcVertexKind::Texcoord, PcVertexKind::TangentFrame]);
+    let made = store_of(pc.made.iter().map(|(_, b)| b));
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
+    assert_eq!(back.tag, xbox, "the tree comes back");
+    assert_eq!(back.made[0].1, xbox_section.block, "the Xbox block comes back");
+}
+
+#[test]
+fn structure_geometry_goes_to_vista_and_back() {
+    geometry_round_trip(&SBSP_INSTANCE, structure_section(), 0);
+}
+
+#[test]
+fn model_geometry_in_the_box_goes_to_vista_and_back() {
+    geometry_round_trip(&MODE_SECTION, model_section(), 3);
+}
+
+#[test]
+fn a_vertex_kind_without_a_conversion_is_refused_naming_the_tag_and_kind() {
+    let four_nodes = section(&[(0x0a, 16, vec![0; 32])]);
+    let xbox = geometry_tag(&SBSP_INSTANCE, &four_nodes, 0);
+    let e = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&four_nodes.block])))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains(KEY) && e.contains("0x0a"), "{e}");
+}
+
+#[test]
+fn a_resource_that_is_not_a_section_block_is_left_as_it_is() {
+    let s = structure_section();
+    let mut xbox = geometry_tag(&SBSP_INSTANCE, &s, 0);
+    let other = vec![0x5a; s.block.len()];
+    if let Body::Tree(t) = &mut xbox.body {
+        t.raws[0] = local(&other);
+    }
+    let out = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&other]))).unwrap();
+    assert_eq!((out.tag, out.made.len()), (xbox, 0));
+}

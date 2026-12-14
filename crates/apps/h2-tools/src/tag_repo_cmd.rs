@@ -578,6 +578,15 @@ fn build_sandbox(
         built.skies,
         started.elapsed()
     );
+    for m in &a.seat_modes {
+        println!("  seat {:?}: {} shares its mode {:?}", m.seat, m.graph, m.mode);
+    }
+    for g in &a.seat_gaps {
+        println!("  seat gap: {} has no mode for {}'s seat {:?}", g.graph, g.vehicle, g.seat);
+    }
+    for gap in &a.prompt_gaps {
+        println!("  gap: {gap}");
+    }
     Ok(())
 }
 

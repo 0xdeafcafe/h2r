@@ -65,7 +65,7 @@ One game session per Studio instance, launched or connected locally or through a
 - **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z],
   superbounce?: bool}` is
   **Walk here**: the Spartan in the game at rest at `at` (default the
-  camera's ground point), facing the camera, the simulation mounted.
+  camera's position), facing the camera, the simulation mounted.
   `superbounce: true` forces the game's Superbounce mode on there
   (`superbounce.set`: its assist, readout and guide), `false` leaves it to
   the game type; absent, the Play bar's **Superbounce** switch decides,
@@ -130,7 +130,7 @@ One game session per Studio instance, launched or connected locally or through a
   Play bar's Edit/Play button and `P`, over the same pause and resume path
   (same tick, same Spartan, no relaunch). `edit` freezes the Spartan in place.
   `play` resumes a frozen Spartan or the game's own session pause (which
-  moves nothing), else stands him at the camera's ground point (Walk here, so
+  moves nothing), else stands him at the camera's position (Walk here, so
   the game at rest must be ready; `here: true` asks for it explicitly and
   replaces him). A Walk is checked whole before the camera, the mount or the
   view change: the pairing, the session's writes (co-op and client refuse),
@@ -828,10 +828,20 @@ One game session per Studio instance, launched or connected locally or through a
   Reading it takes the newest frame, as `game.status` does. `world` is
   the World's `source` (`draft` outside Play and when the game asked
   for in Play failed or exited; `game` in Play), `why` no
-  new game frame comes, and `exited {code, signal, why, log, restarts}`
-  (null until the own game exits without Studio ending it) with
+  new game frame comes, and `exited {code, signal, why, log, restarts, pid,
+  report}` (null until the own game exits without Studio ending it) with
   `restarts`, as `game.status` gives them
-  ([game-view.md](../game-view.md#when-the-game-exits)). `picture` is the
+  ([game-view.md](../game-view.md#when-the-game-exits)). `game.status`
+  also gives `recovery`, the World's loading and recovery screen
+  ([game-view.md](../game-view.md#the-worlds-loading-and-recovery-screen)),
+  and `world {phase, map, attempt, host, reason, stopped, run,
+  first_failure}`, the World's phase read from the process, the link and
+  the picture, with the current run and the first failure kept before any
+  retry ([game-view.md](../game-view.md#the-worlds-phases)).
+  `game.debug.drop_link` is a fault for gate tests: it ends the link to the
+  connected game as if its socket broke and leaves the game running;
+  `world.phase` goes `reconnecting` and back to `live`. It is refused with
+  no connected link. `picture` is the
   World's picture as last drawn, in pixels: the `pane`, the `frame` drawn
   in it (Studio's own target outside Play, the game's frame in Play), the
   `shown` part of the frame, `pane_aspect`, `frame_aspect` and `cropped`

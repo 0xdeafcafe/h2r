@@ -89,18 +89,29 @@ pub fn map_kinds<R: Read + Seek>(image: R) -> Result<Vec<DiscMap>> {
     let mut r = iso.into_inner();
     let mut out = Vec::with_capacity(files.len());
     for (stem, at, len) in files {
-        let kind = if len < HEADER_LEN as u64 {
-            Err(format!("{len} bytes, shorter than the header"))
-        } else {
-            let mut head = vec![0u8; HEADER_LEN];
-            r.seek(std::io::SeekFrom::Start(at))
-                .and_then(|_| r.read_exact(&mut head))
-                .map_err(|e| e.to_string())
-                .and_then(|()| Header::parse(&head).map(|h| h.map_type).map_err(|e| e.to_string()))
-        };
+        let kind = kind_at(&mut r, at, len);
         out.push(DiscMap { stem, kind });
     }
     Ok(out)
+}
+
+/// The header's map type of the `len` bytes at `at` of `r`.
+fn kind_at<R: Read + Seek>(r: &mut R, at: u64, len: u64) -> std::result::Result<MapType, String> {
+    if len < HEADER_LEN as u64 {
+        return Err(format!("{len} bytes, shorter than the header"));
+    }
+    let mut head = vec![0u8; HEADER_LEN];
+    r.seek(std::io::SeekFrom::Start(at))
+        .and_then(|_| r.read_exact(&mut head))
+        .map_err(|e| e.to_string())
+        .and_then(|()| Header::parse(&head).map(|h| h.map_type).map_err(|e| e.to_string()))
+}
+
+/// What a loose map file's header says it is, by [`map_kinds`]'s rule for
+/// one file: only its [`HEADER_LEN`] bytes are read.
+pub fn file_kind<R: Read + Seek>(mut file: R) -> std::result::Result<MapType, String> {
+    let len = file.seek(std::io::SeekFrom::End(0)).map_err(|e| e.to_string())?;
+    kind_at(&mut file, 0, len)
 }
 
 /// The stems of the multiplayer maps among `maps` (header type 1), in order.
@@ -121,9 +132,17 @@ pub fn open_set<R: Read + Seek>(
     mut open_image: impl FnMut() -> std::io::Result<R>,
     name: &str,
 ) -> Result<MapSet<FileSlice<R>>> {
+    open_set_by(|file| open_map(open_image()?, &format!("{MAPS_DIR}{file}")), name)
+}
+
+/// [`open_set`] over any source of map files: `open_file` opens one by its
+/// file name (`guardian.map`, `shared.map`), from a disc or a folder.
+pub fn open_set_by<R: Read + Seek>(
+    mut open_file: impl FnMut(&str) -> Result<H3Map<R>>,
+    name: &str,
+) -> Result<MapSet<R>> {
     let stem = name.strip_suffix(".map").unwrap_or(name);
-    let main = open_map(open_image()?, &format!("{MAPS_DIR}{stem}.map"))?;
-    let mut main = main;
+    let mut main = open_file(&format!("{stem}.map"))?;
     let play = main.play()?;
     let mut set_shared = Vec::new();
     for ext in &play.externals {
@@ -131,7 +150,7 @@ pub fn open_set<R: Read + Seek>(
         if set_shared.iter().any(|(n, _): &(String, _)| *n == file) {
             continue;
         }
-        set_shared.push((file.clone(), open_map(open_image()?, &format!("{MAPS_DIR}{file}"))?));
+        set_shared.push((file.clone(), open_file(&file)?));
     }
     let mut set = MapSet::new(main);
     set.shared = set_shared;
@@ -143,20 +162,31 @@ pub fn open_set<R: Read + Seek>(
 /// asset. An unreadable source is reported without blocking other exports.
 pub fn resource_index<R: Read + Seek>(
     mut open_image: impl FnMut() -> std::io::Result<R>,
-    mut report: impl FnMut(String),
+    report: impl FnMut(String),
 ) -> Result<crate::resource_index::ResourceIndex<FileSlice<R>>> {
+    let files = list_maps(open_image()?)?.into_iter().map(|(file, _)| file);
+    Ok(resource_index_by(files, |file| open_map(open_image()?, &format!("{MAPS_DIR}{file}")), report))
+}
+
+/// [`resource_index`] over any source of map files: each of `files` (file
+/// names, `guardian.map`) opened by `open_file`. A name that is not a
+/// `.map` is passed over.
+pub fn resource_index_by<R: Read + Seek>(
+    files: impl IntoIterator<Item = String>,
+    mut open_file: impl FnMut(&str) -> Result<H3Map<R>>,
+    mut report: impl FnMut(String),
+) -> crate::resource_index::ResourceIndex<R> {
     let mut index = crate::resource_index::ResourceIndex::default();
-    for (file, _) in list_maps(open_image()?)? {
+    for file in files {
         let key = file.to_ascii_lowercase();
         if !key.ends_with(".map") {
             continue;
         }
-        let result = open_map(open_image()?, &format!("{MAPS_DIR}{file}"))
-            .and_then(|map| index.add(key, map));
+        let result = open_file(&file).and_then(|map| index.add(key, map));
         if let Err(e) = result {
             report(format!("resource index: {file}: {e}"));
         }
     }
     index.finish_models();
-    Ok(index)
+    index
 }

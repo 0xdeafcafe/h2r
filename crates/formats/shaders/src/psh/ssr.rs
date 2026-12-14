@@ -531,29 +531,29 @@ fn xps_ssr_fetch_lake(cube: vec4f, r: vec3f) -> vec4f {
 /// programs of `WGSL_LAKE` keep their text): the mirror's colour for a
 /// surface at the mirror's height, with no march and no glass boost.
 ///
-/// The mirror is drawn at the view's own pixels, so the answer needs no
+/// The mirror covers the same viewport, so the answer needs no
 /// search: the same lookup as `xps_ssr_fetch_lake`'s, the surface's
-/// reflection moved by the bump's lean, read with a bilinear filter (four
-/// loads of the mirror) in place of the march's quantised hit and a
-/// nearest texel. The water's Fresnel weighs it, so neither the march's
-/// binary hit (whose outline follows the step and bisection count) nor
-/// Glamour's `1 + glass * F` (a boost for glass, which a mirror weighed by
-/// Fresnel does not take twice) touches it: what comes back is a texel
-/// of the mirror or a blend of four, never brighter than the mirror.
+/// reflection moved by the bump's lean. The four filtered reads spread
+/// with distance as the wave normals lose detail. Clamp their centres to
+/// this view so neither the footprint nor the linear sampler can cross a
+/// split-screen seam. The water applies Fresnel once.
 pub(crate) const WGSL_WATER_MIRROR: &str = r#"
-fn xps_ssr_mirror_tap(t: texture_2d<f32>, p: vec2f, lo: vec2i, hi: vec2i) -> vec3f {
-    let q = p - vec2f(0.5);
-    let f = fract(q);
-    let a = vec2i(floor(q));
-    let top = min(hi, vec2i(textureDimensions(t, 0)) - 1);
-    let c00 = textureLoad(t, clamp(a, lo, top), 0).rgb;
-    let c10 = textureLoad(t, clamp(a + vec2i(1, 0), lo, top), 0).rgb;
-    let c01 = textureLoad(t, clamp(a + vec2i(0, 1), lo, top), 0).rgb;
-    let c11 = textureLoad(t, clamp(a + vec2i(1, 1), lo, top), 0).rgb;
-    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+fn xps_ssr_mirror_tap(t: texture_2d<f32>, p: vec2f, lo: vec2i, hi: vec2i, radius: f32) -> vec3f {
+    let texel = 1.0 / vec2f(textureDimensions(t, 0));
+    let low = vec2f(lo) + 0.5;
+    let high = vec2f(hi) + 0.5;
+    // Rotated grid, centred on the displaced ray. At the eye all four
+    // taps coincide, giving the original bilinear sample.
+    let a = vec2f(1.0, 0.5) * radius;
+    let b = vec2f(-a.y, a.x);
+    let c0 = textureSampleLevel(t, xps_ssr_probe_samp, clamp(p - a, low, high) * texel, 0.0).rgb;
+    let c1 = textureSampleLevel(t, xps_ssr_probe_samp, clamp(p + a, low, high) * texel, 0.0).rgb;
+    let c2 = textureSampleLevel(t, xps_ssr_probe_samp, clamp(p - b, low, high) * texel, 0.0).rgb;
+    let c3 = textureSampleLevel(t, xps_ssr_probe_samp, clamp(p + b, low, high) * texel, 0.0).rgb;
+    return (c0 + c1 + c2 + c3) * 0.25;
 }
 
-fn xps_ssr_water_mirror(r: vec3f) -> vec3f {
+fn xps_ssr_water_mirror(r: vec3f, scene_size: vec2f, range: f32) -> vec3f {
     let lake = xps_ssr.lake;
     let rect = xps_ssr.rect;
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
@@ -567,13 +567,18 @@ fn xps_ssr_water_mirror(r: vec3f) -> vec3f {
     let flat_r = i - 2.0 * dot(i, up) * up;
     let d = vec3f(dot(xps_ssr.basis[0].xyz, r), dot(xps_ssr.basis[1].xyz, r), dot(xps_ssr.basis[2].xyz, r));
     let lean = d / max(length(d), 1e-5) - flat_r;
-    let s = xps_frag.xy + vec2f(lean.x, -lean.y) * lake.w * rect.zw * 0.5;
-    let lo = vec2i(rect.xy);
-    let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+    // Both mirrors share an extent. Scale the ripple and the viewport
+    // together. Restore part of the ripple lost to distance damping.
+    let rough = smoothstep(6.0, 36.0, range);
+    let scale = vec2f(textureDimensions(xps_ssr_lake0, 0)) / scene_size;
+    let radius = rough * min(1.5, rect.w * scale.y / 480.0);
+    let s = (xps_frag.xy + vec2f(lean.x, -lean.y) * lake.w * rect.zw * (0.5 + 0.35 * rough)) * scale;
+    let lo = vec2i(round(rect.xy * scale));
+    let hi = max(lo, vec2i(round((rect.xy + rect.zw) * scale)) - 1);
     if (second) {
-        return xps_ssr_mirror_tap(xps_ssr_lake1, s, lo, hi);
+        return xps_ssr_mirror_tap(xps_ssr_lake1, s, lo, hi, radius);
     }
-    return xps_ssr_mirror_tap(xps_ssr_lake0, s, lo, hi);
+    return xps_ssr_mirror_tap(xps_ssr_lake0, s, lo, hi, radius);
 }
 "#;
 
@@ -704,7 +709,9 @@ mod tests {
     fn the_water_reads_its_mirror_filtered_with_no_march_or_boost() {
         let m = WGSL_WATER_MIRROR;
         assert!(!m.contains("xps_ssr_trace") && !m.contains("reach.z") && !m.contains("xps_ssr_fresnel"), "{m}");
-        assert_eq!(m.matches("textureLoad(t,").count(), 4, "a bilinear tap is four loads");
+        assert_eq!(m.matches("textureSampleLevel(t,").count(), 4);
+        assert_eq!(m.matches("low, high) * texel").count(), 4, "each tap stays inside the view");
+        assert!(m.contains("smoothstep(6.0, 36.0, range)") && m.contains("let radius = rough * min(1.5,"));
         assert!(m.contains("xps_ssr_mirror_tap(xps_ssr_lake0") && m.contains("xps_ssr_mirror_tap(xps_ssr_lake1"));
         assert!(wgsl_water().contains("fn xps_ssr_water_mirror("));
         assert!(!wgsl_lake().contains("xps_ssr_water_mirror"), "the object programs keep their text");

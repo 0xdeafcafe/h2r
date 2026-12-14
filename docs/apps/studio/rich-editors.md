@@ -1204,7 +1204,8 @@ locale table of each changed language is re-encoded
 (`tags::localization::LocaleTable::encode`, with every row of the key given
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
-moves. The Text bench is the view: **Content** > **Text**
+moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
+`.discard` hold edits in the app until they are saved. The Text bench is the view: **Content** > **Text**
 ([frame.md](frame.md#content)).
 
 ### Effects, particles, decals and sky
@@ -1296,7 +1297,7 @@ picture leaves out ([agent-api-methods.md](agent-api/agent-api-methods.md)).
 | **Effects in the game's picture** | high | the effect tabs ([above](#effects-particles-decals-and-sky)) | the game's `effect.play` ([benches.md](benches.md), "Effect") |
 | **Damage, ballistics, weapon tuning** | medium | definitions only | these are number sheets: tag-editing's units and names serve them better than a custom view |
 | **AI squads, zones and orders** | high | nothing | the engine's AI readers are not disassembled ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6) |
-| **Camera tracks and cinematics** | medium | `defs/trak.txt`; the Cinematics panel | its own page: [cinematics.md](cinematics.md) |
+| **Camera tracks and cinematics** | medium | `defs/trak.txt`; the camera track editor and World handles; the Cinematics panel | their own pages: [camera-tracks.md](camera-tracks.md), [cinematics.md](cinematics.md) |
 
 ## Interfaces
 

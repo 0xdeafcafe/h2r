@@ -223,7 +223,10 @@ pub fn text(mem: &dyn GuestMemory, fp: Fp, fonts: Option<&dyn UiText>, walk: &Wa
         crate::gap::once("hud walk: a text widget has no host fonts");
         return None;
     };
-    let laid = crate::sim_view::with_sim_owned(mem, |mem| lay_out_text(mem, fp, fonts, walk.record, widget, inputs, &walk.at(widget)));
+    // Only a converted definition's text takes its widget's scale
+    // ([`lay_out_text`]): a Halo 2 tag's is a field its draw never read.
+    let converted = sim_tags::formats::of(walk.definition) != sim_tags::formats::TagFormat::Halo2;
+    let laid = crate::sim_view::with_sim_owned(mem, |mem| lay_out_text(mem, fp, fonts, walk.record, widget, inputs, &walk.at(widget), converted));
     match laid {
         Ok(Some(laid)) => Some(laid),
         Ok(None) => {
@@ -448,7 +451,14 @@ const MEASURE: [f32; 4] = [0.0, 0.0, 1000.0, 1000.0];
 
 /// The text widget at `widget` laid out in Rust with `inputs`.
 /// `Ok(None)`: it draws nothing. `Err`: why Rust does not lay it out.
-fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, widget: u32, inputs: &[f32; 4], at: &At) -> Result<Option<WalkText>, &'static str> {
+///
+/// A `converted` definition's (one whose tag is not in Halo 2's format)
+/// text takes its widget's scale (`walk::TextPlace::scale`): its measure,
+/// its rectangle and every glyph's place and size are the font's at that
+/// scale, about the rectangle's top left. Without a scale the layout is
+/// the guest's.
+#[allow(clippy::too_many_arguments)]
+fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, widget: u32, inputs: &[f32; 4], at: &At, converted: bool) -> Result<Option<WalkText>, &'static str> {
     let w = mem.bytes(widget, walk::TEXT_SIZE).map_err(|_| "read")?;
     let screen = hud::screen(mem).ok_or("read")?;
     let aim = anchor_aim(mem).ok_or("read")?;
@@ -485,7 +495,11 @@ fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, 
     let shape = |rect: [f32; 4]| fonts.shape_buttons(font, &units, rect, Justify::Left).ok_or("shape");
     let measured: Vec<[f32; 4]> = shape(MEASURE)?.iter().map(|g| g.rect).collect();
     let Some(bounds) = walk::text_bounds(&measured) else { return Ok(None) };
-    let [top, left, bottom, right] = walk::text_rect(place.justification, place.basis.origin, &screen.window, &bounds).map(f32::from);
+    // A converted text's scale sizes the measure about its origin, so the
+    // rectangle's justification and height are the scaled text's.
+    let scale = place.scale.filter(|_| converted).unwrap_or(1.0);
+    let sized = if scale == 1.0 { bounds } else { bounds.map(|v| (f32::from(v) * scale).round() as i16) };
+    let [top, left, bottom, right] = walk::text_rect(place.justification, place.basis.origin, &screen.window, &sized).map(f32::from);
     // A feature's string is one line of its own. Its rectangle is as wide
     // as its own measure, and the line measure ends a line at its last
     // space when the pen's travel through the last glyph reaches the
@@ -501,10 +515,27 @@ fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, 
     // and can end above the baseline: a gauge's one picture measured a
     // rectangle that drew nothing. The measure's room is the string's
     // down as well as across.
-    let (room, floor) = if ours { (left + MEASURE[2], top + MEASURE[3]) } else { (right, bottom) };
+    //
+    // A scaled text is shaped at the font's own size in the measure's
+    // extent at the rectangle's top left, the same lines as unscaled, and
+    // each glyph is then scaled about that corner: its advance and its size.
+    let (room, floor) = if ours {
+        (left + MEASURE[2], top + MEASURE[3])
+    } else if scale == 1.0 {
+        (right, bottom)
+    } else {
+        (left + (f32::from(bounds[3]) - f32::from(bounds[1])), top + (f32::from(bounds[2]) - f32::from(bounds[0])))
+    };
+    let at_scale = |r: [f32; 4]| {
+        if scale == 1.0 {
+            r
+        } else {
+            [left + (r[0] - left) * scale, top + (r[1] - top) * scale, left + (r[2] - left) * scale, top + (r[3] - top) * scale]
+        }
+    };
     let glyphs: Vec<(u32, [f32; 4])> = shape([left, top, room, floor])?
         .iter()
-        .map(|g| (g.index, g.rect))
+        .map(|g| (g.index, at_scale(g.rect)))
         .collect();
     let (main, shadow) = hud::text_colours(mem).ok_or("read")?;
     let (main, shadow) = walk::text_colours(&main, shadow.as_ref()).ok_or("colour")?;
@@ -601,7 +632,7 @@ mod tests {
     #[test]
     fn a_number_widget_is_laid_out_ending_at_its_point_with_each_glyphs_shadow_first() {
         let m = number_widget();
-        let t = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT)).unwrap().unwrap();
+        let t = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT), false).unwrap().unwrap();
         assert_eq!((t.anchor, t.point, t.shader, t.font), (3, [592.0, 444.0], 0xe200_0009, 8));
         // "07": 19 wide by the measure, so it starts at 580 - 19.
         let quad = |index: char, x: f32, y: f32, colour: u32| GlyphQuad { index: index as u32, rect: [x, y, x + 8.0, y + 10.0], colour };
@@ -619,16 +650,49 @@ mod tests {
         assert_eq!(t.writes[4], (walk::TEXT_COLOUR, 1.0f32.to_bits()));
     }
 
+    /// A converted definition's text at its widget's scale 0.59: the
+    /// glyphs 0.59 of the font's 10 apart and 0.59 of its 10 rows tall,
+    /// the string still ending at its point.
+    #[test]
+    fn a_converted_texts_scale_sizes_its_glyphs_and_their_advance() {
+        let mut m = number_widget();
+        m.put_f32(TEXT + 0x34, 0.59);
+        let t = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT), true).unwrap().unwrap();
+        let glyphs: Vec<[f32; 4]> = t.quads.iter().filter(|q| q.colour == 0xffff_ffff).map(|q| q.rect).collect();
+        let [a, b] = glyphs[..] else { panic!("{:?}", t.quads) };
+        let near = |x: f32, y: f32| (x - y).abs() < 1e-3;
+        assert!(near(b[0] - a[0], 5.9), "advance {}", b[0] - a[0]);
+        assert!(near(a[3] - a[1], 5.9) && near(a[2] - a[0], 8.0 * 0.59), "size {a:?}");
+        // "07" measures 19 by 11; at 0.59 its 11 by 7 rectangle ends at 580
+        // and its top is the point's y, the font's 2 rows of lead scaled.
+        assert!(near(a[0], 569.0) && near(a[1], 450.0 + 2.0 * 0.59), "{a:?}");
+        // The shadow keeps its one pixel.
+        assert_eq!(t.quads[0].rect, a.map(|v| v + 1.0));
+    }
+
+    /// No scale, or a Halo 2 definition's widget whatever its unread
+    /// scale field holds: the layout is the guest's, unchanged.
+    #[test]
+    fn a_text_without_a_scale_or_in_a_halo_2_definition_lays_out_as_before() {
+        let plain = lay_out_text(&number_widget(), FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT), false).unwrap().unwrap();
+        let converted = lay_out_text(&number_widget(), FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT), true).unwrap().unwrap();
+        assert_eq!(converted, plain, "a converted text with no scale");
+        let mut m = number_widget();
+        m.put_f32(TEXT + 0x34, 0.59);
+        let retail = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT), false).unwrap().unwrap();
+        assert_eq!(retail, plain, "a Halo 2 definition's scale field is not read");
+    }
+
     #[test]
     fn a_name_that_is_not_read_and_a_number_past_an_int_are_refused() {
         let mut m = number_widget();
-        assert_eq!(lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[f32::INFINITY, 0.0, 0.0, 0.0], &at(TEXT)), Err("number"));
+        assert_eq!(lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[f32::INFINITY, 0.0, 0.0, 0.0], &at(TEXT), false), Err("number"));
         m.put_u8(TEXT + 0x1e, walk::TEXT_NAME as u8);
-        assert_eq!(lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[1.0; 4], &at(TEXT)), Err("name"));
+        assert_eq!(lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[1.0; 4], &at(TEXT), false), Err("name"));
         // A colour the font renderer does not take.
         let mut m = number_widget();
         m.put_f32(0x6000, 1.5);
-        assert_eq!(lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[1.0; 4], &at(TEXT)), Err("colour"));
+        assert_eq!(lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[1.0; 4], &at(TEXT), false), Err("colour"));
     }
 
     #[test]
@@ -641,12 +705,12 @@ mod tests {
         m.put_u32(0x004e_8c24, 0x8000).put_u32(0x8000 + 0x24, 0x21c).put_u32(0x8000 + 0x38, 1).put_u32(0x8000 + 0x44, 0x9000);
         m.map(0x9000, 0x21c);
         m.put_u16(0x9000, 0x7001).put_u16(0x9000 + 0x44, u16::from(b'A')).put_u16(0x9000 + 0x46, u16::from(b'l'));
-        let t = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[1.0; 4], &at(TEXT)).unwrap().unwrap();
+        let t = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[1.0; 4], &at(TEXT), false).unwrap().unwrap();
         // Each glyph's shadow, then the glyph.
         assert_eq!(t.quads.iter().map(|q| q.index).collect::<Vec<u32>>(), b"AAll".map(u32::from));
         // No player named: the empty string, which draws nothing.
         m.put_u8(RECORD + 0x224, 0);
-        assert_eq!(lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[1.0; 4], &at(TEXT)), Ok(None));
+        assert_eq!(lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[1.0; 4], &at(TEXT), false), Ok(None));
     }
 
 
@@ -671,12 +735,12 @@ mod tests {
         let w = m.bytes(TEXT, walk::TEXT_SIZE).unwrap().to_vec();
         m.put(SEAMED, &w);
         seam::register(9, "walk-test-says", std::sync::Arc::new(Says));
-        let t = lay_out_text(&m, FP, &Cells, RECORD, SEAMED, &[65.0, 0.0, 0.0, 0.0], &at(SEAMED)).unwrap().unwrap();
+        let t = lay_out_text(&m, FP, &Cells, RECORD, SEAMED, &[65.0, 0.0, 0.0, 0.0], &at(SEAMED), false).unwrap().unwrap();
         // The seam's font, and "Z" then "A" (65), each glyph's shadow first.
         assert_eq!(t.font, 6);
         assert_eq!(t.quads.iter().map(|q| q.index).collect::<Vec<u32>>(), [90, 90, 65, 65]);
         // The widget at `TEXT` is still the walk's own.
-        let own = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT)).unwrap().unwrap();
+        let own = lay_out_text(&m, FP, &Cells, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT), false).unwrap().unwrap();
         assert_eq!(own.font, 8);
     }
 
@@ -773,7 +837,7 @@ mod tests {
         let w = m.bytes(TEXT, walk::TEXT_SIZE).unwrap().to_vec();
         m.put(WORDS_AT, &w);
         seam::register(9, "walk-test-words", std::sync::Arc::new(Words));
-        let t = lay_out_text(&m, FP, &Lines, RECORD, WORDS_AT, &[1.0; 4], &at(WORDS_AT))
+        let t = lay_out_text(&m, FP, &Lines, RECORD, WORDS_AT, &[1.0; 4], &at(WORDS_AT), false)
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -863,7 +927,7 @@ mod tests {
         let w = m.bytes(TEXT, walk::TEXT_SIZE).unwrap().to_vec();
         m.put(PICTURE_AT, &w);
         seam::register(9, "walk-test-picture", std::sync::Arc::new(Picture));
-        let t = lay_out_text(&m, FP, &Rows, RECORD, PICTURE_AT, &[1.0; 4], &at(PICTURE_AT)).unwrap().unwrap();
+        let t = lay_out_text(&m, FP, &Rows, RECORD, PICTURE_AT, &[1.0; 4], &at(PICTURE_AT), false).unwrap().unwrap();
         // 15 wide by the measure, so it starts at 580 - 15, at the
         // rectangle's top. Its shadow is first.
         assert_eq!(
@@ -875,7 +939,7 @@ mod tests {
         );
         // The walk's own string is shaped in its rectangle, as the guest's
         // draw does: a number in this font's cells is drawn.
-        let own = lay_out_text(&m, FP, &Rows, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT)).unwrap().unwrap();
+        let own = lay_out_text(&m, FP, &Rows, RECORD, TEXT, &[7.9, 0.0, 0.0, 0.0], &at(TEXT), false).unwrap().unwrap();
         assert_eq!(own.quads.iter().map(|q| q.index).collect::<Vec<u32>>(), b"0077".map(u32::from));
     }
 

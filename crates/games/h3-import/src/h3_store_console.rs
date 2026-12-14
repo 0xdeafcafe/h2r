@@ -82,10 +82,11 @@ impl Console {
             detail(format!("  {note}"), false);
         }
         detail(format!("  {}", report.hud.line()), false);
+        detail(format!("  {}", report.strings.line()), false);
         for loss in &report.hud.losses {
             detail(format!("  hud {loss}"), false);
         }
-        for line in report.structure_losses.iter().chain(&report.lightmaps) {
+        for line in report.structure_losses.iter().chain(&report.structure_notes).chain(&report.lightmaps) {
             detail(format!("  {line}"), false);
         }
         for row in &report.level.rows {

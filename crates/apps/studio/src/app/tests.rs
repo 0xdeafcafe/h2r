@@ -1,6 +1,7 @@
 //! App state and commands without a window, on the scenario crate's
 //! invented cache (no game data).
 use super::*;
+use super::edit_owner::EditOwner;
 use scenario_edit::{Command, Value, fixture};
 
 struct Temp(PathBuf);
@@ -175,7 +176,7 @@ fn undo_and_redo_go_through_actions() {
     app.dispatch(Action::Redo);
     assert_eq!(flag_x(&app), x0 + 5.0);
     app.dispatch(Action::Redo);
-    assert!(matches!(app.status(), Some(Status::Info(m)) if m == "nothing to redo"));
+    assert!(matches!(app.status(), Some(Status::Info(m)) if m.starts_with("nothing to redo; unsaved changes in")));
 }
 
 #[test]
@@ -1403,6 +1404,11 @@ fn tag_bookmarks_survive_restart_and_scope_visits_by_source_and_level() {
     assert!(again.saved_tags(true).iter().all(|&t| t != id));
 }
 
+/// The rows of the unsaved-edits list the held action shows.
+fn pending_labels(app: &App) -> Vec<String> {
+    app.pending_list().map(|l| l.edits.iter().map(|e| e.label(app)).collect()).unwrap_or_default()
+}
+
 #[test]
 fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     let t = Temp::new("exit-drafts");
@@ -1417,7 +1423,7 @@ fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     assert!(!app.should_quit());
     app.dispatch(Action::RestartStudio);
     assert_eq!(app.pending(), Some(&Action::RestartStudio));
-    assert!(app.pending_drafts().unwrap().iter().any(|name| name.contains("paint")));
+    assert!(pending_labels(&app).iter().any(|name| name.contains("paint")));
     app.resolve(Answer::Cancel);
     assert!(!app.should_quit());
     app.pixels_open("ui/paint", None).unwrap();
@@ -1429,14 +1435,109 @@ fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     font.set_metrics(u16::from(b'A'), Some(6), None, None).unwrap();
     app.font_edit.open = Some(font);
     app.dispatch(Action::Quit);
-    assert_eq!(app.pending_drafts().unwrap(), ["Font · test-8"]);
+    assert_eq!(pending_labels(&app), ["Font · test-8"]);
     app.resolve(Answer::Cancel);
     assert!(app.font_edit.open.as_ref().unwrap().unsaved());
     app.dispatch(Action::Quit);
     app.rules.text.push_str(" changed");
     app.resolve(Answer::Discard);
     assert!(!app.should_quit(), "a new draft needs a fresh confirmation");
-    assert_eq!(app.pending_drafts().unwrap().len(), 2);
+    assert_eq!(pending_labels(&app).len(), 2);
     app.resolve(Answer::Discard);
     assert!(app.should_quit());
+}
+
+/// The edit owner's one answer (`app::edit_owner`): the menu, the key and
+/// the prompt agree. An editor with unsaved changes either has a step to
+/// undo, or Undo's text names it.
+fn assert_edit_agrees(app: &App) {
+    use super::commands::MenuCommand;
+    assert_eq!(app.can_undo(), app.edit_owner(true).is_some());
+    assert_eq!(app.can_redo(), app.edit_owner(false).is_some());
+    assert_eq!(MenuCommand::Undo.item(app).action.is_some(), app.can_undo(), "the menu enables Undo on the owner");
+    assert_eq!(MenuCommand::Redo.item(app).action.is_some(), app.can_redo());
+    if app.is_dirty() {
+        let named = app.dirty_names();
+        assert!(!named.is_empty(), "dirty means a name to show");
+        let text = app.edit_menu_text(true);
+        assert!(
+            app.can_undo() || named.iter().all(|n| text.contains(n.as_str())),
+            "dirty with nothing to undo must say who: {text}"
+        );
+    } else {
+        assert!(app.dirty_names().is_empty());
+    }
+}
+
+#[test]
+fn undo_and_discard_ask_the_same_owner() {
+    let t = Temp::new("edit-owner");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert_edit_agrees(&app);
+    assert_eq!(app.edit_menu_text(true), "Nothing to undo");
+
+    let x = flag_x(&app) + 5.0;
+    move_flag(&mut app, x);
+    assert_edit_agrees(&app);
+    assert!(app.is_dirty() && app.can_undo());
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Scenario)));
+    assert_eq!(app.dirty_names(), ["example".to_string()]);
+    assert_eq!(app.edit_menu_text(true), "Undo in example");
+}
+
+#[test]
+fn undo_reaches_the_map_from_a_tool_whose_own_stack_is_empty() {
+    let t = Temp::new("edit-owner-front");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x0 = flag_x(&app);
+    move_flag(&mut app, x0 + 5.0);
+    // The Hud tool has no stack of its own, and the map is dirty: Undo
+    // finds the map's step rather than saying there is nothing.
+    app.tool = ToolKind::Hud;
+    assert_edit_agrees(&app);
+    assert!(app.can_undo());
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Scenario)));
+    app.dispatch(Action::Undo);
+    assert_eq!(flag_x(&app), x0);
+    assert!(!app.is_dirty());
+    assert_edit_agrees(&app);
+    assert!(app.can_redo());
+    assert_eq!(app.edit_owner(false), Some(EditOwner::Tool(ToolKind::Scenario)));
+}
+
+#[test]
+fn other_dirty_editors_are_named_in_the_prompt_list() {
+    let t = Temp::new("edit-owner-others");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x = flag_x(&app) + 5.0;
+    move_flag(&mut app, x);
+    assert!(app.other_dirty_names(ToolKind::Scenario).is_empty());
+    assert_eq!(app.other_dirty_names(ToolKind::Playlists), ["example".to_string()]);
+}
+
+#[test]
+fn a_cross_editor_undo_brings_its_owner_forward_and_redo_runs_there() {
+    use super::commands::MenuCommand;
+    let t = Temp::new("edit-owner-forward");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x0 = flag_x(&app);
+    move_flag(&mut app, x0 + 5.0);
+    app.tool = ToolKind::Hud;
+    // The menus name the editor behind the one in front.
+    assert_eq!(MenuCommand::Undo.item(&app).title(), "Undo in example");
+    app.dispatch(Action::Undo);
+    assert_eq!(flag_x(&app), x0);
+    assert_eq!(app.tool, ToolKind::Scenario, "the map comes to the front with its step");
+    assert_eq!(app.status().map(|s| s.text().to_owned()).as_deref(), Some("Undid in example"));
+    assert_eq!(MenuCommand::Redo.item(&app).title(), "Redo in example");
+    app.dispatch(Action::Redo);
+    assert!((flag_x(&app) - (x0 + 5.0)).abs() < 1e-6, "Redo works from the owner in front");
 }

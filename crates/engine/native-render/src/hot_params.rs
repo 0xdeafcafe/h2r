@@ -10,6 +10,20 @@
 //! (`studio::play::engine::Engine::set_param`), so the Environment tool
 //! needs no game.
 use hot_render::Hub;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+const DEFAULT_PROBE_INTERVAL: u8 = 1;
+static PROBE_INTERVAL: AtomicU8 = AtomicU8::new(DEFAULT_PROBE_INTERVAL);
+
+/// Frames between face updates requested by structure materials alone.
+/// Zero leaves these materials on their imported reflections.
+pub(crate) fn probe_interval() -> u8 {
+    PROBE_INTERVAL.load(Ordering::Relaxed)
+}
+
+fn interval(value: f32) -> u8 {
+    if value.is_finite() { value.round().clamp(0.0, 8.0) as u8 } else { DEFAULT_PROBE_INTERVAL }
+}
 
 /// Declares every parameter of this module on `hub`. A second call
 /// replaces each declaration with the same one.
@@ -62,6 +76,12 @@ pub fn declare_sun_params(hub: &Hub) {
 /// (`program::frame_pixel`) and the Halo 1 placeholder's (`h1::world::frame_bytes`)
 /// carry.
 pub fn declare_lightmap_params(hub: &Hub) {
+    hub.declare_param_with(
+        "reflections.probe_interval",
+        DEFAULT_PROBE_INTERVAL as f32,
+        "frames between live world material probe faces (1 to 8, 0 for authored reflections)",
+        |value| PROBE_INTERVAL.store(interval(value), Ordering::Relaxed),
+    );
     hub.declare_param_with(
         "lightmap.scale",
         1.0,
@@ -124,6 +144,12 @@ pub fn declare_lightmap_params(hub: &Hub) {
         crate::glow_lights::set_spot_enabled,
     );
     hub.declare_param_with(
+        "flashlight.focus",
+        crate::glow_lights::DEFAULT_FOCUS,
+        "Dynamic flashlight focus (1 original width, 2 tightest)",
+        crate::glow_lights::set_spot_focus,
+    );
+    hub.declare_param_with(
         "glow.lights.scale",
         2.0,
         "a multiplier on the glow lights' colour (1: the glow's own; 2 by default, brighter than the glow)",
@@ -145,6 +171,7 @@ pub fn declare_lightmap_params(hub: &Hub) {
     );
     // Dynamic's look dials (dynamic-cluster-light.md, "Dials") and the
     // exposure lock for measures against Retail.
+    hub.declare_param_with("dynamic.detail", crate::cluster_light::dials::DETAIL, "Dynamic: maximum share of the map's lightmap and bump shading at authored daylight", crate::cluster_light::dials::set_detail);
     hub.declare_param_with("dynamic.ambient", crate::cluster_light::dials::AMBIENT, "Dynamic: a scale on the sky's hemisphere and bounce in every cluster (1: as built)", crate::cluster_light::dials::set_ambient);
     hub.declare_param_with("dynamic.sun", crate::cluster_light::dials::SUN, "Dynamic: a scale on the clusters' sun (1: as built)", crate::cluster_light::dials::set_sun);
     hub.declare_param_with("dynamic.sun_saturation", crate::cluster_light::dials::SUN_SATURATION, "Dynamic: how much of the sky light's hue the sun keeps (1 all, 0 white)", crate::cluster_light::dials::set_sun_saturation);

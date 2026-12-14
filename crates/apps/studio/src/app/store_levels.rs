@@ -74,7 +74,7 @@ impl StoreLevels for FromStore {
 /// whose maps Studio reads from the source itself.
 pub fn store_game(kind: Kind) -> Option<Game> {
     match kind {
-        Kind::Halo3Xbox => Some(Game::Halo3),
+        Kind::Halo3Xbox | Kind::Halo3XboxDlc => Some(Game::Halo3),
         _ => None,
     }
 }

@@ -186,6 +186,48 @@ header's **Undo** and **Redo** and the editors' own buttons all run
 `Action::UndoDoc` and `Action::RedoDoc` on their document, as Cmd+Z and Shift+Cmd+Z do: no editor has an undo that its
 document's does not take.
 
+**One owner for the front edit.** Cmd/Ctrl+Z, Edit's **Undo** and
+**Redo** (and the command bar's text for them), `doc.undo` and `doc.redo`
+without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
+(`app/edit_owner.rs`), so they cannot disagree. The owner of a direction is
+the first with a step of: the document in front (a tag tab, the bitmap on
+the Textures canvas), Water, the Environment tab, then the active tool's
+stack (the plan draft, block-out document, edit-mode target or scenario
+session). When none has a step and some editor is dirty, the stacks the
+map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
+and the other dirty tools follow. Undo is enabled exactly when an owner
+exists, and both Edit menus (the window's and the native one) title the
+item with it ("Undo in example", `MenuItem::title`). A step taken from an
+editor behind the one in front brings that editor forward (its tab, else
+the tool) and the status line says "Undid in example", so Redo then runs
+from the owner in front (`App::edit_run`). With no step to take,
+the text says "Nothing to undo" and, while any editor is dirty, names
+those editors and that Discard drops their changes (`App::dirty_names`).
+The prompt for one tool lists the others with unsaved changes ("Also
+unsaved: ..."), since Discard drops that tool only and asks again.
+
+### Unsaved edits at every exit
+
+Quit, Restart, another map, another source, **Close** on the scenario and
+Open all ask one list (`app/pending_edits.rs`, drawn by
+`ui/pending_edits.rs`) of what they would drop:
+
+| Row | Exit (Quit, Restart) | Map change, Close, Open | Save all | Discard |
+|---|---|---|---|---|
+| A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document |
+| String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group | drops the group |
+| Environment (the time of day differs from the saved doc) | yes | yes | Save environment | Revert |
+| A water height typed and not entered | yes | yes | enters it | drops it |
+| A variant, the rules script, a skull set, a campaign, Firefight or Siege, pixels, a font, a pose, an animation, shader overrides, a HaloScript draft | yes | no (they outlive the map) | saved in its own editor: the row says so | goes with the exit |
+
+Each row has **Review**, which cancels the action and brings the row's
+editor forward. **Save all** saves what it can; a row whose save fails
+keeps its reason under it and the action waits, so Studio stays open.
+**Discard** runs only while the list is still what was shown; a new edit
+asks again. One dirty tool alone keeps that tool's own question, which
+offers Save as. `App::perform` (the agent API's actions) refuses the same
+rows beyond the tools unless the call discards.
+
 **Revert** puts the document back to the edit target's saved state and
 is one undo step. **Export...** (a `.map`, a `.h2variant`, a WAV, a PNG)
 is the one way a file leaves the edit target, and is in the File menu

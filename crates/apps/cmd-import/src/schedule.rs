@@ -30,7 +30,7 @@ impl Part {
             Kind::Halo2Xbox | Kind::Halo2XboxDlc => Some(Part::Halo2),
             Kind::MapPack => Some(Part::MapPack),
             Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Some(Part::Halo1),
-            Kind::Halo3Xbox => Some(Part::Halo3),
+            Kind::Halo3Xbox | Kind::Halo3XboxDlc => Some(Part::Halo3),
             Kind::Halo2Pc => None,
         }
     }

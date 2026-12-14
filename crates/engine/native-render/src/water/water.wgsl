@@ -470,10 +470,10 @@ fn fs_main(v: V) -> Out {
         // to it counts the sun twice.
         var sun_gain = 1.0;
         if (near) {
-            // The mirror is drawn at the view's own pixels: read it
+            // Map the scene pixel into the mirror and read it
             // filtered, with no march (whose binary hit outlines follow its
             // step count) and no glass boost (`psh::ssr::WGSL_WATER_MIRROR`).
-            got = xps_ssr_water_mirror(r);
+            got = xps_ssr_water_mirror(r, size, distance);
             sun_gain = 0.0;
         } else if (cube_only) {
             // The cube, or the live probe where the frame has one.
