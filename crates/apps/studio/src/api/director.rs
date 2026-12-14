@@ -223,7 +223,7 @@ fn start(app: &mut App, p: &Value) -> Reply {
                 .ok_or_else(|| {
                     err(
                         code::REFUSED,
-                        "no director socket: Studio was started with --no-listen or --serve",
+                        "no director socket: Studio was started with --no-listen",
                     )
                 })?;
             app.director.check_account(system_runner());

@@ -334,6 +334,31 @@ fn a_hit_off_the_triangle_restarts_while_the_record_asks() {
     assert_eq!(m.u32(out + 0x18).unwrap(), 0);
 }
 
+#[test]
+fn a_live_hulls_hit_has_no_run_and_resolves_nothing() {
+    let mut m = world();
+    // What `hulls_hit` writes: a structure hit, no leaf run, no surface.
+    let mut hit = cluster_hit(0.25, 0.5);
+    for (at, word) in hit.iter_mut() {
+        match *at {
+            0x4c => *word = NONE,
+            0x54 => *word = 0,
+            _ => {}
+        }
+    }
+    let s = Rc::new(RefCell::new(Script::default()));
+    s.borrow_mut().answers = vec![Some(hit)];
+    let store = Store::empty();
+    let mut r = Run::new(&mut m, &store, FPU, scripted(&s));
+    let (point, start, out) = (0x20_0000, 0x20_0100, 0x20_0200);
+    r.set_vec3(point, [1.0f32.to_bits(), 2.0f32.to_bits(), 3.0f32.to_bits()]).unwrap();
+    // No fault from a run table indexed by -1, no restart, nothing resolved.
+    assert!(!ray(&mut r, ENTRY, 0, point, start, [ONE_DIRECTION, OBJECT, 1, out]).unwrap());
+    assert_eq!(s.borrow().calls.len(), 1);
+    assert_eq!(m.u32(out).unwrap(), NONE);
+    assert_eq!(m.u32(out + 0x18).unwrap(), 0);
+}
+
 /// Object 5: a scenery body whose model has a render model.
 fn other_object(m: &mut Flat, lit: bool) -> u32 {
     let other = 0x0002_0005;

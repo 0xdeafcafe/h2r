@@ -132,7 +132,8 @@ pub fn ray<M: Memory, J: Collide<M>>(
 /// the point: the hit's `+0` (the run's word), `+4` (the instance),
 /// `+0x18`, `+0x20`, `+0x24` (the part and the offset in it), `+0x28` and
 /// the weights at `+0x30`, `+0x34`. `+0x18` is cleared first. A section
-/// that is not resident resolves nothing.
+/// that is not resident resolves nothing, and neither does a structure
+/// hit with no run (a live hull's).
 pub(super) fn structure_hit<M: Memory, J: Collide<M>>(
     r: &mut Run<'_, M, J>,
     entry: u32,
@@ -161,6 +162,16 @@ pub(super) fn structure_hit<M: Memory, J: Collide<M>>(
     r.set_u32(at(0x24), surface)?;
     let mut definition = 0;
     match kind {
+        // A live hull's hit is a structure hit with no leaf run
+        // (`sim_collision_bridge::queries::query::hulls_hit` writes -1 at
+        // `+0x4c`): it has no surface and no lightmap triangle, and the
+        // run table must not be indexed by it. It resolves nothing, as a
+        // section that is not resident does. Not retail, where a
+        // structure hit always names a run.
+        1 if run == NONE => {
+            r.set_u32(hit.wrapping_add(0x18), 0)?;
+            return Ok(false);
+        }
         1 => {
             let runs = r.u32(bsp.wrapping_add(0x30))?.wrapping_add(run.wrapping_mul(8));
             let cluster = r.i16(runs)?.wrapping_mul(0xb0).wrapping_add(r.u32(bsp.wrapping_add(0xa0))?);

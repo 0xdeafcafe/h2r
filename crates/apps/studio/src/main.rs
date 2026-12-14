@@ -644,9 +644,22 @@ const SERVE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
 /// `h2-editor --serve`: the agent API with no window, until killed.
 fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
-    let (_listener, rx) = studio::api::server::listen(socket)
+    let (listener, rx) = studio::api::server::listen(socket)
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
     eprintln!("h2-editor: agent API on {} (no window)", socket.display());
+    // The Director's listener, as the window opens it: a headless run can
+    // put the Director's own session on a game (docs/apps/studio/director.md).
+    let director = studio::api::server::director_socket(socket);
+    let _director_listener = match listener.director(&director) {
+        Ok(d) => {
+            app.set_director_socket(Some(director));
+            Some(d)
+        }
+        Err(e) => {
+            eprintln!("h2-editor: the Director's socket is off: {e}");
+            None
+        }
+    };
     let mut api = studio::api::Api::new();
     // The game link runs here as it does between the window's frames.
     let mut play = studio::play::Play::discovering();
