@@ -1,10 +1,3 @@
-        // Against what the untouched mesh exports: it need not equal the raw
-        // source (an unedited mesh a selection put in the undo state is not a
-        // grown one).
-        let base = o.original.export();
-        if export.positions.len() != base.positions.len()
-            || export.triangles != base.triangles
-            || export.materials != base.materials
 //! `GeometrySession`: the open targets, their meshes with snapshot undo,
 //! the op log, write classes and the patches a save writes
 //! (docs/tools/mesh-edit/modeling-targets.md, "The session and the save").

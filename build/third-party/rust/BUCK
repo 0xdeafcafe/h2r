@@ -3246,30 +3246,30 @@ cargo.rust_library(
 )
 
 http_archive(
-    name = "clipboard-win-5.4.3.crate",
-    sha256 = "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a",
-    strip_prefix = "clipboard-win-5.4.3",
-    urls = ["https://static.crates.io/crates/clipboard-win/5.4.3/download"],
+    name = "clipboard-win-5.5.0.crate",
+    sha256 = "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+    strip_prefix = "clipboard-win-5.5.0",
+    urls = ["https://static.crates.io/crates/clipboard-win/5.5.0/download"],
     visibility = [],
 )
 
 cargo.rust_library(
     name = "clipboard-win-5",
-    srcs = [":clipboard-win-5.4.3.crate"],
+    srcs = [":clipboard-win-5.5.0.crate"],
     crate = "clipboard_win",
-    crate_root = "clipboard-win-5.4.3.crate/src/lib.rs",
+    crate_root = "clipboard-win-5.5.0.crate/src/lib.rs",
     edition = "2018",
     env = {
         "CARGO_CRATE_NAME": "clipboard_win",
-        "CARGO_MANIFEST_DIR": "clipboard-win-5.4.3.crate",
+        "CARGO_MANIFEST_DIR": "clipboard-win-5.5.0.crate",
         "CARGO_PKG_AUTHORS": "Douman <douman@gmx.se>",
         "CARGO_PKG_DESCRIPTION": "Provides simple way to interact with Windows clipboard.",
         "CARGO_PKG_NAME": "clipboard-win",
         "CARGO_PKG_REPOSITORY": "https://github.com/DoumanAsh/clipboard-win",
-        "CARGO_PKG_VERSION": "5.4.3",
+        "CARGO_PKG_VERSION": "5.5.0",
         "CARGO_PKG_VERSION_MAJOR": "5",
-        "CARGO_PKG_VERSION_MINOR": "4",
-        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_MINOR": "5",
+        "CARGO_PKG_VERSION_PATCH": "0",
         "CARGO_PKG_VERSION_PRE": "",
     },
     features = ["std"],
