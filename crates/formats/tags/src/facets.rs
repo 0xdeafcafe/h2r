@@ -79,6 +79,19 @@ pub struct DrivePoint {
     pub lifts: bool,
 }
 
+/// One suspension animation of a vehicle's own animation graph, in the
+/// graph's order (the order its suspension weights are kept in): the
+/// point whose distance to the ground drives it, and that distance at full
+/// extension and at full compression (world units below the point,
+/// positive).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DriveSuspension {
+    /// An index into [`OwnDrive::points`].
+    pub point: usize,
+    pub extension: f32,
+    pub compression: f32,
+}
+
 /// What a vehicle carries of its own drive.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwnDrive {
@@ -90,6 +103,11 @@ pub struct OwnDrive {
     /// The name of its model's node 0, which the points are placed against
     /// (empty when not known).
     pub root_node: String,
+    /// Its graph's suspension animations (empty when it has none).
+    pub suspension: Vec<DriveSuspension>,
+    /// Its wheels' circumference, the length a wheel's spin turns over
+    /// once (0 when it has none).
+    pub wheel_circumference: f32,
 }
 
 /// Reads a tag through the build's source.

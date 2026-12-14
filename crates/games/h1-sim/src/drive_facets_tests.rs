@@ -177,6 +177,8 @@ fn buggy() -> (LooseTag, OwnDrive) {
             p("br", -0.7, -0.6, false),
         ],
         root_node: "frame".into(),
+        suspension: Vec::new(),
+        wheel_circumference: 0.0,
     };
     (vehi, own)
 }
