@@ -255,7 +255,7 @@ registered; with the `firefight` feature off
 |---|---|---|
 | `firefight.state` (read) | `{}` or omitted | `{running, test, refused?, map?, role?, team?, director?, log?, errors, placements_unseen, hunt_renewals, pods?}` |
 | `firefight.command` (act) | `{command?, director?: "hold" \| "run"}`, at least one | `{appended?: {seq, tick}, held, log}` |
-| `firefight.kit` (read) | `{}` or omitted | `{kit, slots, team?, zones: [{index, point, starts}], classes, bases, characters, hunt_orders, hold_orders?, ships: [{kind, ready, zones_with_path}], pods: {squad, player, falls}}` |
+| `firefight.kit` (read) | `{}` or omitted | `{kit, slots, team?, zones: [{index, point, starts}], classes, bases, characters, hunt_orders, hold_orders?, ships: [{kind, ready, zones_with_path}], pods: {squad, player, falls}, open, volume?}` |
 
 **State.** `running` is false outside a multiplayer game, on a map
 without the kit, and with the feature off; `refused` names which (a map
@@ -278,7 +278,7 @@ and `live_allies` (the round's allied squads, which also count toward
 `log` is the head (`seq`, `tick`, `hash` in hex) and `applied`, the last
 entry applied here. `errors` holds the latest 16 entries the engine
 refused, each with its `seq` (none for the AI switch), `tick` and
-`error`. `pods` is the players' drop pods: `on`, `hidden` (why the kit has none), `open_starts`, `pod_spawns` and `pod_fallbacks` by reason, and the squads' pods: `squad_falls`, `squad_fallbacks` by reason (`no_fall`, `no_free_pod`) and `squad_reparks` (docs/formats/firefight/firefight.md, "Drop pods"). `hunt_renewals` counts the hunt orders the host renewed for idle squads (docs/formats/firefight/firefight.md, "Advance"). `placements_unseen` counts the squad placements applied here whose
+`error`. `pods` is the players' drop pods: `on`, `hidden` (why the kit has none), `open_starts`, `pod_spawns` and `pod_fallbacks` by reason, and the squads' pods: `squad_falls`, `squad_fallbacks` by reason (`no_fall`, `no_free_pod`, `no_ground`) and `squad_reparks` (docs/formats/firefight/firefight.md, "Drop pods"). `hunt_renewals` counts the hunt orders the host renewed for idle squads (docs/formats/firefight/firefight.md, "Advance"). `placements_unseen` counts the squad placements applied here whose
 slot showed no actor within 90 ticks (the director's slot timeout), each
 also one row in `errors` ("slot N: C placed at tick T, none seen"); a wave
 that clears at once with this above 0 means the game never made, or the
@@ -289,8 +289,9 @@ actor for slot N: class row R at zone Z").
 **Command.** `command` is one director command in the host log's shape
 (externally tagged, snake_case): `place_squad {slot, class, count, zone,
 weapon_tier}` (and an optional `at`, `radius` and `facing`: "A squad at a
-point", below), `drop_squad {slot, class, count, zone, weapon_tier}` (by
-drop ship where the kit has a ship and a path to the zone, else on foot),
+point", below), `drop_squad {slot, class, count, zone, weapon_tier,
+arrival?, ship}` (by drop ship where the kit has a ship and a path to the
+zone, else on foot; with `at`, to a point: "A drop at a point", below),
 `ship_hover {on}`, `ship_unload` and `ship_leave {zone}`, `target {slot, team}`, `hunt {slot}`, `erase_squad
 {slot}`, `set {index}`, `round {index}`, `wave {index}`, `bonus {on,
 ticks}`, `skull {id, on}`, `lives
@@ -335,7 +336,8 @@ zone's firing positions: a seeded lattice of cells 1 world unit apart
 within the radius, each at the height of the ground under it, from 1
 world unit above the point to 6 below. Live ground counts (a terrain
 patch or a live hull), so a squad can stand on a patch. `zone` still
-names the squad's firing positions and orders. The typed command is
+names the squad's firing positions and orders; left out, the squad has
+neither. The typed command is
 `place_squad_at_point` (`agent_proto::firefight::Command::PlaceSquadAtPoint`);
 the method reads a `place_squad` that carries `at` as it, and takes
 either name. The log holds a `place_squad` whose `at` is in fixed point
@@ -346,8 +348,46 @@ above the cells the radius holds (1 under a radius of 1, 7 under 2, 19
 under 3, 37 at 3). A point with no ground in that range under it, or
 fewer cells with ground than `count`, is an engine refusal: nothing is
 placed and the reason is a row of `firefight.state`'s `errors`.
-`drop_squad` takes no point: a pod falls to its zone's `ff_fall_NN` point
-set and a ship flies its zone's path.
+`drop_squad` takes the same `at`, `radius` and `facing`, and the squad
+arrives at the point: "A drop at a point", below. With `at`, `zone` may
+be left out of either command: the squad then has no zone, which is the
+only way on a kit with none (`firefight.kit`'s `open`).
+
+**A drop at a point.** `drop_squad` with `at` sends the squad to the
+point by `arrival` (`auto` when absent):
+
+```json
+{"command": {"drop_squad": {"slot": 1, "class": "elite", "count": 4,
+  "weapon_tier": 0, "arrival": "phantom", "at": [400.0, 50.0, 3.0]}}}
+```
+
+| `arrival` | What happens |
+|---|---|
+| `foot` | the squad is placed around the point at once, as `place_squad` with `at` |
+| `pod` | a free squad pod falls 40 world units straight down to the ground under the point in 75 ticks; the squad is placed around the point when it lands |
+| `ship`, `phantom`, `pelican` | the ship comes in level from the nearest side of the play volume (`firefight.kit`'s `volume`), up to 240 world units out and 40 above its hover, to hover over the point (6 world units up for the Phantom, 4 for the Pelican); the squad rides in it up to its free seats and the rest stand around the point; it unloads 240 ticks after it was sent, leaves 60 ticks later on the same heading, and its hold ends 240 ticks after that |
+| `auto` | by pod for a class that is not Covenant, else by ship |
+
+`ship` names the kind (`phantom` or `pelican`); absent, it is the Pelican
+for `arrival: pelican` and the Phantom for any other, and an `arrival`
+that names one ship with `ship` naming the other is `INVALID_PARAMS`.
+The typed command is `drop_squad_at_point`
+(`agent_proto::firefight::Command::DropSquadAtPoint`); the method reads a
+`drop_squad` that carries `at` as it. The log holds a `drop_squad_at`
+with the point in fixed point, the landing as a `place_squad` with the
+same `at`, and the ship's `ship_unload`, `ship_leave` (zone 255, no zone)
+and `ship_hover` off as the host's own entries, appended under a held
+director too.
+
+The ground under the point is looked for at the tick boundary, from 1
+world unit above it to 6 below, live ground included. With none, nothing
+arrives: no pod falls, no ship moves, no squad is placed, and
+`firefight.state`'s `errors` has the row "no ground within 6 world units
+below [x, y, z]: nothing arrives there" (`pods.squad_fallbacks` counts
+`no_ground` for a pod). The squad goes on foot around the point instead
+when no pod is free, when the kit parks no ship of the kind or it is
+already out, and when the point lies outside the play volume's sides or
+the volume cannot be read.
 
 **Kit.** Read from the loaded scenario on any machine: `slots` gives
 each of the sixteen slots' scenario squad index (`null` where the kit
@@ -361,11 +401,22 @@ hold (`ff_hold_00`, `ff_hold_01`; left out when the kit has none).
 `ships` lists each drop ship the kit parks (`ff_ship_<kind>`): `kind`
 (`phantom`, `pelican`), `zones_with_path` the drop zones whose `ff_path_NN`
 has a hover point for that kind, and `ready` is true when that is more
-than none; a kit with no ship has `[]`, and its squads arrive on foot.
+than none or the kit gives its `volume` (a `drop_squad` with `at` flies
+to a point with no path); a kit with no ship has `[]`, and its squads
+arrive on foot.
 `pods` counts the parked squad pods (`squad`, the Flood's included) and
 player pods (`player`), and `falls` the drop zones with an `ff_fall_NN`;
 all zero is a kit whose `drop_squad` with `arrival: pod` falls back to a
 walk-in (`firefight.state`'s `pods.squad_fallbacks`).
+`open` is true for a kit that authors no drop zone (the open kit,
+docs/formats/firefight/firefight.md, "The open kit"): `zones`, `bases`,
+`hunt_orders` and `pods.falls` are empty or zero, the sixteen `slots`,
+the `classes`, the parked `ships` and the pods are there, squads are
+placed and dropped with `at` and no `zone`, and the director places none
+of its own (a wave is the squads the operator places). `volume` is the
+play volume, `[[x0, y0, z0], [x1, y1, z1]]` in world units (the loaded
+structure's world box); it is left out when the box cannot be read, and
+a ship then flies to no point.
 A map without the kit answers `{"kit": false, ...}` with empty lists.
 The kit's version string is not read: the game has no reader for the
 loaded map's string IDs.
@@ -374,6 +425,8 @@ loaded map's string IDs.
 h2 agent firefight.kit
 h2 agent firefight.command '{"director":"hold"}'
 h2 agent firefight.command '{"command":{"erase_squad":{"slot":0}}}'
+h2 agent firefight.command '{"command":{"place_squad":{"slot":0,"class":"elite","count":4,"weapon_tier":0,"at":[8,0,0]}}}'
+h2 agent firefight.command '{"command":{"drop_squad":{"slot":1,"class":"elite","count":4,"weapon_tier":0,"arrival":"pod","at":[400,50,3]}}}'
 h2 agent firefight.state
 ```
 
