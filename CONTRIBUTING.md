@@ -29,7 +29,7 @@ out of Git.
 
 ### README media
 
-On macOS, use Python 3, `jq` and `sips` to reproduce the README stills.
+On macOS, use `jq` and `sips` to reproduce the README stills.
 Set `IMAGE_DIR` to the directory containing your game build.
 The game shots use a Clang image built at `H2_OPT=2` and the game API's
 `render.view` and `render.capture`. The Studio shot uses `h2 tags extract`
@@ -59,8 +59,8 @@ Use `--dest` to keep the raw frames outside the checkout.
 It writes `header.webp`, `header@2x.webp` and `gameplay.webp` under
 `docs/images/readme/` by default. The embedded gameplay WebP uses 1280×720
 at 30 fps. If a level has no clip, the script uses its JPEG from
-`scripts/readme-screenshots.sh`. Install `jq` and `webp` with Homebrew and
-use a Python 3 environment with Pillow and NumPy for encoding.
+`scripts/readme-screenshots.sh`. Install `jq` and `webp` with Homebrew.
+The images are built by `scripts/agent-drive readme-art` (Go), encoding through `cwebp` and `img2webp`.
 
 `--master <dir>` also writes a `clip-<level>.mp4` for each captured level
 and a joined `gameplay.mp4`. FFmpeg with libx265 encodes the source

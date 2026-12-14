@@ -12,6 +12,7 @@
 //	theater-e2e          start a game, end it, watch its film, save it
 //	forge-screenshots    capture the Forge player guide
 //	repro-mm-hopper      Clanker Doubles matchmaking on a local Live server
+//	readme-art           the README header and gameplay WebPs (scripts/readme-art.sh)
 package main
 
 import (
@@ -44,6 +45,8 @@ func main() {
 		code = runForgeScreenshots(args)
 	case "repro-mm-hopper":
 		code = runReproMMHopper(args)
+	case "readme-art":
+		code = runReadmeArt(args)
 	default:
 		usage()
 	}
@@ -51,6 +54,6 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "h2-agentdrive h3-mp-check|h3-showcase|h1-opening-contacts|wait-socket|h1-boot-landing|h1-turret-crate-check|theater-e2e|forge-screenshots|repro-mm-hopper")
+	fmt.Fprintln(os.Stderr, "h2-agentdrive h3-mp-check|h3-showcase|h1-opening-contacts|wait-socket|h1-boot-landing|h1-turret-crate-check|theater-e2e|forge-screenshots|repro-mm-hopper|readme-art")
 	os.Exit(2)
 }

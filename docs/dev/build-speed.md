@@ -828,7 +828,8 @@ the Halo 1 landing and turret checks, the theater, Forge and matchmaking walks)
 are a second Go program, `scripts/agentdrive`, run through
 `scripts/agent-drive <subcommand>` (`h3-mp-check`, `h3-showcase`,
 `h1-opening-contacts`, `h1-turret-crate-check`, `theater-e2e`,
-`forge-screenshots`, `repro-mm-hopper`, plus `h1-boot-landing` and `wait-socket`
+`forge-screenshots`, `repro-mm-hopper`, `readme-art` (the README header and
+gameplay WebPs, behind `scripts/readme-art.sh`), plus `h1-boot-landing` and `wait-socket`
 for `scripts/h1-boot-sweep.sh`). Each calls `h2 agent`, so it finds a game the
 way `h2 agent` does, and `$H2_BIN` names the `h2` binary. A failed call or
 check prints one line and exits 1; the checks' pure logic is tested with
