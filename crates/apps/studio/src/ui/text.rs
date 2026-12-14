@@ -738,6 +738,16 @@ impl TextUi {
             self.editing = None;
             self.note = None;
         }
+        // Review in the unsaved-edits list: that group's language, listed
+        // afresh (the app checked its map and package are the ones shown).
+        if let Some(group) = app.string_drafts.show.take()
+            && let Ok(language) = group.language.parse::<Language>()
+        {
+            self.language = Some(language);
+            self.page = 0;
+            self.editing = None;
+            self.result = None;
+        }
         // The listing's identity is the map it read and the package it
         // shows: once the open map or the write target is another, it lists
         // again before anything is drafted or written.

@@ -368,7 +368,7 @@ fn switching_fonts_with_unsaved_edits_waits_on_the_one_list() {
     let mut app = app_over(&t, &["one-8", "two-8"]);
     app.dispatch(Action::OpenFont("one-8".into()));
     app.font_edit.open.as_mut().unwrap().set_metrics(A, Some(6), None, None).unwrap();
-    let row = PendingEdit::Font("Font · one-8".into());
+    let row = PendingEdit::font("one-8");
 
     // Cancel keeps the font and its edits.
     app.dispatch(Action::OpenFont("two-8".into()));
@@ -400,7 +400,7 @@ fn switching_fonts_with_unsaved_edits_waits_on_the_one_list() {
     // Discard drops the edits and opens the other font.
     app.font_edit.open.as_mut().unwrap().set_metrics(B, Some(5), None, None).unwrap();
     app.dispatch(Action::OpenFont("one-8".into()));
-    assert_eq!(app.pending_list().unwrap().edits, [PendingEdit::Font("Font · two-8".into())]);
+    assert_eq!(app.pending_list().unwrap().edits, [PendingEdit::font("two-8")]);
     app.resolve(Answer::Discard);
     assert_eq!(open_name(&app), Some("one-8"));
     assert!(!app.font_edit.open.as_ref().unwrap().unsaved());
@@ -410,6 +410,36 @@ fn switching_fonts_with_unsaved_edits_waits_on_the_one_list() {
     app.dispatch(Action::OpenFont("two-8".into()));
     assert!(app.pending().is_none());
     assert_eq!(open_name(&app), Some("two-8"));
+}
+
+#[test]
+fn a_font_row_reviews_on_the_fonts_page_and_saves_on_its_own() {
+    use crate::app::Action;
+    use crate::app::pending_edits::PendingEdit;
+    use crate::app::shell::{LinkPage, Page};
+    let t = Temp::new("row-review");
+    let mut app = app_over(&t, &["one-8", "two-8"]);
+    app.dispatch(Action::OpenFont("one-8".into()));
+    app.font_edit.open.as_mut().unwrap().set_metrics(A, Some(6), None, None).unwrap();
+    let row = PendingEdit::font("one-8");
+    assert!(row.saves_here(), "Save all and the row's Save are offered");
+
+    // Review: the Fonts page on the edited font, the other font not opened.
+    app.dispatch(Action::OpenFont("two-8".into()));
+    app.review_pending(&row);
+    assert!(app.pending().is_none());
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
+    assert_eq!(open_name(&app), Some("one-8"));
+    assert!(app.font_edit.open.as_ref().unwrap().unsaved());
+
+    // The row's own Save writes it; nothing is left, so the other opens.
+    let out = t.0.join("one-8-out");
+    app.font_edit.save_path = out.display().to_string();
+    app.dispatch(Action::OpenFont("two-8".into()));
+    app.save_pending_row(&row);
+    assert!(app.pending().is_none());
+    assert_eq!(open_name(&app), Some("two-8"));
+    assert!(out.exists());
 }
 
 #[test]

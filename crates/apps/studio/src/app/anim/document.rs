@@ -142,13 +142,43 @@ impl App {
         Ok(graph.tag)
     }
 
-    /// A new or duplicated clip also needs saving before its first key edit.
-    pub(crate) fn unsaved_animations(&self) -> impl Iterator<Item = &str> {
-        self.anim.docs.iter().enumerate().filter_map(|(i, doc)| {
-            let status = self.anim_doc_status(i as u64 + 1).ok()?;
-            (status.edited || (!status.source_clip && status.saved.is_none()))
-                .then_some(doc.summary.name.as_str())
-        })
+    /// The documents with unsaved edits, for the unsaved-edits list: each
+    /// one's id, its name, the map its graph is on, and the page its graph
+    /// opens on (`tag:jmad:<path>`) while the Tags tool shows that map. A
+    /// new or duplicated clip also needs saving before its first key edit.
+    pub(crate) fn unsaved_animation_docs(&self) -> Vec<(u64, String, Option<String>, Option<String>)> {
+        self.anim
+            .docs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, doc)| {
+                let id = i as u64 + 1;
+                let status = self.anim_doc_status(id).ok()?;
+                if !(status.edited || (!status.source_clip && status.saved.is_none())) {
+                    return None;
+                }
+                let page = (self.anim_graph_key(doc.graph.tag) == doc.graph)
+                    .then(|| self.shown_tags().tag(doc.graph.tag))
+                    .flatten()
+                    .map(|t| format!("tag:{}:{}", ::tags::defs::fourcc_text(t.group), t.name));
+                Some((id, doc.summary.name.clone(), doc.graph.map.clone(), page))
+            })
+            .collect()
+    }
+
+    /// The clip Review in the unsaved-edits list asked the editor of graph
+    /// `tag` to show ([`super::Anim::review`]), taken once that graph's
+    /// editor draws: the document, and the retail clip it replaces when it
+    /// is a canonical one.
+    pub(crate) fn anim_take_review(&mut self, tag: TagId) -> Option<(u64, Option<usize>)> {
+        let id = self.anim.review?;
+        let doc = self.anim.docs.get(doc_index(id).ok()?)?;
+        let retail = doc.retail_index;
+        if doc.graph != self.anim_graph_key(tag) {
+            return None;
+        }
+        self.anim.review = None;
+        Some((id, retail))
     }
 
     /// Authored documents for this graph, in creation order.

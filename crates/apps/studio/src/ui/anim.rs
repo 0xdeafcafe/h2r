@@ -546,6 +546,11 @@ fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context, c
 }
 
 fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) {
+    // Review in the unsaved-edits list: the draft it named, picked.
+    if let Some((id, retail)) = app.anim_take_review(tag) {
+        let overlay = app.anim_doc_info(id).is_ok_and(|row| row.kind == "overlay");
+        st.pick(retail.map_or(Clip::Draft(id), Clip::Retail), overlay, info);
+    }
     let drafts = app.anim_docs(tag);
     let title = match st.clip {
         Clip::Retail(index) => info.animations.get(index).map(|row| row.name.as_str()),
