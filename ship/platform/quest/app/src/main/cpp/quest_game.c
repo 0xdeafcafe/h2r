@@ -2,6 +2,7 @@
 // its ANativeWindow directly, without a CPU readback or a video encoder.
 #include "quest_game.h"
 #include "game_card.h"
+#include "quest_ui.h"
 #include "xrmath.h"
 
 #define XR_USE_PLATFORM_ANDROID 1
@@ -156,7 +157,22 @@ const XrCompositionLayerBaseHeader *game_layer(
         }
     }
     if (!game.ready && game.dirty) {
-        game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.error, game.retry);
+        // The disc's own dialog when the pack is there; the plain card before it is.
+        struct h2q_screen sc = {.kind = 1, .title = game.error[0] ? "CANNOT START GAME" : "LOADING GAME",
+            .body = game.error[0] ? game.error : "PLAYING FROM LOCAL STORAGE. NO COMPUTER OR STREAM NEEDED.",
+            .prompt_count = game.error[0] ? (game.retry ? 2 : 1) : 2};
+        if (game.error[0]) {
+            sc.prompt_glyphs[0] = game.retry ? 'A' : 'B';
+            sc.prompt_words[0] = game.retry ? "RETRY" : "QUIT";
+            sc.prompt_glyphs[1] = 'B';
+            sc.prompt_words[1] = "QUIT";
+        } else {
+            sc.prompt_glyphs[0] = sc.prompt_glyphs[1] = 'S';
+            sc.prompt_words[0] = "START";
+            sc.prompt_words[1] = "HOLD TO RECENTER";
+        }
+        if (h2quest_ui_draw(files, &sc, game.card.px, CARD_W, CARD_H) != 0)
+            game_card(&(struct ui_canvas){game.card.px, CARD_W, CARD_H}, game.error, game.retry);
         ++game.card.gen;
         if (!surface_submit(&game.card)) return NULL;
         game.loading_shown = !game.error[0];
