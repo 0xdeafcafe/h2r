@@ -131,7 +131,30 @@ impl<'m> PcSource<'m> {
             Some(r) => r.clone(),
             None => return Err(fail("root", "no layout for the group")),
         };
-        if t.size < root.size {
+        if t.size == 0 {
+            // A whole tag the compiler shared: the entry has no size and
+            // the address of another tag's bytes.
+            let owner = self.map.slots().iter().enumerate().find_map(|(i, o)| {
+                let o = o.as_ref()?;
+                let inside = o.size > 0 && t.address >= o.address && t.address - o.address < o.size;
+                inside.then_some((i, o.address, o.group))
+            });
+            match owner {
+                None => return Err(fail("root", "a tag with no bytes, at no other tag's")),
+                Some((i, address, group)) if address == t.address => {
+                    return Ok(LooseTag {
+                        key: key.clone(),
+                        body: Body::Alias {
+                            owner: TagKey::new(group, self.map.name(i).unwrap_or_default()),
+                            offset: 0,
+                        },
+                    });
+                }
+                // Inside another tag: it reads as its own copy of the bytes
+                // its layout reaches.
+                Some(_) => {}
+            }
+        } else if t.size < root.size {
             return Err(fail(
                 "root",
                 &format!(
@@ -414,7 +437,8 @@ impl Walker<'_, '_> {
                     Field::TagRef | Field::TagId => {
                         let d_at = if matches!(f, Field::TagRef) { 4 } else { 0 };
                         let d = w(&bytes, d_at);
-                        if d == u32::MAX {
+                        // A null reference; some fields hold 0 for it.
+                        if d == u32::MAX || d == 0 {
                             continue;
                         }
                         let map = self.src.map;

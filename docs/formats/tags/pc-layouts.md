@@ -110,10 +110,11 @@ PcMap --mask, metadata--> Memory --schema(kind)--> walk from the root --> Tree
 | Field | Reads as |
 |---|---|
 | Block, data reference | a child node; count (or length) kept, address zeroed |
-| Tag reference, datum | `Value::Ref` of the slot's group and name; a reference's group word kept; `-1` is null |
+| Tag reference, datum | `Value::Ref` of the slot's group and name; a reference's group word kept; `-1` and 0 are null |
 | String id | its text |
 | Raw pointer | `Value::Raw`; the top two bits pick the file (0 this map, 1 main menu, 2 shared, 3 campaign shared) |
 | Tag of the shared map | `read` gives `None`; `shared_keys()` lists it (its name is in this map's name table) |
+| Tag with no size at another tag's address | `Body::Alias` of that tag: a whole tag the compiler shared |
 
 | Rule | Meaning |
 |---|---|
@@ -128,7 +129,8 @@ Tests: `src/source_tests.rs` on maps built with `map_pc::build::PcSet`
 every own tag of every map in `H2_PC_MAPS`
 ([switches](../../runtime/switches.md)), prints per group how many read
 and the first failure, and fails on a group outside its `KNOWN_UNREAD`
-list.
+list. On the three maps of `h2pc/` every own tag reads, about 2000 tags of
+62 groups, but the one `mcsr`, which has no layout (**V** that test).
 
 ## Left out
 
@@ -146,7 +148,6 @@ list.
 - Every MCC edit: no MCC map has been read.
 - `DECR` and the `scnr` decorator cache blocks on Vista.
 - Whether the havok size and count words hold the same values on MCC.
-- Reading the owner's Vista maps whole with `PcSource`: the ignored test has not run.
 - Raw pointers on MCC, whose resource stores can be outside the map, and whether `matg`'s locale pointers carry a file selector on PC (`MapSource` reads them as offsets in the map).
 
 ## Related

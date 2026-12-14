@@ -316,7 +316,7 @@ fn a_group_with_no_layout_is_an_error() {
 
 /// Groups whose tags the owner's maps are known not to read yet. Filled
 /// from the first run of the test below.
-const KNOWN_UNREAD: &[&str] = &[];
+const KNOWN_UNREAD: &[&str] = &["mcsr"];
 
 /// The shared caches a level's raw pointers may name, by file name.
 const CACHES: [(&str, ResourceFile); 3] = [
