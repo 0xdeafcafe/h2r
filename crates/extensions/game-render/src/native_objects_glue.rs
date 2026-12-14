@@ -3662,26 +3662,37 @@ impl ObjectsPass {
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
         // A replay that lays the live 3D sky leaves the bodies' painted parts out.
         let bodies: &[(u32, PlannedDraw)] = if native_render::sky_draw::reflecting() { &[] } else { &self.mirror_bodies };
-        if self.draws.iter().chain(&self.mirror_extra).chain(bodies).any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
-            return Err("planned object geometry or material unavailable");
-        }
-        if self.draws.iter().chain(&self.mirror_extra).chain(bodies).any(|(_, d)| d.indices.is_empty()) {
-            return Err("planned object indices empty");
-        }
         let volume = native_render::frame_graph::mirror::frustum_of(request);
         // A probe face's camera is an ordinary one: its winding stays.
         let turned = native_render::frame_graph::mirror::turned(request);
         let mirror = turned;
+        // The view's own player's body (the opaque base's `mirror_extra`)
+        // is left out of a probe's faces, which are drawn from the eye,
+        // inside it: it would wrap the camera
+        // (docs/engine/native-render/post/graphics-options.md, "The probe").
+        // The sky's `mirror_extra` (a far model's painted parts) stays.
+        let extra: &[(u32, PlannedDraw)] = if !turned && self.slot == ViewSlot::OpaqueBase { &[] } else { &self.mirror_extra };
+        if self.draws.iter().chain(extra).chain(bodies).any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
+            return Err("planned object geometry or material unavailable");
+        }
+        if self.draws.iter().chain(extra).chain(bodies).any(|(_, d)| d.indices.is_empty()) {
+            return Err("planned object indices empty");
+        }
+        // Another body that holds the probe's point (a subject's, a
+        // vehicle's the camera sits in) is left out for the same reason
+        // (`native_render::frame_graph::probe::holds_centre`).
         let seen = |draw: &PlannedDraw| {
-            self.spheres.get(&draw.instance).is_none_or(|&(c, r)| {
-                volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
-            })
+            let sphere = self.spheres.get(&draw.instance).copied();
+            !sphere.is_some_and(native_render::frame_graph::probe::holds_centre)
+                && sphere.is_none_or(|(c, r)| {
+                    volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
+                })
         };
         // The clouds' paint cube (docs/engine/native-render/post/clouds.md,
         // "The painted mask"): the sky's painted cloud layers alone (the
         // draws with a fade band), each whole.
         let painting = native_render::clouds::painting();
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(&self.mirror_extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
             if painting {
                 draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
@@ -3694,7 +3705,7 @@ impl ObjectsPass {
         // Every object outside the mirror's (or a probe face's) frustum: it
         // draws none, which is no error.
         if turned.is_empty() {
-            if mirror && !(self.draws.is_empty() && self.mirror_extra.is_empty() && bodies.is_empty()) {
+            if mirror && !(self.draws.is_empty() && extra.is_empty() && bodies.is_empty()) {
                 logging::warn_once!(
                     target: "native_objects",
                     key: "mirror: none seen",

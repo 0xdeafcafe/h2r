@@ -193,9 +193,10 @@ fn the_view_uniform_is_the_size_the_shader_declares() {
     assert_eq!(bytes.len(), ssr::UNIFORM_SIZE);
     // XpsSsr: basis (3), proj, rect, march, reach, centre, the lake row
     // only a lake program's struct declares, and the probe's two rows only
-    // a probe program's declares: eleven vec4f.
-    assert_eq!(bytes.len(), 11 * 16);
-    assert!(bytes[128..].iter().all(|b| *b == 0), "no lake mirrors and no probe by default");
+    // a probe program's declares, and the floor mirror's row only a world
+    // program's: twelve vec4f.
+    assert_eq!(bytes.len(), 12 * 16);
+    assert!(bytes[128..].iter().all(|b| *b == 0), "no lake mirrors, no probe and no floor by default");
     let f = |at: usize| f32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().unwrap());
     assert_eq!([f(12), f(13), f(14), f(15)], [1.0, 1.0, 16.0, 0.05]);
     assert_eq!([f(20), f(21)], [32.0, 4.0], "steps and bisections");
@@ -1085,4 +1086,88 @@ fn a_pools_cube_reads_the_views_reflection_off_the_water() {
     // stays a unit vector on the horizon, never NaN.
     let r = ssr::pool_reflection([1.0, 0.5], [0.0, 0.0]);
     assert!(close(r, [-1.0, 0.0, 0.0]), "{r:?}");
+}
+
+// --- The floor mirror (`PixelOptions::ssr_floor`) ---
+
+fn floor_options(ssr: u8, ssr_probe: bool, ssr_floor: bool) -> PixelOptions {
+    PixelOptions { ssr_floor, ..probe_options(ssr, ssr_probe) }
+}
+
+/// The bit without the probe's is no bit, a program without it is the
+/// probe's or the cube's as before, and the bit is left out of persisted
+/// keys.
+#[test]
+fn a_program_without_the_floor_bit_is_unchanged() {
+    for mode in [TEX_CUBEMAP, TEX_PROJECT3D] {
+        for ssr in [0, 1] {
+            assert_eq!(
+                psh::translate(&def(mode), &floor_options(ssr, true, false)).module(),
+                psh::translate(&def(mode), &probe_options(ssr, true)).module(),
+                "the probe's program"
+            );
+            assert_eq!(
+                psh::translate(&def(mode), &floor_options(ssr, false, true)).module(),
+                psh::translate(&def(mode), &options(ssr, TextureDim::Cube)).module(),
+                "the floor with no probe is no floor"
+            );
+        }
+    }
+    assert!(!serde_json::to_string(&floor_options(1, true, false)).unwrap().contains("ssr_floor"));
+    assert!(serde_json::to_string(&floor_options(1, true, true)).unwrap().contains("ssr_floor"));
+    let lake = psh::translate(&def(TEX_CUBEMAP), &PixelOptions { ssr_mirror: true, ..floor_options(1, true, true) }).module();
+    assert!(lake.contains("xps_ssr_fetch_lake(") && !lake.contains("xps_ssr_fetch_floor"), "a water pass keeps its mirror");
+    let ocean = psh::translate(&water_def(), &PixelOptions { ssr_floor: true, ..water_options(0b01) }).module();
+    assert!(!ocean.contains("xps_ssr_fetch_floor"), "{ocean}");
+}
+
+/// With the bit a marked fetch reads the floor mirror, then the probe: the
+/// struct gains the plane row after the probe's, the group the two mirrors
+/// and the probe, and the probe is sampled where the cube is.
+#[test]
+fn a_world_surfaces_reflection_reads_the_floor_mirror_then_the_probe() {
+    for mode in [TEX_CUBEMAP, TEX_PROJECT3D] {
+        let ps = psh::translate(&def(mode), &floor_options(1, true, true));
+        assert!(ps.ssr && ps.warnings.is_empty(), "{:?}", ps.warnings);
+        let m = ps.module();
+        common::check(&m);
+        assert!(m.contains("    probe: vec4f,\n    plane: vec4f,\n}"), "{m}");
+        assert!(m.contains("@group(2) @binding(3) var xps_ssr_lake0: texture_2d<f32>;"), "{m}");
+        assert!(m.contains("@group(2) @binding(4) var xps_ssr_lake1: texture_2d<f32>;"), "{m}");
+        assert!(m.contains("@group(2) @binding(5) var xps_ssr_probe: texture_cube<f32>;"), "{m}");
+        assert!(m.contains("t0 = xps_ssr_fetch_floor(textureSampleBias(xps_tex0, xps_samp0, i.t0.xyz"), "{m}");
+        assert!(m.contains("textureSampleBias(xps_ssr_probe, xps_ssr_probe_samp, xps_ssr_probe_dir(i.t0.xyz), 0.0)"), "{m}");
+        assert!(!m.contains("xps_ssr_fetch_probe(textureSampleBias"), "the floor's fetch is the call");
+    }
+    let level = psh::translate(&def(TEX_CUBEMAP), &PixelOptions { explicit_lod: true, ..floor_options(1, true, true) });
+    common::check(&level.module());
+    assert!(level.module().contains("textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp,"), "{}", level.module());
+}
+
+/// The fetch loads one mirror, only where the view has a floor mirror, the
+/// march did not hit outright and the fragment lies on the plane; the
+/// march's weight and the glass boost are the lake's.
+#[test]
+fn the_floor_fetch_loads_one_mirror_on_the_plane_alone() {
+    let src = psh::translate(&def(TEX_CUBEMAP), &floor_options(1, true, true)).module();
+    assert!(src.contains("if (fl.z > 0.5 && h.a < 1.0) {"), "{src}");
+    assert!(src.contains("if (abs(z - fl.x) < fl.w) {"), "{src}");
+    assert_eq!(src.matches("textureLoad(xps_ssr_lake0").count(), 1);
+    assert_eq!(src.matches("textureLoad(xps_ssr_lake1").count(), 1);
+    assert!(src.contains("c = mix(c, h.rgb, h.a);"));
+    assert!(src.contains("xps_ssr_fresnel(r)"));
+    assert!(src.contains("select(cube.rgb, probe.rgb, xps_ssr.eye.w > 0.5)"), "the probe where the plane is not");
+}
+
+/// The floor row: height, slot, whether it is drawn, the tolerance.
+#[test]
+fn the_floor_row_is_the_twelfth() {
+    let floor = ssr::Floor { height: 1.5, slot: 1, on: true, tolerance: ssr::FLOOR_TOLERANCE };
+    let bytes = flat_view().to_bytes_full(&ssr::Lakes::default(), &ssr::Probe::default(), &floor);
+    let f = |at: usize| f32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().unwrap());
+    let at = 4 * ssr::FLOOR_ROW;
+    assert_eq!([f(at), f(at + 1), f(at + 2), f(at + 3)], [1.5, 1.0, 1.0, ssr::FLOOR_TOLERANCE]);
+    let off = flat_view().to_bytes_all(&ssr::Lakes::default(), &ssr::Probe::default());
+    assert!(off[16 * ssr::FLOOR_ROW..].iter().all(|b| *b == 0), "no floor by default");
+    assert_eq!(&bytes[..16 * ssr::FLOOR_ROW], &off[..16 * ssr::FLOOR_ROW], "the other rows are the same");
 }

@@ -20,9 +20,11 @@
 //! - Each face is the view's opaque world stages and its sky drawn again
 //!   ([`super::Walk::probe`], the mirrors' replay, `mirror::Replay::Probe`)
 //!   under a 90-degree camera at the point ([`face_camera`]), into a
-//!   [`SIZE`] colour and depth, then copied into the cube's face. Objects
-//!   are left out: a character's own body would surround its probe, and
-//!   the world and sky are what a visor shows.
+//!   [`SIZE`] colour and depth, then copied into the cube's face. At Full
+//!   the view's objects are drawn too (other players, vehicles, items), but
+//!   not a body that holds the point ([`holds_centre`]) and not the view's
+//!   own player's (`ObjectsPass::mirror_extra`): the point is at the eye, inside
+//!   them, and they would wrap the camera. Below Full they are left out.
 //! - A new cube, a cut or a jump of the point past [`JUMP`] draws all six
 //!   faces at once; otherwise [`FACES_PER_FRAME`] faces a frame, the whole
 //!   cube every three frames for one view, every twelve for four.
@@ -68,6 +70,41 @@ const SUBJECT_REACH: f32 = 2.0;
 const SUBJECT_CONE: f32 = 0.5;
 /// How far above its sphere's centre a subject's head is, in radii.
 const HEAD_RISE: f32 = 0.6;
+
+/// The largest object sphere radius that is a body to leave out when it
+/// holds the probe's point ([`holds_centre`]): a vehicle's, world units.
+pub const BODY_RADIUS: f32 = 4.0;
+
+/// The point of the probe the walk is drawing, which [`holds_centre`]
+/// reads; `None` outside a probe's faces.
+static CENTRE: std::sync::Mutex<Option<[f32; 3]>> = std::sync::Mutex::new(None);
+
+/// Holds the probe's point ([`centre_scope`]) until it is dropped.
+pub(crate) struct CentreScope(Option<[f32; 3]>);
+
+impl Drop for CentreScope {
+    fn drop(&mut self) {
+        *CENTRE.lock().unwrap_or_else(|e| e.into_inner()) = self.0;
+    }
+}
+
+/// Until the result is dropped, the faces being drawn are of a probe at
+/// `centre`.
+pub(crate) fn centre_scope(centre: [f32; 3]) -> CentreScope {
+    CentreScope(CENTRE.lock().unwrap_or_else(|e| e.into_inner()).replace(centre))
+}
+
+/// Whether an object whose bounding `sphere` (centre, radius) is a body
+/// the probe being drawn leaves out: it is no larger than [`BODY_RADIUS`]
+/// and holds the probe's point. The probe's point is a camera's or a
+/// subject's head, inside such a body, which would wrap it. A larger
+/// object (a building, a ship) stays; outside a probe's faces none is.
+pub fn holds_centre(sphere: ([f32; 3], f32)) -> bool {
+    let Some(p) = *CENTRE.lock().unwrap_or_else(|e| e.into_inner()) else { return false };
+    let (c, r) = sphere;
+    let d = [c[0] - p[0], c[1] - p[1], c[2] - p[2]];
+    r <= BODY_RADIUS && d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= r * r
+}
 
 /// The probe one walk draws: after op `at`, for game view `view` (whose
 /// drawn `camera` gives the faces' near and far planes), from `centre`,
@@ -866,6 +903,11 @@ impl super::Walk<'_, '_> {
         // runs they follow (the clouds' cubes keep the painted parts of the
         // bodies, which they are lit by).
         let places = if into.world { super::sky_stage::replay_places(ops, view) } else { Vec::new() };
+        // At Full the live probe draws the view's objects too (the clouds'
+        // cubes draw the sky alone); a body that holds the point is left
+        // out ([`holds_centre`]).
+        let objects = into.world && self.options.reflections == Reflections::Full;
+        let _centre = objects.then(|| centre_scope(centre));
         let _reflecting = (!places.is_empty()).then(crate::sky_draw::reflect_scope);
         for &face in faces {
             self.clear_lake(into.colour, into.depth, clear);
@@ -886,7 +928,7 @@ impl super::Walk<'_, '_> {
                     // (its objects stage, which draws only the painted
                     // cloud layers under `crate::clouds::paint_scope`).
                     let painted = !crate::clouds::painting() || stage.name() == "objects";
-                    let take = if sky { is_sky && painted } else { slot.slot == Slot::Opaque && !is_sky && pass != Some(Pass::Objects) };
+                    let take = if sky { is_sky && painted } else { slot.slot == Slot::Opaque && !is_sky && (objects || pass != Some(Pass::Objects)) };
                     if take {
                         let replay = super::mirror::Replay::Probe { words: &words, guest: (size, size) };
                         self.stage_with(*slot, &mut **stage, inputs, Some(replay));
@@ -1333,5 +1375,21 @@ mod tests {
         assert_eq!(subject(&s, 1, &c), None, "another view");
         let ops = vec![stage(0, 7), stage(0, 8)];
         assert_eq!(site(&ops, &cameras(), full(), &s).map(|s| s.centre), Some(head), "the probe at the head");
+    }
+    /// A body no larger than a vehicle that holds the probe's point is left
+    /// out of its faces, another body and a larger object are drawn, and
+    /// outside a probe's faces none is left out; the scope ends.
+    #[test]
+    fn a_body_holding_the_probes_point_is_left_out_of_its_faces() {
+        let body = ([1.0, 2.0, 3.0], 0.5);
+        assert!(!holds_centre(body), "no probe being drawn");
+        {
+            let _scope = centre_scope([1.1, 2.0, 3.2]);
+            assert!(holds_centre(body), "the camera is inside it");
+            assert!(!holds_centre(([5.0, 2.0, 3.0], 0.5)), "another body, beside it");
+            assert!(!holds_centre(([1.0, 2.0, 3.0], 2.0 * BODY_RADIUS)), "a building holding the point stays");
+            assert!(holds_centre(([1.0, 2.0, 3.0], BODY_RADIUS)), "a vehicle's sphere");
+        }
+        assert!(!holds_centre(body), "the scope ended");
     }
 }

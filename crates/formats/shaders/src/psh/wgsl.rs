@@ -193,6 +193,18 @@ pub struct PixelOptions {
     /// byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ssr_probe: bool,
+    /// The pass is a world surface's (a structure part that is not water)
+    /// in the marched layer, which may lie on the view's floor mirror: with
+    /// [`Self::ssr_probe`], its marked cube reflections fall back, where
+    /// the march misses, to the view's floor mirror where the fragment lies
+    /// on its plane ([`super::ssr::Floor`]), then the probe, then the cube
+    /// ([`super::ssr::WGSL_FLOOR`]). The module then also declares the
+    /// mirrors ([`super::ssr::LAKE_BINDINGS`]) and the floor row. Without
+    /// [`Self::ssr_probe`] it is no bit. `false` (the default) is the
+    /// program without it, byte for byte, and is left out of persisted
+    /// keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ssr_floor: bool,
     /// Stages (bit `i` for stage `i`) whose fetch is the water's planar
     /// mirror, weighed over the pass's own colour by Schlick's Fresnel
     /// term of the angle the fragment is seen at ([`super::water_fresnel`],
@@ -2273,11 +2285,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     // An object's marked cube falls back to the live environment probe;
     // a water pass keeps its own mirror.
     let ssr_probe = ssr_used && ssr_planar.is_none() && !ssr_lake && pool.is_none() && options.ssr_probe;
+    // A world surface's also reads the view's floor mirror first.
+    let ssr_floor = ssr_probe && options.ssr_floor;
     // The module reads the march's group: a marked cube or a pool stage.
     let ssr_group = ssr_used || pool.is_some();
     if ssr_group {
         if ssr_lake || pool.is_some() {
             s.push_str(&super::ssr::wgsl_lake());
+        } else if ssr_floor {
+            s.push_str(&super::ssr::wgsl_floor());
         } else if ssr_probe {
             s.push_str(&super::ssr::wgsl_probe());
         } else {
@@ -2409,7 +2425,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 } else {
                     format!("textureSampleBias(xps_ssr_probe, xps_ssr_probe_samp, {at}, 0.0)")
                 };
-                format!("xps_ssr_fetch_probe({cube}, {probe}, {r})")
+                let fetch = if ssr_floor { "xps_ssr_fetch_floor" } else { "xps_ssr_fetch_probe" };
+                format!("{fetch}({cube}, {probe}, {r})")
             }
             (true, None) => format!("xps_ssr_fetch({cube}, {r})"),
             // The mirror's fetch as its own stage makes it: a miss shows

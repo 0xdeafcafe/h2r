@@ -393,6 +393,16 @@ pub trait Stage: Send {
         Vec::new()
     }
 
+    /// The reflective floors this stage draws this frame: a structure
+    /// layer 8's flat parts of materials that are not water and reflect
+    /// ([`crate::layers_load::LayerData::floors`]), of which the frame
+    /// graph gives the view's dominant plane one shared mirror
+    /// (`crate::frame_graph::lake`, "The floor mirror"). None for any other
+    /// stage.
+    fn reflective_planes(&self) -> Vec<crate::world::WaterPlane> {
+        Vec::new()
+    }
+
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
     /// then reported as `reflection_march`.

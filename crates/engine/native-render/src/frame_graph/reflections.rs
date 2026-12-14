@@ -39,7 +39,7 @@
 use frame_scene::RenderCamera;
 use frame_types::SlotAt;
 use gfx::external::{ExternalAttachments, ExternalEncoded};
-use shaders::psh::ssr::{Lakes, March, Probe, View};
+use shaders::psh::ssr::{Floor, Lakes, March, Probe, View};
 
 use super::{Cameras, guest_rect, nothing, texel_viewport};
 use crate::options::{Glamour, Reflections, RenderOptions};
@@ -94,9 +94,10 @@ pub(crate) fn plan(
         // drawn before the pass: the target holds another view's, or the
         // last frame's, otherwise.
         let planar = copy && mirrored_before(ops, i, slot.view);
+        let floor = floor_of(lakes, slot.view);
         let lakes = lakes_of(lakes, slot.view, &camera);
         let row = probe_of(probes, slot.view, &camera);
-        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes, probe: row }) as Box<dyn Stage>));
+        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes, probe: row, floor }) as Box<dyn Stage>));
     }
     // A Halo 1 level's view with a probe and no layer 8 or water: the
     // stage goes where its probe is drawn, so the passes after it (its
@@ -110,9 +111,10 @@ pub(crate) fn plan(
         let Some(rect) = guest_rect(&camera) else { continue };
         let slot = SlotAt { slot: frame_types::Slot::Opaque, view: p.view };
         let planar = copy && mirrored_before(ops, p.at + 1, p.view);
+        let floor = floor_of(lakes, p.view);
         let lakes = lakes_of(lakes, p.view, &camera);
         let row = probe_of(probes, p.view, &camera);
-        out.push((p.at, slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes, probe: row }) as Box<dyn Stage>));
+        out.push((p.at, slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes, probe: row, floor }) as Box<dyn Stage>));
     }
     out
 }
@@ -212,11 +214,21 @@ impl Stage for EarlyStage {
 /// heights by slot, how many, and the camera's height.
 pub(crate) fn lakes_of(lakes: &[super::lake::LakeMirror], view: u8, camera: &RenderCamera) -> Lakes {
     let mut row = Lakes { eye_z: camera.position[2], distortion: shaders::psh::ssr::LAKE_DISTORTION, ..Lakes::default() };
-    for m in lakes.iter().filter(|m| m.view == view && m.slot < shaders::psh::ssr::LAKES) {
+    for m in lakes.iter().filter(|m| m.view == view && !m.floor && m.slot < shaders::psh::ssr::LAKES) {
         row.heights[m.slot] = m.height;
         row.count = row.count.max(m.slot as u32 + 1);
     }
     row
+}
+
+/// Game view `view`'s floor row from the frame's `lakes`: its floor
+/// mirror's height and slot, drawn; none (the march, the probe and the
+/// cube) where the view has no floor mirror.
+pub(crate) fn floor_of(lakes: &[super::lake::LakeMirror], view: u8) -> Floor {
+    match lakes.iter().find(|m| m.view == view && m.floor && m.slot < shaders::psh::ssr::LAKES) {
+        Some(m) => Floor { height: m.height, slot: m.slot as u32, on: true, tolerance: shaders::psh::ssr::FLOOR_TOLERANCE },
+        None => Floor::default(),
+    }
 }
 
 /// Game view `view`'s probe rows: the frame's probe ([`super::probe`])
@@ -544,6 +556,8 @@ struct CopyStage {
     lakes: Lakes,
     /// The view's probe rows ([`probe_of`]).
     probe: Probe,
+    /// The view's floor mirror row ([`floor_of`]).
+    floor: Floor,
 }
 
 impl Stage for CopyStage {
@@ -574,7 +588,7 @@ impl CopyStage {
         }
         let copy = self.copy;
         let rect = texel_viewport(self.rect, t.size);
-        let bytes = view_of(&self.camera, rect, March { planar: self.planar, ..self.march }).to_bytes_all(&self.lakes, &self.probe);
+        let bytes = view_of(&self.camera, rect, March { planar: self.planar, ..self.march }).to_bytes_full(&self.lakes, &self.probe, &self.floor);
         // Staged in the submission's arena: no buffer a frame.
         let (staging, at) = t.uploads.stage(&t.device, &t.queue, &bytes);
         Ok(ExternalEncoded {
@@ -691,7 +705,7 @@ mod tests {
     fn lakes_plan_a_view_only_stage_for_every_view() {
         use super::super::lake::LakeMirror;
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8)), stage(Slot::Opaque, 1, Some(7)), stage(Slot::Opaque, 1, Some(8))];
-        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }, LakeMirror { at: 0, view: 0, slot: 1, height: -1.0 }];
+        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0, floor: false }, LakeMirror { at: 0, view: 0, slot: 1, height: -1.0, floor: false }];
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
         assert_eq!(plan(&ops, &cameras(), planar, March::default(), &lakes, &[]).len(), 2, "both views");
         assert!(plan(&ops, &cameras(), planar, March::default(), &[], &[]).is_empty());
@@ -701,13 +715,31 @@ mod tests {
         assert_eq!(lakes_of(&lakes, 1, &c).count, 0, "view 1 has none");
     }
 
+    /// A floor mirror is the view's floor row, not a lake: the lake row's
+    /// count and heights are the water's alone, and the floor row names
+    /// the slot after them. A view with none has the default row.
+    #[test]
+    fn a_floor_mirror_is_the_floor_row_and_not_a_lake() {
+        use super::super::lake::LakeMirror;
+        let lakes = [
+            LakeMirror { at: 0, view: 0, slot: 0, height: -2.0, floor: false },
+            LakeMirror { at: 0, view: 0, slot: 1, height: 0.5, floor: true },
+        ];
+        let row = lakes_of(&lakes, 0, &camera());
+        assert_eq!((row.heights[0], row.count), (-2.0, 1), "the water alone: {row:?}");
+        let floor = floor_of(&lakes, 0);
+        assert_eq!(floor, Floor { height: 0.5, slot: 1, on: true, tolerance: shaders::psh::ssr::FLOOR_TOLERANCE });
+        assert_eq!(floor_of(&lakes, 1), Floor::default(), "view 1 has none");
+        assert_eq!(floor_of(&lakes[..1], 0), Floor::default(), "water alone is no floor");
+    }
+
     /// A view whose pool (layer 15) is mirrored and that draws no layer 8
     /// gets its stage before the pool's, where its mirror is drawn.
     #[test]
     fn a_pool_with_no_layer_8_plans_the_stage_before_the_pool() {
         use super::super::lake::LakeMirror;
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(15))];
-        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }];
+        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0, floor: false }];
         let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
         let planned = plan(&ops, &cameras(), planar, March::default(), &lakes, &[]);
         assert_eq!(planned.iter().map(|(at, slot, _)| (*at, slot.view)).collect::<Vec<_>>(), [(0, 0)]);

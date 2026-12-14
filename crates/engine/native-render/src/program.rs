@@ -1058,6 +1058,34 @@ pub(crate) fn probe_scope(object: bool) -> ProbeScope {
 }
 
 thread_local! {
+    /// Whether the passes this thread now compiles are a world surface's
+    /// that may lie on the view's floor mirror ([`floor_scope`]).
+    static FLOOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`floor_scope`]'s value until it is dropped.
+pub(crate) struct FloorScope(bool);
+
+impl Drop for FloorScope {
+    fn drop(&mut self) {
+        FLOOR.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles are a
+/// world surface's, not water (`world`): in the marched layer
+/// ([`march_scope`]) their marked cube reflections fall back, where the
+/// march misses, to the view's floor mirror where the fragment lies on its
+/// plane, then to the live environment probe, then to the cube
+/// (`shaders::psh::PixelOptions::ssr_floor`, `ssr_probe`,
+/// `crate::frame_graph::lake`, `crate::frame_graph::probe`). Like the
+/// march's bit, it is made whatever the Reflections row is: with no mirror
+/// and no probe drawn the program is the cube's.
+pub(crate) fn floor_scope(world: bool) -> FloorScope {
+    FloorScope(FLOOR.replace(world))
+}
+
+thread_local! {
     /// The stages of a live-cube level's layer-3 object pass whose cube
     /// reflections read the live probe ([`probe3_scope`]).
     static PROBE3: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
@@ -1626,7 +1654,10 @@ fn translate_program(
         ssr_pool: if LAKE.get() { psh::ssr::pool_stage(&def, p.dims, POOL.get()) } else { 0 },
         // An object's pass in the marching layer ([`probe_scope`]) falls
         // back to the live environment probe.
-        ssr_probe: (MARCH.get() && PROBE.get()) || probe3 != 0,
+        ssr_probe: (MARCH.get() && (PROBE.get() || FLOOR.get())) || probe3 != 0,
+        // A world surface in the marching layer ([`floor_scope`]) reads the
+        // view's floor mirror before the probe.
+        ssr_floor: MARCH.get() && FLOOR.get(),
         // The ocean's Reflections Full program ([`water_fresnel_scope`]).
         water_fresnel: (0..4).filter(|&n| p.dims[n].is_some()).fold(0, |m, n| m | (FRESNEL.get() & (1 << n))),
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
