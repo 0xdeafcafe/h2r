@@ -369,6 +369,14 @@ fn fixture(name: &str) -> Fx {
     )
     .unwrap();
     rec.set("multiplayer_globals", as_ref(&mulg)).unwrap();
+    // An imported cast remaps material indices against the shared palette.
+    rec.set(
+        "materials",
+        block(def, "materials", 1, |_, material| {
+            material.set("name", Val::String(tags::defs::Str::Text("default".into()))).unwrap();
+        }),
+    )
+    .unwrap();
     let matg_v = variant(repo.put(&tag_of(&matg, &rec)).unwrap());
     repo.put_manifest(
         &tags::repo::store::Manifest {
