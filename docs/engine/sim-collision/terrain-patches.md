@@ -90,6 +90,16 @@ The first grid for a lattice cell wins; grids past 256 are dropped. `publish` ap
 | Until a first bake comes back | the model draws open to the whole sky and sun (`source: "pending"`); a patch edited keeps its last bake until the next lands | `built_light::frame` |
 | `draft` instances | flat, no light a vertex | `instance_draw::lighting` |
 
+Incursion builds rooms outside the start pad's lightmap. For that map,
+`built_light::Balance` keeps 55% of the outdoor record's direct sun and
+adds a cool share of that sunlight to the upper and lower hemispheres.
+The ambient multiplier is `0.55 + 0.45 × sky share` so a roof still admits
+indirect light.
+
+Terrain, `quick` structures and objects standing on them
+share this lighting. The sun's visibility and the reported `sky_seen`
+remain the bake's ray measurements.
+
 Cost. A patch is 4,225 sun rays and 1,089 x 16 sky rays, about 21,650 rays, on one background thread; `world.patches` gives the measured `ms` a patch. A change to one patch relights at most the 25 patches of the 5 x 5 cells about it. A patch holds 16.9 KiB of light on the CPU and on the GPU. The level's triangles are held once a level for the rays (`sky_view::occluders`, set at the world's load).
 
 Under Lighting Dynamic built ground also joins the live sun ([dynamic-lighting.md](../native-render/lighting/dynamic-lighting.md)):

@@ -57,6 +57,44 @@ pub const CASTER_REACH: f32 = 128.0;
 const PLAIN: BuiltLight =
     BuiltLight { upper: [0.30, 0.33, 0.40], ground: [0.14, 0.13, 0.12], bounce: [0.0; 3], sun: [0.50, 0.48, 0.44], receive: false };
 
+/// Incursion builds its rooms beyond the pad's lightmap and probe volume.
+/// Approximate their indirect light from the same outdoor record that
+/// drives the direct light, so the fill follows dusk and the moving sun.
+#[derive(Clone, Copy)]
+pub(crate) enum Balance {
+    Level,
+    Incursion,
+}
+
+impl Balance {
+    pub(crate) fn for_map(running: Option<&str>) -> Self {
+        if agent::hot::region::is_incursion(running) { Self::Incursion } else { Self::Level }
+    }
+
+    pub(crate) fn light(self, mut sky: BuiltLight) -> BuiltLight {
+        if let Self::Incursion = self {
+            // Keep the direct key below clipping on pale plates. Diffuse
+            // some of its energy into the cool sky and floor hemispheres,
+            // strongest from below where the walls see the courtyard.
+            for i in 0..3 {
+                sky.upper[i] += [0.04, 0.06, 0.08][i] * sky.sun[i];
+                sky.ground[i] += [0.14, 0.22, 0.32][i] * sky.sun[i];
+                sky.sun[i] *= 0.55;
+            }
+        }
+        sky
+    }
+
+    /// Scattered light still reaches a covered surface. Leave the reported
+    /// ray visibility and direct shadow intact, including under a roof.
+    fn ambient(self, seen: f32) -> f32 {
+        match self {
+            Self::Level => seen,
+            Self::Incursion => 0.55 + 0.45 * seen,
+        }
+    }
+}
+
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -118,6 +156,7 @@ pub struct Scene {
     patches: Set,
     solids: Vec<Solid>,
     level: Option<Arc<Occluders>>,
+    balance: Balance,
 }
 
 impl Scene {
@@ -127,7 +166,7 @@ impl Scene {
             .flat_map(|i| i.hulls.iter())
             .filter_map(|h| Solid::of(&h.faces.iter().map(|f| f.ring.clone()).collect::<Vec<_>>()))
             .collect();
-        Self { patches: Set::new().with(grids), solids, level }
+        Self { patches: Set::new().with(grids), solids, level, balance: Balance::Level }
     }
 
     /// Whether anything is built.
@@ -243,7 +282,7 @@ pub fn bake(scene: &Scene, points: &[([f32; 3], [f32; 3])], lattice: Option<usiz
     let sun: Vec<f32> = points.iter().map(|(at, normal)| scene.sun(*at, *normal, to_light)).collect();
     let mean = |v: &[f32]| if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 };
     Baked {
-        light: sky.iter().zip(&sun).map(|(k, s)| model_gpu::vertex_light(*k, *s)).collect(),
+        light: sky.iter().zip(&sun).map(|(k, s)| model_gpu::vertex_light(scene.balance.ambient(*k), *s)).collect(),
         sky_seen: mean(&sky),
         sun_seen: mean(&sun),
     }
@@ -489,7 +528,7 @@ pub fn frame(running: Option<&str>, grids: &HashMap<String, Arc<Grid>>, instance
         state.instances = instances.to_vec();
         state.level = level.clone();
         let all_grids: Vec<Arc<Grid>> = grids.values().cloned().collect();
-        let scene = Arc::new(Scene::new(&all_grids, instances, level));
+        let scene = Arc::new(Scene { balance: Balance::for_map(running), ..Scene::new(&all_grids, instances, level) });
         ANY_BUILT.store(scene.built(), Ordering::Release);
         state.scene = Some(scene);
     }
@@ -567,7 +606,8 @@ pub fn report(key: &Key, sky: &BuiltLight) -> Option<Report> {
 /// colours are the record's (the page's units); the directions the way the
 /// light travels.
 pub fn object_light(scene: &Scene, sky: &BuiltLight, centre: [f32; 3], to_light: [f32; 3]) -> ObjectLight {
-    let seen = scene.sky(centre, [0.0, 0.0, 1.0], 3);
+    let sky = scene.balance.light(*sky);
+    let seen = scene.balance.ambient(scene.sky(centre, [0.0, 0.0, 1.0], 3));
     let sun = if scene.blocked(centre, to_light) { 0.0 } else { 1.0 };
     ObjectLight {
         ambient: std::array::from_fn(|k| 0.5 * (sky.upper[k] + sky.ground[k]) * seen),
@@ -679,6 +719,55 @@ mod tests {
     }
 
     const UP: [f32; 3] = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn incursion_keeps_a_cool_readable_wall_in_shade_and_headroom_on_sunlit_plate() {
+        let day = BuiltLight {
+            upper: [0.32, 0.34, 0.35],
+            ground: [0.14, 0.13, 0.12],
+            bounce: [0.11, 0.09, 0.07],
+            sun: [0.93, 0.89, 0.86],
+            receive: true,
+        };
+        for map in [None, Some("coagulation"), Some("incursion_test")] {
+            let balance = Balance::for_map(map);
+            assert_eq!(balance.light(day), day);
+            assert_eq!(balance.ambient(SKY_FLOOR), SKY_FLOOR);
+        }
+        let balance = Balance::for_map(Some(r"scenarios\multi\Incursion.map"));
+        let light = balance.light(day);
+        assert!(light.receive);
+        let wall = [-1.0, 0.0, 0.0];
+        let shade = model_gpu::lit(&Lighting::DEFAULT, Some(&light), wall, Some([balance.ambient(SKY_FLOOR), 0.0]));
+        let open = model_gpu::lit(&Lighting::DEFAULT, Some(&light), wall, Some([1.0, 0.0]));
+        let deck = model_gpu::lit(&Lighting::DEFAULT, Some(&light), UP, Some([1.0, 1.0]));
+        assert!(shade[2] > shade[1] && shade[1] > shade[0]);
+        for i in 0..3 {
+            assert!(shade[i] > 0.45 && shade[i] < open[i]);
+            assert!(open[i] < deck[i] && deck[i] < 1.7);
+        }
+        let dark = BuiltLight { upper: [0.0; 3], ground: [0.0; 3], bounce: [0.0; 3], sun: [0.0; 3], receive: true };
+        assert_eq!(balance.light(dark), dark, "fill dies with the source light");
+    }
+
+    #[test]
+    fn incursion_fill_reaches_below_a_roof_without_leaking_the_sun() {
+        let roof = cube("roof", [-30.0, -30.0, 1.0], [30.0, 30.0, 2.0]);
+        let scene = Scene { balance: Balance::for_map(Some("incursion")), ..Scene::new(&[], &[roof], None) };
+        let centre = [0.0; 3];
+        let baked = bake(&scene, &[(centre, UP)], None, UP);
+        assert_eq!((baked.sky_seen, baked.sun_seen), (SKY_FLOOR, 0.0));
+        let [ambient, direct] = model_gpu::vertex_shares(baked.light[0]).unwrap();
+        assert!(ambient > SKY_FLOOR && ambient < 1.0);
+        assert_eq!(direct, 0.0);
+        let object = object_light(&scene, &PLAIN, centre, UP);
+        assert_eq!(object.primary, [0.0; 3]);
+        let light = scene.balance.light(PLAIN);
+        for i in 0..3 {
+            let expected = (light.upper[i] + light.ground[i]) * 0.5 * ambient;
+            assert!((object.ambient[i] - expected).abs() < 1.0 / 255.0);
+        }
+    }
 
     #[test]
     fn open_flat_ground_sees_the_whole_sky_and_sun() {

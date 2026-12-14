@@ -328,7 +328,7 @@ pub fn frame() {
     // patch take the sun and the sky at each vertex's baked shares, under
     // the light that casts; `draft` stays flat.
     let to_light = built_light::to_light();
-    let sky = built_light::sky();
+    let sky = built_light::Balance::for_map(running.as_deref()).light(built_light::sky());
     let (patches, patch_items, grids) = crate::terrain_draw::frame(to_light, running.as_deref());
     let mut items: Vec<Item> = out
         .iter()
