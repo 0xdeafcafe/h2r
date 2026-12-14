@@ -10,7 +10,7 @@ use std::time::Duration;
 use cmd_import::Kind;
 use serde_json::{Value, json};
 
-use crate::device_build::Target;
+use crate::device_build::{Action, Carry, CarryGame, Target};
 
 /// How long one `xcrun` lookup may run before it is given up on.
 #[cfg(target_os = "macos")]
@@ -19,8 +19,13 @@ const LOOKUP: Duration = Duration::from_secs(20);
 /// One device a build can go to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
-    /// What the recipe's `device=` or `ip=` takes: a UDID, or an address.
+    /// The stable id the recipe's `device=` or `ip=` takes: the UDID, else
+    /// devicectl's identifier, else the address. It survives a rename and
+    /// a refresh, so a pick still names the same device.
     pub id: String,
+    /// Other values the recipe matches the device by (`h2_devices` in
+    /// scripts/just.sh): its name and devicectl identifier.
+    pub aliases: Vec<String>,
     pub name: String,
     /// The Device builds target it fits; `None` for hardware no recipe
     /// builds for (Apple Vision).
@@ -28,9 +33,12 @@ pub struct Device {
     /// iPhone, iPad, Apple TV, Apple Vision or Xbox.
     pub kind: String,
     pub os: String,
-    /// Plain words: paired, connected, booted, configured.
+    /// devicectl's words: connected, paired, unpaired; a simulator's
+    /// booted or shutdown; configured for the Xbox.
     pub state: String,
     pub simulator: bool,
+    /// Why it cannot be a destination now; `None` when it can.
+    pub unavailable: Option<String>,
 }
 
 impl Device {
@@ -38,7 +46,12 @@ impl Device {
         json!({
             "id": self.id, "name": self.name, "target": self.target.map(Target::name),
             "kind": self.kind, "os": self.os, "state": self.state, "simulator": self.simulator,
+            "available": self.unavailable.is_none(), "why": self.unavailable,
         })
+    }
+
+    fn answers_to(&self, typed: &str) -> bool {
+        self.id == typed || self.aliases.iter().any(|a| a == typed)
     }
 }
 
@@ -48,6 +61,28 @@ fn apple_target(kind: &str) -> Option<Target> {
         "Apple TV" => Some(Target::Tvos),
         _ => None,
     }
+}
+
+const SIMULATOR: &str =
+    "Simulator: the device recipes build for iPhone and Apple TV hardware and install on paired devices only";
+
+/// Why an Apple device cannot be a destination, by the rules `h2_devices`
+/// (scripts/just.sh) applies: paired, tunnel not unavailable, real
+/// hardware a recipe builds for.
+fn apple_unavailable(target: Option<Target>, simulator: bool, pairing: &str, tunnel: &str) -> Option<String> {
+    let Some(target) = target else {
+        return Some("No device recipe builds for this hardware".into());
+    };
+    if simulator {
+        return (!target.takes_simulator(Action::Install)).then(|| SIMULATOR.into());
+    }
+    if pairing != "paired" {
+        return Some("Not paired: trust this Mac on the device, then Refresh".into());
+    }
+    if tunnel == "unavailable" {
+        return Some("Unavailable: unlock it or connect it to this Mac's network, then Refresh".into());
+    }
+    None
 }
 
 /// The devices of `xcrun devicectl list devices --json-output`.
@@ -70,28 +105,37 @@ pub fn parse_devicectl(text: &str) -> Result<Vec<Device>, String> {
             ("iOS", _) | (_, "iPhone") => "iPhone",
             _ => continue,
         };
-        let id = [text("/hardwareProperties/udid"), text("/identifier")]
-            .into_iter()
-            .find(|s| !s.is_empty());
-        let Some(id) = id else { continue };
+        let identifier = text("/identifier");
+        let udid = text("/hardwareProperties/udid");
+        let Some(id) = [udid, identifier.clone()].into_iter().find(|s| !s.is_empty()) else {
+            continue;
+        };
         let name = text("/deviceProperties/name");
         let tunnel = text("/connectionProperties/tunnelState");
         let pairing = text("/connectionProperties/pairingState");
-        let state = if !tunnel.is_empty() && tunnel != "unavailable" {
-            tunnel
+        let simulator = text("/hardwareProperties/reality") == "simulated";
+        let target = apple_target(kind);
+        let state = if !tunnel.is_empty() {
+            tunnel.clone()
         } else if !pairing.is_empty() {
-            pairing
+            pairing.clone()
         } else {
             "listed".into()
         };
+        let aliases = [name.clone(), identifier]
+            .into_iter()
+            .filter(|a| !a.is_empty() && *a != id)
+            .collect();
         out.push(Device {
             name: if name.is_empty() { id.clone() } else { name },
             id,
-            target: apple_target(kind),
+            aliases,
+            target,
             kind: kind.into(),
             os: text("/deviceProperties/osVersionNumber"),
             state,
-            simulator: false,
+            simulator,
+            unavailable: apple_unavailable(target, simulator, &pairing, &tunnel),
         });
     }
     Ok(out)
@@ -124,39 +168,96 @@ pub fn parse_simctl(text: &str) -> Result<Vec<Device>, String> {
                 "xrOS" | "visionOS" => "Apple Vision",
                 _ => continue,
             };
+            let target = apple_target(kind);
             out.push(Device {
                 id: udid.into(),
+                aliases: Vec::new(),
                 name: name.into(),
-                target: apple_target(kind),
+                target,
                 kind: kind.into(),
                 os: os.clone(),
                 state: d.get("state").and_then(Value::as_str).unwrap_or("").to_lowercase(),
                 simulator: true,
+                unavailable: apple_unavailable(target, true, "", ""),
             });
         }
     }
-    out.sort_by(|a, b| (a.kind.as_str(), &a.name, &a.os).cmp(&(b.kind.as_str(), &b.name, &b.os)));
     Ok(out)
 }
 
 /// The Xbox consoles Studio can send to. The repo has no network discovery
 /// for dev kits: `H2_XBOX` names the console `just xbox-*` and
-/// `device.build` use, so that is the list.
+/// `device.build` use, so that is the list. The address field stays for
+/// the window's own entry.
 pub fn xbox_consoles(configured: Option<&str>) -> Vec<Device> {
     configured
         .map(str::trim)
         .filter(|a| !a.is_empty() && !a.contains('@'))
         .map(|address| Device {
             id: address.into(),
+            aliases: Vec::new(),
             name: format!("Xbox dev kit {address}"),
             target: Some(Target::Xbox),
             kind: "Xbox".into(),
             os: String::new(),
             state: "configured (H2_XBOX)".into(),
             simulator: false,
+            unavailable: None,
         })
         .into_iter()
         .collect()
+}
+
+/// Hardware first, then by kind, name and id, so a refresh does not
+/// reorder rows the owner is about to click.
+fn sort_devices(devices: &mut [Device]) {
+    devices.sort_by(|a, b| {
+        (a.simulator, a.kind.as_str(), &a.name, &a.os, &a.id)
+            .cmp(&(b.simulator, b.kind.as_str(), &b.name, &b.os, &b.id))
+    });
+}
+
+/// What the destination argument becomes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Destination {
+    /// Leave it to the recipe (not Apple, or nothing was looked up).
+    AsTyped,
+    /// The one device that answers, by its stable id.
+    Device(String),
+}
+
+/// Check the destination against the last lookup, the way the Apple
+/// recipes will (`h2_device`): blank takes the one available device, two
+/// or more need a pick, a typed value must name an available device. A
+/// pick that a refresh no longer lists, or lists as unavailable, is
+/// stale and refused with the reason. Without a devicectl result
+/// (`apple_listed` false) the typed value goes to the recipe unchecked.
+pub fn destination(found: Option<&Found>, target: Target, typed: &str) -> Result<Destination, String> {
+    let Some(found) = found.filter(|f| f.apple_listed && target.apple()) else {
+        return Ok(Destination::AsTyped);
+    };
+    let typed = typed.trim();
+    let of_target = || found.devices.iter().filter(|d| d.target == Some(target));
+    if !typed.is_empty() {
+        let Some(device) = of_target().find(|d| d.answers_to(typed)) else {
+            return Err(format!(
+                "{typed} is not among the devices the last lookup found. Connect it and press Refresh, or pick another."
+            ));
+        };
+        return match &device.unavailable {
+            Some(why) => Err(format!("{}: {why}.", device.name)),
+            None => Ok(Destination::Device(device.id.clone())),
+        };
+    }
+    let ready: Vec<&Device> = of_target().filter(|d| d.unavailable.is_none()).collect();
+    match ready.as_slice() {
+        [one] => Ok(Destination::Device(one.id.clone())),
+        [] => Err(format!(
+            "No paired {} is available. Connect one and press Refresh.",
+            if target == Target::Tvos { "Apple TV" } else { "iPhone or iPad" }
+        )),
+        many => Err(format!("{} devices are available. Pick one.", many.len())),
+    }
 }
 
 /// Where a detected item goes in the device recipe.
@@ -188,9 +289,12 @@ pub struct Content {
     /// disc, store or package.
     pub origin: &'static str,
     pub path: String,
-    /// The recipe argument the path fills. `None` when the recipe cannot
-    /// carry it: the build packs Halo 1 and Halo 3 from their ISOs only.
+    /// The recipe argument a disc image fills.
     pub slot: Option<Slot>,
+    /// For imported levels: the source image the carry step names.
+    pub carry: Option<Carry>,
+    /// Why the recipe cannot take it; `None` when it can.
+    pub unavailable: Option<String>,
     /// Imported level names of a store group.
     pub levels: Vec<String>,
 }
@@ -199,7 +303,14 @@ impl Content {
     pub fn json(&self) -> Value {
         json!({
             "label": self.label, "game": self.game, "origin": self.origin, "path": self.path,
-            "carried_as": self.slot.map(Slot::name), "levels": self.levels,
+            "carried_as": self.slot.map(Slot::name)
+                .or(self.carry.as_ref().map(|c| match c.game {
+                    CarryGame::Halo1 => "halo1",
+                    CarryGame::Halo3 => "halo3",
+                })),
+            "carry_iso": self.carry.as_ref().map(|c| c.iso.display().to_string()),
+            "available": self.unavailable.is_none(), "why": self.unavailable,
+            "levels": self.levels,
         })
     }
 }
@@ -217,6 +328,18 @@ fn names(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<String> {
     out
 }
 
+/// The source file names a store's `sources.txt` records: kind, SHA-256,
+/// name, levels, tab separated (crates/games/h1-store/src/store.rs).
+fn store_sources(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join("sources.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split('\t').nth(2))
+        .filter(|n| !n.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The disc images and maps the owner holds. `sources` are the disc folder's
 /// scan (`content.sources`); the data root adds the levels imported into
 /// the tag store (`<data>/tags/<game>/levels/*.toml`) and the custom maps
@@ -224,42 +347,66 @@ fn names(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<String> {
 pub fn detect_content(data: &Path, sources: &[(Kind, PathBuf)]) -> Vec<Content> {
     let mut out = Vec::new();
     for (kind, path) in sources {
-        let slot = if path.is_file() {
-            match kind {
-                Kind::Halo2Xbox => Some(Slot::Halo2),
-                Kind::MapPack => Some(Slot::MapPack),
-                Kind::Halo1Xbox => Some(Slot::Halo1),
-                Kind::Halo3Xbox => Some(Slot::Halo3),
-                _ => None,
-            }
-        } else {
-            None
-        };
+        let slot = match kind {
+            Kind::Halo2Xbox => Some(Slot::Halo2),
+            Kind::MapPack => Some(Slot::MapPack),
+            Kind::Halo1Xbox => Some(Slot::Halo1),
+            Kind::Halo3Xbox => Some(Slot::Halo3),
+            _ => None,
+        }
+        .filter(|_| path.is_file());
         out.push(Content {
             label: kind.label().into(),
             game: kind.game().label().into(),
             origin: "disc",
             path: path.display().to_string(),
             slot,
+            carry: None,
+            unavailable: slot
+                .is_none()
+                .then(|| "A folder of maps: the device recipes take Xbox disc images".into()),
             levels: Vec::new(),
         });
     }
-    for (dir, game) in [("halo1", "Halo 1"), ("halo3", "Halo 3")] {
-        let levels_dir = content::store::tags_root(data).join(dir).join("levels");
-        let levels: Vec<String> = names(&levels_dir, |p| p.extension().is_some_and(|x| x == "toml"))
+    let tags = content::store::tags_root(data);
+    for (dir, game, kind, carry_game) in [
+        ("halo1", "Halo 1", Kind::Halo1Xbox, CarryGame::Halo1),
+        ("halo3", "Halo 3", Kind::Halo3Xbox, CarryGame::Halo3),
+    ] {
+        let store = tags.join(dir);
+        let levels: Vec<String> = names(&store.join("levels"), |p| p.extension().is_some_and(|x| x == "toml"))
             .into_iter()
             .map(|n| n.trim_end_matches(".toml").to_owned())
             .collect();
-        if !levels.is_empty() {
-            out.push(Content {
-                label: format!("{game} levels in the tag store ({})", levels.len()),
-                game: game.into(),
-                origin: "store",
-                path: levels_dir.display().to_string(),
-                slot: None,
-                levels,
-            });
+        if levels.is_empty() {
+            continue;
         }
+        // The pack step imports again from the disc, so the store's own
+        // source must be in the disc folder.
+        let from = store_sources(&store);
+        let iso = sources.iter().find(|(k, p)| {
+            *k == kind
+                && p.is_file()
+                && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| from.iter().any(|f| f == n))
+        });
+        let carry = iso.map(|(_, p)| Carry { game: carry_game, iso: p.clone(), levels: levels.len() });
+        let unavailable = carry.is_none().then(|| match from.as_slice() {
+            [] => format!("No source recorded for these levels: import {game} from its Xbox disc"),
+            list => format!(
+                "Imported from {}; put that {game} Xbox disc image in the disc folder to carry them",
+                list.join(", ")
+            ),
+        });
+        out.push(Content {
+            label: format!("{game} levels in the tag store ({})", levels.len()),
+            game: game.into(),
+            origin: "store",
+            path: store.join("levels").display().to_string(),
+            slot: None,
+            carry,
+            unavailable,
+            levels,
+        });
     }
     for root in ["maps", "packages"] {
         let root = data.join(root);
@@ -275,6 +422,11 @@ pub fn detect_content(data: &Path, sources: &[(Kind, PathBuf)]) -> Vec<Content> 
                 origin: "package",
                 path: root.join(&name).display().to_string(),
                 slot: None,
+                carry: None,
+                unavailable: Some(
+                    "Custom maps stay on this Mac: the device import takes Halo 1 and Halo 3 levels only"
+                        .into(),
+                ),
                 levels: Vec::new(),
             });
         }
@@ -287,6 +439,8 @@ pub fn detect_content(data: &Path, sources: &[(Kind, PathBuf)]) -> Vec<Content> 
 pub struct Found {
     pub devices: Vec<Device>,
     pub content: Vec<Content>,
+    /// devicectl answered, so the device list is the recipe's list too.
+    pub apple_listed: bool,
     pub notes: Vec<String>,
 }
 
@@ -295,27 +449,37 @@ impl Found {
         json!({
             "devices": self.devices.iter().map(Device::json).collect::<Vec<_>>(),
             "content": self.content.iter().map(Content::json).collect::<Vec<_>>(),
+            "apple_listed": self.apple_listed,
             "notes": self.notes,
         })
     }
+
+    /// The imported levels the carry step can take.
+    pub fn carries(&self) -> Vec<Carry> {
+        self.content.iter().filter_map(|c| c.carry.clone()).collect()
+    }
 }
 
-/// The Apple side, empty off macOS.
-fn apple_devices(notes: &mut Vec<String>) -> Vec<Device> {
+/// The Apple side, empty off macOS. True with it when devicectl answered.
+fn apple_devices(notes: &mut Vec<String>) -> (Vec<Device>, bool) {
     #[cfg(target_os = "macos")]
     {
         let mut out = Vec::new();
+        let mut listed = false;
         let dir = std::env::temp_dir();
         let stem = format!("h2-studio-devices-{}", std::process::id());
         let real = dir.join(format!("{stem}-devicectl.json"));
         let sim = dir.join(format!("{stem}-simctl.json"));
         let mut devicectl = std::process::Command::new("xcrun");
         devicectl
-            .args(["devicectl", "list", "devices", "--json-output"])
+            .args(["devicectl", "list", "devices", "--quiet", "--json-output"])
             .arg(&real);
         match run(devicectl, None).and_then(|()| std::fs::read_to_string(&real).map_err(|e| e.to_string())) {
             Ok(text) => match parse_devicectl(&text) {
-                Ok(list) => out.extend(list),
+                Ok(list) => {
+                    listed = true;
+                    out.extend(list);
+                }
                 Err(e) => notes.push(e),
             },
             Err(e) => notes.push(format!("xcrun devicectl: {e}")),
@@ -331,12 +495,12 @@ fn apple_devices(notes: &mut Vec<String>) -> Vec<Device> {
         }
         let _ = std::fs::remove_file(&real);
         let _ = std::fs::remove_file(&sim);
-        out
+        (out, listed)
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = notes;
-        Vec::new()
+        (Vec::new(), false)
     }
 }
 
@@ -368,8 +532,9 @@ fn run(mut cmd: std::process::Command, stdout: Option<&Path>) -> Result<(), Stri
 /// Everything one refresh looks at, on the calling thread.
 pub fn discover(data: &Path, sources: &[(Kind, PathBuf)], xbox: Option<&str>) -> Found {
     let mut found = Found::default();
-    found.devices = apple_devices(&mut found.notes);
+    (found.devices, found.apple_listed) = apple_devices(&mut found.notes);
     found.devices.extend(xbox_consoles(xbox));
+    sort_devices(&mut found.devices);
     found.content = detect_content(data, sources);
     found
 }
@@ -397,7 +562,8 @@ impl Scan {
         self.rx.is_some()
     }
 
-    /// Start a lookup on a worker thread; one at a time.
+    /// Start a lookup on a worker thread; one at a time. The last result
+    /// stays readable until the new one lands.
     pub fn refresh(&mut self, data: PathBuf, sources: Vec<(Kind, PathBuf)>) {
         if self.rx.is_some() {
             return;
@@ -435,6 +601,12 @@ impl Scan {
                 Err(RecvTimeoutError::Disconnected) => self.rx = None,
             }
         }
+    }
+
+    /// Show `found` as the last look (tests).
+    #[cfg(test)]
+    pub(crate) fn set_for_test(&mut self, found: Found) {
+        self.found = Some(found);
     }
 }
 
