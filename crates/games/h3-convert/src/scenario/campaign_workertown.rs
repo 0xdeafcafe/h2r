@@ -1,7 +1,6 @@
 //! The direct Workertown opening. The chapter transition and encounter run
 //! in parallel. The optional actor branch requires exported characters.
-//! Dialogue, command scripts, task-driven reinforcements and the next zone
-//! remain separate.
+//! Dialogue, placement command scripts and the next zone remain separate.
 use super::{
     Block, Converted, H3Map, Mission, Opening, Result, TagKey, checkpoint, fade, invalid, name32,
     squads, trigger_names,
@@ -195,7 +194,7 @@ fn route(
 
 /// Link the opening squads and their independent placement threads to the
 /// existing direct start. Failure preserves its visual and checkpoint scripts.
-/// The caller reports unresolved command scripts and AI task-driven waves.
+/// The caller reports unresolved command scripts and task assignments.
 pub fn schedule_workertown<R: Read + Seek>(
     converted: &mut Converted,
     map: &H3Map<R>,
@@ -226,7 +225,7 @@ pub fn schedule_workertown_waves<R: Read + Seek>(
     let source = h3_map::campaign::squads::read_workertown_waves(map, mission, opening, selection)?;
     let mut candidate = converted.clone();
     let bindings = squads::write_workertown(&mut candidate, &source, written)?;
-    link(
+    let _ = link(
         &mut candidate.root,
         &source.program,
         opening.script_pitch,
@@ -237,7 +236,7 @@ pub fn schedule_workertown_waves<R: Read + Seek>(
 }
 
 pub(super) fn write(root: &mut Block, scenario: &Struct, pitch: i16) -> Result<()> {
-    link(root, &Program::read(scenario)?, pitch, None)
+    link(root, &Program::read(scenario)?, pitch, None).map(|_| ())
 }
 
 // The mission thread through its Workertown wake. Every supported actor
@@ -301,7 +300,7 @@ fn link(
     p: &Program,
     pitch: i16,
     actors: Option<(&squads::Bindings<'_>, &Workertown)>,
-) -> Result<()> {
+) -> Result<Option<usize>> {
     let names = trigger_names(root)?;
     let Startup {
         mut nodes,
@@ -322,13 +321,16 @@ fn link(
         actors.is_some(),
     )?;
     let mut definitions = vec![(1, ENCOUNTER, 1, start), (2, MISSION, 0, startup)];
+    let mut placement_tail = None;
     if let Some((bindings, source)) = actors {
         let [arbiter, marines, flood, ..] = bindings.placements.as_slice() else {
             return Err(invalid("incomplete Workertown placement sequence"));
         };
         let (placement, head) = nodes.typed_call(0, "begin", 4);
         let tail = squads::append_selected(&mut nodes, head, std::slice::from_ref(arbiter))?;
-        waves::append(&mut nodes, &mut globals, tail, bindings, &source.waves)?;
+        placement_tail = Some(waves::append(
+            &mut nodes, &mut globals, tail, bindings, &source.waves,
+        )?);
         definitions.push((PLACEMENT_SLOT, PLACEMENT, 1, placement));
 
         // Keep the delay in its own dormant thread. The objective thread
@@ -339,7 +341,8 @@ fn link(
         let ticks = nodes.push(7, 7, 9, u32::MAX, source.delay as u32);
         nodes.link(first, sleep);
         nodes.link(arg, ticks);
-        squads::append_selected(&mut nodes, sleep, std::slice::from_ref(flood))?;
+        let placed = squads::append_selected(&mut nodes, sleep, std::slice::from_ref(flood))?;
+        waves::reinforce(&mut nodes, placed, marines, flood, &source.distance);
         definitions.push((DISTANCE_SLOT, DISTANCE, 1, distance));
     }
     scripts.bytes.resize((1 + definitions.len()) * 0x28, 0);
@@ -353,7 +356,7 @@ fn link(
             .put_u32(at + 0x24, fade::datum(entry));
     }
     fade::install(root, nodes, scripts, globals);
-    Ok(())
+    Ok(placement_tail)
 }
 
 #[cfg(test)]
@@ -620,9 +623,29 @@ mod tests {
         resumed
             .bindings
             .bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
+        let history = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        if squads == 3 {
+            let observed = history.clone();
+            resumed.bindings.bind(326, Box::new(move |engine, call| {
+                let tick = engine.game_time();
+                let squad = call.arguments[0].short();
+                observed.lock().unwrap().push((tick, squad));
+                Ok(Cell::from_short(match squad {
+                    2 if tick < 315 => 3,
+                    2 => 2,
+                    // In co-op, no Marine survives at the only sample.
+                    1 => i16::from(!coop || tick > 315),
+                    _ => panic!("unexpected distance squad {squad}"),
+                }))
+            }));
+        }
         for tick in 31..=550 {
             host.time = tick;
             assert_eq!(resumed.update(&mut host), Pass::Done);
+            if squads == 3 && tick == 300 {
+                let pending = resumed.export_state().encode();
+                resumed.import_state(VmState::decode(&pending).unwrap()).unwrap();
+            }
             let control = if tick == 31 {
                 1
             } else {
@@ -631,12 +654,28 @@ mod tests {
             assert_eq!(resumed.global(1).unwrap().short(), control);
         }
         assert!(resumed.faults().is_empty(), "{:?}", resumed.faults());
+        if squads == 3 {
+            let repeats = host.log.iter().filter(|c| c.index == 291).collect::<Vec<_>>();
+            assert_eq!(repeats.len(), usize::from(!coop));
+            if let [repeat] = repeats.as_slice() {
+                assert_eq!(repeat.arguments, [2, 4]);
+                assert_eq!(repeat.tick, 315);
+            }
+            let first = host.log.iter().find(|c| c.index == 290 && c.arguments == [2]).unwrap();
+            // A call condition runs one polling period after sleep_until starts.
+            let mut expected = (first.tick + 11..=315).map(|tick| (tick, 2)).collect::<Vec<_>>();
+            expected.push((315, 1));
+            assert_eq!(*history.lock().unwrap(), expected);
+        }
         let mut placements = BTreeMap::new();
         for call in host
             .log
             .iter()
             .filter(|call| matches!(call.index, 290 | 291))
         {
+            if squads == 3 && call.index == 291 {
+                continue; // The sole permitted repeat was verified above.
+            }
             let slot = call.arguments[0];
             assert!(
                 placements.insert(slot, call.tick).is_none(),

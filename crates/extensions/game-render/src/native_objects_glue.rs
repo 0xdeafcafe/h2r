@@ -2234,6 +2234,10 @@ impl native_render::sun_casters::CasterModels for SunModels {
     fn cutouts(&self, definition: u32) -> &[Option<Arc<Cutout>>] {
         self.2.get(&definition).map_or(&[], |c| c.cutouts())
     }
+
+    fn tile_direct_share(&self, centre: [f32; 3], radius: f32) -> f32 {
+        h3_render::object_light::tile_direct_share(centre, radius).unwrap_or(1.0)
+    }
 }
 
 /// The map open for model loads.
@@ -3640,8 +3644,9 @@ impl ObjectsPass {
         // level's cascades.
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic && !self.far());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
+        let atmosphere = if !self.sky && self.slot == ViewSlot::OpaqueBase { native_render::surface_fog::current() } else { None };
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, false)?;
+            crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, atmosphere, false)?;
         Ok(draws)
     }
 }
@@ -3711,7 +3716,7 @@ impl ObjectsPass {
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, true)
+            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, None, true)
     }
 }
 

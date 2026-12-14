@@ -42,6 +42,8 @@ pub struct RecordingEngine {
     pub external_reads: BTreeMap<u16, u64>,
     pub external_writes: BTreeMap<u16, u64>,
     pub object_queries: u64,
+    /// Scenario name bindings for tests that need stable object identity.
+    pub named_objects: BTreeMap<i16, u32>,
     next_handle: u32,
     mix: u32,
 }
@@ -61,6 +63,7 @@ impl RecordingEngine {
             external_reads: BTreeMap::new(),
             external_writes: BTreeMap::new(),
             object_queries: 0,
+            named_objects: BTreeMap::new(),
             next_handle: 0,
             mix: match policy {
                 Policy::Random(s) => s | 1,
@@ -132,6 +135,9 @@ impl Engine for RecordingEngine {
     }
     fn object_from_name(&mut self, name: i16) -> u32 {
         self.object_queries += 1;
+        if let Some(&object) = self.named_objects.get(&name) {
+            return object;
+        }
         if (0..0x280).contains(&name) && self.truthy() {
             self.handle()
         } else {

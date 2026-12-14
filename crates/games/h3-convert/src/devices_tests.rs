@@ -27,7 +27,7 @@ fn ids() -> (TagId, TagId) {
 }
 
 fn header(object_type: u16) -> Header {
-    Header { object_type, bounding_radius: 1.5, bounding_offset: [0.0; 3], model: None }
+    Header { object_type, always_cast_shadow: false, bounding_radius: 1.5, bounding_offset: [0.0; 3], model: None }
 }
 
 fn reference(name: &'static str, group: &str) -> Reference {

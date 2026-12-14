@@ -3,6 +3,7 @@
 use dear_imgui_rs::{DrawListMut, DrawSegmentCount, Ui};
 
 use crate::device_build::Target;
+use crate::theme::{self, illustration_ink as ink};
 
 type Point = [f32; 2];
 const INK: u32 = 0x07101c;
@@ -31,11 +32,6 @@ pub(super) fn draw(ui: &Ui, target: Target, center: Point, size: Point, selected
     }
 }
 
-fn rgb(c: u32) -> [f32; 4] {
-    let f = |v: u32| (v & 255) as f32 / 255.;
-    [f(c >> 16), f(c >> 8), f(c), 1.]
-}
-
 #[derive(Clone, Copy)]
 struct Art<'a> {
     list: &'a DrawListMut<'a>,
@@ -55,18 +51,18 @@ impl Art<'_> {
     }
 
     fn rect(self, a: Point, b: Point, radius: f32, color: u32) {
-        self.list.add_rect(self.at(a), self.at(b), rgb(color)).rounding(radius * self.scale).filled(true).build();
+        self.list.add_rect(self.at(a), self.at(b), ink(color)).rounding(radius * self.scale).filled(true).build();
     }
 
     fn line(self, a: Point, b: Point, width: f32, color: u32) {
-        self.list.add_line(self.at(a), self.at(b), rgb(color)).thickness(width * self.scale).build();
+        self.list.add_line(self.at(a), self.at(b), ink(color)).thickness(width * self.scale).build();
     }
 
     fn oval(self, center: Point, rx: f32, ry: f32, color: u32) {
         self.list.add_ellipse_filled(
             self.at(center),
             [rx * self.scale, ry * self.scale],
-            rgb(color),
+            ink(color),
             0.,
             DrawSegmentCount::AUTO,
         );
@@ -77,7 +73,7 @@ impl Art<'_> {
             self.list.add_ellipse_filled(
                 self.at(center),
                 [width * radius * self.scale, height * self.scale],
-                [0., 0.02, 0.06, alpha],
+                theme::faded(theme::SHADOW, alpha),
                 0.,
                 DrawSegmentCount::AUTO,
             );
@@ -85,7 +81,8 @@ impl Art<'_> {
     }
 
     fn wash(self, a: Point, b: Point, top: u32, bottom: u32) {
-        self.list.add_rect_filled_multicolor(self.at(a), self.at(b), rgb(top), rgb(top), rgb(bottom), rgb(bottom));
+        let (top, bottom) = (ink(top), ink(bottom));
+        self.list.add_rect_filled_multicolor(self.at(a), self.at(b), top, top, bottom, bottom);
     }
 
     /// Closed silhouette, each segment given by two controls and its endpoint.
@@ -99,7 +96,7 @@ impl Art<'_> {
                 DrawSegmentCount::AUTO,
             );
         }
-        self.list.path_fill_concave(rgb(color));
+        self.list.path_fill_concave(ink(color));
     }
 
     // A small landscape shared by the glass displays. Two mountain ridges
@@ -107,15 +104,15 @@ impl Art<'_> {
     fn display(self, [x, y]: Point, w: f32, h: f32) {
         let p = |u: f32, v: f32| self.at([x + u * w, y + v * h]);
         let quad = |a: Point, b: Point, c: Point, d: Point, color| {
-            self.list.add_quad_filled(p(a[0], a[1]), p(b[0], b[1]), p(c[0], c[1]), p(d[0], d[1]), rgb(color));
+            self.list.add_quad_filled(p(a[0], a[1]), p(b[0], b[1]), p(c[0], c[1]), p(d[0], d[1]), ink(color));
         };
         self.list.add_rect_filled_multicolor(
             p(0., 0.),
             p(1., 0.63),
-            rgb(0x25397f),
-            rgb(0x075486),
-            rgb(self.light),
-            rgb(0x59b8dc),
+            ink(0x25397f),
+            ink(0x075486),
+            ink(self.light),
+            ink(0x59b8dc),
         );
         self.oval([x + 0.7 * w, y + 0.39 * h], 0.13 * h.min(w), 0.13 * h.min(w), 0xcafff4);
         self.wash([x, y + 0.62 * h], [x + w, y + h], self.light, 0x154674);
@@ -172,8 +169,8 @@ impl Art<'_> {
         self.oval([102., 30.], 6.5, 6.5, INK);
         self.oval([102., 30.], 4.5, 4.5, 0x506477);
         self.oval([102., 30.], 3.6, 3.6, 0x1d2c39);
-        for y in [41., 48., 55., 62.] {
-            self.oval([99., y], 2.1, 2.1, INK);
+        for row in 0..4 {
+            self.oval([99., 41. + 7. * row as f32], 2.1, 2.1, INK);
         }
         self.oval([105., 41.], 2.1, 2.1, INK);
         self.rect([103., 46.], [107., 61.], 2., INK);
@@ -183,7 +180,7 @@ impl Art<'_> {
 
     fn arc(self, [a, b, c, d]: [Point; 4], width: f32, color: u32) {
         self.list
-            .add_bezier_curve(self.at(a), self.at(b), self.at(c), self.at(d), rgb(color))
+            .add_bezier_curve(self.at(a), self.at(b), self.at(c), self.at(d), ink(color))
             .thickness(width * self.scale)
             .build();
     }
@@ -246,7 +243,7 @@ impl Art<'_> {
         // Perspective top grille, a silver rim on the lit face and a
         // recessed disc slot down the left edge of the console.
         let quad =
-            |a, b, c, d, color| self.list.add_quad_filled(self.at(a), self.at(b), self.at(c), self.at(d), rgb(color));
+            |a, b, c, d, color| self.list.add_quad_filled(self.at(a), self.at(b), self.at(c), self.at(d), ink(color));
         quad([23., 10.], [60., 4.], [76., 10.], [39., 17.], 0x627988);
         quad([23., 10.], [39., 17.], [39., 69.], [23., 62.], 0x182734);
         quad([39., 17.], [76., 10.], [76., 62.], [39., 69.], 0x32495a);

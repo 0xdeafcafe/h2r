@@ -1,9 +1,14 @@
-//! Crow's Nest, insertion zero. Only the player route and the two
-//! checkpoint threads in the opening zone are bound here.
+//! Crow's Nest, insertion zero. Bind the player route through the
+//! Hangar A entrance save and the first three position gates.
 use super::{Expr, Kind, Mission, Program, Result, Wait, invalid, player_wait, wait};
 use crate::campaign::transition::Switch;
 use crate::{FourCc, H3Map};
 use std::io::{Read, Seek};
+
+mod hangar;
+mod return_path;
+pub use hangar::*;
+pub use return_path::ReturnPath;
 
 /// Mission startup script.
 pub const MISSION: &str = "mission_base";
@@ -56,6 +61,8 @@ pub struct CommandCenter {
     pub highway: Wait,
     /// Highway A progress value.
     pub highway_control: i16,
+    /// Hangar A starts under a separate zone and entrance guard.
+    pub hangar: Hangar,
     /// First automatic zone change after insertion.
     pub switch: Switch,
     /// Title delays in source ticks.
@@ -88,10 +95,10 @@ fn sleep(e: &Expr) -> Result<i16> {
     Err(invalid("invalid Crow's Nest sleep"))
 }
 
-fn close(e: &Expr) -> Result<usize> {
+fn close(e: &Expr, name: &str) -> Result<usize> {
     if e.builtin("device_set_position_immediate")
         && let [door, pos] = e.args.as_slice()
-        && door.named(DOOR)
+        && door.named(name)
         && door.ty == "device"
         && door.opcode == 76
         && let Kind::Literal(raw) = door.kind
@@ -100,7 +107,7 @@ fn close(e: &Expr) -> Result<usize> {
     {
         return Ok((raw >> 16) as usize);
     }
-    Err(invalid("expected the cinematic door closing"))
+    Err(invalid("expected a named Crow’s Nest door closing"))
 }
 
 fn control(e: &Expr, slot: usize) -> Result<i16> {
@@ -126,11 +133,12 @@ fn dispatch<'a>(
     command: usize,
     cave: usize,
     highway: usize,
-) -> Result<[(&'a Expr, &'a Expr); 2]> {
+    hangar: usize,
+) -> Result<[(&'a Expr, &'a Expr); 3]> {
     let mut groups = body
-        .windows(6)
+        .windows(8)
         .filter(|w| w[1].builtin("if") && w[1].args.get(1).is_some_and(|e| e.wakes(command)));
-    let (Some([ready, first, gate, next, second, last]), None) = (groups.next(), groups.next()) else {
+    let (Some([ready, first, gate, next, second, last, third, enter]), None) = (groups.next(), groups.next()) else {
         return Err(invalid("missing command center dispatch"));
     };
     let compare = |e: &Expr, op: &str, n| {
@@ -153,9 +161,9 @@ fn dispatch<'a>(
         {
             return Ok((gate, volume));
         }
-        Err(invalid("unexpected Cave A or Highway A dispatch"))
+        Err(invalid("unexpected Cave A, Highway A or Hangar A dispatch"))
     };
-    Ok([stage(gate, next, 2, cave)?, stage(second, last, 3, highway)?])
+    Ok([stage(gate, next, 2, cave)?, stage(second, last, 3, highway)?, stage(third, enter, 4, hangar)?])
 }
 
 fn enabled_switch<R: Read + Seek>(
@@ -248,7 +256,7 @@ pub fn command_center<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Pro
     let [.., show, init, shut, fade] = body(insertion) else {
         return Err(invalid("missing command handoff"));
     };
-    let door = close(shut)?;
+    let door = close(shut, DOOR)?;
     if !show.wakes(title)
         || !init.wakes(offer)
         || fade.kind != Kind::Call(handoff)
@@ -273,11 +281,18 @@ pub fn command_center<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Pro
     let [segment, closed, set, request, ..] = body(command) else {
         return Err(invalid("truncated command center encounter"));
     };
-    if !segment.builtin("data_mine_set_mission_segment") || close(closed)? != door || !save(request) {
+    if !segment.builtin("data_mine_set_mission_segment") || close(closed, DOOR)? != door || !save(request) {
         return Err(invalid("missing command center checkpoint"));
     }
     let command_control = control(set, global)?;
-    let [(gate, test), (next, trigger)] = dispatch(startup, slot, command, cave, highway)?;
+    let hangar_script = p.script(HANGAR, "dormant")?;
+    let [(gate, test), (next, trigger), (begin, player)] =
+        dispatch(startup, slot, command, cave, highway, hangar_script)?;
+    let start = player_wait(map, volumes, begin, player, HANGAR_START)?;
+    if start.interval != 1 {
+        return Err(invalid("unexpected Hangar A dispatch interval"));
+    }
+    let hangar = hangar::read(map, mission, p, volumes, global, start, body(hangar_script))?;
     let switch = enabled_switch(map, mission, p, body(command))?;
     let [marker, save_call, advance, ..] = body(highway) else {
         return Err(invalid("truncated highway encounter"));
@@ -339,6 +354,7 @@ pub fn command_center<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Pro
         resume,
         highway,
         highway_control,
+        hangar,
         switch,
         title_waits,
         objective,

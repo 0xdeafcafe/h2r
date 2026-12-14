@@ -248,9 +248,22 @@ fn disc_encounters(composed: bool, ground: bool) -> hs::Scenario {
                 assert_eq!(counts, (0..8).map(|n| (n, 2)).collect(), "zone {zone}");
             }
             let destinations: Vec<_> = steps.iter().zip(&targets).collect();
+            // Include the sound placements across the full route. Only the
+            // scenario fields matter here, so supply neutral tag bounds.
+            let route = Level {
+                key: level.key.clone(),
+                fog: None,
+                sound_scenery: &|o| Ok((o.key(Game::Halo3.prefix()), [[0.; 2]; 2])),
+                ..level
+            };
             let joined = convert_overlap(
-                &set.main, &mission, &opening, &src, &level, Some(&geometry), &destinations,
+                &set.main, &mission, &opening, &src, &route, Some(&geometry), &destinations,
             ).unwrap();
+            let (count, sounds) = child(&joined.root, layout_of(BlockKind::SoundScenery).offset);
+            let hard_excluded = (0..count as usize)
+                .filter(|&i| word(sounds, i * SOUND_PLACEMENT + placement::FLAGS) & 8 != 0)
+                .count();
+            assert_eq!(hard_excluded, 3 + 4, "turbines and turbine room");
             let field = joined.root.fixups.iter().find(|f| f.offset == 0x130).unwrap();
             let FixupKind::Block { count, child } = &field.kind else { panic!() };
             let expected = [

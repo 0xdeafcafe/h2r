@@ -451,6 +451,12 @@ overlap; they sum to the part of the frame's span that stamped passes
 account for, and the rest is untimed work (clears, copies) or the GPU idle
 between submits. Ranking and budgets use own time.
 
+A pass without timestamps can overlap the next timed pass. Its work may
+then count towards that pass’s own time. Inspect the CSV for untimed
+stages before attributing a long interval to one shader. The renderer
+timestamps the Halo 3 object and sky draws, sky bodies, water, ripples
+and transparent surfaces separately.
+
 The frame's own work is timed in slot `frame`: its clears (`clear`, and
 the mirror's depth clear, `mirrored`), edge anti-aliasing (`smaa`) and the
 present's blit to the window (`present`, the frame's last GPU work).

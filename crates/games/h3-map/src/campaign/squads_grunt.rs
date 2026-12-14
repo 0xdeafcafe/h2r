@@ -23,11 +23,11 @@ fn bad() -> Error {
     invalid("unsupported Grunt Camp placement or population gate")
 }
 
-fn global(e: &Expr, slot: usize, label: &str) -> bool {
+pub(super) fn global(e: &Expr, slot: usize, label: &str) -> bool {
     e.kind == Kind::Global(slot) && e.named(label)
 }
 
-fn difficulty(e: &Expr, op: &str, level: u32, label: &str) -> bool {
+pub(super) fn difficulty(e: &Expr, op: &str, level: u32, label: &str) -> bool {
     e.builtin(op)
         && e.args.len() == 2
         && builtin(&e.args[0], "game_difficulty_get", "game_difficulty", 0)
@@ -82,6 +82,40 @@ fn reinforcement<'a>(p: &'a Program, index: usize) -> Result<[&'a Expr; 3]> {
     ])
 }
 
+// Both Grunt Camp and Path B increment even if ai_place cannot
+// populate a start. Check the counter and stop condition before inlining.
+pub(super) fn jackal_helper(p: &Program, prefix: &str, spawn: usize) -> Result<usize> {
+    let helper = p.script(&format!("ai_{prefix}_jackal"), "static")?;
+    let def = &p.scripts[helper];
+    let [place, increment, stop] = def.root.args.as_slice() else {
+        return Err(invalid("unexpected Jackal helper body"));
+    };
+    let sum = increment.arg(1)?;
+    let eq = stop.arg(0)?;
+    let count = format!("g_{prefix}_jackal_count");
+    let limit = format!("g_{prefix}_jackal_limit");
+    let enabled = format!("g_{prefix}_jackal_spawn");
+    if !matches!(def.parameters.as_slice(), [(name, "ai")] if name == "spawned_squad")
+        || !builtin(place, "ai_place", "void", 1)
+        || place.args[0].kind != Kind::Parameter(0)
+        || !builtin(increment, "set", "void", 2)
+        || !global(increment.arg(0)?, spawn + 2, &count)
+        || !builtin(sum, "+", "short", 2)
+        || !global(sum.arg(0)?, spawn + 2, &count)
+        || sum.arg(1)?.kind != Kind::Literal(1.0f32.to_bits())
+        || !builtin(stop, "if", "void", 2)
+        || !builtin(eq, "=", "boolean", 2)
+        || !global(&eq.args[0], spawn + 1, &limit)
+        || !global(&eq.args[1], spawn + 2, &count)
+        || !builtin(&stop.args[1], "set", "void", 2)
+        || !global(&stop.args[1].args[0], spawn, &enabled)
+        || stop.args[1].args[1].kind != Kind::Literal(0x00ff_ffff)
+    {
+        return Err(invalid(format!("unexpected Jackal helper {}", def.name)));
+    }
+    Ok(helper)
+}
+
 // Inline the single-argument static helper only after checking its counter,
 // the four distinct arguments and all difficulty branches, including Easy's
 // unchanged zero limit.
@@ -129,29 +163,11 @@ fn jackals<'a>(p: &'a Program, index: usize) -> Result<Vec<&'a Expr>> {
         }
         branch = &branch.args[2];
     }
-    let helper = p.script("ai_gc_jackal", "static")?;
-    let [place, increment, stop] = p.scripts[helper].root.args.as_slice() else {
-        return Err(bad());
-    };
-    let sum = increment.arg(1)?;
-    let eq = stop.arg(0)?;
+    let helper = jackal_helper(p, "gc", 123)?;
     if branch.kind != Kind::Literal(0)
         || !builtin(pause, "sleep", "void", 1)
         || pause.args[0].short() != Some(1)
         || !builtin(random, "begin_random", "void", 4)
-        || !builtin(place, "ai_place", "void", 1)
-        || place.args[0].kind != Kind::Parameter(0)
-        || !increment.builtin("set")
-        || !global(increment.arg(0)?, 125, "g_gc_jackal_count")
-        || !sum.builtin("+")
-        || !global(sum.arg(0)?, 125, "g_gc_jackal_count")
-        || sum.arg(1)?.kind != Kind::Literal(1.0f32.to_bits())
-        || !stop.builtin("if")
-        || stop.args.len() != 2
-        || !builtin(eq, "=", "boolean", 2)
-        || !global(&eq.args[0], 124, "g_gc_jackal_limit")
-        || !global(&eq.args[1], 125, "g_gc_jackal_count")
-        || !disable(&stop.args[1])
     {
         return Err(bad());
     }

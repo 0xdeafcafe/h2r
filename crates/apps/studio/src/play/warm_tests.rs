@@ -100,10 +100,15 @@ fn stop_does_not_keep_an_accelerated_game_for_normal_play() {
 #[test]
 fn the_next_play_unpauses_the_warm_game_at_the_camera() {
     let (_t, game, mut app, mut play) = warm_paused("warm-play");
+    // A quick Stop can freeze the session before the startup tick threshold.
+    // Even a pause renewal falling due during placement must let it advance.
+    play.status.as_mut().unwrap().at.map_ticks = 1;
+    play.warm_pause_at = None;
     app.session.camera_mut().target = [3.0, 4.0, 5.0];
     play.request(Request::Play);
     until(&mut play, &mut app, "playing again", |_, a| a.pairing.play_state == PlayState::Playing);
     until(&mut play, &mut app, "the game running", |p, _| !p.paused);
+    assert!(game.edits.lock().unwrap().teleport_map_ticks >= SPAWN_AFTER_TICKS);
     let moved = game.calls("sim.state.set");
     assert_eq!(moved.len(), 1, "the player is put at the editor camera once");
     assert_eq!(moved[0]["pos"], json!([3.0, 4.0, 5.0 + f64::from(LIFT)]));
@@ -404,6 +409,25 @@ fn every_way_back_to_the_game_at_rest_follows_the_camera() {
     until(&mut play, &mut app, "unmounted", |_, _| !game.calls(SIM_MOUNT).is_empty());
     assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
     moves_the_game(&mut play, &mut app, &views, [10.0, 11.0, 12.0]);
+}
+
+#[test]
+fn simulate_keeps_the_free_camera_and_runs_the_held_level_in_place() {
+    let (_t, game, mut app, mut play, views) = at_rest_with_views("simulate-free");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    app.pairing.play_state = PlayState::Warm;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Simulate);
+    until(&mut play, &mut app, "mounted", |_, _| !game.calls(SIM_MOUNT).is_empty());
+    assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted": true})]);
+    assert!(play.is_playing(&app));
+    assert!(!app.pairing.held);
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
+    moves_the_game(&mut play, &mut app, &views, [3.0, 4.0, 5.0]);
+    play.request(Request::Mode { play: false, here: false });
+    until(&mut play, &mut app, "held again", |p, _| p.sim_paused() && game.agent.is_unmounted());
+    assert!(game.calls("sim.state.set").is_empty());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
 }
 
 /// **Walk here** mounts the game at rest in place and stands the Spartan

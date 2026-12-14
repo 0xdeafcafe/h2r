@@ -45,6 +45,13 @@ const MULTIPLAYER: Row = Row {
     retail: RETAIL_MULTIPLAYER_FILE_LIMIT,
 };
 
+/// Slot 3's boot allocation, capped at the header validator's absolute bound.
+/// Both editor reloads and Forge snapshot the same limit before reading a file.
+pub fn multiplayer_capacity(memory: &impl crate::layout_glue::Gm) -> Result<u32, String> {
+    let capacity = memory.u32(MULTIPLAYER_ROW + 8).ok_or("Cannot read multiplayer slot capacity.")?;
+    Ok(capacity.min(NATIVE_STORE_MULTIPLAYER_FILE_LIMIT))
+}
+
 /// The retail selector assigns multiplayer to slot 3 and campaigns to
 /// slots 4 and 5 (kernel/tests/cache_slots.rs). Only a registered campaign
 /// header can use the enlarged campaign table and its validator override;
@@ -60,10 +67,7 @@ pub fn reload_limits(
             let capacity = memory.u32(MAIN_MENU_ROW + 8).map_err(|e| e.to_string())?;
             Ok((map::CacheType::MainMenu, capacity.min(NATIVE_MAINMENU_FILE_LIMIT)))
         }
-        3 => {
-            let capacity = memory.u32(MULTIPLAYER_ROW + 8).map_err(|e| e.to_string())?;
-            Ok((map::CacheType::Multiplayer, capacity.min(NATIVE_STORE_MULTIPLAYER_FILE_LIMIT)))
-        }
+        3 => Ok((map::CacheType::Multiplayer, multiplayer_capacity(memory)?)),
         4 | 5 => {
             let capacity = memory.u32(CAMPAIGN_ROW + 8).map_err(|e| e.to_string())?;
             // Editor reload accepts loose files. A registered name alone
@@ -375,6 +379,17 @@ mod tests {
         assert!(is_h1_level(b"A30"));
         assert!(!is_h1_level(b"a30_extra"));
         assert!(!is_h1_level(b"05a_deltaapproach"));
+    }
+
+    #[test]
+    fn multiplayer_capacity_follows_the_slot_without_exceeding_the_validator() {
+        assert!(multiplayer_capacity(&Guest::new()).is_err());
+        assert_eq!(multiplayer_capacity(&retail_table()).unwrap(), RETAIL_MULTIPLAYER_FILE_LIMIT);
+        for size in [multiplayer_slot(false), multiplayer_slot(true), u32::MAX] {
+            let mut m = retail_table();
+            resize_row(&mut m, MULTIPLAYER, size).unwrap();
+            assert_eq!(multiplayer_capacity(&m).unwrap(), size.min(NATIVE_STORE_MULTIPLAYER_FILE_LIMIT));
+        }
     }
 
     #[test]

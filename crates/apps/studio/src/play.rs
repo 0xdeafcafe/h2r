@@ -1280,6 +1280,26 @@ impl Play {
             && !(app.pairing.held && self.rests() && self.figure_wait.is_none())
     }
 
+    /// Run the same machine, contacts and riders that Play would run,
+    /// leaving the World camera and keyboard with the editor.
+    fn simulate_here(&mut self, app: &mut App) {
+        if let Err(why) = self.available(app) {
+            self.game_refusal(app, format!("Simulate: {why}"));
+            return;
+        }
+        if !self.rests() || self.paused || self.figure_wait.is_some()
+            || self.map_match(app) != MapMatch::Same || !(app.pairing.held || self.sim_paused)
+            || !self.has_method("render.view")
+        {
+            self.game_refusal(app, "Simulate needs the open level held in the live view");
+            return;
+        }
+        self.mount(app, true);
+        app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Resumed);
+        app.pairing.view.choose(camera::Mode::Editor, None);
+        app.pairing.input.request_release();
+    }
+
     /// Mounts (`true`) or unmounts the own game's simulation in place
     /// (`sim.mount`; docs/apps/studio/game-view.md, "The game at rest").
     fn mount(&mut self, app: &mut App, on: bool) {
@@ -1557,7 +1577,13 @@ impl Play {
                 app.log_debug("the kept engine ended: the machine is short of memory");
                 self.release_game(app, WarmEvent::Release);
             }
-        } else if !rests && !self.paused && self.is_paired() && self.warm_pause_at.is_none_or(|due| now >= due) {
+        } else if !rests
+            && !self.paused
+            && self.is_paired()
+            // During a warm Play the session must tick until the move replies.
+            && self.pending_spawn.is_none()
+            && self.warm_pause_at.is_none_or(|due| now >= due)
+        {
             self.warm_pause_at = Some(now + warm::KEEP_PAUSED_EVERY);
             self.pause();
         }
@@ -1907,6 +1933,7 @@ impl Play {
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
                 Request::WalkHere(at) => self.walk_here(app, at),
+                Request::Simulate => self.simulate_here(app),
                 Request::Mode { play, here } => self.mode_request(app, play, here),
                 Request::Launch(ref variant) | Request::LaunchSimulation { ref variant, .. } => {
                     app.pairing.hold_next = false;

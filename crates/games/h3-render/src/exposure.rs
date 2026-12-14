@@ -56,7 +56,7 @@ pub const GLOBALS_FEEDBACK: Feedback = Feedback {
 
 /// The texel decode of the reduction: the exposed colour behind a texel
 /// the H3 family wrote (`h3_to_screen`).
-pub const DECODE_WGSL: &str = include_str!("exposure_decode.wgsl");
+pub const DECODE_WGSL: &str = native_render::surface_fog::TRANSFER;
 
 /// The WGSL of the reduction with Halo 3's decode.
 pub static REDUCE_WGSL: LazyLock<String> = LazyLock::new(|| native_render::exposure::reduce_source(DECODE_WGSL));

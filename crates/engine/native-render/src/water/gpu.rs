@@ -289,11 +289,12 @@ impl Water {
         });
         // A missing map's stand-in: no displacement (the range's middle),
         // no slope (0.5 stored biased: 128 + 63.5), white flat maps, a
-        // black cube.
+        // black cube. A missing shape leaves waves unscaled and paints no foam.
         let missing = |slot: usize| -> ([u8; 4], u32) {
             match slot {
                 map::DISPLACEMENT => ([128, 128, 128, 255], 1),
                 map::SLOPE => ([191, 191, 128, 255], 1),
+                map::SHAPE => ([255, 255, 0, 255], 1),
                 map::ENVIRONMENT => ([0, 0, 0, 0], 6),
                 _ => ([255, 255, 255, 255], 1),
             }
@@ -643,7 +644,7 @@ impl Water {
                     label: Some("water"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &color, depth_slice: None, resolve_target: None, ops: keep() })],
                     depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &depth, depth_ops: Some(keep()), stencil_ops: stencil.then(keep) }),
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps("water").render(),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });

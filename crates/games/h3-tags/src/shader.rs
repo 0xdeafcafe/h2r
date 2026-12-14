@@ -47,6 +47,7 @@
 //! | `0x550` | a standard material's [`CookTorrance`] (extras bit 7, mutually exclusive with bit 2): three four-float rows and optional dynamic cube tint and roughness scale at `0x580` (bit 8) |
 //! | `0x550` | a standard material's [`TwoLobePhong`] (extras bit 9, mutually exclusive with bits 2 and 7): four four-float rows and optional dynamic cube tint and roughness scale at `0x590` (bit 10) |
 //! | `0x5b8` | foliage sway (extras bit 3): `animation_amplitude_horizontal` (`f32`), the wind's amplitude in world units |
+//! | `0x5c0` | terrain detail normals (extras bit 11, exclusive with bit 4), four rows of transform (4 `f32`) and key (`u64`, zero for absent) |
 //! | `0x5c0` | the halogram's overlay (extras bit 4, [`Overlay`]): `u32` kind, `overlay_tint` (4 `f32`), `overlay_intensity` (`f32`), then the multiply, overlay and detail maps' keys (3 x `u64`) and transforms (3 x 4 `f32`) |
 //! | `0x620` | the halogram's warp (extras bit 5, [`Warp`]): the map's transform (4 `f32`), its key (`u64`), `warp_amount_x`, `warp_amount_y` (2 `f32`), 8 zero bytes |
 //! | `0x640` | a waterfall's scrolling layers (extras bit 6, [`Halo3Shader::scroll`]): 6 [`Ramp`]s of 3 `f32` (from, to, period), the translation x and y of `waterfall_layer0`, `waterfall_layer1` and `waterfall_layer2`, a zero period holds still |
@@ -124,6 +125,9 @@ const PHONG_DYNAMIC: u32 = 1 << 10;
 const SWAY: usize = 0x5b8;
 /// A halogram's overlay (extras bit 4).
 const OVERLAY: usize = 0x5c0;
+// Terrain has no halogram overlay. The four 24-byte records end at WARP.
+const TERRAIN_BUMPS: usize = OVERLAY;
+const TERRAIN_BUMPS_FLAG: u32 = 1 << 11;
 /// A halogram's warp (extras bit 5).
 const WARP: usize = 0x620;
 /// A waterfall's scrolling layers (extras bit 6).
@@ -594,6 +598,8 @@ pub enum OverlayKind {
     /// `overlay=multiply`: the glow times `overlay_map` (the second of
     /// [`Overlay::maps`]) times the tint and intensity.
     Multiply = 3,
+    /// Add the tinted overlay map to the exposed glow before edge fade.
+    Additive = 4,
 }
 
 impl OverlayKind {
@@ -602,6 +608,7 @@ impl OverlayKind {
             1 => Some(Self::AdditiveDetail),
             2 => Some(Self::MultiplyAndAdditiveDetail),
             3 => Some(Self::Multiply),
+            4 => Some(Self::Additive),
             _ => None,
         }
     }
@@ -939,8 +946,8 @@ pub struct Halo3Shader {
     /// `shader_flags` bit 1 and `custom_fog_setting_index`); `None` for
     /// none.
     pub atmosphere: Option<Atmosphere>,
-    /// The settings a camera selection chooses between when the level's
-    /// structure BSPs have atmosphere palettes: slot `k` is the setting a
+    /// The camera settings, including a single default setting when
+    /// the level has no palette. Slot `k` is the setting a
     /// cluster whose slot is `k` draws under ([`Halo3Shader::atmosphere_at`]);
     /// slot 0 is the setting a cluster naming none takes, and
     /// [`Self::atmosphere`] holds it too. Empty when the selection does not
@@ -951,6 +958,8 @@ pub struct Halo3Shader {
     pub fade: Option<[f32; 2]>,
     /// `bump_mapping=detail`'s second bump map.
     pub detail_bump: Option<DetailBump>,
+    /// Terrain's `detail_bump_m_<i>` in original blend channel order.
+    pub terrain_bumps: [Option<DetailBump>; LAYERS],
     /// `parallax=simple` or `interpolated`.
     pub parallax: Option<Parallax>,
     /// A terrain's environment map.
@@ -1004,6 +1013,7 @@ impl Default for Halo3Shader {
             camera_atmospheres: Vec::new(),
             fade: None,
             detail_bump: None,
+            terrain_bumps: [None; LAYERS],
             parallax: None,
             env: None,
             cook: None,
@@ -1068,6 +1078,21 @@ impl Halo3Shader {
         }
         let glow = Glow::from_raw(u32::from_le_bytes(b[GLOW..GLOW + 4].try_into().ok()?))?;
         let extras = u32::from_le_bytes(b[EXTRAS..EXTRAS + 4].try_into().ok()?);
+        let mut terrain_bumps = [None; LAYERS];
+        if extras & TERRAIN_BUMPS_FLAG != 0 {
+            if family != Family::Terrain || extras & 16 != 0 || layers.iter().filter(|l| l.drawn).count() == LAYERS {
+                return None;
+            }
+            for (i, detail) in terrain_bumps.iter_mut().enumerate() {
+                let at = TERRAIN_BUMPS + 24 * i;
+                if let Some(key) = key_at(b, at + 16) {
+                    if !layers.get(i).is_some_and(|l| l.drawn && l.bump) {
+                        return None;
+                    }
+                    *detail = Some(DetailBump { transform: vec4_at(b, at), map: Some(key) });
+                }
+            }
+        }
         // The terrain cube and both standard BRDFs share the same bytes.
         if (extras & (4 | 128 | PHONG_FLAG)).count_ones() > 1
             || (extras & (128 | PHONG_FLAG) != 0 && family != Family::Standard)
@@ -1127,6 +1152,7 @@ impl Halo3Shader {
             },
             fade: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 2 != 0)
                 .then(|| [f32_at(b, DECAL_FADE), f32_at(b, DECAL_FADE + 4)]),
+            terrain_bumps,
             detail_bump: (extras & 1 != 0).then(|| DetailBump { transform: vec4_at(b, DETAIL_BUMP), map: key_at(b, DETAIL_BUMP + 0x10) }),
             parallax: (extras & 2 != 0).then(|| Parallax {
                 transform: vec4_at(b, PARALLAX),
@@ -1374,6 +1400,15 @@ impl Halo3Shader {
             extras |= 8;
             b[SWAY..SWAY + 4].copy_from_slice(&a.to_le_bytes());
         }
+        if self.family == Family::Terrain && self.overlay.is_none() {
+            for (i, detail) in self.terrain_bumps.iter().enumerate() {
+                let Some(DetailBump { map: Some(key), transform }) = detail else { continue };
+                extras |= TERRAIN_BUMPS_FLAG;
+                let at = TERRAIN_BUMPS + 24 * i;
+                put(&mut b, at, *transform);
+                b[at + 16..at + 24].copy_from_slice(&key.to_le_bytes());
+            }
+        }
         if let Some(o) = &self.overlay {
             extras |= 16;
             b[OVERLAY..OVERLAY + 4].copy_from_slice(&(o.kind as u32).to_le_bytes());
@@ -1421,6 +1456,7 @@ impl Halo3Shader {
             .chain(self.alpha_test.flatten())
             .chain(self.alpha_multiply)
             .chain(self.detail_bump.and_then(|d| d.map))
+            .chain(self.terrain_bumps.iter().flatten().filter_map(|d| d.map))
             .chain(self.parallax.and_then(|p| p.map))
             .chain(self.env.and_then(|e| e.map))
             .chain(self.overlay.iter().flat_map(|o| o.maps.into_iter().flatten()))
@@ -1431,6 +1467,24 @@ impl Halo3Shader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_details_cannot_alias_an_overlay_or_occupy_all_four_layers() {
+        let mut terrain = Halo3Shader {
+            family: Family::Terrain,
+            layers: vec![Layer { bump: true, ..Default::default() }],
+            ..Default::default()
+        };
+        terrain.terrain_bumps[0] = Some(DetailBump { map: Some(61), transform: [200.0, 700.0, 0.0, 0.0] });
+        let mut bytes = terrain.to_bytes();
+        assert_eq!(Halo3Shader::parse(&bytes), Some(terrain.clone()));
+        bytes[EXTRAS] |= 16;
+        assert!(Halo3Shader::parse(&bytes).is_none());
+        terrain.layers[0].bump = false;
+        assert!(Halo3Shader::parse(&terrain.to_bytes()).is_none());
+        terrain.layers = vec![Layer { bump: true, ..Default::default() }; 4];
+        assert!(Halo3Shader::parse(&terrain.to_bytes()).is_none());
+    }
 
     #[test]
     fn a_stored_halo3_shader_reads_back() {
@@ -1961,5 +2015,10 @@ mod tests {
         bad[OVERLAY..OVERLAY + 4].copy_from_slice(&9u32.to_le_bytes());
         assert_eq!(Halo3Shader::parse(&bad), None, "an unknown overlay kind");
         assert_eq!(OverlayKind::from_raw(3), Some(OverlayKind::Multiply));
+        let additive = Halo3Shader {
+            overlay: Some(Overlay { kind: OverlayKind::Additive, maps: [None, Some(42), None], ..Default::default() }),
+            ..s
+        };
+        assert_eq!(Halo3Shader::parse(&additive.to_bytes()), Some(additive));
     }
 }

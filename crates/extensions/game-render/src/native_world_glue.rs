@@ -1942,7 +1942,11 @@ fn load_ready(
                 h3_render::objects::remove_level();
                 h3_render::camera_atmosphere::remove();
             } else {
-                h3_render::camera_atmosphere::install(if h3_camera_slots { cluster_atmospheres.clone() } else { Vec::new() });
+                h3_render::camera_atmosphere::install_level(
+                    if h3_camera_slots { cluster_atmospheres.clone() } else { Vec::new() },
+                    h3_fog,
+                    &h3_looks,
+                );
                 // Objects and surfaces use the same imported pages.
                 let probes = h3_render::probe::Probes::new(&world, &h3_looks, h3_bundle.as_deref());
                 logging::info!(target: "native_world", "{} BSP {}: halo 3 object probes over {} triangles", key.map, key.index, probes.triangles());

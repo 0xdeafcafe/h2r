@@ -202,7 +202,7 @@ fn sources(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
                 ui.align_text_to_frame_padding();
                 ui.text(&label);
                 let path = s.id.split_once(':').map_or(s.id.as_str(), |(_, path)| path);
-                ui.set_item_tooltip(format!("{}\n{path}", s.kind.label()));
+                ui.set_item_tooltip(format!("{} · {path}", s.kind.label()));
             });
             row.item(state_width, |ui| {
                 if converted {
