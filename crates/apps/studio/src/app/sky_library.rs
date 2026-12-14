@@ -576,7 +576,7 @@ mod tests {
         assert_eq!((p.bodies[1].size, p.atmosphere.rayleigh, p.atmosphere.mie), (Some(9.0), Some(1.5), Some(2.0)));
         assert_eq!(p.about.as_deref(), Some("a ring"));
         let p = edited(&p, &json!({"body": {"index": 1, "size": null}, "atmosphere": {"rayleigh": null}, "about": null})).unwrap();
-        assert_eq!((p.bodies[1].size, p.atmosphere.rayleigh, p.about), (None, None, None));
+        assert_eq!((p.bodies[1].size, p.atmosphere.rayleigh, p.about.as_deref()), (None, None, None));
         let p = edited(&p, &json!({"remove_body": 0, "add_body": {"kind": "moon", "size": 2.0}})).unwrap();
         assert_eq!(p.bodies.iter().map(|b| b.kind.as_str()).collect::<Vec<_>>(), ["planet", "moon"]);
         for bad in [
