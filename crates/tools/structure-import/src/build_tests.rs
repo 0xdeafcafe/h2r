@@ -697,6 +697,8 @@ fn zoned_of(b: &Built) -> Zoned {
         clusters: z.clusters,
         portals: Vec::new(),
         idle: Vec::new(),
+        facing: Vec::new(),
+        behind: Vec::new(),
     }
 }
 
@@ -916,12 +918,16 @@ fn a_box_through_the_floor_leaves_two_rooms() {
     let mut quads = two_rooms([M_WALL; 2]);
     quads.push(door_portal(M_PORTAL));
     quads.extend(closed_box([1.0, 1.0, -0.5], [2.0, 2.0, 1.0], M_CRATE));
+    // A portal across the box under the floor: it parts the pocket in two
+    // and names only its halves, which are no rooms.
+    quads.push((rect(0, 1.5, true, [0.0, 1.0, -0.5], [0.0, 2.0, 0.0]), M_PORTAL));
     let b = build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds");
     let r = &b.report;
     let z = b.brushed.zones.as_ref().expect("zones");
     assert_eq!((z.clusters, z.portals.len()), (2, 1), "{:?}", r.problems);
     assert_eq!((r.clusters, r.portals), (2, 1));
-    assert!(r.clusters_folded >= 1, "the box's inside is a pocket");
+    assert!(r.clusters_folded >= 1, "the box's inside above the floor folds");
+    assert!(r.pockets >= 1, "under the floor, inside the box, is a pocket");
     let note = format!("{} sealed pockets with drawn faces joined the nearest room", r.clusters_folded);
     assert!(r.notes.contains(&note), "{:?}", r.notes);
     assert!(z.face.iter().all(|&c| c < 2), "{:?}", z.face);
@@ -968,4 +974,35 @@ fn a_folded_cluster_takes_the_room_of_the_nearest_face() {
     // cluster 3's (x 1) the face at x 0 (cluster 0).
     assert_eq!(host, [0, 1, 1, 0, 0]);
     assert_eq!(folded, 2);
+}
+
+/// The six faces of the box `lo..hi` of material `m`, facing out.
+fn solid_box(lo: [f32; 3], hi: [f32; 3], m: u32) -> Vec<Quad> {
+    (0..3)
+        .flat_map(|a| [(rect(a, lo[a], false, lo, hi), m), (rect(a, hi[a], true, lo, hi), m)])
+        .collect()
+}
+
+#[test]
+fn a_crate_through_the_floor_cuts_no_face() {
+    // A one-sided crate through the floor of room 0: its inside is solid
+    // or a pocket, so nothing is cut to split off a piece in it.
+    const M_CRATE: u32 = 6;
+    let materials = [ROOM_MATERIALS.as_slice(), ["crate"].as_slice()].concat();
+    let mut plain = two_rooms([M_WALL; 2]);
+    plain.push(door_portal(M_PORTAL));
+    let base = build(&quad_scene(&materials, &plain), &Options::default(), &any_shader).expect("builds");
+    let mut quads = plain.clone();
+    quads.extend(solid_box([1.0, 1.0, -0.5], [2.0, 2.0, 1.0], M_CRATE));
+    let b = build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds");
+    let r = &b.report;
+    let z = b.brushed.zones.as_ref().expect("zones");
+    assert_eq!((r.clusters, r.portals), (2, 1), "{:?}", r.problems);
+    // Only the carpet, at the doorway, is cut, as without the crate.
+    assert_eq!(r.faces_cut, base.report.faces_cut);
+    let carpet = b.brushed.materials.iter().position(|m| *m == Material::Base(key("carpet"))).unwrap() as u16;
+    let pieces: Vec<usize> = (0..b.brushed.material.len()).filter(|&i| b.brushed.material[i] == carpet).collect();
+    assert_eq!(pieces.len(), 2);
+    assert_ne!(z.face[pieces[0]], z.face[pieces[1]]);
+    assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
 }

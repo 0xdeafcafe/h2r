@@ -409,8 +409,10 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     let address = map.tag(id)?.location.ok_or("the structure has no payload")?.address;
     let surfaces = scenario_edit::collision_view::structure_collision(&map.read_tag_bytes(id)?, address)?
         .map_or(0, |b| b.surfaces.len());
+    // The level's own clusters (the `sbsp +0x9c` block).
+    let own_clusters = read_graph(&source)?.lists.len();
     say!(
-        "level collision: {surfaces} surfaces of its own, {} of placed instances; {} portals",
+        "level collision: {surfaces} surfaces of its own, {} of placed instances; {} portals, {own_clusters} clusters",
         out.instance_collision_surfaces,
         out.portals
     );
@@ -447,9 +449,10 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         count("special")
     );
     say!(
-        "level in: {} collision surfaces, {} clusters ({} pockets folded), {} portals ({} faces, {} idle, {} auto), {} faces cut, {} unplaced",
+        "level in: {} collision surfaces, {} clusters ({} pockets found, {} clusters folded), {} portals ({} faces, {} idle, {} auto), {} faces cut, {} unplaced",
         imported.collision_surfaces,
         imported.clusters,
+        imported.pockets,
         imported.clusters_folded,
         imported.portals,
         imported.portal_faces,
