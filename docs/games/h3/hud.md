@@ -137,6 +137,17 @@ input 2. `hud_kit_core::walk::depletion_colour` uses a 0.6 second pulse
 peaking at the default palette's flash red. The cadence is approximate.
 The native HUD walk applies the colour while keeping the empty ramp.
 
+Under `health: halo1` the build adds Halo 1's health meter under the shield
+border ([health.md](../h1-runtime/health.md), "The health meter in the
+HUD"): a cross and eight segments, 311 x 7 texels, one clear texel row
+under the border's bottom row. The widget is the shield meter's with
+another bitmap and registration: its top-centre point, fit flags and scale
+effect are the shield's, so the meter is as wide as the border and stays
+under it at every aspect. It draws through `ammo_meter` with the shield
+ramp's own split (`0xb7` lit: alpha `0x2d`, green `0x8a`), is yellow from
+half health down and pulses the flash red from a quarter
+(`hud_kit_core::walk::vitality_colour`).
+
 Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or the brighter of its red and green when the alpha is flat or next to nothing; never blue, which Halo 3 reads as the fill order), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
 
 The shield border and meter use linear 311 × 28 DXT5 images. Each of their seven rows contains 78 blocks with a [pitch of 96 blocks](bitmaps.md#untiling). The decoder skips the padding before building the mask. The source sequence selects the sprite from the atlas, then `hud::nhdt` writes sequence 0 for all screen modes because each generated ramp contains just that sprite.
