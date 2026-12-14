@@ -591,11 +591,13 @@ pub enum StepEvent {
     Blur { on: bool },
     /// The host's animation update for the object, after the step.
     Animate,
-    /// The words the host's vehicle pose reads, as the step leaves them
-    /// for its converted animation graph: the steering, speed, thrust and
-    /// brake channel words and one level per suspension entry of the
-    /// graph, in the graph's order (0 none to 255 full compression).
-    Pose { steering: f32, speed: f32, thrust: f32, brake: f32, suspension: Vec<u8> },
+    /// The words the host's vehicle pose and function exports read, as
+    /// the step leaves them for the vehicle's animation graph: the
+    /// steering, the speed, the front (`thrust`) and back (`brake`)
+    /// wheels' travel and the left and right treads' travel (each within
+    /// the wheel circumference), and one level per suspension entry of
+    /// the graph, in the graph's order (0 none to 255 full compression).
+    Pose { steering: f32, speed: f32, thrust: f32, brake: f32, treads: [f32; 2], suspension: Vec<u8> },
 }
 
 /// A host with nothing behind it: every step is unported there.

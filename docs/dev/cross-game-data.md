@@ -279,10 +279,10 @@ Make (Halo 1's maker, `h1_sim::drive_facets::make_entry` and
 
 | Part | From |
 |---|---|
-| `h1mv` `phys` mass points | one per friction point, then one per anti-gravity point, in order: its marker's place in the object (through the render model's nodes), its radius; an anti-gravity point rides an antigravity powered mass point, a friction point with the powered bit a powered one, the others none; the tuning the donor's matching mass point's (an anti-gravity point from the donor's lift points; front or back half) |
+| `h1mv` `phys` mass points | one per friction point, then one per anti-gravity point, in order: its marker's place in the object (through the render model's nodes), its radius; an anti-gravity point rides an antigravity powered mass point; a friction point with the powered bit takes a donor point of its half (front or back) that rides a powered mass point, and rides that one, so the back tyres steer against the front as Halo 1's do; the others none; the tuning the donor's matching mass point's (an anti-gravity point from the donor's lift points) |
 | `h1mv` `phys` root | the donor's, the mass the physics model's, the centre of mass the points' middle, moments and inertial matrices scaled by the mass ratio |
-| `h1mv` vehicle, unit, materials, player words | the donor's (Halo 1's Warthog by role, else `donors.vehicle.type1` in `halo1.sandbox.yaml`), whole |
-| `h1mv` nodes, tail | the render model's node 0; the donor's flags, no suspension animations |
+| `h1mv` vehicle, unit, materials, player words | the donor's (Halo 1's Warthog by role, else `donors.vehicle.type1` in `halo1.sandbox.yaml`), whole, but the wheel circumference: the vehicle's own (`vehi` `wheel_circumference`) when above 0 |
+| `h1mv` nodes, tail | the render model's node 0; the donor's flags; one suspension animation per entry of the vehicle's `jmad` `vehicle_suspension` (`hlmt +0x10`), in order: the mass point of the marker's name, else the nearest powered or lifting one, its depths below the marker taken to below the point and negated as Halo 1's are (`entry::halo1_depths`), and the graph flag set |
 | `vehi` | the `H1MV` mark at `obje +0xa4` and the record's datum at `+0xa8` |
 
 The record sits at the vehicle's path in group `h1mv`; the source serves

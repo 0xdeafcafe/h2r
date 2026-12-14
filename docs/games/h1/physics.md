@@ -430,7 +430,7 @@ services once the body is placed (`sim_objects::vehicle::step_events`):
 | `MaterialEffect { .. }` | none: Halo 2's vehicles have no material effects table; a named gap | `VehicleHost::step_material_effect` |
 | `Effect { position, forward, normal, scale }` | the definition's effect (`vehi +0x2a0`) at a ray hit. `0x1763a0` reads the position in ECX, the incident direction in EDX and the surface normal through its stack argument. `0x175fa0` spawns the effect. | `VehicleHost::step_effect` |
 | `Blur { on }` | the state bits and `0xba7f0` of `0xf04e0` past its speed test | `vehicle::set_state` |
-| `Pose { steering, speed, thrust, brake, suspension }` | the part words `0xf0760` reads (`+0x35c`, `+0x354`, `+0x360`, `+0x364`) and one suspension byte per graph entry (`+0x398`, at most 8, 255 full) | `vehicle::pose` |
+| `Pose { steering, speed, thrust, brake, treads, suspension }` | the part words `0xf0760` and the function imports (`f6d10`) read (`+0x35c`, `+0x354`, the front and back tyres' travel `+0x360`, `+0x364`, the left and right treads' `+0x368`, `+0x36c`) and one suspension byte per graph entry (`+0x398`, at most 8, 255 full) | `vehicle::pose` |
 | `Animate` | the update's tail `0xf05c7..0xf0663`: post state `0x113e40`, wake `0xbba20`, `0xe6830`, `0x111650`, `0xb9ef0`, run once after every other event | `vehicle::tail` |
 
 A step finds its points with `StepHost::markers` (`0xb8d30` in Rust,
@@ -440,7 +440,7 @@ string in the loaded map.
 | Output | Halo 1 source | Consumer |
 |---|---|---|
 | Suspension compression per suspension animation | the tail's `0x369f0` (`+0x44c`, a byte each, at most 8), published as `h1_sim::outputs::read(handle).suspension` | the converted graph's suspension, through `StepEvent::Pose` |
-| Wheel and tread spin | the controls' travel (`+0x438`, `+0x43c`, `+0x440`), published as `outputs.travel`; the wheels' travel is `StepEvent::Pose`'s `thrust` | the converted graph's `ground_speed` overlay; the treads' through the function exports |
+| Wheel and tread spin | the controls' travel (`+0x438`, `+0x43c`, `+0x440`), published as `outputs.travel`; the wheels' travel is `StepEvent::Pose`'s `thrust` and `brake` (Halo 1 has one travel for all wheels), the treads' its `treads` | the converted graph's `ground_speed` and `ground_speed_rear` overlays and the tyre and tread function imports |
 | Blur | the tail's blur bit, published as `outputs.blur` and emitted as `StepEvent::Blur` on a change | the blur permutation |
 | Function inputs A to D (steering, hover, engine, slide) | the vehicle's function export (`0x35a70`), published as `h1_sim::outputs::read(handle).inputs` | the vehicle input exports `a_in`..`d_in` (`h1_sim::functions::VehicleInput`), which the carried functions read ([object-functions-native.md](../../engine/sim-objects/object-functions-native.md), "Halo 1") |
 | Aim and look | Halo 1's unit update, not the biped step; on the host Halo 2's unit update (`c60c0`) over the step's forward and up ([Biped step](#biped-step)) | the converted `jmad` aim overlays, through the unit's aim and look words |
@@ -460,17 +460,23 @@ converted graph's overlays by them:
 | 3 velocity (`0x366d5`) | the forward velocity over `+0x2f8`, clamped | none | `velocity`, from the host's velocity |
 | 4 braking | not read | none | not looked up |
 | 5 ground speed (`0x3678e`) | the travel `+0x438` over `+0x310`, 0 when that is not above 0 | `thrust` | `ground_speed`, over `+20c` |
-| none | | `brake` 0 | `ground_speed_rear` |
+| 5 ground speed, again | the same travel (Halo 1 has no rear travel) | `brake` | `ground_speed_rear`, over `+20c` |
 | suspension `i` (`0x367f0`) | the byte `+0x44c + i`, `ff` full | `suspension` | the list entries, byte `+398 + i` |
 
 The converter writes the three divisors from Halo 1's `vehi`
 (`h1_objects::rebuild::VEHI_POSE_WORDS`): the forward and reverse speeds
 times 30 (Halo 1's are a tick's) as `maximum_forward_speed` and
-`maximum_reverse_speed`, the wheel circumference as is; `speed` is the
+`maximum_reverse_speed`, the wheel circumference as is (a record made for another game's vehicle carries that vehicle's own circumference, so the travel wraps where the divisor does); `speed` is the
 tick's speed times 30 to match. The suspension bytes follow the converted
 graph's suspension block, which keeps Halo 1's entries in order but those
 with no animation and those whose mass point is not powered (the
-converter refuses such a vehicle, `Converter::unit`).
+converter refuses such a vehicle, `Converter::unit`). A made record's
+suspension follows the vehicle's own graph's `vehicle_suspension` block
+in order ([cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)),
+its depths negated: Halo 1's `0x369f0` casts from the centre of mass
+plus the point over `2(e - c)` below `c - com_z - (e - c)` and weighs
+`(hit - start) / length`, which with `e`, `c` the negated Halo 2 depths
+is Halo 2's `1 - (d - c) / (e - c)` (`entry::halo1_depths`).
 
 Two weights differ from Halo 1's. Reversing, Halo 1's throttle is
 `0.5 - speed / reverse * 0.5` and Halo 2's `0.5 + speed / reverse * 0.5`
