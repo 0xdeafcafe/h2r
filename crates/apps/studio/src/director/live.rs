@@ -3,6 +3,7 @@
 //! current location releases its exit. Only the game worker publishes it.
 
 mod brain;
+mod creative;
 mod gate;
 mod place;
 mod play;
@@ -22,6 +23,10 @@ use std::{
 };
 
 pub(crate) use place::neural::Preferences;
+
+pub(crate) fn compose(p: &Value) -> Result<Value, String> {
+    creative::compose(p)
+}
 
 pub(crate) fn check(training: Option<Preferences>) -> Result<Value, String> {
     let opening = place::canyon()?;
@@ -89,9 +94,12 @@ impl State {
         fs::create_dir_all(&config.dir).map_err(|e| e.to_string())?;
         let path = config.dir.join("incursion.jsonl");
         let trace = File::create_new(&path).map_err(|e| e.to_string())?;
-        let info = json!({"run":config.run_id, "trace":path, "observe_only":config.observe_only,
+        let mut info = json!({"run":config.run_id, "trace":path, "observe_only":config.observe_only,
             "mode":config.mode(), "traversal":config.traversal,
-            "source":if config.scripted {"scripted"} else {"rush"}});
+            "source":config.source()});
+        if let Some(seed) = config.neural_seed {
+            info["seed"] = json!(seed);
+        }
         let mut state = Self {
             phase: "starting",
             info,
@@ -198,6 +206,11 @@ impl Handle {
             .spawn(move || {
                 let result = ClientLink::connect(&endpoint).and_then(|mut game| {
                     let (tx, rx) = mpsc::sync_channel(1);
+                    // Neural proposals run on the game worker with its current sample.
+                    // Never start a conversation or a listener for this source.
+                    if config.neural_seed.is_some() {
+                        return play::drive(&mut game, &task, &config, tx);
+                    }
                     let ai = task.clone();
                     let session = config.clone();
                     let worker = thread::Builder::new()

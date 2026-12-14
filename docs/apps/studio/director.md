@@ -1,16 +1,16 @@
 # The Director
 
-Status: Adaptive Incursion has a solo Rush pilot. Its [local neural Director](#incursion-design-target) is a design target. Studio also directs Firefight and runs the fixed Falls Road driving test. See [Not verified](#not-verified) for coverage.
+Status: Studio supports [local neural traversal](incursion-neural.md), the Rush pilot, Firefight and the fixed Falls Road driving test. A [standalone Director with native squads](#incursion-design-target) remains a design target. See [Not verified](#not-verified) for coverage.
 Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion), `run.rs` (Firefight), `expedition.rs` (Falls Road) and `brain/rush.rs` (shared session transport). The methods are in `crates/apps/studio/src/api/director.rs` and controls in `crates/apps/studio/src/ui/console/director.rs`.
-Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
+Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
 Studio's Director watches a paired game. In the [Incursion pilot](#incursion-pilot) it plans new ground, defenders and objectives as the player moves. [Falls Road](#falls-road) tests a fixed route without a model or combat.
 
 In [Firefight](#start-a-run), the Director reads the game once a second
 and compares the pace with a room plan. The game's script runs the waves.
-Studio sends any adjustments through `firefight.command`. Both modes use
-the owner's Rush login for model decisions.
+Studio sends any adjustments through `firefight.command`. Only runs with
+`source: "rush"` use the owner's Rush login.
 
 ```
  paired game ──firefight.state──► Builder ──► Obs (obs/1) ──► Policy (plan rules)
@@ -61,9 +61,10 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 
 | Action | Result |
 |---|---|
-| `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 designs in each of four slots, including joins and capacity, then train the [environment scorer](incursion-scorer.md). Returns `{sweep, neural}`. |
+| `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 fixed designs in each of four slots, including joins and capacity, then train the [environment scorer](incursion-scorer.md). Returns `{sweep, neural}`. |
+| `compose` | On the owner socket, supply an unsigned 32-bit `seed` and `signals` for a [checked route](incursion-neural.md) offline. |
 | `geometry` | Solve one place offline. Pass integer `index` 0 for the canyon or 1–4 for a destination. Returns `{report, patches, instances}`. Destinations also return `neural` and accept optional `design` and `model` objects. |
-| `start` | Set `source` to `rush` or `scripted`. Optional booleans `traversal` and `observe_only` default to false and cannot both be true. Studio refuses unknown actor options. If the first Rush start returns `REFUSED`, check account readiness in `director.status`. |
+| `start` | `source: "neural"` requires an unsigned 32-bit `seed`, implies `traversal: true` and refuses `traversal: false` or `observe_only: true`. For `rush` and `scripted`, omit `seed`. Both flags default to false and cannot both be true. Studio refuses unknown actor options. If the first Rush start returns `REFUSED`, check account readiness in `director.status`. |
 | `status` (default) | Returns `state` and, for a run, `mode` (`traversal`, `opposing_bot_pilot` or `observe_only`), `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
 | `stop` | Requests shutdown and reports the current state. |
 
@@ -96,7 +97,7 @@ Only one decision can await a game sample. The worker rechecks revision, the 90-
 
 ### Incursion session isolation
 
-`director/live/brain.rs` uses the common Rush transport and the [Incursion prompt](../../../crates/apps/studio/src/director/live/brain/first.md). The first validated sample starts the conversation.
+For `source: "rush"`, `director/live/brain.rs` uses the common Rush transport and the [Incursion prompt](../../../crates/apps/studio/src/director/live/brain/first.md). The first validated sample starts the conversation.
 
 The game schedules a push every 15 seconds or on an event at least three game seconds after
 the last scheduled push. While a turn runs, Studio keeps one pending
@@ -117,7 +118,7 @@ Firefight socket cannot use either Incursion tool.
 The restrictions apply to Studio's endpoint. Codex still runs with the
 same full shell access as the Firefight Director.
 
-Each run holds a lock on its `rush.id` file. At startup Studio ignores
+Each Rush run holds a lock on its `rush.id` file. At startup Studio ignores
 receipts held by another window and stops leftover sessions only when
 both the receipt and the Rush tag `studio=incursion` match.
 
@@ -355,7 +356,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 
 | Method | Owner only | Answers |
 |---|---|---|
-| `director.incursion` | geometry, start and stop | Solve geometry, check, start, inspect or stop [adaptive Incursion](#incursion-api). |
+| `director.incursion` | compose, geometry, start and stop | Compose a route, solve geometry, check, start, inspect or stop [adaptive Incursion](#incursion-api). |
 | `director.incursion.obs` | no | Latest observation for the specified run. |
 | `director.incursion.act` | owner or match session | Queue a plan, redirect or wait against an observation. |
 | `director.expedition` | start and stop | Check, start, inspect or stop the solo [Falls Road](#falls-road) run on Incursion. Omit `action` for status. |

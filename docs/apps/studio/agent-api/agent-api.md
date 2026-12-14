@@ -416,14 +416,26 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 
 `director.incursion` runs
 [adaptive Incursion](../director.md#incursion-api). Call `check` offline
-or omit the action for `status`. The owner can `start` with `source`
-set to `rush` or `scripted`, and `stop`. Set `observe_only` to record
-proposals without publishing.
+or omit the action for `status`. Only the owner can `start` or `stop`.
 
-For live objectives without Clankers use
+On the owner socket, try [neural traversal](../incursion-neural.md)
+offline with `{"action":"compose","seed":42,"signals":[[0.5,0.5,0,0,0,0]]}`.
+Supply an unsigned 32-bit seed and 1–4 rows of six numbers in [0, 1].
+Replay each `journey` row with `geometry` using its `index` and
+`plan.design`, including all eight `shape` bytes.
+
+`{"action":"start","source":"neural","seed":42}` runs **active traversal**
+on a paired private host with zero Clankers. Studio measures the signals
+from play.
+
+Status includes `seed`, `mode` and `traversal`. No Rush account,
+language model or native actors take part. This source requires a seed and
+refuses `observe_only: true` and `traversal: false`.
+
+For live objectives without Clankers the other sources accept
 `{"action":"start","source":"scripted","traversal":true}` or choose
-`rush` as the source. Default play uses the historical opposing bot pilot.
-Status labels each run with `mode` and `traversal`.
+`rush` as the source. These sources default to the historical opposing bot
+pilot. Use `observe_only: true` alone to record proposals without publishing.
 
 On the owner socket, `{"action":"geometry","index":0}` solves the canyon.
 Indices 1–4 solve destinations and accept an optional `design` and exported
@@ -431,7 +443,7 @@ Indices 1–4 solve destinations and accept an optional `design` and exported
 arrays without a game or file writes.
 
 A short `check` returns the fallback's features. With `all: true`, `check`
-covers every design in every slot. Its `sweep` reports `slots`, `designs`,
+covers the 48 fixed designs in each slot. Its `sweep` reports `slots`, `designs`,
 `checked`, `joins` and the worst-case `max_patches`, `max_instances` and
 `max_hulls` for a complete run.
 
@@ -439,7 +451,7 @@ The full check also trains the [offline environment scorer](../incursion-scorer.
 Optional `preferences` replace the defaults for that call. Pass the returned
 `neural.model` to destination geometry to replay a score.
 
-The match's private socket admits only
+The Rush match's private socket admits only
 `director.incursion.obs` and `director.incursion.act`, each bound to
 that run. These tools also work on the ordinary owner socket.
 

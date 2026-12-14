@@ -1,6 +1,6 @@
 # Incursion offline environment scorer
 
-Status: Built. Studio ranks solved destinations offline and leaves the live pilot unchanged.
+Status: Built. Studio ranks solved destinations offline. The [neural traversal policy](incursion-neural.md) generates proposals independently of this scorer.
 Code: [`neural::train`](../../../crates/apps/studio/src/director/live/place/neural.rs) and [`Model`](../../../crates/apps/studio/src/director/live/place/neural/network.rs).
 Tests: [Scorer tests](../../../crates/apps/studio/src/director/live/place/neural/tests.rs) and `incursion_sweep_exports_a_replayable_environment_model` in `crates/apps/studio/src/api/director.rs`.
 Switch: none.

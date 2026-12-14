@@ -68,22 +68,22 @@ pub struct DirectorApi;
 const METHODS: &[MethodDef] = &[
     def(
         m::DIRECTOR_INCURSION,
-        "Adaptive Incursion. Status is the default. Check builds offline. With all=true, sweep every design and slot, train and rank using optional preferences, and return neural.model and metrics. Geometry returns solved wire arrays offline for index 0 (canyon) or 1..4 (optional design and exported model). Owner start and stop only. Start needs a paired game and source rush (one Codex session) or scripted (test fixture). Traversal runs objectives without opponents. Default play uses the historical opposing bot pilot. Observe only records without publishing.",
-        r#"{"action?":"status|check|geometry|start|stop","all?":"boolean","preferences?":"[{id,feature,target,weight}]","model?":"neural.model","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?}","source?":"rush|scripted","observe_only?":"boolean","traversal?":"boolean"}"#,
-        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted","mode?":"observe_only|traversal|opposing_bot_pilot","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","neural?":"object","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
+        "Adaptive Incursion. Status is the default. Check builds offline. With all=true, rank the fixed designs in each slot using optional preferences and return neural.model and metrics. Compose offline with a seed and 1–4 signal rows (high road, moving vehicle, foot exploration, yard interest, deck interest, revisits). Replay a journey with geometry using each index and plan.design. Geometry returns wire arrays for the canyon (0) or destinations (1–4, optional design and scorer model). Owner start requires a paired game. Source neural requires a seed and runs live traversal with no opponents or Rush session. Rush (Codex) and scripted (fixture) default to the opposing bot pilot and also accept traversal or observe_only. Only the owner may stop.",
+        r#"{"action?":"status|check|compose|geometry|start|stop","all?":"boolean","preferences?":"[{id,feature,target,weight}]","model?":"neural.model","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?,shape?:[u8;8]}","source?":"rush|scripted|neural","seed?":"u32","signals?":"1–4 rows of 6 numbers in [0,1]","observe_only?":"boolean","traversal?":"boolean"}"#,
+        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted|neural","seed?":"u32","journey?":"[{index,plan,report,...}]","mode?":"observe_only|traversal|opposing_bot_pilot","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","neural?":"object","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
         r#"{"action":"status"}"#,
     ),
     def(
         m::INCURSION_OBS,
         "Read the latest Incursion observation for this run. REFUSED without a matching active run.",
         r#"{"run":"string"}"#,
-        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","tick":"integer","index":"integer","mode":"observe_only|traversal|opposing_bot_pilot","traversal":"boolean","observe_only":"boolean","place":"place","anchors":"object|null","route":"array","player":"object","events":"array","visit":"{id,zone,dwell_ticks,revisits,response}|null","encounter":"{phase,objective,sequence,secured,pending_target,target,objective_complete,...}|null","current":"proposal|null","pending":"proposal|null","gate":"object","recent":"array","can_plan":"boolean","can_redirect":"boolean"}"#,
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","tick":"integer","index":"integer","mode":"observe_only|traversal|opposing_bot_pilot","traversal":"boolean","observe_only":"boolean","signals?":"[number;6]","history?":"[design]","place":"place","anchors":"object|null","route":"array","player":"object","events":"array","visit":"{id,zone,dwell_ticks,revisits,response}|null","encounter":"{phase,objective,sequence,secured,pending_target,target,objective_complete,...}|null","current":"proposal|null","pending":"proposal|null","gate":"object","recent":"array","can_plan":"boolean","can_redirect":"boolean"}"#,
         r#"{"run":"example"}"#,
     ),
     def(
         m::INCURSION_ACT,
         "Queue one decision from the owner or match Director with a short reason. Plan takes design, squad_size (1 to 4), patrol target and initial or preferred objective. Sequence defaults to single. Relay needs both zones in order, either accepts one. Redirect takes only the visited zone as target when can_redirect is true. The host warns before moving. Wait leaves play alone. The worker rechecks freshness.",
-        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","action":"plan|redirect|wait","reason":"string","design?":"{kind,side,approach,scale,exit}","squad_size?":"integer","target?":"yard|deck","objective?":"yard|deck","sequence?":"single|relay|either"}"#,
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","action":"plan|redirect|wait","reason":"string","design?":"{kind,side,approach,scale,exit,shape?:[u8;8]}","squad_size?":"integer","target?":"yard|deck","objective?":"yard|deck","sequence?":"single|relay|either"}"#,
         r#"{"queued":"boolean","decision":"integer","observation":"integer","revision":"integer"}"#,
         r#"{"run":"example","epoch":1,"observation":1,"revision":0,"action":"wait","reason":"Leave the current choice open."}"#,
     ),
@@ -262,11 +262,13 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
     let fields: &[&str] = match p["action"].as_str() {
         Some("geometry") => &["index", "design", "model"],
         Some("check") => &["all", "preferences"],
-        Some("start") => &["source", "observe_only", "traversal"],
+        Some("compose") => &["seed", "signals"],
+        Some("start") => &["source", "seed", "observe_only", "traversal"],
         _ => &[],
     };
     if let Some(key) = p.as_object().and_then(|obj| {
-        obj.keys().find(|key| *key != "action" && !fields.contains(&key.as_str()))
+        obj.keys()
+            .find(|key| *key != "action" && !fields.contains(&key.as_str()))
     }) {
         return Err(invalid(format!("unexpected Incursion parameter {key}")));
     }
@@ -274,6 +276,7 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         None => return Ok(app.incursion.status()),
         Some(a) if a == "status" => return Ok(app.incursion.status()),
         Some(a) if a == "stop" => return Ok(app.incursion.stop()),
+        Some(a) if a == "compose" => return live::compose(p).map_err(invalid),
         Some(a) if a == "check" => {
             let training = if opt_flag(p, "all")? {
                 Some(live::Preferences::parse(p.get("preferences")).map_err(invalid)?)
@@ -285,17 +288,81 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
             return live::check(training).map_err(|e| err(code::FAILED, e));
         }
         Some(a) if a == "geometry" => {
-            let index = p["index"].as_u64().and_then(|n| u32::try_from(n).ok())
+            let index = p["index"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
                 .ok_or_else(|| invalid("geometry needs an integer index from 0 through 4"))?;
             return live::geometry(index, p.get("design"), p.get("model")).map_err(invalid);
         }
         Some(a) if a == "start" => {}
-        _ => return Err(invalid("action must be status, check, geometry, start or stop")),
+        _ => {
+            return Err(invalid(
+                "action must be status, check, compose, geometry, start or stop",
+            ));
+        }
     }
-    let scripted = match p["source"].as_str() {
-        Some("rush") => false,
-        Some("scripted") => true,
-        _ => return Err(invalid("start needs source rush or scripted")),
+    let mut config = incursion_options(p)?;
+    if matches!(
+        app.expedition.status()["state"].as_str(),
+        Some("building" | "driving")
+    ) {
+        return Err(err(
+            code::REFUSED,
+            "Stop Falls Road before starting Incursion",
+        ));
+    }
+    let (endpoint, paused) = super::preview::paired(app)?;
+    if paused {
+        return Err(err(
+            code::REFUSED,
+            "Resume the paired game before starting Incursion",
+        ));
+    }
+    config.run_id = crate::app::chat_session::new_session_id();
+    config.dir = app
+        .data_root()
+        .join("director")
+        .join("incursion")
+        .join(&config.run_id);
+    if p["source"] == "rush" {
+        let door = app
+            .incursion_door
+            .clone()
+            .ok_or_else(|| err(code::REFUSED, "No Studio listener"))?;
+        config.socket = door
+            .path(&config.run_id)
+            .map_err(|e| err(code::REFUSED, e))?;
+        config.listener = Some(door);
+        app.director.check_account(system_runner());
+        let probe = app.director.account().ok_or_else(|| {
+            err(
+                code::REFUSED,
+                "Checking Rush accounts. Retry start when ready.",
+            )
+        })?;
+        pick_agent(&probe, Some("codex")).map_err(|e| err(code::REFUSED, e))?;
+        config.rush = probe.rush.clone().map_err(|e| err(code::REFUSED, e))?;
+    }
+    app.incursion
+        .start(endpoint, config)
+        .map_err(|e| err(code::REFUSED, e))
+}
+
+fn incursion_options(p: &Value) -> Result<crate::director::live::Config, RpcError> {
+    let (scripted, neural_seed) = match p["source"].as_str() {
+        Some("neural") => {
+            let seed = p["seed"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| invalid("neural needs an integer seed from 0 through 4294967295"))?;
+            (false, Some(seed))
+        }
+        Some("rush" | "scripted") if p.get("seed").is_some() => {
+            return Err(invalid("only source neural accepts a seed"));
+        }
+        Some("rush") => (false, None),
+        Some("scripted") => (true, None),
+        _ => return Err(invalid("start needs source neural, rush or scripted")),
     };
     let observe_only = match p.get("observe_only") {
         None => false,
@@ -303,35 +370,23 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         _ => return Err(invalid("observe_only must be a boolean")),
     };
     let traversal = match p.get("traversal") {
-        None => false,
+        None => neural_seed.is_some(),
         Some(Value::Bool(value)) => *value,
         _ => return Err(invalid("traversal must be a boolean")),
     };
+    if neural_seed.is_some() && !traversal {
+        return Err(invalid("neural requires traversal"));
+    }
     if traversal && observe_only {
         return Err(invalid("traversal needs live play, omit observe_only"));
     }
-    if matches!(app.expedition.status()["state"].as_str(), Some("building" | "driving")) {
-        return Err(err(code::REFUSED, "Stop Falls Road before starting Incursion"));
-    }
-    let (endpoint, paused) = super::preview::paired(app)?;
-    if paused {
-        return Err(err(code::REFUSED, "Resume the paired game before starting Incursion"));
-    }
-    let run_id = crate::app::chat_session::new_session_id();
-    let mut config = live::Config {
-        dir: app.data_root().join("director").join("incursion").join(&run_id),
-        run_id, observe_only, traversal, scripted, ..Default::default()
-    };
-    if !scripted {
-        let door = app.incursion_door.clone().ok_or_else(|| err(code::REFUSED, "No Studio listener"))?;
-        config.socket = door.path(&config.run_id).map_err(|e| err(code::REFUSED, e))?;
-        config.listener = Some(door);
-        app.director.check_account(system_runner());
-        let probe = app.director.account().ok_or_else(|| err(code::REFUSED, "Checking Rush accounts. Retry start when ready."))?;
-        pick_agent(&probe, Some("codex")).map_err(|e| err(code::REFUSED, e))?;
-        config.rush = probe.rush.clone().map_err(|e| err(code::REFUSED, e))?;
-    }
-    app.incursion.start(endpoint, config).map_err(|e| err(code::REFUSED, e))
+    Ok(crate::director::live::Config {
+        observe_only,
+        traversal,
+        scripted,
+        neural_seed,
+        ..Default::default()
+    })
 }
 
 fn expedition(app: &mut App, p: &Value) -> Reply {
@@ -1100,6 +1155,8 @@ mod tests {
             json!({"action":"geometry","index":1,"design":[]}),
             json!({"action":"geometry","index":1,"design":{"kind":"unknown"}}),
             json!({"action":"geometry","index":1,"design":{"at":[1,2,3]}}),
+            json!({"action":"geometry","index":1,"design":{"shape":[0,1,2,3,4,5,6]}}),
+            json!({"action":"geometry","index":1,"design":{"shape":[0,1,2,3,4,5,6,256]}}),
             json!({"action":"geometry","index":1,"out":"map.json"}),
             json!({"action":"geometry","index":0,"model":{}}),
             json!({"action":"geometry","index":1,"model":null}),
@@ -1120,6 +1177,101 @@ mod tests {
         assert_eq!(canyon["patches"].as_array().unwrap().len() as u64, canyon["report"]["patches"]);
         assert!(canyon["patches"][0]["heights"].is_string());
         assert!(canyon["instances"][0]["hulls"][0]["faces"][0]["ring"].is_array());
+        assert_eq!(app.incursion.status()["state"], "idle");
+    }
+
+    #[test]
+    fn incursion_neural_requires_seeded_live_traversal() {
+        let mut app = App::new();
+        for p in [
+            json!({"action":"start","source":"neural"}),
+            json!({"action":"start","source":"neural","seed":-1}),
+            json!({"action":"start","source":"neural","seed":1.5}),
+            json!({"action":"start","source":"neural","seed":4294967296u64}),
+            json!({"action":"start","source":"neural","seed":42,"traversal":null}),
+            json!({"action":"start","source":"neural","seed":42,"traversal":false}),
+            json!({"action":"start","source":"neural","seed":42,"observe_only":true}),
+            json!({"action":"start","source":"neural","seed":42,"signals":[]}),
+            json!({"action":"start","source":"neural","seed":42,"native":true}),
+            json!({"action":"start","source":"rush","seed":42}),
+            json!({"action":"start","source":"scripted","seed":42}),
+        ] {
+            assert_eq!(
+                incursion(&mut app, &p).unwrap_err().code,
+                code::INVALID_PARAMS,
+                "{p}"
+            );
+        }
+        for seed in [0, u32::MAX] {
+            let mut start = json!({"action":"start","source":"neural","seed":seed});
+            if seed != 0 {
+                start["traversal"] = json!(true);
+            }
+            let config = incursion_options(&start).unwrap();
+            assert_eq!(config.neural_seed, Some(seed));
+            assert!(config.traversal && !config.observe_only && !config.scripted);
+            assert_eq!(incursion(&mut app, &start).unwrap_err().code, code::REFUSED);
+        }
+        for source in ["rush", "scripted"] {
+            let config = incursion_options(&json!({"source":source})).unwrap();
+            assert_eq!(config.scripted, source == "scripted");
+            assert!(!config.traversal && !config.observe_only && config.neural_seed.is_none());
+        }
+        assert!(app.director.account().is_none());
+        assert!(!app.incursion.running());
+    }
+
+    #[test]
+    fn incursion_compose_rejects_bad_evidence_before_pairing() {
+        let mut app = App::new();
+        let row = json!([0.5, 0.5, 0, 0, 0, 0]);
+        for p in [
+            json!({"action":"compose","signals":[row]}),
+            json!({"action":"compose","seed":4294967296u64,"signals":[row]}),
+            json!({"action":"compose","seed":42}),
+            json!({"action":"compose","seed":42,"signals":[]}),
+            json!({"action":"compose","seed":42,"signals":[row,row,row,row,row]}),
+            json!({"action":"compose","seed":42,"signals":[[0,0,0,0,0]]}),
+            json!({"action":"compose","seed":42,"signals":[[0,0,0,0,0,1.1]]}),
+            json!({"action":"compose","seed":42,"signals":[[0,0,0,0,-0.1,0]]}),
+            json!({"action":"compose","seed":42,"signals":[[0,0,null,0,0,0]]}),
+            json!({"action":"compose","seed":42,"signals":[row],"source":"rush"}),
+        ] {
+            assert_eq!(
+                incursion(&mut app, &p).unwrap_err().code,
+                code::INVALID_PARAMS,
+                "{p}"
+            );
+        }
+    }
+
+    #[test]
+    fn incursion_compose_replays_checked_geometry_offline() {
+        let mut app = App::new();
+        let p = json!({
+            "action":"compose","seed":42,
+            "signals":[[1,1,0,0,0,0],[0,0,1,0,1,1]]
+        });
+        let reply = incursion(&mut app, &p).unwrap();
+        assert_eq!(reply["source"], "neural");
+        assert_eq!(reply["seed"], 42);
+        assert_eq!(reply["traversal"], true);
+        let journey = reply["journey"].as_array().unwrap();
+        assert_eq!(journey.len(), 2);
+        for (i, row) in journey.iter().enumerate() {
+            assert_eq!(row["index"], i + 1);
+            assert_eq!(row["seam_checked"], true);
+            let design = &row["plan"]["design"];
+            assert_eq!(design["shape"].as_array().unwrap().len(), 8);
+            let replay = incursion(
+                &mut app,
+                &json!({"action":"geometry","index":row["index"],"design":design}),
+            )
+            .unwrap();
+            assert_eq!(&replay["report"]["design"], design);
+            assert_eq!(replay["report"], row["report"]);
+        }
+        assert!(app.director.account().is_none());
         assert_eq!(app.incursion.status()["state"], "idle");
     }
 
