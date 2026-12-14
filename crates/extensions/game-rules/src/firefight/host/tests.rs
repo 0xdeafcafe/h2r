@@ -25,6 +25,11 @@ enum Call {
     Park(u32),
 }
 
+/// The hunt order a placed squad is given at the home base.
+fn hunted(slot: u8) -> Call {
+    Call::Squad(SquadOp::Hunt { slot, base: 0 })
+}
+
 struct FakeGame {
     kit: Option<Kit>,
     ai: Option<AiGlobals>,
@@ -274,14 +279,50 @@ fn place_calls_the_squad_entry_with_class_and_count() {
     assert!(host.pre_tick(1, &mut game).is_empty());
     assert_eq!(
         game.calls,
-        [Call::Squad(SquadOp::Place(Placement {
-            slot: 3,
-            character: ELITE,
-            count: 4,
-            zone: 0,
-            team: KIT_TEAM,
-            weapon_tier: 2,
-        }))]
+        [
+            Call::Squad(SquadOp::Place(Placement {
+                slot: 3,
+                character: ELITE,
+                count: 4,
+                zone: 0,
+                team: KIT_TEAM,
+                weapon_tier: 2,
+            })),
+            // The squad is sent at the players as it is placed.
+            hunted(3),
+        ]
+    );
+}
+
+#[test]
+fn an_enemy_placement_is_ordered_to_hunt_and_an_ally_is_not() {
+    let mut game = FakeGame::two_teams();
+    let mut host = Host::start(Role::Replica, crossfire(), settings(), &game).unwrap();
+    feed(
+        &mut host,
+        [
+            (1, Command::Target { slot: 3, team: 1 }),
+            (1, place(3, 2, 0, 0)),
+            (1, place(5, 2, 0, 0)),
+            (1, Command::Ally { slot: 5, team: 1 }),
+        ],
+    );
+    assert!(host.pre_tick(1, &mut game).is_empty());
+    let squads: Vec<_> = game
+        .calls
+        .iter()
+        .map(|c| match c {
+            Call::Squad(SquadOp::Place(p)) => format!("place {}", p.slot),
+            Call::Squad(SquadOp::Hunt { slot, base }) => format!("hunt {slot} {base}"),
+            Call::Squad(SquadOp::Ally { slot, .. }) => format!("ally {slot}"),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    // The hunt follows its place, at the slot's target base; the ally's
+    // hold order replaces its hunt, and no hunt follows the ally.
+    assert_eq!(
+        squads,
+        ["place 3", "hunt 3 1", "place 5", "hunt 5 0", "ally 5"]
     );
 }
 
@@ -325,8 +366,9 @@ fn each_class_the_kit_has_places_on_its_own_palette_row() {
     let rows: Vec<_> = game
         .calls
         .iter()
-        .map(|call| match call {
-            Call::Squad(SquadOp::Place(p)) => (p.slot, p.character),
+        .filter_map(|call| match call {
+            Call::Squad(SquadOp::Place(p)) => Some((p.slot, p.character)),
+            Call::Squad(SquadOp::Hunt { .. }) => None,
             other => panic!("{other:?}"),
         })
         .collect();
@@ -623,6 +665,7 @@ fn expected_calls() -> Vec<Call> {
             team: KIT_TEAM,
             weapon_tier: 0,
         })),
+        hunted(0),
         // 100 points, normal difficulty, Ghost at 1,100 thousandths.
         Call::Score(0, 110),
         Call::Respawn(0),
@@ -1773,6 +1816,7 @@ fn a_drop_squad_flies_the_ship_in_and_places_the_squad_into_it() {
                 ship: SHIP,
                 capacity: 4,
             }),
+            hunted(6),
         ]
     );
 }
@@ -1796,6 +1840,7 @@ fn a_pelican_drop_flies_the_pelican_at_its_own_hover_height() {
                 ticks: FLY_TICKS,
             }),
             Call::Drop(Boarding { placement: placement(2), ship: PELICAN, capacity: 3 }),
+            hunted(2),
         ]
     );
     // A path with no Pelican hover key sends the squad on foot.
@@ -1807,7 +1852,7 @@ fn a_pelican_drop_flies_the_pelican_at_its_own_hover_height() {
     };
     feed(&mut host, [(1, Command::DropSquad { slot, class, count, zone, weapon_tier, arrival: Arrival::Auto, ship: ShipKind::Pelican })]);
     assert!(host.pre_tick(1, &mut narrow).is_empty());
-    assert_eq!(narrow.calls, [Call::Squad(SquadOp::Place(placement(2)))]);
+    assert_eq!(narrow.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(2)]);
 }
 
 #[test]
@@ -1820,7 +1865,7 @@ fn a_drop_squad_without_a_ship_or_a_path_places_on_foot() {
         let mut host = start(Role::Replica, &game);
         feed(&mut host, [(1, drop_command(6))]);
         assert!(host.pre_tick(1, &mut game).is_empty());
-        assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(6)))]);
+        assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(6))), hunted(6)]);
     }
 }
 
@@ -1901,7 +1946,7 @@ fn an_ally_squad_takes_the_home_team_and_the_hold_order() {
     );
     assert!(host.pre_tick(1, &mut game).is_empty());
     assert_eq!(
-        game.calls[1..],
+        game.calls[2..],
         [
             Call::Squad(SquadOp::Ally { slot: 5, team: 1, base: 1 }),
             Call::Squad(SquadOp::Ally { slot: 6, team: 0, base: 0 }),
@@ -1913,7 +1958,7 @@ fn an_ally_squad_takes_the_home_team_and_the_hold_order() {
     game.players.retain(|p| p.team == 0);
     feed(&mut host, [(3, Command::Ally { slot: 5, team: 1 })]);
     assert_eq!(host.pre_tick(3, &mut game).len(), 1);
-    assert_eq!(game.calls.len(), 3);
+    assert_eq!(game.calls.len(), 4);
 }
 
 const POD: u32 = 0x777;
@@ -1989,7 +2034,7 @@ fn no_free_pod_places_the_squad_on_foot() {
     let mut host = start(Role::Replica, &game);
     feed(&mut host, [(1, pod_command(0))]);
     assert!(host.pre_tick(1, &mut game).is_empty());
-    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2)))]);
+    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(2)]);
 }
 
 #[test]
@@ -1999,7 +2044,7 @@ fn a_zone_without_a_fall_places_the_squad_on_foot() {
     let mut host = start(Role::Replica, &game);
     feed(&mut host, [(1, pod_command(0))]);
     assert!(host.pre_tick(1, &mut game).is_empty());
-    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2)))]);
+    assert_eq!(game.calls, [Call::Squad(SquadOp::Place(placement(2))), hunted(2)]);
 }
 
 #[test]
@@ -2067,7 +2112,7 @@ fn a_flood_squad_never_takes_the_insertion_pod_and_goes_on_foot_without_a_flood_
     feed(&mut host, [(1, flood_drop(1))]);
     assert!(host.pre_tick(1, &mut game).is_empty());
     assert!(flown(&game).is_empty());
-    assert!(matches!(game.calls[..], [Call::Squad(SquadOp::Place(p))] if p.slot == 1));
+    assert!(matches!(game.calls[..], [Call::Squad(SquadOp::Place(p)), Call::Squad(SquadOp::Hunt { slot: 1, .. })] if p.slot == 1));
     assert_eq!(host.squad_pod_counts().fallbacks.get(&Fallback::NoFreePod), Some(&1));
 }
 

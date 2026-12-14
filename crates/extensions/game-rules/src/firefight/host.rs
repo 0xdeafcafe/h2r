@@ -847,6 +847,20 @@ impl Host {
         Ok(())
     }
 
+    /// Place an enemy squad and send it at once: the squad is given its
+    /// hunt order and made aware of the players (`SquadOp::Hunt`), so a
+    /// wave goes for the players from the tick it is placed.
+    fn place_and_hunt(&self, game: &mut impl Game, placement: Placement) -> anyhow::Result<()> {
+        squad(game, SquadOp::Place(placement))?;
+        self.hunt_placed(game, placement.slot)
+    }
+
+    /// The hunt order for a squad just placed, at its target base.
+    fn hunt_placed(&self, game: &mut impl Game, slot: u8) -> anyhow::Result<()> {
+        let base = self.targets.get(usize::from(slot)).copied().unwrap_or(0);
+        squad(game, SquadOp::Hunt { slot, base })
+    }
+
     /// The placement of a squad of `class` at kit zone `zone`.
     fn placement(
         &self,
@@ -907,7 +921,7 @@ impl Host {
             } => {
                 let placement = self.placement(*slot, class, *count, *zone, *weapon_tier)?;
                 self.placed_now = true;
-                squad(game, SquadOp::Place(placement))
+                self.place_and_hunt(game, placement)
             }
             // By ship when the kit has one and a path to the zone, else on
             // foot as `PlaceSquad` does.
@@ -925,7 +939,7 @@ impl Host {
                 // whose landing is a later `PlaceSquad`.
                 self.placed_now = true;
                 if *arrival == Arrival::Foot {
-                    return squad(game, SquadOp::Place(placement));
+                    return self.place_and_hunt(game, placement);
                 }
                 // By pod: the squad falls, and the host logs its placement
                 // when the pod lands. No fall, or no free pod, is on foot.
@@ -933,7 +947,7 @@ impl Host {
                     let fall = game.falls().get(usize::from(*zone)).copied().flatten();
                     let Some(fall) = fall else {
                         self.pods.fell_back(Fallback::NoFall);
-                        return squad(game, SquadOp::Place(placement));
+                        return self.place_and_hunt(game, placement);
                     };
                     let kind = if self.kit.flood_classes.contains(class) {
                         Kind::Flood
@@ -954,7 +968,7 @@ impl Host {
                             self.placed_now = false;
                             game.fly(launch)
                         }
-                        None => squad(game, SquadOp::Place(placement)),
+                        None => self.place_and_hunt(game, placement),
                     };
                 }
                 let path = game.paths().get(usize::from(*zone)).copied().flatten();
@@ -962,7 +976,7 @@ impl Host {
                     .ship(*kind)
                     .zip(path.and_then(|path| path.fly_in(*kind)))
                 else {
-                    return squad(game, SquadOp::Place(placement));
+                    return self.place_and_hunt(game, placement);
                 };
                 game.fly(Launch {
                     ship: ship.object,
@@ -973,7 +987,8 @@ impl Host {
                     placement,
                     ship: ship.object,
                     capacity: ship.capacity,
-                })
+                })?;
+                self.hunt_placed(game, placement.slot)
             }
             Command::ShipHover { ship: kind, on } => {
                 let ship = Self::ship_of(&*game, *kind)?;

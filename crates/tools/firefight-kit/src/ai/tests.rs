@@ -351,6 +351,9 @@ fn a_hunt_order_spans_only_its_base_and_a_base_without_areas_is_refused() {
         .map(|o| o.primary_areas.iter().map(|a| (a.zone, a.area)).collect())
         .collect();
     assert_eq!(spans, [vec![(1, 0), (1, 1)], vec![(3, 0)]]);
+    // A hunt forces the combat status (4); a hold order forces none.
+    assert!(orders.iter().all(|o| o.force_combat_status == 4));
+    assert!(hold_orders(&zones, &[1, 3]).unwrap().iter().all(|o| o.force_combat_status == 0));
     zones[3].areas.clear();
     let error = hunt_orders(&zones, &[1, 3]).unwrap_err();
     assert!(error.contains("ff_hunt_01"), "{error}");

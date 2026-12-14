@@ -112,7 +112,19 @@ pub const GUEST_CALLS: &[u32] = &[
     points::PLAYER_ENTITY_DIRTY.base,
     points::GAME_END.base,
     points::AI_LINE_OF_SIGHT.base,
+    AI_SEE_OBJECT,
 ];
+
+/// The engine's "AI encounter sees an object" routine (`0x273d30`,
+/// `eax` the squad, one stack argument the object): what the HaloScript
+/// evaluator `HS_AI_SEE_OBJECT` (`0x2a53b0`, `ai_magically_see_object`)
+/// calls once it has read its script arguments. The evaluator takes its
+/// arguments from a script thread, so this routine is called as the Halo 1
+/// runtime does (`h1_ai_control::awareness`).
+pub const AI_SEE_OBJECT: u32 = 0x0027_3d30;
+/// Player: the current unit's object datum (`+0x2c`), `u32::MAX` between
+/// lives (docs/retail/live-gamestate.md, section 4).
+const PLAYER_UNIT: u32 = 0x2c;
 
 /// The kit's squad and zone names (`crates/tools/firefight-kit/src/ai.rs`
 /// and `nav.rs`): `ff_slot_00` to `ff_slot_15`, drop zones `ff_drop_00`
@@ -750,9 +762,37 @@ pub async fn place_squad(cx: &Cx, kit: &KitLayout, p: Placement) -> anyhow::Resu
     Ok(())
 }
 
+/// The unit of every living player, bots included: the players array's
+/// listed slots (a slot with a salt) whose current unit is not none.
+pub fn player_units(m: &dyn GuestMemory) -> Result<Vec<u32>, MemFault> {
+    let mut units = Vec::new();
+    for slot in 0..16u8 {
+        if player_datum(m, slot)?.is_none() {
+            continue;
+        }
+        let unit = m.u32(player_record(m, slot)? + PLAYER_UNIT)?;
+        if unit != u32::MAX {
+            units.push(unit);
+        }
+    }
+    Ok(units)
+}
+
+/// Make a slot's squad aware of every living player at once
+/// ([`AI_SEE_OBJECT`], one call a player).
+pub async fn see_players(cx: &Cx, squad: u16) -> anyhow::Result<()> {
+    let units = cx.read(|m| player_units(m)).map_err(guest)?;
+    for unit in units {
+        call(cx, GuestCall::new(AI_SEE_OBJECT).eax(u32::from(squad)).args([unit])).await?;
+    }
+    Ok(())
+}
+
 /// Send a slot's squad at base `base` (0 the home base) through the kit's
-/// hunt order for it, `ff_hunt_NN`. A kit without that order is an error
-/// naming it: no other order stands in.
+/// hunt order for it, `ff_hunt_NN`, then make it aware of every living
+/// player ([`see_players`]), so it goes for them as it is placed and again
+/// each time it is ordered. A kit without that order is an error naming
+/// it: no other order stands in.
 pub async fn hunt(cx: &Cx, kit: &KitLayout, slot: u8, base: u8) -> anyhow::Result<()> {
     let squad = squad_index(kit, slot)?;
     let order = kit
@@ -768,7 +808,7 @@ pub async fn hunt(cx: &Cx, kit: &KitLayout, slot: u8, base: u8) -> anyhow::Resul
             .ecx(u32::from(order)),
     )
     .await?;
-    Ok(())
+    see_players(cx, squad).await
 }
 
 /// Make a slot's squad an ally: its actors join the engine team `team`
