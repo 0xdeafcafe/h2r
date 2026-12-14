@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use structure_import::Options;
+use structure_import::level::ExportOptions;
 
 use super::App;
 use super::problems::Problem;
@@ -46,7 +47,14 @@ pub struct ExportSummary {
     /// The structure's tag path.
     pub bsp: String,
     pub meshes: usize,
+    /// The scene's triangles, drawn and collision together.
     pub triangles: usize,
+    /// Triangles of the drawn geometry.
+    pub drawn_triangles: usize,
+    /// Triangles of the collision geometry.
+    pub collision_triangles: usize,
+    /// Portals the export carried.
+    pub portals: usize,
     pub materials: usize,
     pub pictures: usize,
     pub bytes: usize,
@@ -230,7 +238,13 @@ impl App {
 
     /// Write structure BSP `bsp` of the open map to `file` as a GLB. The
     /// map is read from its file on disk, so unsaved edits are not in it.
-    pub fn export_structure(&mut self, file: &Path, bsp: usize) -> Result<ExportSummary, StructureError> {
+    /// `opts` picks the collision geometry and the portals.
+    pub fn export_structure(
+        &mut self,
+        file: &Path,
+        bsp: usize,
+        opts: &ExportOptions,
+    ) -> Result<ExportSummary, StructureError> {
         if !file.extension().is_some_and(|e| e.eq_ignore_ascii_case("glb")) {
             return Err(Invalid(format!("file: must end in .glb, not {}", file.display())));
         }
@@ -247,7 +261,7 @@ impl App {
         let mut raw = scenario_edit::geometry::RawFiles::open(&source)
             .map_err(|e| Failed(format!("reading the map's resources: {e}")))?;
         let mut files = scenario_edit::scene::resource_files(&source);
-        let out = structure_import::level::export(&mut map, &mut raw, &mut files, bsp).map_err(|e| {
+        let out = structure_import::level::export(&mut map, &mut raw, &mut files, bsp, opts).map_err(|e| {
             let msg = e.to_string();
             if msg.contains("structure") && msg.contains(" of the scenario's ") {
                 Invalid(format!("bsp: {msg}"))
@@ -262,6 +276,9 @@ impl App {
             bsp: out.bsp,
             meshes: out.scene.meshes.len(),
             triangles: out.scene.triangles(),
+            drawn_triangles: out.drawn_triangles,
+            collision_triangles: out.collision_triangles,
+            portals: out.portals,
             materials: out.scene.materials.len(),
             pictures: out.scene.materials.iter().filter(|m| m.picture.is_some()).count(),
             bytes: bytes.len(),
@@ -305,11 +322,11 @@ mod tests {
     #[test]
     fn an_export_checks_its_file_before_the_map() {
         let mut app = App::new();
-        assert!(matches!(app.export_structure(Path::new("level.obj"), 0), Err(Invalid(_))));
+        assert!(matches!(app.export_structure(Path::new("level.obj"), 0, &ExportOptions::default()), Err(Invalid(_))));
         assert!(matches!(
-            app.export_structure(Path::new("/no/such/folder/level.glb"), 0),
+            app.export_structure(Path::new("/no/such/folder/level.glb"), 0, &ExportOptions::default()),
             Err(Invalid(_))
         ));
-        assert!(matches!(app.export_structure(Path::new("level.glb"), 0), Err(NoDocument(_))));
+        assert!(matches!(app.export_structure(Path::new("level.glb"), 0, &ExportOptions::default()), Err(NoDocument(_))));
     }
 }

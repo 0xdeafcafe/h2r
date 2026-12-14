@@ -84,6 +84,8 @@ fn an_export_needs_an_open_map_and_a_glb_path() {
         json!({}),
         json!({"file": t.path("level.obj").display().to_string()}),
         json!({"file": t.path("nowhere").join("level.glb").display().to_string()}),
+        json!({"file": glb, "collision": "no"}),
+        json!({"file": glb, "portals": 1}),
     ] {
         assert_eq!(
             code_of(api.call(&mut app, m::STRUCTURE_EXPORT, params.clone())),
