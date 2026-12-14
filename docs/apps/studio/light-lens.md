@@ -60,7 +60,7 @@ page's subject; every value is dragged, none is typed into a box
 | Lightmaps | the lightmap dials |
 | Bake | [Bake](#bake) and [Recipe](#recipe) |
 | More | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
-| Foot | one quiet line: what the last change said, else whether the environment is saved and where it is kept (`ui::light_env::foot`) |
+| Foot | one quiet line: whether the environment is saved, from the draft against the saved doc (`EnvState::status_word`: **Saved**, **Preview · unsaved** while a live change is in no file even where a saved file exists, or **The game's own**) and where it is kept, or what the last change said (`ui::light_env::foot`). The time bar's clock says **Preview · unsaved** too, at once (`viewport::daylight`). Quit, Restart and a map change ask before the change is lost ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit") |
 
 A dial with no value is not drawn; a section with none to draw says
 **Nothing to tune here** once, as one quiet line.

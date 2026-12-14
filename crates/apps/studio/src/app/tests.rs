@@ -1404,6 +1404,11 @@ fn tag_bookmarks_survive_restart_and_scope_visits_by_source_and_level() {
     assert!(again.saved_tags(true).iter().all(|&t| t != id));
 }
 
+/// The rows of the unsaved-edits list the held action shows.
+fn pending_labels(app: &App) -> Vec<String> {
+    app.pending_list().map(|l| l.edits.iter().map(|e| e.label(app)).collect()).unwrap_or_default()
+}
+
 #[test]
 fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     let t = Temp::new("exit-drafts");
@@ -1418,7 +1423,7 @@ fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     assert!(!app.should_quit());
     app.dispatch(Action::RestartStudio);
     assert_eq!(app.pending(), Some(&Action::RestartStudio));
-    assert!(app.pending_drafts().unwrap().iter().any(|name| name.contains("paint")));
+    assert!(pending_labels(&app).iter().any(|name| name.contains("paint")));
     app.resolve(Answer::Cancel);
     assert!(!app.should_quit());
     app.pixels_open("ui/paint", None).unwrap();
@@ -1430,14 +1435,14 @@ fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     font.set_metrics(u16::from(b'A'), Some(6), None, None).unwrap();
     app.font_edit.open = Some(font);
     app.dispatch(Action::Quit);
-    assert_eq!(app.pending_drafts().unwrap(), ["Font · test-8"]);
+    assert_eq!(pending_labels(&app), ["Font · test-8"]);
     app.resolve(Answer::Cancel);
     assert!(app.font_edit.open.as_ref().unwrap().unsaved());
     app.dispatch(Action::Quit);
     app.rules.text.push_str(" changed");
     app.resolve(Answer::Discard);
     assert!(!app.should_quit(), "a new draft needs a fresh confirmation");
-    assert_eq!(app.pending_drafts().unwrap().len(), 2);
+    assert_eq!(pending_labels(&app).len(), 2);
     app.resolve(Answer::Discard);
     assert!(app.should_quit());
 }
@@ -1514,4 +1519,25 @@ fn other_dirty_editors_are_named_in_the_prompt_list() {
     move_flag(&mut app, x);
     assert!(app.other_dirty_names(ToolKind::Scenario).is_empty());
     assert_eq!(app.other_dirty_names(ToolKind::Playlists), ["example".to_string()]);
+}
+
+#[test]
+fn a_cross_editor_undo_brings_its_owner_forward_and_redo_runs_there() {
+    use super::commands::MenuCommand;
+    let t = Temp::new("edit-owner-forward");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x0 = flag_x(&app);
+    move_flag(&mut app, x0 + 5.0);
+    app.tool = ToolKind::Hud;
+    // The menus name the editor behind the one in front.
+    assert_eq!(MenuCommand::Undo.item(&app).title(), "Undo in example");
+    app.dispatch(Action::Undo);
+    assert_eq!(flag_x(&app), x0);
+    assert_eq!(app.tool, ToolKind::Scenario, "the map comes to the front with its step");
+    assert_eq!(app.status().map(|s| s.text().to_owned()).as_deref(), Some("Undid in example"));
+    assert_eq!(MenuCommand::Redo.item(&app).title(), "Redo in example");
+    app.dispatch(Action::Redo);
+    assert!((flag_x(&app) - (x0 + 5.0)).abs() < 1e-6, "Redo works from the owner in front");
 }

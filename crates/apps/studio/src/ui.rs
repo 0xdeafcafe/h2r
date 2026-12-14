@@ -72,6 +72,7 @@ mod package;
 mod package_bar;
 mod bring;
 mod patches;
+mod pending_edits;
 mod perf_overlay;
 mod pixels;
 mod play;
@@ -2001,27 +2002,9 @@ impl Studio {
             ui.open_popup(UNSAVED);
         }
         if let Some(_m) = controls::auto_dialog(ui, UNSAVED, None) {
-            if let Some(drafts) = app.pending_drafts() {
-                let restart = matches!(app.pending(), Some(Action::RestartStudio));
-                let width = controls::dialog_width(ui, 420.0);
-                ui.text("These drafts have unsaved changes.");
-                theme::bounded_list(ui, "##quit-drafts", width, theme::row_h(), drafts.len(), 8, || {
-                    for name in drafts {
-                        controls::note(ui, name, Some(theme::TEXT));
-                    }
-                });
-                let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-                ui.text_disabled("Cancel to save them in their editors.");
-                drop(wrap);
-                let label = if restart { "Discard and restart" } else { "Discard and quit" };
-                let (cancel, discard) = controls::action_group(ui, |row| {
-                    (row.ghost("Cancel", "quit-drafts-cancel"), row.button(label, theme::ButtonKind::Danger))
-                });
-                if cancel || ui.is_key_pressed(Key::Escape) {
-                    app.resolve(Answer::Cancel);
-                } else if discard {
-                    app.resolve(Answer::Discard);
-                }
+            // An exit or a map change: every unsaved edit, one list.
+            if app.pending_list().is_some() {
+                pending_edits::draw(ui, app);
                 if app.pending().is_none() {
                     ui.close_current_popup();
                 }
@@ -2223,8 +2206,8 @@ fn menu_action(
 ) {
     let item = command.item(app);
     let label = match icon {
-        Some(icon) => format!("{icon} {}", item.label),
-        None => item.label.to_owned(),
+        Some(icon) => format!("{icon} {}", item.title()),
+        None => item.title(),
     };
     if ui.menu_item_enabled_selected_with_shortcut(
         label,

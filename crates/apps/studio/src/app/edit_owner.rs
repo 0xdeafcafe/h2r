@@ -141,8 +141,13 @@ impl App {
     }
 
     /// Take one step from the owner of `undo`, or say why there is none.
+    /// A step from an editor behind the one in front brings that editor
+    /// forward, so the change is in sight, and says whose step it was
+    /// ("Undid in ascension").
     pub(super) fn edit_run(&mut self, undo: bool) {
-        match self.edit_owner(undo) {
+        let owner = self.edit_owner(undo);
+        let behind = owner.filter(|o| !self.edit_chain().contains(o));
+        match owner {
             Some(EditOwner::Doc(doc)) => self.undo_redo_doc(doc, undo),
             Some(EditOwner::Water) => {
                 self.water_undo_redo(undo);
@@ -152,6 +157,23 @@ impl App {
             }
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
+        }
+        if let Some(owner) = behind {
+            self.bring_owner_forward(owner);
+            let name = self.edit_owner_name(owner);
+            self.info(format!("{} in {name}", if undo { "Undid" } else { "Redid" }));
+        }
+    }
+
+    /// Put `owner`'s editor in front, by the route opening it takes.
+    fn bring_owner_forward(&mut self, owner: EditOwner) {
+        match owner {
+            EditOwner::Doc(doc) => self.focus_tab(doc),
+            EditOwner::Water => self.bring_tool_forward(ToolKind::Scenario),
+            EditOwner::Environment => {
+                self.choose_level_tab(super::level_tab::LevelTab::Environment);
+            }
+            EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
     }
 

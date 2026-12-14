@@ -57,6 +57,7 @@ pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
 pub mod string_drafts;
+pub mod pending_edits;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -800,11 +801,11 @@ impl Action {
     }
 }
 
-/// Tool saves have a shared command. Independent drafts are saved by
-/// their own editors and can only be discarded together on exit.
+/// Tool saves have a shared command; an exit or a map change asks about
+/// every unsaved edit it drops in one list (`app/pending_edits.rs`).
 enum Unsaved {
     Tool(ToolKind),
-    Drafts(Vec<String>),
+    List(pending_edits::PendingList),
 }
 
 /// The answer to the unsaved-changes prompt.
@@ -1435,13 +1436,6 @@ impl App {
         }
     }
 
-    pub(crate) fn pending_drafts(&self) -> Option<&[String]> {
-        match &self.pending {
-            Some((_, Unsaved::Drafts(names))) => Some(names),
-            _ => None,
-        }
-    }
-
     /// Drafts can outlive their tabs. Ask about all of them, including
     /// documents outside the current map or the selected editor.
     fn unsaved_drafts(&self) -> Vec<String> {
@@ -1644,16 +1638,14 @@ impl App {
     /// Run an action. One that would drop unsaved edits is held instead,
     /// and [`Self::pending`] asks the user ([`Self::resolve`]).
     pub fn dispatch(&mut self, action: Action) {
+        // Every edit an exit or a map change drops, in one list.
+        if let Some(list) = self.pending_list_for(&action) {
+            self.pending = Some((action, Unsaved::List(list)));
+            return;
+        }
         if let Some(tool) = action.discards(self) {
             self.pending = Some((action, Unsaved::Tool(tool)));
             return;
-        }
-        if matches!(action, Action::Quit | Action::RestartStudio) {
-            let names = self.unsaved_drafts();
-            if !names.is_empty() {
-                self.pending = Some((action, Unsaved::Drafts(names)));
-                return;
-            }
         }
         self.run(action);
     }
@@ -1667,14 +1659,7 @@ impl App {
         };
         let tool = match owner {
             Unsaved::Tool(tool) => tool,
-            Unsaved::Drafts(names) => {
-                if answer == Answer::Discard && action.discards(self).is_none() && names == self.unsaved_drafts() {
-                    self.run(action);
-                } else if answer != Answer::Cancel {
-                    self.dispatch(action);
-                }
-                return;
-            }
+            Unsaved::List(list) => return self.resolve_list(action, list, answer),
         };
         if matches!(answer, Answer::Save)
             && self.edits.uses_target()

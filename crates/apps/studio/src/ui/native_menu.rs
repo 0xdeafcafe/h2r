@@ -201,7 +201,7 @@ fn key_text(app: &App, entry: Entry) -> String {
 fn title(app: &App, entry: Entry) -> String {
     match entry {
         Entry::Window(item) => item.info().2.to_owned(),
-        Entry::Command(c) => c.item(app).label.to_owned(),
+        Entry::Command(c) => c.item(app).title(),
         Entry::RulesFind => "Find".to_owned(),
         Entry::RulesSelectAll => "Select All".to_owned(),
         Entry::Clip(K::Cut) => "Cut".to_owned(),
