@@ -255,7 +255,7 @@ fn structure_command(app: &mut App, dialogs: bool, item: WindowItem) {
             if file.extension().is_none() {
                 file.set_extension("glb");
             }
-            match app.export_structure(&file, 0) {
+            match app.export_structure(&file, 0, &structure_import::level::ExportOptions::default()) {
                 Ok(out) => app.info(format!(
                     "wrote {}: {} meshes, {} triangles, {} materials",
                     out.file.display(),

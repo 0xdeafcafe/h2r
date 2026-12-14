@@ -872,6 +872,75 @@ cargo.rust_library(
 )
 
 http_archive(
+    name = "arboard-3.7.0.crate",
+    sha256 = "aeb9553e62312c8756a5979254fc6d7da8bbeb5986a1e17037fab932f7037917",
+    strip_prefix = "arboard-3.7.0",
+    urls = ["https://static.crates.io/crates/arboard/3.7.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "arboard-3",
+    srcs = [":arboard-3.7.0.crate"],
+    crate = "arboard",
+    crate_root = "arboard-3.7.0.crate/src/lib.rs",
+    edition = "2021",
+    env = {
+        "CARGO_CRATE_NAME": "arboard",
+        "CARGO_MANIFEST_DIR": "arboard-3.7.0.crate",
+        "CARGO_PKG_AUTHORS": "",
+        "CARGO_PKG_DESCRIPTION": "Image and text handling for the OS clipboard.",
+        "CARGO_PKG_NAME": "arboard",
+        "CARGO_PKG_REPOSITORY": "https://github.com/1Password/arboard",
+        "CARGO_PKG_VERSION": "3.7.0",
+        "CARGO_PKG_VERSION_MAJOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "7",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    platform = {
+        "linux-arm64": dict(
+            deps = [
+                ":log-0.4",
+                ":parking_lot-0.12",
+                ":percent-encoding-2",
+                ":x11rb-0.13",
+            ],
+        ),
+        "linux-x86_64": dict(
+            deps = [
+                ":log-0.4",
+                ":parking_lot-0.12",
+                ":percent-encoding-2",
+                ":x11rb-0.13",
+            ],
+        ),
+        "macos-arm64": dict(
+            deps = [
+                ":objc2-0.6",
+                ":objc2-app-kit-0.3",
+                ":objc2-foundation-0.3",
+            ],
+        ),
+        "macos-x86_64": dict(
+            deps = [
+                ":objc2-0.6",
+                ":objc2-app-kit-0.3",
+                ":objc2-foundation-0.3",
+            ],
+        ),
+        "windows-msvc": dict(
+            deps = [
+                ":clipboard-win-5",
+                ":log-0.4",
+                ":windows-sys-0.52",
+            ],
+        ),
+    },
+    visibility = [],
+)
+
+http_archive(
     name = "arc-swap-1.9.5.crate",
     sha256 = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5",
     strip_prefix = "arc-swap-1.9.5",
@@ -3174,6 +3243,38 @@ cargo.rust_library(
         "CARGO_PKG_VERSION_PRE": "",
     },
     visibility = [],
+)
+
+http_archive(
+    name = "clipboard-win-5.4.3.crate",
+    sha256 = "052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a",
+    strip_prefix = "clipboard-win-5.4.3",
+    urls = ["https://static.crates.io/crates/clipboard-win/5.4.3/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "clipboard-win-5",
+    srcs = [":clipboard-win-5.4.3.crate"],
+    crate = "clipboard_win",
+    crate_root = "clipboard-win-5.4.3.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "clipboard_win",
+        "CARGO_MANIFEST_DIR": "clipboard-win-5.4.3.crate",
+        "CARGO_PKG_AUTHORS": "Douman <douman@gmx.se>",
+        "CARGO_PKG_DESCRIPTION": "Provides simple way to interact with Windows clipboard.",
+        "CARGO_PKG_NAME": "clipboard-win",
+        "CARGO_PKG_REPOSITORY": "https://github.com/DoumanAsh/clipboard-win",
+        "CARGO_PKG_VERSION": "5.4.3",
+        "CARGO_PKG_VERSION_MAJOR": "5",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "3",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
+    deps = [":error-code-3"],
 )
 
 http_archive(
@@ -6000,12 +6101,14 @@ cargo.rust_library(
     },
     features = [
         "default",
+        "system-clipboard",
         "test-engine",
         "wasm",
         "wasm-font-atlas-experimental",
     ],
     visibility = [],
     deps = [
+        ":arboard-3",
         ":bitflags-2",
         ":dear-imgui-sys-0.23",
         ":parking_lot-0.13",
@@ -7397,6 +7500,37 @@ cargo.rust_library(
     ],
     visibility = [],
     deps = [":libc-0.2"],
+)
+
+http_archive(
+    name = "error-code-3.4.0.crate",
+    sha256 = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7",
+    strip_prefix = "error-code-3.4.0",
+    urls = ["https://static.crates.io/crates/error-code/3.4.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "error-code-3",
+    srcs = [":error-code-3.4.0.crate"],
+    crate = "error_code",
+    crate_root = "error-code-3.4.0.crate/src/lib.rs",
+    edition = "2018",
+    env = {
+        "CARGO_CRATE_NAME": "error_code",
+        "CARGO_MANIFEST_DIR": "error-code-3.4.0.crate",
+        "CARGO_PKG_AUTHORS": "Douman <douman@gmx.se>",
+        "CARGO_PKG_DESCRIPTION": "Error code",
+        "CARGO_PKG_NAME": "error-code",
+        "CARGO_PKG_REPOSITORY": "https://github.com/DoumanAsh/error-code",
+        "CARGO_PKG_VERSION": "3.4.0",
+        "CARGO_PKG_VERSION_MAJOR": "3",
+        "CARGO_PKG_VERSION_MINOR": "4",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = ["std"],
+    visibility = [],
 )
 
 http_archive(
@@ -15193,6 +15327,8 @@ cargo.rust_library(
         "NSImage",
         "NSOpenPanel",
         "NSPanel",
+        "NSPasteboard",
+        "NSPasteboardItem",
         "NSPopUpButton",
         "NSResponder",
         "NSRunningApplication",
@@ -15203,6 +15339,7 @@ cargo.rust_library(
         "alloc",
         "bitflags",
         "block2",
+        "objc2-core-graphics",
         "objc2-uniform-type-identifiers",
         "std",
     ],
@@ -15211,6 +15348,7 @@ cargo.rust_library(
         ":bitflags-2",
         ":block2-0.6",
         ":objc2-0.6",
+        ":objc2-core-graphics-0.3",
         ":objc2-foundation-0.3",
         ":objc2-uniform-type-identifiers-0.3",
     ],
@@ -15556,13 +15694,19 @@ cargo.rust_library(
         "CGColor",
         "CGColorSpace",
         "CGContext",
+        "CGDirectDisplay",
+        "CGEventTypes",
+        "CGFont",
+        "CGImage",
         "CGPath",
         "alloc",
+        "bitflags",
         "objc2",
         "std",
     ],
     visibility = [],
     deps = [
+        ":bitflags-2",
         ":objc2-0.6",
         ":objc2-core-foundation-0.3",
     ],
@@ -29405,10 +29549,14 @@ cargo.rust_library(
         "Win32_Graphics_Gdi",
         "Win32_Media",
         "Win32_Security",
+        "Win32_Storage",
+        "Win32_Storage_FileSystem",
         "Win32_System",
         "Win32_System_Com",
         "Win32_System_Com_StructuredStorage",
+        "Win32_System_DataExchange",
         "Win32_System_LibraryLoader",
+        "Win32_System_Memory",
         "Win32_System_Ole",
         "Win32_System_SystemInformation",
         "Win32_System_SystemServices",

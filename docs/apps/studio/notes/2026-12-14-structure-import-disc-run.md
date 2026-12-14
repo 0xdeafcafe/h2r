@@ -8,10 +8,10 @@ Measured 2026-12-14 on the development Mac. Base `fd14990760`. The design is
 ```sh
 H2_DISC=disc/halo2.iso H2_STRUCTURE_OUT=/some/folder \
   cargo xtask test -p starter-map -p content-kit -p collision-build -p structure-import \
-  --disc -E 'binary(structure_disc)'
+  --disc -E 'package(starter-map) & binary(disc)'
 ```
 
-`crates/tools/starter-map/tests/structure_disc.rs` holds both tests.
+`crates/tools/starter-map/tests/disc.rs` holds both tests.
 `H2_STRUCTURE_OUT` keeps the log and the GLB files; keep it outside the
 repository, since one of the files is a level of the disc.
 

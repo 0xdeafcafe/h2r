@@ -253,3 +253,18 @@ fn stage_blocks_are_the_encoded_blocks_by_name() {
         c.bsp
     );
 }
+
+#[test]
+fn a_structure_takes_references_past_sixteen_bits() {
+    let past = 0x1_0000;
+    assert!(matches!(
+        Limits::HALO2.check("2D reference", past),
+        Err(Error::TooBig { what: "2D reference", value: 0x1_0000, max: 0xffff })
+    ));
+    assert!(Limits::STRUCTURE.check("2D reference", past).is_ok());
+    let last = tags::collision::LEAF_FIRST_LIMIT as usize - 1;
+    assert!(Limits::STRUCTURE.check("2D reference", last).is_ok());
+    assert!(Limits::STRUCTURE.check("2D reference", last + 1).is_err());
+    // The other limits are Halo 2's.
+    assert_eq!(Limits { refs: 0xffff, ..Limits::STRUCTURE }, Limits::HALO2);
+}

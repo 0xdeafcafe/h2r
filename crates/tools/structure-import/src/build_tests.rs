@@ -697,6 +697,8 @@ fn zoned_of(b: &Built) -> Zoned {
         clusters: z.clusters,
         portals: Vec::new(),
         idle: Vec::new(),
+        facing: Vec::new(),
+        behind: Vec::new(),
     }
 }
 
@@ -788,4 +790,262 @@ fn a_collision_past_a_limit_says_what_to_do() {
     assert!(text.contains("`!` (drawn only)") && text.contains("`@` (collision only)"), "{text}");
     let Error::Build(text) = compile_error(&collision_build::Error::Empty) else { panic!() };
     assert_eq!(text, "collision does not compile: no polygon is left to compile");
+}
+
+// A collision mesh.
+
+/// `m` renamed `name`.
+fn named(mut m: SceneMesh, name: &str) -> SceneMesh {
+    m.name = name.into();
+    m
+}
+
+/// `m` without the ceiling's two triangles.
+fn without_ceiling(mut m: SceneMesh) -> SceneMesh {
+    m.triangles.remove(CEILING * 2);
+    m.triangles.remove(CEILING * 2);
+    m
+}
+
+fn build_scene(materials: &[&str], meshes: Vec<SceneMesh>) -> Built {
+    build(&scene_of(materials, meshes), &Options::default(), &any_shader).unwrap()
+}
+
+#[test]
+fn a_collision_mesh_is_named_collision() {
+    for yes in ["collision", "Collision", "COLLISION.001", " collision "] {
+        assert!(is_collision_mesh(yes), "{yes}");
+    }
+    for no in ["collisions", "collision_2", "my collision", "collision.01", "room", ""] {
+        assert!(!is_collision_mesh(no), "{no}");
+    }
+}
+
+#[test]
+fn drawn_faces_of_other_meshes_do_not_collide() {
+    let collision = named(without_ceiling(room(walls())), "collision");
+    let b = build_scene(&["wall"], vec![room(walls()), collision]);
+    let r = &b.report;
+    assert_eq!(r.collision_meshes, 1);
+    // The room's six faces are drawn; only the collision mesh's five collide.
+    assert_eq!(r.faces, 6);
+    assert_eq!(r.collision_polygons, 5);
+    assert!(r.notes.iter().any(|n| n.starts_with("collision comes from the `collision` mesh")), "{:?}", r.notes);
+    // The collision mesh has no coordinates and is not drawn: no note for it.
+    assert!(r.notes.iter().all(|n| !n.contains("(collision)")), "{:?}", r.notes);
+}
+
+#[test]
+fn collision_faces_are_not_drawn() {
+    let b = build_scene(&["wall"], vec![without_ceiling(room(walls())), named(room(walls()), "collision")]);
+    assert_eq!(b.report.faces, 5);
+    assert_eq!(b.report.drawn_triangles, 10);
+    assert_eq!(b.report.collision_polygons, 6);
+}
+
+#[test]
+fn collision_faces_collide_as_named() {
+    let drawn = room(walls());
+    let b = build_scene(&["wall", "lid@"], vec![drawn.clone(), named(room(with_ceiling(1)), "collision")]);
+    assert_eq!(b.report.invisible, 1);
+    assert_eq!(surfaces_with(&b, 0x02), 1);
+    assert_eq!(b.report.faces, 6);
+    let b = build_scene(&["wall", "lid"], vec![drawn.clone(), named(room(with_ceiling(1)), "collision")]);
+    assert_eq!(b.report.invisible, 0);
+    assert_eq!(surfaces_with(&b, 0x02), 0);
+    // A `!` face of the collision mesh is dropped.
+    let b = build_scene(&["wall", "lid!"], vec![drawn, named(room(with_ceiling(1)), "collision")]);
+    assert_eq!(b.report.collision_polygons, 5);
+    assert_eq!(b.report.dropped.get("collision face marked `!`"), Some(&2), "{:?}", b.report.dropped);
+}
+
+#[test]
+fn a_duplicate_suffix_still_names_the_collision_mesh() {
+    let b = build_scene(&["wall"], vec![room(walls()), named(without_ceiling(room(walls())), "Collision.001")]);
+    assert_eq!(b.report.collision_meshes, 1);
+    assert_eq!((b.report.faces, b.report.collision_polygons), (6, 5));
+}
+
+#[test]
+fn without_a_collision_mesh_nothing_changes() {
+    let one = built(&["wall", "lid@"], with_ceiling(1));
+    let two = build_scene(&["wall", "lid@"], vec![named(room(with_ceiling(1)), "collisions")]);
+    assert_eq!(two.report.collision_meshes, 0);
+    assert_eq!(one.brushed, two.brushed);
+    assert_eq!((two.report.faces, two.report.collision_polygons), (5, 6));
+}
+
+#[test]
+fn a_mesh_with_no_drawn_face_has_no_coordinates_note() {
+    let mut portals = named(room(with_ceiling(1)), "portals");
+    portals.triangles = portals.triangles[CEILING * 2..CEILING * 2 + 2].to_vec();
+    let b = build_scene(&["wall", "+portal"], vec![without_ceiling(room(walls())), portals]);
+    assert_eq!(b.report.portal_faces, 1);
+    let n = &b.report.notes;
+    assert!(n.iter().any(|n| n.starts_with("mesh 0 (room): no texture coordinates")), "{n:?}");
+    assert!(n.iter().all(|n| !n.contains("(portals)")), "{n:?}");
+}
+
+#[test]
+fn an_unresolved_material_says_whether_it_is_drawn_or_only_collides() {
+    let scene = scene_of(&["wall", "mystery", "hidden@"], vec![room([Some(0), Some(0), Some(1), Some(2), Some(0), Some(0)])]);
+    let shader = |n: &str| (n == "wall").then(|| key(n));
+    let b = build(&scene, &Options::default(), &shader).unwrap();
+    assert_eq!(
+        b.report.problems,
+        vec![
+            "material mystery: no shader of that name in the base and no picture; drawn with the dev ruler".to_string(),
+            "material hidden@: no shader of that name in the base; its collision is the default material".to_string(),
+        ]
+    );
+}
+
+// Sealed pockets.
+
+/// The six faces of the box `lo..hi` of material `m`, facing in.
+fn closed_box(lo: [f32; 3], hi: [f32; 3], m: u32) -> Vec<Quad> {
+    (0..3)
+        .flat_map(|a| [(rect(a, lo[a], true, lo, hi), m), (rect(a, hi[a], false, lo, hi), m)])
+        .collect()
+}
+
+#[test]
+fn a_box_through_the_floor_leaves_two_rooms() {
+    // A two-sided box through the floor of room 0: its inside, above and
+    // under the floor, is sealed from both rooms and holds drawn faces.
+    const M_CRATE: u32 = 6;
+    let materials = [ROOM_MATERIALS.as_slice(), ["crate%"].as_slice()].concat();
+    let mut quads = two_rooms([M_WALL; 2]);
+    quads.push(door_portal(M_PORTAL));
+    quads.extend(closed_box([1.0, 1.0, -0.5], [2.0, 2.0, 1.0], M_CRATE));
+    // A portal across the box under the floor: it parts the pocket in two
+    // and names only its halves, which are no rooms.
+    quads.push((rect(0, 1.5, true, [0.0, 1.0, -0.5], [0.0, 2.0, 0.0]), M_PORTAL));
+    let b = build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds");
+    let r = &b.report;
+    let z = b.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, z.portals.len()), (2, 1), "{:?}", r.problems);
+    assert_eq!((r.clusters, r.portals), (2, 1));
+    assert!(r.clusters_folded >= 1, "the box's inside above the floor folds");
+    // Under the floor, inside the box, is open (a pocket the portal parts)
+    // or solid (the floor's node decides it, the portal is dropped), as the
+    // tree falls; either way it is no room.
+    assert!(r.pockets >= 1 || r.idle_portals == 1, "{} pockets, {} idle: {:?}", r.pockets, r.idle_portals, r.problems);
+    let note = format!("{} sealed pockets with drawn faces joined the nearest room", r.clusters_folded);
+    assert!(r.notes.contains(&note), "{:?}", r.notes);
+    assert!(z.face.iter().all(|&c| c < 2), "{:?}", z.face);
+    assert!(z.leaves.iter().all(|&c| c < 2));
+    assert_ne!(room_at(&b, room_centre(0)), room_at(&b, room_centre(1)));
+    assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
+}
+
+#[test]
+fn a_sealed_room_with_no_portal_folds_into_the_other() {
+    // Two closed rooms side by side, and a portal floating in the first
+    // that joins nothing: one room holds every face.
+    let mut quads = Vec::new();
+    for i in 0..2 {
+        let [x0, x1] = room_x(i);
+        quads.extend(closed_box([x0, 0.0, 0.0], [x1, ROOM, 3.0], M_WALL));
+    }
+    quads.push((rect(0, 2.0, true, [0.0, 1.0, 0.5], [0.0, 3.0, 2.5]), M_PORTAL));
+    let b = build_rooms(&quads);
+    let r = &b.report;
+    let z = b.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, z.portals.len()), (1, 0));
+    assert_eq!(r.clusters_folded, 1);
+    assert!(r.notes.contains(&"1 sealed pockets with drawn faces joined the nearest room".to_string()), "{:?}", r.notes);
+    assert!(z.face.iter().all(|&c| c == 0));
+    assert!(z.leaves.iter().all(|&c| c == 0));
+}
+
+#[test]
+fn a_folded_cluster_takes_the_room_of_the_nearest_face() {
+    let face = |x: f32| Face {
+        normal: [0.0, 0.0, 1.0],
+        points: vec![[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 1.0, 0.0]],
+        uvs: vec![[0.0; 2]; 3],
+        surface: Surface::Ruler,
+        bay: 0,
+    };
+    let faces = [face(0.0), face(10.0), face(9.0), face(1.0), face(20.0)];
+    // Clusters 0 and 1 kept; 2 and 3 not, 4 has no face.
+    let clusters = [0u16, 1, 2, 3, 2];
+    let kept = [true, true, false, false, false];
+    let (host, folded) = fold(&kept, &faces, &clusters);
+    // Cluster 2's first face (x 9) is nearest the face at x 10 (cluster 1);
+    // cluster 3's (x 1) the face at x 0 (cluster 0).
+    assert_eq!(host, [0, 1, 1, 0, 0]);
+    assert_eq!(folded, 2);
+}
+
+/// The six faces of the box `lo..hi` of material `m`, facing out.
+fn solid_box(lo: [f32; 3], hi: [f32; 3], m: u32) -> Vec<Quad> {
+    (0..3)
+        .flat_map(|a| [(rect(a, lo[a], false, lo, hi), m), (rect(a, hi[a], true, lo, hi), m)])
+        .collect()
+}
+
+#[test]
+fn a_crate_through_the_floor_cuts_no_face() {
+    // A one-sided crate through the floor of room 0: its inside is solid
+    // or a pocket, so nothing is cut to split off a piece in it.
+    const M_CRATE: u32 = 6;
+    let materials = [ROOM_MATERIALS.as_slice(), ["crate"].as_slice()].concat();
+    let mut plain = two_rooms([M_WALL; 2]);
+    plain.push(door_portal(M_PORTAL));
+    let base = build(&quad_scene(&materials, &plain), &Options::default(), &any_shader).expect("builds");
+    let mut quads = plain.clone();
+    quads.extend(solid_box([1.0, 1.0, -0.5], [2.0, 2.0, 1.0], M_CRATE));
+    let b = build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds");
+    let r = &b.report;
+    let z = b.brushed.zones.as_ref().expect("zones");
+    assert_eq!((r.clusters, r.portals), (2, 1), "{:?}", r.problems);
+    // Only the carpet, at the doorway, is cut, as without the crate.
+    assert_eq!(r.faces_cut, base.report.faces_cut);
+    let carpet = b.brushed.materials.iter().position(|m| *m == Material::Base(key("carpet"))).unwrap() as u16;
+    let pieces: Vec<usize> = (0..b.brushed.material.len()).filter(|&i| b.brushed.material[i] == carpet).collect();
+    assert_eq!(pieces.len(), 2);
+    assert_ne!(z.face[pieces[0]], z.face[pieces[1]]);
+    assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
+}
+
+#[test]
+fn a_portal_naming_a_pocket_makes_no_room() {
+    // Clusters 0 and 1 are rooms; 2 sees only the backs of one-sided
+    // surfaces. Portals join 0 to 1 and 1 to 2.
+    let portal = |source: usize, clusters: [u16; 2]| collision_build::ZonePortal {
+        source,
+        plane: 0,
+        clusters,
+        points: vec![[0.0; 3]; 3],
+    };
+    let z = Zoned {
+        compiled: collision_build::Compiled {
+            bsp: tags::collision::Bsp::default(),
+            surface_source: Vec::new(),
+            report: collision_build::Report::default(),
+        },
+        leaf_cluster: vec![0, 1, 2],
+        clusters: 3,
+        portals: vec![portal(0, [0, 1]), portal(1, [1, 2])],
+        idle: Vec::new(),
+        facing: vec![10.0, 10.0, 1.0],
+        behind: vec![0.0, 0.5, 4.0],
+    };
+    let open = Open::new(&z);
+    assert_eq!(open.pocket, [false, false, true]);
+    let face = |x: f32| Face {
+        normal: [0.0, 0.0, 1.0],
+        points: vec![[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 1.0, 0.0]],
+        uvs: vec![[0.0; 2]; 3],
+        surface: Surface::Ruler,
+        bay: 0,
+    };
+    let faces = [face(0.0), face(10.0)];
+    let found = rooms(&open, &faces, &[0, 1]);
+    assert_eq!(found.count, 2);
+    assert_eq!(found.map[..2], [0, 1]);
+    assert_eq!(found.portals.len(), 1);
+    assert_eq!(found.portals[0].source, 0);
 }
