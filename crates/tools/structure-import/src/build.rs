@@ -17,7 +17,9 @@
 //! `+portal` faces cut the level into rooms (clusters): they are compiled
 //! into the collision as splitters (`collision_build::build_zoned`), each
 //! face goes to its room, cut where it crosses a portal. A level too big
-//! for one room is cut by planes the build adds (`zone`).
+//! for one room is cut by planes the build adds (`zone`). A scene whose
+//! drawn meshes are named `cluster_<n>` (an exported level) has those
+//! rooms instead, each face whole in its mesh's room (`named_zone`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -185,6 +187,22 @@ pub struct Report {
     /// Rooms joined to their lightest neighbour to fit the 512 rooms a
     /// structure holds.
     pub rooms_joined: usize,
+    /// Rooms taken from the names of drawn meshes named `cluster_<n>`:
+    /// when any is so named, its faces are in that room and the collision
+    /// leaves follow them; 0 when the rooms come from the portals alone.
+    pub rooms_named: usize,
+    /// With rooms by name: faces of other meshes given the room of the
+    /// collision leaf beside their middle.
+    pub faces_by_leaf: usize,
+    /// With rooms by name: faces of other meshes in no open leaf, given
+    /// the room of the nearest named face (also in `faces_unplaced`).
+    pub faces_by_nearest: usize,
+    /// With rooms by name: collision leaves with no named face in them,
+    /// given a room through open space from a leaf with one.
+    pub leaves_spread: usize,
+    /// With rooms by name: collision leaves open space joins to no leaf
+    /// with a room, given the room of the nearest named face.
+    pub leaves_nearest: usize,
     /// Meshes named `collision`: when there are any, the collision comes
     /// from them and drawn faces do not collide.
     pub collision_meshes: usize,
@@ -790,6 +808,8 @@ fn partner(
 struct Faces {
     faces: Vec<Face>,
     material: Vec<u16>,
+    /// Per face, the scene mesh it comes from.
+    mesh: Vec<usize>,
     normals: Vec<Vec<[f32; 3]>>,
     joined: usize,
     drawn_triangles: usize,
@@ -797,7 +817,7 @@ struct Faces {
 }
 
 impl Faces {
-    fn push(&mut self, corners: &[Corner], normals: Vec<[f32; 3]>, slot: u16, two_sided: bool) {
+    fn push(&mut self, corners: &[Corner], normals: Vec<[f32; 3]>, slot: u16, two_sided: bool, mesh: usize) {
         let points: Vec<[f32; 3]> = corners.iter().map(|c| c.p).collect();
         let face = Face {
             normal: fan_normal(&points),
@@ -814,16 +834,17 @@ impl Faces {
             back.normal = back.normal.map(|c| -c);
             let back_normals: Vec<[f32; 3]> = normals.iter().rev().map(|n| n.map(|c| -c)).collect();
             self.corners += corners.len();
-            self.add(face, normals, slot);
-            self.add(back, back_normals, slot);
+            self.add(face, normals, slot, mesh);
+            self.add(back, back_normals, slot, mesh);
         } else {
-            self.add(face, normals, slot);
+            self.add(face, normals, slot, mesh);
         }
     }
 
-    fn add(&mut self, face: Face, normals: Vec<[f32; 3]>, slot: u16) {
+    fn add(&mut self, face: Face, normals: Vec<[f32; 3]>, slot: u16, mesh: usize) {
         self.faces.push(face);
         self.material.push(slot);
+        self.mesh.push(mesh);
         self.normals.push(normals);
     }
 }
@@ -847,7 +868,7 @@ fn make_faces(scene: &Scene, world: &World, tris: &[Tri], resolved: &[Resolved])
             } else {
                 face.iter().map(|c| world.normals[mi][c.index as usize]).collect()
             };
-            out.push(face, normals, tri.slot, resolved[tri.res].two_sided);
+            out.push(face, normals, tri.slot, resolved[tri.res].two_sided, mi);
         }
     }
     out
@@ -1446,7 +1467,7 @@ struct Placed {
 }
 
 impl Faces {
-    fn add_piece(&mut self, normal: [f32; 3], p: Piece, slot: u16) {
+    fn add_piece(&mut self, normal: [f32; 3], p: Piece, slot: u16, mesh: usize) {
         self.corners += p.points.len();
         let face = Face {
             normal,
@@ -1455,7 +1476,7 @@ impl Faces {
             surface: Surface::Ruler,
             bay: 0,
         };
-        self.add(face, p.normals, slot);
+        self.add(face, p.normals, slot, mesh);
     }
 }
 
@@ -1547,14 +1568,15 @@ fn place(faces: &Faces, o: &Open) -> Placed {
             normals: faces.normals[i].clone(),
         };
         let slot = faces.material[i];
+        let mesh = faces.mesh[i];
         let shares = o.areas(&f.points, f.normal);
         let Some(best) = largest(&shares) else {
-            out.add_piece(f.normal, whole, slot);
+            out.add_piece(f.normal, whole, slot, mesh);
             cluster.push(None);
             continue;
         };
         if let Some(c) = whole_in(&shares) {
-            out.add_piece(f.normal, whole, slot);
+            out.add_piece(f.normal, whole, slot, mesh);
             cluster.push(Some(c));
             continue;
         }
@@ -1584,7 +1606,7 @@ fn place(faces: &Faces, o: &Open) -> Placed {
             cuts += 1;
         }
         for (p, c) in done {
-            out.add_piece(f.normal, p, slot);
+            out.add_piece(f.normal, p, slot, mesh);
             cluster.push(Some(c));
         }
     }
@@ -1961,8 +1983,10 @@ struct Zoning {
     /// Pocket clusters found.
     pockets: usize,
     joins: Joins,
-    /// The last round's facts.
-    facts: RoundFacts,
+    /// The last round's facts; `None` for rooms by name.
+    facts: Option<RoundFacts>,
+    /// What placing by mesh name did; zero for rooms the flood found.
+    named: NamedFacts,
 }
 
 /// The level compiled with the input portals as splitters, its faces in
@@ -2089,7 +2113,8 @@ fn zone(
                 folded: found.folded,
                 pockets: facts.pockets,
                 joins,
-                facts,
+                facts: Some(facts),
+                named: NamedFacts::default(),
             });
         }
         let worst = over.iter().map(|&r| load[r]).max().unwrap_or(0);
@@ -2135,6 +2160,355 @@ fn zone(
             return Err(too_big);
         }
     }
+}
+
+// Rooms by name.
+
+/// The start of a drawn mesh's name that says which room it is: an
+/// exported level names each cluster's mesh `cluster_<i>` (`level.rs`).
+const CLUSTER_MESH: &str = "cluster_";
+
+/// The room number of a mesh named exactly `cluster_<decimal>`.
+fn cluster_number(name: &str) -> Option<u64> {
+    let digits = name.strip_prefix(CLUSTER_MESH)?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
+}
+
+/// The rooms the drawn meshes' names give.
+struct Names {
+    /// Per scene mesh, its room: the meshes' numbers numbered densely in
+    /// ascending order. `None` for a mesh of another name or with no drawn
+    /// face.
+    room: Vec<Option<u16>>,
+    /// Per room, the name of its first mesh.
+    mesh: Vec<String>,
+}
+
+/// The rooms of the drawn meshes named `cluster_<n>`; `None` when no drawn
+/// mesh is so named. More names than [`MAX_ROOMS`] is an error.
+fn room_names(scene: &Scene, tris: &[Tri]) -> Result<Option<Names>> {
+    let mut drawn = vec![false; scene.meshes.len()];
+    for t in tris.iter().filter(|t| t.drawn) {
+        drawn[t.mesh] = true;
+    }
+    let numbers: Vec<Option<u64>> = scene
+        .meshes
+        .iter()
+        .zip(&drawn)
+        .map(|(m, &d)| if d { cluster_number(&m.name) } else { None })
+        .collect();
+    let distinct: BTreeSet<u64> = numbers.iter().flatten().copied().collect();
+    if distinct.is_empty() {
+        return Ok(None);
+    }
+    if distinct.len() > MAX_ROOMS {
+        return Err(Error::Build(format!(
+            "{} rooms are named by `{CLUSTER_MESH}<n>` meshes, more than the {MAX_ROOMS} a structure holds: join some of the meshes, or rename them for the portals to find the rooms",
+            distinct.len()
+        )));
+    }
+    let dense: BTreeMap<u64, u16> = distinct.iter().enumerate().map(|(i, &n)| (n, i as u16)).collect();
+    let room: Vec<Option<u16>> = numbers.iter().map(|n| n.map(|n| dense[&n])).collect();
+    let mut mesh = vec![String::new(); distinct.len()];
+    for (m, r) in scene.meshes.iter().zip(&room) {
+        if let Some(r) = r
+            && mesh[usize::from(*r)].is_empty()
+        {
+            mesh[usize::from(*r)] = m.name.clone();
+        }
+    }
+    Ok(Some(Names { room, mesh }))
+}
+
+/// What placing by mesh name did, for the report.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct NamedFacts {
+    /// Rooms from the names; 0 when the flood found the rooms.
+    rooms: usize,
+    /// Faces of other meshes given the room of the leaf beside their
+    /// middle.
+    faces_by_leaf: usize,
+    /// Faces of other meshes in no open leaf, given the nearest named
+    /// face's room.
+    faces_by_nearest: usize,
+    /// Leaves with no named face given a room through open space.
+    leaves_spread: usize,
+    /// Leaves open space joins to no leaf with a room, given the nearest
+    /// named face's room.
+    leaves_nearest: usize,
+}
+
+/// Each face's, leaf's and sky triangle's room by mesh name.
+struct ByName {
+    face: Vec<u16>,
+    leaves: Vec<u16>,
+    sky: Vec<u16>,
+    facts: NamedFacts,
+}
+
+/// Adds `area` to room `r` in `shares`.
+fn add_share(shares: &mut Vec<(u16, f64)>, r: u16, area: f64) {
+    match shares.iter_mut().find(|s| s.0 == r) {
+        Some(s) => s.1 += area,
+        None => shares.push((r, area)),
+    }
+}
+
+/// The room of the leaf just off `c` along `n`, at the first of [`NUDGE`]
+/// that is open.
+fn leaf_nudge(z: &Zoned, leaf_room: &[u16], c: [f32; 3], n: [f32; 3]) -> Option<u16> {
+    NUDGE.iter().find_map(|&d| {
+        let p = std::array::from_fn(|a| c[a] + n[a] * d);
+        collision_build::query::locate(&z.compiled.bsp, p).and_then(|l| leaf_room.get(l).copied())
+    })
+}
+
+/// Rooms by mesh name in the compile `z`:
+///
+/// 1. A face of a `cluster_<n>` mesh is in room n (`mesh_room`).
+/// 2. Each leaf takes the room with the most named-face area in it
+///    ([`Zoned::leaf_areas`]), the lowest on a tie.
+/// 3. A leaf with none takes one breadth first over the open links from
+///    the leaves that have one, each leaf's neighbours in leaf order.
+/// 4. A leaf still without takes the room of the named face nearest the
+///    middle of a link it has (an open link's, else a portal link's);
+///    room 0 with no link.
+/// 5. A face of any other mesh takes the room of the leaf just off its
+///    middle ([`leaf_nudge`]), else the nearest named face's.
+/// 6. A sky triangle takes the room of most of its area, else as 5.
+fn by_name(z: &Zoned, faces: &Faces, mesh_room: &[Option<u16>], sky: &[[[f32; 3]; 3]]) -> ByName {
+    let leaves = z.leaf_cluster.len();
+    let named: Vec<Option<u16>> = faces.mesh.iter().map(|&m| mesh_room.get(m).copied().flatten()).collect();
+    let mut facts = NamedFacts::default();
+
+    let mut shares: Vec<Vec<(u16, f64)>> = vec![Vec::new(); leaves];
+    for (f, r) in faces.faces.iter().zip(&named) {
+        let Some(r) = *r else { continue };
+        for (l, a) in z.leaf_areas(&f.points, f.normal) {
+            if let Some(s) = shares.get_mut(l) {
+                add_share(s, r, a);
+            }
+        }
+    }
+    let mut leaf_room: Vec<Option<u16>> = shares
+        .iter()
+        .map(|s| {
+            s.iter()
+                .copied()
+                .fold(None, |best: Option<(u16, f64)>, x| match best {
+                    Some(b) if b.1 > x.1 || (b.1 == x.1 && b.0 < x.0) => Some(b),
+                    _ => Some(x),
+                })
+                .map(|b| b.0)
+        })
+        .collect();
+
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); leaves];
+    for l in &z.open_links {
+        let [a, b] = l.leaves;
+        if a != b && a < leaves && b < leaves {
+            next[a].push(b);
+            next[b].push(a);
+        }
+    }
+    for n in &mut next {
+        n.sort_unstable();
+        n.dedup();
+    }
+    let mut queue: std::collections::VecDeque<usize> = (0..leaves).filter(|&l| leaf_room[l].is_some()).collect();
+    while let Some(l) = queue.pop_front() {
+        let r = leaf_room[l];
+        for &n in &next[l] {
+            if leaf_room[n].is_none() {
+                leaf_room[n] = r;
+                facts.leaves_spread += 1;
+                queue.push_back(n);
+            }
+        }
+    }
+
+    let near = Near::new(
+        faces
+            .faces
+            .iter()
+            .zip(&named)
+            .filter_map(|(f, r)| (*r).map(|r| (centroid(&f.points), r))),
+    );
+    let mut point: Vec<Option<[f32; 3]>> = vec![None; leaves];
+    for l in &z.open_links {
+        for &x in &l.leaves {
+            if let Some(p) = point.get_mut(x) {
+                p.get_or_insert(l.centre);
+            }
+        }
+    }
+    for c in &z.portal_links {
+        for x in [c.front, c.back] {
+            if let Some(p) = point.get_mut(x) {
+                p.get_or_insert(c.centre);
+            }
+        }
+    }
+    let leaf_room: Vec<u16> = leaf_room
+        .iter()
+        .enumerate()
+        .map(|(l, r)| {
+            r.unwrap_or_else(|| {
+                facts.leaves_nearest += 1;
+                point[l].and_then(|p| near.nearest(p)).unwrap_or(0)
+            })
+        })
+        .collect();
+
+    let face: Vec<u16> = faces
+        .faces
+        .iter()
+        .zip(&named)
+        .map(|(f, r)| {
+            if let Some(r) = *r {
+                return r;
+            }
+            let c = centroid(&f.points);
+            if let Some(r) = leaf_nudge(z, &leaf_room, c, f.normal) {
+                facts.faces_by_leaf += 1;
+                return r;
+            }
+            facts.faces_by_nearest += 1;
+            near.nearest(c).unwrap_or(0)
+        })
+        .collect();
+
+    let sky = sky
+        .iter()
+        .map(|t| {
+            let n = fan_normal(t);
+            let c = centroid(t);
+            let mut sum: Vec<(u16, f64)> = Vec::new();
+            for (l, a) in z.leaf_areas(t, n) {
+                if let Some(&r) = leaf_room.get(l) {
+                    add_share(&mut sum, r, a);
+                }
+            }
+            sum.sort_by_key(|s| s.0);
+            largest(&sum)
+                .map(|s| s.0)
+                .or_else(|| leaf_nudge(z, &leaf_room, c, n))
+                .unwrap_or_else(|| near.nearest(c).unwrap_or(0))
+        })
+        .collect();
+
+    ByName {
+        face,
+        leaves: leaf_room,
+        sky,
+        facts,
+    }
+}
+
+/// The level compiled once with the input portals as splitters, its rooms
+/// the drawn meshes named `cluster_<n>` ([`room_names`], [`by_name`]): no
+/// automatic plane, no face cut, no pocket, no room folded or joined. A
+/// portal is written once per input and pair of different rooms its
+/// portal links join (the leaf behind the node's plane, then the one in
+/// front); an input that joins none is idle. A room over [`ROOM_CAP`] is
+/// refused, naming its mesh.
+fn named_zone(
+    tris: &[Tri],
+    resolved: &[Resolved],
+    materials: usize,
+    faces: Faces,
+    inputs: &[InPortal],
+    names: &Names,
+    t: &mut Vec<Timing>,
+) -> Result<Zoning> {
+    let mut collider = timing::timed(t, "collision", || Collider::new(tris, resolved))?;
+    let input: Vec<Vec<[f32; 3]>> = inputs.iter().map(|p| p.points.clone()).collect();
+    let z = timing::timed(t, "compile", || collider.compile(&input))?;
+    let sky: Vec<[[f32; 3]; 3]> = tris
+        .iter()
+        .filter(|t| t.collides && matches!(resolved[t.res].name.special, Some(Special::Sky(_))))
+        .map(|t| t.pts)
+        .collect();
+    let rooms = names.mesh.len();
+    let mut found = timing::timed(t, "place", || by_name(&z, &faces, &names.room, &sky));
+    found.facts.rooms = rooms;
+    let load = loads(&faces.faces, &found.face, rooms);
+    if let Some(r) = (0..rooms).find(|&r| load[r] > ROOM_CAP) {
+        return Err(Error::Build(format!(
+            "the room of mesh `{}` draws {} corners or indices, more than the {ROOM_CAP} a room holds: split the mesh into more `{CLUSTER_MESH}<n>` meshes with `+portal` faces between them",
+            names.mesh[r], load[r]
+        )));
+    }
+
+    let planes = &z.compiled.bsp.planes;
+    let mut order: Vec<usize> = (0..z.portal_links.len()).collect();
+    order.sort_by_key(|&k| z.portal_links[k].source);
+    let mut joins = vec![false; inputs.len()];
+    let mut seen: BTreeSet<(usize, [u16; 2])> = BTreeSet::new();
+    let mut portals: Vec<RoomPortal> = Vec::new();
+    for k in order {
+        let link = &z.portal_links[k];
+        let (Some(input), Some(plane), Some(&back), Some(&front)) = (
+            inputs.get(link.source),
+            planes.get(link.plane as usize),
+            found.leaves.get(link.back),
+            found.leaves.get(link.front),
+        ) else {
+            continue;
+        };
+        if back == front || !seen.insert((link.source, [back.min(front), back.max(front)])) {
+            continue;
+        }
+        joins[link.source] = true;
+        portals.push(RoomPortal {
+            clusters: [back, front],
+            plane: link.plane,
+            points: z.portal_points.get(link.source).cloned().unwrap_or_else(|| input.points.clone()),
+            flags: portal_flags(input, &resolved[input.res].name, plane.0),
+        });
+    }
+    let idle: Vec<usize> = (0..inputs.len()).filter(|&s| !joins[s]).collect();
+    let why: Vec<(usize, Idle)> = if idle.is_empty() {
+        Vec::new()
+    } else {
+        z.idle_whys().into_iter().filter(|(s, _)| *s < inputs.len() && !joins[*s]).collect()
+    };
+    let mut sky_rooms = Vec::new();
+    if !found.sky.is_empty() {
+        sky_rooms = vec![false; rooms];
+        for &r in &found.sky {
+            if let Some(s) = sky_rooms.get_mut(usize::from(r)) {
+                *s = true;
+            }
+        }
+    }
+    let count = portals.len();
+    let facts = found.facts;
+    Ok(Zoning {
+        collision: timing::timed(t, "finish", || collider.finish(z.compiled.bsp, materials)),
+        zones: Zones {
+            clusters: rooms,
+            face: found.face,
+            leaves: found.leaves,
+            portals,
+            sky: sky_rooms,
+        },
+        faces,
+        portals: count,
+        idle,
+        why,
+        auto: 0,
+        cut: 0,
+        unplaced: facts.faces_by_nearest,
+        folded: 0,
+        pockets: 0,
+        joins: Joins::default(),
+        facts: None,
+        named: facts,
+    })
 }
 
 // The report.
@@ -2341,6 +2715,7 @@ struct RoomCounts {
     pockets: usize,
     joins: Joins,
     facts: Option<RoundFacts>,
+    named: NamedFacts,
 }
 
 /// Builds `scene` to a structure. `shader` names the base's shader of a
@@ -2349,7 +2724,8 @@ struct RoomCounts {
 /// A level with no `+portal` face whose drawn faces fit one cluster
 /// (`ROOM_CAP` corners and indices) is one cluster, with no zones.
 /// Otherwise its collision is compiled with the portals as splitters and
-/// its faces are put in rooms (`zone`).
+/// its faces are put in rooms: by the names of its `cluster_<n>` meshes
+/// when it has any (`named_zone`), else by the flood (`zone`).
 pub fn build(
     scene: &Scene,
     opts: &Options,
@@ -2381,7 +2757,10 @@ pub fn build(
         };
         (timing::timed(&mut t, "finish", || collider.finish(z.compiled.bsp, materials)), faces, None, rc)
     } else {
-        let z = zone(&tris, &resolved, materials, &faces, &inputs, &mut t)?;
+        let z = match room_names(scene, &tris)? {
+            Some(names) => named_zone(&tris, &resolved, materials, faces, &inputs, &names, &mut t)?,
+            None => zone(&tris, &resolved, materials, &faces, &inputs, &mut t)?,
+        };
         let mut coll = z.collision;
         let mut leaks = Vec::new();
         for &s in &z.idle {
@@ -2406,7 +2785,8 @@ pub fn build(
             folded: z.folded,
             pockets: z.pockets,
             joins: z.joins,
-            facts: Some(z.facts),
+            facts: z.facts,
+            named: z.named,
         };
         (coll, z.faces, Some(z.zones), rc)
     };
@@ -2433,6 +2813,13 @@ pub fn build(
     }
     if let Some(f) = rc.facts {
         notes.push(format!("rooms: {}", f.describe()));
+    }
+    let named = rc.named;
+    if named.rooms > 0 {
+        notes.push(format!(
+            "rooms: {} from the drawn meshes named `{CLUSTER_MESH}<n>`; faces of other meshes: {} by the leaf beside them, {} by the nearest named face; leaves with no named face: {} through open space, {} by the nearest named face",
+            named.rooms, named.faces_by_leaf, named.faces_by_nearest, named.leaves_spread, named.leaves_nearest
+        ));
     }
     if rc.auto > 0 {
         notes.push(format!(
@@ -2471,6 +2858,11 @@ pub fn build(
         clusters_folded: rc.folded,
         pockets: rc.pockets,
         rooms_joined: rc.joins.over,
+        rooms_named: named.rooms,
+        faces_by_leaf: named.faces_by_leaf,
+        faces_by_nearest: named.faces_by_nearest,
+        leaves_spread: named.leaves_spread,
+        leaves_nearest: named.leaves_nearest,
         collision_meshes: scene.meshes.iter().filter(|m| is_collision_mesh(&m.name)).count(),
         notes,
         problems: found,
