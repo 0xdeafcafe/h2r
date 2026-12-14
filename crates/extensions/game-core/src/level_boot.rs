@@ -1558,6 +1558,83 @@ fn run_from(
     Ok(TransferAbi::ret(entry.ret_pc))
 }
 
+/// An installed Firefight kit package: its request and the base map's name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Kit {
+    pub request: Request,
+    /// The base map's list name (`Firefight · Lockout` is `Lockout`).
+    pub base: String,
+}
+
+/// The installed Firefight kit package `name` names, as the lobby's map
+/// select lists it: by its package directory (`firefight-<map>`, as
+/// `h2 firefight kit` installs it), its list name (`Firefight · <map>`) or
+/// its short alias (`m-…`, [`crate::map_select::Map::short_name`]). The
+/// request is its map list slot.
+pub fn kit(name: &str) -> Option<Kit> {
+    let catalogue = crate::map_select::current()?;
+    let map = kit_map_named(catalogue.all(), name)?;
+    Some(Kit {
+        request: Request {
+            name: map.short_name(),
+            // The game options' scenario path for a package is its slot path.
+            scenario: map.path.clone(),
+            campaign: u32::MAX,
+            map: map.id,
+            difficulty: Difficulty::Normal,
+            kind: Kind::Multiplayer,
+            variant: None,
+            options: None,
+        },
+        base: crate::lobby_start::kit_base(&map.name)?.to_owned(),
+    })
+}
+
+/// [`kit`]'s request alone.
+pub fn kit_request(name: &str) -> Option<Request> {
+    kit(name).map(|k| k.request)
+}
+
+/// Every installed kit package as `game.levels` names it: `firefight-<base>`
+/// (the base lower case, without spaces) and its slot path.
+pub fn kit_names() -> Vec<(String, String)> {
+    let Some(catalogue) = crate::map_select::current() else {
+        return Vec::new();
+    };
+    let mut kits: Vec<_> = catalogue
+        .all()
+        .filter_map(|m| {
+            let base = crate::lobby_start::kit_base(&m.name)?;
+            let base: String = base
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .flat_map(char::to_lowercase)
+                .collect();
+            Some((format!("firefight-{base}"), m.path.clone()))
+        })
+        .collect();
+    kits.sort();
+    kits.dedup();
+    kits
+}
+
+/// The kit map among `maps` that `name` names ([`kit`]).
+pub fn kit_map_named<'a>(
+    mut maps: impl Iterator<Item = &'a crate::map_select::Map>,
+    name: &str,
+) -> Option<&'a crate::map_select::Map> {
+    let name = name.trim().trim_end_matches(".map");
+    let lower = name.to_ascii_lowercase();
+    let dir_base = lower.strip_prefix("firefight-");
+    maps.find(|m| {
+        crate::lobby_start::kit_base(&m.name).is_some_and(|base| {
+            m.name.eq_ignore_ascii_case(name)
+                || m.short_name().eq_ignore_ascii_case(name)
+                || dir_base.is_some_and(|d| crate::lobby_start::same_map(base, d))
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2366,5 +2443,37 @@ mod tests {
         let e = from_vars(disc, None, Some("03a_oldmombasa"), Some("hard")).unwrap_err().to_string();
         assert!(e.contains("unknown difficulty"), "{e}");
         assert!(from_vars(disc, None, Some("03a_oldmombasa"), None).is_err(), "no disc");
+    }
+
+    /// A match file names a kit package by its directory or its list name;
+    /// the disc map it is built on and the probe are not it.
+    #[test]
+    fn a_firefight_match_finds_its_kit_package() {
+        use crate::map_select::Map;
+        let map = |id, name: &str| Map {
+            id,
+            name: name.into(),
+            sort: 0,
+            path: format!("t:\\$C\\0000000{id}\\m-{id:08x}"),
+            custom: false,
+            community: false,
+        };
+        let maps = [
+            map(1, "Beaver Creek"),
+            map(2, "Firefight Probe \u{b7} beavercreek"),
+            map(3, "Firefight \u{b7} beavercreek"),
+            map(4, "Firefight \u{b7} lockout"),
+        ];
+        for name in [
+            "firefight-beavercreek",
+            "Firefight-BeaverCreek.map",
+            "Firefight \u{b7} beavercreek",
+        ] {
+            assert_eq!(kit_map_named(maps.iter(), name).map(|m| m.id), Some(3), "{name}");
+        }
+        assert_eq!(kit_map_named(maps.iter(), "M-00000003").map(|m| m.id), Some(3), "alias");
+        assert!(kit_map_named(maps.iter(), "m-00000001").is_none(), "a base map is not a kit");
+        assert!(kit_map_named(maps.iter(), "beavercreek").is_none());
+        assert!(kit_map_named(maps.iter(), "firefight-midship").is_none());
     }
 }

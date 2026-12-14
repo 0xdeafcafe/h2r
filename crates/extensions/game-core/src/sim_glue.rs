@@ -675,7 +675,7 @@ impl Sim {
     }
 
     /// Resolve the match's multiplayer map for the System Link lobby: a
-    /// disc map, store level or installed Firefight kit package ([`kit_request`]).
+    /// disc map, store level or installed Firefight kit package ([`level_boot::kit_request`]).
     pub fn select_map(&self, disc: &Path, data_root: &Path) -> Result<()> {
         let m = &self.0.matched;
         let req = level_boot::resolve_in(
@@ -684,7 +684,7 @@ impl Sim {
             &m.config.map,
             level_boot::Difficulty::Normal,
         )
-        .or_else(|e| kit_request(&m.config.map).ok_or(e))
+        .or_else(|e| level_boot::kit_request(&m.config.map).ok_or(e))
         .with_context(|| format!("sim: map {:?}", m.config.map))?;
         // An imported level carries no list id of its own: the lobby hosts
         // it by the installed map list's entry.
@@ -1402,41 +1402,6 @@ fn bind_lobby_map<'a>(
     req.map = slot.id;
     req.scenario.clone_from(&slot.path);
     Ok(())
-}
-
-/// The installed Firefight kit package a match file names, as the lobby's
-/// map select lists it: by its package directory (`firefight-<map>`, as
-/// `h2 firefight kit` installs it) or its list name (`Firefight · <map>`).
-/// The request is its map list slot.
-fn kit_request(name: &str) -> Option<level_boot::Request> {
-    let catalogue = crate::map_select::current()?;
-    let map = kit_map_named(catalogue.all(), name)?;
-    Some(level_boot::Request {
-        name: map.short_name(),
-        // The game options' scenario path for a package is its slot path.
-        scenario: map.path.clone(),
-        campaign: u32::MAX,
-        map: map.id,
-        difficulty: level_boot::Difficulty::Normal,
-        kind: level_boot::Kind::Multiplayer,
-        variant: None,
-        options: None,
-    })
-}
-
-/// The kit map among `maps` that `name` names ([`kit_request`]).
-fn kit_map_named<'a>(
-    mut maps: impl Iterator<Item = &'a crate::map_select::Map>,
-    name: &str,
-) -> Option<&'a crate::map_select::Map> {
-    let name = name.trim().trim_end_matches(".map");
-    let lower = name.to_ascii_lowercase();
-    let dir_base = lower.strip_prefix("firefight-");
-    maps.find(|m| {
-        crate::lobby_start::kit_base(&m.name).is_some_and(|base| {
-            m.name.eq_ignore_ascii_case(name) || dir_base.is_some_and(|d| crate::lobby_start::same_map(base, d))
-        })
-    })
 }
 
 /// The tick driver's time per phase between two ledger reads: the report's
@@ -2723,36 +2688,6 @@ mod tests {
         bind_lobby_map(&mut req, maps.iter()).unwrap();
         assert_eq!(req.map, 52);
         assert_eq!(req.scenario, maps[1].path);
-    }
-
-    /// A match file names a kit package by its directory or its list name;
-    /// the disc map it is built on and the probe are not it.
-    #[test]
-    fn a_firefight_match_finds_its_kit_package() {
-        use crate::map_select::Map;
-        let map = |id, name: &str| Map {
-            id,
-            name: name.into(),
-            sort: 0,
-            path: format!("t:\\$C\\0000000{id}\\m-{id:08x}"),
-            custom: false,
-            community: false,
-        };
-        let maps = [
-            map(1, "Beaver Creek"),
-            map(2, "Firefight Probe \u{b7} beavercreek"),
-            map(3, "Firefight \u{b7} beavercreek"),
-            map(4, "Firefight \u{b7} lockout"),
-        ];
-        for name in [
-            "firefight-beavercreek",
-            "Firefight-BeaverCreek.map",
-            "Firefight \u{b7} beavercreek",
-        ] {
-            assert_eq!(kit_map_named(maps.iter(), name).map(|m| m.id), Some(3), "{name}");
-        }
-        assert!(kit_map_named(maps.iter(), "beavercreek").is_none());
-        assert!(kit_map_named(maps.iter(), "firefight-midship").is_none());
     }
 
     /// The `[firefight]` table becomes the page's choices, which the

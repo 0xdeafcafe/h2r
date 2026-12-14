@@ -312,6 +312,12 @@ pub fn scripts() -> &'static [::rules::builtin::Script] {
     })
 }
 
+/// The game variant record that plays the built-in wave set `wave`: what
+/// its list entry carries (`game.load` starts a Firefight match with it).
+pub fn firefight_record(wave: &::firefight::builtin::Variant) -> Result<GameVariant, String> {
+    GameVariant::firefight(&wave.def.name, wave.def.teams, wave.prefix).map_err(|e| e.to_string())
+}
+
 /// Every listed script, by its index in [`scripts`]: the entry's parts, or
 /// why it has none (named in the log at each load).
 pub fn listed() -> &'static [Result<Listed, String>] {
@@ -319,8 +325,7 @@ pub fn listed() -> &'static [Result<Listed, String>] {
     LISTED.get_or_init(|| {
         let waves = ::firefight::builtin::variants().iter().map(|wave| {
             let def = &wave.def;
-            let record = GameVariant::firefight(&def.name, def.teams, wave.prefix)
-                .map_err(|e| e.to_string())?;
+            let record = firefight_record(wave)?;
             Ok(Listed {
                 about: format!("Fight the {} wave set.", def.name),
                 name: def.name.clone(),

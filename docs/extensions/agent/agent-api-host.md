@@ -124,7 +124,7 @@ h2 agent wait '{"map":"mainmenu"}' 120000 && h2 agent loads 1
 
 ## Loading a level
 
-`game.load {scenario, difficulty?, variant?}` (act) queues any campaign
+`game.load {scenario, difficulty?, variant?, set?}` (act) queues any campaign
 mission or multiplayer map on the disc as the next game, from the main
 menu or a running game. `scenario` is a map file's stem
 (`03a_oldmombasa`, `lockout`) or a scenario path, any case, or a level of
@@ -135,7 +135,14 @@ a campaign installed under the data root (`a30`), resolved as
 `oddball`, `juggernaut`, `king`, `ctf`, `assault` or `territories`: a
 local game on that game type's default variant, built by
 `VARIANT_DEFAULTS` as the level boot builds Slayer's
-([community-gametypes.md](../../formats/variants/community-gametypes.md)). The options
+([community-gametypes.md](../../formats/variants/community-gametypes.md)). An installed Firefight kit map (`firefight-<map>`,
+its list name `Firefight · <map>` or its `m-…` alias; `game.levels` lists them) is a
+Firefight match: `variant` `firefight` or none writes the Firefight variant
+record of the wave set `set` names (a built-in set that suits the map;
+default the first, `game.levels`' `sets`), so the director runs as it does
+from the lobby. A retail game type on a kit map plays that type on it as
+above. Difficulty and skulls come from the settings' `firefight.*` choices,
+not from `game.load`. The options
 are the level boot's ([level-boot.md](../../apps/app/level-boot.md)), made by the
 agent's guest calls at the next tick (`Call::QueueGame`), as
 `maps.test.load` queues a test map. A store level loads in the sandbox in
@@ -146,28 +153,33 @@ copies the new build, since the queue retires the running slot's key
 feature.
 
 The answer comes after the next tick: `{name, scenario, kind, difficulty?,
-variant?, check, queued}`, `kind` being `campaign` or `multiplayer`,
+variant?, set?, check, queued}`, `kind` being `campaign` or `multiplayer`,
 `check` the game's options check and `queued` whether the options went to
 the next transition. Wait for the level with `session.wait` on its `map`
 and `phase: "gameplay"`.
 
 Refusals: an unknown level is `INVALID_PARAMS` listing the disc's
 levels; so are a `difficulty` for a multiplayer map, a `variant` for a
-campaign mission and an unknown difficulty or game type. A co-op or
+campaign mission, an unknown difficulty or game type, `firefight` on a map
+that is not an installed kit, and an unknown `set`, a set the map's kit does not take or a
+`set` without Firefight (each names the valid choices). A co-op or
 networked session (simulation modes 2 to 5) is `UNAVAILABLE`: every
 machine plays its game, so leave it first with `game.menu`. Without the
 `agent-calls` feature, `UNAVAILABLE`.
 
 `game.levels` (read, no params) lists what `scenario` takes:
 `{campaign: [{name, scenario}], multiplayer: [{name, scenario}],
-difficulties, variants}`, the disc's maps sorted by name (read once and
-kept). Installed campaigns' levels are not listed but load by name.
+firefight: [{name, scenario}], difficulties, variants, sets}`, the disc's
+maps sorted by name (read once and kept); `firefight` is the installed kits
+as `firefight-<base>`, read at each call, and `sets` the built-in wave set
+names. Installed campaigns' levels are not listed but load by name.
 
 ```sh
 h2 agent game.levels
 h2 agent game.load '{"scenario":"03a_oldmombasa","difficulty":"heroic"}'
 h2 agent wait '{"map":"03a_oldmombasa","phase":"gameplay","map_ticks":30}' 120000
 h2 agent game.load '{"scenario":"lockout","variant":"ctf"}'
+h2 agent game.load '{"scenario":"firefight-coagulation","set":"holdout"}'
 ```
 
 ## Live session links

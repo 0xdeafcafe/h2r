@@ -1443,6 +1443,15 @@ not hold (the Multiplayer Map Pack's) is left to the user's own kit.
 | Forge | place drops, bases and cover, then save the map variant ([forge-firefight.md](../../extensions/forge/forge-firefight.md)) | a map variant with a ground recipe, which Change Map lists for Firefight |
 | Studio's Firefight tool | the Map home's Firefight tab or `firefight.*`: drops, defend points, cover, crates and the wave table, then Save ([game-setup.md](../../apps/studio/game-setup.md#firefight)) | `map-variants/<map>/firefight.h2mapvariant` in the edit target: the marks, crates, ground recipe and wave set |
 
+An agent starts a match without the lobby: `game.load {"scenario":
+"firefight-coagulation"}` queues a local game on that installed kit
+(`firefight-<map>`, its list name `Firefight · Coagulation` or its `m-…`
+alias) with the Firefight variant record of a built-in wave set, `set`
+naming it (default the first). The set must suit the map; `variant` names
+a retail game type instead to play it on the kit. Difficulty and skulls are
+the settings' choices, as in a lobby start
+([agent-api-host.md](../../extensions/agent/agent-api-host.md#loading-a-level)).
+
 ### Game Setup
 
 A custom game's Game Setup gets a **Firefight Options...** row
