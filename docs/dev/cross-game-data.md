@@ -413,7 +413,9 @@ Chosen: **a** for `unit.*`, as the match's table does today, with a `donors` row
 
 Halo 2 gates a widget on the unit's zoom state in show and hide word A: `0x40` unzoomed, `0x80` level 0, `0x100` level 1. A zoom piece is a bitmap widget, text widget or screen effect (`nhdt +0x20`) shown on `0x80` or `0x100` and not shown unzoomed. A zooming weapon whose donor HUD has no zoom piece draws a copy of it, `<weapon path>_zoom_hud`, with the pieces of one weapon of the `hud` sandbox added. That weapon is the one with the fewest zoom levels apart, then the nearest magnification range, then the first in the `hud` sandbox's `zoom_donors` (Halo 2's lists the battle rifle first, so one level near 2x takes its scope).
 
-A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared as it is. A zooming weapon with no weapon to take from fails the build, naming it, unless its row says `no_zoom_hud: true`. `Applied::zoom_huds` lists each copy.
+A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared as it is, labels included.
+
+The zoom label is baked art, not text: the sniper's `5x` and `10x` and the rocket launcher's and battle rifle's `2x` are bitmap widgets (`nhdt` `bitmap_widgets`, named by string id, sprites of `ui\hud\bitmaps\new_hud\crosshairs\hud_reticles`) gated on the zoom state words. A text widget draws only a string row of the HUD globals' `unic` or a HUD input as a number, and no input carries the weapon's magnification (`hud_kit_core::walk::inputs`). So the only numbers a Halo 2 HUD can show are 2x, 5x and 10x, and a weapon whose zoom differs (Halo 1's sniper rifle at 2x then 8x under the sniper's HUD) draws the donor's number. Showing any other number needs new label art or a new HUD input; the build does not choose a near number. A zooming weapon with no weapon to take from fails the build, naming it, unless its row says `no_zoom_hud: true`. `Applied::zoom_huds` lists each copy.
 
 ### Weapon icons
 
