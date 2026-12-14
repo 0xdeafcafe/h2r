@@ -7,3 +7,7 @@
 0 {"tool_name":"Bash","tool_input":{"command":"git commit -m \"blocks python -c\""}}
 0 {"tool_name":"Bash","tool_input":{"command":"python3 scripts/docs-check.py a.md"}}
 0 {"tool_name":"Bash","tool_input":{"command":"git ls-files '*.py' | wc -l"}}
+0 {"tool_name":"Bash","tool_input":{"command":"git rm -q a 2>/dev/null; git rm b.py"}}
+2 {"tool_name":"Bash","tool_input":{"command":"echo x >> /t/y.py"}}
+2 {"tool_name":"Bash","tool_input":{"command":"cp /t/a /t/b.py"}}
+0 {"tool_name":"Bash","tool_input":{"command":"mv /t/a.py /t/old/"}}

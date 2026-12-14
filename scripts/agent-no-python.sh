@@ -12,7 +12,7 @@ case "$tool" in
     esac ;;
   Bash)
     cmd=$(printf '%s' "$in" | jq -r '.tool_input.command // empty')
-    printf '%s' "$cmd" | grep -Eq '(>|tee |cat >|touch |cp [^;|&]* |mv [^;|&]* )[^;|&]*\.py\b|(^|[;&|(]) *(env +)?python3?( +-I)? +(-c|- *<<|<<)'|| exit 0 ;;
+    printf '%s' "$cmd" | grep -Eq '>>? *[^ ;|&>]*\.py\b|tee( +-a)? +[^ ;|&]*\.py\b|touch +[^;|&]*\.py\b|(cp|mv) +[^;|&]* [^ ;|&]*\.py *($|[;&|])|(^|[;&|(]) *(env +)?python3?( +-I)? +(-c|- *<<|<<)'|| exit 0 ;;
   *) exit 0 ;;
 esac
 echo "No Python in h2recomp. Write it as an xtask subcommand (Rust), a Go program, or shell. Port an existing .py instead of editing it (AGENTS.md, 'No Python')." >&2
