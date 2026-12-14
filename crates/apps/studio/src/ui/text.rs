@@ -6,7 +6,8 @@
 //! (`controls::page_header`, `page_section`, the rows and `view_state`;
 //! docs/apps/studio/design-standards.md, "Data views"). The list is the
 //! paged search, clipped. The detail is the selected string: its header
-//! with the write chip, Save, **Revert draft** and **Use game text**; the
+//! with the write chip, Save, **Revert draft** and **Use game text…**
+//! (which asks before it removes the package's line); the
 //! game's text, the package's, the field, how the game draws it, the
 //! language and the length against the game's buffer; then the other
 //! `unic` tags its key is in, which a write changes too.
@@ -31,6 +32,7 @@ use tags::localization::Language;
 
 use super::controls::{self, HeadAction, PageHead, ViewState, WriteChip};
 use super::map_list::MapListUi;
+use crate::app::Action;
 use crate::app::font_edit::Origin;
 use crate::app::glyph_set::{self, GameGlyphs, Run};
 use crate::app::string_drafts::{DraftFilter, DraftGroup, DraftKey};
@@ -51,6 +53,8 @@ const LIST_MAX_W: f32 = 560.0;
 /// The lines of the preview.
 const PREVIEW_LINES: usize = 4;
 const ICONS_POPUP: &str = "##text-icons-popup";
+/// What **Use game text…** asks before it takes the package's line out.
+const RESET_ASK: &str = "Use game text?###text-reset-ask";
 /// An icon in the picker: its cell's side in points, and the cells across.
 const ICON_CELL: f32 = 28.0;
 const ICON_COLS: usize = 12;
@@ -288,6 +292,29 @@ fn reset_off(overridden: bool, stale: Option<&'static str>) -> Option<&'static s
     if !overridden { Some("The package holds no text for it: the game's own shows") } else { stale }
 }
 
+/// What **Use game text…** asks before it takes the package's line out:
+/// the package and language, the other tags the key changes in too, and
+/// the unsaved edit it drops. Nothing is removed until it is answered.
+fn reset_question(name: &str, package: &str, language: Language, shared: usize, drafted: bool) -> String {
+    let mut q = format!(
+        "Remove the {} text of {name} from {package}? The game's own text shows again.",
+        language_name(language)
+    );
+    if shared > 0 {
+        let one = shared == 1;
+        q.push_str(&format!(
+            " {shared} other tag{} hold{} the key and change{} too.",
+            plural(shared),
+            if one { "s" } else { "" },
+            if one { "s" } else { "" },
+        ));
+    }
+    if drafted {
+        q.push_str(" The unsaved edit in the field is lost.");
+    }
+    q
+}
+
 /// The icons `text` holds, each once, in order.
 fn icons_in(text: &str) -> Vec<u16> {
     let mut out = Vec::new();
@@ -390,6 +417,9 @@ pub(super) struct TextUi {
     discarding: Option<DraftGroup>,
     /// Why the detail's last Save or Use game text did not write.
     note: Option<String>,
+    /// The string writes (`StringDrafts::revision`) the shown listing
+    /// has seen: a write from File > Save or the agent API lists again.
+    revision: u64,
 }
 
 /// Unsaved text a switch would leave behind: the drafts it covers, and the
@@ -443,6 +473,12 @@ fn plural(n: usize) -> &'static str {
 fn banner_line(total: usize, here: usize) -> String {
     let elsewhere = total.saturating_sub(here);
     format!("{total} unsaved string{} · {here} here, {elsewhere} elsewhere", plural(total))
+}
+
+/// What the banner says after **Save all**, by the drafts left: none
+/// when every group wrote.
+fn save_all_note(left: usize) -> Option<String> {
+    (left > 0).then(|| format!("{left} string{} did not write: the Log names each group and why", plural(left)))
 }
 
 /// The banner's Review: "Review 2 edits".
@@ -646,6 +682,8 @@ fn draw_list(ui: &Ui, app: &App, rows: &[Value], ctx: &ListCtx<'_>, sheet: Optio
 impl TextUi {
     pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         app.sync_map_text();
+        // Set again below while the strings list draws: what Cmd+S saves.
+        app.string_drafts.listed = None;
         let reveal = std::mem::take(&mut app.map_text.reveal);
         if reveal {
             self.annotations = true;
@@ -776,6 +814,12 @@ impl TextUi {
             package: Some(self.package.clone()),
             id: None,
         };
+        // The group in view: File > Save and Cmd+S write its drafts alone.
+        app.string_drafts.listed = here.map.clone().map(|map| DraftGroup {
+            map,
+            language: current.code().to_owned(),
+            package: self.package.clone(),
+        });
         self.draw_banner(ui, app, &here);
         // The search row: the query, then the language at the right. The row
         // is the width the pane has, so the combo never runs under a scrollbar.
@@ -854,7 +898,11 @@ impl TextUi {
                 refresh = true;
             }
         }
-        if refresh || self.result.is_none() {
+        // A string written from File > Save or the agent API lists again:
+        // the field then shows what the package holds, not the old text.
+        let revision = app.string_drafts.revision();
+        if refresh || self.result.is_none() || self.revision != revision {
+            self.revision = revision;
             let language = self.language.unwrap_or(Language::English).code();
             self.result = Some(
                 Api::new()
@@ -1076,7 +1124,10 @@ impl TextUi {
                 ui.open_popup(DISCARD);
             }
             if save {
-                self.banner_note = save_drafts(app, &DraftFilter::default()).err();
+                // Every group, through the one unsaved-edits save; the Log
+                // names each group that did not write.
+                app.dispatch(Action::SaveAllStrings);
+                self.banner_note = save_all_note(app.string_drafts.len());
                 self.result = None;
             }
             if let Some(why) = &self.banner_note {
@@ -1183,7 +1234,7 @@ impl TextUi {
     }
 
     /// The selected string's detail: its header (the write chip, Save,
-    /// **Revert draft** and **Use game text**), the Text section (language,
+    /// **Revert draft** and **Use game text…**, which asks first), the Text section (language,
     /// the game's text, the package's, the field, the preview, its icons
     /// and the length against the game's buffer, then Icons… and Copy),
     /// and the Duplicate ids section (the other tags a write changes).
@@ -1221,7 +1272,7 @@ impl TextUi {
         let actions = [
             HeadAction { text: "Save", id: "text-save", kind: ButtonKind::Primary, off: save_off(e.dirty(), units(&e.text()), stale) },
             HeadAction { text: "Revert draft", id: "text-revert", kind: ButtonKind::Secondary, off: revert_off(e.drafted.is_some()) },
-            HeadAction { text: "Use game text", id: "text-reset", kind: ButtonKind::Secondary, off: reset_off(e.overridden(), stale) },
+            HeadAction { text: "Use game text…", id: "text-reset", kind: ButtonKind::Secondary, off: reset_off(e.overridden(), stale) },
         ];
         let clicked = controls::page_header(ui, &PageHead {
             glyph: theme::type_glyph::tag(FourCC(*b"unic")),
@@ -1322,9 +1373,9 @@ impl TextUi {
             }
         }
         let params = json!({"id": e.id, "language": e.language.code(), "package": self.package, "map": self.listed});
-        let call = match clicked {
+        let mut call = match clicked {
             Some(0) => {
-                let mut p = params;
+                let mut p = params.clone();
                 p["text"] = json!(shown);
                 Some((method::STRINGS_SET, p))
             }
@@ -1335,9 +1386,35 @@ impl TextUi {
                 self.note = None;
                 None
             }
-            Some(2) => Some((method::STRINGS_RESET, params)),
+            // Use game text… asks first: it removes the package's saved
+            // line (in every tag that holds the key) and drops the draft.
+            Some(2) => {
+                ui.open_popup(RESET_ASK);
+                None
+            }
             _ => None,
         };
+        if let Some(_ask) = controls::auto_dialog(ui, RESET_ASK, None) {
+            let width = controls::dialog_width(ui, 400.0);
+            let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+            let package = super::package_bar::target_label(&self.package);
+            ui.text(reset_question(&e.name, package, e.language, e.shared.len(), e.drafted.is_some()));
+            drop(wrap);
+            let (cancel, go) = controls::action_group(ui, |row| {
+                (
+                    row.ghost("Cancel", "text-reset-cancel"),
+                    row.button("Remove package text###text-reset-go", ButtonKind::Danger),
+                )
+            });
+            // Still overridden and still the open map's: else nothing to ask.
+            let off = reset_off(e.overridden(), stale).is_some();
+            if cancel || off || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+                ui.close_current_popup();
+            } else if go {
+                ui.close_current_popup();
+                call = Some((method::STRINGS_RESET, params));
+            }
+        }
         if let Some((name, params)) = call {
             match Api::new().call(app, name, params) {
                 Ok(_) if name == method::STRINGS_SET => {
@@ -1530,6 +1607,41 @@ mod tests {
         assert_eq!((e.shown.as_str(), e.edit.as_str()), ("Taken", "Taken"));
         assert!(!e.overridden() && e.drafted.is_none());
         assert!(reset_off(e.overridden(), None).is_some(), "nothing left to take out");
+        assert_eq!(e.settle(), DraftStep::Keep);
+    }
+
+    #[test]
+    fn use_game_text_asks_naming_the_package_language_shared_tags_and_draft() {
+        assert_eq!(
+            reset_question("flag_taken", "mine", Language::French, 0, false),
+            "Remove the French text of flag_taken from mine? The game's own text shows again."
+        );
+        let q = reset_question("flag_taken", "mine", Language::English, 1, true);
+        assert!(q.contains(" 1 other tag holds the key and changes too."), "{q}");
+        assert!(q.ends_with(" The unsaved edit in the field is lost."), "{q}");
+        let q = reset_question("flag_taken", "mine", Language::English, 3, false);
+        assert!(q.contains(" 3 other tags hold the key and change too."), "{q}");
+        assert!(!q.contains("lost"));
+    }
+
+    #[test]
+    fn save_all_says_how_many_did_not_write() {
+        assert_eq!(save_all_note(0), None);
+        assert_eq!(save_all_note(1).as_deref(), Some("1 string did not write: the Log names each group and why"));
+        assert!(save_all_note(2).unwrap().starts_with("2 strings did not write"));
+    }
+
+    #[test]
+    fn a_save_from_the_menu_shows_the_new_text_once_the_page_lists_again() {
+        // A draft over the package's text, then File > Save wrote it: the
+        // page lists again (the revision moved) before it follows the draft
+        // away, so the field shows the saved text, not the old one.
+        let mut e = open(&row("Taken", Some("Grabbed"), &[]), Some("Stolen"));
+        e.refresh(&row("Taken", Some("Stolen"), &[]));
+        assert_eq!(e.edit, "Stolen", "the draft is kept until the app drops it");
+        e.follow(None);
+        assert_eq!(e.edit, "Stolen");
+        assert!(!e.dirty() && e.drafted.is_none());
         assert_eq!(e.settle(), DraftStep::Keep);
     }
 

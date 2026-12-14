@@ -678,18 +678,50 @@ impl App {
     }
 
     /// What Save (File > Save, Cmd+S) runs on the page in front, or why
-    /// it is off: the visible document's save, the Strings page's drafts
-    /// (`Action::SaveStrings`), and nothing on a page that edits no
-    /// document (Home, Tags, Session, Devices, ...).
+    /// it is off: the visible document's save, the drafts of the map,
+    /// language and package the Strings page lists (`Action::SaveStrings`;
+    /// the page's **Save all** writes the others), and nothing on a page
+    /// that edits no document (Home, Tags, Session, Devices, ...).
     pub fn save_action(&self) -> Result<Action, &'static str> {
         match self.front_page() {
             Page::Link(LinkPage::Strings) if self.string_drafts.is_empty() => Err("Strings has no unsaved edits"),
-            Page::Link(LinkPage::Strings) => Ok(Action::SaveStrings),
+            Page::Link(LinkPage::Strings) => match &self.string_drafts.listed {
+                Some(group) if self.string_drafts.count(&group.filter()) > 0 => Ok(Action::SaveStrings),
+                _ => Err("The strings shown have no unsaved edits: Save all on the page writes the others"),
+            },
             Page::Home | Page::Tags | Page::Link(_) => Err("The page in front has no document to save"),
             _ => self
                 .visible_doc()
                 .and_then(|doc| self.doc_save_action(doc))
                 .ok_or("The page in front has nothing to save"),
+        }
+    }
+
+    /// [`Action::SaveStrings`]: write the drafts of the group the Strings
+    /// page lists, and no other map's, language's or package's. A draft
+    /// that does not write stays, and the Log says why.
+    pub(crate) fn save_shown_strings(&mut self) {
+        let Some(group) = self.string_drafts.listed.clone() else {
+            self.info("Strings: no list is shown to save");
+            return;
+        };
+        let n = self.string_drafts.count(&group.filter());
+        let label = format!("{} · {} · {}", group.map, group.language, group.package);
+        if n == 0 {
+            self.info(format!("Strings: {label} has no unsaved edits"));
+            return;
+        }
+        let params = json!({"map": group.map, "language": group.language, "package": group.package});
+        match crate::api::Api::new().call(self, studio_proto::method::STRINGS_DRAFT_SAVE, params) {
+            Ok(done) => match done["failed"].as_array().and_then(|f| f.first()) {
+                Some(f) => self.error(format!(
+                    "Strings: {label}: {} did not save: {}",
+                    f["id"].as_str().unwrap_or("a string"),
+                    f["error"].as_str().unwrap_or("it did not write")
+                )),
+                None => self.info(format!("Strings: saved {n} string{} of {label}", if n == 1 { "" } else { "s" })),
+            },
+            Err(why) => self.error(format!("Strings: {label} did not save: {}", why.message)),
         }
     }
 

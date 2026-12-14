@@ -448,6 +448,7 @@ fn write_one(
         },
     )?;
     app.string_drafts.remove(&draft_key(map, package, id, language));
+    app.string_drafts.wrote();
     if changed {
         app.packages_changed();
         app.note_reload(
@@ -509,6 +510,7 @@ fn reset(app: &mut App, p: &P) -> Reply {
     let removed = take(&app.data_root(), &package, &map, id, language)?;
     // The game's own text shows again: a draft over the line is not wanted.
     app.string_drafts.remove(&draft_key(&map, &package, id, language));
+    app.string_drafts.wrote();
     if removed {
         app.packages_changed();
         app.note_reload(
@@ -1165,6 +1167,35 @@ mod tests {
         assert_eq!(read_lenient(&data, "mine", "tiny")[0].text, "Mine");
         assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
         assert_eq!(app.string_drafts.len(), 1);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn save_on_the_strings_page_writes_the_group_it_lists_alone() {
+        use crate::app::Action;
+        use crate::app::string_drafts::DraftGroup;
+        let data = temp("shown");
+        let mut app = App::new();
+        app.set_data_root(data.clone());
+        doc::new(&data, "mine", "Mine").unwrap();
+        // A draft left in another package and another language, and one in view.
+        app.string_drafts.set(draft("tiny", "en", SCRATCH, GREETING), "Scratch".into());
+        app.string_drafts.set(draft("tiny", "de", "mine", GREETING), "Hallo".into());
+        app.string_drafts.set(draft("tiny", "en", "mine", GREETING), "Mine".into());
+        app.string_drafts.listed = Some(DraftGroup { map: "tiny".into(), language: "en".into(), package: "mine".into() });
+        let before = app.string_drafts.revision();
+        app.dispatch(Action::SaveStrings);
+        let mine = read_lenient(&data, "mine", "tiny");
+        assert_eq!(mine.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(), [(Language::English, "Mine")]);
+        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty(), "another package's draft is not written");
+        assert_eq!(app.string_drafts.len(), 2, "the drafts out of view stay");
+        assert!(app.string_drafts.get(&draft("tiny", "de", "mine", GREETING)).is_some());
+        // The write moved the revision: the page lists again and shows it.
+        assert!(app.string_drafts.revision() > before);
+        // Save all writes the rest.
+        app.dispatch(Action::SaveAllStrings);
+        assert!(app.string_drafts.is_empty());
+        assert_eq!(read_lenient(&data, SCRATCH, "tiny")[0].text, "Scratch");
         let _ = std::fs::remove_dir_all(&data);
     }
 

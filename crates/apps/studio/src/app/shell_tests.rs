@@ -1534,6 +1534,11 @@ fn save_and_undo_follow_the_page_in_front() {
     }
     let draft = DraftKey { map: "alpha".into(), language: "English".into(), id: "x".into(), package: String::new() };
     app.string_drafts.set(draft, "words".into());
+    // Another group in view: the draft is not the page's to save.
+    let shown = |language: &str| super::string_drafts::DraftGroup { map: "alpha".into(), language: language.into(), package: String::new() };
+    app.string_drafts.listed = Some(shown("French"));
+    assert!(app.save_action().is_err(), "Strings saves only the group it lists");
+    app.string_drafts.listed = Some(shown("English"));
     assert_eq!(app.save_action(), Ok(Action::SaveStrings), "Strings saves its drafts");
     assert_eq!(MenuCommand::Save.item(&app).action, Some(Action::SaveStrings));
 

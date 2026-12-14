@@ -66,6 +66,16 @@ pub struct StringDrafts {
     /// The group Review in the unsaved-edits list asked the Strings page
     /// to show, until the page takes it (`ui::text`).
     pub show: Option<DraftGroup>,
+    /// The group the Strings page lists (its map, language and package),
+    /// set each frame the page draws its list: what File > Save and Cmd+S
+    /// write there (`App::save_shown_strings`). **Save all** on the page
+    /// writes the rest.
+    pub listed: Option<DraftGroup>,
+    /// Bumped by each string write (`strings.set`, `strings.reset`,
+    /// `strings.draft.save`): the Strings page lists again when it moves,
+    /// so a save from the menu or the agent API never leaves the old text
+    /// showing.
+    revision: u64,
 }
 
 impl StringDrafts {
@@ -88,6 +98,17 @@ impl StringDrafts {
 
     pub fn is_empty(&self) -> bool {
         self.drafts.is_empty()
+    }
+
+    /// A string write landed: the listings read before it are out of date.
+    pub fn wrote(&mut self) {
+        self.revision += 1;
+    }
+
+    /// How many string writes have landed: a listing read at another
+    /// revision is out of date.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The drafts `filter` matches, in key order.

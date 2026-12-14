@@ -547,9 +547,12 @@ pub enum Action {
     /// Close the page in front as the strip's **Close page** does
     /// (`App::close_front_page`): Go > Close page and Cmd+W.
     ClosePage,
-    /// Save on the Strings page: every string draft
-    /// (`App::save_strings`).
+    /// Save (File > Save, Cmd+S) on the Strings page: the drafts of the
+    /// map, language and package it lists (`App::save_shown_strings`).
     SaveStrings,
+    /// The Strings page's **Save all**: every string draft, group by
+    /// group (`App::save_strings`).
+    SaveAllStrings,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -2161,7 +2164,8 @@ impl App {
                     self.info(why);
                 }
             }
-            Action::SaveStrings => self.save_strings(),
+            Action::SaveStrings => self.save_shown_strings(),
+            Action::SaveAllStrings => self.save_strings(),
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);
