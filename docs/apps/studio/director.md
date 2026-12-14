@@ -61,7 +61,7 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 
 | Action | Result |
 |---|---|
-| `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 designs in each of four slots, including joins and capacity, then train the [environment scorer](#offline-environment-scorer). Returns `{sweep, neural}`. |
+| `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 designs in each of four slots, including joins and capacity, then train the [environment scorer](incursion-scorer.md). Returns `{sweep, neural}`. |
 | `geometry` | Solve one place offline. Pass integer `index` 0 for the canyon or 1–4 for a destination. Returns `{report, patches, instances}`. Destinations also return `neural` and accept optional `design` and `model` objects. |
 | `start` | Set `source` to `rush` or `scripted`. Optional booleans `traversal` and `observe_only` default to false and cannot both be true. Studio refuses unknown actor options. If the first Rush start returns `REFUSED`, check account readiness in `director.status`. |
 | `status` (default) | Returns `state` and, for a run, `mode` (`traversal`, `opposing_bot_pilot` or `observe_only`), `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
@@ -94,64 +94,9 @@ The Director may answer a visit once, and planning requires `can_plan` on both t
 
 Only one decision can await a game sample. The worker rechecks revision, the 90-second observation window, any visit and local redirect eligibility before applying it. The trace at `<data>/director/incursion/<run>/incursion.jsonl` links each decision to its observation and names the earlier decision in `supersedes` for a replacement.
 
-### Offline environment scorer
-
-Call `director.incursion` with `{"action":"check","all":true}` on the ordinary
-Studio socket. Allow time for the full terrain sweep. The [scorer](../../../crates/apps/studio/src/director/live/place/neural.rs)
-uses the [compiled preferences](../../../content/incursion/environment-preferences.json)
-and returns the fitted model in the reply. The [preference ledger](../../../content/incursion/environment-preferences.md)
-records the evidence and limitations of each design choice. No images, text
-embeddings or player traces enter training. The scorer ranks existing checked
-proposals. It neither generates routes nor changes the live pilot.
-
-For an experiment, supply `preferences` with `all: true`. The array replaces
-the defaults for that call only. Supply 1–32 objects with exactly these keys.
-
-```json
-[{"id":"fork-study","feature":"fork_span","target":0.75,"weight":1.0}]
-```
-
-IDs must be unique and contain 1–64 ASCII letters, digits, dots, underscores or
-dashes. Each target lies in [0, 1] and each positive weight is at most 10.
-Unused axes are masked. The feature vector follows this order. Each raw value
-is scaled linearly from the listed range to [0, 1] and clamped.
-
-| Feature | Range | Measurement from the solved place |
-|---|---|---|
-| `fork_span` | 0–48 wu | Peak lateral gap between corresponding road samples up to the yard |
-| `road_bend` | 0–48 wu | Sum of absolute lateral steps on the primary approach to the yard |
-| `deck_offset` | 0–48 wu | Lateral distance from yard to deck |
-| `walk_stretch` | 1–4 | Front walk length divided by straight 3D distance between its endpoints |
-| `rim_relief` | 0–48 wu | Height range across both terrain rims, sampled every 4 wu at y = ±80 within 64 wu along x of the yard |
-| `rim_asymmetry` | 0–48 wu | Mean absolute difference between opposite samples on those rims |
-| `overhead` | 0–1 | Fraction of primary road samples past the yard whose upward ray meets a solid above 1.6 wu, excluding the gate |
-
-The teacher score is the weighted mean of `1 − abs(feature − target)`.
-Compare only pairs within the same slot and split. Ignore teacher differences
-at most 0.000001. Each split needs at least one remaining pair. All 128 freight
-and shore rows form the training set. All 64 landing rows stay out of fitting,
-including mirrored and terminal variants. The families share a construction kit.
-Held-out agreement measures how well the network recovers these judgments.
-It cannot establish visibility, novelty or player enjoyment.
-
-| Field under `neural` | Full check result |
-|---|---|
-| `preferences`, `seed`, `epochs` | Effective labels, fixed seed and 64 training passes. The [network](../../../crates/apps/studio/src/director/live/place/neural/network.rs) shuffles training pairs deterministically and updates both layers by pairwise logistic loss. |
-| `metrics` | Candidate counts, held-out kind, `initial_train`, `train` and `held_out`. Each evaluation reports pairs, correct orders, ties, strict accuracy (ties score zero) and mean logistic loss. |
-| `ranking` | All candidates grouped by ascending `index`, then descending neural `score` with sweep order breaking ties. Rows include `design`, normalized `features`, `teacher` and `held_out`. |
-| `model` | Schema `incursion-environment-tanh-v1`, feature order and ranges in `normalization`, active mask and exact float32 coefficients. Center each active feature with `2x − 1`, zero the others, compute `tanh(hidden × x + bias)` for eight units, then dot with `output`. Higher scores rank first. |
-
-To replay a row, pass its `index` and `design` with the full `neural.model`
-object as `model` to `geometry`. Compare `neural.features` and `neural.score`
-with that row on the same build. Without a model, destination geometry and
-the short check return features, normalization and a null score. Studio
-stores no model between calls and writes no files.
-
 ### Incursion session isolation
 
-`director/live/brain.rs` uses the common Rush transport and the
-[Incursion prompt](../../../crates/apps/studio/src/director/live/brain/first.md).
-The first validated sample starts the conversation.
+`director/live/brain.rs` uses the common Rush transport and the [Incursion prompt](../../../crates/apps/studio/src/director/live/brain/first.md). The first validated sample starts the conversation.
 
 The game schedules a push every 15 seconds or on an event at least three game seconds after
 the last scheduled push. While a turn runs, Studio keeps one pending
