@@ -5,7 +5,7 @@ use super::{BED, EDGE, FORK, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TEC
 impl Section {
     /// Tip a facade back 30° so its forward faces catch the sky. Applying
     /// the inverse transpose to each plane keeps the collision coincident.
-    fn batter(&mut self) {
+    pub(super) fn batter(&mut self) {
         let lean = 1. / 3_f32.sqrt();
         for h in &mut self.0 {
             for p in h.faces.iter_mut().flat_map(|f| &mut f.ring) {

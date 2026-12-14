@@ -78,7 +78,10 @@ impl World<'_> {
                     self.clear([x, y, ground], 1.5, 2.5)?;
                     ground
                 } else {
-                    if (ground - z).abs() > 0.1
+                    if ground > z + 0.1 {
+                        return Err(format!("buried walking surface at {x},{y},{z}"));
+                    }
+                    if z - ground > 0.1
                         && !self
                             .solids
                             .iter()
@@ -104,6 +107,28 @@ impl World<'_> {
         }
         Ok(steepest)
     }
+}
+
+// Stay on the dispatch side of the lane all the way back to the dismount.
+// The two turns in stores put solid walls between the player and anyone
+// coming up the front ramp. Coordinates mirror with the actual deck.
+fn east_return(place: &Place) -> [Point; 10] {
+    let [x, y, top] = place.deck;
+    let [_, _, bed] = place.yard;
+    let s = y.signum();
+    let back = y + s * 7.5;
+    [
+        place.deck,
+        [x + 10.75, y, top],
+        [x + 10.75, back, top],
+        [x + 9.5, back, top],
+        [x - 7.5, back, bed],
+        [x - 8.6, back, bed],
+        [x - 8.6, y, bed],
+        [x - 4.6, y, bed],
+        [x - 4.6, s * 4.8, bed],
+        place.yard,
+    ]
 }
 
 pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, String> {
@@ -212,8 +237,21 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             }
         }
     }
+    let mut escape = None;
     if !place.arrivals.is_empty() {
+        // The encounter can start before the gate opens. Include its
+        // collision on foot, unlike the through-drive above.
+        world.solids.extend_from_slice(&world.gate);
         world.path(&place.to_deck, false)?;
+        let mut route = east_return(place);
+        world
+            .path(&route, false)
+            .map_err(|e| format!("east descent: {e}"))?;
+        escape = Some(route);
+        route.reverse();
+        world
+            .path(&route, false)
+            .map_err(|e| format!("east ascent: {e}"))?;
         for &[x, y, z] in &place.arrivals {
             world.clear([x, y, z], 1., 2.)?;
             for u in [-1., 0., 1.] {
@@ -230,7 +268,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     }
     Ok(
         json!({"seams":seams,"max_grade_deg":main.max(alternate),"arrival_sites":place.arrivals.len(),
-        "walking_markers":place.to_deck.len(),"exit_sealed":!world.gate.is_empty()}),
+        "walking_markers":place.to_deck.len(),"east_return":escape,"exit_sealed":!world.gate.is_empty()}),
     )
 }
 
@@ -364,4 +402,62 @@ pub(in crate::director::live) fn sweep(opening: &Place) -> Result<Value, String>
         "checked":slots.iter().map(|s|s.count).sum::<usize>(),
         "max_patches":patches,"max_instances":instances,"max_hulls":hulls,"joins":slots.len()}}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Design, MAX_INDEX, Scale, Side, build};
+    use super::*;
+
+    #[test]
+    fn east_door_loops_through_stores_without_the_front_ramp_or_an_open_gate() {
+        for (index, side, scale) in [
+            (1, Side::North, Scale::Compact),
+            (MAX_INDEX, Side::South, Scale::Wide),
+        ] {
+            let mut place = build(
+                index,
+                &Design {
+                    side,
+                    scale,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let alt: Vec<Point> =
+                serde_json::from_value(place.report["alternative"].clone()).unwrap();
+            let route = east_return(&place);
+            assert_eq!(place.report["checks"]["east_return"], json!(route));
+            assert_eq!(route.first(), Some(&place.deck));
+            assert_eq!(route.last(), Some(&place.yard));
+            assert!(route[1][0] > place.deck[0] + 6.);
+            assert!(route.iter().all(|p| p[0] >= place.yard[0]));
+            assert_eq!(route[4][2], place.yard[2]);
+
+            // Probe the crest more finely than path's half-unit spacing.
+            // A separate wedge can catch the cylinder on the flat side.
+            let [x, y, top] = route[3];
+            for step in -12..=12 {
+                let dx = step as f32 * 0.05;
+                let z = top + dx.min(0.) * (top - route[4][2]) / (x - route[4][0]);
+                let point = [x + dx, y, z + 0.12];
+                for item in &place.instances {
+                    assert!(
+                        !item.hulls.iter().any(|h| intersects(h, point, 0.55, 1.6)),
+                        "{} blocks crest at {point:?}",
+                        item.id
+                    );
+                }
+            }
+
+            // A missing flight must fail publication even though the main
+            // walk and both drives are still intact.
+            place.instances.retain(|i| !i.id.contains(".return:"));
+            let error = verify(&place, &alt).unwrap_err();
+            assert!(
+                error.contains("east descent: no walking surface"),
+                "{error}"
+            );
+        }
+    }
 }

@@ -7,6 +7,7 @@ use super::{BED, Exit, Instance, Kind, Kit, Layout, MAX_INDEX, place_on_chord, s
 use site::{Face, Hull};
 
 mod approach;
+mod cliff;
 
 const FORK: f32 = 43.;
 
@@ -17,9 +18,31 @@ const SLOT: &str = "starter/forerunner_metal";
 const FLOOR: &str = "starter/forerunner_floor";
 const TECH: &str = "starter/forerunner_tech";
 const LIGHT: &str = "starter/forerunner_light";
+// A continuous opaque stripe stays readable from the yard, where
+// the individual fixtures on the industrial light map break up.
+const INSET: &str = "starter/covenant_light";
 
 #[derive(Default)]
 struct Section(Vec<Hull>);
+
+impl Kit {
+    // Reuse the same extrusion for a longitudinal section. Rotate both
+    // faces and normals a quarter turn before translating into the slot.
+    pub(super) fn longitudinal(&mut self, name: &str, mat: &str, y: [f32; 2], xz: &[[f32; 2]]) {
+        let mut section = Section::default();
+        section.cut(mat, y, -1., xz);
+        for hull in &mut section.0 {
+            for p in hull.faces.iter_mut().flat_map(|f| &mut f.ring) {
+                *p = [-p[1], p[0], p[2]];
+            }
+            for plane in &mut hull.planes {
+                let [a, b, c, d] = *plane;
+                *plane = [-b, a, c, d];
+            }
+        }
+        section.place(self, name, [0.; 3], 0.);
+    }
+}
 
 impl Section {
     /// Convex profile in lateral and vertical coordinates. A reflected
@@ -113,9 +136,17 @@ impl Layout {
                 Approach::Split => self.spire(kit, "fork", FORK, y, 0.47, height),
                 Approach::Switchback => self.switchback(kit, y, (a[1] - b[1]).abs() * 0.5),
             }
-            // Break up the open stretch past the yard without a choke point.
-            self.spire(kit, "sentinel", 159., -self.side() * 18., 0.72, height + 6.);
         }
+        // At extraction the skyline continues beyond the turning court,
+        // leaving the open crown as the last reachable landmark.
+        self.cliff(
+            kit,
+            if self.index == MAX_INDEX {
+                235.
+            } else {
+                self.len - 64.
+            },
+        );
         if self.index == MAX_INDEX {
             self.terminal(kit);
             return Ok(vec![]);
@@ -215,11 +246,11 @@ impl Layout {
     /// Side galleries have a low half-wall, two entrances (upstream and
     /// downstream), a shoulder-high firing position and a roofed recess.
     fn porch(&self, kit: &mut Kit) {
-        let mut porch = Section::default();
         for s in [-1., 1.] {
+            let mut porch = Section::default();
             porch.cut(
                 MASS,
-                [0., 10.],
+                [-0.15, 10.15],
                 s,
                 &[
                     [12.7, -1.],
@@ -233,16 +264,30 @@ impl Layout {
                 PANEL,
                 [0., 10.],
                 s,
-                &[[6., 4.6], [13.7, 4.6], [14.5, 6.], [7.4, 6.], [6., 5.2]],
+                &[[5.9, 4.6], [13.7, 4.6], [14.5, 6.], [7.4, 6.], [5.9, 5.2]],
             );
             porch.bevel(MASS, [2.6, 7.4], s, [6.1, 7.1], [-0.5, 0.46], 0.12);
             porch.bevel(TECH, [4.2, 5.8], s, [6., 7.4], [-0.5, 1.45], 0.4);
+            // Duck under the bearing between the two high entrances.
+            // Its inner face opens out above the firing step.
+            porch.cut(
+                SLOT,
+                [2.45, 7.55],
+                s,
+                &[[7.6, 3.2], [9.15, 2.3], [13., 2.3], [13., 4.9], [7.6, 4.9]],
+            );
+            porch.cut(
+                LIGHT,
+                [2.75, 7.25],
+                s,
+                &[[10., 2.22], [10.45, 2.22], [10.45, 2.34], [10., 2.34]],
+            );
             for x in [0., 8.8] {
                 porch.cut(
                     PANEL,
                     [x, x + 1.2],
                     s,
-                    &[[6., -0.4], [7.8, -0.4], [7.8, 3.], [6.8, 4.7], [6., 4.7]],
+                    &[[6., -0.4], [7.8, -0.4], [7.8, 3.], [6.8, 4.6], [6., 4.6]],
                 );
                 porch.cut(
                     LIGHT,
@@ -251,8 +296,13 @@ impl Layout {
                     &[[5.92, 1.], [6.01, 1.], [6.01, 3.7], [5.92, 3.7]],
                 );
             }
+            let name = if s < 0. {
+                "gallery.south"
+            } else {
+                "gallery.north"
+            };
+            porch.place(kit, name, [self.len - 80., 0., 0.], 0.);
         }
-        porch.place(kit, "gallery", [self.len - 80., 0., 0.], 0.);
     }
 
     /// Faceted cheeks lean in over the carriageway. A light slit cleaves
@@ -261,13 +311,13 @@ impl Layout {
         let mut mouth = Section::default();
         for s in [-1., 1.] {
             let top = if self.design.exit == Exit::Pass {
-                19.
+                14.
             } else {
-                26.
+                17.
             };
             mouth.cut(
                 MASS,
-                [-3., 2.],
+                [-3., 0.],
                 s,
                 &[
                     [7.9, -1.],
@@ -293,41 +343,38 @@ impl Layout {
                 SLOT,
                 [-3.85, -3.54],
                 s,
-                &[[9.3, 6.], [11.8, 7.44], [11.8, top - 4.], [9.3, top - 5.44]],
+                &[[9., 2.3], [12., 4.03], [12., top - 3.], [9., top - 4.73]],
             );
             mouth.cut(
-                LIGHT,
-                [-3.92, -3.8],
+                INSET,
+                [-4., -3.8],
                 s,
-                &[
-                    [10.1, 7.8],
-                    [10.6, 8.1],
-                    [10.6, top - 5.4],
-                    [10.1, top - 5.7],
-                ],
+                &[[10., 4.], [11., 4.58], [11., top - 4.6], [10., top - 5.18]],
             );
             mouth.cut(
                 EDGE,
-                [-2., 0.],
+                [-3.1, -0.3],
                 s,
                 &[[4.7, 9.4], [8., 3.68], [8., 11.6], [4.7, 11.6]],
             );
-            mouth.cut(
-                PANEL,
-                [-2.4, 1.2],
-                s,
-                &[[0., 9.6], [8., 9.6], [8., 14.8], [0., 10.18]],
-            );
         }
+        mouth.bevel(PANEL, [-3.4, 0.], 1., [-7.9, 7.9], [9.6, 14.6], 3.8);
+        mouth.bevel(SLOT, [-3.8, -3.3], 1., [-6.8, 6.8], [9.85, 13.7], 3.);
+        mouth.cut(
+            INSET,
+            [-3.95, -3.7],
+            1.,
+            &[[-5.9, 10.1], [5.9, 10.1], [5.65, 10.53], [-5.65, 10.53]],
+        );
         mouth.cut(
             TECH,
-            [-3., 0.],
+            [-4.3, -2.9],
             1.,
             &[[0., 7.9], [1.68, 10.8], [0., 13.7], [-1.68, 10.8]],
         );
         mouth.cut(
-            LIGHT,
-            [-3.1, -2.9],
+            INSET,
+            [-4.48, -4.2],
             1.,
             &[[0., 9.35], [0.84, 10.8], [0., 12.25], [-0.84, 10.8]],
         );

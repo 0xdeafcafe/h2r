@@ -71,6 +71,67 @@ pub(super) fn signal(kit: &mut Kit, y: f32, s: f32, roof: f32) -> Result<(), Str
 }
 
 impl Layout {
+    // Turn behind dispatch, then follow the concrete back wall down to
+    // the new stores door. Keep the exposed landing over the east door
+    // clear below. The swept foot of the player reaches 0.55 wu uphill,
+    // so the rise over that distance must stay below 0.12 wu.
+    pub(super) fn back_ramp(&self, kit: &mut Kit) -> Result<(), String> {
+        let s = self.side();
+        let v = |offset| s * (self.depth() + offset);
+        let h = DECK - BED;
+        // The landing caps the flight in the same convex hull. A separate
+        // wedge would extend its uphill plane into the turn by the sweep
+        // radius, catching a player already on the flat.
+        kit.longitudinal(
+            "return",
+            PLATE,
+            [v(7.5) - 1.5, v(7.5) + 1.5],
+            &[
+                [108.5, -0.5],
+                [128., -0.5],
+                [128., h],
+                [125.5, h],
+                [108.5, 0.],
+            ],
+        );
+        assembly(
+            kit,
+            "return_rails",
+            [
+                (
+                    TRIM,
+                    vec![
+                        Part::Ramp {
+                            from: [108.5, v(9.3), 0.48],
+                            to: [125.5, v(9.3), h + 0.48],
+                            width: 0.6,
+                        },
+                        wall([125.5, v(9.3)], [128.2, v(9.3)], h + 0.48, 0.6),
+                        slab([127.9, v(1.2)], [0.54, 15.4], h + 0.48, 0.48),
+                    ],
+                ),
+                // Twin bars at the blind turn and again at the bottom.
+                // Set the bands into the jamb, clear of the walking line.
+                (
+                    BLUE,
+                    vec![
+                        slab([127.9, v(0.)], [0.58, 3.4], h + 1.76, 1.28),
+                        wall([105.85, v(6.)], [105.85, v(6.95)], 2.18, 0.6),
+                    ],
+                ),
+                (
+                    WHITE,
+                    vec![
+                        slab([127.81, v(0.)], [0.6, 2.6], h + 1.06, 0.16),
+                        slab([127.81, v(0.)], [0.6, 2.6], h + 1.44, 0.16),
+                        slab([105.88, v(6.6)], [0.64, 0.55], 1.06, 0.16),
+                        slab([105.88, v(6.6)], [0.64, 0.55], 1.44, 0.16),
+                    ],
+                ),
+            ],
+        )
+    }
+
     fn crossing(&self, kit: &mut Kit) -> Result<(), String> {
         let s = self.side();
         let y = s * self.depth();
@@ -86,8 +147,8 @@ impl Layout {
             for x in [86., 122.] {
                 shoulders.push(slab([x, q], [35.94, 1.42], 0.018, 0.1));
             }
-            for i in 0..12 {
-                lane_lines.push(slab([70.8 + 6. * i as f32, q], [3.45, 0.54], 0.034, 0.08));
+            for i in 0..8 {
+                lane_lines.push(slab([72. + 9. * i as f32, q], [5., 0.54], 0.034, 0.08));
             }
             let v = y + 1.22 * edge;
             edges.push(Part::Ramp {
@@ -268,18 +329,15 @@ fn cargo(kit: &mut Kit, name: &str, x: f32, y: f32, levels: usize) -> Result<(),
         let z = 0.13 + i as f32 * 0.95;
         shells.push(slab([x, y], [3.44, 1.8], z + 0.83, 0.83));
         frame.push(slab([x, y], [3.61, 1.95], z + 0.95, 0.12));
-        for dx in [-1.08, 1.08] {
-            straps.push(slab([x + dx, y], [0.5, 1.92], z + 0.83, 0.83));
-        }
         labels.push(slab([x, y], [3.53, 0.72], z + 0.61, 0.29));
-        labels.push(slab([x, y], [0.81, 1.86], z + 0.48, 0.14));
     }
     for dx in [-1.08, 1.08] {
-        straps.push(slab(
-            [x + dx, y],
-            [0.5, 1.94],
+        // Bind the whole stack in one pass, including the lid.
+        straps.push(wall(
+            [x + dx, y - 1.],
+            [x + dx, y + 1.],
             0.16 + levels as f32 * 0.95,
-            0.07,
+            0.5,
         ));
     }
     assembly(

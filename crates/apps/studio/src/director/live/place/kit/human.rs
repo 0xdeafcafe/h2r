@@ -191,7 +191,9 @@ impl Layout {
                     to: [104., y, h],
                     width: 6.,
                 },
-                slab([116., y], [24., 14.], h, 0.6),
+                // Stop flush with the back of stores. The return flight
+                // descends alongside this edge, open to the sky.
+                slab([116., y - s * 0.5], [24., 13.], h, 0.6),
             ],
         )?;
         // A covered shortcut below the station. The wide door faces the
@@ -213,6 +215,7 @@ impl Layout {
                     opening(front, 0.25, 3.2, 1.9),
                     opening(E, 0., 4., 2.2),
                     opening(W, -s * 0.34, 2.1, 1.9),
+                    opening(if s > 0. { N } else { S }, -8.6 / 21., 2.2, 2.15),
                 ],
             }],
         )?;
@@ -244,11 +247,12 @@ impl Layout {
             });
         }
         // The station's window sills replace the rail across its frontage.
-        rails.push(slab([116., y + s * 6.63], [23., 0.6], h + 0.46, 0.46));
+        rails.push(slab([114.75, y + s * 5.64], [21., 0.6], h + 0.46, 0.46));
         for x in [107.25, 124.75] {
             rails.push(slab([x, y - s * 6.63], [5.5, 0.6], h + 0.46, 0.46));
         }
         kit.add("rails", TRIM, rails)?;
+        self.back_ramp(kit)?;
         // At the pier a lone high shelter leaves the inlet visible. The
         // hangar covers the lower run, giving pilots a clear view of the
         // pad at the top. The depot shelters alternate with open stretches.
