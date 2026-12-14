@@ -4,10 +4,9 @@
 //!
 //! The extraction is `h2 tags extract`'s: `tag_repo_build::drive::extract`
 //! over the maps of the page's Halo 2 disc, read in place
-//! (`h1_import::disc::DiscRef`). Only the three shared caches are taken
-//! (`mainmenu`, `shared`, `single_player_shared`): the tags every level
-//! names by key, which is what a Halo 1 level's templates are
-//! (`TagRepo::gameplay`); the other maps stay on the disc.
+//! (`h1_import::disc::DiscRef`). Some of the AI styles, character and shader
+//! templates live outside the shared caches. Extract their loose tags too.
+//! Halo 1 levels still build their own scenarios from their own disc.
 //!
 //! A store extracted from this disc stays: [`stamp`] names the disc and the
 //! extractor, `<tags>/web-extract.stamp` records it after a run, and a run
@@ -49,7 +48,7 @@ impl Outcome {
         match self {
             Outcome::Kept => "Halo 2 tags: kept from an earlier visit (the disc is the same), nothing read".into(),
             Outcome::Extracted { maps, new, raw_bytes } => format!(
-                "Halo 2 tags: {new} tags from {maps} shared maps stored ({} MB of resources)",
+                "Halo 2 tags: {new} tags from {maps} maps stored ({} MB of resources)",
                 raw_bytes >> 20
             ),
         }
@@ -69,11 +68,16 @@ pub fn stamp(disc_len: u64, wanted: &[DiscEntry]) -> String {
     text
 }
 
-/// The shared caches among the disc's maps, in [`SHARED_CACHES`] order, or
-/// the name of the first the disc lacks.
+// The three campaign caches complete the character roster and AI styles
+// (including the Sentinel). Coagulation supplies terrain shader templates.
+const TEMPLATE_MAPS: [&str; 4] = ["01a_tutorial", "04b_floodlab", "07a_highcharity", "coagulation"];
+
+/// The extraction order also determines the stamp. A store made with an
+/// incomplete set of templates must be extended before the next import.
 pub fn wanted(entries: &[DiscEntry]) -> Result<Vec<DiscEntry>, String> {
     SHARED_CACHES
         .iter()
+        .chain(&TEMPLATE_MAPS)
         .map(|s| {
             entries
                 .iter()
@@ -111,7 +115,7 @@ pub fn extract_shared(
     {
         return Ok(Outcome::Kept);
     }
-    say(format!("Halo 2 tags: reading {} shared maps from the disc", wanted.len()));
+    say(format!("Halo 2 tags: reading {} maps from the disc", wanted.len()));
     let mut infos = Vec::new();
     for e in &wanted {
         infos.push(MapInfo {
@@ -135,13 +139,12 @@ pub fn extract_shared(
     let mut new = 0usize;
     let mut raw = 0u64;
     let mut maps = 0usize;
-    let mut lines = Vec::new();
     let mut on_plan = |_: &tag_repo_build::Plan| {};
     let mut on_map = |w: &tag_repo_build::extract::MapWork, r: &tags::repo::store::PutReport| {
         maps += 1;
         new += r.new;
         raw += r.raw_new.1;
-        lines.push(format!(
+        say(format!(
             "Halo 2 tags: {}: {} new, {} refused, {} MB of resources",
             w.map,
             r.new,
@@ -158,9 +161,6 @@ pub fn extract_shared(
         &mut on_map,
     )
     .map_err(|e| name(e.to_string()))?;
-    for l in lines {
-        say(l);
-    }
     // Current for the maps' hashes though the stamp was not (a store from
     // another route): the stamp is written, and nothing was read but hashes.
     hostfs::write(&stamp_path, &want_stamp).map_err(|e| name(format!("{}: {e}", stamp_path.display())))?;
@@ -186,10 +186,17 @@ mod tests {
     }
 
     #[test]
-    fn the_wanted_maps_are_the_three_caches_in_order() {
-        let all = [e("ascension", 1, 2), e("shared", 3, 4), e("single_player_shared", 5, 6), e("mainmenu", 7, 8)];
+    fn shared_caches_precede_the_character_and_shader_templates() {
+        let mut all = vec![e("ascension", 1, 2), e("shared", 3, 4), e("single_player_shared", 5, 6), e("mainmenu", 7, 8)];
+        let caches = stamp(100, &[all[3].clone(), all[1].clone(), all[2].clone()]);
+        assert_eq!(wanted(&all).unwrap_err(), "the Halo 2 disc has no 01a_tutorial.map");
+        all.extend(TEMPLATE_MAPS.iter().rev().map(|name| e(name, 10, 1)));
         let w = wanted(&all).unwrap();
-        assert_eq!(w.iter().map(|x| x.stem.as_str()).collect::<Vec<_>>(), ["mainmenu", "shared", "single_player_shared"]);
+        assert_eq!(
+            w.iter().map(|x| x.stem.as_str()).collect::<Vec<_>>(),
+            ["mainmenu", "shared", "single_player_shared", "01a_tutorial", "04b_floodlab", "07a_highcharity", "coagulation"]
+        );
+        assert_ne!(caches, stamp(100, &w));
     }
 
     #[test]
@@ -211,6 +218,6 @@ mod tests {
     fn the_outcome_lines_say_what_a_visit_skipped() {
         assert!(Outcome::Kept.line().contains("kept from an earlier visit"));
         let x = Outcome::Extracted { maps: 3, new: 10, raw_bytes: 5 << 20 };
-        assert_eq!(x.line(), "Halo 2 tags: 10 tags from 3 shared maps stored (5 MB of resources)");
+        assert_eq!(x.line(), "Halo 2 tags: 10 tags from 3 maps stored (5 MB of resources)");
     }
 }

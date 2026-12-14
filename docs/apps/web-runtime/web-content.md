@@ -129,12 +129,14 @@ the visit kept and converted, is also posted as a notice.
 import. It is `h2 tags extract`'s extraction: `tag_repo_build::drive::extract`
 (the driver the CLI runs too, over `extract::plan_sets` and `extract::update`),
 reading the maps of the page's Halo 2 disc in place
-(`drive::disc_entries`, `Map::from_region` over a `DiscRef` stream). It takes
-the three shared caches only (`mainmenu`, `shared`, `single_player_shared`,
-`drive::SHARED_CACHES`): the tags a Halo 1 level's templates are. A store
-extracted from this disc is recorded in `<tags>/web-extract.stamp` (the disc's
-size, the three maps' places, the extractor and tag file versions); a visit
-that finds the same stamp reads no map and says so.
+(`drive::disc_entries`, `Map::from_region` over a `DiscRef` stream). The three shared caches (`mainmenu`, `shared`,
+`single_player_shared`) supply the mode-specific globals. The importer also
+reads loose character and AI templates from `01a_tutorial`, `04b_floodlab`
+and `07a_highcharity`, and shader templates from `coagulation`.
+
+`<tags>/web-extract.stamp` records the disc size, selected map names and
+extents, extractor version and tag format. An identical stamp skips extraction.
+Each map reports progress to the page as it finishes.
 
 ### Listing and loading the levels
 
