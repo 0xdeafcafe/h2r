@@ -65,6 +65,7 @@ use setup::StageReady;
 /// a later frame boundary once its worker-built resources are complete.
 #[derive(Default)]
 pub struct Ready {
+    material_probes_only: bool,
     pub(super) glows: crate::native_glow_lights::structure::Patches,
     retire: Option<crate::native_map::RetireQueue>,
     pub(super) sun_world: Option<native_render::sun_casters::SharedWorld>,
@@ -1247,6 +1248,8 @@ impl native_render::stage::Stage for WorldPass {
 
     fn live_probe(&self) -> bool { self.selection.live_probe }
 
+    fn material_probes_only(&self) -> bool { self.ready.material_probes_only }
+
     /// The view's casters as the frame draws them: a display frame's
     /// blended nodes, and none under Shadows Off.
     fn set_casters(&mut self, scene: &frame_scene::FrameScene, shadows: native_render::options::Shadows) {
@@ -1839,6 +1842,9 @@ fn load_ready(
     let h2_water = crate::native_water_h2::build(&world, &h2_shaders, checksum);
     let h2_water_parts: HashSet<(Owner, u8)> = h2_water.parts.clone();
     let edge_foreign: HashSet<u16> = foreign.iter().chain(h2_shaders.keys()).copied().collect();
+    // Both conversions use the same lightmap writer and carry its h1lm
+    // word. The installed family knows which surfaces actually read a cube.
+    let material_probes_only = !h3_looks.is_empty();
     let h3_bundle = if h3_looks.is_empty() { None } else { halo3_import(key, checksum).map(Arc::new) };
     if h3_bundle.is_none() && !h3_looks.is_empty() {
         logging::info!(target: "native_world", "{} BSP {}: no halo 3 lightmap bundle for structure {checksum:#010x}; halo 3 materials draw in white light", key.map, key.index);
@@ -2149,6 +2155,7 @@ fn load_ready(
     let bsp = key.clone();
     let sun_world = Arc::new(sun_world.with_current(move || bsp.current()));
     if !send(StageReady::World(Arc::new(Ready {
+        material_probes_only,
         glows,
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),

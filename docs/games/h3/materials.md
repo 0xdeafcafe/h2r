@@ -210,6 +210,12 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 
 ### Two-lobe highlights on structure panels
 
+Halo 3 uses the Halo 1 structure writer. Its lightmap marker describes
+the storage layout. The installed Halo 3 material family owns reflection
+demand through `WorldPass::material_probes_only`, so the marker cannot
+schedule a second or unused probe when a level has no reflective panels
+in view.
+
 For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping and a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
 
 `h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.

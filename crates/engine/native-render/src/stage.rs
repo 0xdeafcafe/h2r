@@ -418,6 +418,12 @@ pub trait Stage: Send {
         false
     }
 
+    /// The material family owns probe selection. A shared conversion
+    /// format can mark its lightmaps for a different reflection path.
+    fn material_probes_only(&self) -> bool {
+        false
+    }
+
     /// This view's opaque objects can draw into a Full world-material
     /// probe. Implementations must exclude the player's body and first
     /// person and cull to the face with [`crate::frame_graph::probe::ObjectCull`].

@@ -1810,7 +1810,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // A family-only probe reads no screen copy. Keep partial cubes
         // out of the water and translated passes' late reflection rows.
         let late_probes = if family_only { &[][..] } else { probes.as_slice() };
-        let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
+        let early = (frame.scene.halo1 && !late_probes.is_empty()).then(|| targets.early_view(gpu.device).view);
         let contact_view = if options.glamour == Glamour::On {
             frame.particles.as_deref().and_then(|set| particles::contact_view(set, cameras))
         } else {

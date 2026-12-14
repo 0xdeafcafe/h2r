@@ -537,14 +537,17 @@ pub(crate) fn sites(
     if options.reflections == Reflections::Retail {
         return Vec::new();
     }
-    if !scene.halo1 && let Some(site) = halo2_site(ops, cameras, options, scene) {
+    let by_material = ops.iter().any(|op| matches!(op,
+        FrameOp::Stage { slot, stage } if slot.slot == Slot::Opaque && stage.material_probes_only()));
+    let all_views = scene.halo1 && !by_material;
+    if !by_material && !all_views && let Some(site) = halo2_site(ops, cameras, options, scene) {
         return vec![site];
     }
     let mut views: Vec<u8> = Vec::new();
     for op in ops {
         if let FrameOp::Stage { slot, .. } = op
             && slot.slot.in_game_view()
-            && (scene.halo1 || requests(op))
+            && (all_views || requests(op))
             && !views.contains(&slot.view)
         {
             views.push(slot.view);
@@ -571,8 +574,8 @@ pub(crate) fn sites(
             Some(e) => RenderCamera { position: std::array::from_fn(|k| 0.5 * (e[0].position[k] + e[1].position[k])), ..camera },
             None => camera,
         };
-        let centre = if scene.halo1 { subject(scene, view, &point).unwrap_or(point.position) } else { point.position };
-        out.push(Site { at, view, centre, camera, family_only: !scene.halo1 });
+        let centre = if all_views { subject(scene, view, &point).unwrap_or(point.position) } else { point.position };
+        out.push(Site { at, view, centre, camera, family_only: !all_views });
     }
     out
 }
@@ -601,7 +604,7 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, s
     let eyes = walk.as_ref().map(|w| w.eyes);
     let sites = sites(ops, cameras, options, scene, eyes.as_ref());
     let family_only = sites.first().is_some_and(|s| s.family_only);
-    (targets.plan_probes(&sites, scene.halo1, scene.cut.0 != 0, walk.map(|w| w.draw)), family_only)
+    (targets.plan_probes(&sites, scene.halo1 && !family_only, scene.cut.0 != 0, walk.map(|w| w.draw)), family_only)
 }
 
 /// The head of the nearest character-sized object game view `view`
@@ -1286,6 +1289,27 @@ mod tests {
         let existing = sites(&ops, &cameras(), full(), &campaign(), None);
         assert_eq!(existing.len(), 1);
         assert!(!existing[0].family_only);
+    }
+
+    #[test]
+    fn a_shared_lightmap_marker_does_not_force_legacy_probes_for_a_material_family() {
+        struct Material(bool);
+        impl Stage for Material {
+            fn name(&self) -> &'static str { "material" }
+            fn material_probes_only(&self) -> bool { true }
+            fn live_probe(&self) -> bool { self.0 }
+            fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+                unreachable!()
+            }
+        }
+        let material = |view, live| FrameOp::Stage {
+            slot: SlotAt { slot: Slot::Opaque, view }, stage: Box::new(Material(live)),
+        };
+        let ops = [material(1, false), material(0, true), stage(1, 8)];
+        let got = sites(&ops, &cameras(), full(), &halo1(), None);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].family_only);
+        assert!(sites(&ops[..1], &cameras(), full(), &halo1(), None).is_empty());
     }
 
     #[test]
