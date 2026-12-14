@@ -197,8 +197,11 @@ pub fn draw(disc: &Disc, s: &Screen) -> Result<(Vec<u8>, [usize; 2])> {
         Kind::Dialog => 153,
     };
     let (x0, y0) = ((cw as i32 / 2 - 273) as usize, (ch as i32 / 2 - top) as usize);
-    if x0 + units[0] > cw || y0 + units[1] > ch {
-        bail!("the panel is outside the canvas");
+    // The panel is [-273, 331] wide and the screen ends at 320: its right 11
+    // units are off the canvas in the game too, so there is no art there, and
+    // they are the dim alone. Its height must be on the canvas.
+    if y0 + units[1] > ch || x0 >= cw {
+        bail!("the panel's rows are off the canvas ({cw}x{ch}, panel at {x0},{y0})");
     }
     if s.kind == Kind::Menu {
         // Row i's bar starts 4 units over its item: from y 87 down, 26 a row.
@@ -216,8 +219,12 @@ pub fn draw(disc: &Disc, s: &Screen) -> Result<(Vec<u8>, [usize; 2])> {
     let mut crop = Vec::with_capacity(units[0] * units[1]);
     for y in 0..units[1] {
         for x in 0..units[0] {
-            let i = ((y0 + y) * cw + x0 + x) * 4;
-            let px = [canvas.rgba[i], canvas.rgba[i + 1], canvas.rgba[i + 2], canvas.rgba[i + 3]];
+            let px = if x0 + x < cw {
+                let i = ((y0 + y) * cw + x0 + x) * 4;
+                [canvas.rgba[i], canvas.rgba[i + 1], canvas.rgba[i + 2], canvas.rgba[i + 3]]
+            } else {
+                [0; 4]
+            };
             crop.push(over(DIM, px));
         }
     }
@@ -328,16 +335,16 @@ mod tests {
         }
         let disc = Disc::open(&iso).expect("the disc opens");
         let out = std::env::var_os("H2_QUEST_UI_OUT").map(std::path::PathBuf::from);
+        let mut failures = Vec::new();
         for (name, s) in screens() {
-            let (rgba, [w, h]) = draw(&disc, &s).unwrap_or_else(|e| panic!("{name}: {e:#}"));
-            // the dim fills the panel: the middle is the overlay colour or more
-            let mid = (h / 2 * w + w / 2) * 4;
-            assert!(rgba[mid + 3] >= 200, "{name}: the panel is dimmed");
-            // and the game's blues are on it: some pixel is clearly bluer than the dim
-            assert!(
-                rgba.chunks_exact(4).any(|p| p[3] > 200 && p[1] > 120 && p[2] > 150),
-                "{name}: text or art drawn"
-            );
+            let (rgba, [w, h]) = match draw(&disc, &s) {
+                Ok(v) => v,
+                Err(e) => {
+                    failures.push(format!("{name}: {e:#}"));
+                    continue;
+                }
+            };
+            // Every screen it can draw is written before anything is asserted.
             if let Some(dir) = &out {
                 std::fs::create_dir_all(dir).unwrap();
                 // composite over a flat grey world so the translucency shows
@@ -352,6 +359,16 @@ mod tests {
                 let mut f = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
                 crate::png_out::encode_png(&mut f, &flat, w as u32, h as u32).unwrap();
             }
+            // the dim fills the panel
+            let mid = (h / 2 * w + w / 2) * 4;
+            if rgba[mid + 3] < 200 {
+                failures.push(format!("{name}: the panel is not dimmed"));
+            }
+            // and the game's blues are on it: some pixel is clearly bluer than the dim
+            if !rgba.chunks_exact(4).any(|p| p[3] > 200 && p[1] > 120 && p[2] > 150) {
+                failures.push(format!("{name}: no text or art drawn"));
+            }
         }
+        assert!(failures.is_empty(), "{failures:#?}");
     }
 }
