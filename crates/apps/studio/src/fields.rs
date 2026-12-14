@@ -4,19 +4,26 @@
 //!
 //! [`panel`] draws the element at a path from a tag's root and pushes
 //! [`Action::Tag`] commands; it never writes itself. It draws the rows of
-//! [`row::rows`], one line each: an edited dot, the label in words, the
-//! widget at the width its type needs ([`natural_width`]: a number's box
-//! is a number wide, not the page), the unit and, with a game connected,
-//! when a change takes effect; the type is in the row's tooltip. Every row
-//! is one line with one value column; the selected row, list header and
-//! element share one accent ([`hierarchy`]). `tag.fields` returns the same rows. Numbers drag; an enum
+//! [`row::rows`] as the data-view kit lays out a field row
+//! ([`controls::FieldPlace`], docs/apps/studio/design-standards.md, "Data
+//! views"): an edited dot, the label in words and its unit in the
+//! section's label column ([`Cx::column_of`]), then the widget at the width
+//! its type needs ([`natural_width`]: a number's box is a number wide, not
+//! the page) and, with a game connected, when a change takes effect; the
+//! type is in the row's tooltip. Where the value would be too narrow, or a
+//! label is longer than the column, the value goes under its label, which
+//! wraps rather than being cut. A label's menu copies, pastes and resets
+//! the field to its file value. The selected row, list header and element
+//! share one accent ([`hierarchy`]). `tag.fields` returns the same rows.
+//! Numbers drag, one undo step a drag; an enum
 //! shows its value's name and opens the pick dialog ([`picker`]);
 //! switches show how many are on and open to checkboxes, the unnamed bits
 //! folded; a colour shows its swatch and numbers and opens the picker
 //! ([`colour`]); angles show degrees; bounds drag as a pair;
 //! a string ID's box suggests the map's strings as it is typed in and adds
 //! new text only on **Add as new string ID** ([`string_id`]); a tag reference
-//! shows its kind chip and name on one line, with **>** (open) and **...**
+//! shows its kind chip and name on one line, with **Open** (the target's
+//! tab, through [`App::go`]; [`reference_jump`]) and **...**
 //! (Pick, the dialog on every tag of the allowed kinds; **Import...**;
 //! **Clear**) ([`reference`]);
 //! data shows (and edits) as hex, a `view=function` data reference as its
@@ -72,6 +79,7 @@ use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite, ToolKi
 use crate::play::issues::IssueIndex;
 use crate::play::{LinkTone, tag_sync::Effect};
 use crate::theme::{self, icon};
+use crate::ui::controls;
 
 /// How an unnamed span is shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -295,6 +303,10 @@ pub struct PanelState {
     /// A file dialog can open (a window, not a headless run): a reference
     /// row's **Import...** asks for its bundle with one.
     pub dialogs: bool,
+    /// The tags shown are a browsed map's ([`PanelState::follow`]): a
+    /// reference's **Open** shows its target in place, as a browsed tag
+    /// opens no tab of its own.
+    browsing: bool,
     /// The pick dialog, while open.
     pick: Option<picker::Open>,
     /// The curve dialog, while open.
@@ -331,6 +343,7 @@ impl PanelState {
             self.settings = app.tag_fields.clone();
         }
         self.link = Link::of(app);
+        self.browsing = app.browsing().is_some();
         self.issues = match (self.link, &app.pairing.link) {
             (Link::Off, _) | (_, None) => None,
             (_, Some(link)) => Some(link.issues.clone()),
@@ -463,6 +476,12 @@ fn natural_width(f: &Field) -> Option<f32> {
     }
 }
 
+/// Whether the field draws as a tree node (a list, switches, data) whose
+/// label carries a fold arrow, rather than a label and a value.
+fn is_node(f: &Field) -> bool {
+    matches!(f.kind, Kind::Block(_) | Kind::Flags { .. } | Kind::Data)
+}
+
 /// Whether the row is a list with no elements.
 fn empty_list(r: &Row) -> bool {
     matches!(r.field.kind, Kind::Block(_)) && r.list.is_some_and(|l| l.count == 0)
@@ -471,6 +490,9 @@ fn empty_list(r: &Row) -> bool {
 const GAP: f32 = 8.0;
 /// The button that picks how an unnamed value is shown.
 const SHOW_AS: &str = "Show as";
+/// Why a row's **Reset to file value** is off on a field that has its
+/// value in the loaded file.
+const UNCHANGED: &str = "It has its value in the loaded file.";
 /// Bytes of a data reference shown and editable as hex.
 const DATA_SHOWN: u32 = 4096;
 /// Elements a list has before it gets a filter box.
@@ -615,6 +637,8 @@ fn panel_inner(
         mark_field,
         prefix: element_prefix(doc, tag, path),
         trailing: 0.0,
+        column: 0.0,
+        unit_shown: false,
         scope: Vec::new(),
         form,
         only,
@@ -666,8 +690,15 @@ struct Cx<'a, 'm> {
     scene: Option<&'a Scenario>,
     prefix: String,
     mark_field: &'m mut dyn FnMut(TagId, u32),
-    /// Width kept after the current row's widget for its unit and chip.
+    /// Width kept after the current row's widget for its chip and **Show
+    /// as**.
     trailing: f32,
+    /// The label column the rows drawn now share ([`Cx::column_of`]): the
+    /// section's, measured from the label's start past the edited dot.
+    column: f32,
+    /// The current row's unit is drawn in its label column ([`Cx::label`]),
+    /// not after its value.
+    unit_shown: bool,
     /// The open elements the rows drawn now are inside, outermost first
     /// ([`hierarchy::step`]).
     scope: Vec<String>,
@@ -702,6 +733,27 @@ pub(crate) fn reference_action(trail: Option<&[TagId]>, prefix: &str, field: &st
             tag,
         }),
         None => Action::Tag(TagAction::Select(tag)),
+    }
+}
+
+/// Where a reference row's **Open** goes. In the inspector, along its
+/// trail with Back to the field ([`reference_action`]); anywhere else, the
+/// target's tab through the one resolver ([`App::go`] with its page key
+/// `tag:<group>:<path>`), as every other link to the tag opens it. A
+/// browsed map's tag opens no tab: it is shown in place.
+pub(crate) fn reference_jump(
+    doc: &TagDoc,
+    trail: Option<&[TagId]>,
+    prefix: &str,
+    field: &str,
+    target: TagId,
+    browsing: bool,
+) -> Action {
+    match doc.tag(target) {
+        Some(t) if trail.is_none() && !browsing => {
+            Action::Go(Dest::Key(format!("tag:{}:{}", group_text(t.group), t.name)))
+        }
+        _ => reference_action(trail, prefix, field, target),
     }
 }
 
@@ -851,6 +903,11 @@ impl Cx<'_, '_> {
             named.retain(|r| !empty_list(r));
         }
         let mut section = String::new();
+        // Each section's rows share one label column; a nested element
+        // measures its own and gives this one back.
+        let outer_column = self.column;
+        let in_section = |s: &str| named.iter().filter(|row| row.field.section == s).copied().collect::<Vec<_>>();
+        self.column = self.column_of(&in_section(""));
         // Lists and folds read as labels: dim, under the section titles.
         let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
         let mut i = 0;
@@ -858,6 +915,7 @@ impl Cx<'_, '_> {
             let r = named[i];
             i += 1;
             if r.field.section != section {
+                self.column = self.column_of(&in_section(&r.field.section));
                 // Back to the element's own fields: a rule ends the
                 // section above.
                 if r.field.section.is_empty() {
@@ -905,8 +963,24 @@ impl Cx<'_, '_> {
             self.empty_toggle(key, &empties, hidden);
         }
         if !unnamed.is_empty() {
+            self.column = self.column_of(&unnamed);
             self.unnamed(at, layout, &unnamed, no_names);
         }
+        self.column = outer_column;
+    }
+
+    /// The label column `rows` share: their labels and units, held to
+    /// 45 % of the width their labels have past the edited dot
+    /// ([`controls::section_column_in`]). A label longer than that stacks
+    /// its value under it.
+    fn column_of(&self, rows: &[&Row]) -> f32 {
+        let ui = self.ui;
+        let fields: Vec<(&str, &str)> = rows
+            .iter()
+            .filter(|r| !is_node(r.field))
+            .map(|r| (r.label.as_str(), row::suffix(r.field).unwrap_or("")))
+            .collect();
+        controls::section_column_in(ui, &fields, (ui.content_region_avail()[0] - DOT).max(1.0))
     }
 
     /// The line that shows or hides an element's empty lists
@@ -940,6 +1014,7 @@ impl Cx<'_, '_> {
         let focused = self.st.focus_target == Some((self.tag, r.address));
         let _id = ui.push_id(r.field.offset as usize);
         self.st.drawn.push(r.drawn());
+        self.unit_shown = false;
         self.field(at, layout, r);
         (self.mark_field)(self.tag, r.address);
         if focused {
@@ -1024,32 +1099,54 @@ impl Cx<'_, '_> {
         ui.same_line_with_pos(x + DOT);
     }
 
-    /// The row's lead: the dot and the label, then the widget's column at
-    /// the width its type needs ([`Cx::value_width`]).
+    /// The row's lead, as the kit's field row lays it out
+    /// ([`controls::FieldPlace`]): the dot, the label (a selectable: a
+    /// click selects the row, a right-click opens its menu) and its unit
+    /// in the section's label column, then the cursor at the value, which
+    /// the widget takes at the width its type needs ([`Cx::value_width`]).
+    /// Where the value would be narrower than the kit allows, or the label
+    /// is longer than the column, the value goes under the label, which
+    /// wraps rather than being cut.
     fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
-        hierarchy::row_backdrop(ui, self.is_selected(r));
+        let selected = self.is_selected(r);
+        hierarchy::row_backdrop(ui, selected);
         self.dot(r);
-        ui.align_text_to_frame_padding();
-        let col = label_col(ui);
-        let width = (col - ui.cursor_pos()[0] - GAP).max(1.0);
+        let unit = row::suffix(r.field).unwrap_or("");
+        let place = controls::FieldPlace::at(ui, &r.label, unit, self.column);
         // A named field's label is dim, an unnamed one's faint.
-        let ink = if r.field.named { crate::theme::DIM } else { crate::theme::FAINT };
-        let dim = Some(ui.push_style_color(StyleColor::Text, ink));
-        let shown = crate::ui::controls::fit_text(ui, &r.label, width);
-        // A cut label keeps the whole one as its id.
-        let id = if shown == r.label { format!("{shown}##label") } else { format!("{shown}###label-{}", r.label) };
-        ui.selectable_config(id)
-            .selected(self.is_selected(r))
-            .size([width, 0.0])
-            .build();
-        if shown != r.label {
-            ui.set_item_tooltip(&r.label);
+        let ink = if r.field.named { theme::DIM } else { theme::FAINT };
+        let lines = place.label_lines(&r.label, |s| ui.calc_text_size(s)[0]);
+        {
+            let _ink = ui.push_style_color(StyleColor::Text, ink);
+            if lines.len() == 1 {
+                if !place.stacked() {
+                    ui.align_text_to_frame_padding();
+                }
+                ui.selectable_config(format!("{}##label", r.label))
+                    .selected(selected)
+                    .size([place.label_w(), 0.0])
+                    .build();
+            } else {
+                // A wrapped label: one selectable over its lines, which
+                // keep the whole label as its id.
+                let [x, y] = ui.cursor_screen_pos();
+                let line = ui.text_line_height();
+                ui.selectable_config(format!("###label-{}", r.label))
+                    .selected(selected)
+                    .size([place.label_w(), lines.len() as f32 * line])
+                    .build();
+                let ink = theme::faded(ink, ui.clone_style().alpha());
+                let dl = ui.get_window_draw_list();
+                for (i, l) in lines.iter().enumerate() {
+                    dl.add_text([x, y + i as f32 * line], ink, l);
+                }
+            }
         }
-        drop(dim);
         self.hover(at, layout, r);
         self.row_menu(r);
-        ui.same_line_with_pos(col);
+        place.to_value(ui, unit);
+        self.unit_shown = true;
         self.trailing = self.tail_width(r);
         ui.set_next_item_width(self.value_width(r));
     }
@@ -1062,9 +1159,15 @@ impl Cx<'_, '_> {
         natural_width(r.field).map_or(room, |w| room.min(w))
     }
 
+    /// What the row keeps after its value: the chip and **Show as**, and
+    /// the unit of a row whose label column does not hold it ([`Cx::label`]).
     fn tail_width(&self, r: &Row) -> f32 {
         let ui = self.ui;
-        let unit = row::suffix(r.field).map_or(0.0, |u| ui.calc_text_size(u)[0] + GAP);
+        let unit = if !self.unit_shown {
+            row::suffix(r.field).map_or(0.0, |u| ui.calc_text_size(u)[0] + GAP)
+        } else {
+            0.0
+        };
         let chip = r.chip.map_or(0.0, |c| ui.calc_text_size(c)[0] + 18.0 + GAP);
         let show_as = if matches!(r.field.kind, Kind::Unknown { .. }) {
             ui.calc_text_size(SHOW_AS)[0] + 2.0 * ui.clone_style().frame_padding()[0] + GAP
@@ -1074,11 +1177,14 @@ impl Cx<'_, '_> {
         unit + chip + show_as
     }
 
-    /// After the widget, on its line: the unit, then the chip. The type is
-    /// in the row's tooltip ([`Cx::hover`]).
+    /// After the widget, on its line: the unit when the label column does
+    /// not hold it (a node's), then the chip. The type is in the row's tooltip
+    /// ([`Cx::hover`]).
     fn tail(&mut self, r: &Row) {
         let ui = self.ui;
-        if let Some(unit) = row::suffix(r.field) {
+        if !self.unit_shown
+            && let Some(unit) = row::suffix(r.field)
+        {
             ui.same_line();
             ui.text_disabled(unit);
         }
@@ -1099,6 +1205,7 @@ impl Cx<'_, '_> {
             }
         }
         self.trailing = 0.0;
+        self.unit_shown = false;
     }
 
     /// The last item's tooltip when it is hovered; a click on it selects
@@ -1209,6 +1316,27 @@ impl Cx<'_, '_> {
             if ui.menu_item(format!("Paste {k} field{}", if k == 1 { "" } else { "s" })) {
                 pick::ask_review(self.tag, element, group);
             }
+        }
+        ui.separator();
+        // The field's value in the loaded file, as `tag.reset` puts it back.
+        let reset = crate::app::tag_api::reset(self.doc, self.tag, &r.path);
+        let why = match &reset {
+            Ok(Some(_)) => None,
+            Ok(None) => Some(UNCHANGED.to_owned()),
+            Err(why) => Some(why.clone()),
+        };
+        let clicked = {
+            let _off = ui.begin_disabled_with_cond(why.is_some());
+            ui.menu_item("Reset to file value")
+        };
+        if let Some(why) = &why
+            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+        {
+            ui.set_item_tooltip(why);
+        }
+        if clicked && let Ok(Some(action)) = reset {
+            self.actions.push(Action::Tag(action));
+            self.actions.push(Action::Tag(TagAction::Seal));
         }
     }
 
