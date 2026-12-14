@@ -1222,7 +1222,10 @@ pub fn scoreboard_state(c: &Collection, w: &Widget, r: &Retail) -> std::result::
             return Err(format!("gated by {}: Halo 2's state words cannot ask for either", flags.join("|")));
         };
         match not {
-            Some(not) => state[14..16].copy_from_slice(&(word(&state, 14) | not).to_le_bytes()),
+            Some(not) => {
+                let hidden = word(&state, 14) | not;
+                state[14..16].copy_from_slice(&hidden.to_le_bytes())
+            }
             None => {
                 let show = [0, 2, 4, 6].map(|at| word(&state, at));
                 if show == [0, 0, 0, bit] {

@@ -106,7 +106,7 @@ fn mix(hud: &str, other: &str) -> Mix {
     }
 }
 
-fn filled(src: &SandboxSource<Mem>) -> usize {
+fn filled<S: TagSource>(src: &SandboxSource<S>) -> usize {
     src.applied().fills.iter().filter(|f| f.facet == "vehicle.prompts").count()
 }
 
