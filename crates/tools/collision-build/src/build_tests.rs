@@ -3,7 +3,7 @@
 
 use tags::collision::Child;
 
-use crate::fixtures::{Brute, Rng, brute, cube, l_room, ramp, sheet};
+use crate::fixtures::{Brute, Rng, box_portals, boxes, brute, cube, l_room, ramp, sheet};
 use crate::query::{locate, vector};
 use crate::{Error, Limits, Options, Polygon, TWO_SIDED, build, build_with, verify};
 
@@ -267,4 +267,180 @@ fn a_structure_takes_references_past_sixteen_bits() {
     assert!(Limits::STRUCTURE.check("2D reference", last + 1).is_err());
     // The other limits are Halo 2's.
     assert_eq!(Limits { refs: 0xffff, ..Limits::STRUCTURE }, Limits::HALO2);
+}
+
+/// Asserts the tree build gives what the reference build gives on
+/// `polys` with `portals`: nodes, leaves, references, 2D nodes and every
+/// kept point to the bit.
+fn tree_matches_reference(polys: &[Polygon], portals: &[Vec<[f32; 3]>]) {
+    let opts = Options::default();
+    let prep = crate::prep::prepare(polys, portals, opts.weld).expect("prepares");
+    let got = crate::tree::build(&prep, &opts.limits).expect("builds");
+    let want = crate::tree::reference::build(&prep, &opts.limits).expect("reference builds");
+    assert_eq!(got.nodes, want.nodes);
+    assert_eq!(got.leaves, want.leaves);
+    assert_eq!(got.refs, want.refs);
+    assert_eq!(got.nodes_2d, want.nodes_2d);
+    let bits = |pts: &[[f64; 3]]| -> Vec<[u64; 3]> { pts.iter().map(|p| p.map(f64::to_bits)).collect() };
+    assert_eq!(got.kept.len(), want.kept.len());
+    for (g, w) in got.kept.iter().zip(&want.kept) {
+        assert_eq!(g.surfaces.len(), w.surfaces.len());
+        for ((gp, gf), (wp, wf)) in g.surfaces.iter().zip(&w.surfaces) {
+            assert_eq!(gf, wf);
+            assert_eq!(bits(gp), bits(wp));
+        }
+        assert_eq!(g.splitters.len(), w.splitters.len());
+        for ((gs, gp), (ws, wp)) in g.splitters.iter().zip(&w.splitters) {
+            assert_eq!(gs, ws);
+            assert_eq!(bits(gp), bits(wp));
+        }
+    }
+}
+
+#[test]
+fn the_tree_matches_the_reference_build_on_the_fixtures() {
+    for polys in [cube([0.0; 3], [1.0; 3]), l_room(), ramp(), sheet()] {
+        tree_matches_reference(&polys, &[]);
+    }
+    let mut both = l_room();
+    both.extend(cube([0.5, 0.5, 0.5], [1.5, 1.5, 1.5]));
+    tree_matches_reference(&both, &[]);
+}
+
+#[test]
+fn the_tree_matches_the_reference_build_on_a_level_of_boxes() {
+    let polys = boxes(0x5eed_b0c5, 240);
+    let c = build(&polys).expect("compiles");
+    assert!(c.bsp.leaves.len() > 100, "{} leaves", c.bsp.leaves.len());
+    tree_matches_reference(&polys, &[]);
+    tree_matches_reference(&polys, &box_portals(240));
+}
+
+/// A convex polygon of 3 to 9 corners on a random plane about a random
+/// centre scaled by `scale`, some corners doubled within 1e-10.
+fn random_polygon(rng: &mut Rng, scale: f64) -> Vec<[f64; 3]> {
+    let r = |rng: &mut Rng, lo: f32, hi: f32| f64::from(rng.range(lo, hi));
+    let centre: [f64; 3] = std::array::from_fn(|_| r(rng, -1.0, 1.0) * scale);
+    let n = unit([r(rng, -1.0, 1.0), r(rng, -1.0, 1.0), r(rng, -1.0, 1.0)]);
+    let a = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+    let u = unit(cross(n, a));
+    let v = cross(n, u);
+    let count = 3 + (rng.next() % 7) as usize;
+    let size = r(rng, 0.01, 3.0);
+    let mut out = Vec::new();
+    for i in 0..count {
+        let t = (i as f64 + r(rng, 0.0, 0.8)) * std::f64::consts::TAU / count as f64;
+        let p: [f64; 3] = std::array::from_fn(|k| centre[k] + size * (t.cos() * u[k] + t.sin() * v[k]));
+        out.push(p);
+        if rng.next() % 6 == 0 {
+            out.push(p.map(|c| c + 3e-11));
+        }
+    }
+    out
+}
+
+fn unit(a: [f64; 3]) -> [f64; 3] {
+    let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    a.map(|c| c / l)
+}
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// A plane for `poly`: a random normal (or one on an axis) through a
+/// corner or between corners, shifted by about `PLANE_EPS` or less, so
+/// many corners land on the plane, near its tolerance or just past it.
+fn random_plane(rng: &mut Rng, poly: &[[f64; 3]]) -> ([f64; 3], f64) {
+    let r = |rng: &mut Rng, lo: f32, hi: f32| f64::from(rng.range(lo, hi));
+    let n = match rng.next() % 4 {
+        0 => [1.0, 0.0, 0.0],
+        1 => [0.0, 0.0, -1.0],
+        _ => unit([r(rng, -1.0, 1.0), r(rng, -1.0, 1.0), r(rng, -1.0, 1.0)]),
+    };
+    let eps = crate::geom::PLANE_EPS;
+    let dists: Vec<f64> = poly.iter().map(|p| crate::geom::dot(n, *p)).collect();
+    let pick = dists[(rng.next() as usize) % dists.len()];
+    let base = match rng.next() % 5 {
+        0 => pick,
+        1 => (pick + dists[(rng.next() as usize) % dists.len()]) / 2.0,
+        2 => dists.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        3 => dists.iter().copied().fold(f64::INFINITY, f64::min),
+        _ => pick + r(rng, -1.0, 1.0) * 3.0,
+    };
+    let shift = [0.0, eps, -eps, eps * 0.999_999, -eps * 1.000_001, 2e-4, -2e-4, r(rng, -3e-4, 3e-4)];
+    (n, base + shift[(rng.next() as usize) % shift.len()])
+}
+
+#[test]
+fn split_and_clip_match_the_reference_to_the_bit() {
+    use crate::geom::{self, reference};
+    let bits = |pts: &[[f64; 3]]| -> Vec<[u64; 3]> { pts.iter().map(|p| p.map(f64::to_bits)).collect() };
+    let mut rng = Rng(0x5911_7c11);
+    let mut spare = Vec::new();
+    for i in 0..20_000 {
+        let scale = [1.0, 100.0, 5000.0][i % 3];
+        let poly = random_polygon(&mut rng, scale);
+        let (n, d) = random_plane(&mut rng, &poly);
+        let (f, b) = geom::split(&poly, n, d);
+        let (rf, rb) = reference::split(&poly, n, d);
+        assert_eq!(bits(&f), bits(&rf), "front {i}");
+        assert_eq!(bits(&b), bits(&rb), "back {i}");
+        for side in [false, true] {
+            let want = reference::clip(&poly, n, d, side);
+            assert_eq!(bits(&geom::clip(&poly, n, d, side)), bits(&want), "clip {i}");
+            geom::clip_into(&poly, n, d, side, &mut spare);
+            assert_eq!(bits(&spare), bits(&want), "clip_into {i}");
+        }
+    }
+}
+
+#[test]
+fn the_box_test_agrees_with_extent() {
+    use crate::geom::{self, Bounds, Class};
+    let mut rng = Rng(0xb0c5_e5e5);
+    let (mut decided, mut near) = (0, 0);
+    for i in 0..50_000 {
+        let scale = [1.0, 100.0, 5000.0][i % 3];
+        let poly = random_polygon(&mut rng, scale);
+        let (n, d) = random_plane(&mut rng, &poly);
+        let bounds = Bounds::of(&poly);
+        let exact = geom::class(&poly, n, d);
+        assert_eq!(bounds.class(&poly, n, d), exact, "{i}");
+        let (lo, hi) = geom::extent(&poly, n, d);
+        match bounds.side(n, d) {
+            Some(true) => {
+                decided += 1;
+                assert!(lo > geom::PLANE_EPS && exact == Class::Front, "{i}: {lo} {hi}");
+            }
+            Some(false) => {
+                decided += 1;
+                assert!(hi < -geom::PLANE_EPS && exact == Class::Back, "{i}: {lo} {hi}");
+            }
+            None => {}
+        }
+        if lo.abs() <= 2.0 * geom::PLANE_EPS || hi.abs() <= 2.0 * geom::PLANE_EPS {
+            near += 1;
+        }
+    }
+    assert!(decided > 1_000, "the box decided only {decided}");
+    assert!(near > 1_000, "only {near} polygons near their plane");
+}
+
+#[test]
+fn settled_polygons_clip_to_themselves() {
+    use crate::geom::{self, Bounds};
+    let bits = |pts: &[[f64; 3]]| -> Vec<[u64; 3]> { pts.iter().map(|p| p.map(f64::to_bits)).collect() };
+    let mut rng = Rng(0x5e77_1ed0);
+    for i in 0..20_000 {
+        let poly = random_polygon(&mut rng, [1.0, 100.0][i % 2]);
+        let (n, d) = random_plane(&mut rng, &poly);
+        let Some(side) = Bounds::of(&poly).side(n, d) else { continue };
+        assert!(geom::clip(&poly, n, d, !side).is_empty(), "{i}");
+        if geom::settled(&poly) {
+            assert_eq!(bits(&geom::clip(&poly, n, d, side)), bits(&poly), "{i}");
+        }
+        let cut = geom::clip(&poly, n, d, side);
+        assert_eq!(geom::settled_cut(&cut), geom::settled(&cut), "{i}");
+    }
 }
