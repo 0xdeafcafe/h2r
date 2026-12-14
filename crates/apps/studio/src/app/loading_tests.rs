@@ -1,11 +1,13 @@
 //! Opening levels on the worker without a window: a read landing, a
-//! superseded one dropped, a failed one, and an agent call answered again
-//! once its open ended (`app::loading`).
+//! superseded one dropped, a failed one, an agent call answered again
+//! once its open ended, and the tag document read beside the level
+//! (`app::loading`).
 use std::path::PathBuf;
 
 use scenario_edit::fixture;
 
 use super::*;
+use crate::app::tag_doc::Access;
 use crate::app::{Action, App, ToolKind};
 use editor_core::Status;
 
@@ -203,4 +205,94 @@ fn a_tag_of_another_level_opens_once_that_level_lands() {
     app.wait_loads();
     assert_eq!(app.loaded_map(), Some("beta"));
     assert!(app.loads.then.is_none(), "the action ran again once beta landed");
+}
+
+/// A map's tag rows, for comparing two documents.
+fn tag_rows(doc: &TagDoc) -> Vec<(map::TagId, String, u32, u32, Access, Option<String>)> {
+    doc.tags()
+        .iter()
+        .map(|t| (t.id, t.name.clone(), t.address, t.size, t.access.clone(), t.elsewhere.clone()))
+        .collect()
+}
+
+#[test]
+fn the_worker_reads_the_tag_document_beside_the_level() {
+    let t = Temp::new("tags-ahead");
+    let mut app = folder_app(&t);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    app.wait_loads();
+    assert!(app.tags.is_open(), "the landing took the worker's tag document");
+    assert_eq!(app.tags.for_rev, Some(app.session.world_rev()));
+    let rev = app.tags.rev();
+    app.sync_tags();
+    assert_eq!(app.tags.rev(), rev, "the UI thread reads nothing again");
+
+    // The document `App::sync_tags` would have read.
+    let mut map = app.session.source().unwrap().open().unwrap();
+    let mut inline = TagDoc::new(app.tags.registry());
+    inline.load(&mut map).unwrap();
+    crate::app::tag_browse::resolve_elsewhere(app.source().unwrap(), &mut inline, "alpha");
+    assert!(!tag_rows(&inline).is_empty());
+    assert_eq!(tag_rows(&app.tags), tag_rows(&inline));
+}
+
+#[test]
+fn a_tag_read_for_another_level_is_left_to_sync_tags() {
+    let t = Temp::new("tags-other");
+    let mut app = folder_app(&t);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    app.wait_loads();
+    let plan = TagsPlan {
+        registry: app.tags.registry(),
+        shared: app.source().map(SharedCacheFiles::of),
+        library: app.source().map(|s| s.path().to_path_buf()),
+    };
+    let go = AtomicBool::new(false);
+    let alpha = app.session.source().cloned().unwrap();
+    let beta = EditSource::region(t.0.join("beta.map"), None);
+    app.tags.close();
+    app.tags.for_rev = None;
+
+    // Another source, or the open source under another name: dropped.
+    app.adopt_tags(plan.read(&beta, "alpha", &go).expect("beta's tags read"));
+    assert!(!app.tags.is_open());
+    app.adopt_tags(plan.read(&alpha, "beta", &go).expect("alpha's tags read"));
+    assert!(!app.tags.is_open());
+    // Another library: dropped.
+    let elsewhere = TagsPlan { library: Some(t.0.join("other")), ..plan };
+    app.adopt_tags(elsewhere.read(&alpha, "alpha", &go).unwrap());
+    assert!(!app.tags.is_open());
+    // The open level's own: taken.
+    let plan = TagsPlan { library: app.source().map(|s| s.path().to_path_buf()), ..elsewhere };
+    app.adopt_tags(plan.read(&alpha, "alpha", &go).unwrap());
+    assert!(app.tags.is_open());
+    assert_eq!(app.tags.for_rev, Some(app.session.world_rev()));
+    // A stopped open reads no tags.
+    assert!(plan.read(&alpha, "alpha", &AtomicBool::new(true)).is_none());
+}
+
+#[test]
+fn a_stopped_open_lands_no_tag_document() {
+    let t = Temp::new("tags-cancel");
+    let mut app = folder_app(&t);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    app.cancel_load();
+    app.wait_loads();
+    assert!(!app.tags.is_open());
+}
+
+#[test]
+fn shared_caches_open_on_the_worker_as_the_source_opens_them() {
+    let t = Temp::new("tags-shared");
+    t.map("alpha");
+    t.map("shared");
+    let source = editor_core::MapSource::open(&t.0).unwrap();
+    let files = SharedCacheFiles::of(&source);
+    let worker = files.open("shared").expect("shared.map opens");
+    let inline = source.open_map("shared").unwrap();
+    assert_eq!(worker.tags().len(), inline.tags().len());
+    assert_eq!(worker.header().name, inline.header().name);
+    // A cache the source lacks is left out, as `open_map` fails it.
+    assert!(source.open_map("mainmenu").is_err());
+    assert!(files.open("mainmenu").is_none());
 }

@@ -33,7 +33,7 @@ use crate::play::picture::State;
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
+const METHODS_DEFS: [(&str, &str, &str, &str, &str); 8] = [
     (
         m::GAME_STATUS,
         "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it. Reading it takes the newest frame. Needs the window or --serve for the link fields",
@@ -83,6 +83,13 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
         r#"{"placement":"docked|window","requested":"docked|window"}"#,
         r#"{"to":"window"}"#,
     ),
+    (
+        m::GAME_WAIT_FRAME,
+        "With level true wait for the open scenario past its loading frames. Wait for the game picture's first frame, or with after_frames (frames of an earlier answer) for a frame taken after that many; with min_tick, one the game drew at that tick or later. From the socket the call is held and answered between frames (each settle shows and polls the picture), so the window and --serve stay live; a direct call answers at once. ready is false when timeout_ms (at most 120000) passes first. frames counts the frames taken from this picture: a new picture (a new session, a reopened picture) counts from 0 again",
+        r#"{"timeout_ms":"integer, at most 120000","after_frames?":"integer (exclusive)","min_tick?":"integer","level?":"boolean"}"#,
+        r#"{"ready":"boolean","frames":"integer","tick":"integer|null","state":"none|connecting|open|stalled|closed|failed","elapsed_ms":"integer"}"#,
+        r#"{"timeout_ms":0}"#,
+    ),
 ];
 
 impl Provider for Game {
@@ -102,6 +109,7 @@ impl Provider for Game {
             m::GAME_STOP => Some(stop(app)),
             m::GAME_CAMERA => Some(camera(app, &P(params))),
             m::GAME_PLACEMENT => Some(placement(app, &P(params))),
+            m::GAME_WAIT_FRAME => Some(super::game_wait::ask(&P(params)).map(|ask| ask.answer(app, std::time::Duration::ZERO))),
             _ => None,
         }
     }

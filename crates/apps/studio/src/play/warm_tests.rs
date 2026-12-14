@@ -148,6 +148,37 @@ fn the_background_launch_holds_until_an_explicit_play_releases_it() {
 }
 
 #[test]
+fn play_during_the_opening_journal_read_waits_and_rechecks_access() {
+    for clean in [true, false] {
+        let (_t, game, mut app, mut play) = playing(if clean { "opening-clean" } else { "opening-edited" });
+        play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+        app.pairing.held = true;
+        app.pairing.play_state = PlayState::Warm;
+        app.pairing.shown = None;
+        play.status.as_mut().unwrap().at.map_ticks = 0;
+        play.edits.own_start = true;
+        play.edits.journal_requested = true;
+        play.edits.journal_ready = false;
+        play.live_edits = false;
+        let epoch = play.edits.epoch.unwrap();
+        let pos = [3., 4., 5.];
+        play.walk_here(&mut app, Some(pos));
+        assert_eq!(play.edits.opening_walk, Some(pos));
+        assert!(app.pairing.held && game.calls(SIM_MOUNT).is_empty());
+        let changes = if clean { json!([]) } else { json!([{"stale":false}]) };
+        play.edit_journal(&mut app, epoch, Ok(json!({"changes": changes})));
+        play.take_requests(&mut app, Instant::now());
+        assert_eq!(play.edits.opening_walk, None);
+        assert_eq!(play.pending_spawn.is_some(), clean);
+        assert_eq!(app.pairing.held, !clean);
+        if !clean {
+            assert!(!play.live_edits);
+            assert!(game.calls(SIM_MOUNT).is_empty());
+        }
+    }
+}
+
+#[test]
 fn a_tick_zero_walk_waits_for_the_first_local_player_after_mounting() {
     let (_t, game, mut app, mut play) = playing("tick-zero-walk");
     play.live_edits = true;
@@ -607,6 +638,33 @@ fn stop_leaves_a_posed_figure() {
     // The next Play replaces him.
     app.world_release();
     assert!(app.pairing.figure.is_none());
+}
+
+/// Play pressed in the same frame as Stop, before Stop's read of the
+/// Spartan is answered: the walk mounts the game, and the read's late
+/// answer keeps no figure and sends no unmount under the new player.
+#[test]
+fn play_right_after_stop_is_not_unmounted_by_the_stops_late_read() {
+    let (_t, game, mut app, mut play) = playing("stop-then-play");
+    // Walk here needs the own game: a child process behind the link.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    // A player move is refused in View mode.
+    play.live_edits = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Stop);
+    play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert_eq!(game.calls(figure::OBJECTS).len(), 1, "Stop asked for the Spartan");
+    // The link serves requests in order. Wait for a round trip queued
+    // after the move so any stale unmount would have reached the game.
+    play.call(figure::OBJECTS, json!({"kinds":["bipd"]}), Purpose::Control("barrier"));
+    until(&mut play, &mut app, "the read after the move", |_, _| game.calls(figure::OBJECTS).len() >= 2);
+    assert!(play.figure_wait.is_none());
+    assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted": true})], "mounted once, never unmounted after");
+    assert!(!game.agent.is_unmounted(), "the player plays");
+    assert!(!app.pairing.held);
+    assert!(app.pairing.figure.is_none(), "Play replaced the Spartan");
+    assert_eq!(app.pairing.play_state, PlayState::Playing);
 }
 
 /// A paused game stopped keeps the figure Pause read, with no second read.

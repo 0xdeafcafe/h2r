@@ -870,7 +870,7 @@ pub(crate) fn run_with_theater(
         config.pause_on_focus_loss = false;
         if let Some(size) = editor_size {
             // The picture is the size of the tool's view, not the default window.
-            config.window_size = size;
+            config.editor_pixels = Some(size);
             config.window_matches_monitor_aspect = false;
         }
     }

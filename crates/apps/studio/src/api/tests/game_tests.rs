@@ -476,3 +476,138 @@ fn changing_setup_through_the_api_requires_an_open_level_and_stopped_play() {
     assert!(app.pairing.requests.is_empty());
     assert_eq!(crate::play::setup::current(&app), Default::default());
 }
+
+/// Publishes frame `n` on the game's ring, drawn at tick `100 + n`.
+fn publish(game: &Ring, n: u64) {
+    game.publish(
+        SlotMeta {
+            camera: None,
+            frame: n,
+            tick: Some(100 + n),
+            present: n,
+            time_us: n * 16_000,
+            width: 4,
+            height: 2,
+        },
+        &[n as u8 * 40; 32],
+    );
+}
+
+/// A direct `game.wait_frame` polls the picture once and answers what it
+/// holds; it never waits.
+#[test]
+fn wait_frame_called_directly_answers_the_picture_now() {
+    let t = Temp::new("game-wait-direct");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let none = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms": 60_000}));
+    assert_eq!(none["ready"], false);
+    assert_eq!(none["frames"], 0);
+    assert_eq!(none["state"], "none");
+    assert!(none["tick"].is_null());
+    assert_eq!(api.frame_waiting(), 0, "a direct call is not parked");
+    let (_game, picture) = fake(&t, 2);
+    app.pairing.picture = Some(picture);
+    let first = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms": 0}));
+    assert_eq!(first["ready"], true, "{first}");
+    assert_eq!(first["frames"], 1);
+    assert_eq!(first["tick"], 102);
+    assert_eq!(first["state"], "open");
+    let loading = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms": 0, "level": true}));
+    assert_eq!(loading["ready"], false, "a transport frame is not yet the open level");
+    // No new frame after the one taken, and none at a later tick.
+    let after = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms": 0, "after_frames": 1}));
+    assert_eq!(after["ready"], false, "{after}");
+    let later = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms": 0, "min_tick": 200}));
+    assert_eq!(later["ready"], false, "{later}");
+    for params in [json!({}), json!({"timeout_ms": -1}), json!({"timeout_ms": 0, "after_frames": "1"})] {
+        assert_eq!(
+            code_of(api.call(&mut app, m::GAME_WAIT_FRAME, params.clone())),
+            code::INVALID_PARAMS,
+            "{params}"
+        );
+    }
+}
+
+/// The window's loop between frames, while `done` is not yet so.
+fn pump_until(
+    api: &mut Api,
+    app: &mut App,
+    rx: &std::sync::mpsc::Receiver<server::Incoming>,
+    what: &str,
+    done: &dyn Fn(&Api) -> bool,
+) {
+    let deadline = Instant::now() + std::time::Duration::from_secs(30);
+    while !done(api) {
+        api.pump(app, rx);
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+}
+
+/// From the socket a wait with no frame is parked, the window stays live,
+/// and it is answered between frames once the game publishes one: the
+/// first picture, then a new frame after `after_frames`.
+#[test]
+fn wait_frame_from_the_socket_is_held_until_a_frame_comes() {
+    let t = Temp::new("game-wait-park");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    api.window = true;
+    let sock = t.path("w.sock");
+    let (_l, rx) = server::listen(&sock).unwrap();
+    let rx = &rx;
+    let wait = |params: Value| {
+        let sock = sock.clone();
+        std::thread::spawn(move || {
+            let mut c = studio_proto::cli::connect(&sock).unwrap();
+            c.call(m::GAME_WAIT_FRAME, params).unwrap()
+        })
+    };
+    // No picture yet: the first frame is waited for.
+    let first = wait(json!({"timeout_ms": 60_000}));
+    pump_until(&mut api, &mut app, rx, "the wait is parked", &|api| api.frame_waiting() == 1);
+    let other = {
+        let sock = sock.clone();
+        std::thread::spawn(move || {
+            let mut c = studio_proto::cli::connect(&sock).unwrap();
+            c.call(m::GAME_STATUS, Value::Null).unwrap()
+        })
+    };
+    pump_until(&mut api, &mut app, rx, "another call is answered", &|_| other.is_finished());
+    assert!(!first.is_finished(), "no picture yet");
+    let (game, picture) = fake(&t, 0);
+    app.pairing.picture = Some(picture);
+    for _ in 0..5 {
+        api.pump(&mut app, rx);
+    }
+    assert!(!first.is_finished(), "a picture with no frame yet");
+    publish(&game, 1);
+    pump_until(&mut api, &mut app, rx, "the first frame answers", &|_| first.is_finished());
+    let answer = first.join().unwrap();
+    assert_eq!(answer["ready"], true, "{answer}");
+    assert_eq!(answer["frames"], 1);
+    assert_eq!(answer["tick"], 101);
+    assert_eq!(api.frame_waiting(), 0);
+    // A new frame past the one seen, at a tick the game has yet to reach.
+    let next = wait(json!({"timeout_ms": 60_000, "after_frames": 1, "min_tick": 103}));
+    pump_until(&mut api, &mut app, rx, "the next wait is parked", &|api| api.frame_waiting() == 1);
+    publish(&game, 2);
+    for _ in 0..5 {
+        api.pump(&mut app, rx);
+    }
+    assert!(!next.is_finished(), "frame 2 is new but drawn before min_tick");
+    publish(&game, 3);
+    pump_until(&mut api, &mut app, rx, "the playing frame answers", &|_| next.is_finished());
+    let answer = next.join().unwrap();
+    assert_eq!(answer["ready"], true, "{answer}");
+    assert_eq!(answer["frames"], 3);
+    assert_eq!(answer["tick"], 103);
+    // Time up with no new frame: answered not ready.
+    let timed = wait(json!({"timeout_ms": 40, "after_frames": 3}));
+    pump_until(&mut api, &mut app, rx, "the timed wait is answered", &|_| timed.is_finished());
+    let answer = timed.join().unwrap();
+    assert_eq!(answer["ready"], false, "{answer}");
+    assert!(answer["elapsed_ms"].as_u64().unwrap() >= 40, "{answer}");
+    assert_eq!(api.frame_waiting(), 0);
+}

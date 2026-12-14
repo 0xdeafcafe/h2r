@@ -767,7 +767,7 @@ pub struct Player {
     pub note: Option<String>,
     /// The last screenshot captured from the film.
     pub last_shot: Option<PathBuf>,
-    /// The picture area's size in points, as the window last drew it: the
+    /// The picture area's size in pixels, as the window last drew it: the
     /// film's hidden window opens at it.
     pub view_size: Option<[u32; 2]>,
 }
