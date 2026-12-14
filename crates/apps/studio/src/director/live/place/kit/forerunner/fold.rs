@@ -4,9 +4,10 @@
 //! (forerunner-buried-works, valley-landmarks, human-expeditions,
 //! encounters-in-section, no approved cards).
 
-use super::{BED, Kit, Layout, MASS, PANEL, SLOT, Section};
+use super::{Kit, Layout};
 
 mod gallery;
+mod monument;
 
 impl Layout {
     // Ordered from the rim towards the dispatch side.
@@ -21,87 +22,6 @@ impl Layout {
         }
     }
 
-    fn fork_cleft(&self, kit: &mut Kit, shape: [u8; 8]) {
-        let [_, _, timing, _, relief, cut, link, vault] = shape.map(|n| f32::from(n) / 255.);
-        let s = self.side();
-        let [rim, wash] = self.fork_roads(44.);
-        let span = s * (wash[1] - rim[1]);
-        let median = (rim[1] + wash[1]) * 0.5;
-        let crown = self.ground_height(44., median).max(rim[2]);
-        let mut end = Section::default();
-        // Two unequal broken jaws. A low, broad notch opens towards
-        // the crossing. An uncut ridge keeps its high central spine.
-        let linked = shape[6] >= 128;
-        let gap = if linked { 2. + link * 2. } else { 0.7 + link };
-        let reach = span * 0.5 - 5.8;
-        let peak = 17. + relief * 14. + vault * 7.;
-        for dir in [-1., 1.] {
-            let outer = dir < 0.;
-            let h = if outer {
-                peak
-            } else {
-                peak * (0.46 + 0.32 * cut)
-            };
-            let front = if outer { -3.75 } else { -2.5 + 2. * timing };
-            let back = if outer { 2. + timing } else { 4. };
-            let toe = median + dir * s * reach;
-            let root = self.ground_height(44., toe).min(wash[2]) - crown - 2.;
-            let tip = if outer { gap * 0.35 } else { gap + 0.4 };
-            // Scale the bevel with the remaining stone so even the
-            // narrowest inside jaw has a convex crown above a wide cut.
-            let heel = reach - ((reach - tip) * 0.4).min(1.5);
-            end.cut(
-                MASS,
-                [front, back],
-                dir * s,
-                &[
-                    [gap, root],
-                    [reach, root],
-                    [reach, h * 0.36],
-                    [heel, h * 0.58],
-                    [gap, h * 0.58],
-                ],
-            );
-            // The dark joint disappears into the foot. The upper fold
-            // projects past it and is visible in profile on the return.
-            end.cut(
-                SLOT,
-                [front + 0.65, back - 0.3],
-                dir * s,
-                &[
-                    [gap + 0.3, h * 0.4],
-                    [heel, h * 0.4],
-                    [heel, h * 0.76],
-                    [gap + 0.3, h * 0.76],
-                ],
-            );
-            end.cut(
-                PANEL,
-                [front + 0.25, back - 0.65],
-                dir * s,
-                &[
-                    [tip, h * 0.81],
-                    [heel, h * 0.63],
-                    [reach, h * 0.63],
-                    [reach, h * 0.74],
-                    [heel, h * 0.89],
-                    [tip, h],
-                ],
-            );
-        }
-        if !linked {
-            end.bevel(
-                SLOT,
-                [-1., 1.],
-                s,
-                [-gap - 1., gap + 1.],
-                [-3., peak * 0.41],
-                1.,
-            );
-        }
-        end.place(kit, "cleft", [44., median, crown - BED], 0.);
-    }
-
     pub(super) fn buried_fork(&self, kit: &mut Kit, shape: [u8; 8]) {
         self.fork_cleft(kit, shape);
         self.fork_gallery(kit, shape);
@@ -110,6 +30,7 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{BED, LIGHT};
     use super::*;
     use crate::director::live::place::{Approach, Design, MAX_INDEX, Side};
 
@@ -146,6 +67,26 @@ mod tests {
 
     fn occupied(kit: &Kit, p: [f32; 3], radius: f32, up: f32) -> bool {
         contacts(kit, p, radius, up) > 0
+    }
+
+    // A tall cylinder expanded against each plane independently can touch
+    // the front and back of a raked blade at two incompatible heights.
+    // Daylight requires a common interval along the actual vertical ray.
+    fn shaded(kit: &Kit, [x, y, z]: [f32; 3]) -> bool {
+        kit.items.iter().flat_map(|i| &i.hulls).any(|h| {
+            let (mut low, mut high) = (z, z + 60.);
+            h.planes.iter().all(|&[a, b, c, d]| {
+                let remaining = d - a * x - b * y;
+                if c > 0. {
+                    high = high.min(remaining / c);
+                } else if c < 0. {
+                    low = low.max(remaining / c);
+                } else {
+                    return remaining >= 0.;
+                }
+                low <= high
+            })
+        })
     }
 
     #[test]
@@ -195,7 +136,7 @@ mod tests {
                 let mut shape = [byte; 8];
                 shape[7] = v;
                 let (layout, kit) = fork(shape, Side::South, Approach::Split);
-                let shade = |u| occupied(&kit, layout.fork_roads(u)[0], 0., 60.);
+                let shade = |u| shaded(&kit, layout.fork_roads(u)[0]);
                 // Cast from the actual roadbed, through the whole depth
                 // of both leaves and through the skylight between them.
                 let covered = (40..96).filter(|i| shade(*i as f32 * 0.5 + 0.25)).count();
@@ -207,14 +148,14 @@ mod tests {
                 assert_eq!(shade(28.), v >= 85);
                 assert_eq!(shade(42.), v >= 85);
                 assert!(!shade(34.));
-                assert!(!occupied(&kit, layout.fork_roads(44.)[1], 0., 60.));
-                assert!(
-                    kit.items
-                        .iter()
-                        .flat_map(|i| &i.hulls)
-                        .flat_map(|h| &h.faces)
-                        .all(|f| f.material != super::super::LIGHT)
-                );
+                assert!(!shaded(&kit, layout.fork_roads(44.)[1]));
+                let seams = kit
+                    .items
+                    .iter()
+                    .filter(|i| i.id.starts_with("test.fold."))
+                    .flat_map(|i| &i.hulls)
+                    .filter(|h| h.faces.iter().any(|f| f.material == LIGHT));
+                assert!(seams.count() <= usize::from(v >= 85));
             }
         }
     }
@@ -239,6 +180,17 @@ mod tests {
                     let y = (a[1] + b[1]) * 0.5;
                     let eye = layout.ground_height(44., y) + 1.;
                     assert_eq!(occupied(&kit, [a[0], y, eye], 0.5, 2.), link < 128);
+                    // Even the sealed ridge has an uninterrupted sky cut above its throat.
+                    for u in 28..=48 {
+                        assert!(!shaded(&kit, [layout.x + u as f32, y, eye + 10.]));
+                    }
+                    let contacts = kit
+                        .items
+                        .iter()
+                        .filter(|i| i.id.starts_with("test.cleft:"))
+                        .flat_map(|i| &i.hulls)
+                        .filter(|h| h.faces.iter().any(|f| f.material == LIGHT));
+                    assert_eq!(contacts.count(), 6);
                     for item in &kit.items {
                         for h in &item.hulls {
                             for (f, &[a, b, c, d]) in h.faces.iter().zip(&h.planes) {
