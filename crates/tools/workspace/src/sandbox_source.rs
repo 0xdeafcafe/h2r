@@ -202,6 +202,8 @@ pub struct SandboxSource<S> {
     globals: TagKey,
     applied: Applied,
     material_remap: Option<sheets::MaterialRemap>,
+    /// The built globals' material names, once prepared ([`Self::prepare_materials`]).
+    material_names: Option<Vec<String>>,
     done: HashMap<TagKey, LooseTag>,
     /// Graphs created for the first-person slots of individual ported items.
     port_graphs: BTreeMap<TagKey, LooseTag>,
@@ -255,6 +257,7 @@ impl<S: TagSource> SandboxSource<S> {
             globals,
             applied: Applied::default(),
             material_remap: None,
+            material_names: None,
             done: HashMap::new(),
             port_graphs: BTreeMap::new(),
             held: None,
@@ -1190,10 +1193,15 @@ impl<S: TagSource> SandboxSource<S> {
     /// Establish the material indices before the closure can read an
     /// object, even when its key precedes the globals in the roots.
     pub(crate) fn prepare_materials(&mut self, store: &std::path::Path) -> Result<()> {
+        let key = self.globals.clone();
         if !self.halo3_materials() {
+            // No material is appended: the level's own table is the one
+            // converted responses are resolved against.
+            if let Some(LooseTag { body: Body::Tree(level), .. }) = self.inner.read(&key)? {
+                self.material_names = Some(sheets::material_names(&level).map_err(|e| self.fail(&key, e))?);
+            }
             return Ok(());
         }
-        let key = self.globals.clone();
         let mut export = tags::repo::TagRepo::gameplay(store, map::CacheType::Multiplayer)?;
         let Some(LooseTag { body: Body::Tree(base), .. }) = export.read(&key)? else {
             return Err(self.fail(&key, "missing exported multiplayer globals"));
@@ -1207,6 +1215,9 @@ impl<S: TagSource> SandboxSource<S> {
         self.material_remap = sheets::MaterialRemap::prepare(&base, level).map_err(|e| self.fail(&key, e))?;
         // Keep the prepared globals through the normal swaps and closure.
         let built = self.build_globals(tag)?;
+        if let Body::Tree(t) = &built.body {
+            self.material_names = Some(sheets::material_names(t).map_err(|e| self.fail(&key, e))?);
+        }
         self.done.insert(key, built);
         Ok(())
     }
@@ -1744,6 +1755,11 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         };
         if let Some(remap) = self.material_remap {
             remap.apply(&mut tag, self.applied.materials).map_err(|why| self.fail(key, why))?;
+        }
+        // Whatever the gameplay axis, a response or material effect holds
+        // the index of its named material in the globals this build writes.
+        if let Some(names) = &self.material_names {
+            sheets::resolve_material_names(&mut tag, names).map_err(|why| self.fail(key, why))?;
         }
         if key.group == FourCC(*b"jmad") {
             weapon_modes::bind(&self.resolved, &self.target, &mut tag)

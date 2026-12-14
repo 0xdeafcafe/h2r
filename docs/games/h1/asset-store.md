@@ -212,6 +212,8 @@ Campaign weapon replacements update the palette in place (`SandboxSource::swap_k
 
 Campaign profiles keep their names and indices so scripts can still select them. `SandboxSource::swap_campaign_profiles` resolves each primary and secondary weapon (`scnr +0xf8`) by the same roles and aliases as placed weapons. An explicit `none` clears just that slot, and a missing target role fails the build. The profile keeps its authored round counts, damage and grenades.
 
+A converted projectile's material responses and a `foot`'s material effects hold each material's name and an index made against the table their conversion read (the campaign or the multiplayer gameplay template, a Halo 3 map's own tail). Whatever the `gameplay` axis, a build gives every such row of a Halo 1 or Halo 3 tag the index of its name in the globals it writes (`sandbox_globals::resolve_material_names`, called from `SandboxSource::read` with the names `prepare_materials` read); a name the globals lack is a build error, and a Halo 3 tag takes the last element of a name, its own ported material. The level's collision materials are made against the same exported table by name (`h1_convert::textures::plan_materials`).
+
 The `materials` row names the global materials sheet whose elements a build appends to the globals' materials with their own values; a Halo 3 level under a sandbox without one gets each element's Halo 2 alias, and so does any build that reads Halo 3 tags, such as Halo 3 weapons on a Halo 2 level under Halo 2 or Halo 1 gameplay (the row follows the `gameplay` axis; `Resolved::takes_halo3_tags`, `SandboxSource::halo3_materials`) ([h3/geometry.md](../h3/geometry.md#global-materials)).
 
 ## Mixed sandboxes

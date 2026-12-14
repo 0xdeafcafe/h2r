@@ -503,6 +503,81 @@ impl MaterialRemap {
     }
 }
 
+/// The global material names of `globals` (`matg +0x150`), in order: the
+/// table every converted `proj` response and `foot` effect is resolved
+/// against ([`resolve_material_names`]).
+pub(crate) fn material_names(globals: &Tree) -> Result<Vec<String>, String> {
+    use h1_convert::materials::GLOBAL_MATERIAL_SIZE as SIZE;
+    let node = MaterialRemap::block(globals)?;
+    (0..node.count as usize)
+        .map(|i| string_at(node, i * SIZE).ok_or_else(|| format!("global material {i} has no name")))
+        .collect()
+}
+
+/// Gives every material response of a `proj` and every material effect and
+/// sound of a `foot` the index of its named material among `names`, the
+/// built globals' materials. A converted tag holds the name and an index
+/// made against the table its conversion read (a campaign or a multiplayer
+/// gameplay template, a Halo 3 map's own tail); the name is the identity,
+/// so the index is made again for the table the level carries, whatever the
+/// gameplay axis. A Halo 3 tag takes the last element of a name (its own
+/// ported material), any other the first. Rows with no name keep their
+/// index (`-1`, the default row). A name the table lacks is an error.
+/// Returns how many indices changed.
+pub(crate) fn resolve_material_names(tag: &mut tags::repo::LooseTag, names: &[String]) -> Result<usize, String> {
+    let group = tag.key.group.0;
+    if group != *b"proj" && group != *b"foot" {
+        return Ok(0);
+    }
+    // Retail Halo 2's own tags are made against its table.
+    if !level_store::key::Game::ALL.iter().any(|g| g.owns(&tag.key)) {
+        return Ok(0);
+    }
+    let last = level_store::key::Game::Halo3.owns(&tag.key);
+    let key = tag.key.clone();
+    let tags::repo::Body::Tree(t) = &mut tag.body else { return Ok(0) };
+    let mut changed = 0;
+    let mut fix = |t: &mut Tree, node: usize, size: usize, name_at: usize, index_at: usize| -> Result<(), String> {
+        let n = t.nodes.get_mut(node).ok_or("missing material reference block")?;
+        if size == 0 || n.size as usize != size || n.bytes.len() != size * n.count as usize {
+            return Err("invalid material reference block".into());
+        }
+        for row in 0..n.count as usize {
+            let Some(name) = string_at(n, row * size + name_at).filter(|s| !s.is_empty()) else { continue };
+            let found = if last { names.iter().rposition(|g| *g == name) } else { names.iter().position(|g| *g == name) };
+            let index = found
+                .and_then(|i| i16::try_from(i).ok())
+                .ok_or_else(|| format!("{key}: material {name:?} is not one of the level's {} global materials", names.len()))?;
+            let at = row * size + index_at;
+            let v = n.bytes.get_mut(at..at + 2).ok_or("truncated global material index")?;
+            if v != index.to_le_bytes() {
+                v.copy_from_slice(&index.to_le_bytes());
+                changed += 1;
+            }
+        }
+        Ok(())
+    };
+    if group == *b"proj" {
+        if let Some(i) = child(t, 0, 0x19c) {
+            fix(t, i, 0x58, 0xc, 0x10)?;
+        }
+    } else if let Some(i) = child(t, 0, 0) {
+        let effects = t.nodes.get(i).ok_or("missing material effects block")?;
+        let rows: std::collections::BTreeSet<usize> = effects
+            .fields
+            .iter()
+            .filter_map(|(at, field)| match field {
+                Value::Block(n) if matches!(at % 0x18, 8 | 0x10) => Some(*n as usize),
+                _ => None,
+            })
+            .collect();
+        for row in rows {
+            fix(t, row, 0x18, 0x10, 0x14)?;
+        }
+    }
+    Ok(changed)
+}
+
 /// Appends a global materials sheet's elements (`h1_convert::materials::sheet`;
 /// docs/games/h3/geometry.md, "Global materials") to the globals' materials
 /// block (`matg +0x150`, `0xb4` each). Sheet element `k` becomes element
