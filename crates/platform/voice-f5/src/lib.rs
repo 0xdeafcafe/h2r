@@ -1,0 +1,225 @@
+//! Native F5-TTS v1 Base for English voice prompts, with the Vocos decoder.
+//! The bundle is supplied by the caller. Nothing is fetched at runtime.
+pub mod audio;
+mod dit;
+mod layers;
+mod noise;
+mod vocos;
+
+use anyhow::{Context, Result, ensure};
+use burn::tensor::{Tensor, TensorData, backend::Backend};
+use dit::{Dit, Rope};
+use layers::Weights;
+use safetensors::SafeTensors;
+use std::{collections::HashMap, fs, path::Path};
+use vocos::Vocos;
+
+struct Vocab(HashMap<char, i32>);
+impl Vocab {
+    fn parse(s: &str) -> Self {
+        Self(
+            s.trim_start_matches('\u{feff}')
+                .lines()
+                .enumerate()
+                .filter_map(|(i, s)| {
+                    let mut cs = s.chars();
+                    let ch = cs.next()?;
+                    cs.next().is_none().then_some((ch, i as i32))
+                })
+                .collect(),
+        )
+    }
+    fn encode(&self, s: &str) -> Result<Vec<i32>> {
+        s.chars()
+            .map(|c| {
+                let c = match c {
+                    '‘' | '’' => '\'',
+                    '“' | '”' => '"',
+                    ';' => ',',
+                    _ => c,
+                };
+                self.0
+                    .get(&c)
+                    .copied()
+                    .with_context(|| format!("unsupported vocabulary symbol {c:?}"))
+            })
+            .collect()
+    }
+}
+
+pub struct Model<B: Backend> {
+    dit: Dit<B>,
+    vocos: Vocos<B>,
+    vocab: Vocab,
+    device: B::Device,
+}
+
+/// Output before and after Vocos. The flat mel array has 100 values per frame.
+pub struct Speech {
+    pub mel: Vec<f32>,
+    pub samples: Vec<f32>,
+}
+
+fn reference_text(text: &str) -> String {
+    // Match speech-swift's normalized reference suffix, including both spaces.
+    let mut s = text.trim_end().to_string();
+    if !s.ends_with('.') {
+        s.push('.')
+    }
+    s.push_str("  ");
+    s
+}
+
+fn schedule(steps: usize) -> Vec<f32> {
+    // The Swift sampler uses nonuniform epsilon sampling for short schedules.
+    let grid: &[u32] = match steps {
+        5 => &[0, 2, 4, 8, 16, 32],
+        6 => &[0, 2, 4, 6, 8, 16, 32],
+        7 => &[0, 2, 4, 6, 8, 16, 24, 32],
+        10 => &[0, 2, 4, 6, 8, 12, 16, 20, 24, 28, 32],
+        12 => &[0, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28, 32],
+        16 => &[0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32],
+        _ => &[],
+    };
+    (0..=steps)
+        .map(|i| {
+            let t = if grid.is_empty() {
+                i as f32 / steps as f32
+            } else {
+                grid[i] as f32 / 32.
+            };
+            t - ((f32::from_bits(0x40490fda) * 0.5 * t).cos() - 1. + t)
+        })
+        .collect()
+}
+
+fn level(input: &[f32]) -> Result<(Vec<f32>, f32)> {
+    let rms = (input.iter().map(|x| x * x).sum::<f32>() / input.len() as f32).sqrt();
+    ensure!(rms.is_finite() && rms > 1e-6, "silent or invalid reference");
+    let gain = (0.1 / rms).max(1.);
+    Ok((input.iter().map(|x| x * gain).collect(), gain))
+}
+
+impl<B: Backend> Model<B> {
+    pub fn load(dir: &Path, device: B::Device) -> Result<Self> {
+        let vocab = Vocab::parse(&fs::read_to_string(dir.join("vocab.txt"))?);
+        ensure!(
+            vocab.0.get(&' ') == Some(&0) && vocab.0.values().all(|i| *i < 2545),
+            "expected v1 Base vocabulary"
+        );
+        let read = |name: &str| fs::read(dir.join(name)).with_context(|| format!("loading {name}"));
+        let bytes = read("model.safetensors")?;
+        let dit = Dit::load(&Weights {
+            file: SafeTensors::deserialize(&bytes)?,
+            device: &device,
+        })?;
+        drop(bytes);
+        let bytes = read("vocos.safetensors")?;
+        let vocos = Vocos::load(&Weights {
+            file: SafeTensors::deserialize(&bytes)?,
+            device: &device,
+        })?;
+        Ok(Self {
+            dit,
+            vocos,
+            vocab,
+            device,
+        })
+    }
+    pub fn synthesize(
+        &self,
+        reference: &[f32],
+        prompt: &str,
+        text: &str,
+        steps: usize,
+        seed: u64,
+        initial: Option<&[f32]>,
+    ) -> Result<Speech> {
+        ensure!(
+            (1..=128).contains(&steps) && !text.trim().is_empty() && !prompt.trim().is_empty(),
+            "expected text, prompt and 1..128 steps"
+        );
+        ensure!(
+            (512..=24_000 * 20).contains(&reference.len()),
+            "invalid reference duration"
+        );
+        let prompt = reference_text(prompt);
+        let ids = self.vocab.encode(&format!("{prompt}{text}"))?;
+        let (input, gain) = level(reference)?;
+        let raw = reference.len() / 256;
+        let cond_len = raw + 1;
+        let speed = if text.len() < 10 { 0.3 } else { 1. };
+        let n = (raw + (raw as f32 / prompt.len() as f32 * text.len() as f32 / speed) as usize)
+            .max(cond_len + 1)
+            .max(ids.len() + 1);
+        ensure!(n <= 3072, "sequence too long ({n} frames)");
+        let mut m = audio::mel(&input);
+        m.resize(n * 100, 0.);
+        let tensor =
+            |v: Vec<f32>| Tensor::<B, 3>::from_data(TensorData::new(v, [1, n, 100]), &self.device);
+        let cond = tensor(m);
+        let text = Tensor::cat(
+            vec![
+                self.dit.text_features(&ids, n, false),
+                self.dit.text_features(&ids, n, true),
+            ],
+            0,
+        );
+        let padded = Tensor::cat(vec![cond.clone(), cond.clone().zeros_like()], 0);
+        let rope = Rope::new(n, &self.device);
+        let mut x = if let Some(start) = initial {
+            ensure!(start.len() == n * 100, "expected {} noise values", n * 100);
+            tensor(start.to_vec())
+        } else {
+            tensor(noise::normal(seed, n * 100))
+        };
+        for ts in schedule(steps).windows(2) {
+            let v = self.dit.forward(
+                Tensor::cat(vec![x.clone(), x.clone()], 0),
+                padded.clone(),
+                text.clone(),
+                ts[0],
+                &rope,
+            );
+            let pred = v.clone().narrow(0, 0, 1);
+            let velocity = pred.clone() + (pred - v.narrow(0, 1, 1)) * 2.;
+            x = x + velocity * (ts[1] - ts[0]);
+        }
+        // Swift restores reference frames, then crops at floor(samples/hop).
+        let out = Tensor::cat(
+            vec![cond.narrow(1, raw, 1), x.narrow(1, cond_len, n - cond_len)],
+            1,
+        );
+        let mel = out
+            .clone()
+            .into_data()
+            .convert::<f32>()
+            .into_vec::<f32>()
+            .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+        ensure!(mel.iter().all(|v| v.is_finite()), "non-finite output mel");
+        let mut samples = self.vocos.decode(out)?;
+        for x in &mut samples {
+            *x /= gain
+        }
+        Ok(Speech { mel, samples })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn text_and_spacing() {
+        let v = Vocab::parse(" \r\nA\r\nba\r\n'\r\n");
+        assert_eq!(v.encode("A’ ").unwrap(), vec![1, 3, 0]);
+        assert!(v.encode("Z").is_err());
+        assert_eq!(reference_text("Hello."), "Hello.  ");
+    }
+    #[test]
+    fn swift_time_grid() {
+        let t = schedule(32);
+        assert_eq!(t.len(), 33);
+        assert!((t[1] - 0.0012045503).abs() < 1e-7);
+        assert!(t.windows(2).all(|w| w[1] > w[0]));
+    }
+}
