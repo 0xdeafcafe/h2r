@@ -48,6 +48,8 @@ pub struct BuiltIn {
     /// `bsp:<checksum>:<index>`: the key of its style in the document.
     pub id: String,
     pub look: String,
+    /// Effective style from the game's last load, which can include other packages.
+    pub loaded_style: String,
     pub centre: Vec3,
 }
 
@@ -57,6 +59,19 @@ pub const ORIGINAL: &str = "original";
 /// Every style, as the document and the socket name it, with the selector's
 /// word for it.
 pub const STYLES: [(&str, &str); 4] = [(ORIGINAL, "Original"), ("halo1", "Halo 1"), ("halo2", "Halo 2"), ("halo3", "Halo 3")];
+
+pub fn checked_style(style: &str) -> Result<&'static str, String> {
+    STYLES.iter().find(|(id, _)| *id == style).map(|(id, _)| *id)
+        .ok_or_else(|| format!("Unknown water style {style:?}. Choose original, halo1, halo2 or halo3"))
+}
+
+fn put_style(doc: &mut Doc, key: String, style: &str) {
+    if style == ORIGINAL {
+        doc.styles.remove(&key);
+    } else {
+        doc.styles.insert(key, style.to_owned());
+    }
+}
 
 /// The key of placed surface `id`'s style in the document.
 pub fn placed_key(id: &str) -> String {
@@ -101,6 +116,8 @@ pub struct Water {
     pub pick_ray: Option<Ray>,
     /// The look new water takes; none is the level's first look.
     pub look: Option<String>,
+    /// Placement preference for this document. Each new surface saves its own style.
+    new_style: Option<&'static str>,
     pub drag: Option<Drag>,
     /// Where the pointer meets the ground, while it is over the World.
     pub cursor: Option<Vec3>,
@@ -132,6 +149,10 @@ pub struct Water {
 }
 
 impl Water {
+    pub fn new_style(&self) -> &'static str {
+        self.new_style.unwrap_or(ORIGINAL)
+    }
+
     /// The document being edited.
     pub fn doc(&self) -> &Doc {
         &self.doc
@@ -276,6 +297,7 @@ impl App {
         };
         self.water.doc = doc;
         self.water.key = Some(key);
+        self.water.new_style = None;
         self.water.undo.clear();
         self.water.redo.clear();
         self.water.selected = None;
@@ -413,10 +435,7 @@ impl App {
     /// Styles the picked water (one undo step); `original` takes its entry
     /// out. The style it already has changes and writes nothing.
     pub fn water_set_style(&mut self, style: &str) -> Result<(), String> {
-        if !STYLES.iter().any(|(s, _)| *s == style) {
-            let names: Vec<&str> = STYLES.iter().map(|(s, _)| *s).collect();
-            return Err(format!("No water style {style:?}: pick one of {}", names.join(", ")));
-        }
+        let style = checked_style(style)?;
         self.water_follow()?;
         let Some(key) = self.water_selected_key() else {
             return Err("Pick a water first: a style is for one water".to_owned());
@@ -425,15 +444,37 @@ impl App {
             return Ok(());
         }
         let mut next = self.water.doc.clone();
-        if style == ORIGINAL {
-            next.styles.remove(&key);
-        } else {
-            next.styles.insert(key.clone(), style.to_owned());
-        }
+        put_style(&mut next, key.clone(), style);
         next.check()?;
         let name = key.strip_prefix("placed:").unwrap_or(&key);
         let what = format!("style {name}");
         self.water_commit(next, what)
+    }
+
+    /// Set the style for future drags without changing the selected surface.
+    pub fn water_set_new_style(&mut self, style: &str) -> Result<(), String> {
+        self.water_follow()?;
+        self.water.new_style = Some(checked_style(style)?);
+        Ok(())
+    }
+
+    /// One lake may span several mesh parts. Style all the built-ins the game
+    /// lists for this BSP in one edit, preserving placed water and other BSPs.
+    pub fn water_set_built_in_style(&mut self, style: &str) -> Result<(), String> {
+        let style = checked_style(style)?;
+        self.water_follow()?;
+        if self.water.built_in.is_empty() {
+            return Err("The game has listed no built-in water for this area".to_owned());
+        }
+        let mut next = self.water.doc.clone();
+        for row in &self.water.built_in {
+            put_style(&mut next, row.id.clone(), style);
+        }
+        if next == self.water.doc {
+            return Ok(());
+        }
+        next.check()?;
+        self.water_commit(next, "style all built-in water in this area".into())
     }
 
     /// The document is `next`: written to the package first, then one undo
@@ -455,13 +496,15 @@ impl App {
 
     /// Lays a surface: `rect` (x0, y0, x1, y1), `height`, `look` (the one
     /// picked when none). Answers its id.
-    pub fn water_add(&mut self, id: Option<&str>, rect: [f32; 4], height: f32, look: Option<&str>) -> Result<String, String> {
+    pub fn water_add(&mut self, id: Option<&str>, rect: [f32; 4], height: f32, look: Option<&str>, style: Option<&str>) -> Result<String, String> {
         self.water_follow()?;
         let look = look.map_or_else(|| self.water_look(), str::to_owned);
         if !self.water_looks().contains(&look) {
             return Err(format!("This level has no water look {look:?}: pick one of {}", self.water_looks().join(", ")));
         }
-        let (next, id) = self.water.doc.add(id, rect, height, &look)?;
+        let style = checked_style(style.unwrap_or(self.water.new_style()))?;
+        let (mut next, id) = self.water.doc.add(id, rect, height, &look)?;
+        put_style(&mut next, placed_key(&id), style);
         self.water_commit(next, format!("add {id}"))?;
         self.water_select_placed(Some(id.clone()));
         Ok(id)
@@ -503,7 +546,7 @@ impl App {
         let made = match drag {
             Drag::Rect { from, to } => {
                 let rect = [from[0], from[1], to[0], to[1]];
-                self.water_add(None, rect, from[2], None).map(drop)
+                self.water_add(None, rect, from[2], None, None).map(drop)
             }
             Drag::Height { id, height } => self.water_set(&id, None, Some(height), None),
             Drag::Corner { id, corner, at } => {
@@ -565,7 +608,12 @@ fn built_in(v: &serde_json::Value) -> Option<BuiltIn> {
     let text = |k: &str| v.get(k).and_then(|x| x.as_str()).map(str::to_owned);
     let c = v.get("centre")?.as_array().filter(|a| a.len() == 3)?;
     let axis = |i: usize| c[i].as_f64().map(|f| f as f32);
-    Some(BuiltIn { id: text("id")?, look: text("look")?, centre: [axis(0)?, axis(1)?, axis(2)?] })
+    Some(BuiltIn {
+        id: text("id")?,
+        look: text("look")?,
+        loaded_style: text("style").unwrap_or_else(|| ORIGINAL.into()),
+        centre: [axis(0)?, axis(1)?, axis(2)?],
+    })
 }
 
 /// The map's bare name.

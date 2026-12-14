@@ -163,6 +163,15 @@ A mirror draws the view's stages that mirror again, in this order:
 5. The camera's basis is mirrored, so winding reverses: every culled world pass, the ones that inherit the layer's cull and the ones that set their own `CULLMODE` (`program::InheritedCull::turned`, `InheritedCull::pass`), and each object draw's cull take the other winding (`mirror::flip_winding`, where `mirror::turned` finds the mirror's range); an object pipeline not yet resident is made at once. A pass left with its own winding draws its back faces in the mirror: the world inside out, its parallax running the wrong way (`frame_graph::mirror::tests::a_point_above_the_pool_lands_where_the_view_sees_its_reflection`, `program::tests::a_mirror_turns_the_winding_of_every_culled_pass`).
 6. The sky draws last, depth-tested against what the replay drew: the ocean's is the reflection's own sky stage; a lake's is the view's sky stage (`Stage::pass` the sky) drawn again.
 
+Under Dynamic lighting, the reflected world and opaque objects share the
+view's light, exposure and shadow maps. Each mirror and live probe face
+reconstructs world positions from its own camera and target dimensions.
+For each layer-3 replay, `Walk::stage_with` saves the GPU projection in
+draw order, sets the inverse, translation and pixel scale of the replay
+and restores the saved rows after the draw
+(`sun_world::SunShared::{replay_view, restore_view}`). This preserves the
+active eye and the sun's enable flag across replays.
+
 The oblique clip needs no clip plane in the translated programs. They are W-buffered, so their clip z only clips and the depth is w (`shaders::vsh`, `xvs_fixup`). The mirrored view sets `c[2]` to the row `g / 4 * (0, 0, 1, -height)`, where `g` is the length of the w row (depth units per world unit), and starts the W range at `mirror::OBLIQUE_LO` (below 0, which no real range does): `xvs_fixup` then keeps the program's own z, and the rasterizer's `0 <= z <= w` keeps the world above the plane. The program's epilogue leaves that row as window z, `z c[10].z / w` (`c[10].z` the depth full scale, `c[11].z` 0), so `xvs_fixup` takes it back as `z / zs * w` (`shaders::vsh::interp::fixup_w_buffer`; `frame_graph::mirror::tests::the_far_shore_is_in_the_mirror_through_the_programs_epilogue`).
 
 A point above the plane that the mirrored camera sees has z below w for any field of view under about 150 degrees, so the far side is the range's own. Stages that do not mirror (decorators, decals, lights, transparents, the first person) draw nothing in a mirror.
@@ -214,7 +223,9 @@ The fetch is replaced and nothing after it, so the material's tint, mask and Fre
 
 #### The ocean's Fresnel
 
-Retail's ocean pass mixes in little of its mirror: with the cliffs in target `0x15` or not, the near-shore water differs by about 5/255. Under Full the ocean draws a second program, the same layer-3 pass compiled with its reflection stage (engine texture 19, target `0x15`, read through the bump) marked (`PixelOptions::water_fresnel`, `program::water_fresnel_scope`, `ocean_gpu::reflection_stages`). It keeps the stage's bumped fetch as retail makes it, and after the final combiner blends that fetch over the pass's colour:
+Retail's ocean pass mixes in little of its mirror: with the cliffs in target `0x15` or not, the near-shore water differs by about 5/255. Under Planar and Full the ocean draws a second program, the same layer-3 pass compiled with its reflection stage (engine texture 19, target `0x15`, read through the bump) marked (`PixelOptions::water_fresnel`, `program::water_fresnel_scope`, `ocean_gpu::reflection_stages`). The water plane projects to the same pixel in both cameras. `xps_mirror_uv` converts the fragment from the main viewport into the mirror's full window and adds the authored bump offset.
+
+Planar uses the original combiner weights. Full blends the projected fetch over the pass's colour after the final combiner.
 
 ```
 colour.rgb = mix(retail.rgb, mirror.rgb, F)      F = F0 + (1 - F0) (1 - cos)^k,  F0 = 0.04, k = 2
@@ -229,7 +240,7 @@ The curve is art-directed, not physical (Schlick's `F0` 0.02, `k` 5 gives 0.08 t
 
 The alpha is retail's. The eye ray is the fragment's pixel taken back through the draw's own rows (`psh::water_fresnel::eye_rows`: the inverse of `c[0]`, `c[1]`, `c[3]` after `c[10]`, `c[11]` and the render scale are undone), so it follows the camera the ocean is drawn with; a view whose rows make no camera keeps the retail colour.
 
-The rows, `F0` and the tilt (`TILT`) are a block at binding 3 of group 0 (`ocean_gpu::fresnel_block`). The frame tells the stage the row through `ExternalAttachments::full_reflections`; Retail and Planar draw the retail program, which the scope does not reach (`reflections_full_compiles_the_mirror_weighed_and_retail_stays_as_it_was`, `without_the_bit_the_pass_is_retails_byte_for_byte`). The weight and blend on the GPU match the CPU's (`the_shaders_weight_and_blend_are_the_cpus`).
+The rows, viewport transform, `F0` and tilt (`TILT`) are a block at binding 3 of group 0 (`ocean_gpu::fresnel_block`). The frame tells the stage the row through `ExternalAttachments::full_reflections`; Retail draws the retail program, which the scope does not reach (`reflections_full_compiles_the_mirror_weighed_and_retail_stays_as_it_was`, `without_the_bit_the_pass_is_retails_byte_for_byte`). The weight and blend on the GPU match the CPU's (`the_shaders_weight_and_blend_are_the_cpus`).
 
 Each frame the ocean draws counts the program it drew with in `render.stats`' `water.drawn` (`oceans_fresnel`, `oceans_retail`, `oceans_fresnel_no_mirror` for Full on a pass with no stage on target `0x15`; `ocean_gpu::OceanChoice`), and a change of program is logged once (`ocean program: Fresnel ocean on: ...`, target `native_ocean`).
 
