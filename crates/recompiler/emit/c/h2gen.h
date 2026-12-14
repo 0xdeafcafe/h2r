@@ -796,7 +796,7 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
  * successful group. A rejected group still executes each access separately
  * at its original PC, including MMIO and the first fault. */
 #if H2_FASTMEM && !H2_FLAT_ && !H2_FLAT_SPAN && !H2_COLD_STATS && !defined(H2_FLAT_STATS_OWNER)
-static __attribute__((noinline, unused)) H2_PRESERVE uint8_t *
+static H2_ALWAYS_INLINE uint8_t *
 h2_begin_paged_span(H2FastAccess *f, H2Gate *g, uint32_t addr, uint32_t size, uint32_t rights) {
     if (!size || size > 4096u - (addr & 4095u)) return NULL;
     if (!g->held && f) h2_gate_adopt(g, h2_gate_try(f));
