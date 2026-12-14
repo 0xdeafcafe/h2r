@@ -970,5 +970,24 @@ fn session_json(s: &SessionView) -> Value {
 }
 
 #[cfg(test)]
+impl Live {
+    /// Tests: a read of `which` for session `nonce` left in flight, as a
+    /// pump would send it; its id.
+    pub(crate) fn in_flight_for_test(&mut self, nonce: u64, which: Which) -> u64 {
+        self.rekey(Some(nonce));
+        self.next_id += 1;
+        self.gates[which.index()].in_flight = Some(self.next_id);
+        self.next_id
+    }
+
+    /// Tests: `answers` as the game's reply to a read of `job` for
+    /// session `nonce`.
+    pub(crate) fn answer_for_test(&mut self, nonce: u64, job: Job, answers: Vec<Answer>) {
+        let id = self.in_flight_for_test(nonce, job.which());
+        self.accept(Done { nonce, id, job, answers }, Instant::now());
+    }
+}
+
+#[cfg(test)]
 #[path = "live_tests.rs"]
 mod tests;

@@ -28,17 +28,12 @@ fn page(total: u64, objects: Value) -> Value {
     json!({"at": {"tick": 900}, "total": total, "offset": 0, "more": false, "objects": objects})
 }
 
-/// Marks a read of `which` in flight for session `nonce`; its id.
 fn in_flight(live: &mut Live, nonce: u64, which: Which) -> u64 {
-    live.rekey(Some(nonce));
-    live.next_id += 1;
-    live.gates[which.index()].in_flight = Some(live.next_id);
-    live.next_id
+    live.in_flight_for_test(nonce, which)
 }
 
 fn answer_with(live: &mut Live, nonce: u64, job: Job, answers: Vec<Answer>) {
-    let id = in_flight(live, nonce, job.which());
-    live.accept(Done { nonce, id, job, answers }, Instant::now());
+    live.answer_for_test(nonce, job, answers);
 }
 
 #[test]
