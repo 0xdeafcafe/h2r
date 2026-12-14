@@ -33,7 +33,7 @@ pub fn default_data_root() -> PathBuf {
     }
     // The browser has no app data directory and no `$TMPDIR` (std's
     // `temp_dir` panics there): its data root is a fixed path in the page's
-    // file system (docs/formats/hostfs/hostfs.md).
+    // file system.
     #[cfg(target_arch = "wasm32")]
     return host_dirs::data().map_or_else(|| PathBuf::from("/data"), |b| b.join("data"));
     #[cfg(not(target_arch = "wasm32"))]
