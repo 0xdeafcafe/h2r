@@ -248,10 +248,10 @@ A consequence, not a goal: a host that runs the frame step with extraction turne
 | **window** | composites the newest published frame (`app::frame`) | |
 | **loaders** | tags to GPU resources at map load and on demand; pipeline compile workers (`gfx`) | |
 
-**Hand-off.** The sim never waits for the render thread. `frame_scene::mailbox` has one mode in every run (play, `--unpaced`, headless, `H2_BOOT_STOP_AT_PRESENT`, film export):
+**Hand-off.** The sim does not wait for the render thread, except to hand over a frame a capture reads back when eight of those are already waiting. `frame_scene::mailbox` has one mode in every run (play, `--unpaced`, headless, `H2_BOOT_STOP_AT_PRESENT`, film export):
 
 ```
-sim:    publish(f1) publish(f2) publish(f3) publish(f4)    never waits
+sim:    publish(f1) publish(f2) publish(f3) publish(f4)    does not wait
 queue:  [f1]        [f2]        [f2k, f3]   [f2k, f4]      f2k: read back
 render:       take f1 ...draws...           take f2k, take f4
 ```
@@ -259,7 +259,7 @@ render:       take f1 ...draws...           take f2k, take f4
 | Case | Behaviour |
 |---|---|
 | a scene the render thread has not taken | the newest replaces it; `Stats::dropped` and the process count `timeline::scenes_dropped` rise (the window title's and the watermark's `dropped`) |
-| a frame a capture reads back (`render.capture`, `H2_BOOT_GFX`; `native_render::Frame::is_read_back`) | kept: drawn in order before the newest, up to `KEPT_CAPACITY` (8) waiting; past that it is replaced like any other and its capture fails |
+| a frame a capture reads back (`render.capture`, `render.capture_clip`, `H2_BOOT_GFX`; `native_render::Frame::is_read_back`) | kept: drawn in order before the newest. With `KEPT_CAPACITY` (8) kept frames waiting, `publish` waits for the render thread to take one, so a clip on a busy machine slows the sim rather than losing frames. After `KEPT_WAIT` (5 s) it is published like any other, can be replaced, and its capture fails. wasm32 never waits |
 | the render thread has exited | `publish` returns the scene |
 
 The render thread keeps the last two scenes it took for the display frames between them (section 7); the queue holds none for it. A replaced scene changes nothing the tick reads: the frame step writes only the render-private store ([sim-render-split.md](../sim-bridge/sim-render-split.md), "The one rule"), and the renderer reads only the published frame, never guest memory. Under `--unpaced` the game runs at the sim's own rate, so the title's `guest` rate is the sim's and `shown` is what the window drew.
