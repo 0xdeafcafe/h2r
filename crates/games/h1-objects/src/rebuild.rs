@@ -2776,11 +2776,24 @@ pub const H1_POINT_LOCATIONS: [&str; 5] = ["normal", "incident", "negative incid
 pub enum EffectPlace {
     /// It names a marker: an object's effect.
     Object,
-    /// Only point names besides the empty one: an impact or detonation.
+    /// Only point names besides the empty one: an impact.
     Point,
+    /// A point effect made by a projectile's detonation
+    /// ([`detonation_place`]).
+    Detonation,
     /// Only the empty name (or none): a weapon's ready or reload sound, or
     /// an impact with one location.
     Either,
+}
+
+/// Where a projectile's detonation makes the effect whose location names
+/// are `locations`: a point effect takes the detonation's names
+/// ([`EffectPlace::Detonation`]); any other place is unchanged.
+pub fn detonation_place(locations: &[String]) -> EffectPlace {
+    match effect_place(locations) {
+        EffectPlace::Point => EffectPlace::Detonation,
+        place => place,
+    }
 }
 
 /// Where the effect whose location names are `locations` is made.
@@ -2806,18 +2819,27 @@ pub fn effect_place(locations: &[String]) -> EffectPlace {
 /// entry when the creator gives one, else none. A projectile's impact
 /// gives six (`0x000fb7fe` → `0x001763a0`, no `any`): `normal`,
 /// `forward` (the shot's way), `backward`, `reflection`, `gravity`, `up`;
-/// an object's effect two (`0x00176330`): `gravity`, `up`.
+/// an object's effect two (`0x00176330`): `gravity`, `up`; a projectile's
+/// detonation four (`0x000fcbc0`, the string ids `0x0700054c`,
+/// `0x070000c0`, `0x020000ca`, `0x08000550` paired with the forward, the
+/// gravity vector, the up vector and the backward; no `any`): `forward`,
+/// `gravity`, `up`, `backward`. A detonation has no `normal` and no
+/// `reflection`.
 ///
 /// So Halo 1's `negative incident` is `forward` and `incident` is
 /// `backward` (V: retail Halo 2's bullet holes are at `forward`, Halo 1's at
 /// `negative incident`). The empty name is `normal` at a point (Halo 1's
 /// first entry), `root` on an object (D: Halo 1's object origin), and `up`
 /// where the effect names nothing else (D: the one name both lists hold,
-/// at the effect's own position).
+/// at the effect's own position). At a detonation the empty name,
+/// `normal` and `reflection` are `up` (D: the detonation's one vector off
+/// the ground, as a resting grenade's normal); without it a converted
+/// grenade's or rocket's explosion, all at `normal`, plays no part.
 pub fn effect_location(name: &str, place: EffectPlace) -> &str {
     match (name, place) {
         ("incident", _) => "backward",
         ("negative incident", _) => "forward",
+        ("" | "normal" | "reflection", EffectPlace::Detonation) => "up",
         ("", EffectPlace::Object) => "root",
         ("", EffectPlace::Point) => "normal",
         ("", EffectPlace::Either) => "up",
@@ -2838,6 +2860,16 @@ pub fn effect(
     e: &h1::Effect,
     target: &mut dyn FnMut(&h1::EffectPart) -> Option<PartTarget>,
 ) -> Result<Block> {
+    effect_at(e, effect_place(&e.locations), target)
+}
+
+/// [`effect`] made at `place`: a projectile's detonation effect is made at
+/// [`detonation_place`], whose names differ from an impact's.
+pub fn effect_at(
+    e: &h1::Effect,
+    place: EffectPlace,
+    target: &mut dyn FnMut(&h1::EffectPart) -> Option<PartTarget>,
+) -> Result<Block> {
     let d = def(b"effe")?;
     let mut r = defs::default_record(d);
     set(
@@ -2846,7 +2878,6 @@ pub fn effect(
         Val::Int(e.loop_start_event.into()),
     )?;
     let loc_def = d.child("locations").expect("effe locations");
-    let place = effect_place(&e.locations);
     let locations = e
         .locations
         .iter()

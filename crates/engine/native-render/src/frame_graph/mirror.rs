@@ -334,7 +334,7 @@ impl super::Walk<'_, '_> {
         inputs: &dyn Fn(frame_types::SlotAt, (u32, u32)) -> ViewInputs,
     ) {
         let size = self.targets.size();
-        let (colour, depth) = self.targets.lake(self.gpu.device, lake.slot);
+        let (colour, depth) = self.targets.lake(self.gpu.device, lake.slot, lake.filtered);
         self.clear_lake(&colour, &depth, clear);
         let request = inputs(frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: lake.view }, size);
         let words = reflected(&request.constants, lake.height);

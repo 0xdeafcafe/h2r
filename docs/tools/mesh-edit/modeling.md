@@ -522,6 +522,10 @@ modeling-targets.md's ("Structure collision", step 1):
   Overlapping coplanar surfaces have no separating line and are refused.
   Leaf flag bit 0 is set where a reference reaches a two-sided surface.
 
+`Limits::STRUCTURE` is `HALO2` with 2D references up to the 23 bits a
+leaf's first reference holds (16 at `+2` and 7 in its flags byte, which
+every query reads); the mesh importer compiles a level with it.
+
 `Limits::HALO2` refuses what the packed fields cannot hold: 32,767
 surfaces, 65,535 edges and vertices, 32,768 planes and 2D nodes, 65,535
 references, 2^23 3D nodes, 2^23 - 1 leaves (leaf `0x7fffff` would encode
@@ -544,6 +548,7 @@ leaf is in and which clusters each portal joins.
 | Width | A part counts when its area is over 1e-4 and its area over perimeter over 5e-3, so a hairline gap joins nothing | `MIN_AREA`, `MIN_WIDTH` |
 | Clusters | Leaves joined by open links are one cluster, numbered by their lowest leaf | `build_zoned` |
 | Portals | A `ZonePortal` (welded polygon, the node's plane, the clusters behind and in front) for each distinct pair of clusters a portal's links join. One that joins none, floating in a room or short of its doorway, is idle | `Zoned::portals`, `Zoned::idle` |
+| Sides seen | For each cluster, the area of one-sided surface its leaves border on the surface's front and on its back. A leaf borders a back only inside a solid | `Zoned::facing`, `Zoned::behind` |
 
 With no portals every leaf is in cluster 0 and the BSP is `build_with`'s.
 A portal larger than the level covers a whole cross-section, so it cuts

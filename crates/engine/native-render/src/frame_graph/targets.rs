@@ -296,7 +296,7 @@ pub struct Targets {
     /// is on, or that has lake mirrors, without Reflections: Full
     /// ([`Self::glass_view`]).
     glass_view: Option<gfx::external::ReflectionCopies>,
-    /// The lake mirrors' two colours and their one depth at the scene's
+    /// The lake mirrors' two colours and their depth keyed by the scene's
     /// size ([`Self::lake`], `super::lake`), made at the first use.
     lake: Option<((u32, u32), [Target; 2], Target)>,
     lake_used: u64,
@@ -581,18 +581,19 @@ impl Targets {
     }
 
     /// Lake mirror `slot`'s colour (of [`shaders::psh::ssr::LAKES`]) and the
-    /// mirrors' depth, at the scene's size and formats: what a lake's
+    /// mirrors' depth, in the scene's formats: what a lake's
     /// mirror draws into (`super::lake`). Made at the first use and again
     /// when the scene's size changes.
-    pub(crate) fn lake(&mut self, device: &wgpu::Device, slot: usize) -> (Target, Target) {
-        let size = self.size();
+    pub(crate) fn lake(&mut self, device: &wgpu::Device, slot: usize, filtered: bool) -> (Target, Target) {
+        let scene = self.size();
+        let size = super::lake::target_size(scene, filtered);
         self.lake_used = self.tick;
         self.last_used = self.tick;
-        let made = self.lake.as_ref().is_some_and(|(at, _, _)| *at == size);
+        let made = self.lake.as_ref().is_some_and(|(at, _, depth)| *at == scene && depth.size == size);
         if !made {
             let colours = [0, 1].map(|n| Target::new(device, &format!("lake mirror {n}"), size, COLOUR_FORMAT, 1));
             let depth = Target::new(device, "lake mirror depth", size, DEPTH_FORMAT, 1);
-            self.lake = Some((size, colours, depth));
+            self.lake = Some((scene, colours, depth));
         }
         let (_, colours, depth) = self.lake.as_ref().expect("lake mirrors made");
         (colours[slot.min(colours.len() - 1)].clone(), depth.clone())
@@ -617,8 +618,7 @@ impl Targets {
     }
 
     /// The lake mirrors' colours as the layer-8 passes read them
-    /// (`ReflectionCopies::mirrors`), when they are made at the scene's
-    /// size.
+    /// (`ReflectionCopies::mirrors`), when they belong to the current scene size.
     pub(crate) fn lake_views(&self) -> Option<[wgpu::TextureView; 2]> {
         let size = self.size();
         self.lake.as_ref().filter(|(at, _, _)| *at == size).map(|(_, colours, _)| [colours[0].view.clone(), colours[1].view.clone()])

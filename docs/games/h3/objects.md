@@ -215,10 +215,12 @@ flowchart LR
 | Rule | Where |
 |---|---|
 | A stored Halo 3 part is left out of the layer-15 walk and drawn by the family | `sky::load`, `sky::draw_h3` |
+| In a 3D sky the sun disc, halves, ring and lines follow the true sun together. Night hides these layers when the dome fades out. Terrain, the installation and any planetoid keep their model transforms. | `h3_render::sky_sun`, `H3Objects::encode`, `content/sky/tags/h3_ark.skyp.yaml` |
 | Depth clamped to the far plane (`w_clip` clamp on), as Halo 2's sky (`0x0004c690`) | `h3::objects::sky_view` |
 | Blend by the material's mode (`world::blend_state`); an opaque part writes depth, a blended one does not; opaque parts first | `h3::objects::sky_states`, `H3Objects::encode` |
 | Opaque sky surfaces below the fullscreen sky depth use the live low-sky colour after exposure, keeping their depth for occlusion | `h3::objects::object_frame`, `standard.wgsl` |
 | Lake mirrors and live probes draw the sky with the reflected eye and clip rows. The two-sided sky pipeline tests against the depth of the reflected world. | `h3::objects::SkyStage::record_mirrored`, [Water](../../engine/native-render/water.md) |
+| Sky parts whose indexed vertices all carry colour can skip the probe, normal and local light calculations. Unsupported material options and mixed colours use the full fragment shader. | `h3_render::objects::colour_sky`, `sky_colour.wgsl` |
 | A vertex with colour is lit by it: `albedo * colour + self-illumination`, no 1/pi, no diffuse coefficient (`vertex_color_lighting`, entry point 14) | `standard.wgsl`, `h3::reference::vertex_colour_lit` |
 | A vertex without (Valhalla's mesh 6, the far mountains) is lit by the level's probe at the sky's origin | `sky::draw_h3` (**S**) |
 | A Halo 3 sky draws after Halo 2's fog screen pass, unfogged: Halo 3 fogs it by its own atmosphere alone | `sky::halo1_sky` ([retire-d3d-r5.md](../../graphics/retire-d3d-r5.md#the-sky-and-the-fog)) |

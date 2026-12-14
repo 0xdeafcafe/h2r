@@ -393,6 +393,13 @@ pub trait Stage: Send {
         Vec::new()
     }
 
+    /// Whether every water plane from this stage samples the mirror
+    /// through the resolution-aware bilinear water shader. Pixel-addressed
+    /// lake and pool passes need the full-size target.
+    fn filtered_water_mirrors(&self) -> bool {
+        false
+    }
+
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
     /// then reported as `reflection_march`.

@@ -615,6 +615,84 @@ fn h3_irradiance(s0: vec4<f32>, s1: vec4<f32>, s2: vec4<f32>, s3: vec4<f32>, n: 
     return xps_lightmap_halo3(s0, s1, s2, s3, n);
 }
 
+struct H3Surface {
+    normal: vec3f,
+    lit: vec3f,
+    lamps: vec3f,
+    diffuse: vec3f,
+};
+
+// The generic pass and the opaque BSP entry points share lighting. Literal
+// model flags let the latter shed the unused lobes and their cube reads.
+fn h3_light_surface(v: V, albedo: vec3f, albedo_alpha: f32, mixed: vec3f,
+                    coefficient: f32, w: vec4f, emit: vec3f,
+                    environment: bool, phong: bool, cook: bool) -> H3Surface {
+    let t = select(vec3<f32>(0.0, 0.0, 1.0), mixed, any(mixed != vec3<f32>(0.0)));
+    let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
+    // Vertex-lit surfaces and probes already carry the four SH rows.
+    // For a page or a mean texel, read each layer once with its normal sampler.
+    var s0 = v.sh0;
+    var s1 = v.sh1;
+    var s2 = v.sh2;
+    var s3 = v.sh3;
+    if (batch.params.y < 1.5) {
+        let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
+        s0 = textureSample(sh, clamped, at, 0);
+        s1 = textureSample(sh, clamped, at, 1);
+        s2 = textureSample(sh, clamped, at, 2);
+        s3 = textureSample(sh, clamped, at, 3);
+    }
+    let e_retail = h3_irradiance(s0, s1, s2, s3, n);
+    let geo = normalize(v.normal);
+    let probe = batch.params.y > 2.5;
+    // A reflected lobe can face the light even where the diffuse cosine
+    // vanishes. Share both live shadow maps across all surface responses.
+    let receive = dot(n, xps_sun.light.xyz) > 0.0 || batch.env.w > 0.5 || batch.phong.strength.x > 0.0;
+    let sun = h3_sun_sample(s0, s1, s2, s3, v.position, v.world, geo, receive);
+    let e = max(h3_sun_irradiance(e_retail, sun, n, probe), vec3f(0.0));
+    // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
+    // dynamic_light, albedo times the light times the diffuse coefficient.
+    let light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);
+    let diffuse = albedo * (e / 3.14159265) * coefficient;
+    // A terrain's environment map: the SH irradiance along the reflection
+    // times the cube (rgb tinted, its alpha a strength), weighted by the
+    // layers' environment_specular_contribution and Schlick's Fresnel of
+    // the weighted steepness and specular tint
+    // (`h3::reference::terrain_environment`). The cube is sampled in
+    // uniform control flow.
+    let to_eye = normalize(h3_eye.eye.xyz - v.world);
+    let refl = reflect(-to_eye, n);
+    var env_add = vec3<f32>(0.0);
+    if (environment && batch.env.w > 0.5) {
+        let cube = textureSample(env_cube, wrap, refl);
+        let env_irr = h3_sun_irradiance(h3_irradiance(s0, s1, s2, s3, refl), sun, refl, probe);
+        let contribution = dot(w, vec4<f32>(batch.env_k[0].x, batch.env_k[1].x, batch.env_k[2].x, batch.env_k[3].x));
+        let steepness = dot(w, vec4<f32>(batch.env_k[0].y, batch.env_k[1].y, batch.env_k[2].y, batch.env_k[3].y));
+        let f0 = batch.env_s[0].rgb * w.x + batch.env_s[1].rgb * w.y + batch.env_s[2].rgb * w.z + batch.env_s[3].rgb * w.w;
+        let schlick = f0 + (vec3<f32>(1.0) - f0) * h3_pow(1.0 - max(dot(n, to_eye), 0.0), steepness);
+        env_add = max(env_irr, vec3<f32>(0.0)) / 3.14159265 * cube.rgb * batch.env.rgb * cube.a * contribution * schlick;
+    }
+    var lit = diffuse + emit + env_add;
+    if (phong && batch.phong.strength.x > 0.0 && batch.params.y < 2.5) {
+        lit += h3_phong(batch.phong, albedo, albedo_alpha, n, geo, to_eye, s0, s1, s2, s3, v.world, sun);
+    }
+    if (cook && batch.cook.strength.x > 0.0) {
+        lit += h3_cook(batch.cook, albedo, albedo_alpha, n, geo, to_eye, v.sh0, v.sh1, v.sh2, v.sh3, sun);
+        if (batch.env_k[1].z > 0.5) {
+            // static_sh flips the reflection's Y before the two cube fetches.
+            let direction = refl * vec3<f32>(1.0, -1.0, 1.0);
+            let lod = 4.0 * batch.cook.strength.y * batch.env_k[0].w;
+            let raw_a = textureSampleLevel(env_cube, clamped, direction, lod);
+            let raw_b = textureSampleLevel(env_cube_second, clamped, direction, lod);
+            let a = vec4<f32>(h3_degamma(raw_a.rgb, batch.env_k[1].x), raw_a.a);
+            let b = vec4<f32>(h3_degamma(raw_b.rgb, batch.env_k[1].y), raw_b.a);
+            lit += h3_cook_environment(batch.cook, albedo, albedo_alpha, dot(n, to_eye),
+                batch.env_k[0].rgb, a, b, v.sh3.w, sun);
+        }
+    }
+    return H3Surface(n, lit, light_add, diffuse);
+}
+
 @fragment
 fn fs_main(v: V) -> Out {
     let depth = h1_w_depth(v.position);
@@ -767,51 +845,6 @@ fn fs_main(v: V) -> Out {
     }
     let coefficient = dot(w, batch.diffuse);
     let mixed = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z + l3.normal * w.w;
-    let t = select(vec3<f32>(0.0, 0.0, 1.0), mixed, any(mixed != vec3<f32>(0.0)));
-    let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
-    // Vertex-lit surfaces and probes already carry the four SH rows.
-    // For a page or a mean texel, read each layer once with its normal sampler.
-    var s0 = v.sh0;
-    var s1 = v.sh1;
-    var s2 = v.sh2;
-    var s3 = v.sh3;
-    if (batch.params.y < 1.5) {
-        let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
-        s0 = textureSample(sh, clamped, at, 0);
-        s1 = textureSample(sh, clamped, at, 1);
-        s2 = textureSample(sh, clamped, at, 2);
-        s3 = textureSample(sh, clamped, at, 3);
-    }
-    let e_retail = h3_irradiance(s0, s1, s2, s3, n);
-    let geo = normalize(v.normal);
-    let probe = batch.params.y > 2.5;
-    // A reflected lobe can face the light even where the diffuse cosine
-    // vanishes. Share both live shadow maps across all surface responses.
-    let receive = dot(n, xps_sun.light.xyz) > 0.0 || batch.env.w > 0.5 || batch.phong.strength.x > 0.0;
-    let sun = h3_sun_sample(s0, s1, s2, s3, v.position, v.world, geo, receive);
-    let e = max(h3_sun_irradiance(e_retail, sun, n, probe), vec3f(0.0));
-    // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
-    // dynamic_light, albedo times the light times the diffuse coefficient.
-    var light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);
-    let diffuse = albedo * (e / 3.14159265) * coefficient;
-    // A terrain's environment map: the SH irradiance along the reflection
-    // times the cube (rgb tinted, its alpha a strength), weighted by the
-    // layers' environment_specular_contribution and Schlick's Fresnel of
-    // the weighted steepness and specular tint
-    // (`h3::reference::terrain_environment`). The cube is sampled in
-    // uniform control flow.
-    let to_eye_env = normalize(h3_eye.eye.xyz - v.world);
-    let refl = reflect(-to_eye_env, n);
-    var env_add = vec3<f32>(0.0);
-    if (batch.env.w > 0.5) {
-        let cube = textureSample(env_cube, wrap, refl);
-        let env_irr = h3_sun_irradiance(h3_irradiance(s0, s1, s2, s3, refl), sun, refl, probe);
-        let contribution = dot(w, vec4<f32>(batch.env_k[0].x, batch.env_k[1].x, batch.env_k[2].x, batch.env_k[3].x));
-        let steepness = dot(w, vec4<f32>(batch.env_k[0].y, batch.env_k[1].y, batch.env_k[2].y, batch.env_k[3].y));
-        let f0 = batch.env_s[0].rgb * w.x + batch.env_s[1].rgb * w.y + batch.env_s[2].rgb * w.z + batch.env_s[3].rgb * w.w;
-        let schlick = f0 + (vec3<f32>(1.0) - f0) * h3_pow(1.0 - max(dot(n, to_eye_env), 0.0), steepness);
-        env_add = max(env_irr, vec3<f32>(0.0)) / 3.14159265 * cube.rgb * batch.env.rgb * cube.a * contribution * schlick;
-    }
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.
     var emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * h3_intensity() * h3_camera.y * min(batch.illum.z, 1.0);
@@ -891,24 +924,10 @@ fn fs_main(v: V) -> Out {
     let waterfall_alpha = clamp((d1_lin.a + d2_lin.a + d3_lin.a) * batch.mask_color2.x + base0.a * batch.mask_color2.y + batch.mask_color2.z, 0.0, 1.0);
     let albedo_alpha = select(select(own_alpha, detailed.a, option > 4.5 && option < 8.5), waterfall_alpha, option > 11.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
-    var lit = diffuse + emit + env_add;
-    if (batch.phong.strength.x > 0.0 && batch.params.y < 2.5) {
-        lit += h3_phong(batch.phong, albedo, albedo_alpha, n, geo, to_eye, s0, s1, s2, s3, v.world, sun);
-    }
-    if (batch.cook.strength.x > 0.0) {
-        lit += h3_cook(batch.cook, albedo, albedo_alpha, n, geo, to_eye, v.sh0, v.sh1, v.sh2, v.sh3, sun);
-        if (batch.env_k[1].z > 0.5) {
-            // static_sh flips the reflection's Y before the two cube fetches.
-            let direction = refl * vec3<f32>(1.0, -1.0, 1.0);
-            let lod = 4.0 * batch.cook.strength.y * batch.env_k[0].w;
-            let raw_a = textureSampleLevel(env_cube, clamped, direction, lod);
-            let raw_b = textureSampleLevel(env_cube_second, clamped, direction, lod);
-            let a = vec4<f32>(h3_degamma(raw_a.rgb, batch.env_k[1].x), raw_a.a);
-            let b = vec4<f32>(h3_degamma(raw_b.rgb, batch.env_k[1].y), raw_b.a);
-            lit += h3_cook_environment(batch.cook, albedo, albedo_alpha, dot(n, to_eye),
-                batch.env_k[0].rgb, a, b, v.sh3.w, sun);
-        }
-    }
+    let surface = h3_light_surface(v, albedo, albedo_alpha, mixed, coefficient, w, emit, true, true, true);
+    var lit = surface.lit;
+    var light_add = surface.lamps;
+    let diffuse = surface.diffuse;
     if (batch.illum.z > 6.5 && batch.illum.z < 7.5) {
         // The meter is unlit (material_model=none): its glow alone.
         lit = emit;
@@ -926,7 +945,7 @@ fn fs_main(v: V) -> Out {
     if (batch.glass.w > 0.5) {
         // static_per_pixel: the diffuse times the albedo's alpha; alpha
         // saturate(albedo.a + bias + coef + (1 - coef) (1 - N.V)^steepness).
-        let f = batch.glass.x + (1.0 - batch.glass.x) * h3_pow(1.0 - max(dot(n, to_eye), 0.0), batch.glass.y);
+        let f = batch.glass.x + (1.0 - batch.glass.x) * h3_pow(1.0 - max(dot(surface.normal, to_eye), 0.0), batch.glass.y);
         alpha = clamp(albedo_alpha + batch.glass.z + f, 0.0, 1.0);
         lit = diffuse * albedo_alpha;
         light_add = light_add * albedo_alpha;

@@ -586,9 +586,10 @@ fn water_daylight_leaves_live_scene_samples_alone() {
 /// the cube answers, and a march's hit takes its weight off it.
 #[test]
 fn a_lake_mirror_is_read_filtered_without_march_boost_or_double_sun() {
-    let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(flat.contains("if (near) { // The mirror"), "the mirror branch comes first");
-    assert!(flat.contains("got = xps_ssr_water_mirror(r); sun_gain = 0.0;"));
+    let flat = WGSL.lines().map(|line| line.split("//").next().unwrap_or_default())
+        .flat_map(str::split_whitespace).collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("if (near) { got = xps_ssr_water_mirror(r, size, distance); sun_gain = 0.0; } else if (cube_only) {"),
+        "the filtered mirror branch comes before the cube and disables the extra sun");
     assert!(!flat.contains("xps_ssr_fetch_lake"), "the glass-boosted, march-first fetch is not the water's");
     assert!(flat.contains("sun_gain = 1.0 - h.a;"));
     assert!(flat.contains("reflection = water_from_screen(got) + sun * sun_gain;"));

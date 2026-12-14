@@ -2,8 +2,10 @@
 //! (docs/games/h3/weapon-sim.md, "The beam"; slice 9). The block is the
 //! projectile extension's (`proj +0x1e0`: yaw count, pitch count,
 //! distribution exponent, spread angle), present only on a tag the loaded
-//! map records in another game's format ([`sim_tags::formats::of`]); a
-//! Halo 2 projectile has none and the barrel's own spread runs alone.
+//! map records in the format whose root holds that area
+//! ([`sim_tags::formats::of`], [`carries`]). A Halo 2 projectile and a
+//! converted Halo 1 one end at the retail root (`proj +0x1a4`): the bytes
+//! past it are the next tag's, and the barrel's own spread runs alone.
 //!
 //! The fan rides Halo 2's barrel spread (`barrel::spawn`): the barrel
 //! fires its own projectiles per shot through the cone and pattern as
@@ -33,9 +35,17 @@ pub struct Fan {
     pub angle: f32,
 }
 
+/// Whether a `proj` root in `format` reaches the conical spread block.
+/// Only the format that owns the area from `proj +0x1a4` does
+/// (`tags::defs::StructDef::extension_area`); every other root stops
+/// there.
+pub fn carries(format: sim_tags::formats::TagFormat) -> bool {
+    format == sim_tags::formats::TagFormat::Halo3
+}
+
 /// The fan of projectile tag `tag`, if it has one.
 pub fn of<H: Callout>(h: &mut H, tag: u32) -> Option<Fan> {
-    if sim_tags::formats::of(tag) == sim_tags::formats::TagFormat::Halo2 {
+    if !carries(sim_tags::formats::of(tag)) {
         return None;
     }
     let def = h.definition(tag);
@@ -119,6 +129,14 @@ mod tests {
 
     fn shotgun() -> Fan {
         Fan::new(3, 5, 1.0, 0.1309).unwrap()
+    }
+
+    #[test]
+    fn only_the_format_with_the_area_is_read_for_a_block() {
+        use sim_tags::formats::TagFormat;
+        assert!(carries(TagFormat::Halo3));
+        assert!(!carries(TagFormat::Halo2), "ends at the retail root");
+        assert!(!carries(TagFormat::Halo1), "a converted needle ends at the retail root too");
     }
 
     #[test]

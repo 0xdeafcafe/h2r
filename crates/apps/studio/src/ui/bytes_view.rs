@@ -7,7 +7,7 @@
 //! Undo and Redo take them back. The model (the field map, readings,
 //! find, go to, diff) is `app::byte_map`, which `tag.bytes` shares.
 use std::collections::HashSet;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 
 use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui, sys};
 use map::TagId;
@@ -271,10 +271,7 @@ fn with_alpha(c: [f32; 4], a: f32) -> [f32; 4] {
 }
 
 fn set_clipboard(ui: &Ui, text: &str) {
-    if let Ok(text) = CString::new(text) {
-        // SAFETY: the owned C string outlives the synchronous clipboard call.
-        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
-    }
+    crate::ui::console::copy_text(ui, text);
 }
 
 fn clipboard(ui: &Ui) -> Option<String> {
