@@ -129,6 +129,21 @@ struct WaterFog {
     inscatter: vec3<f32>,
 };
 
+struct WaterLight {
+    diffuse: vec3f,
+    glint: vec3f,
+    glint_ray: vec3f,
+}
+
+fn water_glint(light: vec3f, scale: vec3f) -> vec3f {
+    let light_level = dot(light, vec3f(0.212656, 0.715158, 0.0721856));
+    return pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0) * scale;
+}
+
+fn water_baked(baked: vec3f, r: vec3f) -> WaterLight {
+    return WaterLight(baked * look.ambient.rgb, water_glint(baked, look.direct.rgb), r);
+}
+
 struct VIn {
     @location(0) position: vec3<f32>,
     @location(1) uv: vec2<f32>,
@@ -160,6 +175,7 @@ struct V {
     @location(9) fog_inscatter: vec3<f32>,
     // The ripple buffer's coordinates at the vertex.
     @location(10) ripple: vec2<f32>,
+    @location(11) visibility: f32,
 };
 
 struct Out {
@@ -248,6 +264,7 @@ fn vs_main(i: VIn) -> V {
     }
     let distance = length(i.position - look.eye.xyz);
     out.position = h1_position(p);
+    out.visibility = water_vertex_shadow(out.position.w, p, n);
     out.uv = i.uv;
     out.lightmap = i.lightmap;
     out.normal = n;
@@ -378,11 +395,9 @@ fn fs_main(v: V) -> Out {
     let distance = length(to_eye);
     let view = to_eye / max(distance, 1e-6);
     let exposure = look.modes.x;
-    let baked = water_light(v.lightmap, n);
-    let light = baked * look.ambient.rgb;
-    // The cube's sun mask tests the original lightmap. The live
-    // illuminant scales the selected glint independently of bounce light.
-    let light_level = dot(baked, vec3<f32>(0.212656, 0.715158, 0.0721856));
+    let r = reflect(-view, n);
+    let lighting = water_light(v, n, r);
+    let light = lighting.diffuse;
 
     // The scene behind, bent by the slope.
     let frag_w = 1.0 / v.position.w;
@@ -427,11 +442,17 @@ fn fs_main(v: V) -> Out {
     // The reflection: the cube, its alpha's sun spot where the surface is
     // lit; under Planar and Full the frame's own reflection in place of
     // the cube's sky.
-    let r = reflect(-view, n);
     let cube = textureSampleLevel(environment, clamped_map, r, 0.0);
     let cube_rgb = water_degamma(cube.rgb, 1.0) * look.colour.y * exposure;
     let sky = cube_rgb * min(cube.a, look.colour.z) * look.horizon.rgb;
-    let sun = cube_rgb * clamp(cube.a - look.colour.z, 0.0, 1.0) * pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0) * look.direct.rgb;
+    var spot = cube;
+    var spot_rgb = cube_rgb;
+    if (any(lighting.glint > vec3f(0.0)) && any(lighting.glint_ray != r)) {
+        // Rotate only the alpha sun spot. The environment stays in place.
+        spot = textureSampleLevel(environment, clamped_map, lighting.glint_ray, 0.0);
+        spot_rgb = water_degamma(spot.rgb, 1.0) * look.colour.y * exposure;
+    }
+    let sun = spot_rgb * clamp(spot.a - look.colour.z, 0.0, 1.0) * lighting.glint;
     let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, xps_ssr_probe_dir(r), 0.0);
     var reflection = sky + sun;
     if (look.modes.y > 0.5) {

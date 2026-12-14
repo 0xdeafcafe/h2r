@@ -206,9 +206,11 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 
 The stage copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
 
-Under Dynamic lighting, both adapters read `water::Daylight` once per view. At the authored sun or without a live atmospheric tint, the three multipliers are one. The sky mean scales baked irradiance for the water body, diffuse term and foam.
+Both adapters read `water::Daylight` once per view. The static path uses the sky mean on the water body, diffuse term and foam. Its cube glint uses the original lightmap threshold and the casting light's colour and strength. At the authored sun or without a live atmospheric tint the three multipliers are one.
 
-The static cube follows the low sky. Its glint uses the original lightmap mask and the casting light's own colour and strength. The cube stays in its authored orientation.
+With a live sun and an imported sky light, Halo 3 water uses the [same sun sample](../../games/h3/dynamic-lighting.md) as the level surfaces even at the authored hour. The bent wave normal sets the diffuse cosine, while the displaced position and geometric normal determine visibility. The atmosphere tints only the remaining indirect irradiance. The body, diffuse term and foam share the result.
+
+The glint threshold uses the surface irradiance with an unoccluded ray at the live angle. The glint takes the live shadow, strength and colour once. The sun spot’s lookup rotates into the authored cube while the sky reflection stays in place. A held editor view with no live cascades keeps the static path.
 
 The stage leaves local lamps, the refracted scene, the bank background, live probes, mirrors and screen hits in their existing lighting. The atmosphere adapter applies inscatter once, including in a held view without cascades. The underside and the fullscreen underwater pass share the same fog colour from `atmosphere::fog_colour`.
 
@@ -233,9 +235,11 @@ The stage reports its flat stretches as mirror planes (`water::planes`: triangle
 | `H3WaterStage::record` | `h3_render::water::draw`: the look blocks (`look_block`) and `Water::encode` (copies, uniforms, draws) |
 | `Water::encode` | `frame_graph::reflections::group_for` for group 2 |
 
-Groups: 0 the view block and the adapter's view block (`VIEW_BINDING`, a read-only storage buffer of `Light::view_bytes`, written each draw from `Water::encode`'s `view` bytes); 1 the look block, the seven maps, two samplers, the light (`LIGHT_BINDING` on); 2 the reflections; 3 the scene copies.
+Group 0 holds the frame, the adapter's read-only view block at `VIEW_BINDING`, ripple resources and optional sun bindings 5 through 7. Group 1 holds the look, material maps and adapter resources starting at `LIGHT_BINDING`. Group 2 holds reflections and group 3 the scene copies.
 
-A game's adapter gives a `water::Light` (`water/mod.rs`): WGSL defining `water_light(lightmap, n)` (irradiance over pi), `water_dynamic(world, n)` (the dynamic lights' irradiance before the albedo) and `water_fog(world, eye)` (a `WaterFog`: extinction and inscatter, `1` and `0` for none), its group 1 bindings, and the size of the view block it fills each draw.
+`Water::frame_group` tracks the shared sun's generation so the cascade texture follows lighting-mode changes. Water already uses 16 fragment textures, so sampling both shadow layers per fragment requires a seventeenth slot. At the 16-slot limit each displaced vertex samples them and the fragment interpolates visibility. Small shadows can soften on coarse triangles.
+
+A game's `water::Light` adapter supplies `water_vertex_shadow(clip_w, world, geo)`, `water_light(v, n, r)` for diffuse irradiance over π and the glint, `water_dynamic(world, n)` for local lights and `water_fog(world, eye)` for extinction and inscatter. It specifies the page bindings, view block size and optional sun.
 
 Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap page through `xps_lightmap_halo3`; `water_dynamic` is the family's light list (`lights_core.wgsl`: `H3Light`, `h3_light`, `h3_lights_plain`) at the water's view block, each light through `h3_light` as the family's loop runs it, none shadowed; `water_fog` is the family's `h3_scatter` (`atmosphere.wgsl`) over an atmosphere uniform in group 1 (`level_atmosphere`: the level's materials' atmosphere, off under Halo 2's authored fog). The light list is `lights::bytes` over `lights::for_water`'s lights (the view's, culled and capped as under Rules and limits), nearest the eye first, with the day's words (the atmosphere's sun turns with the true sun as the family's does).
 
@@ -244,7 +248,7 @@ Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap pag
 - The water draws first in the sorted list: over the opaque world, under every sorted transparent; it writes depth. A transparent under the surface is hidden by it.
 - Multiview passes draw no water (logged once).
 - A map the texture pack lacks draws a neutral stand-in (no displacement, no slope, white, a black cube), logged once.
-- The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water). A look whose `Options::no_dynamic_lights` is set (pack options byte 6; the look block's `curves.w`) skips the lights loop in the shader and its surfaces' bounds do not count towards the light list. **G**: the converter does not decode the tag's `no_dynamic_lights` (a bit of the postprocess `boolean_constants` by the template's register) yet, so every converted look takes the lights.
+- The local lights draw unshadowed. The sun uses separate cascades. A look whose `Options::no_dynamic_lights` is set (pack options byte 6; the look block's `curves.w`) skips the lights loop in the shader and its surfaces' bounds do not count towards the light list. **G**: the converter does not decode the tag's `no_dynamic_lights` (a bit of the postprocess `boolean_constants` by the template's register) yet, so every converted look takes the lights.
 - The light list is bounded: `h3_render::lights::for_water` keeps the lights whose falloff reaches the nearest drawn (visible, lit) surface box (`Falloff::reach_squared`) and at most `WATER_MAX_LIGHTS` (8, **S**) of them, nearest a box first, once per frame in `h3_render::water::draw`. The water shades every pixel of a large surface, so the loop is a per-pixel cost: a cave with dozens of lights draws the same eight at most. `h3_light` returns at once when its distance term is 0, before the cone's `exp2`/`log2`. `h3_render::water::stats::last()` gives (lights offered, lights kept) of the last draw.
 - Surfaces draw when their bounds pass the view's `visible` test (`Water::encode`).
 - The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::time_at`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
