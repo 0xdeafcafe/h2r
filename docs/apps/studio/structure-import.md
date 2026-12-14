@@ -1,6 +1,6 @@
 # Structure import and export
 
-Status: Built. The disc test builds, replaces and exports ([notes/2026-12-14-structure-import-disc-run.md](notes/2026-12-14-structure-import-disc-run.md)); not opened in a window or a game. One cluster only: no portals, no second BSP, no instanced geometry on import ("Not built").
+Status: Built. The disc test builds, replaces and exports ([notes/2026-12-14-structure-import-disc-run.md](notes/2026-12-14-structure-import-disc-run.md)); not opened in a window or a game. One structure an import: no second BSP, no instanced geometry ("Not built").
 Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/structure.rs` (what the API and the File menu share), `crates/apps/studio/src/ui/menu_commands.rs` (the File items), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
 Switch: none.
 
@@ -15,7 +15,7 @@ A mesh file becomes the structure of a map, and a map's structure becomes a mesh
     Scene            meshes of triangles + materials + pictures, in the file's axes and units
       |  structure_import::build  (build.rs; names.rs reads each material name)
       v
-    Brushed          faces, materials, per-corner normals, collision BSP
+    Brushed          faces, materials, per-corner normals, collision BSP, rooms and portals
       |  content_kit::stage::kit::install_with
       v
     package          map.new's layout over the template; sources/<map>/structure.glb + structure.yaml
@@ -63,9 +63,9 @@ The symbols are the Halo 2 Editing Kit's. Each row gives the kit's meaning and w
 
 | Symbol | Kit's meaning | Import |
 |---|---|---|
-| `+portal` | Portal between clusters | Not drawn, no collision. Counted in `dropped`, with a note that the level is one cluster |
-| `+sky`, `+sky<n>` | Sky | Not drawn; collides |
-| `+seamsealer` | Seam sealer | Not drawn; collides |
+| `+portal` | Portal between clusters | Not drawn, no collision. Splits the level into rooms ("Rooms and portals") |
+| `+sky`, `+sky<n>` | Sky | Not drawn; collides with no material (`0xffff`), and marks its room as showing the sky. `+sky1` and up are read as sky 0, with a note: a scenario holds one sky |
+| `+seamsealer` | Seam sealer | Not drawn; collides with no material (`0xffff`) |
 | `+weatherpoly`, `+media`, `+unused` | Weather polygon, media surface, unused | Not drawn, no collision |
 | `%` | Two-sided | A back face is added and collision is two-sided (surface flag `0x01`) |
 | `?` | Two-sided transparent | As `%`; the draw kind comes from the shader's template, not the symbol |
@@ -80,7 +80,7 @@ The symbols are the Halo 2 Editing Kit's. Each row gives the kit's meaning and w
 | `.` | Shadow only, not visible | Not drawn, no collision (ignored surface) |
 | `;` | Lightmap only, not drawn, no collision | Not drawn, no collision (ignored surface) |
 | `)` `>` `(` `{` `[` | Precise; conveyor; dislikes photons; ignored by the lightmapper; decal offset | Read, no effect; listed in a note |
-| `<` `\|` `~` `}` `&` | Portal: one-way; door; blocks sight; blocks sound; AI deafening | Read (`Name::one_way`, `door`, `blocks_sight`, `blocks_sound`). Portals are not built, so nothing is written |
+| `<` `\|` `~` `}` `&` | Portal: one-way; door; blocks sight; blocks sound; AI deafening | On a `+portal` material, the portal's flags ("Rooms and portals"). `\|` is read and listed in a note: doors are not built |
 | `lm:` `lp:` `hl:` `ds:` | Lightmap parameters | Read and kept in `Name`; not used by the build |
 
 Collision is compiled in one group per set of surface flags (two-sided, invisible, climbable), so faces of different flags never join. `Report.climbable` and `Report.invisible` count the collision polygons that carry each flag.
@@ -93,15 +93,47 @@ A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sid
 
 | Part | Rule | Code |
 |---|---|---|
-| Clusters | One. Portals are not built | `build::build` |
+| Clusters | One when the mesh has no `+portal` face and fits one room; else rooms joined by portals ("Rooms and portals") | `build::build`, `zone` |
 | Drawn faces | Triangles in file order; two triangles of one mesh and material join into a four-corner face when they make a flat convex quad that shares its corners and coordinates | `build::quad`, `join` |
-| Drawn vertex cap | 65,535 corners in the cluster, two-sided copies counted. More is `TooBig` | `MAX_VERTICES` |
+| Room cap | 65,535 corners and 65,535 indices a room, two-sided copies counted. A mesh over it is cut into rooms | `ROOM_CAP` |
 | Texture coordinates | The file's; a mesh without them is projected from the world along each face's dominant axis over a 2.56 unit tile, with a note | `texture_coordinates` |
 | Normals | The file's per corner; a glTF primitive without them gets one per vertex from the triangles that share it | `gltf.rs`, `Brushed::normals` |
 | Collision | The colliding triangles, joined (`from_render`), cut apart where faces overlap on one plane (`disjoint`: a face over a larger one, such as an overlay drawn on a wall, keeps only its parts outside the larger, and is left out when wholly under it; mark an overlay `!` to keep it out of collision) and compiled by `collision-build`. `overlaps_cut` and `overlaps_covered` count those faces, with one note. A pair the compiler still refuses as overlapping loses its smaller face, with a problem, up to 32 times; then the build fails | `build::collision`, `collision_build::disjoint` |
 | Report | Counts, bounds in world units, one row per material, `dropped` by reason, `notes`, `problems` | `build::Report` |
 
-Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` past the vertex cap, and `Build` when the scale is not finite and positive or the collision does not compile.
+Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` when a room is still over the cap after six rounds of automatic portals, and `Build` when the scale is not finite and positive, the collision does not compile, or the rooms pass a limit.
+
+### Rooms and portals
+
+A structure is drawn a room (cluster) at a time: from the camera's room the engine floods through portals and draws the rooms it reaches. One room holds at most 65,535 drawn corners and 65,535 indices (`ROOM_CAP`).
+
+```
+no +portal faces, fits one room  ->  one cluster, no portals (Brushed::zones = None)
+
++portal faces, or over the cap   ->  collision_build::build_zoned (portal polygons split the tree)
+                                       |  place: each drawn face to its room, cut where it spans rooms
+                                       |  rooms: keep rooms with a face or a portal, number them
+                                       |  any room over the cap? add portal planes, compile again (6 rounds)
+                                       v
+                                     Zones { clusters, face, leaves, portals, sky }
+                                       |  kit::install_with
+                                       v
+                                     one section a cluster, the portals, each leaf's cluster, each cluster's sky
+```
+
+| Part | Rule | Code |
+|---|---|---|
+| Portal polygons | Per material, `+portal` triangles that share edges and lie in one plane are one polygon when their outline is a convex loop of 3 to 64 corners; otherwise each triangle is a portal | `portal_polygons`, `outline` |
+| Rooms | Leaves of the collision BSP joined by open space are one room; a portal that closes its opening separates two. A portal floating in a room, short of its opening, or on a level open around it joins nothing: it is a problem row and the build goes on | `collision_build::build_zoned`, `Zoned::idle` |
+| A face's room | The room holding most of its area (`Zoned::areas`). A face is whole when what lies outside that room is under 2% of it and under 0.02 square units. Otherwise it is cut on the plane of each portal joining its rooms, then down the BSP while a piece still spans rooms; texture coordinates and corner normals are interpolated | `place`, `cut` |
+| A face in no open leaf | The room just off it along its normal (0.01, 0.05, 0.2 units), else the nearest placed face's. Counted in `faces_unplaced` | `nudge`, `nearest` |
+| Rooms kept | Those with a drawn face or a portal, numbered in order; the rest fold into the first | `rooms` |
+| Automatic rooms | While a room is over the cap: planes across the longest axis of the drawn faces' bounds, between the quantiles of the room's face centroids, so each share is about 60% of the cap. Every plane of an import crosses the same axis, so the rooms are slabs: the flood makes a node for each chain of portals and stops at 256, and a grid's chains multiply. Six rounds, then `TooBig` | `zone`, `AUTO_ROUNDS`, `AUTO_FILL` |
+| Portal flags | From the portal material's symbols: `&` `0x1`, `<` `0x2` or `0x10` (closed to a camera behind the polygon as wound), `~` `0x8`, `}` `0x20`. Automatic portals have none | `portal_flags` |
+| Sky | A room with `+sky` faces shows the sky; a room without takes the nearest such room's through portals (`h1_convert::clusters::spread_skies`). With no `+sky` face every room shows it | `place_sky`, `kit::zoned_visibility` |
+| Limits | 512 clusters, 512 portals, 64 corners a portal | `Zones::check` |
+
+The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `auto_portals`, `faces_cut` and `faces_unplaced`. Model a portal as one flat face that fills its opening edge to edge and touches the walls, floor and ceiling around it; a level with no closed hull (an open-air ground plane) is one room outside every building, and a portal in a doorway still separates the building.
 
 ## API
 
@@ -185,7 +217,8 @@ The disc test sends a level out and back this way: every material finds its shad
 |---|---|
 | ASS reader | None |
 | `.blend`, `.3ds` | Not read; export a `.glb` |
-| Portals, more than one cluster | A `+portal` face is dropped with a note; the level is one cluster |
+| Door portals (`\|`), `+sky1` and up | Read, with a note; a scenario holds one sky |
+| Weather polyhedra, fog planes, media, breakable and conveyor surfaces, lightmap parameters | Read from the name; the structure writer has no input for them |
 | A second BSP in one scenario | One structure per import |
 | Replacing a retail map's structure | Only a map made by `map.new` |
 | Instanced geometry on import | The importer reads meshes; a placed instance is not rebuilt as an instance |

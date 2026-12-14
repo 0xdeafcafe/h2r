@@ -545,7 +545,7 @@ surface tree is the one the polygons give without portals; a side left
 with splitters only is solid when the node's surfaces make it so (its
 splitters dropped), and otherwise splits on them, so no open leaf has
 portal area inside it. Leaves are then linked node by node: the node's
-cross-section (a quad over the bounds grown by 10% plus 1.0, clipped by
+cross-section (a quad over the surface points' bounds grown by 10% plus 1.0, clipped by
 its ancestors) goes down its front subtree and then its back subtree;
 of each piece between two open leaves, what the node's surfaces leave
 uncovered is a portal link under a splitter the node kept and an open
@@ -556,8 +556,8 @@ Each portal gives a `ZonePortal` (its welded polygon, the node's plane,
 the clusters behind and in front of it) per distinct pair of clusters
 its links join; a portal that joins none, such as one floating in a room
 or one short of its doorway, is idle. With no portals every leaf is in
-cluster 0 and the BSP is `build_with`'s. `Zoned::cluster_at` gives the
-cluster at a point, `None` in solid.
+cluster 0 and the BSP is `build_with`'s. A portal larger than the level covers a whole cross-section, so it cuts an open level in two. `Zoned::cluster_at` gives the
+cluster at a point, `None` in solid; `Zoned::areas` sends a polygon down the tree and gives its area in each cluster.
 
 **`coll`** (`coll.rs`). `mesh_from_bsp` opens a BSP as a mesh: a vert per
 BSP vertex, a face per surface wound about its open side, the material
