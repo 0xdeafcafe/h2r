@@ -560,15 +560,13 @@ impl<S: TagSource> SandboxSource<S> {
     fn owner(&self, key: &TagKey) -> Option<&str> {
         let by_prefix = self
             .resolved
-            .sandboxes
-            .iter()
+            .sources()
             .filter(|s| !s.prefix.is_empty() && key.path.starts_with(&s.prefix))
             .map(|s| s.id.as_str())
             .next();
         by_prefix.or_else(|| {
             self.resolved
-                .sandboxes
-                .iter()
+                .sources()
                 .find(|s| s.prefix.is_empty())
                 .map(|s| s.id.as_str())
         })
@@ -1650,7 +1648,7 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// Whether a sandbox row names `weapon` with `no_zoom_hud`.
     fn opts_out_of_zoom_hud(&self, weapon: &TagKey) -> bool {
-        self.resolved.sandboxes.iter().flat_map(|s| s.roles.values()).any(|row| {
+        self.resolved.sources().flat_map(|s| s.roles.values()).any(|row| {
             matches!(row, crate::sandbox::Row::Tag(p)
                 if p.no_zoom_hud && (p.key == *weapon || p.precision.as_ref() == Some(weapon)))
         })
@@ -1659,7 +1657,7 @@ impl<S: TagSource> SandboxSource<S> {
     /// The weapon of the `hud` axis's sandbox whose HUD has zoom pieces and
     /// whose zoom is nearest `mine`, with its HUD's record.
     fn zoom_donor(&mut self, weapon: &TagKey, mine: zoom::Zoom, hud_sandbox: &str) -> Result<(TagKey, Record)> {
-        let Some(x) = self.resolved.get(hud_sandbox) else {
+        let Some(x) = self.resolved.provider(hud_sandbox) else {
             return Err(self.fail(weapon, format!("the HUD sandbox {hud_sandbox:?} is not in the set")));
         };
         let mut cands: Vec<(usize, String, TagKey)> = Vec::new();

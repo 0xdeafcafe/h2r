@@ -418,7 +418,7 @@ pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
 
 fn rows_hash_with(set: &Resolved, repo: &TagRepo, hashes: &mut InputHashes) -> Result<Sha256, String> {
     let mut h = Hasher::default();
-    for s in &set.sandboxes {
+    for s in set.sources() {
         h.update(format!("{s:?}").as_bytes());
         for (row, key) in s.named() {
             if !set.uses_row(s, &row) {
@@ -1378,11 +1378,10 @@ impl SandboxLevels {
         }
     }
 
-    /// The ids of the sandboxes the set offers, in the set's order: every
-    /// axis of a mix must name one ([`Resolved::compose`]), so the game's
-    /// Sandbox rows list no other.
+    /// All installed sources for the game's sandbox rows. A mode's
+    /// player and full preset still require its own representation.
     pub fn offered(&self) -> Vec<String> {
-        self.sandboxes.sandboxes.iter().map(|s| s.id.clone()).collect()
+        self.sandboxes.sources().map(|s| s.id.clone()).collect()
     }
 
     /// Shared, as the backend takes it.

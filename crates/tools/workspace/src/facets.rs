@@ -128,16 +128,14 @@ pub fn homes(s: &Sandbox, facet: &Facet) -> Vec<Game> {
 /// `prefer`: a set with no sandbox for unprefixed tags takes an object
 /// only the sandbox naming it covers as that sandbox's.
 pub fn owner<'a>(set: &'a Resolved, key: &TagKey, prefer: &'a Sandbox) -> &'a Sandbox {
-    set.sandboxes
-        .iter()
+    set.sources()
         .filter(|s| !s.prefix.is_empty() && key.path.starts_with(&s.prefix))
         .max_by_key(|s| s.prefix.len())
         .or_else(|| {
-            set.sandboxes
-                .iter()
+            set.sources()
                 .find(|s| prefer.prefix.is_empty() && s.id == prefer.id)
         })
-        .or_else(|| set.sandboxes.iter().find(|s| s.prefix.is_empty()))
+        .or_else(|| set.sources().find(|s| s.prefix.is_empty()))
         .unwrap_or(prefer)
 }
 
@@ -148,7 +146,7 @@ pub fn axis_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, axis: &str) -> &
         .axes
         .as_ref()
         .and_then(|m| m.axes().into_iter().find(|(a, _)| *a == axis).map(|(_, id)| id.to_owned()))
-        .and_then(|id| set.sandboxes.iter().find(|s| s.id == id))
+        .and_then(|id| set.provider(&id))
         .unwrap_or(target)
 }
 

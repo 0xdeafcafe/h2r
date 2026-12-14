@@ -1735,6 +1735,37 @@ fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox(
     assert_eq!(b.entry.unwrap().health, "halo2");
 }
 
+#[test]
+fn level_sandbox_multiplayer_build_uses_a_campaign_only_hud() {
+    let mut fx = fixture("campaign_only_hud");
+    let donor = k("bipd", r"b\solo");
+    let hud = k("nhdt", r"b\solo_hud");
+    let def = def_of(donor.group).unwrap();
+    let mut unit = default_record(def);
+    unit.set(
+        "unit.hud_interfaces",
+        block(def, "unit.hud_interfaces", 1, |_, r| r.set("hud_interface", as_ref(&hud)).unwrap()),
+    )
+    .unwrap();
+    let mut repo = TagRepo::open(&fx.root).unwrap();
+    repo.put(&tag_of(&donor, &unit)).unwrap();
+    repo.put(&tag_of(&hud, &default_record(def_of(hud.group).unwrap()))).unwrap();
+
+    let bb = BB.replace(r"b\mp'", r"b\missing'").replace(r"b\camp'", r"b\solo'");
+    fx.set = resolve(
+        vec![Sandbox::parse("aa", AA).unwrap(), Sandbox::parse("bb", &bb).unwrap()],
+        &keys(&fx.root),
+    )
+    .unwrap();
+    assert!(fx.set.get("bb").is_none());
+    let sandbox = mixed("bb", "aa", "aa", "aa", "aa", "aa");
+    let built = fx.assemble("a10", &sandbox).unwrap();
+    let mut map = fx.map(&built);
+    assert_eq!(representations(&mut map)[2].0.as_deref(), Some(r"a\mp"));
+    assert!(names(&map).contains(r"b\solo_hud"));
+    assert!(!fx.assemble("a10", &sandbox).unwrap().built);
+}
+
 /// Halo 3's Guardian built from the machine's own tag store, under Halo 2's
 /// sandbox, as Studio's Open level and the game build it. Reads the real
 /// store (`H2_DATA`, else the app data folder), so it is ignored in a
