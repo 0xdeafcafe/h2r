@@ -242,6 +242,10 @@ under `<data>/live-art-levels/` for the run and removes it after.
   bare stem behind one more `<game>_` word, so `GameInfo.map` is
   `halo3_guardian` and never meets Halo 2's `zanzibar` or `beavercreek`.
   A Halo 2 map, or a slot that cannot be read, keeps the header's name.
+- **One level, one entry.** A Halo 1 level the store builds is added before
+  the converter's maps ([Halo 1 maps](#halo-1-maps)), and a converted map
+  whose stem is the same level (`a10`, `h1_a10` beside `halo1_a10`,
+  `live_art::halo1_base`) is left out.
 - **Manifest.** The entry carries `"game": "halo1"` or `"halo3"` and
   `"name"` (the level's English name from `LevelInfo`, else any language it
   has). `map/<stem>/preview` is `level_store::preview_path`'s picture, as

@@ -309,7 +309,11 @@ layers keep their pictures; 25 exports the animated plasma pass on lift geometry
   machines), is about the most a browser should be asked to fetch. Since
   `EXTRACTOR_VERSION` 13 the pictures are not in that count: Outskirts'
   `map.glb` is 17.5 MB and its `tex/` 2.9 MB; gzipped, `map.glb` is 6.3 MB
-  (Zanzibar 2.1 MB, 0.99 gzipped). The level is not simplified. Before
+  (Zanzibar 2.1 MB, 0.99 gzipped). A level over `LEVEL_TRIANGLE_BUDGET`
+  (600,000 triangles of BSPs and backdrops together, `live_geometry.rs`) has
+  every primitive simplified by the same ratio (meshoptimizer, bounded by
+  count): only Halo 3's campaign levels, at 2 to 9 million triangles, are
+  over it. Before
   `EXTRACTOR_VERSION` 6 indices were u32.
 
 ### In the 3D viewer
