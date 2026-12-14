@@ -794,6 +794,40 @@ fn a_crate_converted_as_scenery_is_placed_in_the_scenery_block() {
 }
 
 #[test]
+fn only_confirmed_sky_children_leave_the_original_scenery_block() {
+    let mut src = source();
+    let child = obj("scen", THING).unwrap();
+    let mut row = place("scenery", Some(child.clone()), [0.0; 3], None);
+    row.index = 42;
+    src.placements.push(row.clone());
+    src.skies.push(obj("scen", SKY_PATH));
+    src.sky_attachments.push(SkyAttachment {
+        sky_index: 0,
+        scenery_index: 42,
+        child,
+        bsp_mask: 1,
+        parent_marker: "socket".into(),
+        connection_marker: String::new(),
+        variant: String::new(),
+        scale: 1.0,
+        unsupported: None,
+    });
+    assert_eq!(convert_fixture(&src).report.scenery, 2);
+    src.bound_sky_scenery.insert(42);
+    assert_eq!(convert_fixture(&src).report.scenery, 1);
+    row.block = "crates";
+    assert!(!sky_children::bound(&src, &row));
+    src.bound_sky_scenery.insert(41);
+    assert!(sky_children::validate_bound(&src).is_err());
+    src.bound_sky_scenery.remove(&41);
+    src.placements.last_mut().unwrap().flags = 1;
+    assert!(sky_children::validate_bound(&src).is_err());
+    src.placements.last_mut().unwrap().flags = 0;
+    src.skies[0] = None;
+    assert!(sky_children::validate_bound(&src).is_err());
+}
+
+#[test]
 fn the_skies_block_names_each_converted_sky() {
     // Before, the scenario's skies block was empty: the level drew no sky.
     let c = convert_objects();

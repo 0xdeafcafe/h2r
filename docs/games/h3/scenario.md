@@ -31,6 +31,24 @@ At run time `h3_sim::coop_roster` registers a roster provider with the engine's 
 
 `squads::placed` checks the player count. The AI Arbiter squad appears only in solo play because seat 1 plays him in co-op. The Marines appear for at most two players. The encounter script checks difficulty separately.
 
+### Sky parents and camera visibility
+
+`scenario/sky_attachments.rs` joins automatic scenery to the sky's object
+name. Both source indices include empty rows. Each binding requires one
+unambiguous parent, matching active BSPs and a supported marker transform.
+
+The object step confirms a binding only after the composed sky is stored.
+Only those confirmed scenery indices leave the ordinary placement block.
+Rows created or referenced by scripts and failed bindings stay on the
+placement path.
+
+Campaign scenarios compact the skies active anywhere along the route.
+For each zone, the importer maps the PVS `visible_sky_indices` through
+that same palette in source BSP and cluster order.
+
+A skyless cluster keeps `-1`. Extra render clusters inherit their source cluster's camera sky.
+The Halo 2 structure writer stores that index at cluster `+0x6e`.
+
 ## What a placement becomes
 
 `scenario::read` takes each placement with its palette tag and multiplayer fields (`game_engine_flags`, team, spawn order and time, abandonment time, boundary shape, teleporter channel) and each `player_starting_profile`. `convert` writes a fresh root (`scenario::fresh_root`, type 1) and:

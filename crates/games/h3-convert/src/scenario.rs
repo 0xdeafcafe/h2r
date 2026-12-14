@@ -36,6 +36,10 @@
 /// Sierra 117's two-structure campaign insertion.
 pub mod campaign;
 
+#[path = "scenario/sky_attachments.rs"]
+mod sky_children;
+pub use sky_children::{SkyAttachment, apply_zone_skies, sky_attachments};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
@@ -305,6 +309,10 @@ pub struct Source {
     pub profiles: Vec<Profile>,
     /// The `skies` block: each element's sky object (`scen`).
     pub skies: Vec<Option<Object>>,
+    /// Automatic scenery with a named sky parent, in original scenery order.
+    pub sky_attachments: Vec<SkyAttachment>,
+    /// Original scenery indices confirmed composed into their sky models.
+    pub bound_sky_scenery: BTreeSet<usize>,
     /// The decal palette's tags, each with the decals placed from it.
     pub decals: Vec<(Option<Object>, usize)>,
     /// The scenario's device groups, in its order.
@@ -722,6 +730,7 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result
             .unwrap_or_default()
     };
     read_creatures(scnr, &object, &name, &mut out);
+    out.sky_attachments = sky_attachments(map, scnr, &out)?;
     let squads = scnr.block("squads").unwrap_or_default();
     out.squads = squads.len();
     for team in squads.iter().flat_map(|s| s.block("fire_teams").unwrap_or_default()) {
@@ -1848,7 +1857,11 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     let mut crates = Placed::default();
     let mut sounds = Placed::default();
 
+    sky_children::validate_bound(src)?;
     for p in &src.placements {
+        if sky_children::bound(src, p) {
+            continue;
+        }
         let key = p.object.as_ref().map_or_else(|| none_key(p.block), |o| o.key(prefix));
         let how = becomes(p);
         if let Becomes::Dropped(why) = how {
@@ -2061,6 +2074,9 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 e.tag_ref(0, refs.id(&to));
                 skies.push(e);
             }
+            Err(why) if src.sky_attachments.iter().any(|a| {
+                a.sky_index == k && src.bound_sky_scenery.contains(&a.scenery_index)
+            }) => return Err(invalid(format!("sky {} has bound scenery: {why}", o.path))),
             Err(why) => misses.add(o.key(prefix), format!("the sky: {why}"), true),
         }
     }

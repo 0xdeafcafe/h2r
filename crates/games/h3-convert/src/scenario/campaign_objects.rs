@@ -43,13 +43,7 @@ fn layout(group: &[u8; 4]) -> Option<Layout> {
 // Scenario ownership and placement eligibility differ. In particular both
 // of the crater's scripted weapon placements have origin BSP -1.
 fn active(row: &Struct, mask: u32) -> Result<bool> {
-    let allowed = match int(row, "bsp_policy")? {
-        0 => int(row, "can_attach_to_bsp_flags")? as u32,
-        1 => return Ok(true),
-        2 => int(row, "manual_bsp_flags")? as u32,
-        other => return Err(invalid(format!("unknown campaign BSP policy {other}"))),
-    };
-    Ok(allowed & mask != 0)
+    Ok(sky_children::placement_mask(row)? & mask != 0)
 }
 
 // The source key stays on the loss. A crate without a solid body can be
@@ -130,7 +124,11 @@ pub(super) fn write<R: Read + Seek>(
             r.text("name").as_deref() == Some(h3_map::campaign::squads::tower::crash::FOLDER)
         })
     } else { None };
+    sky_children::validate_bound(src)?;
     for (unique, p) in src.placements.iter().enumerate() {
+        if sky_children::bound(src, p) {
+            continue;
+        }
         let row = if matches!(
             p.block,
             BSP_SCENERY | BSP_CRATES | BSP_MACHINES | BSP_CONTROLS | BSP_OTHER
@@ -275,8 +273,8 @@ pub(super) fn write<R: Read + Seek>(
     );
     report.device_groups = src.device_groups.len();
     let mut skies = Vec::new();
-    for (i, sky) in rows(s, "skies")?.iter().enumerate() {
-        if int(sky, "active_on_bsps")? as u32 & mask == 0 {
+    for (i, slot) in sky_children::palette(s, mask)?.into_iter().enumerate() {
+        if slot.is_none() {
             continue;
         }
         let o = src

@@ -52,7 +52,7 @@ use h1_objects::base::stored_materials as halo2_globals;
 use h1_store::key::Game;
 use h1_store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
 use h3_assets::store::{Ctx, Sink};
-use h3_convert::scenario::BspRef;
+use h3_convert::scenario::{BspRef, apply_zone_skies};
 use h3_convert::structure;
 use h3_map::bitmap::Pages;
 use crate::h3_store_level::Campaign;
@@ -68,8 +68,8 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Preserve camera selection and particle inputs. Cluster-only switches have no physical box.
-pub const CONVERTER: u32 = 214;
+/// Static sky attachments travel with their parent model in the selected sky.
+pub const CONVERTER: u32 = 224;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -1029,6 +1029,10 @@ fn read_campaign(
     Ok((Campaign { mission, opening, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry, points)))
 }
 
+fn route_bsp_mask(campaign: &Campaign) -> u32 {
+    campaign.required().fold(0, |mask, member| mask | (1 << member.bsp_index))
+}
+
 fn compose_opening(
     data: &Path,
     stem: &str,
@@ -1060,7 +1064,10 @@ fn compose_opening(
             let c = if *remaining == 0 { members.remove(&n) } else { members.get(&n).cloned() };
             c.with_context(|| format!("{stem}: BSP {n} did not convert for zone {zone}"))
         }).collect::<Result<Vec<_>>>()?;
-        let composed = structure::zone::compose_slots(&mut set.main, mission, zone, prefix, source)?;
+        let mut composed = structure::zone::compose_slots(&mut set.main, mission, zone, prefix, source)?;
+        for slot in &mut composed {
+            apply_zone_skies(mission, zone, route_bsp_mask(campaign), &mut slot.geometry.structure)?;
+        }
         anyhow::ensure!(slots.len() + base + composed.len() <= 16,
             "{stem}: zone {zone} exceeds the scenario's 16 structure slots");
         slots.extend(composed);
@@ -1649,7 +1656,14 @@ fn structures(
             c.fogged = fogged;
             // A palette element whose tag did not store is left out.
             c.acoustics = c.acoustics.keeping(|k| stored.contains(k));
+            if let Some(plan) = campaign
+                && plan.opening.members.len() == 1 && plan.opening.members[0].bsp_index == n
+            {
+                apply_zone_skies(&plan.mission, plan.opening.zone_index, route_bsp_mask(plan), &mut c)?;
+            }
             let pair = c.to_store(globals)?;
+            // The next zone may reuse this BSP with a different camera PVS.
+            c.visibility.skies.clear();
             Ok::<_, h3_convert::Error>((c, pair))
         }))
         .map_err(|_| "the conversion panicked".to_string())?

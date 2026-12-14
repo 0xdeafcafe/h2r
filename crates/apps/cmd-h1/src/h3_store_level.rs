@@ -724,7 +724,7 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
     scenario::read_flock_params(m, &mut src);
-    let env_losses = environment_objects(set, &mut src);
+    let mut env_losses = environment_objects(set, &mut src);
 
     let (content, bsps) = if let Some(campaign) = inputs.campaign {
         if inputs.bsps.len() != campaign.mission.bsps.len() {
@@ -741,7 +741,18 @@ fn convert_and_enter<R: Read + Seek>(
 
     // The objects and skies, before the placeholders: their render models
     // name more material keys.
-    let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
+    let mut children = BTreeMap::<Object, Vec<scenario::SkyAttachment>>::new();
+    for row in &src.sky_attachments {
+        if let Some(why) = &row.unsupported {
+            env_losses.push((row.child.key(prefix), format!("sky attachment for scenery {}: {why}", row.scenery_index)));
+            continue;
+        }
+        let parent = src.skies.get(row.sky_index).and_then(Option::as_ref)
+            .ok_or_else(|| format!("{path}: scenery {} references absent sky {}", row.scenery_index, row.sky_index))?;
+        children.entry(parent.clone()).or_default().push(row.clone());
+    }
+    let mut objects = object_step(store, source, set, inputs, &src, &children, content.sky_fallback, variants, step);
+    src.bound_sky_scenery = std::mem::take(&mut objects.bound_sky_scenery);
     objects.losses.extend(env_losses);
     character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step)?;
     if inputs.campaign.is_some() {
@@ -1821,6 +1832,8 @@ pub struct Objects {
     pub placed: BTreeMap<Object, Result<TagKey, String>>,
     /// Per sky object: the Halo 2 `sky `, or why there is none.
     pub skies: BTreeMap<Object, Result<TagKey, String>>,
+    /// Source scenery already present in a successfully stored sky model.
+    bound_sky_scenery: BTreeSet<usize>,
     /// Per Halo 3 sound scenery placed: the Halo 2 `ssce` and the Halo 3
     /// tag's distance and cone angle bounds, or why there is none.
     pub sounds: BTreeMap<Object, Result<(TagKey, [[f32; 2]; 2]), String>>,
@@ -1907,6 +1920,7 @@ fn object_step<R: Read + Seek>(
     set: &mut MapSet<R>,
     inputs: &LevelInputs<'_>,
     src: &scenario::Source,
+    children: &BTreeMap<Object, Vec<scenario::SkyAttachment>>,
     sky_fallback: [f32; 3],
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
@@ -1940,7 +1954,7 @@ fn object_step<R: Read + Seek>(
         |reader, (o, sky, placed)| {
             let mut local = h3_convert::objects::ModelLayouts::default();
             let prepared = reader.as_mut().ok().map(|reader| {
-                prepare_object(reader, &o, sky, sky_fallback, globals, sounds, particles, &mut local)
+                prepare_object(reader, &o, sky, children, sky_fallback, globals, sounds, particles, &mut local)
             });
             (o, sky, placed, local, prepared)
         },
@@ -1949,14 +1963,17 @@ fn object_step<R: Read + Seek>(
             // rebind that chain, or use the warm map if no cursor opened.
             let done = match prepared {
                 Some(done) if layouts.accept(local) => done,
-                _ => prepare_object(set, &o, sky, sky_fallback, globals, sounds, particles, &mut layouts),
+                _ => prepare_object(set, &o, sky, children, sky_fallback, globals, sounds, particles, &mut layouts),
             };
-            let result = done.and_then(|c| {
+            let result = done.and_then(|(c, bound)| {
                 for t in &c.tags {
                     let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
                     let bytes = tags::repo::format::encode(&built.tag);
                     if let Some(had) = out.written.get(&t.key) {
                         if *had != bytes {
+                            if !bound.is_empty() {
+                                return Err(format!("{}: conflicting attached sky model", t.key));
+                            }
                             out.losses.push((
                                 t.key.clone(),
                                 "converted two ways (by two objects); the first is kept".into(),
@@ -1969,6 +1986,7 @@ fn object_step<R: Read + Seek>(
                     note_variant(variants, &t.key, &put);
                     out.written.insert(t.key.clone(), bytes);
                 }
+                out.bound_sky_scenery.extend(bound);
                 let materials = out.object_materials(&o.group, placed, inputs.campaign.is_some());
                 materials.extend(c.materials.iter().cloned());
                 out.losses.extend(c.losses.iter().cloned());
@@ -1999,24 +2017,26 @@ fn prepare_object<R: Read + Seek>(
     set: &mut MapSet<R>,
     o: &Object,
     sky: bool,
+    children: &BTreeMap<Object, Vec<scenario::SkyAttachment>>,
     sky_fallback: [f32; 3],
     globals: &[String],
     sounds: &BTreeSet<TagKey>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
     layouts: &mut h3_convert::objects::ModelLayouts,
-) -> Result<h3_convert::objects::Object, String> {
+) -> Result<(h3_convert::objects::Object, BTreeSet<usize>), String> {
     let prefix = Game::Halo3.prefix();
     let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
     match id {
         None => Err(format!("{}: not in the map", o.key(prefix))),
         Some(id) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if sky {
-                h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
+                let rows = children.get(o).map_or(&[][..], Vec::as_slice);
+                h3_convert::objects::convert_sky_with_children(set, id, prefix, sky_fallback, rows)
             } else {
                 let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(sounds, set, id);
                 h3_convert::objects::convert_level_object(
                     set, id, prefix, globals, Some(&mut store_sound), particles, layouts,
-                )
+                ).map(|object| (object, BTreeSet::new()))
             }
         }))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))

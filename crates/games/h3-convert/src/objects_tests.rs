@@ -1148,3 +1148,42 @@ fn disc_cortana_targets_keep_collision_and_authored_shields() {
         }
     }
 }
+
+#[test]
+#[ignore = "reads the two Floodgate sky parents and the portal from the Halo 3 disc"]
+fn disc_floodgate_binds_the_portal_to_each_sky_and_preserves_invalid_rows() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "050_floodvoi").unwrap();
+    let scnr_id = set.main.singleton(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let scnr = set.main.read_typed(scnr_id).unwrap();
+    let src = crate::scenario::read(&set.main, &scnr.root, set.main.tag_name(scnr_id).unwrap()).unwrap();
+    let mut children = src.sky_attachments;
+    for (slot, index) in [(0, 126), (2, 181)] {
+        let parent = src.skies[slot].as_ref().unwrap();
+        let id = set.main.find_tag(&parent.path, h3_map::FourCc::new("scen").unwrap()).unwrap();
+        let row = children.iter_mut().find(|a| a.scenery_index == index).unwrap();
+        assert_eq!(row.sky_index, slot);
+        assert_eq!(row.parent_marker, "portal");
+        let (sky, bound) = convert_sky_with_children(
+            &mut set, id, "halo3\\", [0.; 3], std::slice::from_ref(row),
+        ).unwrap();
+        assert_eq!(bound, BTreeSet::from([index]), "{:?}", sky.losses);
+        assert!(sky.materials.iter().any(|k| k.group.0 == *b"rmsh" && k.path.ends_with(r"\portal_core@none")), "{:?}", sky.materials);
+        let attached = sky.tags.iter().find(|t| t.key.group.0 == *b"mode").unwrap();
+        assert!(attached.key.path.ends_with("_attached_strips"));
+        for tag in &sky.tags {
+            tag.to_store().unwrap();
+        }
+        row.parent_marker = "nonexistent_sky_socket".into();
+        let (base, bound) = convert_sky_with_children(
+            &mut set, id, "halo3\\", [0.; 3], std::slice::from_ref(row),
+        ).unwrap();
+        assert!(bound.is_empty());
+        assert!(base.losses.iter().any(|(k, why)| k == &row.child.key("halo3\\")
+            && why.contains(&format!("sky attachment for scenery {index}:"))));
+        let original = base.tags.iter().find(|t| t.key.group.0 == *b"mode").unwrap();
+        assert_ne!(original.key, attached.key);
+        let bytes = |m: &Out| m.raw.iter().map(|(b, _)| b.len()).sum::<usize>();
+        assert!(bytes(original) < bytes(attached));
+    }
+}

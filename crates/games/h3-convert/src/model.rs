@@ -89,6 +89,8 @@ pub struct Marker {
     pub region: i8,
     pub permutation: i8,
     pub node: i8,
+    /// Marker scale before composing a static sky attachment (zero means unit).
+    pub scale: f32,
     pub translation: [f32; 3],
     pub rotation: [f32; 4],
 }
@@ -143,6 +145,8 @@ fn sid<R: Read + Seek>(m: &H3Map<R>, s: &Struct, name: &str) -> Result<String> {
 }
 
 pub(crate) mod instances;
+mod sky_attachment;
+pub(crate) use sky_attachment::attach_sky_child;
 
 // Only an unused resource-table slot is eligible. A mismatched owner,
 // partial record, or out-of-range datum must still fail resource_of.
@@ -235,6 +239,7 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
                 region: int(k, "region_index")? as i8,
                 permutation: int(k, "permutation_index")? as i8,
                 node: int(k, "node_index")? as i8,
+                scale: k.float("scale").ok_or_else(|| invalid("marker has no scale"))?,
                 translation: floats(k, "translation")?,
                 rotation: floats(k, "rotation")?,
             });

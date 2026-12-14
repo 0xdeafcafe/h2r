@@ -58,6 +58,10 @@ Vehicle, biped and prop models carry Halo 3's `reduce_to_l1` detail distance (`h
 
 `model::read` decodes the current model's nodes, regions, markers, materials, compression and mesh layout. `crate::geometry` reads its vertex and index buffers. `model::to_halo1` lays them out as the Halo 1 model `h1_assets::models::mode::convert_model` writes.
 
+`model::attach_sky_child` composes static scenery into additional regions of the sky model. It maps the child's bind-space connection marker (the model origin when blank) to the parent marker, including each marker's node ancestry. The placement scale acts about the connection point.
+
+The tangent frame rotates without scaling. The child keeps its vertex colours, UVs and shaders. The operation rejects missing or ambiguous markers, non-unit marker scales, variants, multiple permutations per region, skinned meshes and invalid references before changing the sky.
+
 A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. A nonempty local slot always goes through the local ownership check. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
 
 The index reads the matching source spans on demand and bounds each span by the next segment on its page. All matching resource definitions, fixups and decoded buffers must agree. The model's loss record names the vacant slot and supplying resources. A missing or conflicting match is an export error.
@@ -175,6 +179,10 @@ Hull faces wind counter-clockwise seen from outside. A polyhedron's convex radiu
 | List or polyhedron runs that do not add up to their blocks | the `phmo`, named |
 
 ### The sky
+
+A static scenery placement attached to a sky follows its parent marker in the sky’s camera-relative model. The importer resolves the child connection frame and joins its materials and sections before writing the strip model. It removes the matching standalone placement only after storing that sky successfully.
+
+The level still exports each child as an ordinary object tag for other uses. A failed attachment retains the placement and records the source row and reason in the level’s conversion report.
 
 Halo 2's sky draw draws every part as a strip, so the sky's model is a second `mode` with `ModelOptions::strips`. Its camera translation scale is 0 (translation is that scale times camera position, E `0x0003ebd0`): Halo 3's sky stands where built.
 
