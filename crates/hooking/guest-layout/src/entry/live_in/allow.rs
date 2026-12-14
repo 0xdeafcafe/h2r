@@ -160,8 +160,8 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
     ),
     n(
         0x000bc820,
-        EAX | EDX | EBX | ESI | EDI,
-        "eax, edx: mov edx,[ecx+44h] at 0xbc826 and mov eax,edi at 0xbc833 write them before any read or call; esi: push esi at 0xbc82d saves it and lea/mov esi at 0xbc83d writes it; edi: push edi at 0xbc82e saves it and mov edi,[esp+30h] at 0xbc82f writes it; ebx: the entry value is never read: push ebx at 0xbc890 saves it and lea ebx at 0xbc891 writes it, and on the paths that skip that, every callee (0xbc5e0, 0xbd090, 0x108cd0, 0xbdef0, 0xbef30, the recursion at 0xbc937) takes the handle on the stack or in edi/esi and saves ebx before writing it. The argument is the handle, one stack word (ret 4)",
+        EDX | EBX | ESI | EDI,
+        "edx: mov edx,[ecx+44h] at 0xbc826 writes it before any read or call; esi: push esi at 0xbc82d saves it and lea/mov esi at 0xbc83d writes it; edi: push edi at 0xbc82e saves it and mov edi,[esp+30h] at 0xbc82f writes it; ebx: the entry value is never read: push ebx at 0xbc890 saves it and lea ebx at 0xbc891 writes it, and on the paths that skip that, every callee (0xbc5e0, 0xbd090, 0x108cd0, 0xbdef0, 0xbef30, the recursion at 0xbc937) takes the handle on the stack or in edi/esi and saves ebx before writing it. The argument is the handle, one stack word (ret 4)",
     ),
     n(
         0x000bd090,
@@ -332,6 +332,51 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         0x001cb710,
         EAX | EBX | EDI,
         "eax: only al is read before a full write (xor al,al 0x1cb732 / mov al,[esp+0Eh] 0x1cb756, read at 0x1cb752 and 0x1cb75e); every exit path writes eax fully at 0x1cb82e (mov eax,esi) and returns al from [esp+0Eh] (0x1cb909); ebx: push ebx at 0x1cb711 saves it; or ebx,-1 at 0x1cb71d sets it to -1 before every use; pop at 0x1cb90f; edi: push edi at 0x1cb713 saves it; 0x1cb71b mov edi,esi writes it before the first read (0x1cb725); pop at 0x1cb90d",
+    ),
+    n(
+        0x000b8600,
+        EAX | EDI,
+        "After sub esp,60h, mov eax,[esp+64h] at 0xb8603 loads the first stack argument. push edi at 0xb8628 saves the caller's value. mov edi,[esp+78h] at 0xb8629 loads the second stack argument before test edi,edi at 0xb8632 or any call.",
+    ),
+    n(
+        0x000ccff0,
+        EBX,
+        "push ebx at 0xccffc saves it. or bl,-1 at 0xcd017 sets all eight bits before the comparisons and stores. Only bl is used until pop ebx at 0xcd0b1.",
+    ),
+    n(
+        0x001086e0,
+        ECX | EBX,
+        "push ecx reserves a word, mov ecx,[esp+8] at 0x1086e1 replaces it. push ebx at 0x108717 saves it. The helper at 0x1cb4c0 clears bl, then mov bl,al at 0x108731 sets the only byte used before pop ebx at 0x1087ab.",
+    ),
+    n(
+        0x001087c0,
+        ECX | EBX,
+        "push ecx reserves a word, mov ecx,[esp+8] at 0x1087c1 replaces it. push ebx at 0x1087f7 saves it. The helper at 0x1cb4c0 clears bl, then mov bl,al at 0x108811 sets the only byte used before pop ebx at 0x10888b.",
+    ),
+    n(
+        0x0014b360,
+        EAX,
+        "xor al,al at entry sets the output byte stored at 0x14b36c. Only al is used through the final store at 0x14b409, never the upper bits.",
+    ),
+    n(
+        0x0014f820,
+        EBX | ESI | EDI,
+        "Saves ebx/esi/edi at 0x14f82f/3e/3f. mov edi,edx at 0x14f840 and lea ebx,[eax+2*eax] at 0x14f860 set the offsets. mov esi,0xfffd at 0x14f8a1 sets esi. The earlier conditional call to 0x151c10 saves esi and replaces it from ecx at 0x151c20.",
+    ),
+    n(
+        0x00188980,
+        EDX | EBX | ESI | EDI,
+        "Only the active path saves edi and calls 0x18bb80, which initializes esi from memory, clears ebx/edi and computes edx locally. The caller does not use ebx/esi. mov edi,[global] at 0x1889a9 sets the destination. mov dx,ax, shl edx,16 and mov dx,ax at 0x1889af/ba/bd define both halves of the fill word.",
+    ),
+    n(
+        0x001c7bb0,
+        EBX | ESI | EDI,
+        "push esi at 0x1c7bb3 saves it before a global load at 0x1c7bb4. Only the active path saves ebx/edi at 0x1c7bca/cc. It loads edi from a global at 0x1c7bcd and copies edi to ebx at 0x1c7bd3 before use.",
+    ),
+    n(
+        0x001cd070,
+        EBX | ESI | EDI,
+        "Animation transition saves ebx/esi/edi at 0x1cd077/7d/84. mov esi,eax at 0x1cd07e and mov edi,ecx at 0x1cd085 replace both immediately. mov ebx,[esp+58h] at 0x1cd0e4 dominates its uses. The only earlier call, 0x1daea0 at 0x1cd0d2, saves ebx at 0x1daeaf and overwrites it from the stack at 0x1daeb0.",
     ),
     n(
         0x001e3400,

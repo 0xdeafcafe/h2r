@@ -77,8 +77,8 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
 # The Linux h2, linked against bookworm's glibc 2.36 with cargo-zigbuild on
 # macOS and Linux alike, so the image's Debian base runs it.
 stage_h2() {
-  command -v cargo-zigbuild >/dev/null 2>&1 || die "run: cargo install cargo-zigbuild --locked (or pip install cargo-zigbuild)"
-  command -v zig >/dev/null 2>&1 || die "install Zig (brew install zig, or pip install ziglang with a zig wrapper on PATH)"
+  command -v cargo-zigbuild >/dev/null 2>&1 || die "run: cargo install cargo-zigbuild --locked"
+  command -v zig >/dev/null 2>&1 || die "install Zig (brew install zig, or a release from ziglang.org/download on PATH)"
   if command -v rustup >/dev/null 2>&1 &&
     ! rustup target list --installed | grep -Fx "$triple" >/dev/null; then
     die "run: rustup target add $triple"

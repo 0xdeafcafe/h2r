@@ -3,12 +3,12 @@ load("@prelude//rust:rust_toolchain.bzl", "PanicRuntime", "RustToolchainInfo")
 load("@prelude//toolchains:cxx.bzl", "CxxToolsInfo")
 
 # Every tool is an absolute path in [host_toolchain] of .buckconfig.local, which
-# scripts/configure-buck-toolchain.py or the devenv shell writes. Nothing is
+# `go -C scripts/buck run . configure` or the devenv shell writes. Nothing is
 # resolved through PATH.
 _SECTION = "host_toolchain"
 _STEAMOS_TOOLS = ["ar", "cc", "compiler_type", "cxx", "native_link"]
 
-_BOOTSTRAP_HINT = "Run `python3 scripts/configure-buck-toolchain.py` or enter `devenv shell` before invoking Buck2."
+_BOOTSTRAP_HINT = "Run `go -C scripts/buck run . configure` or enter `devenv shell` before invoking Buck2."
 
 def steamos_enabled():
     """Build against the Steam Runtime sysroot, so binaries run on SteamOS and

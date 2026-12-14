@@ -1023,7 +1023,7 @@ for the socket; a frame that finds the queue full is not read back.
 
 **Recording with game sound.** In a private local game with logical audio
 time (`H2_AUDIO_CLOCK=logical`, `H2_MIX_THREAD=0`), run
-`python3 scripts/agent-record.py "$H2_AGENT" reel.mp4 --ticks 300`.
+`scripts/agent-hook record "$H2_AGENT" reel.mp4 --ticks 300`.
 The recorder steps once per picture, streams RGBA to FFmpeg and reads
 the mixer every 12 ticks. It multiplexes [stereo PCM](agent-api-input.md#audiopcm)
 from the same ticks. A missing tick holds the preceding picture. The report

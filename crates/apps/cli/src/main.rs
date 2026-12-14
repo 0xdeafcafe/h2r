@@ -180,6 +180,9 @@ fn main() -> Result<()> {
         map_pack_file: boot::map_bases::map_pack_file,
         gate: boot::map_bases::gate,
     });
+    // The content packages, for the art's Halo 1 and Halo 3 store levels.
+    #[cfg(feature = "desktop")]
+    let _ = live_store_levels::PACKAGES.set(|| boot::packages::baked().0);
     let mut args = std::env::args().skip(1);
     let command = args.next();
     if matches!(command.as_deref(), Some("-h" | "--help")) {

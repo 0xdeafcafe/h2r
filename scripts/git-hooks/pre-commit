@@ -23,10 +23,10 @@ trap 'rm -f "$log"' EXIT
 run() { "$@" >"$log" 2>&1 || { cat "$log" >&2; echo "pre-commit: $* failed" >&2; exit 1; }; }
 run python3 scripts/crate-table.py
 if command -v reindeer >/dev/null 2>&1; then
-	run python3 scripts/update-buck.py
+	run go -C scripts/buck run . update
 else
 	echo "pre-commit: reindeer not on PATH; first-party Buck rules only" >&2
-	run python3 scripts/update-buck.py --first-party
+	run go -C scripts/buck run . update --first-party
 fi
 git add -A -- docs/ARCHITECTURE.md ':(glob)**/BUCK' build/buck build/third-party/rust
 

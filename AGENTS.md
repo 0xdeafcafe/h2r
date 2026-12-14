@@ -1,5 +1,14 @@
 # Notes for coding agents
 
+## No Python
+
+No Python in this repo: not for tools, checks, hooks, test drivers,
+probes or throwaways. Write it as an `xtask` subcommand (Rust) when it
+belongs to the project's tooling, a Go program when it stands alone, or
+shell for a few lines of glue. Don't extend an existing `.py` file: port
+it. `scripts/agent-no-python.sh` refuses new `.py` files and
+`python -c` for agents.
+
 ## Use the agent API
 
 When you need to see, drive or check the running game or the editor, use
@@ -99,7 +108,7 @@ See [docs/dev/multi-game.md](docs/dev/multi-game.md).
   worktree for a whole session, rather than deleting it between runs. Check
   before testing (`cargo check -p <crate> --tests`), and test only the crates
   a change touches (`cargo xtask test -p a -p b`).
-- **Forced for agents:** `scripts/agent-cargo-guard.py` (a hook in
+- **Forced for agents:** `scripts/agent-hook cargo-guard` (a hook in
   `.claude/settings.json`) refuses `cargo test`, `cargo install` and cache
   overrides; test with `cargo xtask test -p <crate>`
   ([docs/dev/build-speed.md](docs/dev/build-speed.md), "6. Agents and the caches").
