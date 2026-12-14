@@ -601,9 +601,10 @@ are refused.
 
 Each omitted array is empty. The two removal arrays take IDs. Missing IDs
 do nothing. Removals run before replacements, which take the same entries
-as `world.patch.set` and `world.instance.set`. Each patch array and the
-resulting set may hold up to 256 entries, each instance array and its set
-up to 1,024. Duplicate replacement IDs, two patches in one cell, a cell
+as `world.patch.set` and `world.instance.set`.
+
+Each patch array and the resulting set may hold up to 256 entries.
+The limit for instances is 1,024. Duplicate replacement IDs, two patches in one cell, a cell
 held by an unrelated patch or any invalid entry leave both sets unchanged.
 
 For a region over the 1 MiB request limit, send the four arrays together

@@ -33,6 +33,14 @@ Studio keeps the ground behind the player in place. The complete route
 uses 155 terrain cells including the approach from the pad. Gates hold the
 player at crossings while the next place is being built.
 
+The offline check compares all 65 height samples on every shared edge.
+It follows the low road at half-unit intervals or closer. `low_road`
+reports its length in world units, steepest grade in degrees and the
+position of that grade.
+
+Use a driving
+run to check vehicle clearance past structures.
+
 | Order | What to do |
 |---|---|
 | Beat the Drop | Reach the pass in under 30 seconds for a clear run into the hangar. A slower crossing leaves a chicane. |
