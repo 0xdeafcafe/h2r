@@ -206,7 +206,7 @@ level by the lightmap root's marker word at `+0x38`).
 | Game | Source |
 |---|---|
 | Halo 2 | `game-render::native_cluster_glue::Halo2Source` uses the map's bounds, sky and placed lights |
-| Halo 1 | `h1_render::ConvertedClusters` (lower hemisphere half the sky) |
+| Halo 1 | `h1_render::ConvertedClusters` (lower hemisphere half the sky). `page_sun` limits direct light to the luminance left after the upper sky at default ambient. A converted page stores full light as 0.5 because the surface pass doubles it. |
 | Halo 3 | `h3_render::ImportedClusters`, claimed by `h3_render::MARKER` |
 
 The game and the standalone world read those inputs through
