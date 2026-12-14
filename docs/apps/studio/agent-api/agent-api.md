@@ -421,15 +421,23 @@ or omit the action for `status`. Only the owner can `start` or `stop`.
 On the owner socket, try [neural traversal](../incursion-neural.md)
 offline with `{"action":"compose","seed":42,"signals":[[0.5,0.5,0,0,0,0]]}`.
 Supply an unsigned 32-bit seed and 1–4 rows of six numbers in [0, 1].
+The [six signals](../incursion-neural.md#what-informs-a-proposal) distinguish
+travel along a fork road from a voluntary visit to the lookout or deck.
+
 Replay each `journey` row with `geometry` using its `index` and
-`plan.design`, including all eight `shape` bytes.
+`plan.design`, including all eight `shape` bytes. Its `policy` reports
+[layout selection](../incursion-neural.md#how-studio-chooses-a-layout).
+Top-level `counts` sums patches and instances across the canyon and
+accepted destinations, including gates before removal.
 
 `{"action":"start","source":"neural","seed":42}` runs **active traversal**
 on a paired private host with zero Clankers. Studio measures the signals
 from play.
 
-Status includes `seed`, `mode` and `traversal`. No Rush account,
-language model or native actors take part. This source requires a seed and
+Status includes `seed`, `mode` and `traversal`. After publication,
+`journey_counts` gives cumulative totals and `counts` holds the latest
+host receipt. No Rush account, language model or native actors take part.
+This source requires a seed and
 refuses `observe_only: true` and `traversal: false`.
 
 For live objectives without Clankers the other sources accept
