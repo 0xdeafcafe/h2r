@@ -3738,6 +3738,7 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
             ramp_rate: self.f32(d + 0x25c),
             flags_2ac: self.g.u8(d + 0x2ac).unwrap(),
             contacts: self.u32(d + 0x2e8) as i32,
+            engine_top: self.f32(d + 0x264),
             blocks: (0..count.max(0) as u32)
                 .map(|i| ::sim_objects::vehicle::Block {
                     flags: self.u32(block + 0x4c * i + 4),

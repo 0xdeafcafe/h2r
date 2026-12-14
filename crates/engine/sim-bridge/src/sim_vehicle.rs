@@ -28,7 +28,7 @@
 //! | collision damage | the falling damage block's `+2c` through `d6660` and `d7b80`, the scale at `+54` |
 //! | effect | the definition's `+2a0` through `1763a0` and `175fa0`, `f6060`'s descriptor |
 //! | markers | `b8d30` in Rust (`engine::sim_native::marker::lookup`), the name's string ID from the map's strings (`step_structure::string_id`) |
-//! | material effect | none: a named gap |
+//! | material effect | the definition's material effects (`obje +58`), kind 14 (a sliding contact's) at the surface's global material, through `188180` |
 //!
 //! They work in the contact buffer's part of the frame, which a stepped
 //! vehicle does not gather.
@@ -44,6 +44,7 @@ use sim_objects::vehicle::{
 use sim_objects::vehicle_leaves::{
     self, AttachHost, AttachInputs, ContactFlags, Ef870Inputs, ImpulseHost, VecRef,
 };
+use sim_objects::biped::impact;
 use sim_objects::vehicle_contact_sound;
 use sim_objects::vehicle_effects;
 use sim_objects::vehicle_follow::{self, FollowHost};
@@ -132,6 +133,22 @@ const B9DD0: u32 = 0x000b_9dd0;
 const DEF_SUSPENSION_SOUND: u32 = 0x288;
 const DEF_CRASH_SOUND: u32 = 0x290;
 const DEF_EFFECT: u32 = 0x2a0;
+/// The object definition's material effects (`obje +58`, a `foot` datum;
+/// the one Halo 2's contact effects `2284c0` test) and its effect size
+/// class (`obje +1a`, a byte: small, medium, large; the activity entry's
+/// `+0b`).
+const DEF_MATERIAL_EFFECTS: u32 = 0x58;
+const DEF_EFFECT_SIZE: u32 = 0x1a;
+/// The material effect kind of a sliding contact: `228f30` sets an
+/// activity entry's kind 2 for a contact sliding past its threshold and
+/// `2285d0` asks `1883e0` for kind 14 (`0xe`) for it (kind 3, rolling,
+/// is 13; an impact is 10 plus the size class).
+const SLIDING: u32 = 14;
+/// The `i16` `1883e0` reads as no global material.
+const NO_MATERIAL: u32 = 0xffff;
+/// The object's location (`+28`), whose first two words `188180` copies
+/// into its sound block.
+const OBJECT_LOCATION: u32 = 0x28;
 /// The falling damage block's vehicle environment collision damage datum
 /// (the reference at `+2c`; `tag-defs-data/defs/matg.txt`, `block_140`).
 const FALLING_VEHICLE_COLLISION: u32 = 0x30;
@@ -207,6 +224,7 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_effects::addr::FACE,
     vehicle_effects::addr::CHAIN_POINT,
     vehicle_effects::addr::SPAWN,
+    impact::addr::EFFECTS,
     POW,
     CHILD_APPLY,
     BA7F0,
@@ -409,6 +427,7 @@ impl VehicleHost for VehicleCalls {
             ramp_rate: self.f32_at(d + 0x25c),
             flags_2ac: self.u8_at(d + 0x2ac),
             contacts: self.u32_at(d + 0x2e8) as i32,
+            engine_top: self.f32_at(d + 0x264),
             blocks,
         }
     }
@@ -824,18 +843,58 @@ impl VehicleHost for VehicleCalls {
 
     async fn step_material_effect(
         &mut self,
-        _body: &mut ObjectRecord,
-        _object: u32,
-        _material: Option<&'static str>,
-        _position: [f32; 3],
-        _direction: [f32; 3],
-        _scale: f32,
+        body: &mut ObjectRecord,
+        object: u32,
+        material: Option<&'static str>,
+        position: [f32; 3],
+        direction: [f32; 3],
+        scale: f32,
         _metal: bool,
     ) {
-        logging::gap!(
-            (),
-            "vehicle: a registered step's material effect has no Halo 2 service: Halo 2's vehicles carry no material effects table (their contact effects are the definition's +2a0 at markers, f6060)"
-        );
+        // Halo 2 plays a vehicle's sliding contact through its physics
+        // contact holds: `228f30` marks the activity entry kind 2 and
+        // `2284c0`/`2285d0` look up the definition's material effects
+        // (`obje +58`) for kind 14 at the contact's global material
+        // (`1883e0`). A stepped vehicle has no Havok contacts, so the step's
+        // sliding point takes the one-shot spawner over the same lookup,
+        // `188180` (the biped's landing, `sim_objects::biped::impact`): the
+        // effects and sounds of kind 14 for the surface's material, the
+        // definition's size class, at the point, along the direction. A
+        // definition with no material effects plays none, as `2284c0`.
+        // Halo 2's kind 14 is one for every contact, so `metal` (Halo 1's
+        // pick between its tyre and metal effects) has nothing to choose.
+        // A step naming no material plays for none (`-1`), as `2285d0` does
+        // for a contact whose surface has none; one naming a material the
+        // loaded globals lack plays nothing and names the gap.
+        let def = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let effects = self.u32_at(def + DEF_MATERIAL_EFFECTS);
+        if effects == NONE {
+            return;
+        }
+        let index = match material {
+            None => NO_MATERIAL,
+            Some(name) => match self.cx.read(|m| crate::step_structure::global_material_index(m, name)) {
+                Some(Some(i)) => u32::from(i),
+                found => {
+                    return logging::gap!(
+                        (),
+                        "vehicle: a registered step's material effect names {name}, which the loaded globals {}; it plays none",
+                        if found.is_none() { "cannot be read for" } else { "do not hold" }
+                    );
+                }
+            },
+        };
+        let size = u32::from(self.u8_at(def + DEF_EFFECT_SIZE));
+        let vectors = self.s(STEP_VECTORS);
+        self.put(vectors, &position.map(f32::to_bits));
+        self.put(vectors + 0x10, &direction.map(f32::to_bits));
+        let forward = self.u32_at(impact::addr::FORWARD_VECTOR);
+        let location = self.body_addr + OBJECT_LOCATION;
+        let call = GuestCall::new(impact::addr::EFFECTS)
+            .eax(vectors)
+            .ecx(vectors + 0x10)
+            .args([effects, object, SLIDING, size, index, forward, location, scale.to_bits()]);
+        self.on(body, "step material effect 188180", call).await;
     }
 
     async fn step_effect(&mut self, body: &mut ObjectRecord, _object: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {

@@ -427,10 +427,10 @@ services once the body is placed (`sim_objects::vehicle::step_events`):
 | `Sound { Suspension \| Crash, scale }` | the definition's suspension (`vehi +0x288`) or crash (`+0x290`) sound on the object, `0x189060` | `VehicleHost::step_sound` |
 | `RiderDamage` | each rider (child type 0, damage bit 7 clear) takes the globals' falling damage (`matg +0x144` block `+0x28`), `0xd6660` then `0xd7b80`, as the update's children loop does | `vehicle::riders` |
 | `CollisionDamage { scale }` | the globals' vehicle collision damage (block `+0x30`, Halo 1's `+0x48`) on the vehicle, its scale at record `+0x54` | `VehicleHost::step_collision_damage` |
-| `MaterialEffect { .. }` | none: Halo 2's vehicles have no material effects table; a named gap | `VehicleHost::step_material_effect` |
+| `MaterialEffect { material, position, direction, scale, metal }` | the object definition's material effects (`obje +0x58`), kind 14 at the surface's global material (by name, `step_structure::global_material_index`), its size class `obje +0x1a`, through the one-shot spawner `0x188180` over the lookup `0x1883e0`. Halo 2's own sliding contact is a physics contact hold of kind 2 (`0x228f30`) that `0x2284c0`/`0x2285d0` ask the same lookup for kind 14; a stepped vehicle has no Havok contacts. `metal` picks nothing: Halo 2 has one sliding kind. A name the loaded globals lack plays nothing and logs a gap | `VehicleHost::step_material_effect` |
 | `Effect { position, forward, normal, scale }` | the definition's effect (`vehi +0x2a0`) at a ray hit. `0x1763a0` reads the position in ECX, the incident direction in EDX and the surface normal through its stack argument. `0x175fa0` spawns the effect. | `VehicleHost::step_effect` |
 | `Blur { on }` | the state bits and `0xba7f0` of `0xf04e0` past its speed test | `vehicle::set_state` |
-| `Pose { steering, speed, thrust, brake, treads, suspension }` | the part words `0xf0760` and the function imports (`f6d10`) read (`+0x35c`, `+0x354`, the front and back tyres' travel `+0x360`, `+0x364`, the left and right treads' `+0x368`, `+0x36c`) and one suspension byte per graph entry (`+0x398`, at most 8, 255 full) | `vehicle::pose` |
+| `Pose { steering, speed, slide, thrust, brake, treads, hover, flight, engine, gear, suspension }` | the part words `0xf0760` and the function imports (`f6d10`) read: the turn `+0x35c`, the speed `+0x354`, the slide `+0x358`, the front and back tyres' travel `+0x360`, `+0x364`, the left and right treads' `+0x368`, `+0x36c`, the hover word `+0x370`, the flight (thrust) word `+0x374`, the engine's angular velocity `+0x378` (the share times the definition's `+0x264`) and the gear `+0x38b`; one suspension byte per graph entry (`+0x398`, at most 8, 255 full) | `vehicle::pose` |
 | `Animate` | the update's tail `0xf05c7..0xf0663`: post state `0x113e40`, wake `0xbba20`, `0xe6830`, `0x111650`, `0xb9ef0`, run once after every other event | `vehicle::tail` |
 
 A step finds its points with `StepHost::markers` (`0xb8d30` in Rust,
@@ -485,6 +485,24 @@ velocity to 0..1 before it divides by `|+0x2f8|`; Halo 2's is the ratio
 of the forward speed over `+1f4` or `+1f8`. No disc graph
 names a throttle or velocity slot (the warthog's slots are steering and
 ground speed, the ghost's steering), so neither shows.
+
+The same event fills the words Halo 2's vehicle function imports
+(`f6d10`, `sim_objects::functions::evaluator::types::vehicle`) read, so
+an object function of the vehicle's own (an engine loop, a tyre, a hover
+glow) follows the step:
+
+| Body word (`f6d10` reads) | Halo 2 writes it in | `Pose` word, Halo 1 source |
+|---|---|---|
+| `+0x354` speed (over `+1f4`, `+1f8`) | the type physics | `speed`, `+0x42c` times 30 |
+| `+0x358` slide (over `+22c`, `+230`) | the type physics, the trick | `slide`, `+0x430` times 30 |
+| `+0x35c` turn | the steering `ef070` | `steering`, `+0x434` |
+| `+0x360`, `+0x364`, `+0x368`, `+0x36c` tyres, treads (over `+20c`) | `f1f80`, `f1cd0` | `thrust`, `brake`, `treads`, `+0x438..+0x440` |
+| `+0x370` hover, as is | the hover type `f4800` | `hover`, `+0x444` |
+| `+0x374` thrust, as is and times the speed | the flier type (`0xf5b85`) | `flight`, `+0x448` |
+| `+0x378` engine angular velocity (over `+264`) | the engine `f1950`, through the gears | `engine`: Halo 1 has no engine; the speed over the larger speed limit (export source 1, which Halo 1's engine sounds read), times `+264` |
+| `+0x38b` gear (`fe`, `ff` none) | `f1950` | `gear` 0: Halo 1 drives in one gear |
+| `+0x3fc` contact mean | the update's contact records | none: a named gap |
+| `+0x88` velocity, `+0x70` forward | the physics | the host's, from the step's placement |
 
 Animation stays converted: the step publishes these values and does not
 sample or blend.
@@ -790,7 +808,7 @@ Blood Gulch play test and sit on that route.
 | The 600-tick serve check of slice 8 (a Halo 1 turret with a Halo 2 crate on it): `scripts/agent-drive h1-turret-crate-check` with `H2_DISC`, `H2_IMAGE`, `H2_DATA` (a level with the turret, `--level a50` by default) after `h2 import halo1`; not run yet. It also answers whether the reconcile's tolerance (1/64, a dot of 0.9998) holds a body at rest against the host's gravity and contacts. A level imported before `LEVEL_CONVERTER` 22 reads no vehicle floor or ceiling until `h2 import halo1` converts it again | open | `scripts/agentdrive/turret.go`, `crates/games/h1-sim/src/reconcile.rs` |
 | The thruster ray and surface normal give the effect its incident, normal and reflected directions. The effect has no separate midpoint location. | open | `crates/games/h1-sim/src/vehicle/thrusters.rs` |
 | The thrusters' generator seed is kept per vehicle in the store; Halo 1's is one global (`0x2e364c`) seeded from the clock and drawn by every caller, so no two runs agree on the directions | open: by design | `crates/games/h1-sim/src/vehicle/thrusters.rs` |
-| `StepEvent::MaterialEffect` has no Halo 2 service (no material effects table in Halo 2's vehicles); the host logs it | open | `VehicleHost::step_material_effect` |
+| A stepped vehicle's sliding effect is one-shot each tick (`0x188180`), as Halo 1's is; Halo 2's own contact hold keeps a looping effect attached and plays a rolling kind (13) too, which Halo 1's step has no contact for. The function exports' contact mean (`+0x3fc`, the mean of Halo 2's contact records) stays at rest: Halo 1's step has no contact records of that kind | open | `VehicleHost::step_material_effect`, `vehicle::pose` |
 | The suspension writes at most 8 bytes (`+0x44c..+0x454`); Halo 1 bounds its index by nothing and a graph with more entries writes past them | open | `crates/games/h1-sim/src/vehicle/tail.rs` |
 | `Control::ai` (no fixed gun pitch on the staged fighter) is set from Halo 2's unit actor (`UnitPart::ACTOR`); that Halo 2 fills it for an AI-driven vehicle as Halo 1's `+0x1a4` is **S** | unverified | `crates/engine/sim-objects/src/vehicle.rs` |
 | Oracle level 3 for the flying types run on the disc: `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_vehicle_flying)'` | open | slice 12 |

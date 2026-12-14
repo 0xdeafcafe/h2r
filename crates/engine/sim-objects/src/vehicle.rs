@@ -107,7 +107,8 @@ guest_layout::record! {
         input_370 @ (0x370 - 0x12c): f32,
         input_374 @ (0x374 - 0x12c): f32,
         input_378 @ (0x378 - 0x12c): f32,
-        /// Body `+38b`: a byte [`decay_inputs`] sets to all ones.
+        /// Body `+38b`: the gear (`f1950` shifts it; `fe` and `ff` none), a
+        /// byte [`decay_inputs`] sets to all ones.
         hold @ (0x38b - 0x12c): u8,
         /// Body `+35c`: the pose channel weights of `f0760`.
         steer @ (0x35c - 0x12c): f32,
@@ -176,6 +177,10 @@ pub struct Definition {
     pub flags_2ac: u8,
     /// `+2e8` (`i32`): the contact records the mean is over.
     pub contacts: i32,
+    /// `+264`: the engine's top angular velocity
+    /// (`engine_maximum_angular_velocity`), which the engine word `+378`
+    /// is read over.
+    pub engine_top: f32,
     /// The block at `+2f4`, `+2f0` elements.
     pub blocks: Vec<Block>,
 }
@@ -664,8 +669,9 @@ async fn step_events<H: VehicleHost>(
                 host.step_effect(body, object, position, forward, normal, scale).await
             }
             StepEvent::Blur { on } => set_state(host, body, object, def, on).await,
-            StepEvent::Pose { steering, speed, thrust, brake, treads, suspension } => {
-                pose(body, steering, speed, [thrust, brake], treads, &suspension)
+            StepEvent::Pose { steering, speed, slide, thrust, brake, treads, hover, flight, engine, gear, suspension } => {
+                let words = PoseWords { steering, speed, slide, wheels: [thrust, brake], treads, hover, flight, engine, gear };
+                pose(body, def, words, &suspension)
             }
             // The tail runs once, after every other event.
             StepEvent::Animate => animate = true,
@@ -674,22 +680,49 @@ async fn step_events<H: VehicleHost>(
     if animate { tail(host, body, object, k, false).await | 1 } else { 1 }
 }
 
+/// [`StepEvent::Pose`]'s words, but the suspension.
+struct PoseWords {
+    steering: f32,
+    speed: f32,
+    slide: f32,
+    wheels: [f32; 2],
+    treads: [f32; 2],
+    hover: f32,
+    flight: f32,
+    engine: f32,
+    gear: u8,
+}
+
 /// [`StepEvent::Pose`]: the words the vehicle pose `f0760` weighs the
 /// graph's channels by ([`crate::vehicle_pose`]) and the vehicle's
-/// function exports (`f6d10`) read: the steering [`VehiclePart::STEER`]
-/// (`steering`), the speed [`VehiclePart::SPEED`] (`throttle` and the
-/// speed ratio), the wheels' travel [`VehiclePart::THRUST`] (front,
-/// `ground_speed`) and [`VehiclePart::BRAKE`] (back, `ground_speed_rear`)
-/// over the definition's `+20c`, the treads' [`VehiclePart::TREADS`], and
-/// the suspension levels at body `+398` its list entries read, one byte
-/// per suspension entry (`ff` is full). A level past the eighth has no
-/// byte and is a named gap.
-fn pose(body: &mut ObjectRecord, steering: f32, speed: f32, wheels: [f32; 2], treads: [f32; 2], suspension: &[u8]) {
-    body.set_part_field(VehiclePart::STEER, steering);
-    body.set_part_field(VehiclePart::SPEED, speed);
-    body.set_part_field(VehiclePart::THRUST, wheels[0]);
-    body.set_part_field(VehiclePart::BRAKE, wheels[1]);
-    body.set_part_field(VehiclePart::TREADS, treads);
+/// function exports (`f6d10`) read, where Halo 2's update leaves them:
+///
+/// | Word | Body | Read by `f6d10` as |
+/// |---|---|---|
+/// | `steering` | [`VehiclePart::STEER`] `+35c` | the turn over `+204`, `+208` |
+/// | `speed` | [`VehiclePart::SPEED`] `+354` | the speed over `+1f4`, `+1f8` (and `f0760`'s `throttle`) |
+/// | `slide` | [`VehiclePart::INPUT_358`] `+358` | the slide over `+22c`, `+230` |
+/// | `wheels` | [`VehiclePart::THRUST`] `+360`, [`VehiclePart::BRAKE`] `+364` | the tyres' travel over `+20c` (`f0760`'s `ground_speed`, `ground_speed_rear`) |
+/// | `treads` | [`VehiclePart::TREADS`] `+368`, `+36c` | the treads' travel over `+20c` |
+/// | `hover` | [`VehiclePart::INPUT_370`] `+370` | as is (the hover type `f4800` moves it toward its share of grounded points) |
+/// | `flight` | [`VehiclePart::INPUT_374`] `+374` | as is, and times the speed (the flier's thrust) |
+/// | `engine` | [`VehiclePart::INPUT_378`] `+378`, times the definition's `+264` | the engine's angular velocity over `+264` (`f1950` integrates it) |
+/// | `gear` | [`VehiclePart::HOLD`] `+38b` | `fe` and `ff` (none) silence the engine's mean |
+///
+/// and the suspension levels at body `+398` its list entries read, one
+/// byte per suspension entry (`ff` is full). A level past the eighth has
+/// no byte and is a named gap.
+fn pose(body: &mut ObjectRecord, def: &Definition, w: PoseWords, suspension: &[u8]) {
+    body.set_part_field(VehiclePart::STEER, w.steering);
+    body.set_part_field(VehiclePart::SPEED, w.speed);
+    body.set_part_field(VehiclePart::INPUT_358, w.slide);
+    body.set_part_field(VehiclePart::THRUST, w.wheels[0]);
+    body.set_part_field(VehiclePart::BRAKE, w.wheels[1]);
+    body.set_part_field(VehiclePart::TREADS, w.treads);
+    body.set_part_field(VehiclePart::INPUT_370, w.hover);
+    body.set_part_field(VehiclePart::INPUT_374, w.flight);
+    body.set_part_field(VehiclePart::INPUT_378, w.engine * def.engine_top);
+    body.set_part_field(VehiclePart::HOLD, w.gear);
     let n = suspension.len().min(SUSPENSION_LEVELS);
     let (end, len) = (SUSPENSION + n, body.body.len());
     let Some(levels) = body.body.get_mut(SUSPENSION..end) else {
