@@ -539,11 +539,13 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         back.scene.materials.len()
     );
     keep("level-back.glb", &glb::write(&back.scene)?);
+    // A triangle with no area is dropped on the way in and counted.
     assert!(
-        back.drawn_triangles >= out.drawn_triangles,
-        "{} drawn triangles back of {}",
+        back.drawn_triangles + imported.degenerate >= out.drawn_triangles,
+        "{} drawn triangles back of {} ({} with no area dropped)",
         back.drawn_triangles,
-        out.drawn_triangles
+        out.drawn_triangles,
+        imported.degenerate
     );
     Ok(())
 }
