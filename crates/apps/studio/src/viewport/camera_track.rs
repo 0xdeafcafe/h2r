@@ -177,7 +177,7 @@ fn inset(ui: &Ui, r: [f32; 4], anchor: &Anchor, points: &[Point], pitch: f32) {
     let (lo, hi) = ([r[0], r[1]], [r[0] + r[2], r[1] + r[3]]);
     dl.add_rect(lo, hi, theme::INPUT).filled(true).build();
     let _clip = dl.push_clip_rect(lo, hi, true);
-    let line = |a: Vec3, b: Vec3, colour, width: f32| {
+    let line = |a: Vec3, b: Vec3, colour: [f32; 4], width: f32| {
         if let (Some(a), Some(b)) = (project(a), project(b)) {
             dl.add_line(a, b, colour).thickness(width).build();
         }
