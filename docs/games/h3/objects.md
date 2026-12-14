@@ -78,7 +78,7 @@ A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `Reso
 
 Some campaign models keep a local geometry definition with an explicitly empty page segment. `ResourceEntry::stripped_geometry` checks the geometry type, flags 2, bits 1 and all sixteen segment bytes set to `ff`. The local owner and datum salt must match. In this case `model::indexed_buffers` also compares the local definition bytes, root and fixups against the supplying definition. A damaged or partial segment stays on the local read path.
 
-The index reads the matching source spans on demand and bounds each span by the next segment on its page. All matching resource definitions, fixups and decoded buffers must agree. The model's loss record names the vacant slot and supplying resources. A missing or conflicting match is an export error.
+The index reads the matching source spans on demand and bounds each span by the next segment on its page. All matching resource definitions and fixups must agree. `geometry::buffer_hash` hashes the ordered vertex and index streams, including their types, formats, lengths and data. Padding and neighbouring resources do not contribute. The converter decodes one copy when all SHA-256 digests agree. The model's loss record names the slot, supplying resources and digest. A missing or conflicting match is an export error.
 
 | Rule | Where |
 |---|---|
