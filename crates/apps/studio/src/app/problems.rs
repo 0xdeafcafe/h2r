@@ -385,6 +385,12 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         if wanted("build") {
             out.rows.extend(app.job_problem_rows());
             out.rows.extend(app.blockout.live.problem_rows(app.blockout.map().unwrap_or_default()));
+            // The open map's imported mesh: materials drawn with the ruler.
+            let imported = app.structure_problem_rows();
+            out.ran.push(json!({
+                "source": "build", "check": "structure.import", "findings": imported.len()
+            }));
+            out.rows.extend(imported);
             out.ran.push(json!({
                 "source": "build", "check": "packages.load", "findings": set.problems.len()
             }));

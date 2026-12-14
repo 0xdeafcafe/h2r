@@ -142,6 +142,8 @@ Three File menu items run the importer without the agent API. Each opens a file 
 
 A scale, an up axis, a template, another kind or another BSP need the API.
 
+Each line of the open package's `imported.problems` (a material drawn with the dev ruler) is a row of the Problems panel: source `build`, area `structure`, code `structure.import` (`App::structure_problem_rows`, read by `problems.list`).
+
 ## Round trip with Blender
 
 ```

@@ -10,6 +10,11 @@ use std::path::{Path, PathBuf};
 use structure_import::Options;
 
 use super::App;
+use super::problems::Problem;
+use crate::api::checks::Severity;
+
+/// The code of a Problems row an import leaves (`structure_problem_rows`).
+pub const PROBLEM_CODE: &str = "structure.import";
 
 /// Why a mesh import or export did not start or finish. The API maps each
 /// to its error code; the window shows the text.
@@ -71,6 +76,39 @@ impl App {
         let name = self.opened_package()?;
         let dir = self.structure_package_dir(name).ok()?;
         dir.join("report.json").is_file().then(|| name.to_owned())
+    }
+
+    /// The Problems rows of the open package's import: each line of its
+    /// report's `imported.problems` (a material with no shader of its name
+    /// and no picture, drawn with the dev ruler).
+    pub fn structure_problem_rows(&self) -> Vec<Problem> {
+        let Some(name) = self.structure_package() else {
+            return Vec::new();
+        };
+        let Ok(dir) = self.structure_package_dir(&name) else {
+            return Vec::new();
+        };
+        let report = read_report(&dir);
+        let Some(lines) = report["imported"]["problems"].as_array() else {
+            return Vec::new();
+        };
+        lines
+            .iter()
+            .filter_map(|l| l.as_str())
+            .map(|line| Problem {
+                source: "build",
+                area: "structure".to_owned(),
+                code: PROBLEM_CODE.to_owned(),
+                severity: Severity::Warning,
+                message: line.to_owned(),
+                target: name.clone(),
+                path: Some(dir.join("report.json").display().to_string()),
+                asset: None,
+                tool: None,
+                field: None,
+                at: None,
+            })
+            .collect()
     }
 
     /// Why File > New map from mesh can't run, if it can't.
@@ -248,6 +286,11 @@ mod tests {
         assert_eq!(app.replace_structure_off(), Some("Open your Halo 2 disc first"));
         assert_eq!(app.export_structure_off(), Some("Open a map first"));
         assert!(app.structure_package().is_none());
+    }
+
+    #[test]
+    fn no_open_package_has_no_import_problems() {
+        assert!(App::new().structure_problem_rows().is_empty());
     }
 
     #[test]
