@@ -81,9 +81,9 @@ fn body<'a>(a: &'a mut Access<'_>, t: &'a Tick, c: &'a Callouts<'a>) -> RowFutur
             } else if host.retires() {
                 bodies::delete(&mut host, handle).await;
             } else {
-                // None of this row's callees writes the players or seats.
-                // Publish lazily so an entirely culled walk still writes nothing.
-                host.update(dt, !reuse || !published).await?;
+                // A nested callback can touch the block even when the
+                // enclosing callee does not declare the players store.
+                host.update(dt, reuse && published).await?;
                 published = true;
             }
             // The next live slot is scanned from the pool as the callees

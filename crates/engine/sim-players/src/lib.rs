@@ -503,7 +503,7 @@ fn store_changed<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result
     Ok(())
 }
 
-/// Reuse scratch storage for the view block and publish it once during
+/// Reuse scratch storage and check the view block before resending it during
 /// the effects walk. The bridge sets this at plan construction.
 pub static REUSE_VIEW_INPUTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 

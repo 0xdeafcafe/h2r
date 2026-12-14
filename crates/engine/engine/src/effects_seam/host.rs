@@ -48,6 +48,40 @@ const COLOUR: u32 = 0x0046_8710;
 const RENDER_STATES: u32 = 0x0050_9434;
 const RENDER_STATE_SHIFT: u32 = 8;
 
+/// Publish the authoritative view before an effect. A previous publication
+/// only permits a comparison. Prove equality under the same guest borrow
+/// as the write, using page-local plain reads so traps or unreadable spans
+/// fall back to the original store without an observable extra guest read.
+/// Returns the bytes actually written.
+pub(super) fn publish_view(
+    m: &mut dyn GuestMemory,
+    players: &sim_players::PlayersState,
+    may_reuse: bool,
+) -> Result<usize, MemFault> {
+    let block = &players.first_person;
+    if block.addr == 0 {
+        return Ok(0);
+    }
+    if may_reuse && view_matches(m, block.addr, &block.bytes) {
+        return Ok(0);
+    }
+    players.scatter_first_person(m)?;
+    Ok(block.bytes.len())
+}
+
+fn view_matches(m: &dyn GuestMemory, mut addr: u32, mut bytes: &[u8]) -> bool {
+    let mut page = [0u8; 4096];
+    while !bytes.is_empty() {
+        let n = bytes.len().min(page.len() - (addr as usize & 4095));
+        if !m.read_plain(addr, &mut page[..n]) || page[..n] != bytes[..n] {
+            return false;
+        }
+        bytes = &bytes[n..];
+        addr = addr.wrapping_add(n as u32);
+    }
+    true
+}
+
 /// One effect of the walk: the World, the callouts and the handle.
 pub struct Host<'h, 'w, 'c> {
     a: &'h mut Access<'w>,
@@ -153,17 +187,15 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
     ///
     /// The update places the births of a first-person weapon's effects
     /// from the first-person block (`[4e9bc8]`, `+0x2060`), which is the
-    /// Players store's: it is scattered to the guest first, as the store
-    /// holds it, and never read back (the update does not write it).
-    /// `call_shared` cannot carry a by-value store, so the row moves the
-    /// block itself.
-    pub async fn update(&mut self, dt: u32, publish: bool) -> Result<(), guest_layout::entry::EntryError> {
-        if publish {
-            let _time = crate::seam_static!("effect first person", "write", "bytes").time();
+    /// Players store's. Check it again after each nested guest call.
+    pub async fn update(&mut self, dt: u32, may_reuse: bool) -> Result<(), guest_layout::entry::EntryError> {
+        {
+            let site = crate::seam_static!("effect first person", "write", "bytes");
+            let _time = site.time();
             let players = self.a.read(StoreId::Players).get::<sim_players::PlayersState>();
-            self.c.write(|m| players.scatter_first_person(m))?;
+            let written = self.c.write(|m| publish_view(m, players, may_reuse))?;
             if players.first_person.addr != 0 {
-                crate::seam_static!("effect first person", "write", "bytes").items(players.first_person.bytes.len() as u64, 0);
+                site.items(written as u64, (players.first_person.bytes.len() - written) as u64);
             }
         }
         let call = self.c.guest_call(&rows::UPDATE).reserve(RESERVE).ebx(self.handle).args([self.handle, dt]);
