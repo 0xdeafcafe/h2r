@@ -1,6 +1,6 @@
 # Decal builder port
 
-Status: Plan, not built. Lane A was written and then removed, because nothing ran it; only `X87::acos` (`sim_core::det::guest87`) stays. Lanes A to E are not scheduled: the decal builder stays lifted until decals need to behave differently, and a later port starts from this page.
+Status: Plan, not built. Lane A was written and then removed, because nothing ran it; only `X87::acos` (`sim_core::det::guest87`) stays. The builder is redesigned over a Rust decal store as slice W5 of [wide-geometry.md](../wide-geometry.md), "Decals"; this page is the reference for the island's behaviour, and its lanes A to E and its "no global becomes a Rust-owned store" decision are not the plan.
 Code: none (the port would go in `crates/engine/sim-effects/src/decal_build/`, the entry in `sim-bridge`). Tests: `X87::acos` in `crates/engine/sim-core/src/det/guest87/tests.rs`.
 Switch: none.
 
