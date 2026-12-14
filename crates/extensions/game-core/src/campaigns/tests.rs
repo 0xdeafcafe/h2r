@@ -226,6 +226,21 @@ fn a_small_campaign_goes_into_the_free_slots() {
 }
 
 #[test]
+fn missing_import_art_never_shows_a_retail_mission() {
+    for key in [HALO1_KEY, "halo3"] {
+        let mut b = built(&[SMALL]);
+        b[0].key = key.into();
+        for slots in [0, 3] {
+            let mut g = globals(4, slots, true);
+            extend(&mut g, &b, &REGION).unwrap();
+            let ui = ui_levels(&g);
+            assert_eq!(ui[4].2, [BITM, 0xe000_0002], "explicit picture");
+            assert_eq!(ui[5].2, [CARD_GROUP, FREE]);
+        }
+    }
+}
+
+#[test]
 fn a_partial_card_set_uses_its_campaign_cover_only_for_missing_pictures() {
     let mut b = built(&[SMALL]);
     b[0].key = HALO1_KEY.into();
