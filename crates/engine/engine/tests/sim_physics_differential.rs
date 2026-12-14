@@ -1005,6 +1005,9 @@ fn compare(
 
 /// The image's sections from zero, cut to the fixtures' RAM.
 fn image() -> Option<(&'static lifted::image::Image, &'static FlatMemory)> {
+    // The fixtures answer `bd090`'s animation callees as guest calls; their
+    // leaf ports are held to the guest in `sim_native_differential.rs`.
+    engine::sim_native::pose_callees::set_enabled(false);
     static RAM_IMAGE: std::sync::OnceLock<Option<FlatMemory>> = std::sync::OnceLock::new();
     let image = lifted::image::Image::get()?;
     let ram = RAM_IMAGE.get_or_init(|| {

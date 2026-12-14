@@ -301,6 +301,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [guest-layout.md](hooking/guest-layout/guest-layout.md): `crates/hooking/guest-layout`: guest structure offsets and globals, the `impl.*` switch table, hook point shapes
 - [anim-sampling.md](engine/sim-anim/anim-sampling.md): animation sampling in Rust (`sim-anim`), native only: the contract, the decoded clips and the disc sweep
 - [skeleton-walk.md](engine/engine/skeleton-walk.md): `bd090`'s skeleton walk (node records to node matrices) as one Rust call, `sim_anim::build_matrices`
+- [pose-callees.md](engine/engine/pose-callees.md): six of `bd090`'s animation callees as Rust leaf ports at its call sites, declining to the guest where a callee reaches guest code, `impl.sim.pose-callees`
 - [markers.md](engine/engine/markers.md): `b8d30`'s marker lookup (the group scan `1d8f00` and the transform fill `1d8f50`) as one Rust call, `sim_anim::model_markers`, native only
 - [palette.md](engine/engine/palette.md): the first-person bone palette of `16760c` (the identity fill and the model-node overlay) as one Rust call, `sim_anim::palette`, native only
 - [animation-manager.md](engine/sim-anim/animation-manager.md): channel advance, graph lookup, preload and selector fallback

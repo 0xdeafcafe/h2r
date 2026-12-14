@@ -78,6 +78,8 @@ impl Feature for SimNative {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         sim::set_simd(simd_on(b.switches()));
+        // `impl.sim.pose-callees`: `bd090`'s animation callees as leaf ports.
+        sim::pose_callees::set_enabled(b.switches().implementation("sim.pose-callees", true));
         sim_collision_bridge::preflight::set_cache_spans(
             b.switches().implementation("sim.collision-spans", true),
         );

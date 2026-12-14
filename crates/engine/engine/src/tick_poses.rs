@@ -16,8 +16,10 @@
 //! section 3): retail has no camera-free order to match.
 //!
 //! `0x000bd090` is the Rust body `sim_objects::pose` and its node loop is
-//! the native skeleton walk (docs/engine/engine/skeleton-walk.md); its
-//! remaining guest callees are the animation ones. The render-only
+//! the native skeleton walk (docs/engine/engine/skeleton-walk.md); six of
+//! its animation callees are leaf ports where they cover the call
+//! (docs/engine/engine/pose-callees.md), and the animate `0x000bdb60`, the
+//! after-root dispatcher and the rest stay guest calls. The render-only
 //! evaluation's node loop runs on the same kernel
 //! (`sim_anim::build_matrices`, [`NATIVE_RENDER_ONLY`]) and makes a
 //! guest call per node only when the kernel declines.
