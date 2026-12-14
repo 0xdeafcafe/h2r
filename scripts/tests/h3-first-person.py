@@ -286,50 +286,82 @@ class CampaignCheckpoint(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "did not restore"):
                 restore(call, saved, moved, lambda _: bad)
 
-    def test_crows_nest_needs_a_live_section_change_and_fresh_save(self):
-        def exercise(activate=True, write=True, skip=False):
+    def test_crows_nest_needs_live_sections_and_a_separate_hangar_save(self):
+        def exercise(problem=None):
             stage = 0
-            names = ("command_center_intro_marines", "cave_a_start_trig", "highway_a_start_trig")
+            settled = False
+            hangar = "020_04_hangar_a"
+            names = ("command_center_intro_marines", "cave_a_start_trig", "highway_a_start_trig",
+                     "hangar_a_start_trig", "hangar_a_entrance_trig", "hangar_a_door_entrance_trig",
+                     "hangar_a_var02", "hangar_a_var03")
+            points = [[1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0], [-32.705, 4.0, -6.809],
+                      [-25.862, 3.999, -6.8], [-21.082, 3.998, -6.8],
+                      [-13.239, 1.285, -8.8], [-7.917, 6.048, -9.736]]
 
             def call(method, **args):
-                nonlocal stage
+                nonlocal stage, settled
                 if method == "campaign.route":
-                    return dict(route=[dict(trigger=name, centre=[n, 0, 0])
-                                       for n, name in zip((1, 2, 4), names)],
-                                switches=[{"volume": 153, "from": 0, "to": 1, "centre": [3, 0, 0]}])
+                    return dict(route=[dict(trigger=name, index=index, centre=points[n - 1])
+                                       for n, name, index in zip((1, 2, 4, 5, 6, 7, 8, 9), names,
+                                                                 (82, 8, 7, 2, 145, 3, 95, 142))],
+                                switches=[{"volume": v, "from": src, "to": src + 1, "centre": points[2]}
+                                          for v, src in ((153, 0), (155, 1), (207, 1))
+                                          if problem != "alternate" or v != 207])
                 if method == "sim.state.set":
-                    stage = args["pos"][0]
+                    self.assertEqual(args, dict(player="player.0", pos=points[stage]))
+                    stage += 1
                 elif method == "session.wait":
+                    if stage == 6 and args["until"]["ticks"] == 215:
+                        settled = True
                     return {}
                 elif method == "sim.view":
-                    return dict(at={}, player={"0": dict(health=1)})
+                    return dict(at={}, player={"0": dict(health=1, unit=17, physics=dict(airborne=False))})
                 elif method == "hs.globals":
-                    control = 10 if stage < 2 else 30 if skip or stage == 4 else 20
+                    control = 10 if stage < 2 else 40 if stage >= 5 else 30 if problem == "skip" or stage == 4 else 20
+                    pos = max(0, stage - 6)
+                    if problem == "position" and stage == 8:
+                        pos = 3
                     return dict(globals=[dict(name="base_obj_control", value=dict(number=control)),
+                                         dict(name="var_hangar_a_pos", value=dict(number=pos)),
                                          dict(name="g_insertion_index", value=dict(number=1))])
                 elif method == "hs.calls":
-                    return dict(calls=[dict(seq=i) for i in range((1, 2, 3, 3, 4)[stage])])
+                    if args["builtin"] == "volume_teleport_players_not_inside":
+                        return dict(calls=[dict(seq=7 if problem == "order" else 5, script=hangar)])
+                    if args["builtin"] == "device_set_position_immediate":
+                        return dict(calls=[dict(seq=6, script=hangar)])
+                    calls = [dict(seq=i) for i in range((1, 2, 3, 3, 4)[min(stage, 4)])]
+                    if stage >= (5 if problem == "early" else 6):
+                        calls.append(dict(seq=4, script="other" if problem == "script" else hangar))
+                    return dict(calls=calls)
                 elif method == "campaign.checkpoint":
-                    return dict(slot=int(write and stage >= 2), valid=[True, True], saving=False, save_level=0)
+                    slot = int(problem != "opening_save" and stage >= 2)
+                    if stage >= 6 and settled and problem != "stale":
+                        slot = 0
+                    return dict(slot=slot, valid=[True, True], saving=False, save_level=0)
                 elif method == "sim.bsps":
-                    active = int(activate and stage >= 3)
-                    return dict(active=active, loaded=active)
+                    active = int(problem != "first_switch" and stage >= 3) + int(stage >= 5)
+                    return dict(active=active, loaded=1 if problem == "loaded" and stage >= 5 else active)
                 elif method == "hs.faults":
                     return dict(faults=[])
+                elif method == "render.capture":
+                    return dict(path="capture.png")
                 else:
                     self.fail(method)
 
-            with patch.object(Path, "write_text"), patch("builtins.print"):
+            with patch.object(Path, "write_text"), patch("builtins.print"), patch("shutil.copyfile") as copied:
                 checks["crows_nest_route"](call, "halo3:halo3/020_base", Path("."))
-            self.assertEqual(stage, 4)
+                copied.assert_called_once_with("capture.png", Path("halo3-hangar-a.png"))
+            self.assertEqual(stage, 9)
+            self.assertTrue(settled)
 
         exercise()
-        with self.assertRaisesRegex(ValueError, "did not activate"):
-            exercise(activate=False)
-        with self.assertRaisesRegex(ValueError, "checkpoint"):
-            exercise(write=False)
-        with self.assertRaisesRegex(ValueError, "Cave A"):
-            exercise(skip=True)
+        for problem, message in (("first_switch", "did not activate"), ("opening_save", "checkpoint"),
+                                 ("skip", "Cave A"), ("alternate", "activation box 207"),
+                                 ("loaded", "live Hangar A"), ("position", "position 2"),
+                                 ("early", "before crossing"), ("order", "regroup"),
+                                 ("script", "entrance save"), ("stale", "entrance checkpoint")):
+            with self.subTest(problem=problem), self.assertRaisesRegex(ValueError, message):
+                exercise(problem)
 
     def test_warehouse_requires_automatic_changes_and_a_distinct_written_save(self):
         def exercise(load=True, save=True, doors=True, stall=7, requests=8,

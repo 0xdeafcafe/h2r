@@ -194,7 +194,8 @@ fn palette_keys(allies: &Allies, storm: bool) -> Result<BTreeMap<SourceSlot, Tag
         {
             if load.equipment.is_some()
                 || (load.vehicle.is_some() && !storm && !jungle::phantom(squad)
-                    && !(i == 0 && (squad.name == ark_transport::SQUADS[0] || squad.name == ark_transport::hunters::HUNTERS[0])
+                    && !(i == 0 && (squad.name == ark_transport::SQUADS[0] || squad.name == ark_transport::hunters::HUNTERS[0]
+                        || squad.name == ark_transport::clear::ORDERS[0])
                         && load.vehicle.as_ref().is_some_and(|v| v.path == ark_transport::UNIT))
                     && !(i == 0 && h3_map::campaign::transition::AIRCRAFT.contains(&squad.name.as_str())
                         && load.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet"))
@@ -323,6 +324,7 @@ enum Encounter {
 }
 
 fn location(
+    squad: &Squad,
     team: &Fireteam,
     s: &Start,
     slots: &BTreeMap<SourceSlot, i16>,
@@ -353,7 +355,11 @@ fn location(
     } else if encounter == Encounter::Bowl {
         // The Bowl 2 sniper starts have no BSP hint. The encounter reader
         // checks the exact squad and requires world-space coordinates.
-        matches!(s.bsp, -1 | 0)
+        if ark_transport::clear::ORDERS[1..].contains(&squad.name.as_str()) {
+            s.bsp == 1
+        } else {
+            matches!(s.bsp, -1 | 0)
+        }
     } else if warehouse {
         matches!(s.bsp, -1 | 1..=5)
     } else {
@@ -657,7 +663,7 @@ fn write_rows<'a>(
             grunt::rows(s)
         } else if (encounter == Encounter::Bowl && (matches!(s.name.as_str(),
             h3_map::campaign::squads::BOWL_SNIPERS | h3_map::campaign::squads::BOWL_PACK)
-            || s.name == ark_transport::SQUADS[2]))
+            || s.name == ark_transport::SQUADS[2] || s.name == ark_transport::clear::ORDERS[1]))
             || split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
             names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
@@ -717,6 +723,7 @@ fn write_rows<'a>(
                         )));
                     }
                     let (row, character) = location(
+                        s,
                         team,
                         start,
                         &slots,

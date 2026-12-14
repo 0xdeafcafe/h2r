@@ -761,7 +761,7 @@ def workertown_route(call, case, captures):
 
 
 def crows_nest_route(call, case, captures):
-    """Verify the handoff and the conditioned Highway A checkpoint on the loaded map."""
+    """Verify the opening and the Hangar A entrance on the loaded map."""
     route = call("campaign.route")
     centres = {item["trigger"]: item["centre"] for item in route["route"]}
     path = captures / (case.split(":")[0] + "-crows-nest-route.json")
@@ -772,9 +772,15 @@ def crows_nest_route(call, case, captures):
         controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
         row = dict(trigger=label, at=state["at"], player=state["player"].get("0"),
                    control=controls.get("base_obj_control"), insertion=controls.get("g_insertion_index"),
+                   position=controls.get("var_hangar_a_pos"),
                    bsp=call("sim.bsps"), saves=call("hs.calls", builtin="game_save")["calls"],
                    shown=call("hs.calls", builtin="objectives_show_up_to")["calls"],
                    faults=call("hs.faults")["faults"], checkpoint=call("campaign.checkpoint"))
+        if label == "hangar_a_entrance_trig":
+            for key, name in (("regroup", "volume_teleport_players_not_inside"),
+                              ("close", "device_set_position_immediate")):
+                row[key] = [c for c in call("hs.calls", builtin=name)["calls"]
+                            if c.get("script") == "020_04_hangar_a"]
         evidence["samples"].append(row)
         path.write_text(json.dumps(evidence, indent=2) + "\n")
         if not row["player"] or row["player"].get("health", 0) <= 0 or row["faults"]:
@@ -813,7 +819,62 @@ def crows_nest_route(call, case, captures):
         raise ValueError("Highway A objective or save requests incomplete")
     if not any(checkpoint_written(a, b) for a, b in zip(evidence["samples"], evidence["samples"][1:])):
         raise ValueError("no new Crow's Nest checkpoint confirmed")
-    print(f"{case}  Highway A control 30, BSP 1 and checkpoint confirmed", flush=True)
+    if ((row["bsp"]["active"], row["bsp"]["loaded"]) != (1, 1) or row["position"] != 0
+            or row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]):
+        raise ValueError("Highway A did not settle before the Hangar A crossing")
+
+    # Sector 864 in source BSP 1 stands on a placed floor in both sections.
+    # It hits the start and automatic commit 155, clear of the save box.
+    # The remaining points are BSP 2 sectors 243, 1460, 1596 and 1713.
+    gates = [
+        ("hangar_a_start_trig", 2, [-32.705, 4.0, -6.809]),
+        ("hangar_a_entrance_trig", 145, [-25.862, 3.999, -6.8]),
+        ("hangar_a_door_entrance_trig", 3, [-21.082, 3.998, -6.8]),
+        ("hangar_a_var02", 95, [-13.239, 1.285, -8.8]),
+        ("hangar_a_var03", 142, [-7.917, 6.048, -9.736]),
+    ]
+    for name, index, _ in gates:
+        if [v["index"] for v in route["route"] if v["trigger"] == name] != [index]:
+            raise ValueError(f"missing or mismatched Hangar A wait {name}")
+    for volume in (155, 207):
+        links = [v for v in route["switches"] if v["volume"] == volume]
+        if len(links) != 1 or (links[0]["from"], links[0]["to"]) != (1, 2) or not links[0]["centre"]:
+            raise ValueError(f"missing Hangar A activation box {volume}")
+
+    def require_hangar(sampled, position):
+        player = sampled["player"]
+        if ((sampled["bsp"]["active"], sampled["bsp"]["loaded"]) != (2, 2)
+                or sampled["control"] != 40 or sampled["position"] != position or sampled["insertion"] != 1
+                or player["physics"]["airborne"] or player["unit"] != first["player"]["unit"]
+                or sampled["checkpoint"].get("revert_requested")):
+            raise ValueError(f"{sampled['trigger']}: expected live Hangar A control 40 and position {position}")
+
+    def requests(sampled):
+        return [c for c in sampled["saves"] if c.get("script") == "020_04_hangar_a"]
+
+    for i, (name, _, point) in enumerate(gates):
+        row = place(name, point, 60)
+        require_hangar(row, max(0, i - 1))
+        if i == 0:
+            if requests(row):
+                raise ValueError("Hangar A saved before crossing the entrance")
+            before = row
+        elif i == 1:
+            saves = requests(row)
+            if (len(saves) != 1 or len(row["regroup"]) != 1 or len(row["close"]) != 1
+                    or not saves[0]["seq"] < row["regroup"][0]["seq"] < row["close"][0]["seq"]):
+                raise ValueError("missing Hangar A entrance save, regroup or hallway closure")
+            if not checkpoint_written(before, row):
+                call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+                row = sample("hangar_settled")
+                require_hangar(row, 0)
+            if not checkpoint_written(before, row):
+                raise ValueError("no new Hangar A entrance checkpoint confirmed")
+        elif any(c["seq"] != saves[0]["seq"] for c in requests(row)):
+            raise ValueError("replayed Hangar A entrance save")
+    frame = call("render.capture")
+    shutil.copyfile(frame["path"], captures / (case.split(":")[0] + "-hangar-a.png"))
+    print(f"{case}  Hangar A control 40, BSP 2, entrance checkpoint and positions 1–3 confirmed", flush=True)
 
 
 def warehouse_route(call, case, captures, opening_doors=()):
@@ -1674,7 +1735,7 @@ def main():
     parser.add_argument("--workertown-route", action="store_true",
                         help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--crows-nest-route", action="store_true",
-                        help="check the Command Center, Cave A and Highway A via controlled placements")
+                        help="check Crow’s Nest through Hangar A position 3 via controlled placements")
     parser.add_argument("--tsavo-route", action="store_true",
                         help="check Tsavo Highway controls, cavern saves and automatic changes through de")
     parser.add_argument("--covenant-route", action="store_true",

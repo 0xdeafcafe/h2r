@@ -57,12 +57,19 @@ For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --camp
 A spawn check covers the opening only.
 
 Use `--crows-nest-route --captures DIR SOCKET halo3:halo3/020_base` to
-check the command centre, delayed initial objective, Cave A and Highway A.
+check the command centre, delayed initial objective, Cave A, Highway A and Hangar A.
 The 60-tick opening probe walks for five ticks to stay clear of Cave A
 until it samples the command centre. The probe then places the player
 in the loaded trigger boxes. It requires
 control 20 before the automatic structure change, control 30 after it,
 four save requests and a new checkpoint.
+
+For Hangar A the probe checks both automatic switch rows and places the
+player on the shared floor in start volume 2 and commit volume 155. It
+requires section 2 loaded and active, control 40, a fresh entrance checkpoint
+and the ordered regroup and door calls. Separate placements check positions
+1, 2 and 3 with the same grounded player and capture the final frame.
+The route ends before the Phantom attack clearance and return.
 
 Use `--tsavo-route --captures DIR SOCKET halo3:halo3/030_outskirts` for Tsavo Highway. The probe checks the elevator controls, save request and scripted entrance button. It requires eight cavern controls and a new checkpoint at both the first and fifth cavern gates. The title save alone cannot satisfy these checks.
 

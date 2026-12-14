@@ -69,7 +69,7 @@ use crate::h3_store_losses::{self, Loss};
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
 /// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 201;
+pub const CONVERTER: u32 = 202;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -193,6 +193,15 @@ pub struct MapReport {
 }
 
 impl MapReport {
+    fn cached(store: &Store, stem: &str) -> Self {
+        let errors = store.errors_in(stem).into_iter().map(|(key, why)| (key.clone(), why.to_owned())).collect();
+        Self { stem: stem.to_owned(), skipped: true, errors, ..Self::default() }
+    }
+
+    fn rejection_count(&self) -> usize {
+        self.errors.len() + self.level.unmapped.len()
+    }
+
     /// The short line the console prints as the map's tags convert, in the
     /// Halo 1 import's shape ([`crate::h1_store_console::map_line`]): name,
     /// time, keys new and reused (bitmaps, sounds and structures), errors so
@@ -209,7 +218,10 @@ impl MapReport {
     /// The full line, for the log.
     pub fn line(&self) -> String {
         if self.skipped {
-            return format!("{}: imported already", self.stem);
+            return match self.errors.len() {
+                0 => format!("{}: imported already", self.stem),
+                n => format!("{}: cached with {n} unresolved conversion error(s)", self.stem),
+            };
         }
         if let Some(why) = &self.failed {
             return format!("{}: not imported: {why}", self.stem);
@@ -426,19 +438,61 @@ pub fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let sum = import(&req, &mut |s| println!("{s}"))?;
-    let errors: usize = sum.maps.iter().chain(&sum.shared).map(|m| m.errors.len() + m.level.unmapped.len()).sum();
     let entered: Vec<&str> =
         sum.maps.iter().filter(|m| m.level.entered).map(|m| m.stem.as_str()).collect();
     println!(
-        "{} map(s) imported, {errors} named error(s); levels entered: {}; store {}",
+        "{} map(s) converted, {} named error(s); levels entered: {}; store {}",
         sum.maps.iter().filter(|m| !m.skipped && m.failed.is_none()).count(),
+        sum.rejection_count(),
         if entered.is_empty() { "none".to_owned() } else { entered.join(", ") },
         content::store::tags_root(&data).display()
     );
-    let failed: Vec<String> =
-        sum.maps.iter().filter_map(|m| m.failed.as_ref().map(|why| format!("{}: {why}", m.stem))).collect();
-    if !failed.is_empty() {
-        return Err(anyhow!("{} map(s) not imported:\n  {}", failed.len(), failed.join("\n  ")));
+    sum.check_complete()
+}
+
+impl Summary {
+    fn rejection_count(&self) -> usize {
+        self.maps.iter().chain(&self.shared).map(MapReport::rejection_count).sum()
+    }
+
+    // Registering the scenario and converting all its tags are independent.
+    // Check the explicit command after all writes, so other maps still finish.
+    fn check_complete(&self) -> Result<()> {
+        let mut problems = Vec::new();
+        for m in self.maps.iter().chain(&self.shared) {
+            if let Some(why) = &m.failed {
+                problems.push(format!("{}: not imported: {why}", m.stem));
+            }
+            let n = m.rejection_count();
+            if n > 0 {
+                problems.push(format!("{}: {n} unresolved conversion error(s)", m.stem));
+            }
+        }
+        if !problems.is_empty() {
+            return Err(anyhow!("incomplete Halo 3 import:\n  {}", problems.join("\n  ")));
+        }
+        Ok(())
+    }
+}
+
+/// Shared cast diagnostics have their own scope. A cache hit for the
+/// requested maps also reuses the cast, so carry its unresolved keys.
+/// Replace those scopes only after a fresh cast export returns.
+fn cast_diagnostics(store: &mut Store, cast: &mut Vec<MapReport>, refreshed: bool) -> Result<()> {
+    let scopes: BTreeSet<_> = store.error_lines().into_iter()
+        .filter(|(stem, _, why)| stem.starts_with("shared-") && why.is_some())
+        .map(|(stem, _, _)| stem.to_owned())
+        .collect();
+    if refreshed {
+        for stem in scopes {
+            store.clear_level_errors(&stem);
+        }
+        for m in cast {
+            let errors = m.errors.iter().chain(&m.level.unmapped);
+            store.record_errors(&m.stem, errors.map(|(k, why)| (k, why.as_str())))?;
+        }
+    } else {
+        cast.extend(scopes.into_iter().map(|stem| MapReport::cached(store, &stem)));
     }
     Ok(())
 }
@@ -513,7 +567,8 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     }
     let mut cast = Vec::new();
     let finish_tags = || -> Result<()> {
-        if maps.iter().any(exported_level) {
+        let refresh_cast = maps.iter().any(exported_level);
+        if refresh_cast {
             let t = Instant::now();
             if active.as_ref().is_none_or(|g| g.level != LevelKind::Campaign) {
                 let (repo, gameplay) = Gameplay::read(&root, LevelKind::Campaign, say)?;
@@ -524,6 +579,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             cast = shared_cast(r.iso, &list, &mut store, gameplay, &mut run, &maps, say)?;
             run.timings.add("shared campaign characters", t.elapsed());
         }
+        cast_diagnostics(&mut store, &mut cast, refresh_cast)?;
         glyphs.finish(say)?;
         Ok(())
     };
@@ -563,6 +619,10 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
     }
     let sum = Summary { maps, shared: cast };
+    if sum.rejection_count() != 0 {
+        let log = root.join(Game::Halo3.dir()).join("errors.txt");
+        say(format!("incomplete Halo 3 conversion: {} named error(s), see {}", sum.rejection_count(), log.display()));
+    }
     let committing = Instant::now();
     store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
@@ -689,10 +749,15 @@ fn shared_cast(
         }
     }
     let sources = cast_sources(candidates);
+    let mut missing = MapReport { stem: "shared-cast".into(), ..MapReport::default() };
     for (i, unit) in AI_UNITS.iter().enumerate() {
         if !sources.iter().any(|(_, roles)| roles.contains(&i)) {
-            say(format!("  campaign characters: missing bipd {}", unit.biped));
+            let key = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), unit.biped));
+            missing.errors.push((key, format!("no indexed campaign biped for {}", unit.role)));
         }
+    }
+    if !missing.errors.is_empty() {
+        reports.push(missing);
     }
     for (stem, roles) in sources {
         let units: Vec<_> = roles.iter().map(|&i| AI_UNITS[i]).collect();
@@ -1108,7 +1173,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         {
             glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
         }
-        let line = MapReport { stem: source.stem, skipped: true, ..MapReport::default() };
+        let line = MapReport::cached(store, &source.stem);
         say(line.line());
         return Ok(line);
     }

@@ -15,7 +15,7 @@ use h3_map::campaign::scripts::{
     },
 };
 use h3_map::resource::MapSet;
-use h3_map::campaign::squads::ark_transport::{self, hunters};
+use h3_map::campaign::squads::ark_transport::{self, clear, hunters};
 use map::{
     TagId,
     scenario_layout::{OBJECT_NAME_STRIDE, OBJECT_NAMES},
@@ -228,11 +228,25 @@ pub fn schedule_ark_flights<R: Read + Seek>(
         let next = hunters::read(&set.main, mission, opening, &p)?;
         squads::merge(actors, &next)
     });
+    let with_area = with_hunters.as_ref().map_err(|why| invalid(why.to_string())).and_then(|actors| {
+        require_object(&candidate.root, clear::NECK.1, clear::NECK.0, object_type::CRATE)?;
+        let next = clear::read(&set.main, mission, opening, &p)?;
+        // One H2 slot per zone. Do not confuse a partition of the opening
+        // with the zone that contains the reinforcement starts.
+        if opening_threads::table(&candidate.root, BSPS, BSP)?.len() != 2 * BSP
+            || !opening_threads::commits_installed(
+                opening_threads::table(&candidate.root, 0x130, 14)?, [clear::ENTRY].into_iter(),
+            ) {
+            return Err(invalid("missing Ark zone 1 commit"));
+        }
+        squads::merge(actors, &next)
+    });
     // Each attempt writes a complete staged tree or leaves it alone.
     // Stop at the first complete population and report its next missing step.
     let mut bowl = None;
     let mut loss = None;
     for (stage, selection) in [
+        ("Bowl 2 clearance", with_area.as_ref().map_err(|e| e.to_string())),
         ("Bowl 2 Hunters", with_hunters.as_ref().map_err(|e| e.to_string())),
         ("Bowl 2 passenger Phantom", with_ship.as_ref().map(|(a, _)| a).map_err(|e| e.to_string())),
         ("Bowl 2 infantry", combined.as_ref().map_err(|e| e.to_string())),
@@ -576,11 +590,48 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         p.scripts[script].root.args[call].args[arg].kind = old;
     }
     assert!(read_drop(&p).is_ok());
-    let (mut candidate, graph, loss) = schedule_ark_flights(c, set, mission, opening, &written).unwrap();
+    let read_area = |p: &Program| clear::read(&set.main, mission, opening, p);
+    let area = read_area(&p).unwrap();
+    assert_eq!(area.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [257,258,265]);
+    assert!(squads::required(&area).unwrap().is_subset(&written));
+    for (script, call, path) in [
+        (601, 5, &[1][..]), // cargo marker
+        (601, 8, &[0, 1, 0][..]), // second loop point
+        (601, 8, &[0, 2, 0, 1][..]), // progression threshold
+        (601, 11, &[1][..]), // crate on detach
+        (603, 3, &[0, 0, 1][..]), // strength
+        (603, 3, &[0, 2][..]), // Hunter clearance
+        (604, 0, &[0, 1][..]), // zone
+        (604, 0, &[1][..]), // poll interval
+        (607, 28, &[0][..]), // manager wake
+        (607, 58, &[0, 0, 0][..]), // parent group
+        (607, 59, &[2][..]), // only this wait has a timeout
+    ] {
+        let mut e = &mut p.scripts[script].root.args[call];
+        for &i in path { e = &mut e.args[i]; }
+        let prior = std::mem::replace(&mut e.kind, SourceKind::Literal(0));
+        assert!(read_area(&p).is_err(), "{script} call {call}");
+        let mut e = &mut p.scripts[script].root.args[call];
+        for &i in path { e = &mut e.args[i]; }
+        e.kind = prior;
+    }
+    assert!(read_area(&p).is_ok());
+    // The opening-only fixture has two source structures but no commit.
+    // Keep all earlier orders, including the Hunter command, in this case.
+    let (partial, _, loss) = schedule_ark_flights(c, set, mission, opening, &written).unwrap();
+    assert!(loss.unwrap().contains("Bowl 2 clearance"));
+    assert!(partial.root.fixups.iter().any(|f| f.offset == 0x160
+        && matches!(&f.kind, FixupKind::Block {count: 19, ..})));
+    // Exercise the real switch row format in the script fixture. The full
+    // geometry test in tests/campaign_starts.rs checks the actual overlap.
+    let mut route_fixture = c.clone();
+    let entry = slots::change(clear::ENTRY, 0, 1).unwrap();
+    route_fixture.root.block(0x130, 1, entry);
+    let (mut candidate, graph, loss) = schedule_ark_flights(&route_fixture, set, mission, opening, &written).unwrap();
     assert_eq!(loss, None);
     let FixupKind::Block { child: squads, count } = &candidate.root.fixups.iter()
         .find(|f| f.offset == 0x160).unwrap().kind else { panic!() };
-    assert_eq!(*count, 19);
+    assert_eq!(*count, 23);
     let block = |parent: &Block, at| -> Block {
         let FixupKind::Block {child, ..} = &parent.fixups.iter().find(|f|f.offset == at).unwrap().kind else {panic!()};
         child.clone()
@@ -603,6 +654,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
     for (i, (desired, starts)) in [
         (5,5),(3,5),(2,2),(2,2),(2,2),(1,1),(1,1),(2,2),
         (3,3),(4,9),(1,1),(2,2),(1,1),(4,4),(2,2),(2,3),(1,1),(1,1),(1,1),
+        (1,1),(4,6),(1,1),(3,3),
     ].into_iter().enumerate() {
         let at = i * 0x74;
         let half = |n: usize| u16::from_le_bytes(squads.bytes[at + n..at + n + 2].try_into().unwrap());
@@ -610,6 +662,15 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         let FixupKind::Block { count, child } = &squads.fixups.iter()
             .find(|f| f.offset as usize == at + 0x48).unwrap().kind else { panic!() };
         assert_eq!(*count, starts);
+        if i >= 19 {
+            let (source, team) = [(0,0),(1,0),(1,1),(2,0)][i-19];
+            let ft = &area.squads[source].fireteams[team];
+            for (row, start) in child.bytes.chunks_exact(0x64).zip(&ft.starts) {
+                assert_eq!(&row[4..16], &start.position.map(f32::to_le_bytes).concat());
+                assert_eq!(start.bsp, i16::from(i != 19));
+                assert_eq!(row[0x28..0x2a] == [255,255], i != 19);
+            }
+        }
         if i == 12 {
             assert_eq!(child.bytes[0x1c], 32);
             assert_ne!(&child.bytes[0x28..0x2a], &[255,255]);
@@ -630,7 +691,9 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         }
         for row in child.bytes.chunks_exact(0x64) {
             assert_ne!(&row[0x20..0x22], &[255,255]);
-            assert_eq!(row[0x22..0x24] == [255,255], i >= 17);
+            // Only the two Hunter rows omit a primary slot. The four
+            // reinforcement teams after them carry their source loadouts.
+            assert_eq!(row[0x22..0x24] == [255,255], matches!(i, 17 | 18), "squad {i}");
             assert_eq!(&row[0x60..0x62], &[255,255]);
         }
     }
@@ -672,10 +735,11 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         source
             .iter()
             .flat_map(|f| f.clips.clone())
+            .chain(clear::MARKERS.map(String::from))
             .collect::<BTreeSet<_>>()
     );
     let scenario = fade::tests::decode(&candidate.root);
-    assert_eq!(scenario.scripts().len(), 17);
+    assert_eq!(scenario.scripts().len(), 21);
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
@@ -686,6 +750,9 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
 
     // Rejected bind, absent playback, frozen playback, normal playback.
     for (mode, difficulty) in [(0, 1), (1, 1), (2, 1), (3, 0), (3, 1), (3, 2), (3, 3)] {
+        // With a fast zone change the orders must hold before control
+        // 27. Delay residency on the other runs, even past that control.
+        let live = if difficulty == 2 { 1120 } else { 1500 };
         let bind = |vm: &mut Vm<'_>| {
             vm.bindings.bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
             vm.bindings.bind(33, Box::new(move |e, c| {
@@ -701,6 +768,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                     _ => true,
                 }))
             }));
+            vm.bindings.bind(510, Box::new(move |e,_| Ok(Cell::from_short(i16::from(e.game_time() >= live)))));
             vm.bindings.bind(326, Box::new(move |e, c| {
                 let tick = e.game_time();
                 Ok(Cell::from_short(match c.arguments[0].0 {
@@ -723,6 +791,9 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                     0x4000_0009 if tick < 1950 => 2,
                     0x4000_0009 if tick < 2150 => 1,
                     0x4000_0009 => 0,
+                    0x4000_0005 if tick < 2700 => 3,
+                    0x4000_0005 if tick < 2900 || difficulty == 3 => 2,
+                    0x4000_0005 => 0,
                     0x4000_0002 if tick < 2800 => 2,
                     0x4000_0002 if tick < 3000 || difficulty == 3 => 1,
                     0x4000_0002 => 0,
@@ -730,6 +801,9 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 }))
             }));
             vm.bindings.bind(328, Box::new(move |_, c| {
+                if matches!(c.arguments[0].0, 20..=22) {
+                    return Ok(Cell::from_real(if difficulty == 2 && c.arguments[0].0 == 21 {0.5} else {1.}));
+                }
                 assert!(matches!(c.arguments[0].0, 13 | 15) || (difficulty >= 2 && c.arguments[0].0 == 14));
                 Ok(Cell::from_real(if difficulty == 1 && c.arguments[0].0 == 15 {0.5} else {1.}))
             }));
@@ -737,6 +811,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 Ok(Cell(match c.arguments[0].0 {
                     0xc00c_0000 => 0xfeed_0123,
                     0xc010_0000 => 0xfeed_0125,
+                    0xc013_0000 => 0xfeed_0126,
                     other => panic!("unexpected carrier {other:#x}"),
                 }))
             }));
@@ -790,14 +865,21 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             );
         };
         let mut host = RecordingEngine::new(Policy::Truthy);
+        // Both script nodes resolve the same live cargo by its scenario name.
+        host.named_objects.insert(clear::NECK.1 as i16, 0xfeed_0127);
         host.keep = 16_000;
         let mut restored_between_orders = false;
-        let mut pilots = [None;2];
+        let mut pilots = [None;6];
+        let mut orders = vec![[0xc00c_0000u32,15],[0xc013_0000,17]];
+        let guards = [[20,19],[21,19],[22,20]];
+        if difficulty == 2 { orders.extend(guards); }
+        orders.push([0xc010_0000,16]);
+        if difficulty != 2 { orders.extend(guards); }
         let mut dispatched = 0usize;
         let mut vm = Vm::new(&scenario, &catalog, &image);
         bind(&mut vm);
         assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
-        let end = if mode != 3 { 1300 } else if difficulty == 3 { 4700 } else { 3100 };
+        let end = if mode != 3 { 1300 } else if difficulty == 3 { 31600 } else { 3100 };
         for tick in 0..=end {
             host.time = tick;
             assert_eq!(vm.update(&mut host), Pass::Done);
@@ -805,8 +887,8 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             // scheduler. Only service the command that the VM requested.
             while dispatched < host.counts.get(&365).copied().unwrap_or(0) as usize {
                 let call = host.log.iter().filter(|c| c.index == 365).nth(dispatched).unwrap();
-                assert_eq!(call.arguments, [[0xc00c_0000,15],[0xc010_0000,16]][dispatched]);
-                if dispatched == 0 || difficulty != 3 {
+                assert_eq!(call.arguments, orders[dispatched]);
+                if call.arguments[1] != 16 || difficulty != 3 {
                     let command = call.arguments[1] as u16;
                     pilots[dispatched] = vm.create_command_thread(&mut host, command).unwrap();
                     assert!(pilots[dispatched].is_some());
@@ -840,8 +922,17 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             }
             if mode == 3 {
                 if tick == 1130 {
-                    assert_eq!(host.counts.get(&303), Some(&3));
+                    assert_eq!(host.counts.get(&303), Some(&4));
                     assert!(!vm.global(9).unwrap().boolean());
+                }
+                // The guard scripts dispatch at 1125. Xbox sleep_until
+                // waits one full 30-tick period before its first poll.
+                if difficulty == 2 && (1125..1155).contains(&tick) {
+                    assert!(pilots[2..5].iter().all(Option::is_some));
+                }
+                if difficulty == 2 && tick == 1155 {
+                    assert!(pilots[2].is_none() && pilots[3].is_none(), "captain hurt");
+                    assert!(pilots[4].is_some(), "other squad still at full strength");
                 }
                 if tick == 1175 {
                     assert!(!vm.global(10).unwrap().boolean());
@@ -860,7 +951,15 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             if mode == 3 && difficulty != 3 && (1950..2150).contains(&tick) {
                 assert!(!vm.global(12).unwrap().boolean(), "last Hunter still alive");
             }
-            if tick == 610 || mid || tick == 1130 || tick == 1360 || tick == 2900 {
+            if mode == 3 {
+                if tick < live {
+                    assert!(!host.log.iter().any(|c| c.index == 290 && c.arguments[0] >= 20));
+                }
+                if tick < 2900 || difficulty == 3 && tick < 31500 {
+                    assert!(!vm.global(13).unwrap().boolean(), "early Bowl 2 clearance at {tick}");
+                }
+            }
+            if tick == 610 || tick == 2800 || mid || tick == 1130 || tick == 1360 || tick == 2900 {
                 if tick == 610 {
                     assert_eq!(vm.global(3).unwrap().boolean(), mode == 3);
                     assert!(!vm.global(4).unwrap().boolean());
@@ -872,7 +971,8 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 bind(&mut vm);
             }
         }
-        assert_eq!(host.counts.get(&46), Some(&2));
+        assert_eq!(host.counts.get(&46).copied(), Some(if mode == 3 {3} else {2}));
+        assert_eq!(vm.global(13).unwrap().boolean(), mode == 3);
         for i in [3, 4] {
             assert_eq!(vm.global(i).unwrap().boolean(), mode == 3);
         }
@@ -881,7 +981,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         assert_eq!(vm.global(8).unwrap().boolean(), mode == 3);
         assert_eq!(vm.global(9).unwrap().boolean(), mode == 3);
         assert_eq!(vm.global(10).unwrap().boolean(), mode == 3);
-        assert_eq!(dispatched, if mode == 3 {2} else {0});
+        assert_eq!(dispatched, if mode == 3 {6} else {0});
         assert!(pilots.iter().all(Option::is_none));
         assert_eq!(vm.global(11).unwrap().boolean(), mode == 3 && difficulty != 3);
         assert_eq!(vm.global(12).unwrap().boolean(), mode == 3);
@@ -897,7 +997,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                     .take(8).map(|c| c.arguments[0]).collect::<Vec<_>>();
                 assert_eq!(active, [0, 3, 4, 5, 6, 2, 1, 7]);
             }
-            for who in [12, 0x4000_0007] {
+            for who in [12, 19, 0x4000_0007] {
                 let values = host.log.iter().filter(|c| c.index == 303 && c.arguments[0] == who)
                     .map(|c| c.arguments[1]).collect::<Vec<_>>();
                 assert_eq!(values, [1,0]);
@@ -928,9 +1028,14 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 placed.push((14,1));
                 boarded.push((14,0x10000));
             }
-            placed.extend([(15,1),(9,3),(10,3),(11,4)]);
+            placed.extend([(15,1),(19,2),(9,3),(10,3),(11,4)]);
             boarded.extend([(15,0x10000),(13,0x10001)]);
-            let (ground, hunters) = ground.split_at(placed.len());
+            let early: Vec<_> = ground.iter().copied().filter(|c|c.arguments[0]<20).collect();
+            let (ground, hunters) = early.split_at(placed.len());
+            let reinf: Vec<_> = all.iter().filter(|c|c.arguments[0]>=20).collect();
+            assert_eq!(reinf.iter().map(|c|c.arguments[0]).collect::<Vec<_>>(), [20,21,22]);
+            assert!((live..=live+10).contains(&reinf[0].tick));
+            assert!(reinf.iter().all(|c|c.tick==reinf[0].tick));
             let placed_hunters = hunters.iter().map(|c| c.arguments[0]).collect::<Vec<_>>();
             let dispatch = hunters[0].tick;
             assert_eq!(placed_hunters, if difficulty == 3 {vec![16]} else {vec![16,17,18]});
@@ -941,12 +1046,31 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 assert!((450..=481).contains(&(cave_save[1]-dispatch)));
                 assert!(cave_save[2] >= 2300);
             }
-            let erase: Vec<_> = host.log.iter().filter(|c|c.index == 297).map(|c|c.arguments[0]).collect();
-            assert_eq!(erase, if difficulty == 3 { vec![12] } else { vec![12,16] });
-            assert_eq!(host.counts.get(&196).copied().unwrap_or(0), if difficulty == 0 {8} else {0});
+            let attached=host.log.iter().find(|c|c.index==74).unwrap();
+            let detached=host.log.iter().find(|c|c.index==76).unwrap();
+            assert_eq!(attached.tick, cave_save[0] + 2);
+            assert_eq!(attached.arguments[0],0xfeed_0126);
+            assert_eq!(attached.arguments[2], 0xfeed_0127);
+            assert_ne!(attached.arguments[1],attached.arguments[3]);
+            assert_eq!(detached.arguments,[0xfeed_0126,attached.arguments[2]]);
+            let orbit:Vec<_>=host.log.iter().filter(|c|c.index==379).map(|c|{
+                assert_eq!(c.arguments[1],1f32.to_bits());
+                c.arguments[0]
+            }).collect();
+            let (last,passes)=orbit.split_last().unwrap();
+            assert_eq!(*last,0x10007);
+            assert!(passes.len()>=4 && passes.chunks(2).all(|p|p==[0x10008,0x10009]));
+            assert!(detached.tick>=1150);
+            let power:Vec<_>=host.log.iter().filter(|c|c.index==64 && c.arguments[0]==0xfeed_0126)
+                .map(|c|(c.tick,c.arguments[1])).collect();
+            assert_eq!(power, [(attached.tick,1),(detached.tick,0)]);
+            let mut erase: Vec<_> = host.log.iter().filter(|c|c.index == 297).map(|c|c.arguments[0]).collect();
+            erase.sort_unstable();
+            assert_eq!(erase, if difficulty == 3 { vec![12,19] } else { vec![12,16,19] });
+            assert_eq!(host.counts.get(&196).copied().unwrap_or(0), if difficulty == 0 {12} else {0});
             let mut points = host.log.iter().filter(|c|c.index == 378).map(|c|c.arguments[0]).collect::<Vec<_>>();
             points.sort_unstable();
-            let expected_points = if difficulty == 3 {vec![2,3,4]} else {vec![2,2,3,3,4,4,5,6,10]};
+            let expected_points = if difficulty == 3 {vec![2,2,3,3,4,4]} else {vec![2,2,2,3,3,3,4,4,4,5,6,10]};
             assert_eq!(points, expected_points.into_iter().map(|p|0x10000u32+p).collect::<Vec<_>>());
             if difficulty != 3 {
                 let facing = host.log.iter().find(|c|c.index==381).unwrap();
@@ -954,7 +1078,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 assert_eq!(hunters[1].tick-facing.tick,30);
                 assert_eq!(hunters[2].tick-hunters[1].tick,151);
                 let loads: Vec<_>=host.log.iter().filter(|c|c.index==232).collect();
-                let power: Vec<_>=host.log.iter().filter(|c|c.index==64).map(|c|c.arguments[1]).collect();
+                let power: Vec<_>=host.log.iter().filter(|c|c.index==64 && c.arguments[0]==0xfeed_0125).map(|c|c.arguments[1]).collect();
                 assert_eq!(power,[1,0,1,0]);
                 assert_eq!(loads.len(),2);
                 let cargo: Vec<_>=host.log.iter().filter(|c|c.index==233 && c.arguments[0]==0xfeed_0125).collect();

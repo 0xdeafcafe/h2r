@@ -871,7 +871,7 @@ fn convert_and_enter<R: Read + Seek>(
                 step.objects_failed += 1;
                 objects.losses.push((losses_key(&path), format!("Ark placements not scheduled from {why}")));
             } else {
-                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits the passenger Phantom’s turret command, BFG carrier, allied migration, reinforcements and the whole-area clearance gate".into()));
+                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits turret orders, allied migration, music, the Legendary crystal side thread and onward dispatch".into()));
             }
             Ok(candidate)
         })();
@@ -1342,10 +1342,13 @@ pub(crate) fn ai_characters<R: Read + Seek>(
     for unit in units {
         // Each failure is recorded under that role's biped. Continue with
         // independent roles and their materials even on a partial disc.
-        let _ = unit_step(
+        if let Err(why) = unit_step(
             store, source, set, globals, &mut out, &mut variants, step,
             unit.role, unit.actor(), sounds, particles,
-        );
+        ) {
+            let key = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), unit.biped));
+            step.unmapped.push((key, why));
+        }
     }
     step.losses.extend(out.losses);
     store_materials(store, source, set, &out.materials, &mut variants, step)

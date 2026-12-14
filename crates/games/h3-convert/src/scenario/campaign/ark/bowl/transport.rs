@@ -1,12 +1,14 @@
 //! The command belongs to the passenger Phantom's pilot. Its riders
 //! join group 17 through group 18. The pilot belongs to neither count.
 use super::*;
+mod clear;
 mod hunters;
 use h3_map::campaign::squads::ark_transport::{CHARGE, COMMAND, SEATS, SQUADS};
 
 #[derive(Clone, Copy)]
 pub(super) struct Transport {
     pilot: i16,
+    area: Option<clear::Area>,
     hunters: Option<hunters::Hunters>,
     front: i16,
     rear: i16,
@@ -51,9 +53,25 @@ fn dispatch(
     n.link(who, order);
     run
 }
+fn weak(n: &mut Syntax, id: i16, name: &str) -> usize {
+    let (lt, head) = n.typed_call(16, "<", 5);
+    let (strength, args) = n.typed_call(328, "ai_strength", 6);
+    let who = ai(n, name, id as u32);
+    let full = n.push(6, 6, 9, u32::MAX, 1f32.to_bits());
+    n.link(head, strength);
+    n.link(args, who);
+    n.link(strength, full);
+    lt
+}
 impl Transport {
     pub(super) fn rows(self) -> usize {
-        if self.hunters.is_some() { 6 } else { 3 }
+        if self.area.is_some() {
+            9
+        } else if self.hunters.is_some() {
+            6
+        } else {
+            3
+        }
     }
     pub(super) fn bind(bindings: &squads::Bindings<'_>) -> Result<Option<Self>> {
         let Some(&pilot) = bindings.squads.get(&222) else {
@@ -72,6 +90,7 @@ impl Transport {
         let captain = member(front, *bindings.starts.get(&(223, 1, 0)).ok_or_else(bad)?);
         Ok(Some(Self {
             pilot,
+            area: clear::Area::bind(bindings)?,
             hunters: hunters::Hunters::bind(bindings)?,
             front,
             rear,
@@ -87,7 +106,27 @@ impl Transport {
         dispatch(n, tail, self.pilot, SQUADS[0], COMMAND, script)
     }
     pub(super) fn blind_pilot(self, n: &mut Syntax, tail: usize, on: bool) -> usize {
-        blind(n, tail, SQUADS[0], self.pilot as u32, on)
+        let tail = blind(n, tail, SQUADS[0], self.pilot as u32, on);
+        self.area.map_or(tail, |area| area.blind(n, tail, on))
+    }
+    pub(super) fn carrier(self, n: &mut Syntax, tail: usize, script: u32) -> usize {
+        self.area
+            .map_or(tail, |area| area.dispatch(n, tail, script))
+    }
+    pub(super) fn wake(self, n: &mut Syntax, tail: usize, script: u32) -> usize {
+        self.area.map_or(tail, |area| area.wake(n, tail, script))
+    }
+    pub(super) fn append_area(
+        self,
+        n: &mut Syntax,
+        definitions: &mut Vec<(&'static str, u16, usize)>,
+        progress: u32,
+        combat: u32,
+        first: u32,
+    ) {
+        if let Some(area) = self.area {
+            area.append(n, definitions, progress, combat, first);
+        }
     }
     pub(super) fn blind_riders(self, n: &mut Syntax, tail: usize, on: bool) -> usize {
         blind(n, tail, "gr_cov_b2_initial_right", self.passengers, on)
@@ -150,16 +189,6 @@ impl Transport {
         let (either, args) = n.typed_call(6, "or", 5);
         let cave = compare(n, 17, ">=", SECOND_PROGRESS, progress, 7, 20);
         n.link(args, cave);
-        let weak = |n: &mut Syntax, id: i16, name: &str| {
-            let (lt, head) = n.typed_call(16, "<", 5);
-            let (strength, args) = n.typed_call(328, "ai_strength", 6);
-            let who = ai(n, name, id as u32);
-            let full = n.push(6, 6, 9, u32::MAX, 1f32.to_bits());
-            n.link(head, strength);
-            n.link(args, who);
-            n.link(strength, full);
-            lt
-        };
         let front = weak(n, self.front, SQUADS[1]);
         let rear = weak(n, self.rear + 1, common);
         // An unplaced squad has strength zero. Never sample the extra
@@ -226,8 +255,13 @@ impl Transport {
             tail = poll(n, tail, either, (limit == 7).then_some(10));
         }
         let charge = mark(n, globals, tail, CHARGE)?;
-        self.hunters
-            .map(|h| h.install(n, globals, charge, next))
-            .transpose()
+        let Some(hunters) = self.hunters else {
+            return Ok(None);
+        };
+        let (command, saved) = hunters.install(n, globals, charge, next)?;
+        if let Some(area) = self.area {
+            area.finish(n, globals, saved)?;
+        }
+        Ok(Some(command))
     }
 }

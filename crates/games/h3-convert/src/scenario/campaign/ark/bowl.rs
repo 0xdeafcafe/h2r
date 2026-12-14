@@ -210,6 +210,7 @@ pub(super) fn append(
                     5,
                     root,
                 ));
+                ship.append_area(n, &mut definitions, slot + 1, combat, script + 7);
             }
         }
     }
@@ -330,6 +331,7 @@ fn second_ground(
     }
     // The separate BFG carrier has a one-tick pause on either side.
     let tail = delay(n, tail, 1);
+    let tail = ship.map_or(tail, |ship| ship.carrier(n, tail, blind_script + 3));
     let tail = delay(n, tail, 1);
     let tail = squads::append_selected(n, tail, &[(pack, squad)])?;
     let captain_name = squads::floodgate_name(squad, 1);
@@ -349,7 +351,8 @@ fn second_ground(
     n.link(pause, protect);
     n.link(args, object);
     n.link(object, yes);
-    let wake = fade::wake(n, protect, BOWL_BLINDNESS, blind_script);
+    let manager = ship.map_or(protect, |ship| ship.wake(n, protect, blind_script + 4));
+    let wake = fade::wake(n, manager, BOWL_BLINDNESS, blind_script);
 
     // A status threshold is met by either fireteam. The source pack is
     // empty only when both live counts are zero.

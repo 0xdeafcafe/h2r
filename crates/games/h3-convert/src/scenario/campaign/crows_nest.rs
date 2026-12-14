@@ -6,6 +6,15 @@ use crate::campaign_scripts::lower_body;
 use h3_map::campaign::scripts::{Program, crows_nest::*};
 use std::io::{Read, Seek};
 
+mod hangar;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Cave,
+    Highway,
+    Hangar,
+}
+
 const BASE: u32 = 1;
 const INDEX: u32 = 2;
 const COMMAND_SCRIPT: u32 = 1;
@@ -14,9 +23,9 @@ const TITLE_SCRIPT: u32 = 3;
 const OBJECTIVE_SCRIPT: u32 = 4;
 const HIGHWAY_SCRIPT: u32 = 6;
 
-fn shut(nodes: &mut fade::Syntax, tail: usize, index: usize) -> usize {
+fn shut(nodes: &mut fade::Syntax, tail: usize, name: &str, index: usize) -> usize {
     let (call, head) = nodes.typed_call(258, "device_set_position_immediate", 4);
-    let name = nodes.token(DOOR);
+    let name = nodes.token(name);
     let device = nodes.push(60, 54, 9, name, index as u32);
     let position = nodes.push(6, 6, 9, u32::MAX, 0);
     nodes.link(tail, call);
@@ -34,11 +43,20 @@ pub(super) fn write<R: Read + Seek>(
 ) -> Result<()> {
     let program = Program::read(&mission.scenario.root)?;
     let plan = command_center(map, mission, &program)?;
-    let highway = entry_ready(root, &plan.switch, steps)?;
-    link(root, &program, pitch, &plan, highway)
+    let reach = if !entry_ready(root, &plan.switch, steps)? {
+        Reach::Cave
+    } else if let [_, (step, geometry)] = steps {
+        hangar::bind(root, &plan.hangar, step, geometry)?;
+        Reach::Hangar
+    } else if steps.len() == 1 {
+        Reach::Highway
+    } else {
+        return Err(super::invalid("unexpected Crow's Nest continuation"));
+    };
+    link(root, &program, pitch, &plan, reach)
 }
 
-fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, highway: bool) -> Result<()> {
+fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, reach: Reach) -> Result<()> {
     let names = trigger_names(root)?;
     require_machine(root, plan.door, DOOR)?;
     let timing = fade::handoff(&lower_body(&program.scripts[plan.handoff].root, &[]))?;
@@ -62,7 +80,7 @@ fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, h
     let onward = fade::wake(&mut nodes, enter, CAVE, CAVE_SCRIPT);
 
     let (command, head) = nodes.typed_call(0, "begin", 4);
-    let closed = shut(&mut nodes, head, plan.door);
+    let closed = shut(&mut nodes, head, DOOR, plan.door);
     checkpoint::objective(&mut nodes, closed, CONTROL, BASE, plan.command_control, true);
     let (cave, head) = nodes.typed_call(0, "begin", 4);
     let request = save(&mut nodes, head);
@@ -87,7 +105,7 @@ fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, h
     nodes.link(players, clear);
     let display = fade::wake(&mut nodes, clear, TITLE, TITLE_SCRIPT);
     let objective = fade::wake(&mut nodes, display, OFFER, OBJECTIVE_SCRIPT);
-    let closed = shut(&mut nodes, objective, plan.door);
+    let closed = shut(&mut nodes, objective, DOOR, plan.door);
     fade::wake(&mut nodes, closed, INSERTION, 0);
 
     let mut definitions = vec![
@@ -97,14 +115,19 @@ fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, h
         (OFFER, 1, offer),
         (MISSION, 0, startup),
     ];
-    if highway {
+    if reach != Reach::Cave {
         let active = resident(&mut nodes, onward, plan.highway.interval);
         let gate = checkpoint::volume_wait(&mut nodes, active, &names, HIGHWAY_VOLUME, &plan.highway)?;
-        fade::wake(&mut nodes, gate, HIGHWAY, HIGHWAY_SCRIPT);
+        let dispatched = fade::wake(&mut nodes, gate, HIGHWAY, HIGHWAY_SCRIPT);
         let (encounter, head) = nodes.typed_call(0, "begin", 4);
         let request = save(&mut nodes, head);
         checkpoint::objective(&mut nodes, request, CONTROL, BASE, plan.highway_control, false);
         definitions.push((HIGHWAY, 1, encounter));
+        if reach == Reach::Hangar {
+            super::opening_threads::zero_shorts(&mut nodes, &mut globals, &[POSITION])?;
+            let entry = hangar::append(&mut nodes, &names, &plan.hangar, dispatched)?;
+            definitions.push((HANGAR, 1, entry));
+        }
     }
     append_scripts(&mut scripts, definitions)?;
     fade::install(root, nodes, scripts, globals);
@@ -133,20 +156,36 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     );
     assert_eq!(plan.title_waits, [30, 1, 1, 10, 110, 15]);
     let bytes = crate::tests::disc_halo2_executable();
-    verify(root, pitch, false, &bytes);
-    // Exercise the destination bytecode independently of composing the
-    // second geometry. The production writer requires the actual switch.
-    let mut linked = root.clone();
-    link(&mut linked, &program, pitch, &plan, true).unwrap();
-    verify(&linked, pitch, true, &bytes);
+    verify(root, pitch, Reach::Cave, &bytes);
+    hangar::check(&plan.hangar);
+    // Exercise each destination's bytecode without composing the extra
+    // geometry. The production writer requires both real switch rows.
+    for reach in [Reach::Highway, Reach::Hangar] {
+        let mut linked = root.clone();
+        link(&mut linked, &program, pitch, &plan, reach).unwrap();
+        verify(&linked, pitch, reach, &bytes);
+    }
+    let mut corrupt = program;
+    let script = corrupt.scripts.iter().position(|s| s.name == HANGAR).unwrap();
+    for (a, b) in [(5, 9), (31, 32), (32, 33), (39, 44), (45, 47)] {
+        corrupt.scripts[script].root.args.swap(a, b);
+        assert!(command_center(map, mission, &corrupt).is_err(), "accepted swapped Hangar calls {a}, {b}");
+        corrupt.scripts[script].root.args.swap(a, b);
+    }
 }
 
 #[cfg(test)]
-fn verify(root: &Block, pitch: i16, highway: bool, bytes: &[u8]) {
+fn verify(root: &Block, pitch: i16, reach: Reach, bytes: &[u8]) {
     use hs::vm::mock::{Policy, RecordingEngine};
     use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
     let scenario = fade::tests::decode(root);
-    assert_eq!(scenario.scripts().len(), if highway { 7 } else { 6 });
+    let highway = reach != Reach::Cave;
+    let hangar = reach == Reach::Hangar;
+    assert_eq!(scenario.scripts().len(), 6 + usize::from(highway) + usize::from(hangar));
+    assert_eq!(scenario.script(HANGAR).is_ok(), hangar);
+    if hangar {
+        assert_eq!(scenario.globals()[hangar::POS as usize].name().unwrap(), POSITION);
+    }
     assert_eq!(scenario.script(MISSION).unwrap().kind(), 0);
     assert_eq!(scenario.script(HIGHWAY).is_ok(), highway);
     assert_eq!(scenario.globals()[BASE as usize].name().unwrap(), CONTROL);
@@ -208,7 +247,12 @@ fn verify(root: &Block, pitch: i16, highway: bool, bytes: &[u8]) {
     resumed.import_state(VmState::decode(&state).unwrap()).unwrap();
     resumed.bindings.bind(
         510,
-        Box::new(|e, _| Ok(Cell::from_short(if e.game_time() >= 205 { 1 } else { 0 }))),
+        Box::new(move |e, _| Ok(Cell::from_short(match e.game_time() {
+            0..=204 => 0,
+            205..=339 => 1,
+            _ if hangar => 2,
+            _ => 1,
+        }))),
     );
     resumed.bindings.bind(
         33,
@@ -219,6 +263,14 @@ fn verify(root: &Block, pitch: i16, highway: bool, bytes: &[u8]) {
                     assert!(highway && e.game_time() >= 205);
                     e.game_time() >= 240
                 }
+                2 if hangar => (265..=280).contains(&e.game_time()),
+                145 if hangar => {
+                    assert!(e.game_time() >= 341);
+                    e.game_time() >= 375
+                }
+                3 if hangar => e.game_time() >= 405,
+                95 if hangar => e.game_time() >= 435,
+                142 if hangar => e.game_time() >= 465,
                 n => panic!("replayed volume {n} after restore"),
             }))
         }),
@@ -244,6 +296,33 @@ fn verify(root: &Block, pitch: i16, highway: bool, bytes: &[u8]) {
         assert_eq!(host.counts.get(&opcode), Some(&1), "{opcode}");
     }
     assert_eq!(host.counts.get(&258), Some(&2));
+    if hangar {
+        for tick in 331..=490 {
+            host.time = tick;
+            assert_eq!(resumed.update(&mut host), Pass::Done);
+            assert!(resumed.faults().is_empty(), "{:?}", resumed.faults());
+            if tick == 390 {
+                // Restore while waiting for the door. The entry save,
+                // regroup and door command must each remain single-shot.
+                let state = resumed.export_state().encode();
+                resumed.import_state(VmState::decode(&state).unwrap()).unwrap();
+            }
+            if matches!(tick, 339 | 360 | 390 | 420 | 450 | 490) {
+                assert_eq!(resumed.global(BASE as usize).unwrap().short(), if tick < 340 { 30 } else { 40 });
+                let expected = match tick { 420 => 1, 450 => 2, 490 => 3, _ => 0 };
+                assert_eq!(resumed.global(hangar::POS as usize).unwrap().short(), expected);
+                assert_eq!(host.counts.get(&588).copied(), Some(if tick < 375 { 4 } else { 5 }));
+                assert_eq!(host.counts.get(&31).copied().unwrap_or(0), if tick < 375 { 0 } else { 1 });
+            }
+        }
+        let regroup = host.log.iter().find(|e| e.index == 31).unwrap();
+        assert_eq!(regroup.arguments, [145, 81]);
+        let shut = host.log.iter().filter(|e| e.index == 258).next_back().unwrap();
+        // The neutral host resolves every device name to NONE.
+        assert_eq!(shut.arguments, [u32::MAX, 0]);
+        assert_eq!(shut.tick, regroup.tick);
+        assert_eq!(host.counts.get(&258), Some(&3));
+    }
     let release = host.log.iter().find(|e| e.index == 555).unwrap().tick;
     let fade = host.log.iter().find(|e| e.index == 552).unwrap();
     assert_eq!(fade.tick, release + 2);

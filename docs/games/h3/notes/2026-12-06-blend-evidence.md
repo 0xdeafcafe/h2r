@@ -76,3 +76,22 @@ Constants: c0 `g_exposure`, c12 `g_alt_exposure`, c98 `self_illum_intensity`, c9
 | 22 | `mul r0.xyz, r0.xyz, r6.xyz` | the interpolator (left out) |
 | 23 | `mul c0.x` | exposure |
 | 32 | `max oC0.xyz0, r1, r1` | alpha 0 |
+
+## 2026-12-14
+
+### Sorted structure faces
+
+Base `d88129f3d6`. Read the supplied disc's `default.xex` in the same Ghidra project. To reproduce, follow the two queue callbacks below, then the loop that reads their record at +152. Read the low three bits of the device shadow at +0x2948 before the loop.
+
+| Address | Evidence |
+|---|---|
+| 0x82162cc0–0x82162d08 | Cluster part material index × 0x24, shader reference +12, shader sort layer +0x36. Pass callback 0x8218f2c8 to 0x821634d0. |
+| 0x821631b0–0x821631f8 | Instance part queues callback 0x82182688 the same way. |
+| 0x8216352c, 0x821638c4–0x821638d0 | 164-byte record with layer at +36, callback at +152 and arguments at +156 and +160. |
+| 0x8217f860–0x8217f868 | Set raster state with argument 2. |
+| 0x825a4e88–0x825a4ea0 | `rlwimi r4,r11,0,0,28` preserves the high 29 bits of `PA_SU_SC_MODE_CNTL` and writes the low three. Value 2 selects back-face culling. |
+| 0x8217f8c4–0x8217f8e0 | Dispatch the sorted record through its callback. Cluster callback selects pass 3, mask 4 and jumps to 0x82175c68. Instance callback selects mask 4 at 0x821826d0. |
+
+In `chill.map`, cluster 7 mesh 111 part 17 has type 5, material index 13, start 2616 and count 264. Its `cit_beam` render method has sort layer 1 and blend mode 1. The source triangle list winds counter-clockwise about the vertex normals.
+
+At the standing eye (−0.060886, 25.796335, 61.520008), a ray down the slope can cross a front face and then the underside of the next panel. Only the front contributes. The additive blend still uses One and One.

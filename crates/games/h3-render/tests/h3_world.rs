@@ -92,7 +92,7 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
 /// [`draw_with`] on a level whose fog is `fog`. The triangle lies in the
 /// plane `z = 0` around the origin, the eye at the origin.
 fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2], fog: LevelFog) -> Option<[u8; 4]> {
-    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None)
+    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None, [0, 1, 2])
 }
 
 fn draw_packed(
@@ -103,6 +103,7 @@ fn draw_packed(
     lightmap_uv: [f32; 2],
     fog: LevelFog,
     pack: Option<&level_packs::texture_pack::Pack>,
+    order: [usize; 3],
 ) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
@@ -154,7 +155,8 @@ fn draw_packed(
     for (buffer, offset, bytes) in h3.frame_write(&view) {
         ctx.queue.write_buffer(&buffer, offset, &bytes);
     }
-    let vertices = [vertex(-1.0, -1.0), vertex(3.0, -1.0), vertex(-1.0, 3.0)];
+    let triangle = [vertex(-1.0, -1.0), vertex(3.0, -1.0), vertex(-1.0, 3.0)];
+    let vertices = order.map(|i| triangle[i]);
     let vbuf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: std::mem::size_of_val(&vertices) as u64,
@@ -207,6 +209,25 @@ fn draw_packed(
     let pixels = gfx::readback::read_texture(&ctx, &color, wgpu::TextureAspect::All, 4, (SIZE, SIZE));
     let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
     Some(pixels[at..at + 4].try_into().unwrap())
+}
+
+/// The two sides have identical normals and texels. Only winding can
+/// suppress the second contribution from an additive sheet.
+#[test]
+fn h3_world_additive_sheet_lights_only_its_front() {
+    let b = bundle(&[SH], 1);
+    let m = maps([Curve::Linear; 2]);
+    let shader = Halo3Shader {
+        page: Some(0),
+        blend_mode: h3_tags::shader::BlendMode::ADDITIVE,
+        albedo_color: [1.0; 4],
+        layers: vec![standard(false, 0.85, KEYS.map(Some))],
+        ..Default::default()
+    };
+    let Some(front) = draw(shader.clone(), Some(&b), &m) else { return };
+    assert!(front[..3].iter().any(|&v| v > 0), "front face should light the target");
+    let back = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, None, [0, 2, 1]).unwrap();
+    assert_eq!(&back[..3], &[0; 3], "back face should leave the target clear");
 }
 
 fn unit(c: [u8; 4]) -> [f32; 3] {
@@ -320,7 +341,7 @@ fn h3_world_phong_blends_two_probes_at_the_last_authored_mip() {
         ..Default::default()
     };
     let m = maps([Curve::Linear; 2]);
-    let Some([r, g, b, _]) = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack))
+    let Some([r, g, b, _]) = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2])
         else { return };
     assert!(r > 20 && b > 20 && g <= 1 && r.abs_diff(b) <= 1, "reflection RGB {r}, {g}, {b}");
 }

@@ -29,6 +29,51 @@ fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
 }
 
 #[test]
+fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let k = built(Game::Halo3, "levels\\missing", 1).tag.key;
+    store.record_error("guardian", &k, "missing texture").unwrap();
+    store.record_error("other", &k, "unrelated").unwrap();
+    let mut actor = MapReport { stem: "shared-cast".into(), ..MapReport::default() };
+    actor.level.unmapped.push((k.clone(), "missing rig".into()));
+    let mut fresh = Summary { maps: vec![], shared: vec![actor] };
+    assert!(fresh.check_complete().is_err());
+    cast_diagnostics(&mut store, &mut fresh.shared, true).unwrap();
+    store.commit().unwrap();
+    drop(store);
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let hit = MapReport::cached(&store, "guardian");
+    assert!(hit.skipped && hit.line().contains("1 unresolved"));
+    assert_eq!(hit.errors, [(k.clone(), "missing texture".into())]);
+    let mut cached = Summary { maps: vec![hit], shared: Vec::new() };
+    cast_diagnostics(&mut store, &mut cached.shared, false).unwrap();
+    assert_eq!(cached.rejection_count(), 2);
+    let why = cached.check_complete().unwrap_err().to_string();
+    assert!(why.contains("guardian") && why.contains("shared-cast") && !why.contains("other"), "{why}");
+    store.clear_level_errors("guardian");
+    cast_diagnostics(&mut store, &mut Vec::new(), true).unwrap();
+    let mut clean = Summary { maps: vec![MapReport::cached(&store, "guardian")], shared: vec![] };
+    cast_diagnostics(&mut store, &mut clean.shared, false).unwrap();
+    clean.check_complete().unwrap();
+    assert!(store.is_errored_in("other", &k));
+}
+
+#[test]
+fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
+    let mut entered = MapReport { stem: "chill".into(), ..MapReport::default() };
+    entered.level.entered = true;
+    let k = built(Game::Halo3, "levels\\bad", 1).tag.key;
+    entered.errors.push((k.clone(), "bitmap".into()));
+    entered.level.unmapped.push((k, "placement".into()));
+    let failed = MapReport { stem: "missing".into(), failed: Some("bad map".into()), ..MapReport::default() };
+    let sum = Summary { maps: vec![entered, failed], shared: vec![] };
+    let why = sum.check_complete().unwrap_err().to_string();
+    assert!(why.contains("chill: 2 unresolved") && why.contains("missing: not imported: bad map"), "{why}");
+    Summary::default().check_complete().unwrap();
+}
+
+#[test]
 fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
