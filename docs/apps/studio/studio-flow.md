@@ -208,8 +208,8 @@ unsaved: ..."), since Discard drops that tool only and asks again.
 
 ### Unsaved edits at every exit
 
-Quit, Restart, another map, another source, **Close** on the scenario and
-Open all ask one list (`app/pending_edits.rs`, drawn by
+Quit, Restart, another map, another source, **Close** on the scenario,
+Open and another font in the Font editor all ask one list (`app/pending_edits.rs`, drawn by
 `ui/pending_edits.rs`) of what they would drop:
 
 | Row | Exit (Quit, Restart) | Map change, Close, Open | Save all | Discard |
@@ -218,7 +218,8 @@ Open all ask one list (`app/pending_edits.rs`, drawn by
 | String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group | drops the group |
 | Environment (the time of day differs from the saved doc) | yes | yes | Save environment | Revert |
 | A water height typed and not entered | yes | yes | enters it | drops it |
-| A variant, the rules script, a skull set, a campaign, Firefight or Siege, pixels, a font, a pose, an animation, shader overrides, a HaloScript draft | yes | no (they outlive the map) | saved in its own editor: the row says so | goes with the exit |
+| A variant, the rules script, a skull set, a campaign, Firefight or Siege, pixels, a pose, an animation, shader overrides, a HaloScript draft | yes | no (they outlive the map) | saved in its own editor: the row says so | goes with the exit |
+| The open font (`Font · name`) | yes | no; another font asks about it alone ([fonts.md](fonts.md)) | written to its output file; with none the row says so | goes with the exit or the other font |
 
 Each row has **Review**, which cancels the action and brings the row's
 editor forward. **Save all** saves what it can; a row whose save fails
