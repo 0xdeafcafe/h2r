@@ -90,7 +90,7 @@ elements:
     font: hud
     justify: centre
     longest: "Release crouch"
-    at: {anchor: centre, full: [0, -204]}
+    at: {anchor: centre, full: [0, -120]}
   - id: sbr.tag
     kind: navpoint
     longest: "999"
