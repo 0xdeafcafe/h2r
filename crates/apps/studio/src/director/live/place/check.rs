@@ -117,6 +117,93 @@ impl World<'_> {
         Ok(forward.max(backward))
     }
 
+    // Clip the whole segment against each expanded solid. A thin rib or a
+    // lamp between two probes must still block the passage. Enclose the
+    // full rise between adjoining terrain rows in the vertical interval.
+    fn sweep_clear(&self, from: Point, to: Point, radius: f32, height: f32) -> Result<(), String> {
+        let bottom = from[2].min(to[2]) + 0.12;
+        let top = from[2].max(to[2]) + 0.12 + height;
+        for hull in &self.solids {
+            let (mut enter, mut leave) = (0f32, 1f32);
+            let hit = hull.planes.iter().all(|&[a, b, c, d]| {
+                let z = if c < 0. { top } else { bottom };
+                let start = a * from[0] + b * from[1] + c * z - d - radius * a.hypot(b);
+                let delta = a * (to[0] - from[0]) + b * (to[1] - from[1]);
+                if delta < 0. {
+                    enter = enter.max(-start / delta);
+                } else if delta > 0. {
+                    leave = leave.min(-start / delta);
+                } else {
+                    return start <= 0.;
+                }
+                enter <= leave
+            });
+            if hit {
+                return Err(format!("blocked route between {from:?} and {to:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    fn fork(
+        &self,
+        place: &Place,
+        alternative: &[Point],
+        linked: bool,
+    ) -> Result<Option<Value>, String> {
+        let x = place.yard[0] - 96. + super::ground::CROSSING;
+        let landing = |line: &[Point]| -> Result<Point, String> {
+            let mut last = None;
+            let mut turn = None;
+            for pair in line.windows(2).take_while(|p| p[0][0] < place.yard[0]) {
+                let [a, b] = [pair[0], pair[1]];
+                // Every four-unit driver chord crosses eight half-unit rows.
+                for step in 0..8 {
+                    let t = step as f32 / 8.;
+                    let u = a[0] + t * (b[0] - a[0]);
+                    let v = a[1] + t * (b[1] - a[1]);
+                    let point = [u, v, self.z(u, v)?];
+                    if let Some(prev) = last {
+                        self.sweep_clear(prev, point, 1.5, 2.5)?;
+                    }
+                    last = Some(point);
+                    if u == x {
+                        turn = Some(point);
+                    }
+                }
+            }
+            self.sweep_clear(last.ok_or("missing fork approach")?, place.yard, 1.5, 2.5)?;
+            turn.ok_or_else(|| format!("missing fork landing at {x}"))
+        };
+        let mut ends = [landing(&place.waypoints)?, landing(alternative)?];
+        ends.sort_by(|a, b| b[2].total_cmp(&a[2]));
+        let [rim, wash] = ends;
+        if rim[2] <= super::BED || wash[2] >= super::BED || rim[2] - wash[2] < 2. {
+            return Err(format!("missing rim or wash at {x}"));
+        }
+        if !linked {
+            return Ok(None);
+        }
+        // This walk runs along a mesh edge. Include every vertex between
+        // the actual wheel centres so even one bad tread fails the grade.
+        let mut walk = vec![rim];
+        let dir = (wash[1] - rim[1]).signum();
+        let mut row = (rim[1] * dir * 2.).floor() as i32 + 1;
+        while (row as f32) < wash[1] * dir * 2. {
+            let y = row as f32 * dir * 0.5;
+            walk.push([x, y, self.z(x, y)?]);
+            row += 1;
+        }
+        walk.push(wash);
+        let grade = self.walk_both_ways(&walk, ["crosslink to wash", "crosslink to rim"])?;
+        for pair in walk.windows(2) {
+            self.sweep_clear(pair[0], pair[1], 0.55, 1.6)?;
+        }
+        Ok(Some(
+            json!({"waypoints": walk, "max_grade_deg": grade, "reversible": true}),
+        ))
+    }
+
     fn crown_walk(&self, high: &[Point], low: &[Point]) -> Result<Vec<Point>, String> {
         use super::ground::{HIGH_TURN, LOW_TURN};
         let road_y = |line: &[Point], x| {
@@ -305,7 +392,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         world.clear([x + 5., y, z], 2., 2.5)?;
         (Some(route), Some(front.max(east)))
     };
-    Ok(json!({
+    let mut checks = json!({
         "seams": seams,
         "max_grade_deg": main.max(alternate),
         "max_walk_grade_deg": max_walk_grade_deg,
@@ -314,7 +401,13 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "crown_walk": crown,
         "east_return": escape,
         "exit_sealed": !world.gate.is_empty(),
-    }))
+    });
+    if let Some(shape) = place.shape
+        && let Some(walk) = world.fork(place, alternative, shape[6] >= 128)?
+    {
+        checks["crosslink"] = walk;
+    }
+    Ok(checks)
 }
 
 /// Equality of the complete edge, including both shoulders, lets any
@@ -336,6 +429,23 @@ fn edge(p: &Place, east: bool) -> Vec<u32> {
         out.extend((0..65).map(|j| patch.z(if east { 64 } else { 0 }, j).to_bits()));
     }
     out
+}
+
+/// Compare complete quantised ports, including the two copies of each
+/// patch junction. Identical profiles alone do not prove adjacency.
+pub(in crate::director::live) fn seam(previous: &Place, next: &Place) -> Result<(), String> {
+    let x = previous.exit[0];
+    let east = edge(previous, true);
+    if previous.gate.is_empty()
+        || next.waypoints.first() != Some(&previous.exit)
+        || next.alternative.first() != Some(&previous.exit)
+        || next.entry[0] != x + 8.
+        || east.len() != 6 * 65
+        || east != edge(next, false)
+    {
+        return Err(format!("open or nonadjacent Incursion seam at {x}"));
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -392,6 +502,7 @@ fn sweep_slot(index: u32) -> Result<Slot, String> {
                             approach,
                             scale,
                             exit: Exit::Tunnel,
+                            shape: None,
                         },
                     );
                     // Exit style controls the overhead kit alone. Both

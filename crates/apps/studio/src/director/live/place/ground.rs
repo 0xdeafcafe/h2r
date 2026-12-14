@@ -1,6 +1,6 @@
 //! Solve both lines and their shoulders in the same local coordinates used
 //! by the driver and the geometry. At a boundary the profile is independent
-//! of all five choices in the model's proposal.
+//! of the model's proposal.
 
 use super::{Approach, BED, Kind, Layout, MAX_INDEX, Patch, Point};
 use crate::director::{
@@ -8,6 +8,9 @@ use crate::director::{
     terrain::{CELLS, SAMPLES, Z_UNITS},
 };
 use forge_shapes::noise::{fbm, value};
+
+mod fork;
+pub(super) use fork::CROSSING;
 
 fn ease(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
@@ -74,6 +77,9 @@ impl Layout {
                 + fork * if alternative { -3. } else { 5. };
             fork * if alternative { -28. } else { 24. }
         } else if u <= 96. {
+            if let Some(shape) = self.design.shape {
+                return self.fork_line(u, alternative, shape);
+            }
             let switchback = self.design.approach == Approach::Switchback;
             if alternative != switchback {
                 -self.side() * self.depth() * 0.8 * window(u, 10., 44., 58., 96.)
@@ -118,6 +124,10 @@ impl Layout {
                 }
             }
         };
+        let shape = match self.design.shape {
+            Some(bytes) => fork::skyline(bytes, v, along, shape),
+            None => shape,
+        };
         // All proposals share a world-space profile at the ports.
         let interior = window(u, 0., 32., self.len - 62., self.len);
         22. + (shape - 22.) * interior
@@ -130,6 +140,11 @@ impl Layout {
         let dist = (y - a).abs().min((y - b).abs());
         let lane = if a == b {
             za
+        } else if self.design.shape.is_some() {
+            let span = (a - b).abs();
+            let track = (0.4 * span).min(4.5);
+            let run = (y - b) * (a - b).signum();
+            zb + (za - zb) * ease((run - track) / (span - 2. * track))
         } else {
             // Where a high and a low road converge, grade the strip between
             // them as well. A nearest-line step would cut a vertical seam.
@@ -237,9 +252,11 @@ impl Layout {
             }
             // Cut a low sloping stone footing beneath the junction
             // landmark so the yard is visible either side of it.
-            let between = (y - (a + b) * 0.5).abs();
-            splitter = window(u, 22., 36., 49., 62.) * (1. - ease((between - 3.) / 6.));
-            floor += splitter * (2.7 + stone + ease((u + 2. * stone - 39.) / 2.));
+            if self.design.shape.is_none() {
+                let between = (y - (a + b) * 0.5).abs();
+                splitter = window(u, 22., 36., 49., 62.) * (1. - ease((between - 3.) / 6.));
+                floor += splitter * (2.7 + stone + ease((u + 2. * stone - 39.) / 2.));
+            }
         }
         // Sink the shoulders into the land on a broken line. The wheel
         // envelope remains flat through the entire split.
@@ -249,6 +266,23 @@ impl Layout {
             5.5
         };
         floor += (lane - floor) * (1. - ease((dist - width) / 6.));
+        let mut crossing = 0.;
+        if let Some(shape) = self.design.shape
+            && u <= 88.
+        {
+            (splitter, crossing) =
+                fork::median(shape, u, y, [x, a, za], [x, b, zb], stone, &mut floor);
+            // Return the station bank to grade beneath the kiosk. Leave
+            // the wash and the whole width of both wheel tracks alone.
+            let booth = if self.design.approach == Approach::Switchback {
+                15.
+            } else {
+                9.
+            };
+            let bank =
+                window(u, 55., 58., 66., 68.) * window(self.side() * y - booth, -4.5, -2., 6., 8.);
+            floor += (BED - floor) * bank;
+        }
         if self.index == 0 {
             floor = crown_walk(u, y, floor, za, zb);
             // Backstop behind the pad, with no lip under the spawn.
@@ -265,6 +299,10 @@ impl Layout {
         };
         let start = if self.index == 0 {
             0.
+        } else if self.design.shape.is_some() {
+            // End the throat before the earliest diverging wheel tracks
+            // reach its sides. Keep the port itself identical.
+            1. - ease(u / 16.)
         } else {
             1. - ease(u / 26.)
         };
@@ -316,7 +354,9 @@ impl Layout {
         // Carry the worn earth through the yard between the inset lane
         // markers. The foot crossing and loading bays retain hard paving.
         let paving = ease((y.abs() - 2.5) / 0.8).max(window(u, 90., 94., 98., 102.));
-        let mut road = (apron * paving * 0.92).max(throat * (1. - shoulder));
+        let mut road = (apron * paving * 0.92)
+            .max(throat * (1. - shoulder))
+            .max(crossing);
         if self.index == 0 {
             // The live plate clears the starter grid by four height
             // quanta, with a shallow transition at all four edges.

@@ -88,6 +88,7 @@ fn revising_a_destination_keeps_the_port_but_changes_both_approaches_and_the_lan
         approach: Approach::Switchback,
         scale: Scale::Wide,
         exit: Exit::Pass,
+        shape: None,
     };
     let replacement = build(1, &choice).unwrap();
     shared_port(&origin, &initial);
@@ -290,4 +291,158 @@ fn native_corridor_requires_real_support_and_headroom_even_with_unchanged_marker
     p.instances.pop();
     p.instances.remove(walk);
     assert!(native::verify(&p).unwrap_err().contains("missing support"));
+}
+
+#[test]
+fn legacy_design_wire_format_and_shape_domain() {
+    let legacy = json!({"kind":"freight","side":"north","approach":"split","scale":"compact","exit":"tunnel"});
+    let design: Design = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(design.shape, None);
+    assert_eq!(json!(design), legacy);
+    for shape in [
+        json!([0, 0, 0, 0, 0, 0, 0]),
+        json!([0, 0, 0, 0, -1, 0, 0, 0]),
+        json!([0, 0, 0, 0, 0, 0, 0, 256]),
+    ] {
+        assert!(serde_json::from_value::<Design>(json!({"shape":shape})).is_err());
+    }
+}
+
+#[test]
+fn fork_controls_move_distinct_roads_grades_and_skyline_breaks() {
+    let layout = |shape| {
+        Layout::destination(
+            1,
+            Design {
+                shape: Some(shape),
+                ..Design::default()
+            },
+        )
+    };
+    let base = layout([0; 8]);
+    let vary = |axis: usize| {
+        let mut shape = [0; 8];
+        shape[axis] = 255;
+        layout(shape)
+    };
+    let inner = base.line(44., false);
+    let rim = base.line(44., true);
+    assert_eq!(vary(0).line(44., false), inner);
+    assert_eq!(vary(1).line(44., true), rim);
+    assert!(vary(0).line(44., true)[1] < rim[1] - 8.);
+    assert!(vary(1).line(44., false)[1] > inner[1] + 3.);
+    for alt in [false, true] {
+        assert_ne!(vary(2).line(24., alt)[1], base.line(24., alt)[1]);
+        assert_eq!(vary(2).line(44., alt), base.line(44., alt));
+        assert_eq!(vary(3).line(44., alt)[..2], base.line(44., alt)[..2]);
+    }
+    assert!(vary(3).line(44., true)[2] > rim[2] + 1.);
+    assert!(vary(3).line(44., false)[2] < inner[2] - 0.9);
+    for axis in [4, 5] {
+        let other = vary(axis);
+        assert!((32..160).any(|x| {
+            (base.ground_height(x as f32, 90.) - other.ground_height(x as f32, 90.)).abs() > 5.
+        }));
+    }
+}
+
+#[test]
+fn shaped_journey_checks_extremes_joins_and_reversible_cuts() {
+    let mut previous = canyon().unwrap();
+    for (index, shape, kind, side, approach, scale) in [
+        (
+            1,
+            [0; 8],
+            Kind::Freight,
+            Side::North,
+            Approach::Split,
+            Scale::Compact,
+        ),
+        (
+            2,
+            [255; 8],
+            Kind::Shore,
+            Side::South,
+            Approach::Switchback,
+            Scale::Wide,
+        ),
+        (
+            3,
+            [0, 0, 255, 255, 255, 0, 128, 85],
+            Kind::Landing,
+            Side::North,
+            Approach::Split,
+            Scale::Wide,
+        ),
+        (
+            4,
+            [255, 255, 0, 255, 0, 255, 127, 170],
+            Kind::Freight,
+            Side::South,
+            Approach::Split,
+            Scale::Compact,
+        ),
+    ] {
+        let design = Design {
+            shape: Some(shape),
+            kind,
+            side,
+            approach,
+            scale,
+            ..Design::default()
+        };
+        let mut place = build(index, &design).unwrap_or_else(|e| panic!("{design:?}: {e}"));
+        seam(&previous, &place).unwrap();
+        assert!(seam(&place, &previous).is_err());
+        let edge = &mut place.patches[0].heights[0];
+        *edge += 1;
+        assert!(seam(&previous, &place).is_err());
+        place.patches[0].heights[0] -= 1;
+        let checks = &place.report["checks"];
+        assert_eq!(checks["exit_sealed"], index < MAX_INDEX);
+        assert_eq!(checks["native_corridor"]["return"], json!([3, 2, 1, 0]));
+        let grade = checks["max_grade_deg"].as_f64().unwrap();
+        assert!(grade > 0. && grade <= 15.);
+        if shape[6] >= 128 {
+            let crossing = &checks["crosslink"];
+            assert_eq!(crossing["reversible"], true);
+            assert!(crossing["max_grade_deg"].as_f64().unwrap() <= 15.);
+            let walk: Vec<Point> = serde_json::from_value(crossing["waypoints"].clone()).unwrap();
+            let mut ends = [place.waypoints[13], place.alternative[13]];
+            ends.sort_by(|a, b| b[2].total_cmp(&a[2]));
+            for (p, end) in [walk[0], *walk.last().unwrap()].into_iter().zip(ends) {
+                assert_eq!(p[..2], end[..2]);
+                assert!((p[2] - end[2]).abs() < 0.002);
+            }
+            assert!(
+                walk.windows(2)
+                    .all(|p| p[0][0] == p[1][0] && (p[0][1] - p[1][1]).abs() <= 0.5)
+            );
+        } else {
+            assert!(checks.get("crosslink").is_none());
+        }
+        previous = place;
+    }
+}
+
+#[test]
+fn link_bit_cuts_real_rock_and_a_broken_tread_refuses_the_place() {
+    let mut design = Design {
+        shape: Some([0, 0, 0, 255, 0, 0, 127, 255]),
+        ..Design::default()
+    };
+    let closed = Layout::destination(1, design);
+    let mut shape = design.shape.unwrap();
+    shape[6] = 255;
+    design.shape = Some(shape);
+    let open = Layout::destination(1, design);
+    let x = ground::CROSSING;
+    assert!(closed.ground_height(x, -10.) > open.ground_height(x, -10.) + 3.);
+    let mut place = open.solve().unwrap();
+    // Single interior vertex on the foot cut. Both drives and all patch
+    // seams remain intact, so the crosslink check must catch this.
+    let patch = place.patches.iter_mut().find(|p| p.at == [8, -1]).unwrap();
+    patch.heights[44 * 65 + 40] += 256;
+    let err = check::verify(&place, &place.alternative).unwrap_err();
+    assert!(err.contains("crosslink to wash: route grade"), "{err}");
 }

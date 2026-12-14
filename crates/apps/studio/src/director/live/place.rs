@@ -25,16 +25,19 @@ const DECK: f32 = BED + 3.5;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Design {
-    kind: Kind,
-    side: Side,
-    approach: Approach,
-    scale: Scale,
-    exit: Exit,
+    pub(super) kind: Kind,
+    pub(super) side: Side,
+    pub(super) approach: Approach,
+    pub(super) scale: Scale,
+    pub(super) exit: Exit,
+    /// Outer span, inner bend, timing, elevation, relief, cut, crosslink, vault.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) shape: Option<[u8; 8]>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub(super) enum Kind {
     #[default]
     Freight,
     Shore,
@@ -42,28 +45,28 @@ enum Kind {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Side {
+pub(super) enum Side {
     #[default]
     North,
     South,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Approach {
+pub(super) enum Approach {
     #[default]
     Split,
     Switchback,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Scale {
+pub(super) enum Scale {
     #[default]
     Compact,
     Wide,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Exit {
+pub(super) enum Exit {
     #[default]
     Tunnel,
     Pass,
@@ -81,7 +84,8 @@ pub(super) struct Place {
     pub exit: Point,
     pub arrivals: Vec<Point>,
     pub waypoints: Vec<Point>,
-    alternative: Vec<Point>,
+    pub(super) alternative: Vec<Point>,
+    shape: Option<[u8; 8]>,
     pub to_deck: Vec<Point>,
     pub report: Value,
 }
@@ -147,6 +151,9 @@ impl Layout {
         let canyon = self.index == 0;
         let terminal = self.index == MAX_INDEX;
         let (instances, gate) = self.structures(&patches)?;
+        if gate.is_empty() != terminal {
+            return Err("incorrect gate for slot".into());
+        }
         let x = self.x;
         let y = self.side() * self.depth();
         let yard = if canyon {
@@ -207,6 +214,7 @@ impl Layout {
             arrivals,
             waypoints,
             alternative,
+            shape: self.design.shape,
             to_deck,
             report: Value::Null,
         };
@@ -226,7 +234,7 @@ impl Layout {
     }
 }
 
-pub(super) use check::sweep;
+pub(super) use check::{seam, sweep};
 
 #[cfg(test)]
 mod tests;
