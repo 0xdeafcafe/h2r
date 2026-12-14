@@ -233,6 +233,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     MEDIUM_FONT.with(|f| f.set(Some(medium)));
     BOLD_FONT.with(|f| f.set(Some(bold)));
     CAPTION_FONT.with(|f| f.set(Some(caption)));
+    TITLE_FONT.with(|f| f.set(Some(title)));
     ICON_FONT.with(|f| f.set(Some(icons)));
     Fonts {
         terminal,
@@ -258,6 +259,8 @@ thread_local! {
     static BOLD_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The caption font the row notes and key caps draw in.
     static CAPTION_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
+    /// The SemiBold 16 font of a page header's title, set by [`load_fonts`].
+    static TITLE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The screen x the next [`tree_node`] labels are cut at
     /// ([`tree_label_clip`]).
     static TREE_CLIP: Cell<Option<f32>> = const { Cell::new(None) };
@@ -2770,6 +2773,9 @@ pub fn fold_count(ui: &Ui, label: &str, count: usize, default_open: bool) -> boo
 
 fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> bool {
     let x = ui.cursor_screen_pos()[0];
+    let right = x + ui.content_region_avail()[0];
+    let count_text = count.map(thousands);
+    let count_w = count_text.as_deref().map_or(0.0, |n| ui.calc_text_size(n)[0] + 6.0);
     push_colour(StyleColor::Text, rgba(0, 0, 0, 0.0));
     push_colour(StyleColor::Header, rgba(0, 0, 0, 0.0));
     push_colour(StyleColor::HeaderHovered, HOVER);
@@ -2787,17 +2793,22 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     pop_colours(4);
     let [_, y0] = ui.item_rect_min();
     let y1 = ui.item_rect_max()[1];
-    let text = shown(label);
+    let whole = shown(label);
+    // A title too long for the row is cut, its count kept, and whole on hover.
+    let text = fit(ui, whole, (right - x - 20.0 - count_w).max(1.0));
+    if text != whole {
+        ui.set_item_tooltip(whole);
+    }
     let ty = text_top(ui, y0, y1 - y0);
-    let tw = ui.calc_text_size(text)[0];
+    let tw = ui.calc_text_size(&text)[0];
     {
         let dl = paint();
         chevron_on(&dl, [x + 8.0, (y0 + y1) * 0.5], if open { Chevron::Down } else { Chevron::Right }, 6.0, DIM);
-        dl.add_text([x + 20.0, ty], ink(TEXT), text);
+        dl.add_text([x + 20.0, ty], ink(TEXT), &text);
     }
     drop(bold);
-    if let Some(n) = count {
-        paint().add_text([x + 20.0 + tw + 6.0, ty], ink(FAINT), thousands(n));
+    if let Some(n) = count_text {
+        paint().add_text([x + 20.0 + tw + 6.0, ty], ink(FAINT), n);
     }
     open
 }
@@ -3304,6 +3315,22 @@ pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
 /// lives: a glyph at 16 in an icon button or a toast. Before [`load_fonts`] has run it scales the current font.
 pub fn icon_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
     ui.push_font_with_size(ICON_FONT.with(Cell::get), size)
+}
+
+/// Push the title font (SemiBold 16) while the token lives: a page
+/// header's title. `None`, and the current font, before [`load_fonts`].
+pub(crate) fn push_title(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    TITLE_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
+/// Push the bold font (SemiBold 13) while the token lives.
+pub(crate) fn push_bold(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    BOLD_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
+/// Push the caption font (12) while the token lives.
+pub(crate) fn push_caption(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
 /// [`panel_body_above`] for a list of rows `row_h` apart: its height is
