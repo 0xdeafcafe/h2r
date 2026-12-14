@@ -654,7 +654,7 @@ impl Sandbox {
                     let key = key(file, &row, "weap", path)?;
                     under(&row, &key)?;
                     roles.insert(role.clone(), Row::Tag(Pick {
-                        key, precision: None, variant: None, also: Vec::new(),
+                        key, precision: None, hud_role: None, variant: None, also: Vec::new(),
                     }));
                 }
             }
