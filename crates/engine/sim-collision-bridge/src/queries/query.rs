@@ -29,6 +29,22 @@ const DEFAULT_MATERIAL: u32 = 0x0047_d8e0;
 const BSP_SIDES: u32 = 3 << 23;
 const FIRST_HIT: u32 = 1 << 28;
 const RELOCATE: u32 = 1 << 29;
+/// The flags' pathfinding bit: the caller wants ground the AI can name a
+/// sector for, so the instance filter `0x1689b0` passes every placement the
+/// pathfinding data has no row for (`instance::accepts`). The image's one
+/// constant with it is `0x84000d`, the flags of the three place lookups
+/// (`0xdf880`, `0xf1070`, `0x26d100`) and of five biped probes.
+const PATHFINDING: u32 = 1 << 18;
+/// What the cast beneath a live hit leaves out: liquids, objects (bit 3 and
+/// the type bits J adds for it) and the relocation.
+const BENEATH_OFF: u32 = 2 | 8 | 0x1fff0 | RELOCATE;
+/// How far above a live hit the cast beneath it starts, so a level surface
+/// the live one lies on is in front of the start, not behind it.
+const BENEATH_LIFT: f32 = 1.0 / 64.0;
+/// How far down the cast beneath a live hit reaches: the span of a patch's
+/// samples (`u16::MAX / Z_UNITS`, a hair under 128 wu), the most a patch's
+/// surface can stand above the lowest height it can hold.
+const BENEATH_REACH: f32 = 128.0;
 const RECORD_SIZE: usize = 0x5c;
 
 #[derive(Clone, Copy, Debug)]
@@ -200,7 +216,9 @@ impl Record {
     }
 
     /// An extra hit as a structure hit with no surface: type 1, the
-    /// fraction, `material` (the default's), the plane, no leaf or surface.
+    /// fraction, `material` (the default's), the plane, no leaf or surface,
+    /// and none of the words a liquid, an instance or an object farther
+    /// along the segment left (`+0x38`, `+0x3c`, `+0x40`).
     fn write_extra(&mut self, hit: &HullHit, material: u16) {
         self.put(0, 1);
         self.put(4, hit.fraction.to_bits());
@@ -208,11 +226,27 @@ impl Record {
         for (i, x) in hit.plane.into_iter().enumerate() {
             self.put(0x28 + 4 * i as u32, x.to_bits());
         }
+        for offset in [0x38, 0x3c, 0x40] {
+            self.put(offset, NONE);
+        }
         self.put(0x4c, NONE);
         self.put(0x50, NONE);
         self.put(0x54, 0);
         self.store(0x58, &[0, 0]);
         self.store(0x5a, &0xffffu16.to_le_bytes());
+    }
+
+    /// The pathfinding keys of `level`'s hit, taken by a live hit that lies
+    /// over it: the instance placement (`+0x3c`) and the surface (`+0x50`),
+    /// the two words `0x1fa3a0` names a sector from when the hit is on no
+    /// object. Whether `level` hit.
+    fn carry_keys(&mut self, level: &Record) -> bool {
+        if level.word(0) == 0 {
+            return false;
+        }
+        self.put(0x3c, level.word(0x3c));
+        self.put(0x50, level.word(0x50));
+        true
     }
 
     fn set_position(&mut self, pos: [u32; 3]) {
@@ -270,6 +304,41 @@ fn nearest(hull: Option<HullHit>, patch: Option<HullHit>) -> Option<HullHit> {
     match (hull, patch) {
         (Some(h), Some(p)) => Some(if p.fraction < h.fraction { p } else { h }),
         (h, p) => h.or(p),
+    }
+}
+
+/// The segment that looks for the level under a live hit at `at`: straight
+/// down from [`BENEATH_LIFT`] above it for [`BENEATH_REACH`], with the
+/// query's own flags less [`BENEATH_OFF`].
+fn beneath_ray(ray: &Ray, at: [f32; 3]) -> Ray {
+    Ray {
+        start: [at[0], at[1], at[2] + BENEATH_LIFT].map(f32::to_bits),
+        delta: [0.0, 0.0, -(BENEATH_REACH + BENEATH_LIFT)].map(f32::to_bits),
+        flags: ray.flags & !BENEATH_OFF,
+        ignore: ray.ignore,
+    }
+}
+
+/// A live hit of a pathfinding cast ([`PATHFINDING`]) takes the keys of the
+/// level beneath it, so the sector lookup `0x1fa3a0` its caller makes next
+/// answers the sector under the live ground and not none
+/// (docs/engine/sim-collision/collision-queries.md, "Extra hulls"). The
+/// level is asked again with the extra arm off, from the hit's position
+/// (`record` words `+8`) down ([`beneath_ray`]); its marks, its flags and
+/// its floating-point state are dropped with its plan. A cast that hits
+/// nothing or declines leaves the keys none, as a live hit over no level
+/// has them.
+fn beneath(
+    cpu: &CpuAbi,
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    ray: &Ray,
+    record: &mut Record,
+) {
+    let at = std::array::from_fn(|i| f32::from_bits(record.word(8 + 4 * i)));
+    let down = beneath_ray(ray, at);
+    if let Ok(level) = plan_with(cpu, g, world, down, Record([0; RECORD_SIZE]), false) {
+        record.carry_keys(&level.record);
     }
 }
 
@@ -419,6 +488,9 @@ fn plan_with(
     }
     let extra = live && ray.flags & 1 != 0 && extra_hit(&Read(&*g, (0, 0)), &ray, &mut record)?;
     record.set_position(ray.position(&mut env, record.word(4))?);
+    if extra && ray.flags & PATHFINDING != 0 {
+        beneath(cpu, g, world, &ray, &mut record);
+    }
     if ray.flags & RELOCATE != 0 && record.word(0) != 0 && !extra {
         relocate::nudge(&mut env, g, world, ray, structure, index, hit_bsp, &mut record)?;
     }
@@ -565,7 +637,14 @@ mod extra_tests {
             fraction: 0.25,
             plane: [0.0, 0.5, 1.0, 2.0],
         };
+        // An object farther along the segment had written its words first.
+        for offset in [0x38, 0x3c, 0x40] {
+            r.put(offset, 7);
+        }
         r.write_extra(&h, 0x1234);
+        for offset in [0x38, 0x3c, 0x40] {
+            assert_eq!(r.word(offset), NONE, "+{offset:#x}");
+        }
         assert_eq!(r.word(0), 1);
         assert_eq!(r.word(4), 0.25f32.to_bits());
         assert_eq!(r.half(0x24), 0x1234);
@@ -577,6 +656,80 @@ mod extra_tests {
         assert_eq!(r.word(0x54), 0);
         assert_eq!(&r.0[0x58..0x5a], &[0, 0]);
         assert_eq!(r.half(0x5a), 0xffff);
+    }
+
+    /// The image's flags for a place lookup (`0xdf880`, `0xf1070`, `0x26d100`).
+    const PLACE: u32 = 0x0084_000d;
+
+    #[test]
+    fn the_place_lookups_flags_carry_the_pathfinding_bit() {
+        assert_ne!(PLACE & PATHFINDING, 0);
+        // The biped's other flags (`0x800001`, a ground surface with flag
+        // bit 0) and a plain structure cast do not.
+        assert_eq!(0x0080_0001 & PATHFINDING, 0);
+        assert_eq!(1 & PATHFINDING, 0);
+    }
+
+    #[test]
+    fn the_cast_beneath_goes_straight_down_from_just_above_the_hit() {
+        let ray = Ray {
+            start: [3.0f32, 4.0, 9.0].map(f32::to_bits),
+            // A biped's cast along its support normal is not vertical.
+            delta: [0.5f32, 0.0, -2.0].map(f32::to_bits),
+            flags: PLACE | BSP_SIDES | 0x1fff0 | RELOCATE,
+            ignore: [5, u32::MAX],
+        };
+        let down = beneath_ray(&ray, [3.25, 4.0, 8.0]);
+        assert_eq!(down.start.map(f32::from_bits), [3.25, 4.0, 8.0 + BENEATH_LIFT]);
+        assert_eq!(down.delta.map(f32::from_bits), [0.0, 0.0, -(BENEATH_REACH + BENEATH_LIFT)]);
+        // The level and its instances, on the sides and with the
+        // pathfinding filter the query had: no liquid, object or nudge.
+        assert_eq!(down.flags, 1 | 4 | PATHFINDING | BSP_SIDES);
+        assert_eq!(down.ignore, ray.ignore);
+        // It ends a patch's whole height span under the hit.
+        let end = f32::from_bits(down.start[2]) + f32::from_bits(down.delta[2]);
+        assert_eq!(end, 8.0 - BENEATH_REACH);
+        assert!(BENEATH_REACH >= f32::from(u16::MAX) / sim_collision::patches::Z_UNITS);
+    }
+
+    #[test]
+    fn a_live_hit_takes_the_surface_and_the_placement_of_the_level_beneath() {
+        let live = HullHit {
+            fraction: 0.25,
+            plane: [0.0, 0.0, 1.0, 8.0],
+        };
+        let mut r = Record([0; RECORD_SIZE]);
+        r.write_extra(&live, 0x1234);
+        r.set_position([3.0f32, 4.0, 8.0].map(f32::to_bits));
+        let before = r.0;
+
+        // The level missed: the keys stay none.
+        let mut miss = Record([0; RECORD_SIZE]);
+        miss.put(0x3c, 9);
+        miss.put(0x50, 77);
+        assert!(!r.carry_keys(&miss));
+        assert_eq!(r.0, before);
+
+        // The level hit surface 77 of placement 9, two units down.
+        let mut level = Record([0; RECORD_SIZE]);
+        level.put(0, 1);
+        level.put(4, 0.5f32.to_bits());
+        level.set_position([3.0f32, 4.0, 6.0].map(f32::to_bits));
+        level.put(0x3c, 9);
+        level.put(0x40, 0x1234_0001);
+        level.put(0x4c, 12);
+        level.put(0x50, 77);
+        assert!(r.carry_keys(&level));
+        assert_eq!((r.word(0x3c), r.word(0x50)), (9, 77));
+        // The hit is still the live one: its fraction, point, plane and
+        // material, no object and no leaf.
+        let mut want = Record(before);
+        want.put(0x3c, 9);
+        want.put(0x50, 77);
+        assert_eq!(r.0, want.0);
+        assert_eq!(r.word(4), 0.25f32.to_bits());
+        assert_eq!(r.word(0x10), 8.0f32.to_bits());
+        assert_eq!((r.word(0x40), r.word(0x4c)), (NONE, NONE));
     }
 
     #[test]

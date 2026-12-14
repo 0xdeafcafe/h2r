@@ -65,7 +65,7 @@ The `chud_*` pixel shaders of Guardian (`rasterizer\shaders\chud_<type>`, one co
 |---|---|
 | `chud_really_simple`, `chud_simple` | rgb `(G cA + (1 - G) cB)(1 - sa) + B cC + sa cD`, alpha `c31.w A` |
 | `chud_meter` | filled where `255 B - sa < 0.5`: `G cA + (1 - G) cB`, alpha `sc A`; else `(1 - sb) cC + sb cD`, alpha `((1 - sb) sd + sb sc) A` |
-| `chud_meter_single_color` | `cA` shaded by G (`cA^2` at 0, `cA` at 0.5, `2 cA` at 1); fill along u (`c32` bounds) against `sa`, with a glow at the edge |
+| `chud_meter_single_color` | `cA` shaded by G (`cA^2` at 0, `cA` at 0.5, `2 cA` at 1); unfilled past `sa / sb` along u (`c32` bounds), alpha `A (1 - B + B sd)` there; a glow at the edge ([2026-12-14](2026-12-14-scoreboard-meter-evidence.md)) |
 | `chud_meter_shield` | past `sb`: `(1 - e) cD + e cE`; else `(G cB + (1 - G) cA)(1 - f) + f cC`, `f` ramping from `sa` to `sb` |
 | `chud_meter_gradient` | past `sa`: `cD`, alpha `sd A`; else `g^4 cC + G cB + (1 - G) cA` |
 | `chud_text_simple` | the glyph's own colour where it has chroma, else `(1 - sb) cA + sb cB` |

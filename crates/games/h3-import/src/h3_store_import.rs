@@ -64,8 +64,9 @@ use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Plasma mask channels, detail scrolls and probe-independent Phong lobes.
-pub const CONVERTER: u32 = 252;
+/// Rebuild Covenant scenarios with movable crash debris bound to crate placements.
+/// Score rows draw Halo 3's unfilled meter as a backing under the fill.
+pub const CONVERTER: u32 = 255;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same

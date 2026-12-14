@@ -512,7 +512,10 @@ impl GameLink for Game {
                 let (w, h) = (params["size"][0].as_u64().unwrap() as usize, params["size"][1].as_u64().unwrap() as usize);
                 assert!((1..=4225).contains(&(w * h)), "{w} x {h}");
                 assert_eq!(params["live"], true);
-                Ok(json!({"z": vec![json!(self.ground); w * h]}))
+                Ok(json!({
+                    "at": params["at"], "size": [w, h], "step": params["step"],
+                    "z": vec![json!(self.ground); w * h],
+                }))
             }
             "world.instances" => Ok(json!({"instances": self.held.iter().map(|id| json!({"id": id})).collect::<Vec<_>>()})),
             "world.instance.remove" => Ok(json!({"removed": params["ids"].as_array().unwrap().len()})),

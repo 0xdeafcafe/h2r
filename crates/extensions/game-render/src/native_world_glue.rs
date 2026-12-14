@@ -65,6 +65,8 @@ use setup::StageReady;
 /// a later frame boundary once its worker-built resources are complete.
 #[derive(Default)]
 pub struct Ready {
+    /// Applied once, when this exact world becomes the drawn BSP.
+    instance_preload: Mutex<Option<crate::instance_draw::Preload>>,
     material_probes_only: bool,
     pub(super) glows: crate::native_glow_lights::structure::Patches,
     retire: Option<crate::native_map::RetireQueue>,
@@ -494,22 +496,41 @@ impl Host for Glue {
     }
 
     fn begin_frame(&self) {
-        // The live instances of `world.instance.set`, to the bodies' stage.
-        crate::instance_draw::frame();
-        let retired = {
+        let running = crate::native_map::running_name();
+        let incursion = agent::hot::region::is_incursion(running.as_deref());
+        let (retired, world) = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let retired = state.take_stale();
             state.publish();
-            retired
+            let world = state.drawn()
+                .filter(|(key, _)| incursion && running.as_deref() == Some(key.map()))
+                .map(|(_, ready)| Arc::clone(ready));
+            (retired, world)
         };
         if let Some(retired) = retired {
             retired.retire();
+        }
+        if let Some(world) = world {
+            let preload = world.instance_preload.lock().unwrap_or_else(|e| e.into_inner()).take();
+            crate::instance_draw::frame_with_preload(preload);
+        } else if incursion {
+            // No current world yet. Retire the last map's bodies without
+            // starting first-use reads ahead of the BSP's material set.
+            native_render::bodies::publish_instances(Vec::new());
+        } else {
+            crate::instance_draw::frame();
         }
         self.refresh_edits();
     }
 
     fn draw_scene(&self, mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
         view: &frame_scene::View, placements: &[u16], select: Option<RenderCamera>) {
+        let live = || {
+            !native_render::bodies::published_instances().is_empty()
+                && agent::hot::region::is_incursion(crate::native_map::running_name().as_deref())
+        };
+        // An empty cluster flood has no BSP work on ordinary maps.
+        if view.clusters.is_empty() && !live() { return; }
         // The main view's camera cluster picks the setting a Halo 3 material
         // that follows the camera draws under (`h3_render::camera_atmosphere`).
         if let Some(main) = crate::render_object::main_view(scene).filter(|&i| scene.views[i].key == view.key) {
@@ -543,13 +564,15 @@ impl Host for Glue {
         drop(bounds);
         // `render.toggle structure.layer3` and `structure.cluster<C>.part<P>`.
         native_render::structure_toggles::retain_drawn(3, &mut parts);
-        if parts.is_empty() { return; }
+        let Some(work) = world_work(&parts, live) else { return };
         let stencil = (gfx::state::StencilState::default(), Vec::new());
         let (device, color, depth) = pipeline_target();
         // The materials' clock, which a mirror's own selection of this view
         // animates by too (`WorldPass::mirror_selection`).
         let time = native_render::layer_pass::render_time(&ReadMemory(mem));
-        let selection = {
+        let selection = if work == WorldWork::SunOnly {
+            Arc::new(WorldSelection::default())
+        } else {
             let mut guard = ready.gpu();
             let gpu = guard.as_mut().expect("one_frame: resident world missing GPU resources");
             configure_world(gpu, depth, Some(layer_3_cull()), &stencil);
@@ -567,7 +590,7 @@ impl Host for Glue {
         native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
             slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view.key.view },
             stage: Box::new(WorldPass {
-                selection, ready, camera: view.camera, cull_camera, stencil, cull: Some(layer_3_cull()),
+                work, selection, ready, camera: view.camera, cull_camera, stencil, cull: Some(layer_3_cull()),
                 token: view_token(scene.id.frame, view.key.view.into()),
                 casters: scene.nearby_casters.iter()
                     .filter(|(i, _)| scene.views.get(*i as usize).is_some_and(|v| v.key == view.key))
@@ -779,7 +802,9 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
     };
     let mut raw = Raw(files);
     let sections = match ready.bsp_tag.filter(|_| !plan.sections.is_empty()) {
-        Some(bsp) => match load::load_sections(&mut map, &mut raw, bsp, &plan.sections) {
+        Some(bsp) => match load::wide_geometry(&mut map, &mut raw, bsp)
+            .and_then(|wide| load::load_sections(&mut map, &mut raw, bsp, &plan.sections, wide.as_ref()))
+        {
             Ok(sections) => sections,
             Err(e) => return reload(e.to_string()),
         },
@@ -1118,7 +1143,20 @@ fn world_samples(view: bool, world: bool, missed: bool) -> Vec<frame_types::Targ
     (view || world || missed).then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorldWork {
+    Geometry,
+    SunOnly,
+}
+
+/// A view looking away from Incursion's launch pad can still be full of
+/// built ground. Its moving map is fitted to this camera on every walk.
+fn world_work(parts: &[(Owner, u8)], live: impl FnOnce() -> bool) -> Option<WorldWork> {
+    if parts.is_empty() { live().then_some(WorldWork::SunOnly) } else { Some(WorldWork::Geometry) }
+}
+
 struct WorldPass {
+    work: WorldWork,
     selection: Arc<WorldSelection>,
     ready: Arc<Ready>,
     camera: RenderCamera,
@@ -1266,7 +1304,7 @@ impl native_render::stage::Stage for WorldPass {
 
     fn layer(&self) -> Option<u8> { Some(3) }
 
-    fn mirrors(&self) -> bool { true }
+    fn mirrors(&self) -> bool { self.work == WorldWork::Geometry }
 
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
@@ -1283,6 +1321,7 @@ impl native_render::stage::Stage for WorldPass {
     /// The accumulation target when the view's selection samples it, or a
     /// reflection of this world may ([`world_samples`]).
     fn samples(&self) -> Vec<frame_types::TargetRef> {
+        if self.work == WorldWork::SunOnly { return Vec::new(); }
         world_samples(
             self.selection.texaccum.is_some(),
             self.ready.texaccum.load(Ordering::Relaxed),
@@ -1298,9 +1337,12 @@ impl native_render::stage::Stage for WorldPass {
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
         // The Halo 3 surfaces drawn after it in the view take its lights.
-        h3_render::lights::set_view(self.view);
+        if self.work == WorldWork::Geometry { h3_render::lights::set_view(self.view); }
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world: geometry not uploaded at the stage") };
+        if self.work == WorldWork::SunOnly {
+            return self.record_sun(gpu, t, request);
+        }
         if !gpu.has_programs() { unimplemented!("world: fixed stage with no material programs") }
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
         let selection = &self.selection;
@@ -1385,6 +1427,9 @@ impl native_render::stage::Stage for WorldPass {
         let _multiview = native_render::program::multiview_scope();
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world stereo: geometry not uploaded at the stage") };
+        if self.work == WorldWork::SunOnly {
+            return self.record_sun(gpu, t, request);
+        }
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
         let selection = &self.selection;
         if !gpu.prepare_selection(&t.device, t.color_format, t.depth_format, selection) {
@@ -1420,6 +1465,32 @@ impl native_render::stage::Stage for WorldPass {
 }
 
 impl WorldPass {
+    /// An empty selection has no draw packets or occlusion pyramid. Keep
+    /// the sun's uploads ordered with the shadow draws, just as for a
+    /// normal world pass, without opening a colour pass for offscreen parts.
+    fn record_sun(
+        &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, request: &ViewInputs,
+    ) -> native_render::stage::StageWork {
+        // Retail has no moving map to update. Keep its no-world light notes.
+        if t.lighting != gfx::external::Lighting::Dynamic { return skipped(); }
+        let view = ViewInputs { size: t.size, ..*request };
+        let Some(sun) = self.sun_frame(gpu, t, &view) else { return skipped() };
+        let writes: Vec<_> = sun.writes.iter().map(|(dst, offset, bytes)| {
+            (t.uploads.stage(&t.device, &t.queue, bytes), dst.clone(), *offset, bytes.len() as u64)
+        }).collect();
+        native_render::stage::StageWork::Encoded(gfx::external::ExternalEncoded {
+            ranges: 0,
+            draws: sun.draws(),
+            passes: sun.passes(),
+            commands: Box::new(move |encoder| {
+                for ((src, at), dst, offset, len) in &writes {
+                    encoder.copy_buffer_to_buffer(src, *at, dst, *offset, *len);
+                }
+                sun.record(encoder);
+            }),
+        })
+    }
+
     /// The Lighting row's Dynamic value: this view's cascades and block,
     /// from the lens the view shows; under any other value only the world's
     /// sun direction is noted. A level with no bundle draws the no-bake
@@ -1444,7 +1515,10 @@ impl WorldPass {
         // The casters are skinned only for a frame that draws the
         // cascades: a level with no sun of ours skins and uploads none.
         let casters = |writes: &mut Vec<native_render::sun_tiles_gpu::BufferWrite>| {
-            native_render::sun_world::caster_meshes(&t.device, self.map_epoch, self.view, &self.casters, writes)
+            let mut meshes = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, self.view, &self.casters, writes);
+            // Built ground near the view casts too (`built_light::casters`).
+            meshes.extend(crate::built_light::casters(&t.device, self.cull_camera.position));
+            meshes
         };
         // The world stage's sun, shared with a host with no game
         // (`native_render::level_world::sun_frame`).
@@ -1707,6 +1781,10 @@ fn load_ready(
     let index = active_scenario_bsp(&addresses, key.index, key.bsp).ok_or("the active BSP index is not a scenario BSP at the active BSP's address")?;
     let bsp_tag = bsps[index].0;
     let mut raw = Raw(files);
+    // A wide map's structure takes its sections from its `wgeo` tag's render
+    // block (docs/engine/wide-geometry.md, "One store, two sources"); a map
+    // with none loads the `sbsp`'s own.
+    let wide = load::wide_geometry(&mut map, &mut raw, bsp_tag)?;
     let LoadedWorld {
         checksum,
         mut world,
@@ -1718,9 +1796,10 @@ fn load_ready(
         failed_sections,
         cluster_atmospheres,
         ..
-    } = load::load_world(&mut map, &mut raw, index)?;
+    } = load::load_world(&mut map, &mut raw, index, wide.as_ref())?;
     let mut files = raw.0;
     if !key.current() { return Ok(()); }
+    let instance_preload = crate::instance_draw::preload_incursion(key, &mut map, &mut files);
 
     // Lightmap pages through their palettes, with their mip chains.
     let mut lightmaps = HashMap::new();
@@ -2081,6 +2160,11 @@ fn load_ready(
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: Dynamic cannot draw the live sky term ({why}); it draws retail's lightmaps here", key.map, key.index),
             }
         }
+        // The level's drawn triangles shade ground built on it
+        // (`built_light`: the live terrain patches and instances).
+        if key.current() {
+            crate::built_light::set_level(native_render::level_world::sky_view::occluders(&world));
+        }
         // Lighting Dynamic's per-cluster constants (dynamic-cluster-light.md),
         // from the level's clusters, sky and baked light placements by the
         // registered game's source; Retail draws none of them.
@@ -2176,6 +2260,7 @@ fn load_ready(
     let bsp = key.clone();
     let sun_world = Arc::new(sun_world.with_current(move || bsp.current()));
     if !send(StageReady::World(Arc::new(Ready {
+        instance_preload: Mutex::new(instance_preload),
         material_probes_only,
         glows,
         sun_world: Some(sun_world),
@@ -2832,6 +2917,26 @@ mod tests {
         ]);
         assert!(display_section_parts([Owner::Cluster(2)].into_iter(), &resident, &bounds, &frustum(1.)).is_empty());
         assert_eq!(display_section_parts([Owner::Cluster(2)].into_iter(), &resident, &bounds, &frustum(0.75)), [(Owner::Cluster(2), 0)]);
+    }
+
+    #[test]
+    fn looking_away_from_the_incursion_pad_keeps_the_moving_shadow_pass() {
+        use native_render::{cull::Frustum, world::Aabb};
+        let pad = Owner::Cluster(0);
+        let resident = HashMap::from([(pad, vec![0])]);
+        let bounds = HashMap::from([((pad, 0), Aabb { min: [-1., -1., 0.], max: [1., 1., 0.1] })]);
+        let select = |offset, live| {
+            let frustum = Frustum::from_view_projection(&[
+                [1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [offset, 0., 0., 1.],
+            ]);
+            let parts = display_section_parts([pad].into_iter(), &resident, &bounds, &frustum);
+            world_work(&parts, || live)
+        };
+        assert_eq!(select(0., true), Some(WorldWork::Geometry));
+        assert_eq!(select(-96., true), Some(WorldWork::SunOnly));
+        assert_eq!(select(0., true), Some(WorldWork::Geometry));
+        assert_eq!(select(-96., false), None);
+        assert_eq!(world_work(&[], || true), Some(WorldWork::SunOnly), "empty cluster flood");
     }
 
     /// A world whose parts read the accumulation target asks for it

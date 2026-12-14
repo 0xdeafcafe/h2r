@@ -1871,8 +1871,18 @@ fn kit_pods(kit: &guest::KitLayout) -> wire::KitPods {
     }
 }
 
-/// The wire command as the director's: they share one shape.
+/// The wire command as the director's: they share one shape, but for a
+/// squad at a point, whose world units become the log's fixed point
+/// (`firefight::Spot`). A point that is not finite, a radius out of range
+/// and a squad the radius cannot hold are refused here, before the log.
 pub fn command(c: wire::Command) -> Result<Command, agent::firefight::Refused> {
+    if let wire::Command::PlaceSquadAtPoint { slot, class, count, zone, weapon_tier, at, radius, facing } = c {
+        let invalid = |e: ::firefight::SpotRefusal| agent::firefight::Refused::Invalid(format!("place_squad: {e}"));
+        let spot = ::firefight::Spot::from_world(at.map(|c| c.0), radius.map(|r| r.0), facing.map(|f| f.0))
+            .map_err(invalid)?;
+        spot.check_count(count).map_err(invalid)?;
+        return Ok(Command::PlaceSquad { slot, class, count, zone, weapon_tier, at: Some(spot) });
+    }
     let value = serde_json::to_value(c).expect("a wire command serialises");
     serde_json::from_value(value)
         .map_err(|e| agent::firefight::Refused::Invalid(format!("not a director command: {e}")))
@@ -1979,7 +1989,10 @@ pub async fn make_calls(
     let mut refused = Vec::new();
     for (seq, call) in &work.calls {
         let result = match *call {
-            Call::Squad(SquadOp::Place(p)) => guest::place_squad(cx, &work.kit, p).await,
+            Call::Squad(SquadOp::Place(p)) => match p.at {
+                Some(spot) => guest::place_squad_around(cx, &work.kit, p, spot, scratch).await,
+                None => guest::place_squad(cx, &work.kit, p).await,
+            },
             Call::Squad(SquadOp::Hunt { slot, base }) => {
                 guest::hunt(cx, &work.kit, slot, base).await
             }

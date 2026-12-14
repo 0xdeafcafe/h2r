@@ -336,7 +336,7 @@ impl NativeLoad {
         index: usize,
         palette: Option<&ScenePalette>,
     ) -> Result<Self, String> {
-        let loaded = load::load_world(map, &mut Files(files), index).map_err(|e| e.to_string())?;
+        let loaded = load::load_world(map, &mut Files(files), index, None).map_err(|e| e.to_string())?;
         let mut base = HashMap::new();
         let mut base_bitmaps = HashMap::new();
         for m in loaded.world.materials() {

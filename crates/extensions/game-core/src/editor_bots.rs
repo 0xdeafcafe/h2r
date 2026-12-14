@@ -118,7 +118,7 @@ impl Difficulty {
 /// What Studio's own game was started with (`h2 play --editor --bots N`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Request {
-    /// 1 to 15.
+    /// 1 to 15 from the CLI. Incursion starts with no phantoms.
     pub count: u8,
     pub difficulty: Difficulty,
 }
@@ -147,6 +147,12 @@ pub fn request(r: Request) -> Result<(), String> {
     REQUESTED
         .set(r)
         .map_err(|_| "the editor game's bots were already asked for".to_owned())
+}
+
+/// A private System Link host with controller zero alone at the start.
+/// Only Incursion asks for this. The public --bots count stays 1 to 15.
+pub fn request_incursion() -> Result<(), String> {
+    request(Request { count: 0, difficulty: Difficulty::Normal })
 }
 
 /// What [`request`] asked for, if anything.

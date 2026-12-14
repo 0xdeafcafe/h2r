@@ -191,6 +191,11 @@ pub fn crash(pose: &Pose, saved: [f32; 3], records: &[Record], tail: &TailWords,
 /// along the ground (record `+0x54`), the material effect of its surface
 /// at the contact, just above the surface, facing half the normal plus
 /// the slide's direction times `cos 30`.
+///
+/// Each effect also says whether the point rolls: a point that is not
+/// metallic (a tyre) whose slide across its forward (`+0x10`) is no more
+/// than the same 0.03. Halo 1 plays both alike; a host that tells a rolling
+/// tyre from a sliding one (Halo 2's contact holds do) reads it.
 pub fn material_effects(records: &[Record], phys: &Phys, tail: &TailWords, events: &mut Vec<StepEvent>) {
     if !tail.material_effects {
         return;
@@ -213,14 +218,23 @@ pub fn material_effects(records: &[Record], phys: &Phys, tail: &TailWords, event
             st(ld(r.plane[1]) * 0.5 + ld(st(inv * t[1]))),
             st(ld(r.plane[2]) * 0.5 + ld(st(inv * t[2]))),
         ];
+        let metal = mp.flags & METALLIC != 0;
         events.push(StepEvent::MaterialEffect {
             material: h2_material(r.material),
             position,
             direction,
             scale: st(clamp01(k)),
-            metal: mp.flags & METALLIC != 0,
+            metal,
+            rolling: !metal && !(across(t, r.forward.map(ld)) > ld(SLIDE)),
         });
     }
+}
+
+/// The length of `t` less its part along `f` (a unit vector).
+fn across(t: [f64; 3], f: [f64; 3]) -> f64 {
+    let along = (t[0] * f[0] + t[1] * f[1]) + t[2] * f[2];
+    let c: [f64; 3] = std::array::from_fn(|i| t[i] - along * f[i]);
+    ((c[0] * c[0] + c[1] * c[1]) + c[2] * c[2]).sqrt()
 }
 
 /// `0x36870` (**E**): one tick of the at-rest coast. The rest timer

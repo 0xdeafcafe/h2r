@@ -1,0 +1,935 @@
+//! The light of built ground: the live terrain patches and the live
+//! instances (docs/engine/sim-collision/terrain-patches.md, "Draw").
+//!
+//! ```text
+//! a patch or an instance set, removed, or the sun moved 2 degrees
+//!        │  the keys within REACH of the change            game thread, frame()
+//!        ▼
+//! Job { points, Scene, to_light } ──> "built-light" thread ──> bake()
+//!        │  a vertex: sky share (16 rays), sun share (1 ray)
+//!        │  against  other patches (the height grids), the instances'
+//!        │           hulls, the level's drawn triangles
+//!        ▼
+//! bodies::ModelLight (4 bytes a vertex)    uploaded alone, no mesh again
+//!        ▼
+//! models.wgsl: (sky colours by the normal) x sky share
+//!            + sun x n.l x sun share        (the live sun maps under Dynamic)
+//! ```
+//!
+//! The sky's and the sun's colours are Lighting Dynamic's outdoor record
+//! ([`sky`]), read each frame, so the time of day costs no bake until the
+//! sun's direction has moved [`SUN_STEP_COS`]. An object over built ground
+//! is lit from the same rays at its own point ([`BuiltGround`]).
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+
+use agent::hot::instances::Instance;
+use agent::hot::patches::Light as Report;
+use engine::render::level_light::{LevelObjectLight, ObjectLight};
+use native_render::bodies::{BodyModel, ModelLight};
+use native_render::level_world::sky_view::{self, Occluders};
+use native_render::model_gpu::{self, BuiltLight, Lighting};
+use native_render::sun_tiles_gpu::SunMesh;
+use sim_collision::hulls::{self, Hull};
+use sim_collision::patches::{self as grids, Grid, Set};
+
+/// How far a caster shades, in world units: a ray looks this far for built
+/// ground, and a change relights what lies within it.
+pub const REACH: f32 = 64.0;
+/// How far off its surface a point's rays start.
+pub const LIFT: f32 = 0.05;
+/// The least share of the sky a point keeps: a crevice is never black.
+pub const SKY_FLOOR: f32 = 0.2;
+/// The share of the sky a face turned straight down takes: none of the
+/// hemisphere's directions is on its side.
+pub const SKY_UNDER: f32 = 0.5;
+/// The cosine the sun's direction moves before every share is baked again:
+/// 2 degrees.
+pub const SUN_STEP_COS: f32 = 0.999_39;
+/// How far under its sphere an object looks for built ground to stand on.
+pub const STAND: f32 = 2.0;
+/// How far from the camera a model is kept as a caster of the sun's maps.
+pub const CASTER_REACH: f32 = 128.0;
+/// The sky and the sun with no cluster record to read (no world loaded):
+/// a plain day.
+const PLAIN: BuiltLight =
+    BuiltLight { upper: [0.30, 0.33, 0.40], ground: [0.14, 0.13, 0.12], bounce: [0.0; 3], sun: [0.50, 0.48, 0.44], receive: false };
+
+/// Incursion builds its rooms beyond the pad's lightmap and probe volume.
+/// Approximate their indirect light from the same outdoor record that
+/// drives the direct light, so the fill follows dusk and the moving sun.
+#[derive(Clone, Copy)]
+pub(crate) enum Balance {
+    Level,
+    Incursion,
+}
+
+impl Balance {
+    pub(crate) fn for_map(running: Option<&str>) -> Self {
+        if agent::hot::region::is_incursion(running) { Self::Incursion } else { Self::Level }
+    }
+
+    pub(crate) fn light(self, mut sky: BuiltLight) -> BuiltLight {
+        if let Self::Incursion = self {
+            // Keep the direct key below clipping on pale plates. Diffuse
+            // some of its energy into the cool sky and floor hemispheres,
+            // strongest from below where the walls see the courtyard.
+            for i in 0..3 {
+                sky.upper[i] += [0.04, 0.06, 0.08][i] * sky.sun[i];
+                sky.ground[i] += [0.14, 0.22, 0.32][i] * sky.sun[i];
+                sky.sun[i] *= 0.55;
+            }
+        }
+        sky
+    }
+
+    /// Scattered light still reaches a covered surface. Leave the reported
+    /// ray visibility and direct shadow intact, including under a roof.
+    fn ambient(self, seen: f32) -> f32 {
+        match self {
+            Self::Level => seen,
+            Self::Incursion => 0.55 + 0.45 * seen,
+        }
+    }
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// One convex solid of an instance and its box.
+struct Solid {
+    hull: Hull,
+    lo: [f32; 3],
+    hi: [f32; 3],
+}
+
+impl Solid {
+    /// The solid of `faces` (rings, counter-clockwise seen from outside);
+    /// `None` with no face of three points.
+    fn of(faces: &[Vec<[f32; 3]>]) -> Option<Self> {
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        let mut planes = Vec::new();
+        for ring in faces {
+            if ring.len() < 3 {
+                continue;
+            }
+            for p in ring {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+            let (a, b, c) = (ring[0], ring[1], ring[2]);
+            let (u, v) = (sub(b, a), sub(c, a));
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            let len = dot(n, n).sqrt();
+            if len > 1e-9 && len.is_finite() {
+                let n = n.map(|x| x / len);
+                planes.push([n[0], n[1], n[2], dot(n, a)]);
+            }
+        }
+        (planes.len() >= 4).then_some(Self { hull: Hull { planes }, lo, hi })
+    }
+
+    /// Whether the segment `from + t * delta`, `t` in 0 to 1, enters it.
+    fn meets(&self, from: [f32; 3], delta: [f32; 3]) -> bool {
+        for k in 0..3 {
+            let (a, b) = (from[k], from[k] + delta[k]);
+            if a.max(b) < self.lo[k] || a.min(b) > self.hi[k] {
+                return false;
+            }
+        }
+        hulls::enter(&self.hull, from, delta, 1.0).is_some()
+    }
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+/// What a ray is traced against: every patch (solid or not), every
+/// instance's hulls and the level's drawn triangles where it has any.
+pub struct Scene {
+    patches: Set,
+    solids: Vec<Solid>,
+    level: Option<Arc<Occluders>>,
+    balance: Balance,
+}
+
+impl Scene {
+    pub fn new(grids: &[Arc<Grid>], instances: &[Instance], level: Option<Arc<Occluders>>) -> Self {
+        let solids = instances
+            .iter()
+            .flat_map(|i| i.hulls.iter())
+            .filter_map(|h| Solid::of(&h.faces.iter().map(|f| f.ring.clone()).collect::<Vec<_>>()))
+            .collect();
+        Self { patches: Set::new().with(grids), solids, level, balance: Balance::Level }
+    }
+
+    /// Whether anything is built.
+    pub fn built(&self) -> bool {
+        !self.patches.is_empty() || !self.solids.is_empty()
+    }
+
+    /// Whether anything stands along unit `dir` from `from`: built ground
+    /// within [`REACH`], the level at any distance.
+    pub fn blocked(&self, from: [f32; 3], dir: [f32; 3]) -> bool {
+        let delta = dir.map(|d| d * REACH);
+        grids::segment(&self.patches, from, delta, 1.0).is_some()
+            || self.solids.iter().any(|s| s.meets(from, delta))
+            || self.level.as_ref().is_some_and(|l| l.blocked(from, dir))
+    }
+
+    /// The share of the sun (towards `to_light`) the point `at` with unit
+    /// normal `normal` sees: 0 where it faces away or something stands
+    /// between, else 1.
+    pub fn sun(&self, at: [f32; 3], normal: [f32; 3], to_light: [f32; 3]) -> f32 {
+        if dot(normal, to_light) <= 0.0 {
+            return 0.0;
+        }
+        let from = std::array::from_fn(|k| at[k] + normal[k] * LIFT);
+        if self.blocked(from, to_light) { 0.0 } else { 1.0 }
+    }
+
+    /// The share of the open sky the point sees, among every `step`th of
+    /// the hemisphere's directions that is on its side: at least
+    /// [`SKY_FLOOR`], and [`SKY_UNDER`] for a face none is on the side of.
+    pub fn sky(&self, at: [f32; 3], normal: [f32; 3], step: usize) -> f32 {
+        let from = std::array::from_fn(|k| at[k] + normal[k] * LIFT);
+        let (mut open, mut all) = (0u32, 0u32);
+        for d in directions().iter().step_by(step.max(1)) {
+            if dot(*d, normal) <= 0.05 {
+                continue;
+            }
+            all += 1;
+            if !self.blocked(from, *d) {
+                open += 1;
+            }
+        }
+        if all == 0 {
+            return SKY_UNDER;
+        }
+        (open as f32 / all as f32).max(SKY_FLOOR)
+    }
+
+    /// Whether the nearest ground under `centre` (an object's sphere of
+    /// `radius`) within [`STAND`] of the sphere is built, not the level's.
+    pub fn stands_on_built(&self, centre: [f32; 3], radius: f32) -> bool {
+        let depth = radius.max(0.0) + STAND;
+        let delta = [0.0, 0.0, -depth];
+        let patch = grids::segment(&self.patches, centre, delta, 1.0).map(|h| h.fraction);
+        let solid = self
+            .solids
+            .iter()
+            .filter(|s| s.meets(centre, delta))
+            .filter_map(|s| hulls::enter(&s.hull, centre, delta, 1.0).map(|h| h.fraction))
+            .fold(None, |best: Option<f32>, f| Some(best.map_or(f, |b| b.min(f))));
+        let Some(built) = [patch, solid].into_iter().flatten().reduce(f32::min) else { return false };
+        let level = self.level.as_ref().and_then(|l| l.nearest(centre, [0.0, 0.0, -1.0])).map(|h| h.distance);
+        level.is_none_or(|d| d >= built * depth)
+    }
+}
+
+fn directions() -> &'static [[f32; 3]; sky_view::DIRECTIONS] {
+    static DIRS: OnceLock<[[f32; 3]; sky_view::DIRECTIONS]> = OnceLock::new();
+    DIRS.get_or_init(sky_view::directions)
+}
+
+/// A bake's shares: the stream a vertex, and their means.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Baked {
+    pub light: Vec<[u8; 4]>,
+    pub sky_seen: f32,
+    pub sun_seen: f32,
+}
+
+/// The sky and sun shares of `points` (position, unit normal) in `scene`
+/// under the sun towards `to_light`. Points that are a `lattice` by
+/// `lattice` grid in row order (a patch's samples) take the sky at every
+/// other sample both ways and the mean of their neighbours between, the sun
+/// at every one.
+pub fn bake(scene: &Scene, points: &[([f32; 3], [f32; 3])], lattice: Option<usize>, to_light: [f32; 3]) -> Baked {
+    let n = points.len();
+    let mut sky = vec![1.0f32; n];
+    match lattice.filter(|s| *s >= 3 && s % 2 == 1 && s * s == n) {
+        Some(side) => {
+            for r in (0..side).step_by(2) {
+                for c in (0..side).step_by(2) {
+                    let i = r * side + c;
+                    sky[i] = scene.sky(points[i].0, points[i].1, 1);
+                }
+                for c in (1..side).step_by(2) {
+                    let i = r * side + c;
+                    sky[i] = 0.5 * (sky[i - 1] + sky[i + 1]);
+                }
+            }
+            for r in (1..side).step_by(2) {
+                for c in 0..side {
+                    let i = r * side + c;
+                    sky[i] = 0.5 * (sky[i - side] + sky[i + side]);
+                }
+            }
+        }
+        None => {
+            for (i, (at, normal)) in points.iter().enumerate() {
+                sky[i] = scene.sky(*at, *normal, 1);
+            }
+        }
+    }
+    let sun: Vec<f32> = points.iter().map(|(at, normal)| scene.sun(*at, *normal, to_light)).collect();
+    let mean = |v: &[f32]| if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 };
+    Baked {
+        light: sky.iter().zip(&sun).map(|(k, s)| model_gpu::vertex_light(scene.balance.ambient(*k), *s)).collect(),
+        sky_seen: mean(&sky),
+        sun_seen: mean(&sun),
+    }
+}
+
+/// What is lit as one: a patch, or the instances of one light model.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Key {
+    Patch(String),
+    Group(&'static str),
+}
+
+/// One thing to light this frame: its model (world space, one body at the
+/// origin) and its box.
+pub struct Item {
+    pub key: Key,
+    pub model: Arc<BodyModel>,
+    /// The side of the vertices' grid, for a patch.
+    pub lattice: Option<usize>,
+    pub lo: [f32; 3],
+    pub hi: [f32; 3],
+}
+
+struct Job {
+    key: Key,
+    generation: u64,
+    scene: Arc<Scene>,
+    points: Vec<([f32; 3], [f32; 3])>,
+    lattice: Option<usize>,
+    to_light: [f32; 3],
+}
+
+struct Done {
+    key: Key,
+    generation: u64,
+    baked: Baked,
+    to_light: [f32; 3],
+    ms: f32,
+}
+
+/// The newest job's generation a key: the worker skips an older one.
+static NEWEST: Mutex<Option<HashMap<Key, u64>>> = Mutex::new(None);
+static DONE: Mutex<Vec<Done>> = Mutex::new(Vec::new());
+
+fn newest(key: &Key) -> Option<u64> {
+    NEWEST.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(key).copied())
+}
+
+/// Hands `job` to the baking thread, started at the first job.
+fn send(job: Job) {
+    static WORK: OnceLock<Option<Mutex<mpsc::Sender<Job>>>> = OnceLock::new();
+    let work = WORK.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        std::thread::Builder::new()
+            .name("built-light".into())
+            .spawn(move || {
+                for job in rx {
+                    if newest(&job.key) != Some(job.generation) {
+                        continue;
+                    }
+                    let start = std::time::Instant::now();
+                    let baked = bake(&job.scene, &job.points, job.lattice, job.to_light);
+                    let ms = start.elapsed().as_secs_f32() * 1000.0;
+                    DONE.lock().unwrap_or_else(|e| e.into_inner()).push(Done {
+                        key: job.key,
+                        generation: job.generation,
+                        baked,
+                        to_light: job.to_light,
+                        ms,
+                    });
+                }
+            })
+            .inspect_err(|e| logging::warn!(target: "built_light", "no baking thread: {e}"))
+            .ok()
+            .map(|_| Mutex::new(tx))
+    });
+    if let Some(tx) = work {
+        NEWEST.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(job.key.clone(), job.generation);
+        let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(job);
+    }
+}
+
+/// A key's last bake.
+struct Lit {
+    light: Arc<Vec<[u8; 4]>>,
+    rev: u64,
+    sun: [f32; 3],
+    sky_seen: f32,
+    sun_seen: f32,
+    ms: f32,
+    relit: usize,
+}
+
+struct Entry {
+    /// The newest job's generation and how many keys its change relit.
+    asked: (u64, usize),
+    lit: Option<Lit>,
+    vertices: usize,
+}
+
+#[derive(Default)]
+struct State {
+    map: Option<String>,
+    entries: HashMap<Key, Entry>,
+    /// The patches' grids and the instances the scene was made of.
+    grids: HashMap<String, Arc<Grid>>,
+    instances: Vec<Instance>,
+    level: Option<Arc<Occluders>>,
+    /// The sun the last full bake was asked for.
+    sun: Option<[f32; 3]>,
+    scene: Option<Arc<Scene>>,
+    generation: u64,
+    /// The open light of a model with no bake yet, by vertex count.
+    open: HashMap<usize, Arc<Vec<[u8; 4]>>>,
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+static LEVEL: Mutex<Option<Arc<Occluders>>> = Mutex::new(None);
+/// The scene and the sun objects are lit by ([`BuiltGround`]).
+static CURRENT: Mutex<Option<(Arc<Scene>, [f32; 3])>> = Mutex::new(None);
+static ANY_BUILT: AtomicBool = AtomicBool::new(false);
+
+/// The level's drawn triangles, from its load (`native_world_glue`): `None`
+/// for a level with none.
+pub fn set_level(level: Option<Occluders>) {
+    *LEVEL.lock().unwrap_or_else(|e| e.into_inner()) = level.map(Arc::new);
+}
+
+/// Incursion can cull its entire static BSP (the pad). A walk clears its
+/// light notes before the world pass that would restore them. Resolve the
+/// casting light from the map's persistent tag and clock even on that walk.
+fn direction(
+    balance: Balance,
+    dynamic: bool,
+    walk: impl FnOnce() -> Option<[f32; 3]>,
+    map_light: impl FnOnce() -> [f32; 3],
+) -> [f32; 3] {
+    if dynamic && matches!(balance, Balance::Incursion) {
+        map_light()
+    } else {
+        walk().unwrap_or(Lighting::DEFAULT.direction)
+    }
+}
+
+/// Snapshot once for the patch and instance draws and their shadow rays.
+pub(crate) fn to_light(balance: Balance) -> [f32; 3] {
+    use native_render::{glamour, sky_visibility, sun_live, sun_world};
+    let dynamic = sun_world::receive_enabled();
+    direction(
+        balance,
+        dynamic,
+        || dynamic.then(sun_live::noted_light).flatten().map(|l| l.to_light).or_else(glamour::sun),
+        || {
+            // Same source and pre-tag direction as GpuWorld::sky_frame.
+            let tag = sun_live::noted_tag().unwrap_or(sky_visibility::STAND_IN_SUN);
+            sun_live::light(tag).to_light
+        },
+    )
+}
+
+/// The sky and the sun built ground draws with this frame: Lighting
+/// Dynamic's outdoor record of the loaded world
+/// (`native_render::cluster_light::ClusterSet::outdoor`, followed through
+/// the day under Dynamic and the authored day's otherwise), reading the
+/// live sun's block and maps while Dynamic draws its cascades.
+pub fn sky() -> BuiltLight {
+    let receive = native_render::sun_world::receive_enabled() && native_render::sun_world::cascades_live();
+    match crate::render_cluster_glue::active() {
+        Some((_, _, set)) => {
+            let set = set.lock().unwrap_or_else(|e| e.into_inner());
+            let o = set.outdoor();
+            BuiltLight { upper: o.upper(), ground: o.ground(), bounce: o.bounce(), sun: o.sun(), receive }
+        }
+        None => PLAIN,
+    }
+}
+
+fn box_near(a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3])) -> bool {
+    (0..2).all(|k| a.0[k] - REACH < b.1[k] && a.1[k] + REACH > b.0[k])
+}
+
+fn instance_box(i: &Instance) -> ([f32; 3], [f32; 3]) {
+    let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    for p in i.hulls.iter().flat_map(|h| h.faces.iter()).flat_map(|f| f.ring.iter()) {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    (lo, hi)
+}
+
+/// The boxes of what changed between two sets of patches and instances:
+/// each patch whose grid is another, new or gone, and each instance that
+/// differs, new or gone, as it was and as it is.
+pub fn changed(
+    old_grids: &HashMap<String, Arc<Grid>>,
+    new_grids: &HashMap<String, Arc<Grid>>,
+    old: &[Instance],
+    new: &[Instance],
+) -> Vec<([f32; 3], [f32; 3])> {
+    let mut out = Vec::new();
+    for (id, g) in new_grids {
+        match old_grids.get(id) {
+            Some(was) if Arc::ptr_eq(was, g) => {}
+            Some(was) => out.extend([was.bounds(), g.bounds()]),
+            None => out.push(g.bounds()),
+        }
+    }
+    out.extend(old_grids.iter().filter(|(id, _)| !new_grids.contains_key(*id)).map(|(_, g)| g.bounds()));
+    for i in new {
+        match old.iter().find(|o| o.id == i.id) {
+            Some(was) if was == i => {}
+            Some(was) => out.extend([instance_box(was), instance_box(i)]),
+            None => out.push(instance_box(i)),
+        }
+    }
+    out.extend(old.iter().filter(|o| !new.iter().any(|i| i.id == o.id)).map(instance_box));
+    out
+}
+
+/// The light a vertex of each of `items`' models, in their order
+/// (`ModelLight::model` is the item's index: the caller puts the model's
+/// index in its own group there), and whether a report changed. Once a
+/// frame, on the game thread: takes the
+/// finished bakes, and asks for the bake of every item a change reaches
+/// (a patch or an instance set or removed within [`REACH`], the level's
+/// triangles, the map, or the sun moved [`SUN_STEP_COS`]). An item with no
+/// bake that fits its vertices draws open to the whole sky and sun.
+pub fn frame(
+    running: Option<&str>, grids: &HashMap<String, Arc<Grid>>, instances: &[Instance], items: &[Item], sun: [f32; 3],
+) -> (Vec<ModelLight>, bool) {
+    static REGISTER: std::sync::Once = std::sync::Once::new();
+    REGISTER.call_once(|| engine::render::level_light::register(Box::new(BuiltGround)));
+    let mut held = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let state = held.get_or_insert_with(State::default);
+    let mut reported = false;
+    if state.map.as_deref() != running {
+        *state = State { map: running.map(str::to_owned), generation: state.generation, ..State::default() };
+        reported = true;
+    }
+    let finished = std::mem::take(&mut *DONE.lock().unwrap_or_else(|e| e.into_inner()));
+    for done in finished {
+        let Some(entry) = state.entries.get_mut(&done.key) else { continue };
+        if entry.asked.0 != done.generation {
+            continue;
+        }
+        entry.lit = Some(Lit {
+            light: Arc::new(done.baked.light),
+            rev: done.generation,
+            sun: done.to_light,
+            sky_seen: done.baked.sky_seen,
+            sun_seen: done.baked.sun_seen,
+            ms: done.ms,
+            relit: entry.asked.1,
+        });
+        reported = true;
+    }
+    let level = LEVEL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let same_level = match (&state.level, &level) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
+    };
+    let all = !same_level || state.scene.is_none() || state.sun.is_none_or(|was| dot(was, sun) < SUN_STEP_COS);
+    let boxes = changed(&state.grids, grids, &state.instances, instances);
+    if all || !boxes.is_empty() {
+        state.grids = grids.clone();
+        state.instances = instances.to_vec();
+        state.level = level.clone();
+        let all_grids: Vec<Arc<Grid>> = grids.values().cloned().collect();
+        let scene = Arc::new(Scene { balance: Balance::for_map(running), ..Scene::new(&all_grids, instances, level) });
+        ANY_BUILT.store(scene.built(), Ordering::Release);
+        state.scene = Some(scene);
+    }
+    if all {
+        state.sun = Some(sun);
+    }
+    let baked_for = state.sun.unwrap_or(sun);
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = state.scene.clone().map(|s| (s, baked_for));
+    state.entries.retain(|key, _| items.iter().any(|i| i.key == *key));
+    let dirty: Vec<&Item> = items
+        .iter()
+        .filter(|i| {
+            let entry = state.entries.get(&i.key);
+            all || entry.is_none_or(|e| e.vertices != i.model.model.vertices.len()) || boxes.iter().any(|b| box_near(*b, (i.lo, i.hi)))
+        })
+        .collect();
+    if let Some(scene) = state.scene.clone() {
+        for item in &dirty {
+            state.generation += 1;
+            let generation = state.generation + 1;
+            let vertices = item.model.model.vertices.len();
+            let lit = state.entries.remove(&item.key).and_then(|e| e.lit);
+            state.entries.insert(item.key.clone(), Entry { asked: (generation, dirty.len()), lit, vertices });
+            send(Job {
+                key: item.key.clone(),
+                generation,
+                scene: Arc::clone(&scene),
+                points: item.model.model.vertices.iter().map(|v| (v.position, v.normal)).collect(),
+                lattice: item.lattice,
+                to_light: baked_for,
+            });
+            reported = true;
+        }
+    }
+    let lights = items
+        .iter()
+        .enumerate()
+        .map(|(model, item)| {
+            let n = item.model.model.vertices.len();
+            match state.entries.get(&item.key).and_then(|e| e.lit.as_ref()).filter(|l| l.light.len() == n) {
+                Some(lit) => ModelLight { model, rev: lit.rev, light: Arc::clone(&lit.light) },
+                None => {
+                    let open = state.open.entry(n).or_insert_with(|| Arc::new(vec![model_gpu::vertex_light(1.0, 1.0); n]));
+                    ModelLight { model, rev: 1, light: Arc::clone(open) }
+                }
+            }
+        })
+        .collect();
+    (lights, reported)
+}
+
+/// What `world.patches` and `world.instances` say of `key` under `sky`:
+/// `None` for a key no frame has lit.
+pub fn report(key: &Key, sky: &BuiltLight) -> Option<Report> {
+    let held = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let state = held.as_ref()?;
+    let entry = state.entries.get(key)?;
+    let lit = entry.lit.as_ref().filter(|l| l.light.len() == entry.vertices);
+    Some(Report {
+        source: if lit.is_some() { "rebake" } else { "pending" },
+        sun: lit.map(|l| l.sun).or(state.sun)?,
+        sun_colour: sky.sun,
+        sky: sky.upper,
+        vertices: entry.vertices,
+        sky_seen: lit.map_or(1.0, |l| l.sky_seen),
+        sun_seen: lit.map_or(1.0, |l| l.sun_seen),
+        ms: lit.map_or(0.0, |l| l.ms),
+        relit: lit.map_or(entry.asked.1, |l| l.relit),
+        live: sky.receive,
+    })
+}
+
+/// The light of an object at `centre` in `scene` under `sky` and the sun
+/// towards `to_light`: the sky it sees as its ambient and a light from
+/// above, the sun where nothing stands between as its primary. The
+/// colours are the record's (the page's units); the directions the way the
+/// light travels.
+pub fn object_light(scene: &Scene, sky: &BuiltLight, centre: [f32; 3], to_light: [f32; 3]) -> ObjectLight {
+    let sky = scene.balance.light(*sky);
+    let seen = scene.balance.ambient(scene.sky(centre, [0.0, 0.0, 1.0], 3));
+    let sun = if scene.blocked(centre, to_light) { 0.0 } else { 1.0 };
+    ObjectLight {
+        ambient: std::array::from_fn(|k| 0.5 * (sky.upper[k] + sky.ground[k]) * seen),
+        primary: sky.sun.map(|c| c * sun),
+        primary_direction: to_light.map(|d| -d),
+        secondary: std::array::from_fn(|k| 0.5 * (sky.upper[k] - sky.ground[k]).max(0.0) * seen),
+        secondary_direction: [0.0, 0.0, -1.0],
+    }
+}
+
+/// Lights an object that stands on built ground from the rays the ground
+/// itself is lit by, at the object's own point
+/// (`engine::render::level_light`). Any other object is the level's: its
+/// record keeps the lightmap's sample.
+struct BuiltGround;
+
+impl LevelObjectLight for BuiltGround {
+    fn name(&self) -> &'static str {
+        "built_ground"
+    }
+
+    /// It lights no level whole: only the objects over what is built.
+    fn claims(&self) -> bool {
+        false
+    }
+
+    fn light(&self, centre: [f32; 3], radius: f32) -> Option<ObjectLight> {
+        if !ANY_BUILT.load(Ordering::Acquire) {
+            return None;
+        }
+        let (scene, sun) = CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+        scene.stands_on_built(centre, radius).then(|| object_light(&scene, &sky(), centre, sun))
+    }
+}
+
+/// The published instance groups' models within [`CASTER_REACH`] of
+/// `camera` as casters of the live sun's moving map, so built ground
+/// shadows the level and what stands on it under Lighting Dynamic. A
+/// model's mesh is made once and kept while it is published and in reach.
+pub fn casters(device: &wgpu::Device, camera: [f32; 3]) -> Vec<SunMesh> {
+    static HELD: Mutex<Option<(wgpu::Device, Vec<(Arc<BodyModel>, SunMesh)>)>> = Mutex::new(None);
+    let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+    let mut kept = match held.take() {
+        Some((d, kept)) if d == *device => kept,
+        _ => Vec::new(),
+    };
+    let mut now = Vec::new();
+    for group in native_render::bodies::published_instances() {
+        for body in &group.set.bodies {
+            let Some(model) = group.set.models.get(body.model) else { continue };
+            let (centre, radius) = body.sphere;
+            let far = (0..3).map(|k| (centre[k] - camera[k]).powi(2)).sum::<f32>().sqrt() - radius;
+            // A body moved off its model's place (a patch being revealed)
+            // casts nothing yet.
+            if far > CASTER_REACH || body.position != [0.0; 3] {
+                continue;
+            }
+            let mesh = match kept.iter().position(|(m, _)| Arc::ptr_eq(m, model)) {
+                Some(i) => kept.swap_remove(i).1,
+                None => {
+                    let positions: Vec<[f32; 3]> = model.model.vertices.iter().map(|v| v.position).collect();
+                    let normals: Vec<[f32; 3]> = model.model.vertices.iter().map(|v| v.normal).collect();
+                    let Ok(mesh) = SunMesh::new(device, &positions, &normals, &model.model.indices) else { continue };
+                    mesh.with_sphere(body.sphere)
+                }
+            };
+            now.push((Arc::clone(model), mesh));
+        }
+    }
+    let out: Vec<SunMesh> = now.iter().map(|(_, m)| m.clone()).collect();
+    *held = Some((device.clone(), now));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent::hot::instances::{Face, Hull as Piece};
+    use sim_collision::patches::{SAMPLES, SIZE};
+
+    fn grid(at: [i32; 2], height: impl Fn(usize, usize) -> u16) -> Arc<Grid> {
+        let heights = (0..SAMPLES * SAMPLES).map(|i| height(i % SAMPLES, i / SAMPLES)).collect();
+        Arc::new(Grid::new(at, 0, heights, [0; 64]).unwrap())
+    }
+
+    /// A box from `lo` to `hi`, its faces counter-clockwise from outside.
+    fn cube(id: &str, lo: [f32; 3], hi: [f32; 3]) -> Instance {
+        let p = |x: usize, y: usize, z: usize| [[lo[0], hi[0]][x], [lo[1], hi[1]][y], [lo[2], hi[2]][z]];
+        let q = |a, b, c, d| Face { ring: vec![a, b, c, d], material: "dev".into() };
+        Instance {
+            id: id.into(),
+            light: "quick".into(),
+            hulls: vec![Piece {
+                faces: vec![
+                    q(p(0, 0, 1), p(1, 0, 1), p(1, 1, 1), p(0, 1, 1)),
+                    q(p(0, 1, 0), p(1, 1, 0), p(1, 0, 0), p(0, 0, 0)),
+                    q(p(1, 0, 0), p(1, 1, 0), p(1, 1, 1), p(1, 0, 1)),
+                    q(p(0, 1, 0), p(0, 0, 0), p(0, 0, 1), p(0, 1, 1)),
+                    q(p(1, 1, 0), p(0, 1, 0), p(0, 1, 1), p(1, 1, 1)),
+                    q(p(0, 0, 0), p(1, 0, 0), p(1, 0, 1), p(0, 0, 1)),
+                ],
+                planes: Vec::new(),
+            }],
+        }
+    }
+
+    fn lattice(g: &Grid) -> Vec<([f32; 3], [f32; 3])> {
+        (0..SAMPLES * SAMPLES).map(|i| (g.corner(i % SAMPLES, i / SAMPLES), [0.0, 0.0, 1.0])).collect()
+    }
+
+    const UP: [f32; 3] = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn dynamic_incursion_keeps_the_same_light_when_the_pad_leaves_the_view() {
+        let balance = Balance::for_map(Some("incursion"));
+        let tag = [-0.6, 0.0, 0.8];
+        let mut live = native_render::sun_live::Live::new();
+        let scene = Scene::new(&[], &[], None);
+        let wall = [([0.0; 3], [-1.0, 0.0, 0.0])];
+        // A pad-facing walk, a walk with no BSP, then the pad again.
+        // The model default would put this face in shadow on the middle walk.
+        for (tick, note) in [(20, Some(tag)), (21, None), (22, Some(tag))] {
+            let sun = direction(balance, true, || note, || live.direction_at(tag, tick));
+            assert_eq!(sun, tag);
+            assert_eq!(bake(&scene, &wall, None, sun).sun_seen, 1.0);
+        }
+        // An override while the pad is out of sight must still move the sun.
+        live.set_yaw(Some(0.0));
+        let sun = direction(balance, true, || None, || live.direction_at(tag, 23));
+        assert!(dot(tag, sun) < SUN_STEP_COS);
+        assert_eq!(bake(&scene, &wall, None, sun).sun_seen, 0.0);
+    }
+
+    #[test]
+    fn other_maps_and_retail_incursion_keep_the_walk_direction() {
+        for (balance, dynamic) in [(Balance::Level, true), (Balance::Level, false), (Balance::Incursion, false)] {
+            let unused = || -> [f32; 3] { panic!("should not read the map clock") };
+            assert_eq!(direction(balance, dynamic, || Some(UP), unused), UP);
+            assert_eq!(direction(balance, dynamic, || None, unused), Lighting::DEFAULT.direction);
+        }
+    }
+
+    #[test]
+    fn incursion_keeps_a_cool_readable_wall_in_shade_and_headroom_on_sunlit_plate() {
+        let day = BuiltLight {
+            upper: [0.32, 0.34, 0.35],
+            ground: [0.14, 0.13, 0.12],
+            bounce: [0.11, 0.09, 0.07],
+            sun: [0.93, 0.89, 0.86],
+            receive: true,
+        };
+        for map in [None, Some("coagulation"), Some("incursion_test")] {
+            let balance = Balance::for_map(map);
+            assert_eq!(balance.light(day), day);
+            assert_eq!(balance.ambient(SKY_FLOOR), SKY_FLOOR);
+        }
+        let balance = Balance::for_map(Some(r"scenarios\multi\Incursion.map"));
+        let light = balance.light(day);
+        assert!(light.receive);
+        let wall = [-1.0, 0.0, 0.0];
+        let shade = model_gpu::lit(&Lighting::DEFAULT, Some(&light), wall, Some([balance.ambient(SKY_FLOOR), 0.0]));
+        let open = model_gpu::lit(&Lighting::DEFAULT, Some(&light), wall, Some([1.0, 0.0]));
+        let deck = model_gpu::lit(&Lighting::DEFAULT, Some(&light), UP, Some([1.0, 1.0]));
+        assert!(shade[2] > shade[1] && shade[1] > shade[0]);
+        for i in 0..3 {
+            assert!(shade[i] > 0.45 && shade[i] < open[i]);
+            assert!(open[i] < deck[i] && deck[i] < 1.7);
+        }
+        let dark = BuiltLight { upper: [0.0; 3], ground: [0.0; 3], bounce: [0.0; 3], sun: [0.0; 3], receive: true };
+        assert_eq!(balance.light(dark), dark, "fill dies with the source light");
+    }
+
+    #[test]
+    fn incursion_fill_reaches_below_a_roof_without_leaking_the_sun() {
+        let roof = cube("roof", [-30.0, -30.0, 1.0], [30.0, 30.0, 2.0]);
+        let scene = Scene { balance: Balance::for_map(Some("incursion")), ..Scene::new(&[], &[roof], None) };
+        let centre = [0.0; 3];
+        let baked = bake(&scene, &[(centre, UP)], None, UP);
+        assert_eq!((baked.sky_seen, baked.sun_seen), (SKY_FLOOR, 0.0));
+        let [ambient, direct] = model_gpu::vertex_shares(baked.light[0]).unwrap();
+        assert!(ambient > SKY_FLOOR && ambient < 1.0);
+        assert_eq!(direct, 0.0);
+        let object = object_light(&scene, &PLAIN, centre, UP);
+        assert_eq!(object.primary, [0.0; 3]);
+        let light = scene.balance.light(PLAIN);
+        for i in 0..3 {
+            let expected = (light.upper[i] + light.ground[i]) * 0.5 * ambient;
+            assert!((object.ambient[i] - expected).abs() < 1.0 / 255.0);
+        }
+    }
+
+    #[test]
+    fn open_flat_ground_sees_the_whole_sky_and_sun() {
+        let g = grid([0, 0], |_, _| 0);
+        let scene = Scene::new(&[Arc::clone(&g)], &[], None);
+        let baked = bake(&scene, &lattice(&g), Some(SAMPLES), [0.6, 0.0, 0.8]);
+        assert_eq!(baked.light.len(), SAMPLES * SAMPLES);
+        assert!(baked.light.iter().all(|l| *l == [255, 255, 0, 255]), "every vertex open, with a light of its own");
+        assert_eq!((baked.sky_seen, baked.sun_seen), (1.0, 1.0));
+    }
+
+    #[test]
+    fn a_ridge_shades_the_ground_behind_it_and_the_sun_moved_shades_the_other_side() {
+        // A wall of ground 8 wu high along x = 16, four samples wide.
+        let g = grid([0, 0], |c, _| if (30..=34).contains(&c) { 8 * 512 } else { 0 });
+        let scene = Scene::new(&[Arc::clone(&g)], &[], None);
+        let (west, east) = ([10.0, 16.0, 0.0], [22.0, 16.0, 0.0]);
+        let low_east = [0.8, 0.0, 0.6];
+        assert_eq!(scene.sun(west, UP, low_east), 0.0, "the ridge stands between");
+        assert_eq!(scene.sun(east, UP, low_east), 1.0);
+        let low_west = [-0.8, 0.0, 0.6];
+        assert_eq!(scene.sun(west, UP, low_west), 1.0);
+        assert_eq!(scene.sun(east, UP, low_west), 0.0);
+        // Under the ridge's foot less of the sky shows than in the open.
+        assert!(scene.sky([14.0, 16.0, 0.0], UP, 1) < scene.sky([2.0, 16.0, 0.0], UP, 1));
+        // A slope turned from the sun sees none of it, whatever stands about.
+        assert_eq!(scene.sun(east, [-1.0, 0.0, 0.0], low_east), 0.0);
+    }
+
+    #[test]
+    fn a_patch_on_the_next_cell_and_an_instance_shade_a_patch() {
+        let near = grid([0, 0], |_, _| 0);
+        // Rising from the shared edge: a height grid has no side walls.
+        let hill = grid([1, 0], |c, _| c.min(40) as u16 * 512);
+        let alone = Scene::new(&[Arc::clone(&near)], &[], None);
+        let both = Scene::new(&[Arc::clone(&near), hill], &[], None);
+        let (at, sun) = ([28.0, 16.0, 0.0], [0.8, 0.0, 0.6]);
+        assert_eq!((alone.sun(at, UP, sun), both.sun(at, UP, sun)), (1.0, 0.0), "the neighbour's hill casts on this patch");
+        let wall = cube("wall", [20.0, 10.0, 0.0], [21.0, 22.0, 6.0]);
+        let walled = Scene::new(&[near], &[wall], None);
+        assert_eq!(walled.sun([16.0, 16.0, 0.0], UP, sun), 0.0, "the wall's shadow");
+        assert_eq!(walled.sun([24.0, 16.0, 0.0], UP, sun), 1.0, "past the wall");
+        assert_eq!(walled.sun([16.0, 2.0, 0.0], UP, sun), 1.0, "beside the wall");
+        // The wall's own sunward face is lit: a ray leaving a hull does not
+        // enter it.
+        assert_eq!(walled.sun([21.0, 16.0, 3.0], [1.0, 0.0, 0.0], sun), 1.0);
+        assert_eq!(walled.sky([21.0, 16.0, 3.0], [1.0, 0.0, 0.0], 1), 1.0, "a wall sees the whole of its half of the sky");
+        assert_eq!(walled.sky([20.5, 16.0, 0.0], [0.0, 0.0, -1.0], 1), SKY_UNDER);
+    }
+
+    #[test]
+    fn the_levels_triangles_shade_built_ground() {
+        let g = grid([0, 0], |_, _| 0);
+        // A roof 10 wu up over the whole patch.
+        let roof = Occluders::new(vec![
+            [[-100.0, -100.0, 10.0], [200.0, -100.0, 10.0], [200.0, 200.0, 10.0]],
+            [[-100.0, -100.0, 10.0], [200.0, 200.0, 10.0], [-100.0, 200.0, 10.0]],
+        ]);
+        let scene = Scene::new(&[g], &[], Some(Arc::new(roof)));
+        assert_eq!(scene.sun([16.0, 16.0, 0.0], UP, UP), 0.0);
+        assert_eq!(scene.sky([16.0, 16.0, 0.0], UP, 1), SKY_FLOOR, "never black");
+    }
+
+    #[test]
+    fn a_change_reaches_what_lies_within_the_shadow_reach() {
+        let (a, b) = (grid([0, 0], |_, _| 0), grid([0, 0], |_, _| 512));
+        let far = grid([9, 0], |_, _| 0);
+        let old: HashMap<String, Arc<Grid>> = [("a".to_owned(), Arc::clone(&a)), ("far".to_owned(), Arc::clone(&far))].into();
+        assert!(changed(&old, &old.clone(), &[], &[]).is_empty(), "the same grids and instances: nothing to relight");
+        let new: HashMap<String, Arc<Grid>> = [("a".to_owned(), b), ("far".to_owned(), Arc::clone(&far))].into();
+        let boxes = changed(&old, &new, &[], &[]);
+        assert_eq!(boxes.len(), 2, "the patch as it was and as it is");
+        let near_box = ([SIZE, 0.0, 0.0], [2.0 * SIZE, SIZE, 1.0]);
+        assert!(boxes.iter().any(|x| box_near(*x, near_box)), "the next cell is in reach");
+        assert!(!boxes.iter().any(|x| box_near(*x, far.bounds())), "nine cells off is not");
+        // An instance set, changed and removed is its box each time.
+        let (one, moved) = (cube("i", [0.0; 3], [1.0; 3]), cube("i", [5.0; 3], [6.0; 3]));
+        assert_eq!(changed(&old, &old.clone(), &[], &[one.clone()]).len(), 1);
+        assert_eq!(changed(&old, &old.clone(), &[one.clone()], &[moved]).len(), 2);
+        assert_eq!(changed(&old, &old.clone(), &[one.clone()], &[]).len(), 1);
+        assert!(changed(&old, &old.clone(), &[one.clone()], &[one]).is_empty());
+    }
+
+    #[test]
+    fn an_object_on_built_ground_is_lit_at_its_own_point() {
+        let g = grid([0, 0], |c, _| if (30..=34).contains(&c) { 8 * 512 } else { 0 });
+        let floor = Occluders::new(vec![
+            [[-100.0, -100.0, -5.0], [200.0, -100.0, -5.0], [200.0, 200.0, -5.0]],
+            [[-100.0, -100.0, -5.0], [200.0, 200.0, -5.0], [-100.0, 200.0, -5.0]],
+        ]);
+        let scene = Scene::new(&[g], &[cube("deck", [40.0, 0.0, 3.0], [50.0, 10.0, 3.5])], Some(Arc::new(floor)));
+        assert!(scene.stands_on_built([10.0, 16.0, 0.5], 0.5), "on the patch, above the level's floor");
+        assert!(scene.stands_on_built([45.0, 5.0, 4.0], 0.5), "on the deck");
+        assert!(!scene.stands_on_built([10.0, 16.0, 20.0], 0.5), "in the air");
+        assert!(!scene.stands_on_built([10.0, 16.0, -4.5], 0.5), "under the patch, on the level");
+        assert!(!scene.stands_on_built([10.0, 100.0, -4.5], 0.5), "off the patch");
+        let sky = BuiltLight { upper: [0.4; 3], ground: [0.2; 3], bounce: [0.0; 3], sun: [0.5, 0.4, 0.3], receive: false };
+        let sun = [0.8, 0.0, 0.6];
+        let shaded = object_light(&scene, &sky, [10.0, 16.0, 0.5], sun);
+        let lit = object_light(&scene, &sky, [22.0, 16.0, 0.5], sun);
+        assert_eq!(shaded.primary, [0.0; 3], "behind the ridge");
+        assert_eq!(lit.primary, [0.5, 0.4, 0.3]);
+        assert_eq!(lit.primary_direction, [-0.8, -0.0, -0.6], "the way the light travels");
+        // A point high over the ridge sees the sun the ground under it does not.
+        assert_eq!(object_light(&scene, &sky, [10.0, 16.0, 12.0], sun).primary, [0.5, 0.4, 0.3]);
+        assert!(lit.ambient[0] > 0.0 && lit.ambient[0] <= 0.3 + 1e-6);
+    }
+}

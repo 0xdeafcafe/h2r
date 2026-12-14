@@ -24,9 +24,12 @@ const KINDS: [(Kind, &str, &str); 2] = [
     (Kind::Campaign, "Campaign", "The player's start, one squad and its firing positions"),
 ];
 
-/// The width of the three starter tiles side by side.
+/// The starter tiles in a row; a starter past them starts the next row.
+const TILES_A_ROW: usize = 3;
+
+/// The width of a row of starter tiles.
 fn tiles_width() -> f32 {
-    3.0 * theme::MENU_TILE_W + 2.0 * theme::MENU_TILE_GAP
+    TILES_A_ROW as f32 * theme::MENU_TILE_W + (TILES_A_ROW - 1) as f32 * theme::MENU_TILE_GAP
 }
 
 thread_local! {
@@ -43,6 +46,7 @@ fn glyph(name: &str) -> &'static str {
     match name {
         "courtyard" => icon::MAP,
         "range" => icon::FOCUS,
+        "incursion" => icon::MOUNTAIN,
         _ => icon::LAYERS,
     }
 }
@@ -90,7 +94,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let starters = cell.get().expect("the starters are read");
         let _gap = ui.push_style_var(StyleVar::ItemSpacing([theme::MENU_TILE_GAP, theme::MENU_TILE_GAP]));
         for (i, (name, template)) in starters.iter().enumerate() {
-            if i > 0 {
+            if i % TILES_A_ROW != 0 {
                 ui.same_line();
             }
             let (clicked, _) =

@@ -504,6 +504,8 @@ impl Source {
 /// What a click asks the panel to do after the frame is drawn.
 enum Intent {
     Start(Source),
+    Incursion(Value),
+    Expedition(&'static str),
     SignIn,
     Stop,
     Rate(bool),
@@ -522,6 +524,9 @@ pub(super) struct Panel {
     feel: Option<usize>,
     /// The last refusal or the last rating's answer.
     note: Option<String>,
+    /// A start refusal before the expedition worker could run.
+    expedition_note: Option<String>,
+    incursion_note: Option<String>,
     /// The run already rated.
     rated: Option<String>,
     /// The agent picked when both are signed in (an index into
@@ -535,6 +540,107 @@ fn runs_dir(app: &App) -> std::path::PathBuf {
     app.data_root().join("director").join("runs")
 }
 
+/// The game clock advances at 30 ticks per second. Round a countdown up so
+/// the last fractional second stays visible.
+fn order_line(j: &Value) -> Option<String> {
+    let n = j["retries"].as_u64()?;
+    let retries = if n == 1 { "retry" } else { "retries" };
+    let mut line = format!("{} · {n} {retries} left", j["order"].as_str()?);
+    if j["phase"] == "respawn" {
+        line.push_str(" · Returning to checkpoint");
+    } else if j["phase"] == "active" {
+        if let Some(left) = j["race"]["remaining_ticks"].as_u64() {
+            line.push_str(&format!(" · {} s left", left.div_ceil(30)));
+        } else if let Some(needed) = j["hold"]["required_ticks"].as_u64() {
+            if j["hold"]["activated"] == true {
+                line.push_str(" · Activated, head to the exit");
+            } else {
+                let held = j["hold"]["held_ticks"].as_u64().unwrap_or(0);
+                line.push_str(&format!(" · Optional hold on foot {}/{} s", held / 30, needed / 30));
+            }
+        }
+    }
+    Some(line)
+}
+
+fn incursion_off(m: &Model, blockout: bool) -> Option<&'static str> {
+    if blockout {
+        return Some("Stop Falls Road before starting Incursion");
+    }
+    if !m.paired {
+        return Some("Pair with a game on Incursion first");
+    }
+    m.account.off().or_else(|| (!m.account.codex).then_some("Sign in to Codex in Rush"))
+}
+
+fn incursion(ui: &Ui, status: &Value, off: Option<&str>) -> Option<Intent> {
+    theme::group_header(ui, "Incursion · Adaptive Director");
+    let state = status["state"].as_str().unwrap_or("idle");
+    let mut intent = None;
+    if matches!(state, "starting" | "observing" | "playing" | "stopping") {
+        if controls::action_off(ui, "Stop Incursion", "incursion-stop",
+            (state == "stopping").then_some("Closing the run")) {
+            intent = Some(Intent::Incursion(json!({"action":"stop"})));
+        }
+    } else {
+        ui.text_wrapped("Start on the Incursion pad. Both modes open one Codex session through Rush. Observe records proposals without changing the game.");
+        controls::action_group(ui, |row| {
+            for (label, id, observe) in [("Start Incursion", "incursion-start", false), ("Observe", "incursion-watch", true)] {
+                if row.action_off(label, id, off) {
+                    intent = Some(Intent::Incursion(json!({"action":"start","source":"rush","observe_only":observe})));
+                }
+            }
+        });
+    }
+    if state != "idle" {
+        let source = status["source"].as_str().unwrap_or("unknown");
+        let session = status["session"].as_str().unwrap_or("no session");
+        ui.text_disabled(format!("{state} · {source} · {session}"));
+        if let Some(revision) = status["revision"].as_u64() {
+            let place = status["place"].as_str().or_else(|| status["place"]["kind"].as_str()).unwrap_or("Incursion");
+            ui.text_wrapped(format!("{place} · revision {revision}"));
+        }
+        if let Some(reason) = status["recent"].as_array().and_then(|r| r.last()).and_then(|d| d["reason"].as_str()) {
+            ui.text_wrapped(reason);
+        }
+        for name in ["error", "brain_error", "trace_error"] {
+            if let Some(error) = status[name].as_str() {
+                ui.text_colored(theme::ERROR, error);
+            }
+        }
+    }
+    intent
+}
+
+fn falls_road(ui: &Ui, status: &Value, paired: bool, live: bool) -> Option<Intent> {
+    theme::group_header(ui, "Incursion · Falls Road blockout");
+    let state = status["state"].as_str().unwrap_or("idle");
+    let active = matches!(state, "building" | "driving");
+    let (label, action, off) = if active {
+        ("Stop Falls Road", "stop", None)
+    } else if live {
+        ("Start Falls Road", "start", Some("Stop Incursion before starting Falls Road"))
+    } else {
+        ("Start Falls Road", "start", (!paired).then_some("Pair with a game on Incursion first"))
+    };
+    let clicked = controls::action_off(ui, label, "director-expedition", off);
+    if state == "idle" {
+        ui.text_wrapped("Drive all five places with placeholder scenery and no combat. Pair with Incursion and start on the pad.");
+    } else {
+        ui.text_disabled(format!(
+            "{} · {} patches · {} instances",
+            state, status["patches"], status["instances"]
+        ));
+        if active && let Some(order) = order_line(&status["journey"]) {
+            ui.text_wrapped(order);
+        }
+        if let Some(error) = status["error"].as_str() {
+            ui.text_colored(theme::ERROR, error);
+        }
+    }
+    clicked.then_some(Intent::Expedition(action))
+}
+
 impl Panel {
     pub fn draw(&mut self, ui: &Ui, app: &mut App) {
         let paired = app
@@ -542,17 +648,41 @@ impl Panel {
             .published
             .as_ref()
             .is_some_and(|v| v["state"] == "connected");
-        if app.director_socket().is_some() {
+        if app.director_socket().is_some() || app.incursion_door.is_some() {
             app.director.check_account(system_runner());
         }
         let mut status = app.director.status();
         status["account"] = account_json(app.director.account().as_ref(), app.director.brain_info());
         let model = Model::from_status(&status, paired, app.director.last_run());
+        let expedition = app.expedition.status();
+        let live = app.incursion.status();
+        let blockout = matches!(expedition["state"].as_str(), Some("building" | "driving"));
         let mut intent = None;
         theme::panel_pane(ui, "##console-director", 0.0, WindowFlags::empty(), || {
-            intent = self.body(ui, &model);
+            let adaptive = incursion(ui, &live, incursion_off(&model, blockout));
+            if let Some(note) = &self.incursion_note {
+                ui.text_colored(theme::ERROR, note);
+            }
+            let drive = falls_road(ui, &expedition, paired, app.incursion.running());
+            if let Some(note) = &self.expedition_note {
+                ui.text_colored(theme::ERROR, note);
+            }
+            theme::group_header(ui, "Firefight");
+            intent = self.body(ui, &model).or(drive).or(adaptive);
         });
         match intent {
+            Some(Intent::Incursion(params)) => {
+                self.incursion_note = crate::api::Api::new()
+                    .call(app, studio_proto::method::DIRECTOR_INCURSION, params)
+                    .err()
+                    .map(|e| e.message);
+            }
+            Some(Intent::Expedition(action)) => {
+                self.expedition_note = crate::api::Api::new()
+                    .call(app, studio_proto::method::DIRECTOR_EXPEDITION, json!({"action": action}))
+                    .err()
+                    .map(|e| e.message);
+            }
             Some(Intent::Start(source)) => {
                 let agent = (source == Source::Rush)
                     .then(|| model.account.pick(self.agent))
@@ -902,6 +1032,20 @@ mod tests {
     }
 
     #[test]
+    fn expedition_orders_show_the_clock_or_hold_progress() {
+        let mut j = json!({"order":"BEAT THE DROP", "phase":"active", "retries":2,
+            "race":{"remaining_ticks":31}});
+        assert_eq!(order_line(&j).unwrap(), "BEAT THE DROP · 2 retries left · 2 s left");
+        j["race"] = Value::Null;
+        j["hold"] = json!({"required_ticks":600,"held_ticks":299});
+        assert!(order_line(&j).unwrap().contains("9/20 s"));
+        j["hold"]["activated"] = json!(true);
+        assert!(order_line(&j).unwrap().contains("exit"));
+        j["phase"] = json!("respawn");
+        assert!(order_line(&j).unwrap().contains("checkpoint"));
+    }
+
+    #[test]
     fn idle_names_the_state_and_offers_watch_and_policy() {
         let m = Model::from_status(&status("idle", json!({})), true, None);
         assert_eq!(m.header(), "Idle");
@@ -987,6 +1131,17 @@ mod tests {
         let mut v = status("idle", json!({}));
         v["account"] = account;
         Model::from_status(&v, true, None)
+    }
+
+    #[test]
+    fn adaptive_start_requires_codex_and_excludes_the_blockout() {
+        let mut m = with_account(json!({"state":"ready","claude":true}));
+        assert!(incursion_off(&m, false).unwrap().contains("Codex"));
+        m.account.codex = true;
+        assert_eq!(incursion_off(&m, false), None);
+        assert!(incursion_off(&m, true).unwrap().contains("Falls Road"));
+        m.paired = false;
+        assert!(incursion_off(&m, false).unwrap().contains("Pair"));
     }
 
     #[test]

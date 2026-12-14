@@ -884,7 +884,7 @@ fn halo1_pctl_structure_survey() {
 /// becomes, after the event's particles, one particle system per lasting
 /// particle state of each type that draws a sprite: on that state's converted `prt3`, at the
 /// part's location, its type's initial count over the event, the state's
-/// duration plus transition as lifespan, half its scale times its longest
+/// window's end in its type's state sequence as lifespan, half its scale times its longest
 /// sprite side as size, its type's creation physics in the initial speed;
 /// the part itself is no longer left out.
 #[test]
@@ -966,7 +966,9 @@ fn every_pctl_part_becomes_particle_systems() {
                         assert_eq!(s.at("location"), Some(&Val::Int((*loc).into())), "{name}");
                         let em = &blk(s, "emitters")[0];
                         assert!(close(constant(em, "spawn_rate") * 30.0 * dm, f32::from(*n)), "{name}: count");
-                        assert!(close(constant(em, "lifespan"), mid(st.duration) + mid(st.transition)), "{name}: lifespan");
+                        // To the end of its window in the state sequence.
+                        let life = st.window.map_or(mid(st.duration) + mid(st.transition), |w| w.fade_out[1]);
+                        assert!(close(constant(em, "lifespan"), life), "{name}: lifespan");
                         assert!(close(constant(em, "particle_size"), mid(st.radius()) * scale.scale), "{name}: size");
                         assert_eq!(s.at("environment"), Some(&Val::Int((*create_in).into())), "{name}: environment");
                         // The type's creation physics as the birth hook's

@@ -306,6 +306,11 @@ In [agent-api-edit.md](agent-api-edit.md#editor-a-paired-editor).
 
 In [agent-api-sim.md](agent-api-sim.md#bot-combat).
 
+## Incursion encounters
+
+See [`incursion.encounter` and `incursion.status`](agent-api-sim.md#incursion-encounters)
+for control sequences, traversal without Clankers and the opposing bot pilot.
+
 ## Bounce routes
 
 In [agent-api-sim.md](agent-api-sim.md#bounce-routes).

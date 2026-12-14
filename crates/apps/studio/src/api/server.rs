@@ -83,6 +83,12 @@ pub struct Listener {
 }
 
 impl Listener {
+    /// A new match binds a fresh socket to this queue. Connections keep
+    /// their original run identity even after the listener is dropped.
+    pub fn incursion_door(&self) -> IncursionDoor {
+        IncursionDoor(self.queue.clone(), self.path.clone())
+    }
+
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -140,6 +146,36 @@ impl Listener {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct IncursionDoor(mpsc::Sender<Incoming>, PathBuf);
+
+impl IncursionDoor {
+    /// macOS has a 104-byte sun_path including the terminator. Use the
+    /// ordinary socket directory even when the run data path is much longer.
+    pub(crate) fn path(&self, run: &str) -> Result<PathBuf, String> {
+        let name = format!("i-{}", crate::app::chat_session::short_id(run));
+        let path = self.1.with_file_name(&name);
+        if cfg!(unix) && path.as_os_str().len() >= 104 {
+            let path = std::env::temp_dir().join(name);
+            if path.as_os_str().len() >= 104 {
+                return Err("Incursion socket path is too long. Start Studio with a shorter --socket path.".into());
+            }
+            return Ok(path);
+        }
+        Ok(path)
+    }
+
+    #[cfg(any(unix, windows))]
+    pub(crate) fn listen(&self, path: &Path, run: &str) -> std::io::Result<Listener> {
+        open(path, Door::Incursion(run.to_owned()), self.0.clone())
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    pub(crate) fn listen(&self, _: &Path, _: &str) -> std::io::Result<Listener> {
+        Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "No local sockets"))
+    }
+}
+
 /// The Director's listener beside the ordinary socket: `studio.sock` gives
 /// `studio-director.sock`.
 pub fn director_socket(ordinary: &Path) -> std::path::PathBuf {
@@ -162,6 +198,8 @@ enum Door {
     Chat,
     /// The Director's listener: no binding; only its three methods admitted.
     Director,
+    /// One match's Incursion Director. Never inherits an owner's tools.
+    Incursion(String),
 }
 
 /// Listens at `path` and queues requests on the returned receiver. A
@@ -241,7 +279,7 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
     };
     let mut lines = BufReader::new(conn);
     let mut agent = match &door {
-        Door::Ordinary | Door::Chat | Door::Director => None,
+        Door::Ordinary | Door::Chat | Door::Director | Door::Incursion(_) => None,
         Door::Agent(grants) => Some(scope::Conn::new(grants)),
     };
     loop {
@@ -284,6 +322,7 @@ fn serve(conn: UnixStream, tx: mpsc::Sender<Incoming>, door: Door) {
             }
             (parsed, Door::Chat, _) => (parsed, Actor::Chat),
             (parsed, Door::Director, _) => (parsed, Actor::Director),
+            (parsed, Door::Incursion(run), _) => (parsed, Actor::Incursion(run.clone())),
             (parsed, _, _) => (parsed, Actor::Owner),
         };
         let reply = match parsed {
@@ -336,4 +375,22 @@ fn write(out: &mut UnixStream, r: &Response) -> std::io::Result<()> {
     text.push('\n');
     let _reply_buffer = REPLY_BYTES.track(text.capacity() as u64);
     out.write_all(text.as_bytes())
+}
+
+#[cfg(all(test, unix))]
+mod incursion_tests {
+    use super::*;
+
+    #[test]
+    fn match_socket_respects_macos_byte_limit_and_uses_a_new_name_each_run() {
+        let (queue, _rx) = mpsc::channel();
+        let door = IncursionDoor(queue.clone(), PathBuf::from("studio.sock"));
+        let a = door.path("12345678-abcd").unwrap();
+        assert_ne!(a, door.path("12345679-abcd").unwrap());
+        let long = IncursionDoor(queue, PathBuf::from("é".repeat(65)).join("studio.sock"));
+        match long.path("12345678-abcd") {
+            Ok(path) => assert!(path.as_os_str().len() < 104),
+            Err(_) => assert!(std::env::temp_dir().join("i-12345678").as_os_str().len() >= 104),
+        }
+    }
 }

@@ -73,7 +73,7 @@
               75
             ],
             "radius": 68,
-            "depth": 7,
+            "depth": 4.55,
             "floor": 49
           },
           {
@@ -242,7 +242,7 @@
               ]
             ],
             "width": 5,
-            "shoulder": 3,
+            "shoulder": 2.5,
             "grade_deg": 7,
             "z": [
               3,
@@ -2718,7 +2718,7 @@
               167
             ],
             "width": 26,
-            "height": 7
+            "height": 4.55
           },
           {
             "kind": "basin",
@@ -2726,8 +2726,8 @@
               112,
               96
             ],
-            "radius": 83,
-            "depth": 14,
+            "radius": 116.2,
+            "depth": 11.9,
             "floor": 38
           },
           {
@@ -2791,7 +2791,7 @@
               ]
             ],
             "width": 6,
-            "shoulder": 3,
+            "shoulder": 6,
             "grade_deg": 7,
             "z": [
               14,

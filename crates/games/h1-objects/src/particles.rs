@@ -1396,13 +1396,15 @@ fn particle_system_at_rate(
 // particle has one look. So each particle state that lasts (its duration
 // and transition not both zero) and draws a sprite becomes its own
 // particle system, its `prt3` built from the state as a `part` ([`H1Particle`]), all created
-// with the effect part: the type's initial count each, the state's
-// duration plus transition as lifespan, its size (half its scale times
+// with the effect part: the type's initial count each, the end of the
+// state's window in the state sequence as lifespan and the window as its
+// alpha ([`state_windows`]; rebuild-effects.md, "Particle state
+// sequence"), its size (half its scale times
 // its longest sprite side) and colour, and the type's creation physics
 // (`+0x54`, its constants `+0x5c`; [`H1ParticleBirth`]), which scatters
 // the burst (docs/games/h1/objects/rebuild-effects.md, "Particle creation
-// physics"), and a random first sprite. The state sequence (fire turning
-// to smoke), the system states' emission after the burst, the rotational
+// physics"), and a random first sprite. The scale and colour lerp across a
+// transition, the system states' emission after the burst, the rotational
 // draw and the rotation rate are not carried. For object attachments we also use the system
 // states’ emission rates and timing ([`attached_particle_effect`]).
 
@@ -1419,6 +1421,9 @@ const H1_SCALE_SIZE: u32 = 0x2000;
 // E (Halo 1) 0x0010edbf: on the last state, stop, wrap or reverse.
 const H1_LOOP_STATES: u32 = 1;
 const H1_REVERSE_AT_END: u32 = 2;
+/// Type flag `0x4`, the particle states loop (D: Guerilla's field order);
+/// such a type keeps each state drawn at once ([`state_windows`]).
+const H1_LOOP_PARTICLE_STATES: u32 = 4;
 
 /// One particle state of a Halo 1 particle system type.
 #[derive(Clone, Debug, PartialEq)]
@@ -1440,6 +1445,75 @@ pub struct H1ParticleState {
     pub blend: u16,
     pub physics: Option<H1TagId>,
     pub collision_radius_scale: f32,
+    /// When the state shows over its particle's life ([`state_windows`],
+    /// "Particle state sequence"); `None` draws it at once, for its
+    /// duration plus transition.
+    pub window: Option<StateWindow>,
+}
+
+/// When a `pctl` particle state shows, seconds from the particle's birth
+/// (see "Particle state sequence"): its alpha ramps 0 to 1 over `fade_in`
+/// and 1 to 0 over `fade_out`, and the particle ends at `fade_out[1]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StateWindow {
+    pub fade_in: [f32; 2],
+    pub fade_out: [f32; 2],
+}
+
+/// Each state's window in a Halo 1 particle's state sequence, by the mids of
+/// the bounds. A particle starts in the first state, holds each state for
+/// its duration, then crossfades into the next over the state's transition:
+/// the old state drawn at weight `f`, the new at `1 - f` (`0x00110a27`,
+/// `0x00110ba9`). So a state fades in over the previous state's transition,
+/// holds for its duration and fades out over its own; the last fades into
+/// nothing (the disc's last state is a `death` that draws no sprite).
+pub fn state_windows(states: &[H1ParticleState]) -> Vec<StateWindow> {
+    let mut start = 0.0f32;
+    let mut previous = 0.0f32;
+    states
+        .iter()
+        .map(|s| {
+            let (hold, out) = (mid(s.duration).max(0.0), mid(s.transition).max(0.0));
+            let w = StateWindow {
+                fade_in: [(start - previous).max(0.0), start],
+                fade_out: [start + hold, start + hold + out],
+            };
+            start += hold + out;
+            previous = out;
+            w
+        })
+        .collect()
+}
+
+impl StateWindow {
+    /// The alpha over the particle's life ([`fade_curve`] points; before
+    /// the first point it is the first's alpha). `None` when the state
+    /// draws at full alpha all its life.
+    pub fn fade(&self) -> Option<AlphaFade> {
+        let end = self.fade_out[1];
+        if !(end > 0.0) {
+            return None;
+        }
+        let [a, b] = self.fade_in;
+        let mut points = [[1.0, 0.0]; 4];
+        let mut len = 0;
+        let mut push = |t: f32, v: f32| {
+            let t = (t / end).clamp(0.0, 1.0);
+            if len > 0 && points[len - 1][0] >= t {
+                points[len - 1][1] = v;
+            } else {
+                points[len] = [t, v];
+                len += 1;
+            }
+        };
+        if b > a {
+            push(a, 0.0);
+        }
+        push(b, 1.0);
+        push(self.fade_out[0], 1.0);
+        push(end, 0.0);
+        Some(AlphaFade { points, len })
+    }
 }
 
 /// Initial velocity and scatter of particles born in a system state.
@@ -1570,12 +1644,20 @@ pub fn particle_system_types(map: &H1Map, tag: &Tag) -> Result<Vec<H1ParticleTyp
                     blend: h(s, 0xe2),
                     physics: reference(map, s, 0x84),
                     collision_radius_scale: f(s, 0x80),
+                    window: None,
                 });
+            }
+        }
+        let flags = u32::from_le_bytes(t[0x20..0x24].try_into().expect("4"));
+        if flags & H1_LOOP_PARTICLE_STATES == 0 {
+            let windows = state_windows(&states);
+            for (st, w) in states.iter_mut().zip(windows) {
+                st.window = Some(w);
             }
         }
         out.push(H1ParticleType {
             name: name32(t),
-            flags: u32::from_le_bytes(t[0x20..0x24].try_into().expect("4")),
+            flags,
             initial_count: h(t, 0x24),
             initial_birth,
             particle_radius: f(t, 0x2c),
@@ -1633,7 +1715,10 @@ impl H1ParticleState {
             death_effect: None,
             sequences: [self.sequence.max(0) as u16, 1, 0, 0],
             blend: self.blend,
-            lifespan: [self.duration[0] + self.transition[0], self.duration[1] + self.transition[1]],
+            lifespan: match self.window {
+                Some(w) => [w.fade_out[1]; 2],
+                None => [self.duration[0] + self.transition[0], self.duration[1] + self.transition[1]],
+            },
             // A state's life is its duration, not a sprite animation. Every
             // disc type is rotational (type `+0x28` 1), drawn by `0x00059a20`
             // (`0x00110a19`), which has no orientation.
@@ -1840,6 +1925,7 @@ mod attachment_tests {
             blend: 0,
             physics: None,
             collision_radius_scale: 1.0,
+            window: None,
         };
         let tag = TagId(0xe100_0007);
         let mut ty = H1ParticleType {
@@ -2048,6 +2134,7 @@ mod size_tests {
             blend: 3,
             physics: None,
             collision_radius_scale: 1.0,
+            window: None,
         };
         assert!(st.lasts() && st.draws());
         let r = st.radius();
@@ -2573,6 +2660,7 @@ mod look_tests {
             blend: 3,
             physics: None,
             collision_radius_scale: 1.0,
+            window: None,
         };
         let birth = H1ParticleBirth { kind: 1, constants: [0.012, 0.08, 200.0] };
         let s = particle_system_scaled(
@@ -2627,6 +2715,7 @@ mod look_tests {
             blend: 3,
             physics: None,
             collision_radius_scale: 1.0,
+            window: None,
         };
         let d = def(b"prt3").unwrap();
         let built = particle(&fire.as_particle(), &shader(), None, None, None).unwrap();
@@ -2635,6 +2724,53 @@ mod look_tests {
         let Some(Val::Int(flags)) = r.at("flags") else { panic!("flags") };
         assert_eq!(flags & 0x20, 0x20, "no blend into the next frame");
         assert_eq!(r.at("sequence_count"), Some(&Val::Int(1)));
+    }
+
+    /// The frag's `explosion med` particle is `fire` for 0.15 s, crossfades
+    /// to `smoke plume` over 0.45 s, holds 0.45 s and fades out over 0.55
+    /// s: the fire draws alone at first, and the smoke shows only as the
+    /// fire goes, not born over it at full alpha.
+    #[test]
+    fn pctl_states_show_in_turn_and_crossfade() {
+        let state = |name: &str, duration: [f32; 2], transition: [f32; 2]| H1ParticleState {
+            name: name.into(),
+            duration,
+            transition,
+            bitmap: None,
+            sequence: 0,
+            scale: [0.01, 0.03],
+            sprite_pixels: Some(36.0),
+            colour: [[1.0; 4]; 2],
+            blend: 3,
+            physics: None,
+            collision_radius_scale: 1.0,
+            window: None,
+        };
+        let mut states = vec![
+            state("fire", [0.1, 0.2], [0.1, 0.8]),
+            state("smoke plume", [0.3, 0.6], [0.3, 0.8]),
+            state("death", [0.0; 2], [0.0; 2]),
+        ];
+        let w = state_windows(&states);
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+        assert!(close(w[0].fade_in[1], 0.0) && close(w[0].fade_out[0], 0.15) && close(w[0].fade_out[1], 0.6), "{w:?}");
+        assert!(close(w[1].fade_in[0], 0.15) && close(w[1].fade_in[1], 0.6), "{w:?}");
+        assert!(close(w[1].fade_out[0], 1.05) && close(w[1].fade_out[1], 1.6), "{w:?}");
+        for (s, w) in states.iter_mut().zip(&w) {
+            s.window = Some(*w);
+        }
+        assert!(states[1].as_particle().lifespan.iter().all(|l| close(*l, 1.6)));
+        let fire = w[0].fade().unwrap();
+        assert_eq!(fire.len, 3, "{fire:?}");
+        assert!(close(fire.points[0][1], 1.0) && close(fire.points[1][0], 0.25) && close(fire.points[2][1], 0.0));
+        let smoke = w[1].fade().unwrap();
+        assert_eq!(smoke.len, 4, "{smoke:?}");
+        let want = [[0.15 / 1.6, 0.0], [0.6 / 1.6, 1.0], [1.05 / 1.6, 1.0], [1.0, 0.0]];
+        for (p, q) in smoke.points.iter().zip(want) {
+            assert!(close(p[0], q[0]) && close(p[1], q[1]), "{smoke:?}");
+        }
+        // Before its first point the curve holds that point's alpha, 0.
+        fade_curve(&smoke).unwrap();
     }
 }
 

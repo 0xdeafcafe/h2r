@@ -373,6 +373,59 @@ mod seated {
     }
 
     #[test]
+    fn the_last_patrol_can_leave_only_the_owned_private_incursion_round_open() {
+        use bots::phantom::{PhantomHandle, machine_id, session};
+        use crate::health::CACHE_MAP_NAME;
+
+        let test = |cx: Cx| -> EntryFuture {
+            Box::pin(async move {
+                let level = level();
+                let mut lobby = PlayerlessLobby::seated();
+                let mut step = Step::Create;
+                for _ in 0..8 {
+                    if step == Step::Start {
+                        break;
+                    }
+                    step = host::advance(&cx, &level, step, 0, BUFFER, &mut lobby).await?.0;
+                }
+                assert_eq!(step, Step::Start);
+                let owner = lobby.owned_squad();
+                let mut m = menu();
+                m.put(CACHE_MAP_NAME, b"incursion\0")
+                    .put_u32(points::GAME_TIME.base, BUFFER)
+                    .put_u8(points::NETWORK_READY.base, 1)
+                    .put_u32(GAME + guest::OPTIONS, guest::MODE_MULTIPLAYER)
+                    .put_u32(WORLD + SIM_MODE, session::WORLD_DIST_SERVER)
+                    .put_u32(lobby::SESSION_TYPE, 3)
+                    .put_u32(S + STATE, session::STATE_LIVE)
+                    .put_u32(S + SESSION_NETWORK_CLASS, crate::variant_ext::SYSTEM_LINK)
+                    .put_u32(S + CLASS, 4)
+                    .put_u32(S + VARIANT + VARIANT_FLAGS, 1)
+                    .put_u32(S + PEER_COUNT, 1);
+                player(&mut m, 0, 0, "Studio")?;
+                assert!(host::patrol_round(&m, owner));
+                let peer = S + PEERS + PEER_SIZE + PEER_MAC;
+                m.put_u32(S + PEER_COUNT, 2).put(peer, &machine_id(PhantomHandle(1)));
+                player(&mut m, 1, 1, "Clanker")?;
+                assert!(host::patrol_round(&m, owner));
+                m.put(peer, &[0; 6]);
+                assert!(!host::patrol_round(&m, owner), "remote peer");
+                m.put_u32(S + PEER_COUNT, 1).put_u32(S + PLAYER_COUNT, 1).put_u32(S + PLAYER_MASK, 1);
+                assert!(host::patrol_round(&m, owner), "last defender retired");
+                assert!(!host::patrol_round(&m, None));
+                m.put(CACHE_MAP_NAME, b"coagulation\0");
+                assert!(!host::patrol_round(&m, owner));
+                m.put(CACHE_MAP_NAME, b"incursion\0").put_u32(S + VARIANT + VARIANT_FLAGS, 0);
+                assert!(!host::patrol_round(&m, owner));
+                Ok(Ret::new(1, 0))
+            })
+        };
+        let disk = Disk { last: None, listed: &[BUILT_IN, SAVED] };
+        let run = testing::run(&test, menu(), Regs::default(), reply(disk));
+        assert_eq!(run.result.unwrap(), Ret::new(1, 0));
+    }
+
+    #[test]
     fn the_editor_host_signs_in_before_create_then_starts_with_one_local_and_the_bots() {
         const BOTS: usize = 2;
         let test = |cx: Cx| -> EntryFuture {

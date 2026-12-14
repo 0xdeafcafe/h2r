@@ -886,7 +886,8 @@ mod tests {
     }
 
     const PICTURE_AT: u32 = 0x3300;
-    /// A skull's picture, on (`hud_kit_core::model::Glyphs`).
+    /// A picture a kit adds (`hud_kit_core::model::Glyphs`), one that ends
+    /// above the baseline as the Firefight HUD's pips and lives' mark do.
     const PICTURE: u16 = 0xe601;
 
     /// A seam that gives the text widget at `PICTURE_AT` one picture, as
@@ -902,8 +903,8 @@ mod tests {
     /// A seam's string that is one picture is drawn. The rectangle a text
     /// is shaped in is as high as the string's own measure, and a picture
     /// that ends above the baseline measures one whose bottom is not below
-    /// the baseline, the row the line draw skips: Firefight's skull slots,
-    /// its pips and five of the charge ring's nine arcs drew nothing. The
+    /// the baseline, the row the line draw skips: Firefight's pips, its
+    /// lives' mark and five of the charge ring's nine arcs draw nothing so. The
     /// walk shapes a seam's string in the measure's room down as well as
     /// across, so the picture is where the measure puts it.
     #[test]

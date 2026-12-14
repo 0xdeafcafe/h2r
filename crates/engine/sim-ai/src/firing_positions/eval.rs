@@ -312,6 +312,11 @@ fn with_word(mut out: [u32; 4], word: u16) -> [u32; 4] {
 /// from `1fa3a0`; the point is the hit's (`+8` of the record), moved into the frame of the region it lies in
 /// (`210310`, `210690`) when it has one, the word that region's, else `0xffff`. `out` is the point of four
 /// words the caller wants (`None` when it does not).
+///
+/// The flags carry the pathfinding bit (`0x40000`), so a hit on live ground (a terrain patch or a live hull)
+/// comes back with the surface and placement of the level beneath it (`+0x50`, `+0x3c`) and no object (`+0x40`):
+/// `1fa3a0` answers the sector under the live ground, and the point stays the live hit's
+/// (docs/engine/sim-ai/actors-on-live-ground.md).
 async fn cast(cx: &mut AiCx<'_>, up: [f32; 3], origin: [u32; 3], out: Option<[u32; 4]>) -> (u32, Option<[u32; 4]>) {
     let mut record = [0u32; 24];
     record[9] = 0xffff;

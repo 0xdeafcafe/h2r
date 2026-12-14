@@ -51,10 +51,10 @@ pub use build::{
     load_mesh, open, package_map, restructure, shader_of, write,
 };
 pub use coverage::Census;
-pub use template::{FlagKind, Kind, Mode, Template};
+pub use template::{FlagKind, Kind, Mode, Template, Volume};
 
 /// The starter map's build version: part of every build key.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 4;
 
 /// The template shipped with the repository: the courtyard, walls, a ramp
 /// and a platform as structure and cover as crates.
@@ -68,8 +68,15 @@ pub const EMPTY: &str = include_str!("../../../../content/new-map/empty.yaml");
 /// spawn and targets at 10, 25 and 45 units (`h2 vr --range`).
 pub const RANGE: &str = include_str!("../../../../content/new-map/range.yaml");
 
+/// Incursion's scenario: a start pad under the sky and a play volume of
+/// 42 x 14 lattice cells of 32 units for live terrain patches, with the
+/// vehicles, the ground shaders and the sky the mode draws on kept from
+/// the base (docs/apps/studio/notes/2026-12-14-incursion-scenario.md).
+pub const INCURSION: &str = include_str!("../../../../content/new-map/incursion.yaml");
+
 /// The templates `map.new {template}` names, by name.
-pub const TEMPLATES: [(&str, &str); 3] = [("courtyard", SOURCE), ("empty", EMPTY), ("range", RANGE)];
+pub const TEMPLATES: [(&str, &str); 4] =
+    [("courtyard", SOURCE), ("empty", EMPTY), ("range", RANGE), ("incursion", INCURSION)];
 
 /// What can go wrong making a new map.
 #[derive(Debug, thiserror::Error)]
@@ -107,6 +114,8 @@ pub enum Error {
 /// Result for new maps.
 pub type Result<T> = std::result::Result<T, Error>;
 
+#[cfg(test)]
+mod incursion_tests;
 #[cfg(test)]
 mod range_tests;
 #[cfg(test)]
