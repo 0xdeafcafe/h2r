@@ -176,7 +176,7 @@ fn undo_and_redo_go_through_actions() {
     app.dispatch(Action::Redo);
     assert_eq!(flag_x(&app), x0 + 5.0);
     app.dispatch(Action::Redo);
-    assert!(matches!(app.status(), Some(Status::Info(m)) if m == "nothing to redo"));
+    assert!(matches!(app.status(), Some(Status::Info(m)) if m.starts_with("nothing to redo; unsaved changes in")));
 }
 
 #[test]

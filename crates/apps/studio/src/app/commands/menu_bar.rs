@@ -413,8 +413,9 @@ mod tests {
         let app = App::new();
         let rows = listing(&app);
         let find = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
-        assert_eq!(find("new-asset")["bar_menu"], "Content");
-        assert_eq!(find("codex")["menu"], "Content");
+        assert_eq!(find("new-asset")["menu"], "File");
+        assert_eq!(find("new-asset")["bar_menu"], serde_json::Value::Null);
+        assert_eq!(find("codex")["menu"], "File");
         assert_eq!(find("game-modes")["menu"], "Rules");
         assert_eq!(rows.iter().filter(|r| r["menu"] == "Account").count(), 1);
     }

@@ -1089,7 +1089,7 @@ mod tests {
         let list = read_lenient(&data, SCRATCH, "tiny");
         assert_eq!(
             list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(),
-            [(Language::German, "Hallo"), (Language::English, "Hi")]
+            [(Language::English, "Hi"), (Language::German, "Hallo")]
         );
         assert!(read_lenient(&data, SCRATCH, "other").is_empty());
         // Discard drops the rest without writing it.

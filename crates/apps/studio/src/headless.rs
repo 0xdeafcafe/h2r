@@ -874,7 +874,7 @@ mod tests {
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
         assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-engine-vr"));
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-tags") && has(&h, "###bar-new-asset"));
+        assert!(has(&h, "###bar-tags") && has(&h, "###bar-text"));
         assert!(!has(&h, "###bar-game-modes"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
         assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-tags"));
@@ -933,7 +933,8 @@ mod tests {
         app.frame.docks[1].close(crate::app::dock::Panel::World);
         app.frame.docks[1].close(crate::app::dock::Panel::Library);
         h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("win:viewport").is_err());
+        // World never closes: the viewport stays.
+        assert!(h.scene.find("win:viewport").is_ok());
         app.frame.docks[1].open(crate::app::dock::Panel::Library);
         app.frame.repository = true;
         h.frames(&mut app, 2).unwrap();
@@ -1414,8 +1415,12 @@ mod tests {
         call(&mut agent, m::SHELL_OPEN, serde_json::json!({ "tag": "itmc" }));
         call(&mut agent, m::SHELL_FOCUS, serde_json::json!({ "doc": weap_id }));
         call(&mut agent, m::SHELL_CLOSE, serde_json::json!({ "doc": weap_id }));
-        let a = call(&mut window, m::SHELL_TABS, serde_json::Value::Null);
-        let b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
+        let mut a = call(&mut window, m::SHELL_TABS, serde_json::Value::Null);
+        let mut b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
+        // `body` is what the last frame drew: only the window draws one.
+        assert_eq!(a["body"], "dock");
+        a.as_object_mut().unwrap().remove("body");
+        b.as_object_mut().unwrap().remove("body");
         assert_eq!(a, b);
         assert_eq!(window.tool, agent.tool);
     }

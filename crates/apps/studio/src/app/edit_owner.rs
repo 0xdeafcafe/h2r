@@ -52,8 +52,10 @@ impl App {
     /// The stacks the dirty mark counts that are not in front: the map's
     /// session, tags, bitmaps and scripts while the map is dirty, and any
     /// other dirty tool.
-    fn edit_fallback(&self) -> Vec<EditOwner> {
-        let map = self.session.is_dirty();
+    fn edit_fallback(&self, undo: bool) -> Vec<EditOwner> {
+        // Undo looks only where there is something unsaved; Redo looks at
+        // every stack, since the Undo it follows can leave everything clean.
+        let map = !undo || self.session.is_dirty();
         [
             ToolKind::Scenario,
             ToolKind::Tags,
@@ -66,7 +68,7 @@ impl App {
         .into_iter()
         .filter(|&t| match t {
             ToolKind::Tags | ToolKind::Scripts | ToolKind::Scenario => map,
-            t => self.tool_dirty(t),
+            t => !undo || self.tool_dirty(t),
         })
         .map(EditOwner::Tool)
         .collect()
@@ -114,7 +116,7 @@ impl App {
             let (u, r) = self.edit_can(*o);
             if undo { u } else { r }
         };
-        self.edit_chain().into_iter().find(can).or_else(|| self.edit_fallback().into_iter().find(can))
+        self.edit_chain().into_iter().find(can).or_else(|| self.edit_fallback(undo).into_iter().find(can))
     }
 
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs
