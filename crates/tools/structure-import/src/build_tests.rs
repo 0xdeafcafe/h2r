@@ -127,7 +127,6 @@ fn materials_resolve_by_shader_picture_or_the_dev_ruler() {
     });
     let mut scene = scene_of(&["wall", "mystery"], vec![room([Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)])]);
     scene.materials.insert(1, brick);
-    });
     let shader = |n: &str| (n == "wall").then(|| key(n));
     let b = build(&scene, &Options::default(), &shader).unwrap();
     // Materials: wall (0), brick (1, a picture), mystery (2, the dev ruler).
