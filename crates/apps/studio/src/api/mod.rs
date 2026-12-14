@@ -1783,7 +1783,7 @@ impl Api {
                 Err(e) => Response::err(id, e),
             }));
         }
-        // The Director's call: its two methods, and nothing the Chat's
+        // The Director's call: its three methods, and nothing the Chat's
         // `agent_gate` and `agent_watch` steps below would bound.
         if matches!(inc.actor, scope::Actor::Director)
             && let Some(e) = scope::director_refusal(&inc.request.method)

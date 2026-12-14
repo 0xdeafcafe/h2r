@@ -574,7 +574,7 @@ fn main() -> Result<()> {
                     }
                     Err(e) => app.info(format!("the Chat's socket is off: {e}")),
                 }
-                // The Director's listener: director.act and director.obs
+                // The Director's listener: director.act, director.obs and director.terrain
                 // only (docs/apps/studio/director.md).
                 let director = studio::api::server::director_socket(&socket);
                 match l.0.director(&director) {

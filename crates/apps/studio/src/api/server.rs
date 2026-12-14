@@ -160,7 +160,7 @@ enum Door {
     Agent(Arc<Grants>),
     /// The Chat's listener: no binding; the owner's verdicts refused.
     Chat,
-    /// The Director's listener: no binding; only its two methods admitted.
+    /// The Director's listener: no binding; only its three methods admitted.
     Director,
 }
 

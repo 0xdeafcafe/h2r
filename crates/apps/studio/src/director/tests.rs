@@ -630,3 +630,37 @@ fn a_rule_squad_takes_the_kits_nearest_class() {
     let lives = Action::GiveLives { add: 1 };
     assert_eq!(fit_class(lives.clone(), &kit(&["elite"]), &cost), lives);
 }
+
+#[test]
+fn director_terrain_builds_without_a_game_and_applying_needs_one() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    let spec = json!({"cells": [[0, 0], [1, 0]], "base": 1, "relief": {"amplitude": 0}});
+    let r = api
+        .call(&mut app, m::DIRECTOR_TERRAIN, json!({"spec": spec, "prefix": "den"}))
+        .unwrap();
+    assert_eq!(r["report"]["cells"], 2);
+    assert_eq!(r["report"]["seams_ok"], true);
+    assert_eq!(r["patches"][0]["id"], "den:0,0");
+    assert!(r.get("applied").is_none());
+    // A default prefix.
+    let r = api.call(&mut app, m::DIRECTOR_TERRAIN, json!({"spec": spec})).unwrap();
+    assert_eq!(r["patches"][1]["id"], "terrain:1,0");
+
+    for params in [
+        json!({}),
+        json!({"spec": {"cells": []}}),
+        json!({"spec": {"cells": [[0, 0]], "bogus": 1}}),
+        json!({"spec": spec, "prefix": 4}),
+        json!({"spec": spec, "apply": "yes"}),
+        json!({"spec": {"cells": [[0, 0]]}, "apply": true, "prefix": ""}),
+    ] {
+        let e = api.call(&mut app, m::DIRECTOR_TERRAIN, params.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{params}");
+    }
+    // Unpaired: applying is refused.
+    let e = api
+        .call(&mut app, m::DIRECTOR_TERRAIN, json!({"spec": spec, "apply": true}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+}

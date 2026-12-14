@@ -24,9 +24,11 @@ use crate::app::rush_run::{
 use crate::director::actions::{Action, Reply as ModelReply, Source};
 use crate::director::brain::rush::{RushBrain, StartSpec};
 use crate::director::brain::{BrainError, BrainEvent, Scripted};
+use crate::director::obs::ClientLink;
 use crate::director::plan::{self, Plan};
 use crate::director::replay;
 use crate::director::run::{BrainCtx, Made, Mode, Seat, StartOpts, State};
+use crate::director::terrain::{self, Fail, Spec};
 use crate::director::trace;
 
 thread_local! {
@@ -131,6 +133,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"out":"string","cards":"integer","decisions":"integer","bytes":"integer"}"#,
         r#"{"trace":"$OUT/trace.jsonl","out":"$OUT/replay.html"}"#,
     ),
+    def(
+        m::DIRECTOR_TERRAIN,
+        "Owner and the Director's session. Build live terrain patches from a small spec: {spec, prefix? (default terrain), apply?}. The spec is {seed?, cells: [[i, j]] (1 to 64 lattice cells of 32 wu), base?, relief?: {amplitude, scale, octaves}, features?: [hill {at, radius, height} | pad {at, radius, z} | ramp {from: [x, y, z], to: [x, y, z], width} | hole {at, radius}] applied in order, blend? (wu, default 6), materials?: {flat, steep, steep_deg}}; one noise and the features give every sample, so patches that meet agree. Without apply it only builds and answers; with it the paired game gets the patches (`world.patch.set`, in chunks of 16) after `edit.map` gives the epoch and, when the game lists `world.ground`, the level's ground is read so the outer band of `blend` wu meets it. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses",
+        r#"{"spec":"Spec","prefix?":"string","apply?":"boolean"}"#,
+        r#"{"report":"{min,max,steepest_deg,steep_cells,cells,seams_ok}","patches":"[{id,at,z0,min,max}]","applied?":"integer","ground?":"boolean","game?":"[world.patch.set replies]"}"#,
+        r#"{"spec":{"seed":7,"cells":[[0,0],[1,0]],"base":2,"features":[{"kind":"hill","at":[32,16],"radius":10,"height":4}]},"prefix":"den"}"#,
+    ),
 ];
 
 impl Provider for DirectorApi {
@@ -161,6 +170,7 @@ impl Provider for DirectorApi {
                 trace::runs(&runs_dir(app), params).map_err(|e| err(code::INVALID_PARAMS, e))
             }
             m::DIRECTOR_REPLAY => replay(params),
+            m::DIRECTOR_TERRAIN => build_terrain(app, params),
             _ => return None,
         })
     }
@@ -236,6 +246,39 @@ fn replay(p: &Value) -> Reply {
         "decisions": made.decisions,
         "bytes": made.html.len(),
     }))
+}
+
+/// `director.terrain`: builds the spec; with `apply` it asks the paired
+/// game for its epoch and ground and sends the patches
+/// (`director/terrain.rs`).
+fn build_terrain(app: &App, p: &Value) -> Reply {
+    let spec: Spec = serde_json::from_value(
+        p.get("spec")
+            .cloned()
+            .ok_or_else(|| invalid("spec: the terrain to build"))?,
+    )
+    .map_err(|e| invalid(format!("spec: {e}")))?;
+    let prefix = match p.get("prefix") {
+        None | Some(Value::Null) => "terrain".to_owned(),
+        Some(Value::String(s)) => s.clone(),
+        Some(_) => return Err(invalid("prefix: a string")),
+    };
+    let apply = match p.get("apply") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| invalid("apply: true or false"))?,
+    };
+    let fail = |f: Fail| match f {
+        Fail::Invalid(e) => invalid(e),
+        Fail::Game(e) => err(code::REFUSED, e),
+    };
+    if !apply {
+        return terrain::run(None, &spec, &prefix).map_err(fail);
+    }
+    // A spec that cannot be built is refused before any game is asked.
+    terrain::validate(&spec, &prefix).map_err(invalid)?;
+    let (endpoint, _paused) = super::preview::paired(app)?;
+    let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
+    terrain::run(Some(&mut link), &spec, &prefix).map_err(fail)
 }
 
 /// A frames file: one `{frame, tick}` line a video frame, sorted.

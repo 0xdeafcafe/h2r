@@ -1,7 +1,7 @@
 # The Director
 
 Status: Built. Studio watches a paired Firefight game, applies a room plan's local rules and, when asked, lets a model on the owner's Rush account nudge the fight; every action goes through one gate. Not verified against a real paired game and Rush session in this page's tests (see "Not verified").
-Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
+Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the terrain builder, `terrain.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
 The Director reads the paired game once a second, keeps a pace line against a room plan's target, and nudges the game with a small set of verbs sent as `firefight.command`. The game's own director is never held; the script stays the floor. Studio holds no key and calls no model API: the model is a Rush session on the owner's own Claude or Codex login.
@@ -73,7 +73,7 @@ Console, Director shows the session's first eight characters in the account row.
 
 | Fence | Holds |
 |---|---|
-| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act` and `director.obs` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
+| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs` and `director.terrain` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
 | The gate | `Gate::judge` checks every action ([The gate](#the-gate)); the model cannot reach the game another way |
 
 The model runs unsandboxed in Codex's `full-access` mode, so these two are the whole fence; the first message tells it the command only talks to Studio and to run it outside any sandbox. The owner is told when the Director starts.
@@ -205,6 +205,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 | `director.rate` | yes | `{run, score}` |
 | `director.runs` | no | `{runs: [{run, started, seconds, source, agent, turns, total, rating}]}`, newest first |
 | `director.replay` | no | `{out, cards, decisions, bytes}`: writes the replay page for a trace to `out` (see Replay) |
+| `director.terrain` | yes | `{report, patches}`, with `apply` also `{applied, ground, game}`: builds live terrain patches from a spec (see Terrain) |
 
 The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, stale, waits, interrupts, fallbacks, act_ms_p50, act_ms_p95, turn_ms_p50, turn_ms_p95, cadence_s, slow, turns_left}`.
 
@@ -235,9 +236,46 @@ The video is on the left with a bar under it: the pace now against the target ov
 
 A trace from before the `words` row shows the cards without the model's words.
 
+## Terrain
+
+`director.terrain {spec, prefix?, apply?}` (`director/terrain.rs`, `api/director.rs`) turns a small spec into live terrain patches ([`world.patch.set`](../../extensions/agent/agent-api-edit.md#live-terrain-patches)) so the Director can lay out a place. It is the owner's and the Director's session's (`scope::OWNER_ONLY`, `scope::DIRECTOR_ADMITTED`). Without `apply` it builds and answers `{report, patches: [{id, at, z0, min, max}]}` and touches no game. With `apply: true` it needs the paired game: it reads the epoch from `edit.map`, reads the level's ground over the cells' bounding box at 1 wu when the game lists `world.ground` (otherwise the place is not blended), builds, sends the patches 16 a call and answers also `{applied, ground, game: [replies]}`. A patch is one 32 wu lattice cell; its id is `<prefix>:<i>,<j>` (default prefix `terrain`).
+
+One height function `h(x, y) = base + amplitude * fbm(seed, x / scale, y / scale, octaves)` (`forge_shapes::noise`, the same bits on every host), then the features in order, gives every sample of every patch, so shared edges match by construction. Within `blend` wu of the outer boundary of the cell set (a side no other cell of the spec shares, as the distance to that boundary) the height eases to the level's ground minus a quarter of a wu: `lerp(ground - 0.25, h, smoothstep(d / blend))`. Where the ground has no sample the height is kept.
+
+| Spec field | Default | Meaning |
+|---|---|---|
+| `seed` | 0 | noise seed |
+| `cells` | required | `[[i, j], ..]`, 1 to 64 distinct cells, each within 3,125 |
+| `base` | 0 | wu the noise rises and falls about |
+| `relief` | `{amplitude: 3, scale: 40, octaves: 4}` | noise height in wu, the wavelength it varies over in wu, 1 to 8 octaves |
+| `features` | none | applied in order, below |
+| `blend` | 6 | wu of the band that meets the ground; 0 turns it off |
+| `materials` | `{flat: "dev", steep: "dev", steep_deg: 35}` | a grid cell steeper than `steep_deg` takes weight 255 on `steep`, else on `flat`; one name for both gives a one-material patch |
+
+| Feature | Fields | Does |
+|---|---|---|
+| `hill` | `at: [x, y]`, `radius`, `height` | a smooth bump, `height` wu at `at` and 0 at `radius`; a negative `height` is a basin |
+| `pad` | `at`, `radius`, `z` | flat at `z` inside `radius`, eased back to the terrain over the next quarter radius |
+| `ramp` | `from: [x, y, z]`, `to: [x, y, z]`, `width` | flat across `width`, linear in z along `from` to `to`, eased over a quarter width at the sides and ends |
+| `hole` | `at`, `radius` | no ground in the grid cells whose centre is within `radius`; the heights stay |
+
+Unknown fields are refused. A spec is also refused for no cells, over 64 cells, a cell twice, a number that is not finite, a `radius`, `width` or `scale` of 0 or less, a ramp whose ends share x and y, and relief past 127.998 wu inside one patch (the `u16` range of a patch). The report is `{min, max, steepest_deg, steep_cells, cells, seams_ok}`: the lowest and highest sample in wu, the steepest grid cell in degrees, the grid cells over `steep_deg`, the patches built, and whether every shared edge matches sample for sample.
+
+```sh
+h2 studio director.terrain '{"prefix":"den","apply":true,"spec":{
+  "seed":7,"cells":[[0,0],[1,0],[0,1],[1,1]],"base":2,
+  "relief":{"amplitude":2,"scale":30},
+  "features":[
+    {"kind":"pad","at":[32,32],"radius":8,"z":3},
+    {"kind":"ramp","from":[32,40,3],"to":[32,60,9],"width":6},
+    {"kind":"hole","at":[10,50],"radius":2}],
+  "materials":{"flat":"starter/grass","steep":"starter/rock"}}}'
+```
+
 ## Not verified
 
 - A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
+- `director.terrain` with `apply` against a real game: it is tested on a scripted game link, and the game side of `world.ground` (its params and the reply `{at, step, size, z}`) is assumed from the builder's reader.
 - The replay page in a browser with a video: its output was read as HTML and its page script run against a stub of the page, with no video element.
 - `rush session read --json` for a Codex session and the shape of a tool call's arguments and result.
 - Claude as the Director's agent: its permission mode is unset and a clean-environment session may reach no Claude login.

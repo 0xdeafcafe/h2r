@@ -108,9 +108,9 @@ pub enum Actor {
     Director,
 }
 
-/// The methods the Director's session may call: its acts and its reads of
+/// The methods the Director's session may call: its acts, its terrain and its reads of
 /// the observation. Every other method is refused.
-pub const DIRECTOR_ADMITTED: &[&str] = &[m::DIRECTOR_ACT, m::DIRECTOR_OBS];
+pub const DIRECTOR_ADMITTED: &[&str] = &[m::DIRECTOR_ACT, m::DIRECTOR_OBS, m::DIRECTOR_TERRAIN];
 
 /// The Director's refusal of a method it is not admitted to: `REFUSED`
 /// with `data: {scope: "director", why: "not_admitted", method}`; `None`
@@ -121,7 +121,7 @@ pub fn director_refusal(method: &str) -> Option<RpcError> {
     }
     let mut e = err(
         code::REFUSED,
-        format!("{method} is not one of the Director's: its session calls director.act and director.obs only"),
+        format!("{method} is not one of the Director's: its session calls director.act, director.obs and director.terrain only"),
     );
     e.data = Some(json!({"scope": "director", "why": "not_admitted", "method": method}));
     Some(e)
@@ -147,6 +147,7 @@ pub const OWNER_ONLY: &[&str] = &[
     m::PACKAGE_EXPORT,
     m::DIRECTOR_START,
     m::DIRECTOR_ACT,
+    m::DIRECTOR_TERRAIN,
     m::DIRECTOR_RATE,
 ];
 
