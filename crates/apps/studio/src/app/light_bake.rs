@@ -96,7 +96,92 @@ pub struct BakeRun {
     pub reload_skipped: Option<String>,
 }
 
+/// How far a finished bake's lightmaps have got: on disk, on their way to
+/// the paired game, or in it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Landing {
+    /// The bundle is written; no game has it (none paired, or no answer).
+    Written,
+    /// Written; the paired game has been asked, or will be, and has not answered.
+    Waiting,
+    /// The paired game swapped the bundle in.
+    Applied,
+    /// Written; the paired game plays another map, and why.
+    Skipped(String),
+}
+
+/// Whether `a` and `b` name one map (case, path and `.map` ignored).
+pub fn same_map(a: &str, b: &str) -> bool {
+    MapMatch::of(Some(a), Some(b)) == MapMatch::Same
+}
+
+/// The Bake pane's progress line for a bake of `bake_map`, seen from the
+/// open map `open`: the bake's own progress when it is `open`'s, else it
+/// says which map bakes (`B is not baking · A is baking: Baking BSP 0 ...`).
+pub fn progress_line(open: &str, bake_map: &str, progress: &str) -> String {
+    if same_map(open, bake_map) {
+        progress.to_owned()
+    } else {
+        format!("{open} is not baking \u{b7} {bake_map} is baking: {progress}")
+    }
+}
+
+/// The Cancel button's text: it stops the bake of `bake_map` (a queue's
+/// whole queue), and names that map when it is not the open one.
+pub fn cancel_label(open: &str, bake_map: &str, queued: bool) -> String {
+    match (same_map(open, bake_map), queued) {
+        (true, false) => "Cancel".to_owned(),
+        (true, true) => "Cancel queue".to_owned(),
+        (false, false) => format!("Cancel {bake_map}'s bake"),
+        (false, true) => format!("Cancel queue ({bake_map} is baking)"),
+    }
+}
+
+/// Why Bake of `open` is off: its own bake runs, another map's does
+/// (`other`), or a queue has the GPU. `None` when it may start.
+pub fn bake_off_reason(open: &str, own_running: bool, other: Option<&str>, queued: bool) -> Option<String> {
+    if let Some(other) = other {
+        Some(format!("{other} is baking: cancel it or wait, then bake {open}"))
+    } else if queued {
+        Some("A bake queue is running".to_owned())
+    } else if own_running {
+        Some(format!("{open} is baking"))
+    } else {
+        None
+    }
+}
+
+/// The head line of a finished bake of `map`: the outcome with the map's
+/// name, and for a success where its lightmaps are (`landing`).
+pub fn result_head(map: &str, state: &str, error: Option<&str>, seconds: f64, landing: &Landing) -> String {
+    match (state, error) {
+        ("success", _) => {
+            let end = match landing {
+                Landing::Applied => "live in the game".to_owned(),
+                Landing::Waiting => "written, waiting for the game to reload".to_owned(),
+                Landing::Skipped(why) => format!("written, not live: {why}"),
+                Landing::Written => "written".to_owned(),
+            };
+            format!("Baked {map} in {seconds:.1} s \u{b7} {end}")
+        }
+        ("stopped", _) => format!("Cancelled {map} after {seconds:.1} s"),
+        (_, Some(e)) => format!("{map} failed: {e}"),
+        _ => format!("{map} failed (see Jobs)"),
+    }
+}
+
 impl BakeRun {
+    /// Where this bake's lightmaps are, once it has succeeded; `pending`
+    /// when the paired game's reload of it is queued or in flight.
+    pub fn landing(&self, pending: bool) -> Landing {
+        match (self.applied_ms, &self.reload_skipped) {
+            (Some(_), _) => Landing::Applied,
+            (None, Some(why)) => Landing::Skipped(why.clone()),
+            _ if pending || !self.settled => Landing::Waiting,
+            _ => Landing::Written,
+        }
+    }
+
     /// The reload phase: `applied`, `skipped` (another map), `waiting`
     /// (the bake runs) or `not_applied` (no game, or no answer yet).
     pub fn reload_json(&self) -> Value {
@@ -230,6 +315,17 @@ impl LightBake {
     /// The bake of background job `job`.
     pub fn run(&self, job: u64) -> Option<&BakeRun> {
         self.runs.iter().find(|r| r.job == job)
+    }
+
+    /// The newest bake of `map` (any map name form [`same_map`] equates).
+    pub fn run_for(&self, map: &str) -> Option<&BakeRun> {
+        self.runs.iter().rev().find(|r| same_map(&r.ask.map, map))
+    }
+
+    /// Where bake `job`'s lightmaps are (see [`Landing`]).
+    pub fn landing(&self, job: u64) -> Option<Landing> {
+        let pending = (self.reload_outbox && self.reload_for == Some(job)) || self.reload_inflight == Some(job);
+        self.run(job).map(|r| r.landing(pending))
     }
 
     /// Recipe writes so far.
@@ -615,6 +711,14 @@ impl App {
         let recipe_saves = self.light_bake.recipe_saves;
         self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false, applied_ms: None, reload_skipped: None });
         Ok(job)
+    }
+
+    /// The bake in flight, of whichever map: the map it bakes and its
+    /// status. `None` when none runs (a queue between two maps has none).
+    pub fn light_bake_active(&self) -> Option<(String, BakeStatus)> {
+        let run = self.light_bake.running_job().and_then(|job| self.light_bake.run(job))?;
+        let status = self.light_bake_status(run.job).ok().filter(|s| !s.done)?;
+        Some((run.ask.map.clone(), status))
     }
 
     /// The user's Cancel: stops bake `job`'s process (`job.stop`) and
