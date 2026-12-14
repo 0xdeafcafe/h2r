@@ -144,7 +144,7 @@ use scenario_edit::BlockKind;
 use crate::app::commands::MenuCommand;
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::panel_state::{Fix, Panel};
-use crate::app::shell::Scope;
+use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::Kind as ModalKind;
@@ -2181,7 +2181,9 @@ fn package_row(ui: &Ui, prefix: &str, id: &str, name: &str, width: f32) -> bool 
     controls::rich_row(ui, &row, width)
 }
 
-/// Dispatch the window's frame queue in order, including the placement inspector switch.
+/// Dispatch the window's frame queue in order, including the placement
+/// inspector switch: a pick in the viewport goes through the one resolver
+/// ([`App::go`]), World in front on the placement tool.
 pub(crate) fn dispatch_actions(app: &mut App, actions: Vec<Action>) {
     for a in actions {
         if app.surface() == Surface::Tags
@@ -2195,7 +2197,9 @@ pub(crate) fn dispatch_actions(app: &mut App, actions: Vec<Action>) {
                     | Action::SelectNav(_)
             )
         {
-            app.dispatch(Action::Show(Surface::Scene));
+            if let Err(e) = app.go(Dest::Tool(Surface::Scene.tool())) {
+                app.error(e);
+            }
         }
         app.dispatch(a);
     }

@@ -514,9 +514,10 @@ pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
     clicked
 }
 
-/// One hop along the chain from the bench in front.
+/// One hop along the chain from the bench in front, through the one
+/// resolver ([`App::hop_to`]).
 pub(super) fn hop(app: &mut App, a: Address) {
-    hop_lens(app, a, "primary");
+    app.hop_to(a, "primary");
 }
 
 /// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
@@ -526,14 +527,6 @@ pub(super) fn open(app: &mut App, a: Address) {
     let ask = app.frame.repository.then_some("repository");
     let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
     app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
-/// One hop along the chain, the bench open on `lens`.
-pub(super) fn hop_lens(app: &mut App, a: Address, lens: &str) {
-    app.frame.home = false;
-    let ask = app.frame.repository.then_some("repository");
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
-    app.frame.chain.hop(frame::Link { address: a, lens: lens.into(), selection: None, scope });
 }
 
 impl Studio {

@@ -646,7 +646,15 @@ impl App {
                 self.navigate(crate::app::NavAction::Go { tag, path: Some(field), element: None })
             }
             Dest::Tool(tool) => match tool_key(tool) {
-                "world" => self.open_world(),
+                // A level tool: World in front on that tool (a pick in the
+                // viewport brings the placement inspector up over Tags).
+                "world" => {
+                    self.open_world()?;
+                    if self.tool != tool {
+                        self.dispatch(Action::SetTool(tool));
+                    }
+                    Ok(())
+                }
                 key => self.open_page(key),
             },
             Dest::Level => self.open_world(),
