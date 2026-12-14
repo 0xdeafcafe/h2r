@@ -1459,11 +1459,16 @@ pub fn check_name(what: &str, s: &str) -> Result<()> {
     Ok(())
 }
 
-/// A map file name from the disc (`03a_oldmombasa`, `ascension`).
+/// A map file name from the disc (`03a_oldmombasa`, `ascension`) or a
+/// Firefight kit map's (`firefight-coagulation`). It never starts with a
+/// `-`: the host passes it to the game as an argument.
 pub fn check_level(s: &str) -> Result<()> {
     ensure!(
-        !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
-        "level {s:?} must be a map name (letters, digits, '_')"
+        !s.is_empty()
+            && s.len() <= 64
+            && !s.starts_with('-')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
+        "level {s:?} must be a map name (letters, digits, '_', '-', not starting with '-')"
     );
     Ok(())
 }
@@ -1588,7 +1593,8 @@ mod tests {
         assert!(check_run_level("coagulation").is_ok());
         assert!(check_run_level("halo2/zanzibar").is_ok());
         assert!(check_run_level("halo3/guardian").is_ok());
-        for bad in ["halo2/", "/zanzibar", "halo2/a/b", "../x", "a b", ""] {
+        assert!(check_run_level("firefight-coagulation").is_ok(), "a Firefight kit map");
+        for bad in ["halo2/", "/zanzibar", "halo2/a/b", "../x", "a b", "", "-x", "halo2/-x"] {
             assert!(check_run_level(bad).is_err(), "{bad:?}");
         }
         assert!(check_level("halo2/zanzibar").is_err(), "other map fields stay bare names");
