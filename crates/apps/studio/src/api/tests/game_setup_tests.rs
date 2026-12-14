@@ -435,7 +435,7 @@ fn game_content_never_drops_a_changed_script_or_variant() {
     assert!(app.rules.text.ends_with("// mine\n"));
     // The page asks instead.
     app.dispatch(Action::GameSetup(SetupAction::ContentOpen { id: other.clone(), act: RowAction::EditScript }));
-    assert!(app.rules.pending.is_some());
+    assert!(app.rules.replacing.is_some());
     assert!(app.rules.text.ends_with("// mine\n"));
     app.rules_resolve(crate::app::rules_edit::Resolve::Cancel).unwrap();
     assert!(app.rules.text.ends_with("// mine\n"));
