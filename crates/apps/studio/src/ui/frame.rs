@@ -1444,11 +1444,6 @@ impl Studio {
 
 }
 
-/// A drawer tab's label with its count, which is left off when there is none.
-fn counted(label: &str, n: usize) -> String {
-    if n == 0 { label.to_owned() } else { format!("{label} ({n})") }
-}
-
 /// What edits do, as a row of its own.
 fn scope_readout(ui: &Ui, text: &str, warn: bool) {
     scope_caption(ui, text, warn, ui.content_region_avail()[0]);

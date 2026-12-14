@@ -911,7 +911,7 @@ mod tests {
     }
 
     #[test]
-    fn map_panels_dock_on_either_side_and_the_repository_keeps_the_map() {
+    fn the_side_panel_moves_and_hides_the_main_region_stays_and_no_region_has_a_strip() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("workspace-panels");
         let path = source.0.join("invented.map");
@@ -920,24 +920,39 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         h.frames(&mut app, 4).unwrap();
+        // No region draws a tab strip of its own (docs/apps/studio/frame.md, "Docking").
+        let no_strips = |h: &Headless| {
+            let strips: Vec<&str> = h.scene.windows.iter().map(|w| w.name.as_str()).filter(|n| n.contains("##dock-strip")).collect();
+            assert!(strips.is_empty(), "{strips:?}");
+        };
+        no_strips(&h);
         let before = h.scene.find("win:viewport").unwrap().0;
         // The map's tags are the Map home's own tool, its scenario among them.
         assert!(app.choose_level_tab(crate::app::level_tab::LevelTab::Tags));
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:level-map-tags").is_ok());
+        no_strips(&h);
         app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
         app.frame.docks[1].mirror_main();
         h.frames(&mut app, 2).unwrap();
         let after = h.scene.find("win:viewport").unwrap().0;
-        assert!(after[0] > before[0]);
-        app.frame.docks[1].close(crate::app::dock::Panel::World);
-        app.frame.docks[1].close(crate::app::dock::Panel::Library);
+        assert!(after[0] > before[0], "the side panel at the left pushes the World right");
+        // Hidden, the side panel gives the World its width; the World stays.
+        app.frame.docks[1].side_hidden = true;
         h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("win:viewport").is_err());
-        app.frame.docks[1].open(crate::app::dock::Panel::Library);
+        let wide = h.scene.find("win:viewport").unwrap().0;
+        assert!(wide[2] - wide[0] > after[2] - after[0]);
+        assert!(h.scene.find("win:side-rail").is_err());
+        // Choosing a tool shows it again.
+        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+        h.frames(&mut app, 2).unwrap();
+        assert!(app.frame.docks[1].side_open());
+        assert!(h.scene.find("win:side-rail").is_ok());
+        // The Tags home has no Inspector strip over it.
         app.frame.repository = true;
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:here-library").is_ok());
+        no_strips(&h);
         assert_eq!(app.loaded_map(), Some("invented"));
     }
 

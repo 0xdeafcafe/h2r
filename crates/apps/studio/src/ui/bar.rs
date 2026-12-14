@@ -10,15 +10,12 @@ use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 use super::controls::{self, MenuItem, MenuRow};
 use super::play::{LINK_POPUP, PlayUi};
 use crate::app::commands::menu_bar::{bar_item, CONTENT_GROUPS, ENGINE_GROUPS, RULES_GROUPS};
-use crate::app::dock::{Panel, Preset};
+use crate::app::dock::{Panel, Side};
 use crate::app::{Action, App};
 use crate::device_build::State;
 use crate::play::pair::Request;
 use crate::theme::{self, Fonts, icon};
 use crate::update::Restart;
-
-/// Why the World's rows in the Workspace menu are off (`Panel::closable`).
-const WORLD_OPEN: &str = "The World is always open";
 
 /// The window's padding at its left and right edges.
 pub(super) const EDGE: f32 = theme::BAR_PAD_X;
@@ -419,11 +416,9 @@ enum Pane {
     Home,
     ReturnToMap,
     Lock,
-    Browser,
-    Inspector,
+    Side,
     Dock,
     Reset,
-    Preset(Preset),
     Panel(Panel),
 }
 
@@ -464,52 +459,39 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
         let index = super::frame::panel_index(app);
         let layout = &app.frame.panels[index];
         let dock = &app.frame.docks[index];
-        let (browser, about, home) = if index == 0 {
-            ("Tag browser", "Show the tag tree", Panel::Library)
-        } else {
-            ("Viewport", "Show the level's 3D view", Panel::World)
-        };
         let locked = layout.locked.then_some("The layout is locked: unlock it first");
-        let side = if dock.mirrored() { "left" } else { "right" };
+        let other = match dock.side {
+            Side::Left => "right",
+            Side::Right => "left",
+        };
         rows.extend([
             MenuRow::Rule,
             MenuRow::group("Layout"),
             MenuItem::new(Pane::Lock, "workspace-lock", icon::SHIELD, "Lock layout", "Keep the panels where they are")
                 .checked(layout.locked)
                 .row(),
-            MenuItem::new(Pane::Browser, "workspace-browser", icon::TREE, browser, about)
-                .checked(dock.is_open(home))
-                .off(locked.or((!home.closable()).then_some(WORLD_OPEN)))
-                .row(),
-            MenuItem::new(Pane::Inspector, "workspace-inspector", icon::SLIDERS, "Inspector", "Show the selection's fields and tools")
-                .checked(dock.is_open(Panel::Bench))
+            MenuItem::new(Pane::Side, "workspace-side", icon::SLIDERS, "Side panel", "Show the Inspector and the World's tools")
+                .checked(dock.side_open())
                 .off(locked)
                 .row(),
             MenuItem::new(
                 Pane::Dock,
                 "workspace-dock",
                 icon::MOVE,
-                format!("Dock on {side} ({browser})"),
-                format!("Move the {} to the {side} edge", browser.to_lowercase()),
+                format!("Side panel on the {other}"),
+                format!("Move the side panel to the {other} edge"),
             )
             .off(locked)
             .row(),
-            MenuItem::new(Pane::Reset, "workspace-reset-layout", icon::UNDO, "Reset layout", "Put every panel back where it starts")
+            MenuItem::new(Pane::Reset, "workspace-reset-layout", icon::UNDO, "Reset layout", "Put the side panel and the drawer back as they start")
                 .off(locked)
                 .row(),
             MenuRow::Rule,
-            MenuRow::group("Layouts"),
+            MenuRow::group("Panels"),
         ]);
-        rows.extend(Preset::ALL.into_iter().map(|p| {
-            MenuItem::new(Pane::Preset(p), format!("workspace-preset-{}", p.id()), icon::LAYERS, p.label(), p.about())
-                .off(locked)
-                .row()
-        }));
-        rows.extend([MenuRow::Rule, MenuRow::group("Panels")]);
-        rows.extend(Panel::ALL.into_iter().map(|p| {
-            MenuItem::new(Pane::Panel(p), format!("workspace-panel-{}", p.id()), panel_icon(p), p.label(), "Show or close this panel")
-                .checked(dock.is_open(p))
-                .off((!p.closable()).then_some(WORLD_OPEN))
+        rows.extend(Panel::ALL.into_iter().filter(|p| p.closable()).map(|p| {
+            MenuItem::new(Pane::Panel(p), format!("workspace-panel-{}", p.id()), panel_icon(p), p.label(), "Show or hide this panel")
+                .checked(app.panel_open(p))
                 .row()
         }));
         rows
@@ -527,26 +509,12 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
             app.frame.chain.restore(app.scenario_link());
         }
         Pane::Lock => app.frame.panels[index].locked = !app.frame.panels[index].locked,
-        Pane::Browser => {
-            // The World never closes; in the map workspace this row is off.
-            let home = if index == 0 { Panel::Library } else { Panel::World };
+        Pane::Side => {
             let dock = &mut app.frame.docks[index];
-            let on = dock.is_open(home);
-            // The two homes share a place by default: both go and come.
-            for p in [Panel::World, Panel::Library] {
-                if on { dock.close(p) } else { dock.open(p) }
-            }
-        }
-        Pane::Inspector => {
-            let dock = &mut app.frame.docks[index];
-            let on = dock.is_open(Panel::Bench);
-            for p in Panel::ALL.into_iter().filter(|p| *p == Panel::Bench || p.tool().is_some()) {
-                if on { dock.close(p) } else { dock.open(p) }
-            }
+            dock.side_hidden = !dock.side_hidden;
         }
         Pane::Dock => app.frame.docks[index].mirror_main(),
-        Pane::Reset => app.reset_layout(Preset::Default),
-        Pane::Preset(p) => app.reset_layout(p),
+        Pane::Reset => app.reset_layout(),
         Pane::Panel(p) => app.toggle_panel(p),
     }
 }

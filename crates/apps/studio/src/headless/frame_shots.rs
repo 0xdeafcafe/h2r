@@ -121,14 +121,11 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
-    // Follow the tools rail. The drawer and pinned Imports can add
-    // ancestors without changing the width or position of this panel.
-    let mut rails = h.scene.windows.iter().filter_map(|w| w.name.strip_prefix("##dock-rail-"));
-    let path = rails.next().expect("the scenario tools rail").to_owned();
-    assert!(rails.next().is_none(), "the map tools share one rail");
-    let strip_name = format!("dock-strip-{path}");
+    // Follow the side panel's rail of tools: one rail, beside the tool's head.
+    let rails = h.scene.windows.iter().filter(|w| w.name.contains("##side-rail")).count();
+    assert_eq!(rails, 1, "the map tools share one rail");
     let panel_w = |h: &Headless| {
-        let strip = rect(h, &strip_name).expect("the strip above the tools");
+        let strip = rect(h, "side-head").expect("the tool's name above it");
         // The head over the tool, and the rail beside it.
         strip[2] - strip[0] + crate::ui::frame::docking::RAIL_W + crate::app::dock::GAP
     };
@@ -140,21 +137,21 @@ fn the_frame_screens_render_with_one_shape() {
     // The Map home has its tools in one place of the dock, Map tags and
     // Environment among them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
-    use crate::app::dock::Panel;
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Tags), "the map's tags are a tool of the Scenario home");
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Environment), "Environment is a tool");
+    use crate::app::dock::{Panel, Region};
+    assert_eq!(Panel::Tags.region(), Region::Side, "the map's tags are a tool of the Scenario home");
+    assert_eq!(Panel::Environment.region(), Region::Side, "Environment is a tool");
     assert!(rect(&h, "scenario-view").is_none(), "one place of tools");
     // The place's rail lists its tools, and a click brings one to the front.
     for job in jobs {
         let label = format!("###level-tab-{}", job.label());
         assert!(h.controls.iter().any(|d| d.label.ends_with(&label)), "{} is on the rail", job.label());
     }
-    assert!(rect(&h, &format!("dock-rail-{path}")).is_some(), "the rail is beside the place's panel");
+    assert!(rect(&h, "side-rail").is_some(), "the rail is beside the side panel's body");
     h.step(&mut app, &click("###level-tab-Environment")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Environment), "a click on the rail picks the tool");
-    let group = app.frame.docks[1].group_of(Panel::Environment).expect("docked");
-    assert_eq!(group.panels[group.active], Panel::Environment, "and brings it to the front of its place");
+    let side = app.frame.dock_seen.iter().find(|(p, _)| p.region() == Region::Side).map(|(p, _)| *p);
+    assert_eq!(side, Some(Panel::Environment), "and brings it to the front of the side panel");
     app.choose_level_tab(LevelTab::Outliner);
     h.frames(&mut app, 3).unwrap();
     app.choose_level_tab(LevelTab::Environment);
@@ -176,7 +173,6 @@ fn the_frame_screens_render_with_one_shape() {
     let w = panel_w(&h);
     assert!((w - 360.0).abs() <= 2.0, "the divider choice holds: {w}");
     assert!(h.scene.items.iter().any(|i| i.label == "Bomb spawn###NetgameFlags-0"));
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Cinematics), "the last tool is in the place");
     app.filter = "blaster".into();
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.items.iter().any(|i| i.label == "nm###Weapons-0"));
@@ -226,7 +222,7 @@ fn the_frame_screens_render_with_one_shape() {
 
     crate::app::bench_share::set_user(&mut app, Split::Half);
     h.frames(&mut app, 4).unwrap();
-    assert!(jobs.iter().all(|job| app.frame.docks[1].is_docked(Panel::of_tool(*job))));
+    assert!(jobs.iter().all(|job| Panel::of_tool(*job).region() == Region::Side));
     crate::app::bench_share::reset(&mut app);
     h.frames(&mut app, 4).unwrap();
     // Opened, the World is framed on the level (`Session::frame_play`: low
