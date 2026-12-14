@@ -2836,7 +2836,7 @@ impl Reader {
             drop(plan);
             // The map moved on while the plan was taken: stop before the
             // decode, the loader is gone with it.
-            if native_map_work::generation() != self.generation {
+            if self.generation.is_some_and(|g| native_map_work::generation() != g) {
                 break;
             }
             let read = mode.map(|mode| {
