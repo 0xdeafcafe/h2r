@@ -1,6 +1,6 @@
 # Halo 1 levels in the tag store
 
-Status: Built ([asset-store.md](asset-store.md) is the store). The Xbox disc import is written and not run on real data; the Custom Edition import is run.
+Status: Built ([asset-store.md](asset-store.md) is the store).
 Code: `crates/games/h1-convert/src/level.rs`, `crates/games/h1-convert/src/convert/multiplayer.rs`, `crates/games/h1-campaign/src/lib.rs` (`convert_set`), `crates/apps/cmd-h1/src/h1_store_import.rs`.
 Switch: none.
 
@@ -35,6 +35,11 @@ The disc executables and exported Halo 2 script tables supply the script catalog
 The builder assembles the simulation table and sound gestalt from the selected
 tags ("Per asset, per level, per build"). A datum that is no tag of the
 set is an error naming the tag and the field.
+
+The object converter marks temporary object, audio and cyclic references
+with the low twelve bits of their slot in the salt. Installed tag salts add
+the map's salt base to the slot. The two encodings stay distinct as a
+campaign grows through thousands of tags. See `h1-objects/src/convert.rs`.
 
 The import runs three steps per source (the table in
 [asset-store.md](asset-store.md), "Import CLI"). The level step runs only
