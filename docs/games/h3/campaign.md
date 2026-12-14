@@ -511,7 +511,8 @@ The caller supplies the converted BSPs in zone order and resolves direct loose t
 | `+0x210` structures and `+0x290` cluster data | Two independent `sbsp` and `ltmp` pairs with their own section fixups, centroids and checksums. The scenario merges their ambient palettes and remaps each cluster's indices. |
 
 `campaign_objects.rs` checks the placement policy and BSP mask. Both scripted weapon placements belong to the zone despite an origin of −1.
-The converter preserves the flag that prevents automatic placement.
+
+The converter preserves placement restrictions, including `never_placed`, `create_at_rest` and the difficulty flags. Seven turbine and turbine room sounds keep `not_on_hard`.
 The opening has no netgame flags, collections or synthesized respawn points.
 
 `convert_composed` accepts both original references and the geometry built by `structure::zone::compose`.
