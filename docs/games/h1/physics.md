@@ -42,12 +42,13 @@ object creation each biped and vehicle looks for that model's data:
 | `halo3` | the `bipd·h3` extension ([h3-bipeds.md](../h3/bipeds.md)), else the match's table in the Halo 3 globals (a biped only); a vehicle in Halo 3's format | `h3_sim::biped::step`, on the object's numbers or the match's; a vehicle: Halo 2's update with Halo 3's behaviours ([vehicles.md](../h3/vehicles.md)) | as `halo1` |
 
 A vehicle selects its game through `MovementSteps::vehicle_model`. A unique
-registered step can require its native vehicle drive; Halo 1 does so because
+registered step can require its native vehicle drive. Halo 1 does so because
 its converted vehicles carry `h1mv` movement and no Halo 2 drive, friction or
-hover points. They run the Halo 1 step under every Gameplay setting. Other
-vehicles use the match's model, or their definition's game when Gameplay is
-the level's own game ("Native"; `movement::own_game`) or scripted motion is
-active. The selected game's step or behaviours run where supported; otherwise
+hover points. They run the Halo 1 step under every Gameplay setting.
+
+Other vehicles use the match's model, or their definition's game when Gameplay
+is set to Native (`movement::own_game`) or scripted motion is active.
+The selected game's step or behaviours run where supported. Otherwise
 Halo 2's update runs. A missing or ambiguous native owner leaves this ordinary
 selection intact.
 
