@@ -284,7 +284,7 @@ const PLAIN: &[(&str, &str, &str)] = &[
 /// The unit a dial's number is in, as [`PLAIN`] gives it ("" for none
 /// known: no unit is guessed).
 pub(crate) fn unit_of(name: &str) -> &'static str {
-    PLAIN.iter().find(|(n, ..)| *n == name).map_or("", |(_, _, unit)| unit)
+    PLAIN.iter().find(|(n, ..)| *n == name).map_or("", |(_, _, unit)| *unit)
 }
 
 /// The name a dial shows: its plain name ([`PLAIN`]), else the parameter
