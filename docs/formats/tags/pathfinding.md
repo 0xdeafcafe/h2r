@@ -183,18 +183,21 @@ the same for every generated BSP of three levels.
 
 `crates/formats/pathfind/src/corridor.rs` accepts convex, counter-clockwise
 floor quads whose support and headroom the caller checks. `from_quads`
-builds collision edge rings for the generator above. A shared link requires
-the same two endpoints in reverse order in all three coordinates. A partial
-edge, a gap or a different storey gives no link. The caller must split
+builds collision edge rings for the generator above. The caller must split
 T-junctions and avoid overlapping surfaces.
 
-Each quad index is a **local** surface key with a direct sector ref. The
-result has checksum zero and no instance refs. `walk` takes a sequence of
-these keys and a body diameter. Each consecutive pair must share a link
-on both rings wide enough in XY. A cut can leave both rings valid and
-still fail this check. The [Studio check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor)
-uses it on solved ground. Publishing the data needs a matching set of
-collision keys and the owning BSP's tables.
+A shared link requires the same two endpoints in reverse order in all
+three coordinates. A partial edge, a gap or a different storey gives no
+link.
+
+Each quad index is a **local** surface key with a direct sector ref.
+The result has checksum zero and no instance refs. Publishing the data
+requires matching collision keys and the owning BSP's tables.
+
+The [Studio check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor)
+passes a sequence of keys and a body diameter to `walk`. Each consecutive
+pair must share a link on both rings at least as wide as the body in XY.
+Cutting that link can leave both rings valid while breaking the route.
 
 ## Trimming (`pathfind::trim`)
 
