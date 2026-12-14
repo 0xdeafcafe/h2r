@@ -311,6 +311,9 @@ fn main() -> Result<()> {
     host_dirs::tidy::run_due(&[]);
     // The tag definitions, before anything reads one.
     boot::install_tag_definitions();
+    // Halo 1's reader of a converted vehicle's own drive, for a level
+    // build's `vehicle.drive` fill (docs/dev/cross-game-data.md).
+    h1_objects::facets::register();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
     boot::registration::register_screens();
     // The UI screens' docs are the checkout's `ui` package's (boot installs

@@ -624,6 +624,18 @@ tuning are Halo 1's own mass points and type routine, kept as-is in `h1mv`.
 A converted `vehi` holds the definition's default drive (but Halo 1's speeds and wheel circumference, for the pose), no friction or hover
 points, no powered seats and one physics element (the turret's role).
 
+Under a sandbox whose gameplay is not Halo 1's, the level build writes
+Halo 2 drive data into the image's copy of a converted wheeled vehicle
+(`vehicle.drive`, [cross-game-data.md](../../dev/cross-game-data.md#vehicledrive)),
+avoiding each fault in turn: the drive and gears are one span from one
+donor (the control field included); one friction point per own mass
+point, at its place, as a marker on node 0 rotated from the point's
+forward and up, written left and right alternating front to back; each
+point's tuning from the donor's matching point; the converter's own
+bodies, wheels included, with Halo 1's `phys` mass. The mass points are
+read from `h1mv` (`h1_objects::facets::vehicle_points`), which stays as
+converted.
+
 | Gone | Where |
 |---|---|
 | The counterpart's drive, gears beyond two, friction and hover points, control, the phantom box and spheres, wheel shapes and point nodes (`DRIVE_SPANS`, `copy_drive`, `copy_point_tuning`, `drive_from_halo_1`, `write_vehicle_phantom`, `member_wheel_shapes`, `marker_nodes`) | `crates/games/h1-objects/src/rebuild.rs` |

@@ -23,7 +23,7 @@
 //! | `homes` | (optionally) per facet of the catalogue, the models this sandbox's objects carry that facet for, when more than the sandbox's own ([`crate::facets`]) |
 //! | `zoom_donors` | (optionally) weapon roles, most preferred first, whose HUD gives the zoom pieces a zooming weapon of another game lacks, among those that fit its zoom equally ([`crate::sandbox_zoom_hud`]); a role's row may say `no_zoom_hud: true` |
 //! | `zoom_labels` | (optionally) per weapon HUD tag path, the magnifications its baked zoom label widgets (`2x`, `5x`, `10x`) show, in zoom order; a foreign weapon whose own magnifications differ gets a copy of the HUD whose labels are a text widget drawing the held weapon's magnification ([`crate::sandbox_zoom_hud`]) |
-//! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4) |
+//! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4); per vehicle type (`vehicle.type1`, wheeled), the role whose drive a vehicle of that type with no role or alias takes (`vehicle.drive`, `sandbox_source::vehicle_drive`) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
 //! (docs/games/h1/asset-store.md, "Mixed sandboxes").
@@ -710,7 +710,10 @@ impl Sandbox {
         }
         for (kind, role) in &doc.donors {
             let row = format!("donors.{kind}");
-            if !crate::facets::catalogue().kinds.contains(kind) {
+            // A kind (`unit`), or a kind and a type of it (`vehicle.type1`:
+            // the donor of a wheeled vehicle's drive, `vehicle_drive`).
+            let base = kind.split_once('.').map_or(kind.as_str(), |(k, _)| k);
+            if !crate::facets::catalogue().kinds.iter().any(|k| k == base) {
                 return Err(row_err(&row, "not a kind of the catalogue".into()));
             }
             let named = match role.as_str() {
