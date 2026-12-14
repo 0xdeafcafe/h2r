@@ -656,7 +656,7 @@ A snapshot is refused while a match runs.
    director's (`FirefightHost::set_lives`, `FirefightHost::set_team_pool`;
    the director's own set the count it holds, an operator's changes it), and
    an operator's `Skull` is recorded in the director's mask once it is set
-   in the game (`FirefightHost::set_skull`: the HUD's skull slots and the
+   in the game (`FirefightHost::set_skull`: the HUD's skull row and the
    score's skull factor read the mask, and the script sets its own
    entries' bits; `an_operators_skull_is_the_directors_and_the_huds`), and
    the director spends a team's respawns from its pool and holds them at
@@ -1689,13 +1689,13 @@ without ground with "No AI ground." and does not choose them
 
 ### The HUD
 
-The HUD is two lines of words over Halo 2's score plate, in the plate's own
-font: what is left (the enemies of the wave, the lives) and, above it, where
-the match is (the set, the round, the wave). Over them is a slot for each
-skull on, and a centred line says what begins (`firefight/hud.rs`). Every
-readout is a word and its number, so each says what it is. The plate shows
-the score, so the HUD has no score line. All of it is a function of the
-**mode blob**,
+The HUD is a block over Halo 2's score plate, in the plate's own font and
+colour, ordered as Halo 3: ODST's Firefight HUD is: the skulls on as a row
+of badges; under it where the match is (the set, a pip for each round and
+each wave); under that what is left (the enemies of the wave, the lives
+beside their mark). A centred line says what begins (`firefight/hud.rs`).
+The plate shows the score, so the HUD has no score line. All of it is a
+function of the **mode blob**,
 `hud::Mode`: the stage (warmup, spawning, fighting, cleanup,
 intermission, won, lost, team 0 won, team 1 won, draw), the round and
 wave with their totals, whether the wave is a boss wave, the actors
@@ -1736,36 +1736,82 @@ of the blob, the viewer's roster slot, the scope and the screen (full
 640x480, half 640x240, quarter 320x240). The block sits at the bottom
 right of the frame (x 48..592, y 36..444 at full size), over the score
 plate. Offsets are from the frame's bottom right corner: a text's is its
-line's right end and top, and a line of the font is 21 px.
+line's right end and top, a picture's its cell's left and top. A line of
+the font is 21 px and its capitals 11 (rows 5 to 16). The ids are the
+kit's.
 
-| Element | Words | Full and half | Quarter |
+| Element | Shows | Full and half | Quarter |
 |---|---|---|---|
-| `lives` | `Lives 7`, `Last life` at 1 (it blinks as it appears), `No lives` at 0 (warning colour); the viewer's own count when unshared; none in a test or at the end | ends -6, top -91 | top -77 |
-| `enemies` | `Enemies 12`: the actors alive and still to come, while a wave is on; none between waves or in a bonus round | ends -80, top -91 | top -77 |
-| `wave` | `Wave 3 of 5`; in a bonus round its clock, `Bonus 0:42` | ends -6, top -112 | top -98 |
-| `round` | `Round 2 of 3`; `Set 2  Round 2 of 3` where the sets repeat | ends -108, top -112 | none |
-| `skull_0..6` | seven fixed slots, 14 px on a 16 px pitch, right to left from -6: Ghost, Catch, Black Eye, Thunderstorm, Famine, Mythic, Iron (no skull of ours yet). A skull on is shown in its slot, off is hidden; a slot never moves (`a_skull_slot_never_moves`) | top -127 | none |
-| `banner` | the game's own timed centred line, over the respawn timer: the game places, draws and fades it | 40 px above the frame's bottom | hidden |
+| `ff.skull.0..6` | the skulls on: seven places of 20 px from the right, each a badge. Place `k` shows the `k`th skull on, so the row has no gap | -145..-5, top -132 | top -118 |
+| `ff.set` | `Set 2`, where the sets repeat | ends -87, top -112 | top -98 |
+| `ff.round.pip.0..2` | a circle a round, 10 px, the last at the right | -81..-51, top -106 | top -92 |
+| `ff.wave.pip.0..4` | a slanted bar a wave, 8 by 10 px, the last at the right | -45..-5, top -106 | top -92 |
+| `ff.wave` | the wave as words, in the pips' place, where pips do not show it: `Wave 6 of 6`; in a bonus round its clock, `Bonus 0:42` | ends -6, top -112 | top -98 |
+| `ff.round` | the round as words, with them: `Round 7 of 12`; `Set 2  Round 7 of 12` where the sets repeat | ends -108, top -112 | none |
+| `ff.enemies` | `Enemies 12`: the actors alive and still to come, while a wave is on; none between waves or in a bonus round | ends -56, top -91 | top -77 |
+| `ff.lives` | the lives as a number, `7`: at 1 it blinks as it appears, at 0 it is the warning colour; the viewer's own count when unshared; none in a test or at the end | ends -19, top -91 | top -77 |
+| `ff.lives.icon` | the lives' mark, a head and shoulders 12 px square, right of the count: filled, hollow at 0 | -17..-5, top -86 | top -72 |
+| `ff.banner` | the game's own timed centred line, over the respawn timer: the game places, draws and fades it | 40 px above the frame's bottom | hidden |
+
+Full and half screen (640 wide), three skulls on, set 2, round 2 of 3,
+wave 3 of 5:
 
 ```
                       WAVE 3                          <- banner (the game's line)
                    Respawn in 4                       <- the game's own
 
-                                      [s][s][s]       skulls on                 -127
-                Set 2  Round 2 of 3   Wave 3 of 5     where the match is        -112
-                         Enemies 12       Lives 4     what is left               -91
-                                           (5:00)     plate: time left           -70
-                                          Holdout     plate: variant's name      -56
-                         110 [e][===========] <       plate: the viewer's row    -34
-                          95 [e][===========]         plate: a rival's row       -16
+                                    [G][C][F]         skull badges, 20 px      -132
+                      Set 2  (#)(@)( )  //#//         set, rounds, waves       -112
+                              Enemies 12    4 [l]     enemies, lives, mark      -91
+                                           (5:00)     plate: time left          -70
+                                          Holdout     plate: variant's name     -56
+                         110 [e][===========] <       plate: the viewer's row   -34
+                          95 [e][===========]         plate: a rival's row      -16
+
+   (#) / done, part strength   (@) # the one on, full strength   ( ) / to come
 ```
 
-A readout keeps its slot whatever it says, so nothing moves from state to
-state (`the_readouts_keep_their_slots_on_every_screen`). The block is two
-lines because the four readouts in one are about 300 px wide. It is words
-because a word and a number need no key, where a meter or a row of pips
-does. It ends at -6 and is in font 6 because the plate's own text does and
-is, so the block and the plate read as one column.
+Quarter screen (320 wide): the same block from the quarter's own corner,
+one plate line lower; it has no words for the round and no banner.
+
+```
+            [G][C][F]         -118
+   Set 2  (#)(@)( )  //#//     -98
+      Enemies 12    4 [l]      -77
+                   (5:00)      -56   plate: time left
+     110 [e][=========] <      -34   plate: the viewer's row
+```
+
+An element keeps its slot whatever it shows, so nothing moves from state
+to state (`the_readouts_keep_their_slots_on_every_screen`). Words end at
+-6 in font 6 because the plate's own text does and is, and a picture's
+cell ends at -5 with its ink a pixel inside it, so the block and the plate
+read as one column.
+
+**The skull row** shows the skulls that are on and nothing for one that is
+off. Place `k` from the right shows the `k`th skull on in slot order
+(Ghost, Catch, Black Eye, Thunderstorm, Famine, Mythic, and Iron, which
+has no session skull of ours yet), so the lit badges stand edge to edge
+and end with the lines (`kit::packed`, `the_skulls_on_are_a_packed_row`).
+A badge is 20 px: a pixel short of a line of the font and nearly twice
+its capitals. The
+kit has no backing that fits a row of any length, so each badge carries
+its own: an 18 px plate with rounded corners in the HUD's text colour, a
+faint fill inside a brighter rim, with the skull's glyph on it at full
+strength. The game's text shadow gives the plate a dark edge over bright
+ground. Assassins, Angry and Low Gravity have no picture and so no badge;
+their banners still name them.
+
+**Pips.** A pip has three pictures: still to come (a ring, a thin slash),
+done (filled, at about half strength) and the one that is on (filled,
+larger, at full strength), which blinks as its round or wave begins. The
+kit's runtime draws one style, so what a pip says is in its picture. The
+rounds and waves fill from the left and end at the right (`kit::pips`).
+There are three round pips and five wave pips: a set's rounds and a
+round's waves in every definition we ship. A definition with more of
+either, and a bonus round, which shows its clock, say the same as words in
+the pips' place, `Round 7 of 12   Wave 3 of 5` (`layout::as_pips`); pips
+and words never show together.
 
 **The plate** is measured (`hud_kit_core::plate`;
 [the note](notes/2026-12-14-score-plate.md) has the tag's records, the
@@ -1795,10 +1841,11 @@ above `plate::TALKER_UP` when it is, by counting `When::Talking` in
 `Screen::retail` holds the weapon, the grenades and the tracker with the
 shield over it, measured on the same frames, and every piece of the plate
 but the talker's. `layout::check` fails a layout with an element outside
-the frame, on one of them or on another, a readout or a skull off its
-slot, or words wider than their slot
-(`every_state_passes_the_layout_checks`,
-`no_element_overlaps_a_retail_rectangle`). No frame of a split screen
+the frame, on one of them or on another, an element off its slot, or
+words wider than their slot (`every_state_passes_the_layout_checks`,
+`no_element_overlaps_a_retail_rectangle`). Hidden elements are held to it
+too; the one pair that may share a place is the round or the wave as words
+and a pip or the set's words, while one of the two is hidden. No frame of a split screen
 exists: a split screen is given the full screen's sizes at the same
 corners, and the kit's `retail` check places the tags' own split-screen
 widgets. A monitor sees the banner alone, a biped no lives.
@@ -1817,41 +1864,54 @@ queue (`banners_queue_set_round_skull_wave`).
 The HUD is the HUD kit's `firefight` HUD
 (`hud_kit_core::views::firefight`, `content/modes/huds/firefight.hud.yaml`;
 [hud-kit.md](../../tools/hud-kit/hud-kit.md), "The Firefight HUD"), drawn by Halo 2's own HUD
-code. It is twelve elements, one layout: `ff.lives`, `ff.enemies`,
-`ff.wave` and `ff.round` (text, right-justified, in the HUD font, the
-plate's own font 6), `ff.skull.0` to `ff.skull.6` (gauges of two pictures,
-off and on) and `ff.banner` (the kit's `Banner` channel: the game's timed
-centred line). The offsets in the YAML are the layout's numbers
+code. It is twenty-two elements, one layout: `ff.lives`, `ff.enemies`,
+`ff.wave`, `ff.round` and `ff.set` (text, right-justified, in the HUD
+font, the plate's own font 6), sixteen gauges (`ff.lives.icon`,
+`ff.round.pip.0` to `.2`, `ff.wave.pip.0` to `.4` and `ff.skull.0` to
+`.6`: a text widget whose one character is a picture of a run, picked by
+the value's fill) and `ff.banner` (the kit's `Banner` channel: the game's
+timed centred line). The offsets in the YAML are the layout's numbers
 (`the_kit_draws_each_element_in_the_layouts_slot`); the half screen gives
-the lines the same places, a quarter gives the lives, the enemies and the
-wave, one plate line lower. The kit knows the plate too
+every element the same place, and a quarter all but the round's words,
+one plate line lower. The kit knows the plate too
 (`Describe::over_plate`): its pictures draw a stand-in of the plate under
 the block, and its `retail` check fails an element on any piece of it.
 `hud::state_of` reads the layout's elements into the kit's `State` and
 `hud::view_on` into its `Values`, for one roster slot, scope and screen.
 
-**Skull pictures** are ours. `font::strokes` holds each skull's glyph (the
-strokes the skull menu's model picture also uses, `game::skull_glyphs`);
-`font::skulls` rasterises the seven slots' skulls to 14 px, off faint and on
-lit, at U+E600 to U+E60D, and the font rewrite adds them to every font file
-(`bot_mark::patch`, the `glyphs` kit), as it adds the charge ring
-(`skull_pictures_come_from_our_strokes`). The font files also carry a round's
-and a wave's pip (`font::skulls::Pip`, U+E60E to U+E611;
-`a_pip_is_a_circle_or_a_slanted_bar_off_or_on`), which no HUD draws. The
-words are in the game's own font 6, and no disc art is copied. A slot's
-string is its one picture, 14 rows from the line's top in a font whose
-baseline is 16 down, so the HUD walk shapes it in the measure's room and
-not in its own measured rectangle, whose bottom the line draw would find
-above the baseline
+**The pictures** are ours, drawn in code in white with alpha, so the HUD's
+text colour tints them (`font::skulls`). `font::strokes` holds each
+skull's glyph (the strokes the skull menu's model picture also uses,
+`game::skull_glyphs`). The font rewrite adds all sixteen to every font
+file (`bot_mark::patch`, the `glyphs` kit), as it adds the charge ring
+(`skull_pictures_come_from_our_strokes`):
+
+| Code units | Picture | Size |
+|---|---|---|
+| U+E620 | the badge's plate alone | 20 px |
+| U+E621 to U+E627 | the seven slots' badges: the plate with the skull's glyph lit on it | 20 px |
+| U+E628 to U+E62A | a round's pip: to come, done, on | 10 px |
+| U+E62B to U+E62D | a wave's pip: to come, done, on | 8 by 10 px |
+| U+E62E, U+E62F | the lives' mark: hollow, filled | 12 px |
+
+The words are in the game's own font 6, and no disc art is copied. A
+gauge's string is its one picture, hung from the line's top in a font
+whose baseline is 16 down. A pip and the lives' mark end above the
+baseline, so the HUD walk shapes a gauge in the measure's room and not in
+its own measured rectangle, whose bottom the line draw would find above
+the baseline
 ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md),
 "The override seam").
 
 **Motion.** A skull switched on blinks three times in half a second and
 stays lit (`Motion::Arrive`; `a_skull_blinks_three_times_when_switched_on`):
-the kit restamps a value whose shown, fill or motion changed, so a skull
-that goes from hidden to shown starts the blink and the others keep their
-own. The lives blink the same way at the last life, and no lives left
-shows in the warning colour; the other readouts are steady words. The
+the kit restamps a value whose shown, fill or motion changed, so the place
+a skull takes starts the blink and the places that keep their skull keep
+their own. A skull of an earlier slot takes the first place, and the ones
+after it move a place and blink with it. The pip that is on blinks as its
+round or wave begins. The lives' count and mark blink the same way at the
+last life, and no lives left shows the count in the warning colour beside
+the hollow mark; the enemies and the set are steady words. The
 banner is the game's timed line, so the game fades it:
 `Banners` publishes each text for its three seconds, the kit writes the line
 when a user's text changes (`hud_kit::banner_for`), and the game shows it for
@@ -2155,7 +2215,7 @@ point: it needs the kit, the director and probe P2.
   names on retail maps.
 - That Beaver Creek yields six drops away from both bases.
 - Whether team 1 reads as blue in the game, as the HUD's "BLUE" assumes.
-- The HUD in a game: the two lines, the skull slots and the banner (that
+- The HUD in a game: the skull row, the pips, the lines and the banner (that
   the game's timed line draws over the respawn timer without covering it,
   and for a user in monitor mode) through `hud.kit.render` and a live match
   on the lab Mac, clear of the score plate, weapon, grenades and tracker

@@ -282,7 +282,7 @@ fn each_player_reads_their_own_lives_from_the_blob() {
     assert_eq!(mode.lives, Lives::Each(vec![(0, 6), (3, 6)]));
     let blob = mode.encode();
     let mine = view(&Mode::decode(&blob).unwrap(), 3, M);
-    assert_eq!(mine.get(ff::LIVES).unwrap().text, "Lives 6");
+    assert_eq!(mine.get(ff::LIVES).unwrap().text, "6");
     let absent = view(&Mode::decode(&blob).unwrap(), 5, M);
     assert!(!absent.get(ff::LIVES).unwrap().shown, "no count, no line");
 }
@@ -445,8 +445,8 @@ fn two_teams_show_each_viewer_its_teams_lives() {
     let m = two_team_mode();
     let red = view(&m, 0, M);
     let blue = view(&m, 3, M);
-    assert_eq!(red.get(ff::LIVES).unwrap().text, "Lives 6");
-    assert_eq!(blue.get(ff::LIVES).unwrap().text, "Lives 2");
+    assert_eq!(red.get(ff::LIVES).unwrap().text, "6");
+    assert_eq!(blue.get(ff::LIVES).unwrap().text, "2");
     assert!(red.get("ff.score").is_none());
     for (stage, banner) in [
         (Stage::Team0Won, "RED TEAM WINS"),
@@ -489,13 +489,15 @@ fn the_directors_two_teams_reach_the_blob() {
     assert_eq!(won.stage, Stage::Team1Won);
 }
 
-/// The words, stage by stage: the four readouts and the ending banner.
-/// Each readout is a word and its number, and the plate has the score.
+/// What the block says, stage by stage: the lives' count, the enemies,
+/// the round and the wave as pips with the set beside them, the same as
+/// words where pips cannot show them, and the ending banner. The plate
+/// has the score.
 #[test]
 fn each_stage_has_its_words() {
     let text = |m: &Mode| -> Vec<String> {
         let v = view(m, 0, M);
-        [ff::LIVES, ff::ENEMIES, ff::WAVE, ff::ROUND, ff::BANNER]
+        [ff::LIVES, ff::ENEMIES, ff::WAVE, ff::ROUND, ff::SET, ff::BANNER]
             .into_iter()
             .map(|id| {
                 let x = v.get(id).unwrap();
@@ -503,23 +505,52 @@ fn each_stage_has_its_words() {
             })
             .collect()
     };
+    // The pips as a viewer reads them, left to right, the rounds then the
+    // waves: `x` done, `X` the one that is on, `o` still to come.
+    let pips = |m: &Mode| -> (String, String) {
+        let s = state_of(&layout::layout(m, 0, M, Screen::Full, None));
+        let read = |steps: &[Option<ff::Step>]| -> String {
+            steps
+                .iter()
+                .rev()
+                .flatten()
+                .map(|step| match step {
+                    ff::Step::Done => 'x',
+                    ff::Step::Current => 'X',
+                    ff::Step::ToCome => 'o',
+                })
+                .collect()
+        };
+        (read(&s.rounds), read(&s.waves))
+    };
+    let both = |rounds: &str, waves: &str| (rounds.to_owned(), waves.to_owned());
+    // Round 2 of 3, wave 3 of 5, four lives, nine enemies.
     assert_eq!(
         text(&sample_mode()),
-        [
-            "ff.lives=Lives 4",
-            "ff.enemies=Enemies 9",
-            "ff.wave=Wave 3 of 5",
-            "ff.round=Round 2 of 3",
-            "ff.banner=-"
-        ]
+        ["ff.lives=4", "ff.enemies=Enemies 9", "ff.wave=-", "ff.round=-", "ff.set=-", "ff.banner=-"]
     );
+    assert_eq!(pips(&sample_mode()), both("xXo", "xxXoo"));
     let boss = Mode {
         stage: Stage::Spawning,
         wave: 4,
         boss: true,
         ..sample_mode()
     };
-    assert_eq!(text(&boss)[1..3], ["ff.enemies=Enemies 9", "ff.wave=Wave 5 of 5"], "a wave is on");
+    assert_eq!(text(&boss)[1], "ff.enemies=Enemies 9", "a wave is on");
+    assert_eq!(pips(&boss), both("xXo", "xxxxX"));
+    let first = Mode {
+        round: 0,
+        wave: 0,
+        ..sample_mode()
+    };
+    assert_eq!(pips(&first), both("Xoo", "Xoooo"));
+    // A definition of two rounds has two round pips.
+    let short = Mode {
+        round: 1,
+        rounds: 2,
+        ..sample_mode()
+    };
+    assert_eq!(pips(&short), both("xX", "xxXoo"));
     let won = Mode {
         stage: Stage::Won,
         left: 0,
@@ -527,13 +558,14 @@ fn each_stage_has_its_words() {
     };
     assert_eq!(
         text(&won),
-        ["ff.lives=-", "ff.enemies=-", "ff.wave=-", "ff.round=-", "ff.banner=VICTORY"]
+        ["ff.lives=-", "ff.enemies=-", "ff.wave=-", "ff.round=-", "ff.set=-", "ff.banner=VICTORY"]
     );
+    assert_eq!(pips(&won), both("", ""));
     let lost = Mode {
         stage: Stage::Lost,
         ..won.clone()
     };
-    assert_eq!(text(&lost)[4], "ff.banner=GAME OVER");
+    assert_eq!(text(&lost)[5], "ff.banner=GAME OVER");
     // Between waves: no enemies while no wave is on, the rest stays, and a
     // banner is an event, not a stage.
     let between = Mode {
@@ -543,29 +575,27 @@ fn each_stage_has_its_words() {
     };
     assert_eq!(
         text(&between),
-        [
-            "ff.lives=Lives 4",
-            "ff.enemies=-",
-            "ff.wave=Wave 3 of 5",
-            "ff.round=Round 2 of 3",
-            "ff.banner=-"
-        ]
+        ["ff.lives=4", "ff.enemies=-", "ff.wave=-", "ff.round=-", "ff.set=-", "ff.banner=-"]
     );
-    // A bonus round shows its clock in the wave's place, and no enemies
-    // even while its wave is on.
+    assert_eq!(pips(&between), both("xXo", "xxXoo"));
+    // A bonus round shows its clock in the wave's place and the round as
+    // words beside it, with no pips, and no enemies even while its wave is
+    // on.
     let bonus = Mode {
         stage: Stage::Intermission,
         bonus_left: 1_260,
         total: 2_520,
         ..sample_mode()
     };
-    assert_eq!(text(&bonus)[1..3], ["ff.enemies=-", "ff.wave=Bonus 0:42"]);
+    let clock = ["ff.enemies=-", "ff.wave=Bonus 0:42", "ff.round=Round 2 of 3", "ff.set=-"];
+    assert_eq!(text(&bonus)[1..5], clock);
+    assert_eq!(pips(&bonus), both("", ""));
     let fought = Mode {
         stage: Stage::Fighting,
         ..bonus.clone()
     };
-    assert_eq!(text(&fought)[1..3], ["ff.enemies=-", "ff.wave=Bonus 0:42"]);
-    // Sets that repeat name the set before the round.
+    assert_eq!(text(&fought)[1..5], clock);
+    // Sets that repeat name the set left of the round pips.
     let endless = Mode {
         set: 1,
         endless: true,
@@ -573,30 +603,48 @@ fn each_stage_has_its_words() {
         wave: 4,
         ..sample_mode()
     };
-    assert_eq!(text(&endless)[2..4], ["ff.wave=Wave 5 of 5", "ff.round=Set 2  Round 1 of 3"]);
+    assert_eq!(text(&endless)[2..5], ["ff.wave=-", "ff.round=-", "ff.set=Set 2"]);
+    assert_eq!(pips(&endless), both("Xoo", "xxxxX"));
+    // More rounds than round pips: the round and the wave are words, and
+    // the set's are the round's first.
     let long = Mode {
         round: 6,
         rounds: 12,
         ..sample_mode()
     };
-    assert_eq!(text(&long)[3], "ff.round=Round 7 of 12");
+    assert_eq!(text(&long)[2..5], ["ff.wave=Wave 3 of 5", "ff.round=Round 7 of 12", "ff.set=-"]);
+    assert_eq!(pips(&long), both("", ""));
+    let long_sets = Mode {
+        set: 1,
+        endless: true,
+        ..long.clone()
+    };
+    assert_eq!(text(&long_sets)[3..5], ["ff.round=Set 2  Round 7 of 12", "ff.set=-"]);
+    // More waves than wave pips are words too.
+    let waves = Mode {
+        wave: 5,
+        waves: 6,
+        ..sample_mode()
+    };
+    assert_eq!(text(&waves)[2..4], ["ff.wave=Wave 6 of 6", "ff.round=Round 2 of 3"]);
+    assert!(layout::as_pips(&sample_mode()) && !layout::as_pips(&long) && !layout::as_pips(&bonus));
     // The numbers stop at what a slot has room for.
     let many = Mode {
         left: u16::MAX,
         lives: Lives::Shared(u16::MAX),
         ..sample_mode()
     };
-    assert_eq!(text(&many)[..2], ["ff.lives=Lives 999", "ff.enemies=Enemies 999"]);
+    assert_eq!(text(&many)[..2], ["ff.lives=999", "ff.enemies=Enemies 999"]);
     // The plate shows the score: the HUD has no element for it.
     assert!(ff::IDS.iter().all(|id| !id.contains("score")));
     assert!(layout::IDS.iter().all(|id| !id.contains("score")));
 }
 
-/// What each screen and scope shows of the readouts, and where. A half
-/// screen is the full screen's block; a quarter keeps the lives, the
-/// enemies and the wave; the monitor has none of it. A readout's slot is
-/// fixed for the screen whatever it says, so nothing moves from state to
-/// state, and the words are steady.
+/// What each screen and scope shows, and where. A half screen is the full
+/// screen's block; a quarter is the same block one plate line lower,
+/// with no words for the round; the monitor has none of it. A slot is
+/// fixed for the screen whatever it shows, so nothing moves from state to
+/// state, and all but the pip that is on is steady.
 #[test]
 fn the_readouts_keep_their_slots_on_every_screen() {
     let endless = Mode {
@@ -606,82 +654,118 @@ fn the_readouts_keep_their_slots_on_every_screen() {
         wave: 4,
         ..sample_mode()
     };
-    let readouts = [ff::LIVES, ff::ENEMIES, ff::WAVE, ff::ROUND];
-    let shown = |v: &Values| -> Vec<&'static str> {
-        readouts.into_iter().filter(|id| v.get(id).unwrap().shown).collect()
+    // The same match in a definition of twelve rounds: words, not pips.
+    let long = Mode {
+        rounds: 12,
+        ..endless.clone()
     };
+    let shown = |v: &Values| -> Vec<&'static str> {
+        ff::IDS.into_iter().filter(|id| v.get(id).unwrap().shown).collect()
+    };
+    let mut pips = vec![ff::LIVES, ff::LIVES_ICON, ff::ENEMIES, ff::SET];
+    pips.extend(ff::ROUNDS);
+    pips.extend(ff::WAVES);
     for screen in Screen::ALL {
-        let seen = view_on(&endless, 0, M, screen, None);
-        let want: &[&str] = if screen == Screen::Quarter {
-            &readouts[..3]
+        assert_eq!(shown(&view_on(&endless, 0, M, screen, None)), pips, "{screen:?}");
+        let words: &[&str] = if screen == Screen::Quarter {
+            &[ff::LIVES, ff::LIVES_ICON, ff::ENEMIES, ff::WAVE]
         } else {
-            &readouts
+            &[ff::LIVES, ff::LIVES_ICON, ff::ENEMIES, ff::WAVE, ff::ROUND]
         };
-        assert_eq!(shown(&seen), want, "{screen:?}");
+        assert_eq!(shown(&view_on(&long, 0, M, screen, None)), words, "{screen:?}");
         let monitor = view_on(&endless, 0, Scope::Monitor, screen, None);
         assert!(shown(&monitor).is_empty(), "{screen:?}");
     }
     use hud_kit_core::motion::Motion;
     let v = view(&sample_mode(), 0, M);
-    for id in readouts {
+    for id in [ff::LIVES, ff::LIVES_ICON, ff::ENEMIES, ff::WAVES[3], ff::WAVES[0]] {
         assert_eq!(v.get(id).unwrap().motion, Motion::None, "{id}");
     }
+    // Wave 3 of 5 is on: the third pip from the left blinks as it arrives.
+    assert_eq!(v.get(ff::WAVES[2]).unwrap().motion, Motion::Arrive);
     // The slots at 640 by 480, from the frame's bottom right corner
-    // (592, 444): the lower line's top is 91 above it, the upper's 112.
+    // (592, 444): the lower line's top is 91 above it, the upper's 112,
+    // the skull row's 132. The wave's words end 6 short of the corner and
+    // a picture's cell 5.
+    let r = layout::Rect::new;
     let l = layout::layout(&endless, 0, M, Screen::Full, None);
     let at = |id: &str| l.iter().find(|e| e.id == id).unwrap().rect;
-    assert_eq!(at(layout::LIVES), layout::Rect::new(592 - 6 - 64, 444 - 91, 64, 21));
-    assert_eq!(at(layout::ENEMIES), layout::Rect::new(592 - 80 - 85, 444 - 91, 85, 21));
-    assert_eq!(at(layout::WAVE), layout::Rect::new(592 - 6 - 92, 444 - 112, 92, 21));
-    assert_eq!(at(layout::ROUND), layout::Rect::new(592 - 108 - 156, 444 - 112, 156, 21));
+    assert_eq!(at(layout::LIVES), r(592 - 19 - 27, 444 - 91, 27, 21));
+    assert_eq!(at(layout::LIVES_ICON), r(592 - 5 - 12, 444 - 86, 12, 12));
+    assert_eq!(at(layout::ENEMIES), r(592 - 56 - 85, 444 - 91, 85, 21));
+    assert_eq!(at(layout::WAVE), r(592 - 6 - 92, 444 - 112, 92, 21));
+    assert_eq!(at(layout::ROUND), r(592 - 108 - 156, 444 - 112, 156, 21));
+    assert_eq!(at(layout::SET), r(592 - 87 - 51, 444 - 112, 51, 21));
+    assert_eq!(at(layout::WAVE_PIP_IDS[0]), r(592 - 5 - 8, 444 - 106, 8, 10));
+    assert_eq!(at(layout::WAVE_PIP_IDS[4]), r(592 - 37 - 8, 444 - 106, 8, 10));
+    assert_eq!(at(layout::ROUND_PIP_IDS[0]), r(592 - 51 - 10, 444 - 106, 10, 10));
+    assert_eq!(at(layout::ROUND_PIP_IDS[2]), r(592 - 71 - 10, 444 - 106, 10, 10));
+    assert_eq!(at(layout::SKULL_IDS[0]), r(592 - 5 - 20, 444 - 132, 20, 20));
+    assert_eq!(at(layout::SKULL_IDS[6]), r(592 - 125 - 20, 444 - 132, 20, 20));
     // A half screen: the same block from its own corner (592, 222).
-    assert_eq!(
-        layout::slot(layout::ROUND, Screen::Half),
-        Some(layout::Rect::new(592 - 108 - 156, 222 - 112, 156, 21))
-    );
-    // A quarter, from (296, 222): one plate line lower, and no round.
+    assert_eq!(layout::slot(layout::ROUND, Screen::Half), Some(r(592 - 108 - 156, 222 - 112, 156, 21)));
+    assert_eq!(layout::slot(layout::LIVES_ICON, Screen::Half), Some(r(592 - 17, 222 - 86, 12, 12)));
+    // A quarter, from (296, 222): one plate line lower, and no words for
+    // the round.
     let q = layout::layout(&endless, 0, M, Screen::Quarter, None);
     let ids: Vec<_> = q.iter().map(|e| e.id).collect();
-    assert_eq!(ids, [layout::LIVES, layout::ENEMIES, layout::WAVE, layout::BANNER]);
-    assert_eq!(q[0].rect, layout::Rect::new(296 - 6 - 64, 222 - 77, 64, 21));
-    assert_eq!(q[2].rect, layout::Rect::new(296 - 6 - 92, 222 - 98, 92, 21));
-    // No state moves a readout off its slot or outgrows it.
+    let want: Vec<_> = layout::IDS.into_iter().filter(|id| *id != layout::ROUND).collect();
+    assert_eq!(ids, want);
+    let at = |id: &str| q.iter().find(|e| e.id == id).unwrap().rect;
+    assert_eq!(at(layout::LIVES), r(296 - 19 - 27, 222 - 77, 27, 21));
+    assert_eq!(at(layout::LIVES_ICON), r(296 - 17, 222 - 72, 12, 12));
+    assert_eq!(at(layout::ENEMIES), r(296 - 56 - 85, 222 - 77, 85, 21));
+    assert_eq!(at(layout::WAVE), r(296 - 6 - 92, 222 - 98, 92, 21));
+    assert_eq!(at(layout::SET), r(296 - 87 - 51, 222 - 98, 51, 21));
+    assert_eq!(at(layout::WAVE_PIP_IDS[0]), r(296 - 13, 222 - 92, 8, 10));
+    assert_eq!(at(layout::ROUND_PIP_IDS[2]), r(296 - 81, 222 - 92, 10, 10));
+    assert_eq!(at(layout::SKULL_IDS[0]), r(296 - 25, 222 - 118, 20, 20));
+    assert_eq!(layout::slot(layout::ROUND, Screen::Quarter), None);
+    // No state moves an element off its slot, and no words outgrow theirs.
     for (name, m) in states() {
         for screen in Screen::ALL {
             for e in layout::layout(&m, 0, M, screen, None) {
-                if e.kind != layout::Kind::Text {
+                if e.kind == layout::Kind::Line {
                     continue;
                 }
                 assert_eq!(Some(e.rect), layout::slot(e.id, screen), "{name} {screen:?} {}", e.id);
-                let room = layout::longest(e.id).unwrap().chars().count();
-                assert!(e.text.chars().count() <= room, "{name}: {:?}", e.text);
+                if e.kind == layout::Kind::Text {
+                    let room = layout::longest(e.id).unwrap().chars().count();
+                    assert!(e.text.chars().count() <= room, "{name}: {:?}", e.text);
+                }
             }
         }
     }
 }
 
+/// The lives are a count beside their mark. The last life blinks three
+/// times as it appears, count and mark; none left is the warning colour,
+/// steady, and the hollow mark.
 #[test]
 fn the_last_life_and_none_flash() {
-    let value = |n: u16| {
+    use hud_kit_core::motion::Motion;
+    let lives = |n: u16| {
         let m = Mode {
             lives: Lives::Shared(n),
             ..sample_mode()
         };
-        view(&m, 0, M).get(ff::LIVES).unwrap().clone()
+        let v = view(&m, 0, M);
+        (v.get(ff::LIVES).unwrap().clone(), v.get(ff::LIVES_ICON).unwrap().clone())
     };
-    let two = value(2);
-    assert_eq!((two.style, two.motion), (Style::Normal, hud_kit_core::motion::Motion::None));
-    // The last life blinks three times as it appears; none is the warning
-    // colour, steady.
-    let one = value(1);
-    assert_eq!((one.text.as_str(), one.motion), ("Last life", hud_kit_core::motion::Motion::Arrive));
-    let none = value(0);
-    assert_eq!(none.text, "No lives");
+    let (two, mark) = lives(2);
+    assert_eq!((two.text.as_str(), two.style, two.motion), ("2", Style::Normal, Motion::None));
+    assert!(mark.shown && mark.fill == 1.0 && mark.motion == Motion::None);
+    let (one, mark) = lives(1);
+    assert_eq!((one.text.as_str(), one.motion), ("1", Motion::Arrive));
+    assert!(mark.shown && mark.fill == 1.0 && mark.motion == Motion::Arrive);
+    let (none, mark) = lives(0);
+    assert_eq!(none.text, "0");
     assert_eq!(
         none.style,
         Style::Flash(hud_kit_core::model::Pulse::TimeWarning)
     );
-    assert_eq!(none.motion, hud_kit_core::motion::Motion::None);
+    assert_eq!(none.motion, Motion::None);
+    assert!(mark.shown && mark.fill == 0.0 && mark.motion == Motion::None);
 }
 
 /// Every blob gives the kit HUD's one layout: a value for each of its
@@ -784,9 +868,16 @@ fn the_skulls_on_ride_in_the_blob() {
     };
     assert_eq!(m.skulls, SKULL_BITS);
     assert_eq!(Mode::decode(&m.encode()), Ok(m.clone()));
-    // The slots show the six of the ten that have a slot; Iron's has no skull.
-    let slots = state_of(&layout::layout(&m, 0, M, Screen::Full, None)).skulls;
-    assert_eq!(slots, [true, true, true, true, true, true, false]);
+    // The row shows the six of the ten that have a picture, in slot order
+    // from the right; Iron's slot has no skull, so the last place is empty.
+    let l = layout::layout(&m, 0, M, Screen::Full, None);
+    assert_eq!(state_of(&l).skulls, [true, true, true, true, true, true, false]);
+    let row: Vec<_> = l
+        .iter()
+        .filter(|e| layout::SKULL_IDS.contains(&e.id))
+        .map(|e| (e.shown, e.step))
+        .collect();
+    assert_eq!(row, [(true, 1), (true, 2), (true, 3), (true, 4), (true, 5), (true, 6), (false, 0)]);
     // The director's set reaches the blob.
     let mut d = director(small_def(true, 2));
     d.step(0, &seen(&[0], [0; SQUAD_SLOTS], Vec::new()));
@@ -934,8 +1025,8 @@ fn each_local_user_sees_its_own_lives() {
         let v = all[i].get(ff::LIVES).unwrap();
         v.shown.then(|| v.text.clone())
     };
-    assert_eq!(lives(0).as_deref(), Some("Lives 3"));
-    assert_eq!(lives(1).as_deref(), Some("Lives 2"));
+    assert_eq!(lives(0).as_deref(), Some("3"));
+    assert_eq!(lives(1).as_deref(), Some("2"));
     assert_eq!(all[2], ff::hidden());
     // User 1 reaches its last life: the banner is its alone.
     let hit = Mode {
@@ -946,7 +1037,8 @@ fn each_local_user_sees_its_own_lives() {
     let all = tick_all(&mut feeds, &slots, &[M; USERS], Screen::Half, &now);
     assert!(!all[0].get(ff::BANNER).unwrap().shown);
     assert_eq!(all[1].get(ff::BANNER).unwrap().text, "LAST LIFE");
-    assert_eq!(all[1].get(ff::LIVES).unwrap().text, "Last life");
+    assert_eq!(all[1].get(ff::LIVES).unwrap().text, "1");
+    assert_eq!(all[1].get(ff::LIVES).unwrap().motion, hud_kit_core::motion::Motion::Arrive);
 }
 
 /// A wave test seen from a biped: the banner and the enemies left as in
@@ -1001,7 +1093,7 @@ fn a_monitor_sees_the_banner_and_the_enemies_pill() {
     let seen = view_on(&m, 0, Scope::Monitor, Screen::Full, Some("WAVE 3"));
     assert_eq!(seen.get(ff::BANNER).unwrap().text, "WAVE 3");
     assert!(seen.get(ff::BANNER).unwrap().shown);
-    for id in [ff::LIVES, ff::ENEMIES, ff::WAVE, ff::ROUND, ff::SKULLS[0]] {
+    for id in [ff::LIVES, ff::LIVES_ICON, ff::ENEMIES, ff::WAVE, ff::ROUND, ff::SET, ff::ROUNDS[0], ff::WAVES[0], ff::SKULLS[0]] {
         assert!(!seen.get(id).unwrap().shown, "{id}: the monitor's own HUD has the count");
     }
     // The monitor HUD's pill takes the count while the wave is on.
@@ -1080,8 +1172,10 @@ fn blob_v4_round_trips_at_every_size() {
 }
 
 /// The states the layout is checked in: every stage, a boss wave, the
-/// lives at their extremes and unshared, an endless set, a bonus round,
-/// every skull on, two teams, and the widest numbers.
+/// first and the last wave of a set, the lives at their extremes and
+/// unshared, an endless set, a bonus round, a definition with more rounds
+/// than pips, one skull on, three and every one, two teams, and the widest
+/// numbers as pips and as words.
 fn states() -> Vec<(String, Mode)> {
     let mut out = vec![("sample".to_owned(), sample_mode())];
     for stage in Stage::ALL {
@@ -1096,7 +1190,26 @@ fn states() -> Vec<(String, Mode)> {
         ("own lives", Mode { lives: Lives::Each(vec![(0, 3), (2, 1)]), ..sample_mode() }),
         ("endless", Mode { endless: true, set: 3, ..sample_mode() }),
         ("bonus", Mode { endless: true, set: 1, bonus_left: 1_523, total: 1_800, ..sample_mode() }),
+        ("first wave", Mode { round: 0, wave: 0, ..sample_mode() }),
+        ("last wave", Mode { round: 2, wave: 4, ..sample_mode() }),
+        ("many rounds", Mode { round: 6, rounds: 12, ..sample_mode() }),
+        ("one skull", Mode { skulls: skull_mask(&[Skull::Mythic]), ..sample_mode() }),
+        (
+            "three skulls",
+            Mode { skulls: skull_mask(&[Skull::Famine, Skull::Ghost, Skull::Catch]), ..sample_mode() },
+        ),
         ("skulls", Mode { skulls: SKULL_BITS, ..sample_mode() }),
+        (
+            "widest pips",
+            Mode {
+                endless: true,
+                set: 255,
+                left: u16::MAX,
+                lives: Lives::Shared(u16::MAX),
+                skulls: SKULL_BITS,
+                ..sample_mode()
+            },
+        ),
         ("two teams", two_team_mode()),
         (
             "widest",
@@ -1180,8 +1293,15 @@ fn every_state_passes_the_layout_checks() {
     }
     // Words wider than their slot are a fault too.
     let mut l = layout::layout(&sample_mode(), 0, M, Screen::Full, None);
-    l[0].text = "Lives 1000".into();
+    l[0].text = "1000".into();
     assert!(layout::check(Screen::Full, &l).iter().any(|p| p.contains("wider than its slot")));
+    // The wave as words over its pips is a fault: the two share a place,
+    // and only one of them shows.
+    let mut l = layout::layout(&sample_mode(), 0, M, Screen::Full, None);
+    assert!(layout::check(Screen::Full, &l).is_empty());
+    l.iter_mut().find(|e| e.id == layout::WAVE).unwrap().shown = true;
+    let bad = layout::check(Screen::Full, &l);
+    assert!(bad.iter().any(|p| p.contains("overlaps ff.wave")), "{bad:?}");
 }
 
 /// No element, shown or hidden, overlaps Halo 2's weapon, grenades, tracker
@@ -1197,24 +1317,42 @@ fn no_element_overlaps_a_retail_rectangle() {
                 for p in screen.retail() {
                     assert!(!e.rect.overlaps(&p.rect), "{name} {screen:?}: {} on {}", e.id, p.name);
                 }
-                if e.kind == layout::Kind::Text {
-                    assert!(e.rect.right() <= f.right() - layout::END, "{}", e.id);
-                    assert!(e.rect.bottom() <= f.bottom() - screen.plate_top(), "{}", e.id);
-                }
+                // Words end where the plate's do, a picture's cell a pixel
+                // right of them, and nothing reaches below the plate's top.
+                let end = match e.kind {
+                    layout::Kind::Text => layout::END,
+                    layout::Kind::Gauge => layout::CELL_END,
+                    layout::Kind::Line => continue,
+                };
+                assert!(e.rect.right() <= f.right() - end, "{}", e.id);
+                assert!(e.rect.bottom() <= f.bottom() - screen.plate_top(), "{}", e.id);
             }
         }
     }
     // The full-size block at 640x480: two lines, a line of the font apart,
-    // both ending 6 short of the frame's right edge as `Holdout` does on
-    // the plate.
+    // under the skull row. Words end 6 short of the frame's right edge as
+    // `Holdout` does on the plate; a picture's cell ends 5 short, its ink
+    // a pixel inside it; the lives' count ends 2 left of its mark.
     let l = layout::layout(&sample_mode(), 0, M, Screen::Full, None);
     let at = |id: &str| l.iter().find(|e| e.id == id).unwrap().rect;
     assert_eq!(at(layout::LIVES).y, 444 - 91);
     assert_eq!(at(layout::ENEMIES).y, 444 - 91);
     assert_eq!(at(layout::WAVE).y, 444 - 112);
     assert_eq!(at(layout::ROUND).y, 444 - 112);
-    assert_eq!(at(layout::LIVES).right(), 592 - 6);
+    assert_eq!(at(layout::SET).y, 444 - 112);
+    assert_eq!(at(layout::SKULL_IDS[0]).bottom(), 444 - 112);
     assert_eq!(at(layout::WAVE).right(), 592 - 6);
+    for id in [layout::LIVES_ICON, layout::WAVE_PIP_IDS[0], layout::SKULL_IDS[0]] {
+        assert_eq!(at(id).right(), 592 - 5, "{id}");
+    }
+    assert_eq!(at(layout::LIVES).right(), at(layout::LIVES_ICON).x - 2);
+    // A pip and the mark stand inside their line, over its capitals.
+    let upper = at(layout::WAVE);
+    let pip = at(layout::WAVE_PIP_IDS[0]);
+    assert!(pip.y > upper.y && pip.bottom() < upper.bottom());
+    let lower = at(layout::LIVES);
+    let mark = at(layout::LIVES_ICON);
+    assert!(mark.y > lower.y && mark.bottom() < lower.bottom());
     // Halo 2's own pieces at 640x480, as measured (lab run 0156, play-6).
     let piece = |name: &str| {
         Screen::Full.retail().into_iter().find(|p| p.name == name).unwrap().rect
@@ -1294,75 +1432,154 @@ fn the_block_clears_the_plate_with_one_row_and_with_two() {
 }
 
 /// The kit draws each element where the layout checks it
-/// (`content/modes/huds/firefight.hud.yaml`): a readout's offset is its
-/// line's right end and top from the frame's bottom right corner, a
-/// skull's its picture's top left, in every screen mode; an element the
-/// layout does not make for a screen has no place in the kit's either.
+/// (`content/modes/huds/firefight.hud.yaml`), under the same id: a line's
+/// offset is its right end and top from the frame's bottom right corner, a
+/// picture's its cell's top left, in every screen mode, and a picture's
+/// cell is its gauge's size; an element the layout does not make for a
+/// screen has no place in the kit's either. A picture the layout shows is
+/// the one the kit's value draws.
 #[test]
 fn the_kit_draws_each_element_in_the_layouts_slot() {
+    use hud_kit_core::model::Kind;
     let hud = ff::hud();
-    let readouts = [
-        (ff::LIVES, layout::LIVES),
-        (ff::ENEMIES, layout::ENEMIES),
-        (ff::WAVE, layout::WAVE),
-        (ff::ROUND, layout::ROUND),
-    ];
+    assert_eq!(layout::IDS, ff::IDS);
     for screen in Screen::ALL {
         let f = screen.frame();
         let l = layout::layout(&sample_mode(), 0, M, screen, None);
-        let rect = |id: &str| l.iter().find(|e| e.id == id).map(|e| e.rect);
-        let place = |id: &str| hud.element(id).unwrap().at.offset(screen.mode());
-        for (kit, ours) in readouts {
-            let want = rect(ours).map(|r| (r.right() - f.right(), r.y - f.bottom()));
-            assert_eq!(place(kit), want, "{screen:?} {kit}");
-            assert_eq!(hud.element(kit).unwrap().kind.longest(), layout::longest(ours));
-        }
-        for (kit, ours) in ff::SKULLS.into_iter().zip(layout::SKULL_IDS) {
-            let want = rect(ours).map(|r| (r.x - f.right(), r.y - f.bottom()));
-            assert_eq!(place(kit), want, "{screen:?} {kit}");
+        for id in ff::IDS {
+            if id == ff::BANNER {
+                continue;
+            }
+            let kit = hud.element(id).unwrap();
+            let ours = l.iter().find(|e| e.id == id);
+            let want = ours.map(|e| {
+                let x = if e.kind == layout::Kind::Text { e.rect.right() } else { e.rect.x };
+                (x - f.right(), e.rect.y - f.bottom())
+            });
+            assert_eq!(kit.at.offset(screen.mode()), want, "{screen:?} {id}");
+            if let Kind::Gauge { glyphs } = &kit.kind {
+                let cell = layout::slot(id, screen).map(|r| (r.w, r.h));
+                assert_eq!(cell, Some(glyphs.size), "{screen:?} {id}");
+            }
         }
     }
+    for id in [ff::LIVES, ff::ENEMIES, ff::WAVE, ff::ROUND, ff::SET] {
+        assert_eq!(hud.element(id).unwrap().kind.longest(), layout::longest(id), "{id}");
+    }
     assert_eq!(layout::SKULL, ff::SKULL_PICTURE);
-    assert_eq!(layout::IDS.len(), ff::IDS.len());
     assert_eq!(layout::LINE, hud_kit_core::plate::LINE);
+    // Three skulls on, an endless set: every picture the layout shows is
+    // the unit the kit's value draws, and the kit shows no other.
+    let m = Mode {
+        skulls: skull_mask(&[Skull::Ghost, Skull::Catch, Skull::Famine]),
+        endless: true,
+        set: 1,
+        ..sample_mode()
+    };
+    for (m, screen) in [(m.clone(), Screen::Full), (m, Screen::Quarter)] {
+        let l = layout::layout(&m, 0, M, screen, None);
+        let v = view_on(&m, 0, M, screen, None);
+        let mut pictures = 0;
+        for e in l.iter().filter(|e| e.kind == layout::Kind::Gauge) {
+            let x = v.get(e.id).unwrap();
+            assert_eq!(x.shown, e.shown, "{screen:?} {}", e.id);
+            if !e.shown {
+                continue;
+            }
+            let Kind::Gauge { glyphs } = &hud.element(e.id).unwrap().kind else {
+                panic!("{}: a gauge", e.id);
+            };
+            assert_eq!(glyphs.unit(x.fill), glyphs.first + u16::from(e.step), "{screen:?} {}", e.id);
+            pictures += 1;
+        }
+        // The lives' mark, three round pips, five wave pips, three skulls.
+        assert_eq!(pictures, 1 + 3 + 5 + 3, "{screen:?}");
+    }
 }
 
-/// A skull's slot is fixed for the screen: it does not move with the
-/// skulls on, the stage, the viewer or the scope, and the slots do not
-/// overlap one another.
+/// The skulls on are one tidy row: lit badges of one size, packed from
+/// the right in slot order with no gap for a skull that is off, ending
+/// where the lines' pictures end, on every screen, with none, one, three
+/// and every skull on. The row's places are fixed for the screen: they do
+/// not move with the skulls on, the stage, the viewer or the scope, and do
+/// not overlap one another.
 #[test]
-fn a_skull_slot_never_moves() {
+fn the_skulls_on_are_a_packed_row() {
     for screen in Screen::ALL {
-        for i in 0..layout::SKULL_SLOTS.len() {
-            let want = layout::skull_slot(i, screen);
+        for (i, id) in layout::SKULL_IDS.into_iter().enumerate() {
+            let want = layout::slot(id, screen).expect("a place on every screen");
             for (name, m) in states() {
                 for scope in [Scope::Match, Scope::Biped, Scope::Monitor] {
                     let l = layout::layout(&m, 3, scope, screen, None);
-                    let found = l.iter().find(|e| e.id == layout::SKULL_IDS[i]);
-                    assert_eq!(found.map(|e| e.rect), want, "{name} {screen:?} skull {i}");
+                    let found = l.iter().find(|e| e.id == id);
+                    assert_eq!(found.map(|e| e.rect), Some(want), "{name} {screen:?} place {i}");
                 }
             }
-            for j in 0..i {
-                if let (Some(a), Some(b)) = (want, layout::skull_slot(j, screen)) {
-                    assert!(!a.overlaps(&b), "{screen:?} {i} {j}");
-                }
+            for other in &layout::SKULL_IDS[..i] {
+                let b = layout::slot(other, screen).unwrap();
+                assert!(!want.overlaps(&b), "{screen:?} {id} {other}");
             }
         }
     }
-    // Full and half: 14 px on a 16 px pitch from where the lines end, the
-    // row a pixel over the upper line.
-    assert_eq!(layout::skull_slot(2, Screen::Full), Some(layout::Rect::new(592 - 6 - 32 - 14, 444 - 127, 14, 14)));
-    assert_eq!(layout::skull_slot(0, Screen::Half), Some(layout::Rect::new(592 - 20, 222 - 127, 14, 14)));
-    assert_eq!(layout::skull_slot(0, Screen::Quarter), None);
-    // A skull on is shown in its slot, off is hidden, and switching one
-    // changes nothing else.
+    // Full and half: 20 px cells from a pixel right of where the words
+    // end, standing on the upper line. A quarter: a plate line lower.
+    let r = layout::Rect::new;
+    assert_eq!(layout::slot(layout::SKULL_IDS[2], Screen::Full), Some(r(592 - 5 - 40 - 20, 444 - 132, 20, 20)));
+    assert_eq!(layout::slot(layout::SKULL_IDS[0], Screen::Half), Some(r(592 - 25, 222 - 132, 20, 20)));
+    assert_eq!(layout::slot(layout::SKULL_IDS[0], Screen::Quarter), Some(r(296 - 25, 222 - 118, 20, 20)));
+    // A badge is taller than the text's capitals (rows 5 to 16 of the
+    // line, 11 pixels) and no taller than the line.
+    assert_eq!((layout::SKULL, layout::LINE), (20, 21));
+    // The slot each place shows, from the right.
+    let row = |skulls: &[Skull], screen: Screen| -> Vec<Option<usize>> {
+        let m = Mode { skulls: skull_mask(skulls), ..sample_mode() };
+        layout::layout(&m, 0, M, screen, None)
+            .iter()
+            .filter(|e| layout::SKULL_IDS.contains(&e.id))
+            .map(|e| e.shown.then(|| usize::from(e.step) - 1))
+            .collect()
+    };
+    for screen in Screen::ALL {
+        assert_eq!(row(&[], screen), [None; 7], "{screen:?}");
+        assert_eq!(row(&[Skull::Mythic], screen), [Some(5), None, None, None, None, None, None]);
+        // Famine, Ghost and Catch: slots 0, 1 and 4, with no gap.
+        assert_eq!(
+            row(&[Skull::Famine, Skull::Ghost, Skull::Catch], screen),
+            [Some(0), Some(1), Some(4), None, None, None, None],
+            "{screen:?}"
+        );
+        // Every Firefight skull: the six with a picture; Iron's slot has
+        // no session skull.
+        assert_eq!(
+            row(&FIREFIGHT_SKULLS, screen),
+            [Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), None],
+            "{screen:?}"
+        );
+    }
+    // The three lit badges: one size, edge to edge, ending a pixel right
+    // of the words as the pips and the lives' mark do.
+    let three = Mode {
+        skulls: skull_mask(&[Skull::Famine, Skull::Ghost, Skull::Catch]),
+        ..sample_mode()
+    };
     let all = |m: &Mode| layout::layout(m, 0, M, Screen::Full, None);
+    let l = all(&three);
+    let lit: Vec<_> = l
+        .iter()
+        .filter(|e| layout::SKULL_IDS.contains(&e.id) && e.shown)
+        .map(|e| e.rect)
+        .collect();
+    assert_eq!(lit.len(), 3);
+    assert_eq!(lit[0].right(), 592 - layout::CELL_END);
+    assert!(lit.windows(2).all(|p| p[1].right() == p[0].x), "{lit:?}");
+    assert!(lit.iter().all(|r| (r.w, r.h) == (20, 20)), "{lit:?}");
+    // Switching skulls on shows the first places and changes nothing else.
     let off = all(&sample_mode());
-    let ghost = Mode { skulls: skull_mask(&[Skull::Ghost, Skull::BlackEye]), ..sample_mode() };
-    let on = all(&ghost);
+    let two = Mode { skulls: skull_mask(&[Skull::Ghost, Skull::BlackEye]), ..sample_mode() };
+    let on = all(&two);
     for (a, b) in off.iter().zip(&on) {
         assert_eq!(a.rect, b.rect, "{}", a.id);
-        let lit = b.id == "skull_0" || b.id == "skull_2";
+        let lit = b.id == layout::SKULL_IDS[0] || b.id == layout::SKULL_IDS[1];
         assert_eq!(b.shown, lit || a.shown, "{}", a.id);
     }
 }
@@ -1460,37 +1677,55 @@ fn banners_queue_set_round_skull_wave() {
     assert!(banners::events(Some(&end), &now, 0, name_of).is_empty());
 }
 
-/// The Firefight HUD's skull pictures are the skulls' own strokes
-/// rasterised (`font::skulls`): each slot shows the skull the layout's
-/// slot names (Iron, which has no session skull of ours yet, by its
-/// name in the skull list), off faint and on lit, at the picture size
-/// the kit's gauge claims, and the served font gets them.
+/// The Firefight HUD's pictures are ours (`font::skulls`): each slot's
+/// badge is the plate with the glyph of the skull the layout's slot names
+/// lit on it (Iron, which has no session skull of ours yet, by its name
+/// in the skull list); a badge, a pip and the lives' mark are each the
+/// size the kit's gauge claims; and the served font gets every one.
 #[test]
 fn skull_pictures_come_from_our_strokes() {
     use super::layout::SKULL_SLOTS;
     use crate::skulls::ABOUT;
-    use font::strokes::{glyph, rasterise};
     // Iron's name in `ABOUT`, the skull of the HUD's seventh slot.
     const ABOUT_NAME_OF_IRON: &str = "Iron";
-    use hud_kit_core::views::firefight::{SKULL_PICTURE, skull_glyphs};
+    use hud_kit_core::views::firefight::{
+        LIFE_GLYPHS, Pip, SKULL_GLYPHS, SKULL_PICTURE, Step, pip_glyphs, skull_fill,
+    };
     assert_eq!(font::skulls::SLOTS, SKULL_SLOTS.len());
+    let alpha = |p: u16| p >> 12;
+    let side = SKULL_PICTURE as u16;
+    // The plate alone: a faint fill inside a rim at about half strength.
+    let plate = SKULL_GLYPHS.picture(0.0).expect("the plate");
+    assert_eq!((plate.width, plate.height), (side, side));
+    assert_eq!(plate.pixels, font::skulls::draw(None));
+    assert!(plate.pixels.iter().all(|p| alpha(*p) <= 8));
     for (slot, skull) in SKULL_SLOTS.iter().enumerate() {
         let index = font::skulls::SLOT_SKULLS[slot];
         match skull {
             Some(s) => assert_eq!(*s as usize, index, "slot {slot}"),
             None => assert_eq!(ABOUT_NAME_OF_IRON, ABOUT[index].name, "slot {slot} is Iron"),
         }
-        let strokes = glyph(index).expect("a glyph");
-        let mask = rasterise(strokes, SKULL_PICTURE as u32);
-        let g = skull_glyphs(slot);
-        let on = g.picture(1.0).expect("the lit picture");
-        let off = g.picture(0.0).expect("the off picture");
-        assert_eq!((on.width, on.height), (SKULL_PICTURE as u16, SKULL_PICTURE as u16));
-        assert_eq!((g.size.0, g.size.1), (SKULL_PICTURE, SKULL_PICTURE));
-        for (i, c) in mask.iter().enumerate() {
-            let lit = (f32::from(*c) / 255.0 * 15.0).round() as u16;
-            assert_eq!(on.pixels[i] >> 12, lit, "slot {slot} texel {i}");
-            assert!(off.pixels[i] >> 12 <= lit.min(4), "slot {slot} texel {i}");
+        assert!(font::strokes::glyph(index).is_some(), "slot {slot}: a glyph");
+        let badge = SKULL_GLYPHS.picture(skull_fill(slot)).expect("the badge");
+        assert_eq!((badge.width, badge.height), (side, side));
+        assert_eq!(badge.pixels, font::skulls::draw(Some(slot)), "slot {slot}");
+        // The glyph is lit on the plate: no texel is fainter than the
+        // plate's, and the strokes are brighter than its rim.
+        let mut lit = badge.pixels.iter().zip(&plate.pixels);
+        assert!(lit.all(|(b, p)| alpha(*b) >= alpha(*p)), "slot {slot}");
+        assert!(badge.pixels.iter().any(|p| alpha(*p) > 8), "slot {slot}");
+    }
+    assert_eq!(SKULL_GLYPHS.size, (20, 20));
+    // A pip is the height of the text's capitals and the mark a row more.
+    for (g, wide, tall) in [
+        (pip_glyphs(Pip::Round), 10, 10),
+        (pip_glyphs(Pip::Wave), 8, 10),
+        (LIFE_GLYPHS, 12, 12),
+    ] {
+        assert_eq!(g.size, (wide, tall));
+        for unit in g.units() {
+            let p = font::skulls::picture(unit).expect("a picture");
+            assert_eq!((p.width, p.height), (wide as u16, tall as u16), "U+{unit:04X}");
         }
     }
     // A font without them is served them, each once, in every file.
@@ -1506,12 +1741,19 @@ fn skull_pictures_come_from_our_strokes() {
     };
     let served = crate::bot_mark::patch("maps\\fonts\\blank", &blank).unwrap();
     let f = font::Font::parse(&served).unwrap();
-    for slot in 0..font::skulls::SLOTS {
-        for on in [false, true] {
-            let unit = font::skulls::unit(slot, on);
-            assert!(font::ring::has_glyph(&f, unit), "U+{unit:04X}");
-            let g = f.glyph(unit).unwrap();
-            assert_eq!((g.record.width, g.record.height), (14, 14), "U+{unit:04X}");
-        }
+    // The plate and seven badges, three pictures a pip, the mark's two.
+    assert_eq!(font::skulls::units().count(), 8 + 6 + 2);
+    let size = |unit: u16| {
+        assert!(font::ring::has_glyph(&f, unit), "U+{unit:04X}");
+        let g = f.glyph(unit).unwrap();
+        (g.record.width, g.record.height)
+    };
+    for unit in font::skulls::units() {
+        let p = font::skulls::picture(unit).unwrap();
+        assert_eq!(size(unit), (p.width, p.height), "U+{unit:04X}");
     }
+    assert_eq!(size(font::skulls::unit(0)), (20, 20));
+    assert_eq!(size(Pip::Round.unit(Step::Current)), (10, 10));
+    assert_eq!(size(Pip::Wave.unit(Step::ToCome)), (8, 10));
+    assert_eq!(size(font::skulls::life_unit(true)), (12, 12));
 }
