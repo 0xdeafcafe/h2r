@@ -167,7 +167,7 @@ pub enum Feature {
 }
 
 fn default_shoulder() -> f32 {
-    3.0
+    2.0
 }
 
 fn default_grade() -> f32 {
@@ -427,8 +427,8 @@ pub fn validate(spec: &Spec, prefix: &str) -> Result<(), String> {
                     return Err(name("points: neighbouring points must differ"));
                 }
                 finite(&name("width"), &[*width])?;
-                if !(3.0..=16.0).contains(width) {
-                    return Err(name("width: 3 to 16"));
+                if !(2.0..=16.0).contains(width) {
+                    return Err(name("width: 2 to 16"));
                 }
                 finite(&name("shoulder"), &[*shoulder])?;
                 if !(0.0..=32.0).contains(shoulder) {

@@ -246,11 +246,11 @@ fn a_door_is_a_gap_you_can_walk_through() {
 fn a_tower_has_a_way_up_and_a_ramp_slopes() {
     let t = build(&one(json!({"kind": "tower", "at": [0, 0], "size": [6, 6], "height": 5})), "t", None).unwrap();
     // Through the south-east corner's gap at parapet height: open; elsewhere: shut.
-    assert!(!any_hit(&t, [2.0, -2.0, 5.5], [6.0, -2.0, 5.5]), "gap east");
-    assert!(any_hit(&t, [0.0, 0.0, 5.5], [6.0, 0.0, 5.5]), "east parapet");
-    assert!(any_hit(&t, [0.0, 0.0, 5.5], [0.0, 6.0, 5.5]), "north parapet");
-    assert!(any_hit(&t, [0.0, 0.0, 5.5], [-6.0, 0.0, 5.5]), "west parapet");
-    assert!(any_hit(&t, [0.0, 0.0, 5.5], [0.0, -6.0, 5.5]), "south parapet");
+    assert!(!any_hit(&t, [2.0, -2.8, 5.2], [6.0, -2.8, 5.2]), "gap east");
+    assert!(any_hit(&t, [0.0, 0.0, 5.2], [6.0, 0.0, 5.2]), "east parapet");
+    assert!(any_hit(&t, [0.0, 0.0, 5.2], [0.0, 6.0, 5.2]), "north parapet");
+    assert!(any_hit(&t, [0.0, 0.0, 5.2], [-6.0, 0.0, 5.2]), "west parapet");
+    assert!(any_hit(&t, [0.0, 0.0, 5.2], [0.0, -6.0, 5.2]), "south parapet");
     // A ramp from z 0 to z 4 over 8 wu: the surface is z = x / 2.
     let r = build(&one(json!({"kind": "ramp", "from": [0, 0, 0], "to": [8, 0, 4], "width": 3})), "r", None).unwrap();
     assert!(any_hit(&r, [4.0, 0.0, 3.0], [4.0, 0.0, 1.9]), "under the surface at x 4");
