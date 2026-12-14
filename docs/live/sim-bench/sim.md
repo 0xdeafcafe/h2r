@@ -385,6 +385,10 @@ Each new sim report records `state_hashes_v1` in guest tick order. Detail: [Sim 
 
 ### Golden series
 
+Each fixture and seed needs a pinned file from a clean run of the image under test.
+For example, [tune-bots-match.toml](../../runtime/sim-examples/tune-bots-match.toml) at seed 0 uses `tune-bots-match-s0.json`.
+A missing file fails the check.
+
 A golden is the committed digest series of one fixed match: `state_hashes_v1` (gameplay and arena, every tick) and `state_components_v1` with each value reduced to 32 bits, one text row per tick, no report data (`crates/live/sim-bench/src/golden.rs`). Files live in [sim-examples/goldens/](../../runtime/sim-examples/goldens/), named `<fixture>-s<seed>.json`, with the fixture's map, seed, tick count and end pinned in the file. Pin the fixture `tune-bots-match.toml` for seeds 0-7 on the maps the lab A/B uses.
 
 - `h2 sim golden check GOLDEN [NAME=]REPORT...` holds each report against the golden and exits non-zero when any differs. It stops at the first differing tick, names the field (`gameplay`, `arena` or `components`) and lists the components that differ there, with the golden's and the report's digest. A lab A/B runs it once per arm, so an arm is held against the stored series and not only against its own reference arm.

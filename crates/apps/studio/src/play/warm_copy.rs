@@ -218,6 +218,12 @@ impl Play {
             let variant = Self::chosen_variant(app)?;
             let mut launch = self.prepare_with_copy(app, variant.as_deref(), None, ready)?;
             launch.hold = true;
+            // The held game's first frame is drawn before any `render.view`.
+            let aspect = launch
+                .size
+                .filter(|[w, h]| *w > 0 && *h > 0)
+                .map_or(super::camera::DEFAULT_ASPECT, |[w, h]| w as f32 / h as f32);
+            launch.editor_view = super::camera::Pose::of(app.session.camera(), aspect);
             app.pairing.view.choose(super::camera::Mode::Editor, None);
             self.run_launch(app, launch)
         });

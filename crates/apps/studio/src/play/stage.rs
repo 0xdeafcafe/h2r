@@ -577,6 +577,7 @@ impl Play {
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
