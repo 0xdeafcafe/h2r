@@ -54,13 +54,17 @@ impl Feature for H1ParticlePhysics {
             &PARTICLE_INITIALISE,
             "apply Halo 1 particle birth velocity",
             |call| {
-                // 0x00249170 preserves EDI (the new particle), pops two
-                // arguments and returns to the native marker transform.
+                // 0x00249170 preserves EDI (the new particle) and EBX (the
+                // emitter instance), pops two arguments and returns to the
+                // native marker transform, which turns the particle's
+                // position and velocity by the emitter's matrix at EBX +
+                // 0x10 (0x00143070 from 0x00247c8a and 0x00247cb3).
                 let particle = call.cpu.edi;
                 let at = call.cpu.esp.wrapping_sub(8);
                 let mut mem = call.ctx.memory();
                 let emitter = GuestMemory::u32(&*mem, at).map_err(fault)?;
-                apply_birth(&mut *mem, particle, emitter).map_err(fault)
+                let basis = emitter_basis(&*mem, call.cpu.ebx.wrapping_add(0x10)).map_err(fault)?;
+                apply_birth(&mut *mem, particle, emitter, basis).map_err(fault)
             },
         );
         b.raw().before(
@@ -154,7 +158,25 @@ fn birth_motion(kind: u32, constants: [f32; 3], u: f32, v: f32) -> ([f32; 3], [f
     }
 }
 
-fn apply_birth(m: &mut dyn GuestMemory, particle: u32, emitter: u32) -> Result<(), MemFault> {
+/// The emitter's three axes (`emitter + 0x10`, nine floats): 0x00143070
+/// turns a local vector `v` into `v.x a0 + v.y a1 + v.z a2`.
+fn emitter_basis(m: &dyn GuestMemory, matrix: u32) -> Result<[[f32; 3]; 3], MemFault> {
+    Ok([m.vec3(matrix)?, m.vec3(matrix + 0xc)?, m.vec3(matrix + 0x18)?])
+}
+
+/// The local vector the emitter's turn (0x00143070) takes to world vector
+/// `w`: its dot with each axis. The axes are orthonormal; one that is not
+/// (a zero matrix) leaves `w` as it is.
+fn world_to_local(basis: [[f32; 3]; 3], w: [f32; 3]) -> [f32; 3] {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let unit = basis.iter().all(|a| (dot(*a, *a) - 1.0).abs() < 1e-3);
+    if !unit {
+        return w;
+    }
+    basis.map(|a| dot(a, w))
+}
+
+fn apply_birth(m: &mut dyn GuestMemory, particle: u32, emitter: u32, basis: [[f32; 3]; 3]) -> Result<(), MemFault> {
     let property = emitter + 0x28;
     if m.u32(property + 8)? != 0x1c {
         return Ok(());
@@ -173,7 +195,17 @@ fn apply_birth(m: &mut dyn GuestMemory, particle: u32, emitter: u32) -> Result<(
     }
     let u = f32::from(m.u16(particle + 0x14)?) / 65536.0;
     let v = f32::from(m.u16(particle + 0x16)?) / 65536.0;
-    let (pos, vel) = birth_motion(kind, constants, u, v);
+    let (mut pos, mut vel) = birth_motion(kind, constants, u, v);
+    if kind == RADIAL_BIRTH {
+        // Halo 1's explosion scatter is in world axes, z up: it adds the
+        // offset to the location's point and sets the velocity unturned
+        // (0x0010f388..0x0010f3e1). Halo 2 turns both by the emitter's
+        // matrix after this, so they go in as the local vectors that turn
+        // to them. The jet stays local: its kick is along the location's
+        // forward (0x0010f1e9).
+        pos = world_to_local(basis, pos);
+        vel = world_to_local(basis, vel);
+    }
     for i in 0..3 {
         m.set_f32(particle + 0x1c + i as u32 * 4, pos[i])?;
         m.set_f32(particle + 0x28 + i as u32 * 4, vel[i])?;
@@ -756,6 +788,21 @@ mod tests {
             birth_motion(RADIAL_BIRTH, [0.25, 0.0, 1.25], 1.0, 0.0),
             ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
         );
+    }
+
+    /// A detonation's emitter faces along world z (its first axis up): the
+    /// frag's 16 a second straight up must reach the turn (0x00143070,
+    /// `x a0 + y a1 + z a2`) as local x, or it lies along the floor.
+    #[test]
+    fn explosion_scatter_is_turned_back_into_the_emitters_frame() {
+        let basis = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]];
+        let up = [0.0, 0.0, 16.0];
+        let local = world_to_local(basis, up);
+        assert_eq!(local, [16.0, 0.0, 0.0]);
+        let turned: [f32; 3] =
+            std::array::from_fn(|i| local[0] * basis[0][i] + local[1] * basis[1][i] + local[2] * basis[2][i]);
+        assert_eq!(turned, up);
+        assert_eq!(world_to_local([[0.0; 3]; 3], up), up, "no frame: unturned");
     }
 
     /// Halo 1's explosion creation (`0x0010f2d0`) on the frag grenade's
