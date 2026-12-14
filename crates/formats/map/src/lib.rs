@@ -27,11 +27,14 @@ pub mod recording;
 pub mod scenario_layout;
 /// The Halo 2 `sky ` tag decoded into values.
 pub mod sky;
+/// The engine a cache file is built for, and the bounds it holds a file to.
+pub mod target;
 /// Pass-through cache writing (not a rebuild) and bounded edits.
 pub mod writer;
 
 pub use format::*;
 pub use reader::Map;
+pub use target::CacheTarget;
 
 /// A malformed, unsupported or unreadable cache file.
 #[derive(Debug, thiserror::Error)]

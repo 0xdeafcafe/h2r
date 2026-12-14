@@ -12,6 +12,8 @@
 
 /// Little-endian slice readers and writers shared by the tag decoders and tools.
 pub mod bytes;
+/// Exporting a cache for another engine: what this one added is taken out.
+pub mod cache_export;
 /// The effects family (`effe`, `prt3`, `pmov`, ...); see `docs/formats/tags/effects.md`.
 pub mod effects;
 /// Reviewed edits using the lossless cache writer.
