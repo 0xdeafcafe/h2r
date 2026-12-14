@@ -285,15 +285,28 @@ order and before the objective's:
 | the team's lives at or under its living players (the bot and teammates in view or marked) | hold home within `REGROUP_RADIUS` (3) |
 | shield (at most 1) plus health under the name's fall-back line | hold home within `FALLBACK_RADIUS` (2.5) |
 | between waves, within the errand radius of home, and not at a drop zone alone | none: the bot rearms, collects grenades and roams as in any game |
+| fighting, no living enemy actor within the hold radius of home, no enemy in sight, and that for `HUNT_AFTER` (120 ticks, 4 s) | hunt: `Goal::Hunt` for the nearest living actor |
 | otherwise | hold home within the name's hold radius |
+
+The first two rows come first: a bot short of lives or hurt holds and never
+hunts. Fighting, an enemy actor inside the hold radius of home, or any enemy
+the bot sees, is a fight to defend, so it holds and the wait starts again.
+The nearest actor is by straight-line distance from the bot, not by path.
+
+The bot keeps the actor it picked while that actor lives, and picks again
+when it dies; each bot picks its own. Every other phase is as above.
 
 The errand radius is `ERRAND` (2) hold radii. A point within `DROP_NEAR` (8)
 of a drop zone outside the hold radius is the drop zone's, and the bot goes
 there only with a teammate within `COMPANY` (5). Once out of its free area,
 it walks back inside the hold radius before it is free again.
 
-A hold goal leashes a fight to the radius (§3.3), so the bot fights from
-home and never chases out to a drop zone. Weapons and ammunition outside the
+A hold goal leashes a fight to the radius (§3.3), so a defending bot fights
+from home. A hunt goal walks to the actor (`Mind::go`, as any `Goal::Hunt`),
+and the leash sends it on towards a hunted actor it is not yet fighting. Within
+`HUNT_FACE` (12) of the actor the bot turns its aim to the actor's position
+(`Mind::step_observed`, the `Doing::Play` arm), so the actor falls in the notice cone
+(§3.1) without widening the cone or the notice radius. Weapons and ammunition outside the
 free area are left where they lie (`State::blocks`, in the weapon plan's
 filter).
 
@@ -306,4 +319,4 @@ still fights the actors.
 
 **Not verified.** Whether the actor pool's positions match what a
 player sees on a client, whether the sight filter's chest height suits
-every AI class, and the leash and radii in a played match.
+every AI class, and the leash and radii in a played match, and the hunt in a played match: whether a bot reaches the actors on a big map and goes home in time when a wave lands near it.

@@ -223,7 +223,7 @@ fn two_team_bots_target_the_other_team_and_actors() {
     state.set(Some(Arc::new(ctx)));
     let blue_me = me_at([10.0, 0.0, 0.0], 1);
     let p = perception(blue_me, vec![], true);
-    assert!(matches!(state.plan(&p, &blue_me, None), Some(Goal::Hold(at, _)) if at == AWAY));
+    assert!(matches!(state.plan(&p, &blue_me, None, &[]), Some(Goal::Hold(at, _)) if at == AWAY));
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn bots_hold_near_their_home_base() {
     for at in [[1.0, 0.0, 0.0], [30.0, 0.0, 0.0]] {
         let me = me_at(at, 0);
         let p = perception(me, vec![], true);
-        assert_eq!(state.plan(&p, &me, None), Some(Goal::Hold(HOME, hold)));
+        assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
     }
     // Hurt: fall back, closer in.
     let hurt = Me {
@@ -244,7 +244,7 @@ fn bots_hold_near_their_home_base() {
         ..me_at([5.0, 0.0, 0.0], 0)
     };
     let p = perception(hurt, vec![], true);
-    assert_eq!(state.plan(&p, &hurt, None), Some(Goal::Hold(HOME, FALLBACK_RADIUS)));
+    assert_eq!(state.plan(&p, &hurt, None, &[]), Some(Goal::Hold(HOME, FALLBACK_RADIUS)));
     // Between waves: free near home (to rearm), held when out past the
     // errand radius, and not free again until back inside the hold.
     let mut state = State::default();
@@ -255,15 +255,15 @@ fn bots_hold_near_their_home_base() {
     })));
     let near = me_at([hold * 1.5, 0.0, 0.0], 0);
     let p = perception(near, vec![], true);
-    assert_eq!(state.plan(&p, &near, None), None);
+    assert_eq!(state.plan(&p, &near, None, &[]), None);
     let far = me_at([hold * ERRAND + 1.0, 0.0, 0.0], 0);
     let p = perception(far, vec![], true);
-    assert_eq!(state.plan(&p, &far, None), Some(Goal::Hold(HOME, hold)));
+    assert_eq!(state.plan(&p, &far, None, &[]), Some(Goal::Hold(HOME, hold)));
     let p = perception(near, vec![], true);
-    assert_eq!(state.plan(&p, &near, None), Some(Goal::Hold(HOME, hold)), "still returning");
+    assert_eq!(state.plan(&p, &near, None, &[]), Some(Goal::Hold(HOME, hold)), "still returning");
     let home = me_at([hold * 0.5, 0.0, 0.0], 0);
     let p = perception(home, vec![], true);
-    assert_eq!(state.plan(&p, &home, None), None);
+    assert_eq!(state.plan(&p, &home, None, &[]), None);
     // Weapons past the errand radius are left where they lie.
     assert!(state.blocks([hold * ERRAND + 1.0, 0.0, 0.0], &p, &home, None));
     assert!(!state.blocks([hold, 0.0, 0.0], &p, &home, None));
@@ -274,18 +274,18 @@ fn bots_hold_near_their_home_base() {
     // Outside Firefight, or with no base for its team: nothing asked.
     let me = me_at(AWAY, 0);
     let p = perception(me, vec![], true);
-    assert_eq!(State::default().plan(&p, &me, None), None);
+    assert_eq!(State::default().plan(&p, &me, None, &[]), None);
     let mut no_base = State::default();
     no_base.set(Some(Arc::new(Context {
         bases: vec![],
         ..one_team()
     })));
-    assert_eq!(no_base.plan(&p, &me, None), None);
+    assert_eq!(no_base.plan(&p, &me, None, &[]), None);
     // A bot on the AI's team (never seated so) asks nothing of Firefight.
     let mut state = State::default();
     state.set(Some(Arc::new(two_teams())));
     let stray = me_at(AWAY, 2);
-    assert_eq!(state.plan(&perception(stray, vec![], true), &stray, None), None);
+    assert_eq!(state.plan(&perception(stray, vec![], true), &stray, None, &[]), None);
 }
 
 #[test]
@@ -301,16 +301,16 @@ fn bots_regroup_when_the_pool_runs_low() {
     let mut state = State::default();
     // Plenty of lives: free between waves.
     state.set(Some(Arc::new(ctx(Some(10)))));
-    assert_eq!(state.plan(&p, &me, None), None);
+    assert_eq!(state.plan(&p, &me, None, &[]), None);
     // Two living players and two lives left: regroup on home, even
     // between waves. Actors are not players.
     state.set(Some(Arc::new(ctx(Some(2)))));
-    assert_eq!(state.plan(&p, &me, None), Some(Goal::Hold(HOME, REGROUP_RADIUS)));
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, REGROUP_RADIUS)));
     state.set(Some(Arc::new(ctx(Some(0)))));
-    assert_eq!(state.plan(&p, &me, None), Some(Goal::Hold(HOME, REGROUP_RADIUS)));
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, REGROUP_RADIUS)));
     // Unlimited lives never regroup.
     state.set(Some(Arc::new(ctx(None))));
-    assert_eq!(state.plan(&p, &me, None), None);
+    assert_eq!(state.plan(&p, &me, None, &[]), None);
     // Two teams: each team's own pool.
     let mut state = State::default();
     state.set(Some(Arc::new(Context {
@@ -319,10 +319,10 @@ fn bots_regroup_when_the_pool_runs_low() {
         ..two_teams()
     })));
     let red = me_at([2.0, 0.0, 0.0], 0);
-    assert_eq!(state.plan(&perception(red, vec![], true), &red, None), None);
+    assert_eq!(state.plan(&perception(red, vec![], true), &red, None, &[]), None);
     let blue = me_at([38.0, 0.0, 0.0], 1);
     assert_eq!(
-        state.plan(&perception(blue, vec![], true), &blue, None),
+        state.plan(&perception(blue, vec![], true), &blue, None, &[]),
         Some(Goal::Hold(AWAY, REGROUP_RADIUS))
     );
 }
@@ -339,7 +339,7 @@ fn bots_do_not_wander_to_a_drop_zone_alone() {
     let hold = Traits::of(None).hold;
     let me = me_at([12.0, 0.0, 0.0], 0);
     let alone = perception(me, vec![], true);
-    assert_eq!(state.plan(&alone, &me, None), Some(Goal::Hold(HOME, hold)));
+    assert_eq!(state.plan(&alone, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
     // A gun lying at the drop zone is not worth the walk alone...
     assert!(state.blocks([14.0, 1.0, 0.0], &alone, &me, None));
     // ...but with a teammate along both are fine.
@@ -349,7 +349,7 @@ fn bots_do_not_wander_to_a_drop_zone_alone() {
         ..one_team()
     })));
     let company = perception(me, vec![seen(1, 0, [13.0, 1.0, 0.0])], true);
-    assert_eq!(state.plan(&company, &me, None), None);
+    assert_eq!(state.plan(&company, &me, None, &[]), None);
     assert!(!state.blocks([14.0, 1.0, 0.0], &company, &me, None));
     // A drop zone inside the hold radius is home ground.
     let mut state = State::default();
@@ -359,7 +359,7 @@ fn bots_do_not_wander_to_a_drop_zone_alone() {
         ..one_team()
     })));
     let near = me_at([hold - 2.0, 0.0, 0.0], 0);
-    assert_eq!(state.plan(&perception(near, vec![], true), &near, None), None);
+    assert_eq!(state.plan(&perception(near, vec![], true), &near, None, &[]), None);
     // In the mind: between waves, a far enemy seen at a drop zone is not
     // chased out there; the bot goes home.
     let mut mind = Mind::new(Skill::Normal, 11);
@@ -477,4 +477,100 @@ fn a_clanker_never_targets_an_ally_actor() {
     let mut p = perception(me_at(HOME, 0), vec![seen(ACTOR, 0, [5.0, 0.0, 0.0])], true);
     normalise(&mut p, &bad);
     assert_eq!(targets(&p), vec![ACTOR]);
+}
+
+/// A bot on engine team 0 at `at` with `enemies` (actor id, position) in a
+/// perception at `tick`.
+fn at_tick(at: Vec3, enemies: &[(u32, Vec3)], tick: u32) -> (Perception, Me) {
+    let me = me_at(at, 0);
+    let others = enemies.iter().map(|&(id, pos)| seen(id, 3, pos)).collect();
+    (Perception { tick, ..perception(me, others, true) }, me)
+}
+
+fn fighting() -> State {
+    let mut state = State::default();
+    state.set(Some(Arc::new(one_team())));
+    state
+}
+
+#[test]
+fn a_far_enemy_is_hunted_after_four_seconds() {
+    let mut state = fighting();
+    let hold = Traits::of(None).hold;
+    let far = [(ACTOR, [60.0, 0.0, 0.0]), (ACTOR + 1, [30.0, 0.0, 0.0])];
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &far, 100);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &far, 100 + HUNT_AFTER - 1);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &far, 100 + HUNT_AFTER);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hunt(ACTOR + 1, [30.0, 0.0, 0.0])));
+    // Kept while it lives, though the other is now nearer.
+    let moved = [(ACTOR, [10.0, 20.0, 0.0]), (ACTOR + 1, [31.0, 0.0, 0.0])];
+    let (p, me) = at_tick([20.0, 0.0, 0.0], &moved, 100 + HUNT_AFTER + 30);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hunt(ACTOR + 1, [31.0, 0.0, 0.0])));
+}
+
+#[test]
+fn an_enemy_near_home_or_in_sight_is_defended_against() {
+    let hold = Traits::of(None).hold;
+    let mut state = fighting();
+    let near = [(ACTOR, [hold - 1.0, 0.0, 0.0]), (ACTOR + 1, [50.0, 0.0, 0.0])];
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &near, 0);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &near, 1000);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
+    // One in sight holds too, however far.
+    let mut state = fighting();
+    let far = [(ACTOR, [50.0, 0.0, 0.0])];
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &far, 0);
+    state.plan(&p, &me, None, &[]);
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &far, 1000);
+    let sight = [seen(ACTOR, 3, [50.0, 0.0, 0.0])];
+    assert_eq!(state.plan(&p, &me, None, &sight), Some(Goal::Hold(HOME, hold)));
+    // And the wait starts over once it is out of sight.
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
+}
+
+#[test]
+fn low_lives_and_hurt_hold_rather_than_hunt() {
+    let far = [(ACTOR, [50.0, 0.0, 0.0])];
+    let mut state = State::default();
+    state.set(Some(Arc::new(Context { lives: vec![Some(1)], ..one_team() })));
+    let (p, me) = at_tick(HOME, &far, 0);
+    state.plan(&p, &me, None, &[]);
+    let (p, me) = at_tick(HOME, &far, 1000);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, REGROUP_RADIUS)));
+
+    let mut state = fighting();
+    let (p, me) = at_tick(HOME, &far, 0);
+    state.plan(&p, &me, None, &[]);
+    let (mut p, mut me) = at_tick(HOME, &far, 1000);
+    assert!(matches!(state.plan(&p, &me, None, &[]), Some(Goal::Hunt(..))));
+    me.shield = 0.0;
+    me.health = 0.3;
+    p.me = Some(me);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, FALLBACK_RADIUS)));
+}
+
+#[test]
+fn a_hunted_actor_dying_repicks() {
+    let mut state = fighting();
+    let two = [(ACTOR, [30.0, 0.0, 0.0]), (ACTOR + 1, [60.0, 0.0, 0.0])];
+    let (p, me) = at_tick(HOME, &two, 0);
+    state.plan(&p, &me, None, &[]);
+    let (p, me) = at_tick(HOME, &two, HUNT_AFTER);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hunt(ACTOR, [30.0, 0.0, 0.0])));
+    let (p, me) = at_tick(HOME, &two[1..], HUNT_AFTER + 10);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hunt(ACTOR + 1, [60.0, 0.0, 0.0])));
+}
+
+#[test]
+fn between_waves_is_unchanged_by_far_enemies() {
+    let mut state = State::default();
+    state.set(Some(Arc::new(Context { phase: Phase::Between, ..one_team() })));
+    let far = [(ACTOR, [50.0, 0.0, 0.0])];
+    let (p, me) = at_tick([1.0, 0.0, 0.0], &far, 0);
+    assert_eq!(state.plan(&p, &me, None, &[]), None);
+    let (p, me) = at_tick([1.0, 0.0, 0.0], &far, 1000);
+    assert_eq!(state.plan(&p, &me, None, &[]), None);
 }

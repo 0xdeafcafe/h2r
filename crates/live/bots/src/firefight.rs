@@ -46,6 +46,12 @@ pub const FALLBACK_RADIUS: f32 = 2.5;
 /// A point this near a drop zone outside the hold radius is the drop
 /// zone's.
 pub const DROP_NEAR: f32 = 8.0;
+/// Fighting, with no enemy actor near home and none in sight for this many
+/// ticks (4 s), a bot goes out to hunt the nearest.
+pub const HUNT_AFTER: u32 = 120;
+/// Within this far of the actor it hunts (world units), the bot turns to
+/// face it, so the notice cone picks it up.
+pub const HUNT_FACE: f32 = 12.0;
 /// A teammate this near is company: the bot is not alone.
 pub const COMPANY: f32 = 5.0;
 
@@ -259,12 +265,18 @@ pub struct State {
     /// Walking back inside the hold radius: between waves it is not free
     /// again until there.
     returning: bool,
+    /// The tick the bot last had nothing to defend against: no enemy
+    /// actor within the hold radius of home and none in sight.
+    quiet_since: Option<u32>,
+    /// The actor it is hunting and the tick it was picked.
+    hunted: Option<(u32, u32)>,
 }
 
 impl State {
     pub fn set(&mut self, ctx: Option<Arc<Context>>) {
         if ctx.is_none() {
             self.returning = false;
+            self.stand_down();
         }
         self.ctx = ctx;
     }
@@ -275,6 +287,38 @@ impl State {
 
     pub(crate) fn release(&mut self) {
         self.returning = false;
+        self.stand_down();
+    }
+
+    fn stand_down(&mut self) {
+        self.quiet_since = None;
+        self.hunted = None;
+    }
+
+    /// While fighting, the hunt: `None` to hold as usual (an enemy actor
+    /// within `hold` of `home`, an enemy in `seen`, or not yet
+    /// [`HUNT_AFTER`] ticks of quiet), otherwise [`Goal::Hunt`] for the
+    /// nearest living actor, kept while it lives.
+    fn hunt(&mut self, p: &Perception, me: &Me, home: Vec3, hold: f32, seen: &[Seen]) -> Option<Goal> {
+        let actors = || p.others.iter().filter(|o| is_actor(o.id));
+        if !seen.is_empty() || actors().any(|o| dist(o.position, home) <= hold) {
+            self.stand_down();
+            return None;
+        }
+        let since = *self.quiet_since.get_or_insert(p.tick);
+        if p.tick.wrapping_sub(since) < HUNT_AFTER {
+            return None;
+        }
+        let kept = self
+            .hunted
+            .and_then(|(id, _)| actors().find(|o| o.id == id));
+        let prey = kept.or_else(|| {
+            actors().min_by(|a, b| dist(a.position, me.position).total_cmp(&dist(b.position, me.position)))
+        })?;
+        if kept.is_none() {
+            self.hunted = Some((prey.id, p.tick));
+        }
+        Some(Goal::Hunt(prey.id, prey.position))
     }
 
     /// The bot's team's home and Firefight team, when it is on a player
@@ -315,7 +359,11 @@ impl State {
     /// - otherwise hold within [`Traits::hold`] of home. Once outside the
     ///   free area it walks back inside the hold radius before it is free
     ///   again.
-    pub fn plan(&mut self, p: &Perception, me: &Me, weights: Option<Weights>) -> Option<Goal> {
+    /// - fighting, with no enemy actor within the hold radius of home, none
+    ///   in `seen` and that for [`HUNT_AFTER`] ticks: hunt the nearest
+    ///   living actor ([`Goal::Hunt`]), the one it picked while it lives;
+    ///   with an enemy near home or in sight it holds as below;
+    pub fn plan(&mut self, p: &Perception, me: &Me, weights: Option<Weights>, seen: &[Seen]) -> Option<Goal> {
         let (ctx, t, home) = self.home(me)?;
         let traits = Traits::of(weights);
         let living = 1 + p
@@ -330,10 +378,19 @@ impl State {
             .flatten()
             .is_some_and(|n| usize::from(n) <= living)
         {
+            self.stand_down();
             return Some(Goal::Hold(home, REGROUP_RADIUS));
         }
         if me.shield.min(1.0) + me.health < traits.hurt {
+            self.stand_down();
             return Some(Goal::Hold(home, FALLBACK_RADIUS));
+        }
+        if ctx.phase == Phase::Fighting {
+            if let Some(goal) = self.hunt(p, me, home, traits.hold, seen) {
+                return Some(goal);
+            }
+        } else {
+            self.stand_down();
         }
         let d = dist(me.position, home);
         let between = ctx.phase == Phase::Between;
