@@ -6,6 +6,14 @@ use serde::{Deserialize, Serialize};
 
 use super::gate::VerdictKind;
 
+mod build;
+mod pace;
+#[cfg(test)]
+mod tests;
+
+pub use build::{Builder, Catalogue, ClientLink, GameLink, Inputs, MAX_CALLS};
+pub use pace::{PaceTracker, PlayerIn, Reading};
+
 /// One sample of the paired game.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Obs {
