@@ -133,8 +133,8 @@ until it finishes. With all slots running, a new request returns `busy`.
 
 | Part | Does |
 |---|---|
-| What each kind is made with | the table above; a row is a choice, a `none` row is off with why in its tooltip. It folds away once a maker is chosen |
-| The chosen maker | what it still needs, the image source it uses, then its panel. Bitmap by AI maker: Make one like this. Bitmap or Sound by Classic: Make with code. Shader or Effect by Classic: **New shader tag** or **New effect tag**. Others: their input and methods |
+| What each kind is made with | the table above; a row is a choice, a `none` row is off with why in its tooltip, and a route with an unmet need says **not ready** before it is chosen (its tooltip lists each need). It folds away once a maker is chosen |
+| The chosen maker | what it still needs, the image source it uses, then its panel, which ends in a control that does the work or opens where it is done: Bitmap by AI maker, **Make three like it**; Bitmap or Sound by Classic, **Import PNG…** or **Import WAV…** (`App::make_import`, into the window's package and tag), then Make with code; Model by Classic, **Choose model source…**; Material by Classic, **Open block-out materials** (block-out on, a brush picked so its bench shows Material by face role); Material by AI maker, **Open concepts** (the Review panel on the newest concept board); Shader or Effect by Classic, **New shader tag** or **New effect tag**. The methods a route runs are under **Technical help**, folded |
 | Make one like this | the image open in the Image editor, optional words, three candidates |
 | Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
 | From the Image editor | its **Make one like this** and **Make with code** buttons open the window with Bitmap by AI maker or Bitmap by Classic chosen (`App::make_choose`, `ui/image_gen.rs`), skipping the table |

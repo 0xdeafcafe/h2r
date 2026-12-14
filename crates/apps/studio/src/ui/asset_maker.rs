@@ -19,7 +19,8 @@ use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
 
-pub fn window(ui: &Ui, app: &mut App) {
+/// `dialogs`: file pickers may open (off under test).
+pub fn window(ui: &Ui, app: &mut App, dialogs: bool) {
     // A run finished or an edited script seen, even with the window shut.
     if let Some(id) = app.make_code_tick() {
         if let Some(run) = app.maker.runs.last()
@@ -40,7 +41,7 @@ pub fn window(ui: &Ui, app: &mut App) {
     ui.window("Make###asset-make")
         .size([520.0_f32.min(view[0] * 0.9), 640.0_f32.min(view[1] * 0.9)], Condition::FirstUseEver)
         .opened(&mut open)
-        .build(|| body(ui, app));
+        .build(|| body(ui, app, dialogs));
     app.maker.ui.open = open;
 }
 
@@ -50,7 +51,7 @@ fn text(ui: &Ui, id: &str, hint: &str, buf: &mut String) {
     ui.input_text(id, buf).hint(hint).build();
 }
 
-fn body(ui: &Ui, app: &mut App) {
+fn body(ui: &Ui, app: &mut App, dialogs: bool) {
     // Make asks Codex who is signed in as it opens, on a thread of its own:
     // the table and the AI makers read that answer, not an empty or stale
     // cache another surface may have left.
@@ -87,6 +88,8 @@ fn body(ui: &Ui, app: &mut App) {
         controls::note(ui, &format!("Generates with {source}. Words and measured traits only: no retail picture is sent."), None);
     }
     let like = app.maker.ui.like.clone();
+    // Every route ends in a control that does its work here, or opens the
+    // place that does; the methods behind it are technical help.
     match (kind, route) {
         (MakeKind::Bitmap, MakeRoute::Ai) => {
             like_this(ui, app, like.as_ref(), off);
@@ -95,27 +98,75 @@ fn body(ui: &Ui, app: &mut App) {
         }
         (MakeKind::Bitmap | MakeKind::Sound, MakeRoute::Classic) => {
             controls::note(ui, cell.input, None);
-            code_source(ui, app, like.as_ref());
             target(ui, app);
+            let label = if kind == MakeKind::Sound { "Import WAV\u{2026}" } else { "Import PNG\u{2026}" };
+            import_file(ui, app, kind, label, dialogs, off);
+            theme::section(ui, "Or make it with code");
+            code_source(ui, app, like.as_ref());
             code_run(ui, app, if kind == MakeKind::Sound { Made::Sound } else { Made::Bitmap });
+        }
+        (MakeKind::Model, MakeRoute::Classic) => {
+            controls::note(ui, cell.input, None);
+            target(ui, app);
+            import_file(ui, app, kind, "Choose model source\u{2026}", dialogs, off);
+        }
+        (MakeKind::Material, MakeRoute::Classic) => {
+            controls::note(ui, cell.input, None);
+            if controls::primary_action_off(ui, "Open block-out materials", "make-blockout-materials", off) {
+                app.maker.ui.line = app.make_open_blockout_materials().unwrap_or_else(|why| why);
+            }
+        }
+        (MakeKind::Material, MakeRoute::Ai) => {
+            controls::note(ui, cell.input, None);
+            // The board is read and chosen in the Review panel whatever the
+            // source's state; only painting it needs the source.
+            if controls::primary_action_off(ui, "Open concepts", "make-open-concepts", None) {
+                app.maker.ui.line = app.make_open_concepts();
+            }
         }
         (MakeKind::Shader | MakeKind::Effect, MakeRoute::Classic) => {
             let group = if kind == MakeKind::Shader { *b"shad" } else { *b"effe" };
-            let off = (!missing.is_empty()).then_some("It cannot run yet");
             if controls::action_off(ui, &format!("New {} tag", kind.label().to_lowercase()), "make-new-tag", off) {
                 let context = NewTagContext { group: Some(map::FourCC(group)), ..Default::default() };
                 super::new_tag::open_with(app, NewTagScope::Repository, context);
             }
         }
-        _ => {
-            controls::note(ui, cell.input, None);
-            controls::note(ui, &format!("Runs as {}.", cell.methods.join(", ")), None);
-        }
+        // `make_choose` refuses a route Studio has no maker for.
+        _ => controls::note(ui, cell.input, None),
     }
+    technical_help(ui, cell);
     if !app.maker.ui.line.is_empty() {
         ui.separator();
         ui.text_wrapped(&app.maker.ui.line);
     }
+}
+
+/// The chosen route's import: a file picked here into the window's package
+/// and tag (`App::make_import`), as the Browser's import does.
+fn import_file(ui: &Ui, app: &mut App, kind: MakeKind, label: &str, dialogs: bool, off: Option<&str>) {
+    if !controls::primary_action_off(ui, label, &format!("make-import-{}", kind.id()), off) {
+        return;
+    }
+    let (title, name, exts): (&str, &str, &[&str]) = match kind {
+        MakeKind::Sound => ("Import a WAV", "WAV", &["wav"]),
+        MakeKind::Model => ("Choose a model source", "Model source", &["yaml", "yml"]),
+        _ => ("Import a PNG", "PNG", &["png"]),
+    };
+    let Some(file) = dialogs.then(|| rfd::FileDialog::new().set_title(title).add_filter(name, exts).pick_file()).flatten() else {
+        return;
+    };
+    let (package, tag) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone());
+    app.maker.ui.line = app.make_import(kind, &file, &package, &tag).unwrap_or_else(|why| why);
+    app.maker.ui.check.clear();
+}
+
+/// The methods a route runs, folded away: for the agent API and the docs,
+/// not for choosing.
+fn technical_help(ui: &Ui, cell: &MakerCell) {
+    if cell.methods.is_empty() || !controls::page_section(ui, "make-tech", "Technical help", None, false) {
+        return;
+    }
+    controls::note(ui, &format!("Runs {} (docs/apps/studio/asset-makers.md).", cell.methods.join(", ")), Some(theme::FAINT));
 }
 
 /// The capability table: each kind's Classic and AI maker, bitmap first.
@@ -128,10 +179,12 @@ fn table(ui: &Ui, app: &mut App, cells: &[MakerCell]) {
         ui.text_disabled(kind.label());
         for cell in cells.iter().filter(|c| c.kind == kind) {
             let chosen = app.maker.ui.chosen == Some((cell.kind, cell.route));
+            // A route that cannot run yet says so before it is chosen.
             let label = format!(
-                "{}: {}###make-{}-{}",
+                "{}: {}{}###make-{}-{}",
                 cell.route.label(),
                 if cell.maker.is_empty() { "none" } else { cell.maker },
+                if cell.state() == "needs" { " \u{b7} not ready" } else { "" },
                 kind.id(),
                 cell.route.id()
             );
@@ -160,7 +213,6 @@ fn cell_tip(cell: &MakerCell) -> String {
         let mark = if n.met { "met" } else if n.required { "missing" } else { "optional, missing" };
         format!("{}: {mark}", n.what)
     }));
-    lines.push(format!("Runs {}", cell.methods.join(", ")));
     lines.join("\n")
 }
 

@@ -950,6 +950,77 @@ impl App {
         self.maker.ui.chosen = Some((kind, route));
         Ok(cell)
     }
+
+    /// The Classic makers' import from a file (**Import PNG…**, **Import
+    /// WAV…**, **Choose model source…**): `file` into `package` (the edit
+    /// target when empty) as a `kind` item for `tag` (from the file's name
+    /// when empty), as the Browser's import and a dropped file do. A sound
+    /// or a model opens its source. What it says once done.
+    pub fn make_import(&mut self, kind: MakeKind, file: &Path, package: &str, tag: &str) -> Result<String, String> {
+        use super::assets::{CreateAsset, DropKind};
+        let words = |e: CopyRefusal| match e {
+            CopyRefusal::Params(m) | CopyRefusal::Refused(m) | CopyRefusal::Failed(m) => m,
+        };
+        let drop = match kind {
+            MakeKind::Bitmap => DropKind::Bitmap,
+            MakeKind::Sound => DropKind::Sound,
+            MakeKind::Model => DropKind::Model,
+            other => return Err(format!("{} is not made from a file", other.label())),
+        };
+        let package = Some(package.trim().to_owned())
+            .filter(|p| !p.is_empty())
+            .or_else(|| self.edit_target())
+            .ok_or("Choose a package to import into")?;
+        let tag = Some(tag.trim().to_owned()).filter(|t| !t.is_empty()).unwrap_or_else(|| drop.tag(file));
+        let file = file.to_owned();
+        let reply = match drop {
+            DropKind::Bitmap => {
+                let reply = import_bitmap(&self.data_root(), &file, &package, &tag).map_err(words)?;
+                self.refresh_package_document();
+                reply
+            }
+            DropKind::Sound => self.create_asset(CreateAsset::Sound { file, tag, class: None }, &package).map_err(words)?,
+            DropKind::Model => self.create_asset(CreateAsset::Model { file, tag }, &package).map_err(words)?,
+        };
+        Ok(format!("Imported as {} in {package}", reply["tag"].as_str().unwrap_or("an item")))
+    }
+
+    /// Material by Classic's **Open block-out materials**: block-out mode on
+    /// over the level, a brush picked so its bench shows Material by face
+    /// role. What it says once open.
+    pub fn make_open_blockout_materials(&mut self) -> Result<String, String> {
+        if !self.blockout.on && !self.blockout_toggle(true) {
+            return Err("Block-out needs a map open: open or start one first".into());
+        }
+        if self.blockout.selected.is_none() {
+            let first = self.blockout.doc().and_then(|d| d.brushes.first()).map(|b| b.id.clone());
+            match first {
+                Some(id) => self.blockout_pick(&id),
+                None => return Ok("Block-out is on: draw a brush, then its bench sets Material by face role".into()),
+            }
+        }
+        Ok("The brush's bench sets Material by face role".into())
+    }
+
+    /// Material by AI maker's **Open concepts**: the Review panel, on the
+    /// newest concept board when there is one. What it says once open.
+    pub fn make_open_concepts(&mut self) -> String {
+        let newest = self
+            .reviews
+            .items()
+            .iter()
+            .rev()
+            .find(|i| matches!(i.kind, super::review::Kind::ConceptSet))
+            .map(|i| i.id);
+        self.reviews.focus = true;
+        match newest {
+            Some(id) => {
+                self.reviews.selected = Some(id);
+                "The concept board is in the Review panel: Key a painting, then the look is made from it".into()
+            }
+            None => "No concept board yet: an agent makes one (concept.generate), and it shows in the Review panel".into(),
+        }
+    }
 }
 
 /// Writes `bytes` next to an imported item's source as `<stem>.<suffix>`;

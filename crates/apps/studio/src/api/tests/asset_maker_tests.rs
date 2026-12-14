@@ -379,3 +379,22 @@ fn the_window_keeps_only_the_set_made_like_the_image_it_is_on() {
     let k = app.make_like_keep_for(("floor", 0), set, 0, "mine", "ui\\right").unwrap();
     assert_eq!(k["tag"], "tag:bitm:ui\\right");
 }
+
+#[test]
+fn a_classic_maker_imports_its_file_into_the_windows_package_and_tag() {
+    use crate::app::asset_maker::MakeKind;
+
+    let t = Temp::new("make-import");
+    let (_api, mut app, _) = open(&t);
+    let png = t.path("swatch.png");
+    std::fs::write(&png, bitmap_edit::encode_png(2, 2, &[200u8; 16]).unwrap()).unwrap();
+    let said = app.make_import(MakeKind::Bitmap, &png, "mine", "ui\\imported").unwrap();
+    assert!(said.contains("tag:bitm:ui\\imported") && said.contains("mine"), "{said}");
+    assert!(t.path("data/packages/mine/bitmaps/imported.png").is_file());
+    // No tag given: the file's name makes one, as a dropped file's does.
+    let png = t.path("second.png");
+    std::fs::write(&png, bitmap_edit::encode_png(2, 2, &[90u8; 16]).unwrap()).unwrap();
+    assert!(app.make_import(MakeKind::Bitmap, &png, "mine", "").unwrap().contains("bitmaps\\second"));
+    // A kind that is not made from a file is refused.
+    assert!(app.make_import(MakeKind::Shader, &png, "mine", "x").is_err());
+}
