@@ -31,7 +31,7 @@ pub(crate) static INDEX: Index = Index {
             hidden: false,
             rows: &[
                 ("agent CALL", "call a running game's agent API"),
-                ("studio CALL", "call Studio's agent API (the open window or `h2-editor --serve`)"),
+                ("studio [CALL]", "open Studio and prepare the game, or send a call to a running editor"),
                 ("rules", "write, check and run game type scripts"),
                 ("variants", "make .h2variant files from records, saves or scripts"),
                 ("forge build|check|looks", "build, check or list Forge maps"),

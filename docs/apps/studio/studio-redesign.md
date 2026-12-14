@@ -134,7 +134,7 @@ scope.
 
 **The homes look different.** The strip's switch reads **World** (the
 scenario's glyph, while a map is open) and **Tags** (the library glyph),
-with the map's name after it. The Scenario home is the viewport with the
+with the map's name first. The Scenario home is the viewport with the
 map's tools beside it; the Tags home is a tree with filters and previews
 and no viewport.
 
@@ -142,27 +142,25 @@ and no viewport.
 
 Code: `crates/apps/studio/src/ui/document_tabs.rs` (the strip),
 `ui/document_tabs/fit.rs` (what fits), `ui/document_tabs/words.rs` (marks
-and hover notes), `ui/document_tabs/paint.rs` (the well, rule and
+and hover notes), `ui/document_tabs/paint.rs` (the rules and
 hairlines). Tests: `ui::document_tabs::fit::tests`,
 `ui::document_tabs::words::tests`, `ui::document_tabs::paint::tests`,
 `headless` (the header's one structure).
 
-One row, `theme::control_h` high, that never wraps. Two kinds of thing
-sit on it, and they look different:
+One row, `theme::control_h` high, that never wraps. An accent line marks
+the active tab. Hover adds a neutral background.
 
 ```text
- ╭──────────────────────────────────────────╮
- │ ▣ World  ≡ Tags  ⌘ Scripts  ▶ Cinematics │ 03a_oldmombasa  │  ◆ warthog │ ▲ hog_tire  [All scenarios] │ +3
- ╰──────────────────────────────────────────╯                    ‾‾‾‾‾‾‾‾‾
-   workspace switch: a recessed well          map name   rule   documents, the front one raised with the accent rule
+zanzibar.scenario │ World   Tags   Scripts   Cinematics │ warthog │ hog_tire [All scenarios]  +3
+                                                          ‾‾‾‾‾‾‾
 ```
 
 | Part | Looks | Does |
 |---|---|---|
-| **Workspace switch** | one recessed well (`theme::INPUT`, a `theme::RULE` edge); the workspace in front is raised | World (while a map is open), Tags, then the map's Scripts and Cinematics. Their ids stay `document-Map`, `home-tags`, `document-scripts`, `document-cinematics` |
-| Map name | faint text after the well | names the open scenario; its tooltip says World shows it |
-| Rule | one `theme::RULE_STRONG` line | parts the workspaces from the documents |
-| **Documents** | flat tabs with hairlines between them; the front one raised, Medium, with the accent rule under it | a click focuses, a middle-click closes, a right-click lists **Keep open** (a preview), **Close document**, **Close other saved documents** |
+| Map name | bold scenario filename with a leading star for unsaved edits | identifies the open scenario when space permits |
+| **Workspace switch** | flat tabs with icons | World (while a map is open), Tags, then the map's Scripts and Cinematics. Their ids stay `document-Map`, `home-tags`, `document-scripts`, `document-cinematics` |
+| Rules | inset `theme::RULE_STRONG` lines | separate the scenario name, workspaces and open documents |
+| **Documents** | flat tabs with hairlines between them, the active title in Medium | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close document**, **Close other saved documents** |
 | `+n` | a menu at the end | lists every open document, the front one marked, with where its edits land |
 
 **Scope marks.** A tag edited for this scenario carries no chip: the tag
@@ -295,8 +293,8 @@ have no right column and no Game):
 - **The bar** (`ui/bar.rs`) is one row: **Go to…**,
   the **Workspace**, **Content**, **Engine** and **Package** menus, then the
   chain breadcrumbs. At the right end, the active game's menu holds End,
-  Pause, Resume and Step. The document strip below the global bar leads with the
-  workspace switch and switches among open documents
+  Pause, Resume and Step. The document strip below the global bar groups the
+  scenario name, workspace switch and open documents
   ([The document strip](#the-document-strip)).
   [Frame controls](frame.md#controls)
 - **The strip**, one row over a document and the only one

@@ -633,7 +633,7 @@ impl Studio {
         if let Some(target) = app.device_build.open_target.take() {
             self.workspace.open_target(app, target);
         }
-        let tabs_height = document_tabs::draw(ui, app, bar::height(), &mut actions);
+        let tabs_height = document_tabs::draw(ui, app, &self.fonts, bar::height(), &mut actions);
         if !app.frame.home {
             chain_row::peek_card(ui, app);
         }

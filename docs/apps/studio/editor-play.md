@@ -5,6 +5,25 @@ Switch: none.
 
 Play and pair, embedded play, start mode and playlists. The index is [editor.md](editor.md).
 
+## Launching Studio
+
+Run `h2 studio` to open the editor. With a disc, the desktop CLI checks the
+same cached game module as [Play](editor-play.md), building it if stale
+before starting the separate `h2-editor` next to `h2`. Studio uses that
+same `h2` and image directory when you start a game. The launcher does
+not start a game session or import maps.
+
+```sh
+h2 studio --disc /path/to/halo2.iso --pick zanzibar
+h2 studio launch --no-disc
+cargo run --release -p cli --bin h2 -- studio
+```
+
+Use `h2 studio launch` to pass any editor flags, including a leading
+`--socket`. A loose map, a folder, a screenshot, or a headless server
+without an explicit disc skips game preparation. With Cargo the launcher
+runs Studio in the same build profile. The standalone `h2-editor` also runs directly.
+
 ## Play and pair
 
 The **Game** panel (a tab beside the log, scenario tool) starts the game

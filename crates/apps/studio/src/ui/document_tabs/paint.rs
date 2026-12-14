@@ -1,5 +1,5 @@
 //! The document strip's own marks, drawn around the tabs `ui::controls`
-//! draws: the well the workspace switch sits in, the rule after it, the
+//! draws: the dividers after the scenario and workspace switch, the
 //! hairlines between documents and a shared tag's warning chip
 //! (docs/apps/studio/studio-redesign.md, "The document strip").
 use dear_imgui_rs::Ui;
@@ -12,17 +12,6 @@ const HAIR_INSET: f32 = 7.0;
 const RULE_INSET: f32 = 4.0;
 /// The chip's height (`theme::document_tab_marked` draws it 16 pt high).
 const CHIP_H: f32 = 16.0;
-
-/// A recessed well behind the switch, `width` wide from `at`: the
-/// workspaces read as one control, apart from the documents.
-pub(super) fn switch_well(at: [f32; 2], width: f32, height: f32) {
-    let dl = theme::paint();
-    let (a, b) = ([at[0], at[1]], [at[0] + width, at[1] + height]);
-    dl.add_rect(a, b, theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
-    dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::RULE)
-        .rounding(theme::CONTROL_R)
-        .build();
-}
 
 /// The rule between the switch and the documents, at `x` on a strip from
 /// `top`, `height` high.

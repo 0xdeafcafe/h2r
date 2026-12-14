@@ -36,15 +36,35 @@ pub(super) fn key(scope: Scope) -> &'static WindowKey {
     &KEYS[scope.index()]
 }
 
-/// One "Ask Agent" button for the tag in front (its tab, else the Tags
-/// tool's selection), with the chip of its newest Agent request and the
-/// box they open. Disabled when no tag there can be edited. Call it once a
-/// frame, in the row that names the tag.
-pub(crate) fn ask_about_tag(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
-    let off = "Open a tag you can edit to ask about it";
-    let subject = ask::tag_subject(app);
-    let view = subject.as_ref().and_then(|s| app.agent_view(&s.subject));
-    ask::button(ui, "ask-agent-tag", subject, view, off, actions);
+fn ask_label() -> String {
+    format!("{} Ask Agent", icon::SPARKLES)
+}
+
+/// Measure and draw the same request. An idle tag needs only the button.
+pub(super) struct TagRequest {
+    subject: Option<AskSubject>,
+    view: Option<RequestView>,
+}
+
+impl TagRequest {
+    pub(super) fn current(app: &App) -> Self {
+        let subject = ask::tag_subject(app);
+        let view = subject.as_ref().and_then(|s| app.agent_view(&s.subject));
+        Self { subject, view }
+    }
+
+    pub(super) fn button_width(ui: &Ui) -> f32 {
+        theme::action_width(ui, &ask_label(), theme::ButtonKind::Secondary)
+    }
+
+    pub(super) fn chip_width(&self, ui: &Ui) -> f32 {
+        self.view.as_ref().map_or(0.0, |v| ui.calc_text_size(ask::chip(v))[0])
+    }
+
+    pub(super) fn draw(self, ui: &Ui, chip_width: f32, actions: &mut Vec<Action>) {
+        let off = "Open a tag you can edit to ask about it";
+        ask::button(ui, "ask-agent-tag", self.subject, self.view, Some(chip_width), off, actions);
+    }
 }
 
 /// The same for one squad, whose `subject` and request `view`
@@ -56,7 +76,7 @@ pub(crate) fn ask_about_squad(
     actions: &mut Vec<Action>,
 ) {
     let off = "Open a level to ask about its squads";
-    ask::button(ui, "ask-agent-squad", subject, view, off, actions);
+    ask::button(ui, "ask-agent-squad", subject, view, None, off, actions);
 }
 
 #[derive(Clone, Copy, Default, Debug, Eq, PartialEq)]
