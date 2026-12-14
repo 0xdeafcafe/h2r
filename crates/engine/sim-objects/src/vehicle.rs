@@ -792,8 +792,11 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
             // Halo 2's update reads the definition's Halo 2 drive. One with
             // no friction and no hover points that carries another game's
             // drive record has none of its own (a converted vehicle the
-            // level build refit no drive onto): a named gap.
-            if def.blocks.is_empty() && def.contacts <= 0 {
+            // level build refit no drive onto): a named gap. Only the types
+            // that drive on points can be told this way (0 tread, 1 wheeled,
+            // 4 hover): a flier, plane, boat or turret has no points in
+            // Halo 2's own definitions either.
+            if matches!(def.kind, 0 | 1 | 4) && def.blocks.is_empty() && def.contacts <= 0 {
                 let other = with_view(host, body, game, datum, |view| steps.vehicle_record(game, datum, view));
                 if other.is_some() {
                     crate::movement::note_gap(crate::movement::MovementModel::Halo2, crate::movement::Kind::Vehicle, datum);
