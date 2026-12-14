@@ -1,0 +1,434 @@
+{
+  "format": "incursion-map/1",
+  "id": "falls-road",
+  "name": "Falls Road",
+  "pitch": "One Warthog, five places, about twenty minutes: up a canyon, through a base cut into its wall, out to an island, along a coast that rises from the sea, and down through a forest to the falls.",
+  "style": {
+    "art": "Halo 2: lightmapped rock and grass, hard sun, strong silhouettes, low detail density on big surfaces and high at doors and consoles",
+    "borrows": [
+      "Halo 1: a box canyon with a base at each end; a beach landing below a cliff with a door in it; a valley crossed by one high bridge",
+      "Halo 2: a ridge road above a lake with ruins on the far shore; a highway tunnel with daylight at the bend",
+      "Halo 3: a coast road that runs out along a sea wall; a forest stream with a dam at its head"
+    ],
+    "factions": {"canyon": "human outpost on natural rock", "cliff_base": "human", "island": "forerunner ruins, covenant camp", "raised_coast": "forerunner", "forest": "natural, covenant camp, forerunner pad at the falls"}
+  },
+  "run": {
+    "minutes": 20,
+    "vehicle": "warthog",
+    "lives": 12,
+    "places": ["canyon", "cliff_base", "island", "raised_coast", "forest"],
+    "rule": "one place, one order; two lines through each place that meet again; the order's result is seen in the next place"
+  },
+  "places": [
+    {
+      "id": "canyon",
+      "name": "The Cut",
+      "kind": "region",
+      "footprint": {"cells": [6, 4], "relief_wu": 22},
+      "sketch": [
+        "y160 ^^^^^^^^^^^^^^^^^ rim road ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
+        "     ^^ start    ____----~~~~----____      gap    ____  pass ^^^ ",
+        "y 80  outpost ==<                    >==jump==== >    >=====> E ",
+        "     ^^          ----____riverbed____----- ford ---/         ^^^ ",
+        "y  0 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
+        "     x0            x64            x128              x192"
+      ],
+      "terrain": {
+        "seed": 1101,
+        "base": 2,
+        "relief": {"amplitude": 2.2, "scale": 34, "octaves": 4, "ridged": true, "warp": 0.35},
+        "features": [
+          {"kind": "ridge", "from": [0, 150], "to": [192, 150], "width": 44, "height": 20},
+          {"kind": "ridge", "from": [0, 6], "to": [192, 6], "width": 36, "height": 18},
+          {"kind": "basin", "at": [96, 60], "radius": 46, "depth": 4, "floor": 20},
+          {"kind": "terrace", "at": [22, 84], "radius": 20, "z": 3, "steps": 2, "rise": 1.2},
+          {"kind": "hill", "at": [132, 118], "radius": 22, "height": 9},
+          {"kind": "pad", "at": [22, 84], "radius": 9, "z": 5.4},
+          {"kind": "pad", "at": [176, 88], "radius": 8, "z": 7},
+          {"kind": "road", "points": [[30, 84], [58, 112], [96, 124], [128, 122]], "width": 8, "shoulder": 4, "grade_deg": 11},
+          {"kind": "road", "points": [[146, 118], [164, 104], [176, 88]], "width": 8, "shoulder": 4, "grade_deg": 11},
+          {"kind": "road", "points": [[30, 84], [56, 60], [96, 52], [136, 58], [160, 72], [176, 88]], "width": 9, "shoulder": 5, "grade_deg": 9},
+          {"kind": "road", "points": [[176, 88], [192, 88]], "width": 9, "shoulder": 3, "grade_deg": 6, "z": [7, 7]}
+        ],
+        "blend": 8,
+        "materials": {"flat": "role:ground.grass", "steep": "role:cliff.rock", "road": "role:road.dirt", "peak": "role:ground.rock", "peak_z": 16, "steep_deg": 34}
+      },
+      "sites": [
+        {
+          "id": "outpost",
+          "note": "the start: a human listening post on the terrace, the Warthog parked in its yard",
+          "at": [22, 84], "yaw_deg": 0,
+          "materials": {"wall": "starter/human_wall", "floor": "starter/human_floor", "trim": "starter/human_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "room", "at": [-6, 4], "size": [10, 7], "height": 3.2, "doors": [{"side": "e", "width": 2.4}, {"side": "s", "offset": 0.2, "width": 2.4}]},
+            {"kind": "tower", "at": [5, 7], "size": [4, 4], "height": 7},
+            {"kind": "cover", "at": [6, -4], "yaw_deg": 20, "length": 4, "height": 1.1},
+            {"kind": "cover", "at": [1, -7], "yaw_deg": -10, "length": 4, "height": 1.1},
+            {"kind": "rocks", "at": [-8, -8], "radius": 7, "count": 6, "size": [1, 3]}
+          ]
+        },
+        {
+          "id": "gap",
+          "note": "the rim road stops at a broken span: a take-off ramp, 18 wu of air, a landing bank; the riverbed road passes underneath",
+          "at": [137, 120], "yaw_deg": -30,
+          "materials": {"wall": "starter/human_concrete", "floor": "starter/human_metal", "trim": "starter/human_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "ramp", "from": [-12, 0, 0], "to": [-3, 0, 2.2], "width": 7},
+            {"kind": "slab", "at": [-18, 0], "size": [10, 8], "z": 0.2, "thick": 0.4},
+            {"kind": "wall", "from": [-22, 4.5], "to": [-4, 4.5], "height": 0.9, "thick": 0.4},
+            {"kind": "wall", "from": [-22, -4.5], "to": [-4, -4.5], "height": 0.9, "thick": 0.4},
+            {"kind": "rocks", "at": [14, 0], "radius": 6, "count": 5, "size": [1.5, 4]}
+          ]
+        },
+        {
+          "id": "pass",
+          "note": "the exit: two rock shoulders and a gate frame the road onto the next place; the pass marker stands here",
+          "at": [176, 88], "yaw_deg": 0,
+          "materials": {"wall": "starter/forerunner_wall", "floor": "starter/forerunner_floor", "trim": "starter/forerunner_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "wall", "from": [4, 7], "to": [4, 13], "height": 9, "thick": 2},
+            {"kind": "wall", "from": [4, -7], "to": [4, -13], "height": 9, "thick": 2},
+            {"kind": "slab", "at": [4, 0], "size": [3, 26], "z": 9.5, "thick": 1.2},
+            {"kind": "rocks", "at": [-6, 14], "radius": 8, "count": 7, "size": [2, 5]},
+            {"kind": "rocks", "at": [-6, -14], "radius": 8, "count": 7, "size": [2, 5]}
+          ]
+        }
+      ],
+      "lines": [
+        {"id": "rim", "feel": "fast and risky", "via": ["outpost", "gap", "pass"], "note": "the jump saves about ten seconds; a miss drops onto the riverbed road with the vehicle alive"},
+        {"id": "riverbed", "feel": "forgiving", "via": ["outpost", "ford", "pass"], "note": "wide, slower through the ford, in view of the rim the whole way"}
+      ],
+      "order": {"text": "BEAT THE DROP", "kind": "race", "against": "a Phantom flying the riverbed to the pass", "win": "reach the pass marker first", "result_next": "won: the base's hangar doors stand open and a spare Warthog waits; lost: a squad holds the hangar mouth"},
+      "encounters": [
+        {"when": "start", "squads": [{"class": "grunt", "count": 4, "arrival": "foot", "at": "riverbed"}, {"class": "jackal", "count": 2, "arrival": "foot", "at": "gap"}]},
+        {"when": "player past x 96", "squads": [{"class": "elite", "count": 2, "arrival": "phantom", "at": "pass"}], "note": "the ship the player is racing sets these down if it gets there first"},
+        {"when": "pace low for 20 s", "squads": [{"class": "grunt", "count": 3, "arrival": "pod", "at": "ahead of the player on their line"}]}
+      ],
+      "joins": [{"edge": "e", "at": [192, 88], "z": 7, "kind": "road", "to": "cliff_base"}],
+      "checks": ["a Warthog drives both lines end to end from rest", "the missed jump leaves a driveable way on", "the outpost room and tower are reachable on foot", "no stretch of either road is steeper than its grade"]
+    },
+    {
+      "id": "cliff_base",
+      "name": "Freight Deck",
+      "kind": "region",
+      "footprint": {"cells": [5, 4], "relief_wu": 14},
+      "sketch": [
+        "y128 ^^^^^^^^^^^^^^ cliff above (the base sits in a cut) ^^^^^^^ ",
+        "      W==== hangar yard ====[ galleries: high deck | haul road ]===E",
+        "y 64       apron   pillars   winch tower    freight rail --> light ",
+        "y  0 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
+        "     x0          x64           x128          x160"
+      ],
+      "terrain": {
+        "seed": 1102,
+        "base": 7,
+        "relief": {"amplitude": 0.6, "scale": 28, "octaves": 3},
+        "features": [
+          {"kind": "ridge", "from": [0, 122], "to": [160, 122], "width": 30, "height": 14},
+          {"kind": "ridge", "from": [0, 6], "to": [160, 6], "width": 30, "height": 14},
+          {"kind": "pad", "at": [40, 64], "radius": 30, "z": 7},
+          {"kind": "pad", "at": [112, 64], "radius": 30, "z": 7},
+          {"kind": "road", "points": [[0, 64], [40, 64], [80, 56], [120, 60], [160, 64]], "width": 12, "shoulder": 4, "grade_deg": 6, "z": [7, 5]}
+        ],
+        "blend": 8,
+        "materials": {"flat": "role:ground.rock", "steep": "role:cliff.rock", "road": "starter/human_concrete", "steep_deg": 34}
+      },
+      "sites": [
+        {
+          "id": "hangar",
+          "note": "a yard big enough to turn a Warthog at speed: a roof on pillars, open at both ends",
+          "at": [48, 64], "yaw_deg": 0,
+          "materials": {"wall": "starter/human_wall", "floor": "starter/human_concrete", "trim": "starter/human_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "slab", "at": [0, 0], "size": [40, 36], "z": 9, "thick": 1},
+            {"kind": "wall", "from": [-20, 18], "to": [20, 18], "height": 9, "thick": 1.5},
+            {"kind": "wall", "from": [-20, -18], "to": [20, -18], "height": 9, "thick": 1.5},
+            {"kind": "wall", "from": [-8, 9], "to": [-8, 11], "height": 9, "thick": 2},
+            {"kind": "wall", "from": [-8, -9], "to": [-8, -11], "height": 9, "thick": 2},
+            {"kind": "wall", "from": [10, 9], "to": [10, 11], "height": 9, "thick": 2},
+            {"kind": "wall", "from": [10, -9], "to": [10, -11], "height": 9, "thick": 2},
+            {"kind": "cover", "at": [0, 5], "yaw_deg": 90, "length": 5, "height": 1.2},
+            {"kind": "cover", "at": [14, -5], "yaw_deg": 90, "length": 5, "height": 1.2}
+          ]
+        },
+        {
+          "id": "winch",
+          "note": "the order's switch: a control room on a high deck, reached by a foot ramp from the yard floor; the Warthog parks under it",
+          "at": [108, 78], "yaw_deg": 0,
+          "materials": {"wall": "starter/human_wall", "floor": "starter/human_metal", "trim": "starter/human_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "tower", "at": [0, 0], "size": [10, 8], "height": 6},
+            {"kind": "ramp", "from": [-22, -2, 0], "to": [-6, -2, 6], "width": 3},
+            {"kind": "room", "at": [0, 12], "size": [8, 6], "height": 3, "doors": [{"side": "s", "width": 2.2}], "floor": true},
+            {"kind": "cover", "at": [-3, -2], "yaw_deg": 0, "length": 3, "height": 1.1},
+            {"kind": "cover", "at": [3, -2], "yaw_deg": 0, "length": 3, "height": 1.1}
+          ]
+        },
+        {
+          "id": "rail",
+          "note": "the freight rail: a sloping deck from the gallery down to the exit road, where the freed Warthog rolls out",
+          "at": [136, 48], "yaw_deg": 0,
+          "materials": {"wall": "starter/human_metal", "floor": "starter/human_metal", "trim": "starter/human_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "ramp", "from": [-20, 0, 4], "to": [12, 0, 0.2], "width": 6},
+            {"kind": "wall", "from": [-20, 3.3], "to": [12, 3.3], "height": 1, "thick": 0.3},
+            {"kind": "wall", "from": [-20, -3.3], "to": [12, -3.3], "height": 1, "thick": 0.3}
+          ]
+        }
+      ],
+      "lines": [
+        {"id": "haul_road", "feel": "forgiving", "via": ["hangar", "rail"], "note": "stay in the Warthog and fight the yard from the gun"},
+        {"id": "high_deck", "feel": "risky", "via": ["hangar", "winch", "rail"], "note": "leave the Warthog under the tower, cross the open deck on foot, pull the winch"}
+      ],
+      "order": {"text": "FREE THE FREIGHT", "kind": "activate", "at": "winch", "win": "hold the control room for 20 s", "result_next": "a spare Warthog is on the island's beach; skipped: the beach has a Ghost instead"},
+      "encounters": [
+        {"when": "enter", "squads": [{"class": "jackal", "count": 3, "arrival": "foot", "at": "hangar"}, {"class": "grunt", "count": 5, "arrival": "foot", "at": "hangar"}]},
+        {"when": "player on the winch ramp", "squads": [{"class": "elite", "count": 2, "arrival": "foot", "at": "winch"}, {"class": "drone", "count": 4, "arrival": "foot", "at": "above the yard"}]},
+        {"when": "order done", "squads": [{"class": "brute", "count": 2, "arrival": "phantom", "at": "rail"}]}
+      ],
+      "joins": [{"edge": "w", "at": [0, 64], "z": 7, "kind": "road", "to": "canyon"}, {"edge": "e", "at": [160, 64], "z": 5, "kind": "tunnel", "to": "island"}],
+      "checks": ["a Warthog drives hangar to rail without leaving the road", "the winch room is reachable on foot only", "a Warthog parked under the tower does not block the ramp"]
+    },
+    {
+      "id": "island",
+      "name": "Pylon Shore",
+      "kind": "region",
+      "footprint": {"cells": [7, 6], "relief_wu": 26},
+      "sketch": [
+        "y192 ~~~~~~~~~~~~~~~~~~~~~~~~~~ sea ~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ",
+        "     ~~~~~~ beach ......... headland ^^^^ pylon 2 ^^ .....~~~~~~ ",
+        "y 96 W tunnel == pylon 1 ==== ridge ^^^^^^ high pylon === depot E",
+        "     ~~~~~~ ............ low road ........ camp ..........~~~~~~ ",
+        "y  0 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ",
+        "     x0           x64          x128          x192        x224"
+      ],
+      "terrain": {
+        "seed": 1103,
+        "base": 1,
+        "relief": {"amplitude": 1.4, "scale": 40, "octaves": 4, "warp": 0.3},
+        "features": [
+          {"kind": "hill", "at": [112, 96], "radius": 96, "height": 5},
+          {"kind": "ridge", "from": [86, 120], "to": [150, 104], "width": 40, "height": 20},
+          {"kind": "terrace", "at": [150, 104], "radius": 16, "z": 18, "steps": 2, "rise": 2},
+          {"kind": "pad", "at": [44, 96], "radius": 10, "z": 4},
+          {"kind": "pad", "at": [200, 92], "radius": 12, "z": 5},
+          {"kind": "basin", "at": [120, 44], "radius": 26, "depth": 2, "floor": 14},
+          {"kind": "road", "points": [[0, 96], [44, 96], [70, 132], [112, 150], [160, 136], [200, 92]], "width": 9, "shoulder": 5, "grade_deg": 9},
+          {"kind": "road", "points": [[44, 96], [76, 60], [120, 44], [168, 56], [200, 92]], "width": 10, "shoulder": 5, "grade_deg": 8},
+          {"kind": "road", "points": [[160, 136], [156, 118], [150, 104]], "width": 6, "shoulder": 3, "grade_deg": 14},
+          {"kind": "road", "points": [[200, 92], [224, 92]], "width": 9, "shoulder": 3, "grade_deg": 6, "z": [5, 4]}
+        ],
+        "blend": 10,
+        "materials": {"flat": "role:ground.sand", "steep": "role:cliff.rock", "road": "role:road.dirt", "peak": "role:ground.grass", "peak_z": 7, "steep_deg": 32}
+      },
+      "sites": [
+        {
+          "id": "pylon_1", "note": "a forerunner pylon beside the beach road: a tall tapered block on a stepped base",
+          "at": [44, 96], "yaw_deg": 0,
+          "materials": {"wall": "starter/forerunner_wall", "floor": "starter/forerunner_floor", "trim": "starter/forerunner_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "slab", "at": [0, 12], "size": [10, 10], "z": 0.6, "thick": 0.8},
+            {"kind": "tower", "at": [0, 12], "size": [5, 5], "height": 12, "legs": false},
+            {"kind": "cover", "at": [-6, 6], "yaw_deg": 0, "length": 4, "height": 1.2},
+            {"kind": "cover", "at": [6, 6], "yaw_deg": 0, "length": 4, "height": 1.2}
+          ]
+        },
+        {
+          "id": "high_pylon", "note": "the ridge top: the pylon the order ends at, stairs up from where the Warthog is left",
+          "at": [150, 104], "yaw_deg": 20,
+          "materials": {"wall": "starter/forerunner_wall", "floor": "starter/forerunner_floor", "trim": "starter/forerunner_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "slab", "at": [0, 0], "size": [14, 14], "z": 0.8, "thick": 1},
+            {"kind": "tower", "at": [0, 0], "size": [6, 6], "height": 14, "legs": false},
+            {"kind": "ramp", "from": [-14, -6, 0], "to": [-5, -6, 0.8], "width": 4},
+            {"kind": "wall", "from": [-7, 7], "to": [7, 7], "height": 1, "thick": 0.4},
+            {"kind": "wall", "from": [7, -7], "to": [7, 7], "height": 1, "thick": 0.4}
+          ]
+        },
+        {
+          "id": "camp", "note": "a covenant camp in the low road's basin: curved barricades and a shade roof, the tank depot's guard",
+          "at": [120, 44], "yaw_deg": 0,
+          "materials": {"wall": "starter/covenant_wall", "floor": "starter/covenant_floor", "trim": "starter/covenant_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "cover", "at": [-10, 4], "yaw_deg": 25, "length": 5, "height": 1.3},
+            {"kind": "cover", "at": [-4, 8], "yaw_deg": 8, "length": 5, "height": 1.3},
+            {"kind": "cover", "at": [4, 8], "yaw_deg": -8, "length": 5, "height": 1.3},
+            {"kind": "cover", "at": [10, 4], "yaw_deg": -25, "length": 5, "height": 1.3},
+            {"kind": "slab", "at": [0, -6], "size": [9, 6], "z": 3.4, "thick": 0.3},
+            {"kind": "wall", "from": [-4, -8.5], "to": [-4, -3.5], "height": 3.4, "thick": 0.4},
+            {"kind": "wall", "from": [4, -8.5], "to": [4, -3.5], "height": 3.4, "thick": 0.4}
+          ]
+        }
+      ],
+      "lines": [
+        {"id": "beach", "feel": "fast", "via": ["pylon_1", "headland", "high_pylon"], "note": "the long beach round the headland, open to the sea, one hairpin up the ridge"},
+        {"id": "low_road", "feel": "defended", "via": ["pylon_1", "camp", "depot"], "note": "through the camp to the depot, where a Scorpion can be taken"}
+      ],
+      "order": {"text": "LINK THE ISLANDS", "kind": "activate", "at": "high_pylon", "win": "stand on the high pylon's deck for 15 s", "result_next": "the coast road rises with its lamps lit; taken by the low road: the depot's Scorpion is the ride onto it"},
+      "encounters": [
+        {"when": "enter", "squads": [{"class": "grunt", "count": 6, "arrival": "foot", "at": "pylon_1"}]},
+        {"when": "player on either road past x 100", "squads": [{"class": "elite", "count": 3, "arrival": "phantom", "at": "headland"}, {"class": "jackal", "count": 4, "arrival": "foot", "at": "camp"}]},
+        {"when": "player on foot at high_pylon", "squads": [{"class": "drone", "count": 6, "arrival": "foot", "at": "over the ridge"}, {"class": "grunt", "count": 4, "arrival": "pod", "at": "high_pylon"}]}
+      ],
+      "joins": [{"edge": "w", "at": [0, 96], "z": 4, "kind": "tunnel", "to": "cliff_base"}, {"edge": "e", "at": [224, 92], "z": 4, "kind": "road", "to": "raised_coast"}],
+      "checks": ["both roads are driveable in both directions", "the ridge hairpin takes a Warthog", "every beach has a ramp back onto a road", "the high pylon's deck is reachable on foot from the hairpin's end"]
+    },
+    {
+      "id": "raised_coast",
+      "name": "The Causeway",
+      "kind": "region",
+      "footprint": {"cells": [7, 3], "relief_wu": 12},
+      "sketch": [
+        "y 96 ~~~~~~~~~~~~~~~ sea ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ",
+        "y 48 W====viaduct====[barrier 1]=====[barrier 2]====[barrier 3]==E",
+        "      \\__slip road__ tidal flats ........... slip road __/       ",
+        "y  0 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ",
+        "     x0          x64          x128          x192          x224"
+      ],
+      "terrain": {
+        "seed": 1104,
+        "base": 0.6,
+        "relief": {"amplitude": 0.5, "scale": 30, "octaves": 3},
+        "features": [
+          {"kind": "ridge", "from": [0, 52], "to": [224, 52], "width": 26, "height": 6},
+          {"kind": "basin", "at": [112, 18], "radius": 60, "depth": 0.8, "floor": 44},
+          {"kind": "road", "points": [[0, 52], [56, 54], [112, 50], [168, 54], [224, 52]], "width": 10, "shoulder": 4, "grade_deg": 5, "z": [4, 9]},
+          {"kind": "road", "points": [[20, 50], [44, 24], [112, 16], [180, 24], [204, 50]], "width": 9, "shoulder": 6, "grade_deg": 8}
+        ],
+        "blend": 10,
+        "materials": {"flat": "role:ground.sand", "steep": "role:ground.rock", "road": "starter/forerunner_floor", "steep_deg": 30}
+      },
+      "sites": [
+        {
+          "id": "barrier_1", "note": "a covenant barricade across the viaduct with a kicker ramp before it: jump it or take the slip road",
+          "at": [70, 53], "yaw_deg": 0,
+          "materials": {"wall": "starter/covenant_wall", "floor": "starter/covenant_floor", "trim": "starter/covenant_trim", "rock": "role:ground.rock"},
+          "parts": [
+            {"kind": "wall", "from": [0, -5], "to": [0, 5], "height": 1.6, "thick": 0.8},
+            {"kind": "ramp", "from": [-12, 0, 0], "to": [-3, 0, 1.8], "width": 6},
+            {"kind": "cover", "at": [6, 3], "yaw_deg": 90, "length": 3, "height": 1.2},
+            {"kind": "cover", "at": [6, -3], "yaw_deg": 90, "length": 3, "height": 1.2}
+          ]
+        },
+        {
+          "id": "barrier_2", "note": "the same, taller, with a watch platform beside it",
+          "at": [118, 51], "yaw_deg": 0,
+          "materials": {"wall": "starter/covenant_wall", "floor": "starter/covenant_floor", "trim": "starter/covenant_trim", "rock": "role:ground.rock"},
+          "parts": [
+            {"kind": "wall", "from": [0, -5], "to": [0, 5], "height": 2, "thick": 0.8},
+            {"kind": "ramp", "from": [-14, 0, 0], "to": [-3, 0, 2.3], "width": 6},
+            {"kind": "tower", "at": [8, 9], "size": [4, 4], "height": 5}
+          ]
+        },
+        {
+          "id": "barrier_3", "note": "the last line: a gate of two piers with a lintel, open at the centre, barricades either side",
+          "at": [176, 54], "yaw_deg": 0,
+          "materials": {"wall": "starter/forerunner_wall", "floor": "starter/forerunner_floor", "trim": "starter/forerunner_trim", "rock": "role:ground.rock"},
+          "parts": [
+            {"kind": "wall", "from": [0, 5], "to": [0, 9], "height": 8, "thick": 2},
+            {"kind": "wall", "from": [0, -5], "to": [0, -9], "height": 8, "thick": 2},
+            {"kind": "slab", "at": [0, 0], "size": [3, 20], "z": 8.6, "thick": 1.2},
+            {"kind": "cover", "at": [-8, 0], "yaw_deg": 90, "length": 6, "height": 1.3}
+          ]
+        }
+      ],
+      "lines": [
+        {"id": "viaduct", "feel": "fast and risky", "via": ["barrier_1", "barrier_2", "barrier_3"], "note": "three jumps at speed; a clipped barrier tips the Warthog onto the flats"},
+        {"id": "flats", "feel": "forgiving", "via": ["slip road", "tidal flats", "slip road"], "note": "wide and wet, in range of every barrier's guns"}
+      ],
+      "order": {"text": "BREAK THE BLOCKADE", "kind": "break", "win": "cross barrier 3's line", "result_next": "crossed on the viaduct: a Ghost waits in the forest's first clearing; by the flats: the forest patrol is already on the high bridge"},
+      "encounters": [
+        {"when": "enter", "squads": [{"class": "jackal", "count": 3, "arrival": "foot", "at": "barrier_1"}, {"class": "grunt", "count": 4, "arrival": "foot", "at": "barrier_1"}]},
+        {"when": "player past barrier_1", "squads": [{"class": "elite", "count": 2, "arrival": "foot", "at": "barrier_2"}, {"class": "grunt", "count": 4, "arrival": "pod", "at": "tidal flats"}]},
+        {"when": "player past barrier_2", "squads": [{"class": "brute", "count": 3, "arrival": "phantom", "at": "barrier_3"}, {"class": "hunter", "count": 2, "arrival": "foot", "at": "barrier_3"}]}
+      ],
+      "joins": [{"edge": "w", "at": [0, 52], "z": 4, "kind": "road", "to": "island"}, {"edge": "e", "at": [224, 52], "z": 9, "kind": "descent", "to": "forest"}],
+      "checks": ["each kicker ramp clears its barrier at full speed and lands on the road", "a Warthog on its side on the flats can be righted and driven back up either slip road", "the viaduct is driveable with every barrier removed"]
+    },
+    {
+      "id": "forest",
+      "name": "Under the Falls",
+      "kind": "region",
+      "footprint": {"cells": [6, 5], "relief_wu": 24},
+      "sketch": [
+        "y160 ^^^^ descent from the coast ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
+        "     W === grove ===<  high bridge trail  >=== last line === pool",
+        "y 80        trees    \\__ ford __ gravel bar __/      camp    pad ",
+        "     ^^^^^^^^^^^^^^^^^^^^ stream ~~~~~~~~~~~~~~~~~~~~~~~~ falls ^",
+        "y  0 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
+        "     x0           x64           x128             x192"
+      ],
+      "terrain": {
+        "seed": 1105,
+        "base": 6,
+        "relief": {"amplitude": 2.6, "scale": 26, "octaves": 5, "warp": 0.5},
+        "features": [
+          {"kind": "ridge", "from": [0, 150], "to": [192, 150], "width": 40, "height": 16},
+          {"kind": "ridge", "from": [0, 10], "to": [150, 10], "width": 36, "height": 14},
+          {"kind": "ridge", "from": [150, 10], "to": [192, 60], "width": 30, "height": 22},
+          {"kind": "basin", "at": [100, 60], "radius": 40, "depth": 4, "floor": 12},
+          {"kind": "basin", "at": [170, 84], "radius": 20, "depth": 5, "floor": 12},
+          {"kind": "hill", "at": [60, 96], "radius": 18, "height": 5},
+          {"kind": "pad", "at": [174, 92], "radius": 7, "z": 2.2},
+          {"kind": "road", "points": [[0, 96], [36, 96], [64, 116], [104, 120], [140, 104], [162, 96]], "width": 7, "shoulder": 4, "grade_deg": 10},
+          {"kind": "road", "points": [[36, 96], [64, 72], [100, 60], [132, 70], [162, 96]], "width": 8, "shoulder": 5, "grade_deg": 9},
+          {"kind": "road", "points": [[162, 96], [174, 92]], "width": 7, "shoulder": 3, "grade_deg": 8}
+        ],
+        "blend": 8,
+        "materials": {"flat": "role:ground.grass", "steep": "role:cliff.rock", "road": "role:road.dirt", "peak": "role:ground.rock", "peak_z": 20, "steep_deg": 36}
+      },
+      "sites": [
+        {
+          "id": "high_bridge", "note": "a log-and-plate span over the stream's gorge on the high trail, one Warthog wide",
+          "at": [104, 120], "yaw_deg": -8,
+          "materials": {"wall": "starter/human_metal", "floor": "starter/human_metal", "trim": "starter/human_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "slab", "at": [0, 0], "size": [26, 6], "z": 0.3, "thick": 0.6},
+            {"kind": "wall", "from": [-13, 3.2], "to": [13, 3.2], "height": 0.9, "thick": 0.3},
+            {"kind": "wall", "from": [-13, -3.2], "to": [13, -3.2], "height": 0.9, "thick": 0.3}
+          ]
+        },
+        {
+          "id": "last_line", "note": "a covenant camp across both trails where they meet: barricades, a shade, a watch platform",
+          "at": [150, 98], "yaw_deg": 0,
+          "materials": {"wall": "starter/covenant_wall", "floor": "starter/covenant_floor", "trim": "starter/covenant_trim", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "cover", "at": [0, 6], "yaw_deg": 80, "length": 5, "height": 1.3},
+            {"kind": "cover", "at": [0, -6], "yaw_deg": 100, "length": 5, "height": 1.3},
+            {"kind": "tower", "at": [-6, 14], "size": [4, 4], "height": 5},
+            {"kind": "rocks", "at": [4, -14], "radius": 8, "count": 8, "size": [1.5, 4]}
+          ]
+        },
+        {
+          "id": "falls_pad", "note": "extraction: a forerunner pad at the pool's edge with two light bars, the falls behind it",
+          "at": [174, 92], "yaw_deg": 0,
+          "materials": {"wall": "starter/forerunner_wall", "floor": "starter/forerunner_floor", "trim": "starter/forerunner_light", "rock": "role:cliff.rock"},
+          "parts": [
+            {"kind": "slab", "at": [0, 0], "size": [10, 10], "z": 0.5, "thick": 0.8},
+            {"kind": "wall", "from": [-4, 6], "to": [-4, 7], "height": 6, "thick": 0.6},
+            {"kind": "wall", "from": [4, 6], "to": [4, 7], "height": 6, "thick": 0.6},
+            {"kind": "ramp", "from": [-10, 0, 0], "to": [-5, 0, 0.5], "width": 5}
+          ]
+        }
+      ],
+      "lines": [
+        {"id": "high_trail", "feel": "fast and narrow", "via": ["grove", "high_bridge", "last_line"], "note": "one Warthog wide on the bridge; the patrol takes it if the player takes the ford"},
+        {"id": "ford", "feel": "forgiving", "via": ["grove", "ford", "gravel bar", "last_line"], "note": "the water slows the Warthog; the gravel bar cuts the corner"}
+      ],
+      "order": {"text": "CARRY THE LIGHT", "kind": "carry", "win": "the vehicle with the two light bars reaches the falls pad, or the player carries the light there on foot", "result_next": "the run is banked"},
+      "encounters": [
+        {"when": "enter", "squads": [{"class": "jackal", "count": 4, "arrival": "foot", "at": "grove"}]},
+        {"when": "player commits to a trail", "squads": [{"class": "elite", "count": 2, "arrival": "foot", "at": "the other trail, racing to last_line"}, {"class": "grunt", "count": 6, "arrival": "foot", "at": "last_line"}]},
+        {"when": "player at last_line", "squads": [{"class": "brute", "count": 3, "arrival": "phantom", "at": "falls_pad"}, {"class": "hunter", "count": 2, "arrival": "pod", "at": "last_line"}]}
+      ],
+      "joins": [{"edge": "w", "at": [0, 96], "z": 8, "kind": "descent", "to": "raised_coast"}],
+      "checks": ["both trails are driveable to the pad", "the ford is no deeper than a Warthog's axle", "the pad is reachable on foot from a wreck anywhere on either trail"]
+    }
+  ],
+  "joins": [
+    {"id": "canyon>cliff_base", "kind": "road", "length_wu": 40, "note": "the cliff splits along the road's line; the shelf road enters the hangar yard"},
+    {"id": "cliff_base>island", "kind": "tunnel", "length_wu": 120, "bend_deg": 70, "bore": [14, 8], "note": "a sea tunnel; sun, sky and fog change at the bend; the rear mouth falls in when every player is past it"},
+    {"id": "island>raised_coast", "kind": "road", "length_wu": 30, "note": "the causeway rises from the sea, seen from the island before it can be reached"},
+    {"id": "raised_coast>forest", "kind": "descent", "length_wu": 140, "turns": 2, "grade_deg": 10, "note": "a spiral down through the bluff with the forest in view through its middle"}
+  ]
+}
