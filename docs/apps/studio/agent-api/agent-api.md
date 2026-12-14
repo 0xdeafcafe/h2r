@@ -266,7 +266,7 @@ In the window `shell.capture` waits for the window to draw three frames after th
 
 | Method | Does |
 |---|---|
-| `shell.dialogs` | every dialog and picker with whether it is open: `{dialogs: [{id, label, about, open, window}]}`. The ids are `new-map`, `new-asset`, `lightmaps` (Generate lightmaps), `imports`, `new-tag`, and the window's own `scenarios` (the picker) and `open-package`; `window` marks the two only the Studio window draws |
+| `shell.dialogs` | every dialog and picker with whether it is open: `{dialogs: [{id, label, about, open, window}]}`. The ids are `new-map`, `new-asset`, `imports`, `new-tag`, and the window's own `scenarios` (the picker) and `open-package`; `window` marks the two only the Studio window draws |
 | `shell.dialog {id, open?, fields?}` | opens (`open` true, the default) or closes a dialog, as its menu item and its Cancel do (`app/dialogs.rs`). `new-map` takes `fields` `{name?, kind?, starter?}` (`kind` multiplayer or campaign, `starter` a `map.templates` name); press its Build with `map.new`. The window's own popups queue for its next frame and are `REFUSED` without a window. An unknown id is `INVALID_PARAMS` naming every id. Answers `{id, open, queued}` |
 
 The window's buttons run the same switches

@@ -334,7 +334,7 @@ Retail maps use the shipped lightmaps for their game. `env.tab` omits
 | **Bake** `<map>` | asks first in a dialog (what bakes, **Bake**, **Not now**; `lighting.bake {ask, confirm}`), then starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it; a failure is one line and opens its log in Jobs); off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
 | Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
 | **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
-| **Lightmaps...** | opens the [Lightmaps](#lightmaps) window |
+| Lightmaps | the shading views and each BSP's lightmap ([Lightmaps](#lightmaps)) |
 
 ```text
 Bake ──> background job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>
@@ -357,8 +357,7 @@ With no game paired, the next launch reads the bundle. The call also takes `page
 ## Generate lightmaps
 
 A modal that bakes several maps one after another. It opens from the
-Bake section's **Generate lightmaps...** and the Lightmaps window's
-**Several maps...**; its state is the app's (`light_queue::Dialog`,
+Bake section's **Generate lightmaps...**; its state is the app's (`light_queue::Dialog`,
 `light_queue::Queue`), shared with `lighting.bake {maps}` and
 `lighting.bake.queue`.
 
@@ -394,39 +393,38 @@ background piece that is running.
 
 ## Lightmaps
 
-The window shows shading views on every map. The BSP list and bake
-actions below appear on custom maps only.
-
-**Content > Lightmaps** (also the Bake section's **Lightmaps...**, and
-`lighting.view {open: true}`) opens the window where the level's lightmaps
-are read at a glance (`ui/lightmaps_window.rs`, `app/lightmaps_view.rs`,
-`app/lightmap_status.rs`). There is no one-click bake in the menu: Bake is
-behind a confirm in this window.
+The Bake section's **Lightmaps** group shows how the World shades and each
+BSP's lightmap (`ui/light_bake.rs`, `app/lightmaps_view.rs`,
+`app/lightmap_status.rs`). It has no window of its own: **Content >
+Lightmaps** and `lighting.view {open: true}` bring the World forward with the
+Environment tool on its Bake section, and show the side panel even when the
+session kept it hidden (`App::show_lightmaps`). On a map that is not custom
+the tool shows and the status line says why there is nothing to bake; the
+shading views stay in the World toolbar's View menu.
 
 ```text
-+-- Lightmaps of courtyard --------------------------------+
-| Shading  [Game|Flat|Lightmap only|Texel density|Collision]|
-| Texel density: a colour ramp from 1/4 to 16 lightmap ...  |
-| BSPs                                                      |
-| [atlas]  BSP 0 . 12.3 MB                                  |
-| [thumb]  Baked 2026-12-11 14:03 . 5 min ago               |
-|          Out of date: the recipe changed since            |
-| -------------------------------------------------------- |
-| [Bake]  [Several maps...]  [Close]                        |
-+-----------------------------------------------------------+
++-- Bake ---------------------------------------------------+
+| [All BSPs]  [Draft|Standard|Final]  [Bake courtyard]       |
+| Lightmaps                                                  |
+| [Game|Flat|Lightmap only|Texel density|Collision]          |
+| Texel density: a colour ramp from 1/4 to 16 lightmap ...   |
+| [atlas]  BSP 0 . 12.3 MB                                   |
+| [thumb]  Baked 2026-12-11 14:03 . 5 min ago                |
+|          Out of date: the recipe changed since             |
+| Recipe                                                     |
++------------------------------------------------------------+
 ```
 
 | Row | Shows |
 |---|---|
 | Shading | the World's look, one segmented row: Game, Flat, Lightmap only, Texel density, Collision (the View menu's Shading; `view.lighting`). While Texel density is chosen a legend line says what the ramp is: the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit |
-| BSP rows | each BSP with a bundle on disk: its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the window never waits; Halo 3 bundles show none), its size, when it was baked in the machine's local time (the bundle file's time, so an earlier session's or the CLI's bake shows) with its age; the tooltip of a thumbnail says whether it is still being read |
+| BSP rows | each BSP with a bundle on disk: its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the tool never waits; Halo 3 bundles show none), its size, when it was baked in the machine's local time (the bundle file's time, so an earlier session's or the CLI's bake shows) with its age; the tooltip of a thumbnail says whether it is still being read |
 | Out of date | marked on each BSP row (`App::lightmaps_stale`, `lighting.lightmaps`' `stale`): a recipe save since the last bake (`rebake_needed`), or edits to the level's geometry or lights the background bake has not baked (`bake_dirty`) |
-| **Bake** | asks first: `Bake every BSP of <map>? About 6 seconds a BSP at Standard.`, a Draft, Standard or Final choice, **Bake** and **Not now**. Off while a bake or the queue runs. It is `lighting.bake` for every BSP (`App::lightmaps_bake`) |
-| **Several maps...** | the [Generate lightmaps](#generate-lightmaps) dialog |
 
-The bake's progress, the background bake's phase and the last result show in
-the Bake section of the Environment tool; `lighting.lightmaps` answers all of
-them and the shadings in one call, `lighting.view` drives the window.
+Bake is the section's **Bake** row above, behind its confirm
+(`lighting.bake {ask, confirm}`). `lighting.lightmaps` answers the BSPs, the
+bake and the shadings in one call; `lighting.view` shows the section and sets
+the shading.
 
 The shading reaches the game's picture through `play::shading`: once a frame,
 while a game is paired and offers `render.mode`, the choice is sent as
@@ -440,8 +438,7 @@ The game draws Flat, Lightmap only and Texel density in its own picture. The
 first time a debug view is asked, its world is loaded again with each batch's
 base map and lightmap page bound for the fixed pass those views draw
 (`debug_mode::take_world_reload`; [inspect.md](inspect.md#views));
-the picture keeps the lit world until that load is done. Content > Lightmaps (and `lighting.view {open: true}`) brings
-the World forward with the window, which opens centred.
+the picture keeps the lit world until that load is done.
 
 ## Bake in the background
 
