@@ -18,7 +18,8 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use timeline::host_clock::Instant;
 
 use agent_proto::code;
 use agent_proto_vr::{VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams, VrReplayReply, VrReplayStatus, method};
@@ -267,7 +268,7 @@ fn clean_name(name: &str) -> Result<String, String> {
 }
 
 fn unix_s() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    timeline::host_clock::system_now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Writes `recs` as `<dir>/<name>.h2vr`, atomically.

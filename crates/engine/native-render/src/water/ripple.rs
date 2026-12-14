@@ -22,7 +22,7 @@
 //! values the disc evidence does not give; they live here and nowhere else.
 
 use std::sync::Mutex;
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use wgpu::util::DeviceExt as _;
 

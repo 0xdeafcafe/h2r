@@ -30,7 +30,8 @@
 
 use std::f32::consts::{PI, TAU};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use timeline::host_clock::Instant;
 
 /// Metres in a world unit at scale 1 (3.048 m); the scale in force is
 /// `frame_types::world_scale`.

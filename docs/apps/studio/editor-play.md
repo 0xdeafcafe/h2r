@@ -289,7 +289,7 @@ connected, with the game always a separate process.
 
 Open **Engine > Physics** for [Simulation and Shapes](physics-lab.md).
 In Simulation, pause Play and choose **Step 1 tick** to inspect a moving
-body or a contact. The Session menu also steps the number of ticks set
+body or a contact. The Game and Session menus step the number of ticks set
 in Inspect. The editor camera stays live when the simulation is held.
 
 Studio uses `cinematic.step` for its own held game and `session.step`

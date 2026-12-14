@@ -82,6 +82,7 @@ workspace_library(
         "//crates/runtime/logging:logging",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:libloading",
@@ -143,6 +144,7 @@ workspace_test(
         "//crates/runtime/logging:logging",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:libloading",

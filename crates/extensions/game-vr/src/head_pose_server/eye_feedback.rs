@@ -4,7 +4,8 @@
 //! reasoning in docs/extensions/game/notes/2026-12-07-eye-wire-protocol.md).
 
 use std::collections::VecDeque;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use crate::head_eyes::default_mbps;
 

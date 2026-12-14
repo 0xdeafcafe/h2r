@@ -10,7 +10,6 @@
 //! agent API's functions by their Studio names (`tag.fields`, `tag.set`,
 //! `tag.elements`, `doc.undo`).
 
-use crate::ui::controls;
 use std::collections::HashMap;
 
 use dear_imgui_rs::{
@@ -26,6 +25,21 @@ use serde_json::Value;
 use super::gated::{self, GATED};
 use super::tree::{self, Folder, TagTree};
 use crate::theme::{self, icon};
+
+/// One step of the element path: a toolbar verb, as the native window's
+/// `ui::controls::ghost` draws it (that module is the native build's).
+fn crumb(ui: &Ui, text: &str, id: &str) -> bool {
+    theme::button(ui, &format!("{text}###{id}"), theme::ButtonKind::Ghost)
+}
+
+/// The chevron between two steps, as `ui::controls::crumb_separator`.
+fn crumb_separator(ui: &Ui) {
+    ui.same_line_with_spacing(0.0, 4.0);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([5.0, theme::control_h()]);
+    theme::chevron_on(&theme::paint(), [x + 2.5, y + theme::control_h() * 0.5], theme::Chevron::Right, 5.0, theme::FAINT);
+    ui.same_line_with_spacing(0.0, 4.0);
+}
 
 /// The most Studio holds for one map: the bytes the disc worker's load
 /// read (the header, tag index, strings and metadata; never the map's raw
@@ -720,7 +734,7 @@ impl WebStudio {
         }
         // The element shown: the root, then each list step back up to it.
         let mut open_path = None;
-        if controls::ghost(ui, "root", "root") {
+        if crumb(ui, "root", "root") {
             open_path = Some(String::new());
         }
         let mut walked = String::new();
@@ -729,8 +743,8 @@ impl WebStudio {
                 walked.push('.');
             }
             walked.push_str(part);
-            controls::crumb_separator(ui);
-            if controls::ghost(ui, &part, &format!("crumb-{walked}")) {
+            crumb_separator(ui);
+            if crumb(ui, part, &format!("crumb-{walked}")) {
                 open_path = Some(walked.clone());
             }
         }

@@ -297,7 +297,7 @@ fn pad_to_wire(p: input_hands::headset::PadSample) -> VrPad {
 }
 
 /// `vr.hands`: what the game holds of the headset's controllers now.
-fn vr_hands(now: std::time::Instant) -> VrHandsReply {
+fn vr_hands(now: timeline::host_clock::Instant) -> VrHandsReply {
     let headset = input_hands::headset::Headset::global();
     let pad = headset.newest(now);
     let rumble = headset.rumble();
@@ -317,7 +317,7 @@ fn vr_hands(now: std::time::Instant) -> VrHandsReply {
 
 /// `vr.hands.set`: the injected sample lands as a post would, in the
 /// recentred frame.
-fn vr_hands_set(params: VrHandsSetParams, now: std::time::Instant) -> Result<(), String> {
+fn vr_hands_set(params: VrHandsSetParams, now: timeline::host_clock::Instant) -> Result<(), String> {
     if params.clear {
         if params.hands.is_some() || params.pad.is_some() {
             return Err("`clear` takes no hands or pad".into());
@@ -423,13 +423,13 @@ fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Resu
             Some(out) => std::path::PathBuf::from(out),
             None => agent_proto::cache_dir()
                 .join("frames")
-                .join(format!("vr-{}-{}.png", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
+                .join(format!("vr-{}-{}.png", timeline::process_id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
         };
         if let Some(shot) = wide {
             return vr_wide_arm(shot, path, ctx);
         }
         let slot = crate::vr_capture::arm_shrunk(view, path, params.max_px.unwrap_or(0)).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
-        let started = std::time::Instant::now();
+        let started = timeline::host_clock::Instant::now();
         // The answer comes from the slot (a frame's, or the ask's own
         // timeout once `WAIT` is up wherever the ask is), else from here at
         // `WAIT`: the reply never waits past it for a frame.
@@ -456,7 +456,7 @@ fn vr_wide_arm(shot: agent_proto_vr::WideShot, path: std::path::PathBuf, ctx: &m
         id: pose.id,
     };
     let slot = crate::vr_wide::arm(shot, path, at).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     ctx.defer_host_wall(crate::vr_wide::WAIT + std::time::Duration::from_secs(5), move || {
         crate::vr_wide::poll(&slot, started.elapsed()).map(|done| match done {
             Ok(reply) => serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string())),
@@ -495,7 +495,7 @@ fn vr_stream_status() -> VrStreamStatus {
         stereo: false,
         pose_held: crate::head_pose_server::immersive_pose().is_some(),
         since_ms: service.map(|s| s.since.as_millis() as u64),
-        pid: std::process::id(),
+        pid: timeline::process_id(),
         stream,
         timing,
         perf,
@@ -584,12 +584,12 @@ fn install_methods(agent: &agent::Agent) {
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
     agent.add_game_method(method::VR_HANDS, agent::Access::Read, |_, _| {
-        serde_json::to_value(vr_hands(std::time::Instant::now()))
+        serde_json::to_value(vr_hands(timeline::host_clock::Instant::now()))
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
     agent.add_game_method(method::VR_HANDS_SET, agent::Access::Act, |params, _| {
         let params = serde_json::from_value::<VrHandsSetParams>(params).map_err(|err| invalid(err.to_string()))?;
-        vr_hands_set(params, std::time::Instant::now()).map_err(invalid)?;
+        vr_hands_set(params, timeline::host_clock::Instant::now()).map_err(invalid)?;
         Ok(serde_json::Value::Null)
     });
     agent.add_game_method(method::VR_POSE_SET, agent::Access::Act, |params, _| {
@@ -617,7 +617,7 @@ fn install_methods(agent: &agent::Agent) {
         #[cfg(feature = "gpu")]
         {
             crate::vr_rig::arm_probe();
-            let from = std::time::Instant::now();
+            let from = timeline::host_clock::Instant::now();
             ctx.defer_host_wall(std::time::Duration::from_secs(10), move || {
                 let probe = crate::vr_rig::take_probe();
                 (probe.is_some() || from.elapsed() > std::time::Duration::from_secs(3))
@@ -985,7 +985,7 @@ mod tests {
     fn vr_hands_set_then_read_round_trips_and_clear_forgets() {
         // The hands and pad slots are shared with the pose server's tests.
         let _g = crate::head_pose_server::tests::IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         vr_hands_set(VrHandsSetParams { clear: true, ..Default::default() }, now).unwrap();
         let none = vr_hands(now);
         assert!(!none.live && none.hands.is_none() && none.pad.is_none() && !none.pad_live);
@@ -1109,7 +1109,7 @@ mod tests {
         vr_stream_start(VrStreamStartParams { port: Some(port), lan: false }).unwrap();
         let at = VrPose { q: [0.0, 0.0, 0.0, 1.0], p: [0.1, 1.0, -0.2] };
         let hand = VrHand { grip: at, aim: at, v: [0.0; 3], w: [0.0; 3], ok: 3 };
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         vr_hands_set(
             VrHandsSetParams { hands: Some([hand, hand]), pad: Some(VrPad { b: 1, rt: 1.0, ..Default::default() }), clear: false },
             now,
@@ -1117,7 +1117,7 @@ mod tests {
         .unwrap();
         assert!(vr_hands(now).live && vr_hands(now).pad_live);
         vr_stream_stop();
-        let held = vr_hands(std::time::Instant::now());
+        let held = vr_hands(timeline::host_clock::Instant::now());
         assert!(!held.live && held.hands.is_none() && held.pad.is_none() && !held.pad_live, "{held:?}");
     }
 }

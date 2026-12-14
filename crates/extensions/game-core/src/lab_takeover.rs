@@ -472,7 +472,7 @@ pub fn add_info(agent: &agent::Agent, window: bool) {
         }
         Ok(json!(takeover::Info {
             window,
-            pid: Some(std::process::id())
+            pid: Some(timeline::process_id())
         }))
     });
 }
