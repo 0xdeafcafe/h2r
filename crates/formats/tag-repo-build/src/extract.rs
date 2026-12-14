@@ -1497,7 +1497,7 @@ pub struct Updated {
     pub settled: tags::repo::store::Settled,
     /// After a reset, the raw files the new tree no longer names, removed
     /// ([`tags::repo::prune::prune_raws`]); or why none was.
-    pub pruned: Option<Result<tags::repo::prune::PrunedRaws, String>>,
+    pub pruned: Option<std::result::Result<tags::repo::prune::PrunedRaws, String>>,
 }
 
 /// Run a [`plan`]: empty the tree if it says so, extract each map (whole,

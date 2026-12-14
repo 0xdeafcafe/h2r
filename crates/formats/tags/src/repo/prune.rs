@@ -1,20 +1,4 @@
-    // Everything else under the repository: `maps/`, the stash, any other
-    // folder (not `tags/`, read above, nor `raw/`, what is named).
-    let mut rest = Vec::new();
-    for e in fs::read_dir(root).into_iter().flatten().flatten() {
-        let path = e.path();
-        let Ok(ft) = e.file_type() else { continue };
-        if ft.is_dir() && path != tags && path != raw {
-            rest.extend(files_under(&path));
-        } else if !ft.is_dir() && !ft.is_symlink() {
-            rest.push(path);
-        }
-    }
-    let maps = root.join("maps");
-    for file in rest {
-        if unfinished(&file) {
-            continue;
-        }//! Raw resources nothing names (docs/formats/tags/tag-repo.md, "Pruning
+//! Raw resources nothing names (docs/formats/tags/tag-repo.md, "Pruning
 //! raw resources").
 //!
 //! A raw file under `<repo>/raw/` stays while something names its hash:
@@ -30,7 +14,7 @@
 //! re-extraction need not write them again; [`prune_raws`] after the
 //! extraction removes what the new tree no longer names. A tag file that
 //! does not decode, or an extent table that does not parse, stops the
-//! prune with nothing removed: a namer that canot be read is not taken to
+//! prune with nothing removed: a namer that cannot be read is not taken to
 //! name nothing.
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
