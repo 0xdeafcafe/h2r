@@ -327,6 +327,9 @@ impl Run {
         })? {
             return Ok(());
         }
+        let opened = counts["at"]["map_ticks"]
+            .as_u64()
+            .ok_or("region receipt has no map tick")?;
         let why = if self.index == 0 {
             "canyon_exit"
         } else if self.encounter["objective_complete"] == true {
@@ -368,7 +371,7 @@ impl Run {
         self.place = place;
         self.current = Some(plan.clone());
         self.spare = spare;
-        self.watch.event(tick, "destination_open");
+        self.watch.event(opened, "destination_open");
         if !shared.lock().unwrap().active() {
             return Ok(());
         }
@@ -391,7 +394,10 @@ impl Run {
                         .unwrap()
                         .record(json!({"kind":"encounter_error","tick":tick,
                         "index":index,"error":error}));
-                    self.watch.event(tick, "encounter_unavailable");
+                    self.watch.event(
+                        status["at"]["map_ticks"].as_u64().unwrap_or(opened),
+                        "encounter_unavailable",
+                    );
                     json!({"phase":"bypass","error":error,"objective_complete":false})
                 } else {
                     status
@@ -499,7 +505,7 @@ impl Run {
         let mut respawn = false;
         let mut checkpoint = [-4.5, 0., 1.];
         while shared.lock().unwrap().active() {
-            let Some(sample) = driver::next_live(link, self.epoch, tick)? else {
+            let Some(mut sample) = driver::next_live(link, self.epoch, tick)? else {
                 continue;
             };
             if !shared.lock().unwrap().active() {
@@ -529,7 +535,26 @@ impl Run {
                     self.observe(shared, config, &sample, tx);
                     break;
                 }
+                // Preserve any last-second turn or dismount on the old
+                // approach, but never push that position with the new
+                // encounter. Publication can take several game seconds.
+                let previous_zone = self.zone(&sample, false);
+                self.watch.sample(&sample, previous_zone);
                 self.reveal(link, shared, tick)?;
+                if !shared.lock().unwrap().active() {
+                    break;
+                }
+                // The reveal is already committed. A pause resumes the
+                // ordinary loop at the new index, without replaying it.
+                let Some(fresh) = driver::next_live(link, self.epoch, tick)? else {
+                    continue;
+                };
+                sample = fresh;
+                tick = sample.tick;
+                respawn |= sample.dead;
+                if sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {
+                    checkpoint = self.place.entry;
+                }
             }
             self.observe(shared, config, &sample, tx);
         }

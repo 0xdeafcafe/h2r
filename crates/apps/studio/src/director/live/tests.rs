@@ -56,7 +56,11 @@ enum Fault {
 
 struct Game {
     shared: Shared,
+    // Input script time excludes the simulated publication stalls.
     tick: u64,
+    elapsed_during_reveals: u64,
+    handover: bool,
+    fresh_position: bool,
     bytes: usize,
     commits: usize,
     starts: Vec<Value>,
@@ -94,6 +98,20 @@ impl Game {
             }
             30 => {
                 assert_eq!(obs["index"], 1);
+                assert_eq!(obs["tick"], 106);
+                assert_eq!(obs["encounter"]["at"]["map_ticks"], 103);
+                assert_eq!(obs["player"]["position"][0].as_f64(), Some(169.0));
+                let events = obs["events"].as_array().unwrap();
+                assert!(
+                    events
+                        .iter()
+                        .any(|v| v["event"] == "exit" && v["tick"] == 24)
+                );
+                assert!(
+                    events
+                        .iter()
+                        .any(|v| v["event"] == "destination_open" && v["tick"] == 95)
+                );
                 assert!(state.act("scripted", proposal(n - 1, r - 1)).is_err());
                 state
                     .act(
@@ -143,21 +161,33 @@ impl GameLink for Game {
     }
 
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        // Mirror the lab sequence. The player reaches the gate at +0,
+        // terrain commits at +71, the host starts its encounter at +79
+        // and the next player read sees nine more units travelled at +82.
+        let now = self.tick + self.elapsed_during_reveals;
+        let settled = now + if self.handover { 74 } else { 3 };
         Ok(match method {
             "edit.map" => {
-                json!({"epoch":17,"name":"incursion","at":{"phase":"gameplay","map_ticks":self.tick+3},
+                json!({"epoch":17,"name":"incursion","at":{"phase":"gameplay","map_ticks":settled},
                 "session":{"kind":"mp_host","writes":true},"incursion_local":true})
             }
             "session.when" => {
                 if params["until"]["phase"] == "gameplay" {
-                    assert_eq!(params["until"]["map_ticks"], self.tick + 3);
+                    assert_eq!(params["until"]["map_ticks"], settled);
+                    return Ok(json!({}));
+                }
+                self.fresh_position = false;
+                if std::mem::take(&mut self.handover) {
+                    self.elapsed_during_reveals += 82;
+                    self.fresh_position = true;
                     return Ok(json!({}));
                 }
                 if self.tick == 30 && !self.paused_once {
                     self.paused_once = true;
                     return Err("session.when: timed out before the condition held".into());
                 }
-                self.tick = params["until"]["map_ticks"].as_u64().unwrap();
+                self.tick =
+                    params["until"]["map_ticks"].as_u64().unwrap() - self.elapsed_during_reveals;
                 self.on_sample();
                 json!({})
             }
@@ -172,8 +202,9 @@ impl GameLink for Game {
                     42.. if self.fault == Fault::DefeatedThenRefused => 700,
                     _ => 430,
                 };
+                let x = if self.fresh_position { x + 9 } else { x };
                 let parent = (self.tick == 6).then_some("0x0002");
-                json!({"at":{"map_ticks":self.tick},"objects":[
+                json!({"at":{"map_ticks":now},"objects":[
                     {"id":"0x0001","kind":"bipd","position":[x,0,1],"parent":parent},
                     {"id":"0x0002","kind":"vehi","position":[x+5,0,1],"definition":"0x0003",
                      "vitality":{"depleted":false},"up":[0,0,1]}]})
@@ -200,7 +231,8 @@ impl GameLink for Game {
                     return Err("proposal refused".into());
                 }
                 self.commits += 1;
-                json!({"live_patches":self.commits,"at":{"map_ticks":self.tick}})
+                self.handover = self.commits > 1;
+                json!({"live_patches":self.commits,"at":{"map_ticks":now+if self.handover {71} else {0}}})
             }
             "incursion.status" | "incursion.encounter" => {
                 assert_eq!(params["epoch"], 17);
@@ -240,6 +272,7 @@ impl GameLink for Game {
                     _ => panic!(),
                 }
                 json!({"phase":"active","target":if self.redirects>0 {"deck"} else {"yard"},
+                    "at":{"map_ticks":now+if params["action"]=="start" {79} else {0}},
                     "objective_complete":self.tick>=36 && self.starts.len()==1,"alive":2})
             }
             _ => panic!("unexpected game call {method}"),
@@ -260,6 +293,9 @@ fn trial(observe_only: bool, fault: Fault) -> (Game, Vec<Value>) {
     let mut game = Game {
         shared: shared.clone(),
         tick: 0,
+        elapsed_during_reveals: 0,
+        handover: false,
+        fresh_position: false,
         bytes: 0,
         commits: 0,
         starts: vec![],
@@ -299,6 +335,16 @@ fn dismount_revises_unseen_place_redirect_keeps_objective_and_host_unlocks_exit(
     assert_eq!(game.starts.len(), 2);
     assert_eq!(game.starts[0]["objective"], "deck");
     assert_eq!(game.starts[0]["squad_size"], 3);
+    for row in rows
+        .iter()
+        .filter(|row| row["kind"] == "obs" && row["obs"]["index"] != 0)
+    {
+        let obs = &row["obs"];
+        assert!(
+            obs["tick"].as_u64().unwrap() >= obs["encounter"]["at"]["map_ticks"].as_u64().unwrap(),
+            "the host start cannot be newer than the handover sample"
+        );
+    }
     let reveals = rows
         .iter()
         .filter(|r| r["kind"] == "reveal")
