@@ -274,7 +274,13 @@ A template is a whole place in local coordinates: ground, structures, joins, one
 
 ### Roles
 
-A material of `role:<name>` (terrain `flat`, `steep`, `road`, `peak`; a site's `wall`, `floor`, `trim`, `rock`) resolves through a role table, `assets/director/roles/<map>.json` over `default.json` (`roles_for`). An unknown role is an error naming it.
+A material of `role:<name>` resolves through `roles_for`. Terrain uses
+`flat`, `steep`, `road` and `peak`. Sites use `wall`, `floor`, `trim`
+and `rock`. The map's `assets/director/roles/<map>.json` overrides
+`default.json`. A starter map under its own name also uses the shaders
+kept by its template's `multiplayer.roles`. Incursion uses `coag_ground`
+for grass, `coag_rocks` for rock and `blood_cliffs` for cliffs. Other
+roles keep their defaults. An unknown role is an error naming it.
 
 | Role | Default | `coagulation` |
 |---|---|---|

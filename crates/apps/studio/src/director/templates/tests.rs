@@ -133,6 +133,19 @@ fn a_map_overrides_the_default_roles() {
 }
 
 #[test]
+fn incursion_uses_its_kept_shaders_and_defaults_for_missing_roles() {
+    let roles = roles_for("scenarios\\multi\\incursion\\Incursion.map");
+    let plain = roles_for("");
+    let source = starter_map::Template::named("incursion").unwrap();
+    for (role, path) in source.multiplayer.roles {
+        assert_eq!(roles.0[&role], format!("shad:{path}"));
+    }
+    assert!(roles.0["ground.rock"].ends_with("coag_rocks"));
+    assert_eq!(roles.0["ground.snow"], plain.0["ground.snow"]);
+    assert_eq!(roles.0["road.dirt"], plain.0["road.dirt"]);
+}
+
+#[test]
 fn an_unknown_role_is_refused_naming_it() {
     let mut t = small();
     t.terrain.materials.flat = "role:ground.lava".to_owned();
