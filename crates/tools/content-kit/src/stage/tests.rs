@@ -171,6 +171,25 @@ fn every_camera_sees_its_subject_pad() {
 }
 
 #[test]
+fn the_level_shape_covers_live_ground_without_adding_a_surface() {
+    use crate::stage::kit::extend_level_shape;
+    use h1_convert::convert::structure_mopp;
+
+    let mut bsp = Mesh::build(&layout()).collision().unwrap().bsp;
+    let before = bsp.clone();
+    let bounds = [-32.0, 1312.0, -224.0, 224.0, -32.0, 160.0];
+    extend_level_shape(&mut bsp, bounds).unwrap();
+    assert!(bsp.validate(Surface::ALL.len()).is_empty());
+    assert_eq!(structure_mopp(&bsp).unwrap(), structure_mopp(&before).unwrap());
+    let points = bsp.vertices.split_off(before.vertices.len());
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0].point, [-32.0, -224.0, -32.0]);
+    assert_eq!(points[1].point, [1312.0, 224.0, 160.0]);
+    assert_eq!(bsp, before);
+    assert!(extend_level_shape(&mut Default::default(), bounds).is_err());
+}
+
+#[test]
 fn the_collision_compiles() {
     let l = layout();
     let mesh = Mesh::build(&l);

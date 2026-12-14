@@ -508,6 +508,26 @@ pub fn world_box(mesh: [f32; 6], volume: Option<[f32; 6]>) -> Result<[f32; 6]> {
     Ok(bounds)
 }
 
+/// The level shape constructor (0x1eed40) takes its AABB from every
+/// collision vertex, independently of the world's sbsp bounds. Give it
+/// the play volume too, so bodies over live ground pair with the level.
+/// No edge references these points, so they add no faces or MOPP keys.
+pub(super) fn extend_level_shape(bsp: &mut tags::collision::Bsp, bounds: [f32; 6]) -> Result<()> {
+    if bsp.edges.is_empty() || bsp.vertices.len() > u16::MAX as usize - 2 {
+        return Err(Error::Build(format!(
+            "the play volume needs a collision edge and two spare vertices ({} edges, {} vertices)",
+            bsp.edges.len(),
+            bsp.vertices.len()
+        )));
+    }
+    let [x0, x1, y0, y1, z0, z1] = bounds;
+    for point in [[x0, y0, z0], [x1, y1, z1]] {
+        // The format requires a valid edge index even on an unused point.
+        bsp.vertices.push(tags::collision::Vertex { point, edge: 0 });
+    }
+    Ok(())
+}
+
 /// Adds the stage's own tags to `set` (module docs). `set` holds the
 /// base's tags, the scenario and placeholders for `keys.sbsp` and
 /// `keys.ltmp`.
@@ -621,7 +641,7 @@ pub fn install_with(
         }
     }
 
-    let bsp = match brushed {
+    let mut bsp = match brushed {
         Some(b) => b.collision.clone(),
         None => mesh.collision()?.bsp,
     };
@@ -666,6 +686,9 @@ pub fn install_with(
     }
     let materials: Vec<usize> = (0..shader_ids.len()).collect();
     let bounds = world_box(mesh.bounds(), volume)?;
+    if volume.is_some() {
+        extend_level_shape(&mut bsp, bounds)?;
+    }
     let sound = Sound::default();
     let visibility = Visibility::default();
     let structure = Structure {

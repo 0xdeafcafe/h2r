@@ -414,6 +414,13 @@ A map without the three fields builds and keys as it does without them (`the_oth
 
 Why a volume. The collision BSP's space outside the brushes is open leaves of the map's one cluster (`collision_build`), so a point off the built faces has a location. Havok's world is the structure's world box (`sbsp +0x1ec`) grown by 64 u, and a body that leaves it is deleted (E, [geometry.md](../../games/h3/geometry.md#world-bounds)). Without a volume that box is the faces' box and 1 u (`WORLD_MARGIN`): on `empty` a body lives within about 75 u of the origin.
 
+The fixed level body has its own bounds. Havok reads the extrema of the
+collision vertices at `0x1eed40`. For a template with a volume,
+`content_kit::stage::kit::extend_level_shape` adds the two opposite
+corners of the joined box as vertices. No edge uses them. A body over a
+live patch can then pair with the level anywhere in the volume, with no
+extra floor or walls in the collision mesh.
+
 Incursion's volume, lattice cells of 32 u with the pad at the origin:
 
 | Axis | Volume | Cells | Bodies live to |
