@@ -45,6 +45,8 @@ pub mod content;
 pub mod extra;
 #[cfg(feature = "halo1")]
 pub mod halo1;
+#[cfg(feature = "halo1")]
+pub mod halo2_tags;
 #[cfg(feature = "machine")]
 pub mod lifted;
 #[cfg(feature = "machine")]

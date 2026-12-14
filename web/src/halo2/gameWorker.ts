@@ -434,7 +434,10 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
       t = performance.now();
       const code = m.h2rt_halo1_import();
       const text = decoder.decode(result(m));
-      if (code === 0) log(`${text} in ${seconds(t)}`);
+      if (code === 0) {
+        log(`${text} in ${seconds(t)}`);
+        post({ kind: "notice", text });
+      }
       else if (code === 1) post({ kind: "notice", text });
     }
   }

@@ -6,7 +6,7 @@ from scratch and the asset catalogue. Proven offline on the owner's disc
 converter assembles its levels from the repository
 (`crates/games/h1-convert/src/scratch.rs`), and the builder's open points are in
 [map-builder.md](../map/map-builder.md), "Not verified".
-Code: `crates/formats/tags/src/repo.rs` (the data side: tag, file format, store), `crates/formats/tag-repo-build` (the builder side: `build.rs`, `extract.rs`, `compile.rs`, `laid.rs`), `crates/formats/tags/src/repo/skeleton.rs` (skeletons and extent tables), `crates/formats/tag-repo-build/src/normal.rs` (normal forms), `crates/formats/tag-repo-build/src/catalogue.rs` (the asset catalogue), `crates/formats/tags/src/schema/hash.rs` (layout hashes). Switch: none.
+Code: `crates/formats/tags/src/repo.rs` (the data side: tag, file format, store), `crates/formats/tag-repo-build` (the builder side: `build.rs`, `extract.rs`, `drive.rs`, `compile.rs`, `laid.rs`), `crates/formats/tags/src/repo/skeleton.rs` (skeletons and extent tables), `crates/formats/tag-repo-build/src/normal.rs` (normal forms), `crates/formats/tag-repo-build/src/catalogue.rs` (the asset catalogue), `crates/formats/tags/src/schema/hash.rs` (layout hashes). Switch: none.
 Evidence labels are those of
 [map-format.md](../map/map-format.md): **V** checked on the owner's disc, **Design**
 an implementation choice.
@@ -184,6 +184,8 @@ tags from many maps, the per-map couplings (below, "Open") decide which
 variant is right.
 
 ## Extraction (`h2 tags extract`)
+
+`tag_repo_build::drive::extract` is the driver: it takes the maps of a disc as readers (`MapInfo`, an `open` closure), puts the shared caches first, plans against the store (`plan_sets`) and runs `update`. `h2 tags extract` feeds it the files of an image opened by path; the browser feeds it the maps of the page's Halo 2 disc ([web-content.md](../../apps/web-runtime/web-content.md), "Halo 2's tags").
 
 ```sh
 h2 tags extract disc/halo2.iso [--out ~/h2-data/tags] [--maps lockout,01a_tutorial] [--verify] [--update]
