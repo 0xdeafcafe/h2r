@@ -874,7 +874,7 @@ impl Collider {
                     self.polys.remove(drop);
                     self.retries += 1;
                 }
-                Err(e) => return Err(Error::Build(format!("collision does not compile: {e}"))),
+                Err(e) => return Err(compile_error(&e)),
             }
         }
     }
@@ -894,6 +894,18 @@ impl Collider {
             problems,
         }
     }
+}
+
+/// The build error for a collision that does not compile; past a limit,
+/// with what the user can do about it.
+fn compile_error(e: &collision_build::Error) -> Error {
+    let hint = match e {
+        collision_build::Error::TooBig { .. } => {
+            "; the collision of a structure holds no more: name detail materials with `!` (drawn only) and add simpler faces named with `@` (collision only)"
+        }
+        _ => "",
+    };
+    Error::Build(format!("collision does not compile: {e}{hint}"))
 }
 
 /// The mean of `points`.
