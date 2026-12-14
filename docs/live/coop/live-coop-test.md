@@ -39,7 +39,8 @@ It:
    one import with each other and with the main game. A folder already
    copied into a game's data is left alone and named; remove it to share.
    `--own-data` gives each game its own imports instead (about 100 GB a
-   game with `--extras` and Halo 3 on the disc).
+   game with `--extras` and Halo 3 on the disc). A run of Halo 1 or Halo 2 sets
+   `H2_HALO3=0` in every game, so it never imports Halo 3.
 4. Once the host is at its main menu (it asks the host's agent socket:
    `session.wait {"phase":"menu","map_ticks":60}`, up to 10 minutes),
    prints one line saying what to press next, for example:

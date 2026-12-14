@@ -367,6 +367,11 @@ pub fn plan(opts: &Opts, server: &str, ip: Ipv4Addr, sockets: &Path) -> Vec<Game
             if opts.drive {
                 env.push(("H2_UI_WATCH".into(), "1".into()));
             }
+            if opts.game != Title::Halo3 {
+                // Halo 3's import is the largest by far; a run of another
+                // game has no use for it.
+                env.push(("H2_HALO3".into(), "0".into()));
+            }
             if host && tags.len() > 2 {
                 // Past two players the host's co-op limit must let them in
                 // (coop.max_players); guests take the host's limit.
