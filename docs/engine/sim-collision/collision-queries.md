@@ -204,15 +204,16 @@ runs inline from its two callers with the return address pushed and popped.
 ### Volume search
 
 For the private sphere-contact result at `0x16a994`, the volume query
-can reject a distant object before calling `0x16a280`.
-`queries/volume_query/bounds.rs` tests the live collision sphere at body
-`+0x40` against the widened search sphere in the instruction order at
-`0x16a2cd`. Only a strict separation with the MXCSR precision flag
-already set skips a call. The filter can bypass the arithmetic that sets it.
+can reject an out-of-reach instance before calling `0x16a0a0` and a distant
+object before calling `0x16a280`. `queries/volume_query/bounds.rs` tests the
+live sphere (placement `+0x3c`, body `+0x40`) against the widened search
+sphere in the instruction order at `0x16a0f3` and `0x16a2cd`. Only a strict
+separation with the MXCSR precision flag already set skips a call. A filter
+(`0x1689b0`, `0x168a10`) can bypass the arithmetic that sets it.
 
-The loop still marks each visited object and follows the cluster list in order.
-A sibling at body `+0xc`, an unsupported float environment or an unreadable
-bound sends the object through the full call.
+Both loops still mark each visited key and follow the cluster's lists in
+order. An unsupported float environment or an unreadable bound sends the
+instance or object through the full call, as does a sibling at body `+0xc`.
 The caller consumes the volume records and discards the rejected call's
 volatile registers and stack scratch.
 

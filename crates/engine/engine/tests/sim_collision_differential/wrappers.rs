@@ -445,3 +445,102 @@ fn compare_relaxed<'a>(
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
     }
 }
+
+/// The private contact query omits `0x16a0a0` for instances its sphere
+/// cannot reach. The volume query resumes at its first instance key
+/// (`0x16a62b`, `edi` before it) and runs to sphere contact's return site:
+/// the registers and every byte outside the dead stack below the volume
+/// query's frame match the lifted loop, which calls every new key.
+#[test]
+fn volume_query_skips_instances_out_of_reach() {
+    const RESUME: u32 = 0x0016_a62b;
+    const CONTACT_RETURN: u32 = 0x0016_a994;
+    const CLUSTER_TEST: u32 = 0x0016_a0a0;
+    const PLACEMENTS: u32 = 0x006a_0000;
+    const KEYS: u32 = 0x006b_8000;
+    with_oracle("collision volume query instance reach", |oracle, image| {
+        let entry = STACK - 0x1_0000;
+        let low = entry - 0x1018 - 16;
+        let out = entry + 0x24 + 0x168;
+        for mxcsr in [0x1fa0u32, 0x1f80] {
+            let mut m = world(image, false);
+            super::instance::populate_instance_cluster(&mut m, 1.);
+            put_vector(&mut m, START, [3., 5., 2.]);
+            // Overlapping, far, tangent, unordered, far.
+            let centres = [[3., 5., 2.], [30., 5., 2.], [5., 5., 2.], [f32::NAN, 5., 2.], [3., 5., -30.]];
+            let first: Vec<u8> = (0..0x58).map(|i| m.get(PLACEMENTS + i)).collect();
+            for (k, centre) in centres.into_iter().enumerate() {
+                let at = PLACEMENTS + 0x58 * k as u32;
+                m.store(at, &first);
+                put_vector(&mut m, at + 0x3c, centre);
+                m.float(at + 0x48, 1.);
+            }
+            let keys = [1u16, 0, 4, 2, 0, 3, 1];
+            for (i, key) in keys.into_iter().enumerate() {
+                m.store(KEYS + 2 * i as u32, &key.to_le_bytes());
+                m.word(0x004e_7c20 + 4 * u32::from(key), 0);
+            }
+            m.word(CLUSTERS + 0x98, keys.len() as u32);
+            m.word(CLUSTERS + 0x9c, KEYS);
+            m.word(0x004e_7c1c, 7);
+            for (i, saved) in [0x1111_0001u32, 0x2222_0002, 0x3333_0003, 0x4444_0004].into_iter().enumerate() {
+                m.word(low + 4 * i as u32, saved);
+            }
+            m.word(low + 0x10, 0);
+            m.word(low + 0x14, 0);
+            m.word(low + 0xc24, 1);
+            m.word(entry, CONTACT_RETURN);
+            for (i, v) in [4, START, 1.0f32.to_bits(), u32::MAX, u32::MAX, u32::MAX, u32::MAX, out].into_iter().enumerate() {
+                m.word(entry + 4 + 4 * i as u32, v);
+            }
+            m.store(out, &[0; 8]);
+            let mut c = entry_cpu(&mut Rng(0x16a0_a001), RESUME);
+            (c.esp, c.ebx, c.esi, c.edi) = (low, 4, CLUSTERS, u32::MAX);
+            c.mxcsr = mxcsr;
+            c.x87.control = 0x027f;
+            c.x87.tag = 0xffff;
+            let case = format!("instance reach mxcsr {mxcsr:#x}");
+
+            let (mut guest, mut gm, mut calls) = (ir_cpu(&c), m.clone(), 0);
+            let mut pc = RESUME;
+            while pc != CONTACT_RETURN {
+                calls += u32::from(pc == CLUSTER_TEST);
+                guest.eip = pc;
+                oracle.prime(pc);
+                pc = interp::step(&mut guest, &mut gm, &oracle.cache[&pc])
+                    .unwrap_or_else(|e| panic!("{case} guest at {pc:#x}: {e:?}"))
+                    .target();
+            }
+
+            let (mut got, mut nm, mut native_calls) = (ir_cpu(&c), m.clone(), 0);
+            let mut pc = RESUME;
+            while pc != CONTACT_RETURN {
+                if pc == RESUME || volume_query::SITES.contains(&pc) {
+                    let mut abi = lifted::cpu::from_interp(&got);
+                    let transfer = volume_query::run(&mut abi, &mut nm, pc)
+                        .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
+                    got = lifted::cpu::to_interp(&abi);
+                    pc = transfer.target_pc;
+                    continue;
+                }
+                native_calls += u32::from(pc == CLUSTER_TEST);
+                got.eip = pc;
+                oracle.prime(pc);
+                pc = interp::step(&mut got, &mut nm, &oracle.cache[&pc])
+                    .unwrap_or_else(|e| panic!("{case} at {pc:#x}: {e:?}"))
+                    .target();
+            }
+
+            assert_eq!(got.gpr, guest.gpr, "{case}: registers");
+            assert_eq!(got.eflags, guest.eflags, "{case}: flags");
+            assert_eq!(got.mxcsr, guest.mxcsr, "{case}: MXCSR");
+            for p in nm.touched(&gm, low, (low - 0x8000, low)) {
+                assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
+            }
+            assert_eq!(calls, 5, "{case}: one retail call for each new key");
+            // PE clear keeps every call.
+            let expected = if mxcsr == 0x1fa0 { 3 } else { 5 };
+            assert_eq!(native_calls, expected, "{case}: native calls");
+        }
+    });
+}
