@@ -48,7 +48,13 @@ A second collision layout gets `@bsp` with slots or `@solid` without them. A sec
 
 Identical exports share a tag. Different bytes at the same key and layout remain a reported loss.
 
-On Last Resort, `house_gate_control.ctrl`, `house_gate.mach` and `zan_barricade.mach` use position group 0, `gate`. Its initial value is zero and it can change only once. The big wheel has its own position group.
+On Last Resort, `house_gate_control.ctrl`, `house_gate.mach` and `zan_barricade.mach` use position group 0, `gate`. Its initial value is zero and it can change only once.
+
+The turbine (`big_wheel.mach`, machine slot 0) has no power or position
+group. Its cycling gear uses the shared machine update at 0.04 turns per
+second under full power. The `device:position` overlay rotates the
+`wheel` node through four quarter turns. The [Last Resort check](sandbox-audit.md)
+verifies travel and the node’s orientation.
 
 ### Render models
 
@@ -206,6 +212,7 @@ flowchart LR
 | A stored Halo 3 part is left out of the layer-15 walk and drawn by the family | `sky::load`, `sky::draw_h3` |
 | Depth clamped to the far plane (`w_clip` clamp on), as Halo 2's sky (`0x0004c690`) | `h3::objects::sky_view` |
 | Blend by the material's mode (`world::blend_state`); an opaque part writes depth, a blended one does not; opaque parts first | `h3::objects::sky_states`, `H3Objects::encode` |
+| Opaque sky surfaces below the fullscreen sky depth use the live low-sky colour after exposure, keeping their depth for occlusion | `h3::objects::object_frame`, `standard.wgsl` |
 | A vertex with colour is lit by it: `albedo * colour + self-illumination`, no 1/pi, no diffuse coefficient (`vertex_color_lighting`, entry point 14) | `standard.wgsl`, `h3::reference::vertex_colour_lit` |
 | A vertex without (Valhalla's mesh 6, the far mountains) is lit by the level's probe at the sky's origin | `sky::draw_h3` (**S**) |
 | A Halo 3 sky draws after Halo 2's fog screen pass, unfogged: Halo 3 fogs it by its own atmosphere alone | `sky::halo1_sky` ([retire-d3d-r5.md](../../graphics/retire-d3d-r5.md#the-sky-and-the-fog)) |
