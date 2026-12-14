@@ -25,7 +25,7 @@ fn the_water_reads_the_ripple_buffer_behind_its_gate() {
     for needle in ["ripple_window", "ripple_slope", "ripple_uv(", "ripple_on()"] {
         assert!(water.contains(needle), "{needle}");
     }
-    let source = super::super::source(&super::super::Light { wgsl: String::new(), entries: Vec::new(), view_bytes: 0 });
+    let source = super::super::source(&super::super::Light { wgsl: String::new(), entries: Vec::new(), view_bytes: 0, sun: None });
     assert!(source.contains(WARP_WGSL));
 }
 
