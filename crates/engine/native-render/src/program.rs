@@ -197,6 +197,9 @@ pub struct MaterialProgram {
     /// The vertex uniforms but for the view's constants, surface and depth.
     pub vertex: VertexUniforms,
     pub pixel: PixelUniforms,
+    /// The final combiner's C0 follows the sky on a registered, unlit
+    /// transparent layer. Written after sampling the material's animation.
+    pub(crate) sky_modulated: bool,
     /// Required world streams. Bits 0..6 name [`INPUTS`]; a per-vertex
     /// lighting program that reads v6 requires [`crate::world::BAKED_COLOR_INPUT`].
     pub inputs: u16,
@@ -454,6 +457,7 @@ fn compile_with_sun(
         signed: t.signed,
         vertex: t.vertex,
         pixel: t.pixel,
+        sky_modulated: false,
         inputs: t.inputs,
         def: t.def,
         pixel_options: t.pixel_options,

@@ -362,12 +362,24 @@ fn light_class(
     if let Some(class) = placed {
         return Ok(class);
     }
+    // A level can provide the body's light without a native lightmap
+    // group. The frame path must select the same record-reading program
+    // as an unplaced model under an active group. Class 3 can bind the
+    // same vertex shader but no object lighting inputs at all.
+    let level_lit = published.is_some() && engine::render::level_light::claimed().is_some();
+    unplaced_class(m, lighting, level_lit)
+}
+
+fn unplaced_class(m: &dyn GuestMemory, lighting: u32, level_lit: bool) -> Result<u32> {
     if lighting == 0 {
         return Ok(3);
     }
     let owner = m.u32(lighting)?;
     if owner == NONE {
         return Ok(3);
+    }
+    if level_lit {
+        return Ok(2);
     }
     let body = Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, owner)?;
     Ok(if m.u8(at(body, 7)?)? & 1 != 0 { 2 } else { 3 })
@@ -593,6 +605,30 @@ mod tests {
     }
 
     const PLACED_MODEL: u32 = 0x0030_0030;
+
+    #[test]
+    fn a_level_probe_selects_the_lit_model_program_without_a_native_group() {
+        const LIGHT: u32 = 0x10000;
+        const POOL: u32 = 0x11000;
+        const SLOTS: u32 = 0x12000;
+        const BODY: u32 = 0x13000;
+        let mut mem = FakeGuest::new();
+        mem.put_u32(LIGHT, 0xe305_0000)
+            .put_u32(OBJECTS, POOL)
+            .put_u32(POOL + 0x24, 12)
+            .put_u32(POOL + 0x38, 1)
+            .put_u32(POOL + 0x44, SLOTS)
+            .put_u16(SLOTS, 0xe305)
+            .put_u32(SLOTS + 8, BODY)
+            .put_u8(BODY + 7, 0);
+        assert_eq!(unplaced_class(&mem, LIGHT, false), Ok(3));
+        assert_eq!(unplaced_class(&mem, LIGHT, true), Ok(2));
+        mem.put_u8(BODY + 7, 1);
+        assert_eq!(unplaced_class(&mem, LIGHT, false), Ok(2));
+        mem.put_u32(LIGHT, NONE);
+        assert_eq!(unplaced_class(&mem, LIGHT, true), Ok(3));
+        assert_eq!(unplaced_class(&mem, 0, true), Ok(3));
+    }
 
     #[test]
     fn a_model_in_its_placements_resident_block_is_lightmapped() {
