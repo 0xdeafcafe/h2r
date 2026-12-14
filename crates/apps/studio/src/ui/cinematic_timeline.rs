@@ -8,19 +8,19 @@
 //! a call by where it was grabbed (snapping its start to the other items'
 //! edges and the ruler) or a shot's right edge (its length). Ctrl or
 //! Cmd and the wheel zoom about the pointer; Shift and the wheel, the
-//! side wheel or the middle button pan. The toolbar plays the cutscene in
-//! Studio, follows its camera in the Scene viewport, possesses and
-//! records an actor in the paired game, and opens the main menu's
-//! flythrough.
+//! side wheel or the middle button pan. [`scene_verbs`] opens the main
+//! menu's flythrough and shows the possessed actor and its take; the
+//! page's transport plays, follows and zooms.
 //!
-//! The panel reads `&App` and pushes [`CinematicAction`]s; the geometry
-//! is [`timeline::View`]'s, so the tests read it without a window.
+//! The page (`super::cinematics::document`) reads `&App` and pushes
+//! [`CinematicAction`]s; the geometry is [`timeline::View`]'s, so the
+//! tests read it without a window.
 use dear_imgui_rs::{DrawListMut, Key, MouseButton, MouseCursor, Ui};
 use scenario_edit::{BlockKind, Role};
 
 use crate::app::cinematics::set_piece::edit::CutStyle;
 use crate::app::cinematics::timeline::{self, Item, Kind, Target, Track, View};
-use crate::app::cinematics::{CinematicAction, CinematicsTool, MENU_SCRIPT, Row};
+use crate::app::cinematics::{CinematicAction, CinematicsTool, MENU_SCRIPT};
 use crate::app::{Action, App, Selection};
 use crate::theme;
 
@@ -161,20 +161,6 @@ pub fn level_row(y: f32, first: f32, level: usize) -> [f32; 2] {
         0 => [y, first],
         n => [y + first + STACK * (n - 1) as f32, STACK],
     }
-}
-
-/// The timeline, when the shown cutscene reads as a set piece. `false`
-/// leaves the panel to draw its plain timeline.
-pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
-    let tool = &app.cinematics;
-    let (Some(row), Some(tracks)) = (tool.row(), app.cinematic_tracks()) else {
-        return false;
-    };
-    pump(ui, tool, actions);
-    toolbar(ui, app, tool, row, actions);
-    canvas(ui, app, &tracks, actions);
-    inspector(ui, app, tool, &tracks, actions);
-    true
 }
 
 /// What each frame owes the document: a playing preview moves the
@@ -327,38 +313,14 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
     curves_ui::editor(ui, app, tracks, &geo, actions);
 }
 
-/// Play, follow, snap, zoom, the main menu, and possession.
-fn toolbar(ui: &Ui, app: &App, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) {
-    let playing = tool.preview.is_some();
-    if controls::action(ui, if playing { "Pause" } else { "Preview" }, "tl-preview") {
-        actions.push(Action::Cinematic(CinematicAction::Preview(!playing)));
-    }
-    ui.set_item_tooltip(if row.kind == "continuous" {
-        "Play it here from the playhead, looping as the game loops it"
-    } else {
-        "Play it here from the playhead: the playhead moves in real time"
-    });
-    ui.same_line();
-    let mut follow = tool.follow;
-    if theme::checkbox(ui, "Follow camera##tl-follow", &mut follow) {
-        actions.push(Action::Cinematic(CinematicAction::Follow(follow)));
-    }
-    ui.set_item_tooltip("The Scene viewport looks through the playhead's camera");
-    ui.same_line();
-    let mut snap = tool.view.snap;
-    if theme::checkbox(ui, "Snap##tl-snap", &mut snap) {
-        actions.push(Action::Cinematic(CinematicAction::View(View { snap, ..tool.view })));
-    }
-    ui.set_item_tooltip("Drags land on other items' edges and the ruler's ticks");
-    ui.same_line();
-    if controls::ghost(ui, "Fit", "tl-fit") {
-        // A zero zoom fits on the next frame, at the width there.
-        actions.push(Action::Cinematic(CinematicAction::View(View { zoom: 0.0, pan: 0.0, ..tool.view })));
-    }
-    ui.set_item_tooltip("Show the whole cutscene");
-    ui.same_line();
-    let on_menu = row.name.eq_ignore_ascii_case(MENU_SCRIPT);
-    if !on_menu {
+/// The main menu's flythrough (open it, or on it pin its props) and the
+/// possessed actor and its take, for the page's outline.
+pub(super) fn scene_verbs(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let tool = &app.cinematics;
+    let Some(row) = tool.row() else {
+        return;
+    };
+    if !row.name.eq_ignore_ascii_case(MENU_SCRIPT) {
         if controls::ghost(ui, "Main menu", "tl-menu") {
             actions.push(Action::Cinematic(CinematicAction::OpenMenu));
         }
@@ -373,7 +335,6 @@ fn toolbar(ui: &Ui, app: &App, tool: &CinematicsTool, row: &Row, actions: &mut V
         }
     }
     // Possession and the take.
-    ui.same_line();
     match (&tool.possessed, &tool.take) {
         (Some(p), None) => {
             ui.text_colored(LIVE, format!("\u{2022} {}", p.actor));

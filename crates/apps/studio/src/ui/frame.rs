@@ -1062,14 +1062,6 @@ impl Studio {
         }
     }
 
-    fn cinematic_request(&mut self, request: Option<super::cinematics::GameRequest>) {
-        use crate::play::pair::Request;
-        match request {
-            Some(super::cinematics::GameRequest::Start) => self.play.play.request(Request::Play),
-            None => {}
-        }
-    }
-
     fn link_body(
         &mut self,
         ui: &Ui,
@@ -1194,15 +1186,22 @@ impl Studio {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
                 window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list));
             }
-            (Address::Other { kind, rest }, _) if kind == "cine" && rest == "drafts" => {
-                let window = pinned(ui.window("Cinematic drafts###bench-cinematic-drafts"), r, WindowFlags::empty());
-                window.build(|| super::cinematic_drafts::draw(ui, app, actions));
-            }
-            (Address::Other { kind, .. }, _) if kind == "cine" => {
-                app.sync_cinematics();
-                let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
-                let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
-                self.cinematic_request(request);
+            // A cutscene and the drafts are the Cinematics page's: the
+            // panel has that one UI (docs/apps/studio/cinematics.md).
+            (Address::Other { kind, rest }, _) if kind == "cine" => {
+                let window = pinned(ui.window("Cinematics###bench-cine"), r, WindowFlags::empty());
+                window.build(|| {
+                    theme::empty_card(ui, &self.fonts, "Cutscenes open on the Cinematics page", || {
+                        if controls::action(ui, "Open Cinematics", "bench-cine-open") {
+                            if let Some((_, name)) = rest.split_once('/') {
+                                actions.push(Action::Cinematic(crate::app::cinematics::CinematicAction::Select(
+                                    name.to_owned(),
+                                )));
+                            }
+                            app.choose_level_tab(crate::app::level_tab::LevelTab::Cinematics);
+                        }
+                    });
+                });
             }
             (Address::Other { kind, .. }, _) if kind == "pkg" || kind == "patch" => {
                 let dialogs = self.dialogs;
