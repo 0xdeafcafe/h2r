@@ -366,7 +366,8 @@ pub struct SelfIllum {
     /// `channel_b` then `channel_c` (`color` is `channel_a`).
     pub colors: [[f32; 4]; 2],
     /// The glow's scalars: a plasma's `thinness_medium`, `thinness_wide`,
-    /// `thinness_sharp`; a multilayer's `layer_depth`, `layer_contrast`,
+    /// `thinness_sharp`, luminance mask flag (1 reads red, 0 alpha).
+    /// A multilayer's `layer_depth`, `layer_contrast`,
     /// `layers_of_4`, `texcoord_aspect_ratio`, `depth_darken`.
     pub scalars: [f32; 8],
     /// The animated parameters that move ([`Ramp`]s): the map's translation
@@ -980,8 +981,8 @@ pub struct Halo3Shader {
     pub overlay: Option<Overlay>,
     /// The halogram's `warp=from_texture`.
     pub warp: Option<Warp>,
-    /// A waterfall's scrolling layers: the translation x and y ramps of
-    /// `waterfall_layer0`, `waterfall_layer1` and `waterfall_layer2`.
+    /// Translation x and y ramps for the detail, second and third maps,
+    /// including the three layers of a waterfall.
     pub scroll: Option<[Ramp; 6]>,
 }
 

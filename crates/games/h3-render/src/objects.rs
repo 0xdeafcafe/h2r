@@ -964,7 +964,6 @@ fn colour_sky(s: &h3_tags::shader::Halo3Shader, vertices: &[ObjectVertex], indic
         && s.parallax.is_none()
         && s.warp.is_none()
         && s.overlay.is_none()
-        && s.scroll.is_none()
         && s.self_illum.as_ref().is_none_or(|i| i.glow == Glow::Map && i.times_diffuse.is_none())
         && matches!(s.albedo, Albedo::Default | Albedo::ConstantColor | Albedo::DetailBlend
             | Albedo::TwoDetailOverlay | Albedo::TwoDetailBlackPoint | Albedo::ThreeDetailBlend)
@@ -1757,6 +1756,8 @@ mod tests {
         let coloured = ObjectVertex { colour: [1.0; 4], ..Default::default() };
         let vertices = [coloured, coloured, coloured, ObjectVertex::default()];
         let mut shader = Halo3Shader { albedo: Albedo::TwoDetailOverlay, ..Default::default() };
+        assert!(colour_sky(&shader, &vertices, &[0, 1, 2]));
+        shader.scroll = Some([[0.0, -1.0, 22.0]; 6]);
         assert!(colour_sky(&shader, &vertices, &[0, 1, 2]));
         assert!(!colour_sky(&shader, &vertices, &[0, 1, 3]));
         shader.fresnel = Some([0.0; 3]);

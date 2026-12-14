@@ -1855,6 +1855,12 @@ fn load_ready(
     // Both conversions use the same lightmap writer and carry its h1lm
     // word. The installed family knows which surfaces actually read a cube.
     let material_probes_only = !h3_looks.is_empty();
+    if material_probes_only {
+        let pages = h3_looks.values().filter(|l| l.shader.page.is_some()).count();
+        let vertex = h3_looks.values().filter(|l| l.shader.per_vertex).count();
+        let phong = h3_looks.values().filter(|l| l.shader.phong.is_some()).count();
+        logging::info!(target: "native_world", "{} BSP {}: {} Halo 3 materials ({pages} page, {vertex} vertex, {phong} two-lobe Phong)", key.map, key.index, h3_looks.len());
+    }
     let h3_bundle = if h3_looks.is_empty() { None } else { halo3_import(key, checksum).map(Arc::new) };
     if h3_bundle.is_none() && !h3_looks.is_empty() {
         logging::info!(target: "native_world", "{} BSP {}: no halo 3 lightmap bundle for structure {checksum:#010x}; halo 3 materials draw in white light", key.map, key.index);
@@ -2058,7 +2064,9 @@ fn load_ready(
         }
         // No bundle of ours drawn: Lighting Dynamic draws the live sky term
         // and no baked page in the world; the objects take retail's path.
-        if let Some(sky) = &light.sky {
+        // The Halo 2 lightmap arm has no work on a world drawn entirely
+        // through imported materials. Those shaders handle their own sun.
+        if let Some(sky) = &light.sky && !(material_probes_only && native.is_empty()) {
             // The no-bake path's sun: the one the level's sky names
             // (dynamic-live-gi.md, "No bake"); with none, the sky term alone.
             if light.sky_sun.is_none() {
