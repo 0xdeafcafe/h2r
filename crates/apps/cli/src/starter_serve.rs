@@ -109,7 +109,15 @@ pub fn variant() -> Result<GameVariant> {
 pub fn write_variant(name: &str, dir: &Path) -> Result<PathBuf> {
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let file = dir.join(variant_file(name));
-    std::fs::write(&file, variants::portable::export(&variant()?))
+    let mut v = variant()?;
+    if name == INCURSION {
+        // Defenders join the opposite team in play. No friendly fire,
+        // unlimited lives for the driver and no automatic match end.
+        for (setting, value) in [(91, 1), (24, 0), (16, 0)] {
+            v.set(SettingId(setting), value).map_err(|e| anyhow!("Incursion setting {setting}: {e}"))?;
+        }
+    }
+    std::fs::write(&file, variants::portable::export(&v))
         .with_context(|| format!("writing {}", file.display()))?;
     Ok(file)
 }
@@ -290,6 +298,10 @@ mod tests {
         assert_eq!(v.game_type(), GameType::Slayer);
         assert_eq!(v.get(SettingId(TIME_LIMIT)), Some(0), "no time limit");
         assert_eq!(v.get(GameType::Slayer.score_setting().unwrap()), Some(0), "no score to win");
+        assert_eq!(v.get(SettingId(91)), Some(1), "team play");
+        assert_eq!(v.get(SettingId(24)), Some(0), "no friendly fire");
+        assert_eq!(v.get(SettingId(16)), Some(0), "unlimited lives");
+        assert_eq!(variant().unwrap().get(SettingId(91)), Some(0), "the range stays solo");
         // The stock Slayer record ends on a time limit.
         let stock = GameVariant::stock(GameType::Slayer).unwrap();
         assert_ne!(stock.get(SettingId(TIME_LIMIT)), Some(0));

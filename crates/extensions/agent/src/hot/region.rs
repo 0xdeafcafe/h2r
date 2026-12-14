@@ -15,6 +15,30 @@ use serde_json::{Value, json};
 use super::{Stages, WithGuest, instances, invalid, patches, permit, with};
 use crate::{Access, Agent, ConnId};
 
+/// The authored scenario, including the path form from a map load.
+pub fn is_incursion(map: Option<&str>) -> bool {
+    let name = map
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    name.eq_ignore_ascii_case("incursion") || name.eq_ignore_ascii_case("incursion.map")
+}
+
+/// A host can have phantom peers without a second human. Count them
+/// only after checking the live membership, including unseated peers.
+pub fn solo(g: &dyn guest_layout::GuestMemory, session: &SessionView) -> bool {
+    use bots::phantom::session::{host_session, solo_host};
+    match session.kind {
+        SessionKind::Local => session.peers.is_none_or(|n| n <= 1),
+        SessionKind::MpHost => {
+            session.peers.is_some()
+                && host_session(g).is_ok_and(|s| solo_host(g, s).unwrap_or(false))
+        }
+        _ => false,
+    }
+}
+
 fn authorize(
     p: &Value,
     epoch: u64,
@@ -33,14 +57,7 @@ fn authorize(
             _ => false,
         };
     permit(session, p, epoch)?;
-    let name = map
-        .unwrap_or_default()
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default();
-    if !local
-        || !(name.eq_ignore_ascii_case("incursion") || name.eq_ignore_ascii_case("incursion.map"))
-    {
+    if !local || !is_incursion(map) {
         return Err(RpcError::new(
             code::INVALID_REQUEST,
             "world.region.set requires a local Incursion game",
@@ -217,12 +234,23 @@ pub(super) fn add_methods<S>(
     agent.refuse_while_loading(method::WORLD_REGION_SET);
     agent.add_game_method(method::WORLD_REGION_SET, Access::Act, move |p, ctx| {
         with(&g, |g| {
+            let mut session = probe(g, ctx);
+            if !solo(g, &session) {
+                return Err(RpcError::new(
+                    code::INVALID_REQUEST,
+                    "Incursion requires a solo host",
+                ));
+            }
+            if session.kind == SessionKind::MpHost {
+                // The only peer needing edit confirmation is this console.
+                session.peers = Some(1);
+            }
             authorize(
                 &p,
                 ctx.epoch,
                 ctx.at.map.as_deref(),
                 ctx.at.boundary,
-                probe(g, ctx),
+                session,
                 ctx.live_session.is_some_and(|live| live(g)),
             )
         })?;

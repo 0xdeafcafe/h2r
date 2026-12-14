@@ -39,6 +39,19 @@ pub fn register() {
     handle().publish(kit::hidden());
 }
 
+/// The Incursion host owns the objective panel on its unscripted private
+/// variant. It uses the same meter and world mark as a rules objective.
+pub fn incursion(text: &str, at: [f32; 3], metres: Option<u16>, meter: Option<(i32, i32)>) {
+    let h = handle();
+    h.publish(kit::values(&View {
+        text: Some(text.to_owned()),
+        marks: vec![Mark { kind: MarkKind::Attack, metres }],
+        meter,
+        ..View::default()
+    }));
+    h.navpoint_at(kit::NAVS[0], Some(at));
+}
+
 /// Hides the HUD for every local user.
 pub fn clear() {
     let h = handle();

@@ -964,8 +964,19 @@ pub(crate) fn run_with_theater(
     // from the disc, served through H2_MAP_DIR and booted as its base's
     // level, with no time limit or score to win unless a variant is given.
     if let Some((name, _)) = &mut requested {
+        // Lab --serve adds --endless. This is already Incursion's default,
+        // so preserve the authored team variant and its private host.
+        if name.trim().eq_ignore_ascii_case(crate::starter_serve::INCURSION)
+            && game_variant.is_none() && variant_flags.name.is_none() && variant_flags.time_limit.is_none() {
+            variant_flags.endless = false;
+        }
         let want_variant = game_variant.is_none() && !variant_flags.is_set();
         if let Some(p) = crate::starter_serve::prepare_level("play", name, &disc, &data, want_variant)? {
+            // Incursion retains the control pad and one human. Its defenders
+            // join the private host in play, when the Director calls them.
+            if want_variant && editor_bots.is_none() && name.trim().eq_ignore_ascii_case(crate::starter_serve::INCURSION) {
+                boot::editor_bots::request_incursion().map_err(anyhow::Error::msg)?;
+            }
             *name = p.level;
             game_variant = game_variant.or(p.variant);
         }

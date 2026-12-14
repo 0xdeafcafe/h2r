@@ -383,9 +383,13 @@ pub fn add_edit_methods(
                 cached_file = Some((ctx.epoch, file(g)));
             }
             let idx = hot_tags::index::index(g).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+            let session = probe(g,ctx);
+            let incursion_local = region::is_incursion(ctx.at.map.as_deref())
+                && session.writes && !ctx.live_session.is_some_and(|live| live(g))
+                && region::solo(g, &session);
             let mut reply = json!({"at":ctx.at,"name":ctx.at.map,"file":cached_file.as_ref().and_then(|(_, file)| file.as_ref()),
                 "checksum":checksum,"scenario":format!("{:#010x}",idx.scenario),"epoch":ctx.epoch,
-                "session":probe(g,ctx),"bsp":hot_tags::raw::loaded_bsp(g)});
+                "session":session,"incursion_local":incursion_local,"bsp":hot_tags::raw::loaded_bsp(g)});
             if p.get("known_epoch").is_some_and(|e| e.as_u64() != Some(ctx.epoch)) {
                 let entries = hot_tags::index::all(g,&idx).map_err(|e| RpcError::new(code::UNAVAILABLE,e))?;
                 reply["loaded"] = json!(entries.into_iter().map(|e| e.datum).collect::<Vec<_>>());
@@ -737,7 +741,7 @@ pub fn watch_overrides(hub: &'static Hub, dir: PathBuf) -> hot_render::ReloadRep
 pub mod collision;
 pub mod instances;
 pub mod patches;
-mod region;
+pub mod region;
 
 #[cfg(test)]
 mod tests;

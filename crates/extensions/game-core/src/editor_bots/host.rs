@@ -93,10 +93,10 @@ impl EditorHost {
     }
 }
 
-/// The bots the lobby waits for before it starts: every phantom on the
-/// books, at least one.
+/// Incursion starts with one human alone. Its defenders join in play.
 fn seats() -> usize {
-    bots::phantom::list().len().max(1)
+    let minimum = usize::from(!super::requested().is_some_and(|r| r.count == 0));
+    bots::phantom::list().len().max(minimum)
 }
 
 /// The lobby's players at the start: controller 0's and one per bot.
@@ -270,6 +270,10 @@ pub fn install(
     // The host plays: the phantoms take their configurations from its
     // session, as a person's System Link lobby gives them.
     bots::phantom::global().set_playerless_host(false);
+    if request.count == 0 {
+        logging::info!(target: "editor_bots", "Incursion starts on loopback, defenders join in play");
+        return Ok(());
+    }
     let seated = super::global()
         .add(request.count, request.difficulty, None)
         .map_err(|e| anyhow::anyhow!("editor bots: {e}"))?;
