@@ -59,6 +59,13 @@ pub fn stats() -> Vec<Stats> {
         .collect()
 }
 
+/// Each kernel under the seats from its own switch
+/// (`engine::sim_seats::kernels`; docs/runtime/switches.md).
+pub fn set_kernels(switches: &hooks::Switches) {
+    use sim_seats::kernels::{Kernel, set};
+    set(Kernel::StackProbe, switches.implementation("sim.seat-probe", true));
+}
+
 fn reset_stats() {
     for c in &ANSWERED {
         c.store(0, Ordering::Relaxed);
@@ -75,6 +82,7 @@ fn cause(pc: u32) -> String {
 }
 
 pub(crate) fn install(b: &mut Builder) {
+    set_kernels(b.switches());
     for &(_, calls) in engine::sim_seats::GUEST_CALL_LISTS {
         b.calls_guest_slice(calls);
     }
