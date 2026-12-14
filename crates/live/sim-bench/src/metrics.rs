@@ -395,12 +395,15 @@ pub struct Wall {
     /// ([`PHANTOM_CALLS`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_call_ns_per_tick: Option<BTreeMap<String, f64>>,
-    /// Guest accesses per tick of each call (`CallOutcome::accesses`).
+    /// Clock charges per tick of each call (`CallOutcome::accesses`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_call_accesses_per_tick: Option<BTreeMap<String, f64>>,
     /// Collision BSP decode attempts by call, including failed calls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_call_bsp_decodes_per_tick: Option<BTreeMap<String, f64>>,
+    /// Process minor faults within each executor call, by role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_call_minor_faults_per_tick: Option<BTreeMap<String, f64>>,
     /// Rust body segments that declined to the original guest code.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_declines_per_tick: Option<f64>,
@@ -410,14 +413,13 @@ pub struct Wall {
     /// Calls from the body handed back to the runner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_handoffs_per_tick: Option<f64>,
-    /// Nanoseconds per tick in `written` plus `revert` between seats.
+    /// Nanoseconds per tick undoing the journal or reverting the view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_revert_ns_per_tick: Option<f64>,
     /// Nanoseconds per tick reading the action and history back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_read_ns_per_tick: Option<f64>,
-    /// Pages a seat wrote, as a mean over the seats that were reverted
-    /// (a tick's last seat is not).
+    /// Pages restored per completed alias or reverted view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_pages_written_per_seat: Option<f64>,
     /// Minor page faults per tick in `Builder::sample`: the process's
@@ -461,13 +463,14 @@ pub struct PhantomCosts {
     pub setup_ns: u64,
     /// Nanoseconds in each guest call ([`PHANTOM_CALLS`] order).
     pub call_ns: [u64; 6],
-    /// Guest accesses of each call.
+    /// Logical clock charges of each call.
     pub call_accesses: [u64; 6],
     pub call_bsp_decodes: [u64; 6],
+    pub call_minor_faults: [u64; 6],
     pub declined: u64,
     pub returned: u64,
     pub handed: u64,
-    /// Nanoseconds in `written` plus `revert`.
+    /// Nanoseconds undoing the journal or reverting the view.
     pub revert_ns: u64,
     /// Nanoseconds reading the action and history back.
     pub read_ns: u64,
@@ -497,6 +500,7 @@ impl PhantomCosts {
             call_ns: sub6(self.call_ns, start.call_ns),
             call_accesses: sub6(self.call_accesses, start.call_accesses),
             call_bsp_decodes: sub6(self.call_bsp_decodes, start.call_bsp_decodes),
+            call_minor_faults: sub6(self.call_minor_faults, start.call_minor_faults),
             declined: self.declined.saturating_sub(start.declined),
             returned: self.returned.saturating_sub(start.returned),
             handed: self.handed.saturating_sub(start.handed),
@@ -932,6 +936,7 @@ impl Report {
         self.wall.phantom_call_ns_per_tick = Some(per_call(costs.call_ns));
         self.wall.phantom_call_accesses_per_tick = Some(per_call(costs.call_accesses));
         self.wall.phantom_call_bsp_decodes_per_tick = Some(per_call(costs.call_bsp_decodes));
+        self.wall.phantom_call_minor_faults_per_tick = Some(per_call(costs.call_minor_faults));
         self.wall.phantom_declines_per_tick = Some(costs.declined as f64 / ticks);
         self.wall.phantom_inline_returns_per_tick = Some(costs.returned as f64 / ticks);
         self.wall.phantom_handoffs_per_tick = Some(costs.handed as f64 / ticks);
@@ -1551,6 +1556,7 @@ impl Tally {
                 phantom_call_ns_per_tick: None,
                 phantom_call_accesses_per_tick: None,
                 phantom_call_bsp_decodes_per_tick: None,
+                phantom_call_minor_faults_per_tick: None,
                 phantom_declines_per_tick: None,
                 phantom_inline_returns_per_tick: None,
                 phantom_handoffs_per_tick: None,
@@ -1927,6 +1933,7 @@ mod tests {
             "phantom_call_ns_per_tick",
             "phantom_call_accesses_per_tick",
             "phantom_call_bsp_decodes_per_tick",
+            "phantom_call_minor_faults_per_tick",
             "phantom_declines_per_tick",
             "phantom_inline_returns_per_tick",
             "phantom_handoffs_per_tick",
@@ -1942,6 +1949,7 @@ mod tests {
             call_ns: [10; 6],
             call_accesses: [1; 6],
             call_bsp_decodes: [2; 6],
+            call_minor_faults: [5; 6],
             declined: 2,
             returned: 10,
             handed: 4,
@@ -1955,6 +1963,7 @@ mod tests {
             call_ns: [410, 810, 1210, 1610, 2010, 2410],
             call_accesses: [41, 81, 121, 161, 201, 241],
             call_bsp_decodes: [2, 2, 3, 2, 2, 14],
+            call_minor_faults: [5, 5, 6, 5, 5, 17],
             declined: 4,
             returned: 90,
             handed: 20,
@@ -1978,7 +1987,9 @@ mod tests {
         assert_eq!(wall["phantom_call_accesses_per_tick"]["bind"], 10.0);
         assert_eq!(wall["phantom_call_accesses_per_tick"]["builder"], 60.0);
         assert_eq!(wall["phantom_call_bsp_decodes_per_tick"]["camera"], 0.25);
+        assert_eq!(wall["phantom_call_minor_faults_per_tick"]["camera"], 0.25);
         assert_eq!(wall["phantom_call_bsp_decodes_per_tick"]["builder"], 3.0);
+        assert_eq!(wall["phantom_call_minor_faults_per_tick"]["builder"], 3.0);
         assert_eq!(wall["phantom_declines_per_tick"], 0.5);
         assert_eq!(wall["phantom_inline_returns_per_tick"], 20.0);
         assert_eq!(wall["phantom_handoffs_per_tick"], 4.0);

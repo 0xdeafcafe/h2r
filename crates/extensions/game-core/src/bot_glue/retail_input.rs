@@ -53,6 +53,7 @@ static MISMATCHES: AtomicU64 = AtomicU64::new(0);
 static SETUP_NS: AtomicU64 = AtomicU64::new(0);
 static CALL_NS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static CALL_ACCESSES: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static CALL_MINOR_FAULTS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static CALL_BSP_DECODES: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static REVERT_NS: AtomicU64 = AtomicU64::new(0);
 static READ_NS: AtomicU64 = AtomicU64::new(0);
@@ -106,6 +107,7 @@ pub fn build_costs() -> sim_bench::metrics::PhantomCosts {
         call_ns: load6(&CALL_NS),
         call_accesses: load6(&CALL_ACCESSES),
         call_bsp_decodes: load6(&CALL_BSP_DECODES),
+        call_minor_faults: load6(&CALL_MINOR_FAULTS),
         declined: body::DECLINED.load(Ordering::Relaxed),
         returned: body::RETURNED.load(Ordering::Relaxed),
         handed: body::HANDED.iter().map(|n| n.load(Ordering::Relaxed)).sum(),
@@ -615,7 +617,7 @@ impl Builder {
         let first = self.tick != Some(s.tick) || s.reset;
         // Alias path: undone as this drops, after the read back below, on
         // a faulted or refused call's early return, and on a panic.
-        let _alias = match self.path {
+        let alias = match self.path {
             Path::Alias => Some(self.alias(main, first, cpu.esp)?),
             Path::View => {
                 self.view(main, first);
@@ -690,10 +692,12 @@ impl Builder {
                 ecx,
                 ..cpu
             };
+            let faults = minor_faults();
             let decodes = sim_bridge::sim_native::thread_bsp_decodes();
             let started = Instant::now();
             let outcome = exec.call(&mut regs, addr, args);
             add(&CALL_NS[role], elapsed_ns(started));
+            add(&CALL_MINOR_FAULTS[role], minor_faults().saturating_sub(faults));
             add(&CALL_BSP_DECODES[role], sim_bridge::sim_native::thread_bsp_decodes().wrapping_sub(decodes));
             add(&CALL_ACCESSES[role], outcome?.accesses);
             Ok(regs.eax)
@@ -760,6 +764,16 @@ impl Builder {
             },
         );
         add(&READ_NS, elapsed_ns(read_started));
+        // Closing takes the executor guard again. On early exits Drop
+        // still undoes the journal, without counting a completed seat.
+        drop(m);
+        if let Some(alias) = alias {
+            let started = Instant::now();
+            let pages = alias.close();
+            add(&REVERT_NS, elapsed_ns(started));
+            add(&PAGES_WRITTEN, pages as u64);
+            add(&PAGES_SEATS, 1);
+        }
         Ok(action)
     }
 }
@@ -1100,6 +1114,20 @@ mod path_tests {
                 "{path:?}: live RAM kept"
             );
         }
+    }
+
+    #[test]
+    fn a_completed_alias_counts_its_undo_pages() {
+        let main = runtime();
+        let mut builder = Builder::new(&main, WORK, Path::Alias, Stage::Guest);
+        let before = build_costs();
+        builder.action(&main, cpu(), seat(21, 1)).unwrap();
+        let delta = build_costs().since(before);
+        // Other tests can add to the process totals in parallel.
+        assert!(delta.pages_seats >= 1);
+        assert!(delta.pages_written >= 1);
+        assert!(!builder.exec.aliased());
+        assert_eq!(main.memory().u32(SCRATCH).unwrap(), 0);
     }
 
     #[test]
