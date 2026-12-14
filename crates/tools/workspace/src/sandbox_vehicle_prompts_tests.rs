@@ -1,14 +1,16 @@
-//! A mix's vehicles draw the entry and flip prompts of the `hud`
-//! sandbox's vehicle of their role (`vehicle.prompts` on the role ladder,
-//! `crate::facets`): Halo 2's HUD code looks a prompt up in the HUD
-//! globals' own `unic` by string id, which another game's names miss. On
-//! invented tags; no game data.
+//! A mix's vehicles draw their own entry and flip prompts: Halo 2's HUD
+//! code looks a prompt up in the HUD globals' own `unic` by string id, so a
+//! prompt another game names is carried into that list with its own text
+//! from a stored string list (`sandbox_source::prompt_text`); one with no
+//! stored text takes the prompt of a Halo 2 sandbox's vehicle of its role
+//! (`vehicle.prompts` on the role ladder, `crate::facets`). On invented
+//! tags; no game data.
 
 use std::collections::BTreeSet;
 
 use map::FourCC;
 use tags::defs::{Str, Val, decode, default_record, encode};
-use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};
+use tags::repo::{Body, LooseTag, Node, RawRes, Region, TagKey, TagSource, Tree, Value};
 use vfs::level_map::Mix;
 
 use crate::edit::def_of;
@@ -225,4 +227,192 @@ fn under_halo3s_hud_every_prompt_id_is_one_the_string_list_holds() {
         (text("flip_warthog"), vec![text("enter_driver"), text("enter_passenger")])
     );
     assert_eq!(prompts_of(&src.read(&h3_only).unwrap().unwrap()).0, text("h3_mauler_flip"));
+}
+
+// ---- a vehicle's own text in the HUD's string list ----
+
+/// A store with raw resources, by hash.
+#[derive(Default)]
+struct Store {
+    tags: Vec<LooseTag>,
+    raws: std::collections::HashMap<[u8; 32], Vec<u8>>,
+}
+
+impl TagSource for Store {
+    fn keys(&self) -> Vec<TagKey> {
+        self.tags.iter().map(|t| t.key.clone()).collect()
+    }
+    fn read(&mut self, key: &TagKey) -> tags::repo::Result<Option<LooseTag>> {
+        Ok(self.tags.iter().find(|t| &t.key == key).cloned())
+    }
+    fn raw(&mut self, raw: &RawRes) -> tags::repo::Result<Vec<u8>> {
+        self.raws.get(&raw.hash).cloned().ok_or_else(|| tags::repo::Error::Invalid("no raw".into()))
+    }
+    fn groups(&self) -> Vec<map::TagGroup> {
+        Vec::new()
+    }
+}
+
+fn node(size: usize, fields: Vec<(u32, Value)>) -> Node {
+    Node { bytes: vec![0; size], count: 1, size: size as u32, align: 4, fields }
+}
+
+const MONGOOSE_DRIVER: &str = "Hold \u{e000} to drive Mongoose";
+const MONGOOSE_FLIP: &str = "Hold \u{e000} to flip Mongoose";
+
+/// The HUD's string list, Halo 2's: four rows from row 0 of the table.
+fn hud_list() -> TagKey {
+    k(b"unic", r"ui\hud\hud_messages")
+}
+
+/// Halo 2, Halo 3 and Halo 1 sandboxes, each with a Warthog; Halo 3's also
+/// has a Mongoose (no Halo 2 role). The store has the level's globals, its
+/// HUD globals and their string list, and one Halo 3 string list that holds
+/// the Mongoose's driver and flip text but not its passenger's, nor any of
+/// the Halo 3 Warthog's.
+fn mixed_store() -> (Store, Vec<Sandbox>) {
+    let h2 = k(b"vehi", r"v\warthog");
+    let h3 = k(b"vehi", r"halo3\v\warthog");
+    let mongoose = k(b"vehi", r"halo3\v\mongoose");
+    let h1 = k(b"vehi", r"halo1\v\warthog");
+    let hudg = k(b"hudg", r"ui\hud\default");
+    let mut list = node(0x34, Vec::new());
+    list.bytes[0x12..0x14].copy_from_slice(&4i16.to_le_bytes());
+    let rows = tags_rows(&[("mongoose_driver", MONGOOSE_DRIVER), ("mongoose_flip", MONGOOSE_FLIP)]);
+    let res = RawRes { origin: tags::repo::Origin::Local, len: rows.len() as u32, hash: tags::repo::sha256(&rows) };
+    let mut store = Store::default();
+    store.raws.insert(res.hash, rows);
+    let tree = |nodes: Vec<Node>, raws: Vec<RawRes>| Body::Tree(Tree { nodes, raws, ..Tree::default() });
+    store.tags = vec![
+        vehicle(&h2, "flip_warthog", &[(DRIVER, "enter_driver"), (0, "enter_passenger"), (GUNNER, "enter_gunner")]),
+        vehicle(&h3, "warthog_flip", &[(DRIVER, "warthog_driver"), (0, "warthog_passenger")]),
+        vehicle(&mongoose, "mongoose_flip", &[(DRIVER, "mongoose_driver"), (0, "mongoose_passenger")]),
+        // Halo 1's vehicles name Halo 2's prompts (h1-objects `rebuild`).
+        vehicle(&h1, "flip_warthog", &[(DRIVER, "enter_driver"), (0, "enter_passenger")]),
+        LooseTag {
+            key: k(b"matg", r"globals\globals"),
+            body: tree(
+                vec![node(0x120, vec![(0x110, Value::Block(1))]), node(0x98, vec![(0x34, Value::Ref(hudg.clone()))])],
+                Vec::new(),
+            ),
+        },
+        LooseTag { key: hudg, body: tree(vec![node(0x488, vec![(0x3fc, Value::Ref(hud_list()))])], Vec::new()) },
+        LooseTag { key: hud_list(), body: tree(vec![list], Vec::new()) },
+        LooseTag { key: k(b"unic", r"halo3\ui\strings"), body: tree(vec![node(0x34, Vec::new())], vec![res]) },
+        LooseTag { key: k(b"bipd", "unit"), body: Body::Tree(Default::default()) },
+        LooseTag { key: k(b"bipd", r"halo3\unit"), body: Body::Tree(Default::default()) },
+        LooseTag { key: k(b"bipd", r"halo1\unit"), body: Body::Tree(Default::default()) },
+    ];
+    let extra = format!("  vehicle.mongoose: {{ group: vehi, path: '{}' }}\n", mongoose.path);
+    let set = vec![
+        sandbox("aa", "", "halo2", &h2.path, ""),
+        sandbox("h3", r"halo3\", "halo3", &h3.path, &extra),
+        sandbox("h1", r"halo1\", "halo1", &h1.path, ""),
+    ];
+    (store, set)
+}
+
+fn tags_rows(rows: &[(&str, &str)]) -> Vec<u8> {
+    let rows: Vec<(String, String)> = rows.iter().map(|(n, t)| ((*n).to_owned(), (*t).to_owned())).collect();
+    tag_writers::locales::rows_payload(&rows)
+}
+
+/// The rows the served HUD list gains; none when it is served as stored.
+fn gained(src: &mut SandboxSource<Store>) -> Vec<(String, String)> {
+    let list = src.read(&hud_list()).unwrap().unwrap();
+    let Some(res) = level_store::payload_of(&list).cloned() else { return Vec::new() };
+    tag_writers::locales::appended_rows_of(&src.raw(&res).unwrap()).unwrap()
+}
+
+fn name(v: &Option<Val>) -> String {
+    match v {
+        Some(Val::String(Str::Text(n))) => n.clone(),
+        other => panic!("not a string id: {other:?}"),
+    }
+}
+
+/// Under each HUD (Halo 2's, Halo 3's, Halo 1's) a Halo 3 Mongoose's
+/// driver and flip prompts name rows the HUD's string list gains, with the
+/// Mongoose's own text; Halo 2's list rows stay as they are.
+#[test]
+fn a_halo3_mongooses_prompts_are_its_own_text_under_every_hud() {
+    let mongoose = k(b"vehi", r"halo3\v\mongoose");
+    for hud in ["aa", "h3", "h1"] {
+        let (store, set) = mixed_store();
+        let held: BTreeSet<TagKey> = store.tags.iter().map(|t| t.key.clone()).collect();
+        let mut r = resolve(set, &held).unwrap();
+        let m = mix(hud, "h3");
+        r.add_mix(&m).unwrap();
+        let mut src = SandboxSource::new(store, r, &m.id(), k(b"scnr", r"levels\test\test"), k(b"matg", r"globals\globals"))
+            .unwrap();
+        let (flip, seats) = prompts_of(&src.read(&mongoose).unwrap().unwrap());
+        let rows = gained(&mut src);
+        let text_of = |id: &str| rows.iter().find(|(n, _)| n == id).map(|(_, t)| t.as_str());
+        assert_eq!(text_of(&name(&seats[0])), Some(MONGOOSE_DRIVER), "{hud}: driver {seats:?}");
+        assert_eq!(text_of(&name(&flip)), Some(MONGOOSE_FLIP), "{hud}: flip {flip:?}");
+        // The carried names are the Mongoose's own under its prefix.
+        assert_eq!(name(&seats[0]), r"halo3\mongoose_driver", "{hud}");
+        assert!(rows.iter().all(|(n, _)| n.starts_with(r"halo3\")), "{hud}: {rows:?}");
+        assert_eq!(src.applied().carried_prompts, 2, "{hud}");
+        // Its prompts are its own: not a fill.
+        assert_eq!(filled(&src), 0, "{hud}");
+    }
+}
+
+/// Halo 2's Warthog, and Halo 1's (which names Halo 2's prompts), keep
+/// their rows under every HUD, and the HUD's list is served as stored when
+/// no vehicle carries a prompt.
+#[test]
+fn halo2_prompts_keep_their_rows() {
+    let h2 = k(b"vehi", r"v\warthog");
+    let h1 = k(b"vehi", r"halo1\v\warthog");
+    for (hud, vehicles) in [("h3", "aa"), ("aa", "h1"), ("h1", "h1")] {
+        let (store, set) = mixed_store();
+        let held: BTreeSet<TagKey> = store.tags.iter().map(|t| t.key.clone()).collect();
+        let mut r = resolve(set, &held).unwrap();
+        let m = mix(hud, vehicles);
+        r.add_mix(&m).unwrap();
+        let mut src = SandboxSource::new(store, r, &m.id(), k(b"scnr", r"levels\test\test"), k(b"matg", r"globals\globals"))
+            .unwrap();
+        let key = if vehicles == "aa" { &h2 } else { &h1 };
+        let (flip, seats) = prompts_of(&src.read(key).unwrap().unwrap());
+        assert_eq!(flip, text("flip_warthog"), "{hud}/{vehicles}");
+        assert_eq!(seats[..2], [text("enter_driver"), text("enter_passenger")], "{hud}/{vehicles}");
+        assert_eq!(gained(&mut src), Vec::new(), "{hud}/{vehicles}");
+        assert!(src.applied().prompt_gaps.is_empty(), "{hud}/{vehicles}: {:?}", src.applied().prompt_gaps);
+    }
+}
+
+/// A prompt whose text no stored list holds is a named gap: with a Halo 2
+/// role it takes the donor's prompt (the Halo 3 Warthog's driver seat gets
+/// Halo 2's), without one it keeps its own (the Mongoose's passenger seat).
+#[test]
+fn a_prompt_with_no_text_is_a_named_gap() {
+    let h3 = k(b"vehi", r"halo3\v\warthog");
+    let mongoose = k(b"vehi", r"halo3\v\mongoose");
+    let (store, set) = mixed_store();
+    let held: BTreeSet<TagKey> = store.tags.iter().map(|t| t.key.clone()).collect();
+    let mut r = resolve(set, &held).unwrap();
+    let m = mix("h3", "h3");
+    r.add_mix(&m).unwrap();
+    let mut src =
+        SandboxSource::new(store, r, &m.id(), k(b"scnr", r"levels\test\test"), k(b"matg", r"globals\globals")).unwrap();
+    let warthog = prompts_of(&src.read(&h3).unwrap().unwrap());
+    assert_eq!(warthog, (text("flip_warthog"), vec![text("enter_driver"), text("enter_passenger")]));
+    let (_, seats) = prompts_of(&src.read(&mongoose).unwrap().unwrap());
+    assert_eq!(seats[1], text("mongoose_passenger"));
+    let mut gaps: Vec<(TagKey, String)> =
+        src.applied().prompt_gaps.iter().map(|g| (g.vehicle.clone(), g.name.clone())).collect();
+    gaps.sort();
+    assert_eq!(
+        gaps,
+        vec![
+            (mongoose.clone(), "mongoose_passenger".to_owned()),
+            (h3.clone(), "warthog_driver".to_owned()),
+            (h3.clone(), "warthog_flip".to_owned()),
+            (h3.clone(), "warthog_passenger".to_owned()),
+        ]
+    );
+    let line = src.applied().prompt_gaps[0].to_string();
+    assert!(line.contains("vehicle.prompts") && line.contains("no stored string list"), "{line}");
 }

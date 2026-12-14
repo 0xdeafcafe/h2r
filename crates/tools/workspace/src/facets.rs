@@ -154,7 +154,9 @@ pub fn axis_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, axis: &str) -> &
 /// `vehicle.prompts`, whose string ids the shipped HUD globals' `unic` must
 /// hold. Those globals are Halo 2's whatever HUD model the mix draws, so the
 /// donor is a vehicle of a Halo 2-model sandbox (the axis's when it is one,
-/// else the set's own-tag one), never Halo 3's or Halo 1's.
+/// else the set's own-tag one), never Halo 3's or Halo 1's. The build takes
+/// a donor's prompt only for a prompt whose own text it cannot carry into
+/// that list (`sandbox_source::prompt_text`).
 pub fn facet_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, facet: &Facet) -> &'a Sandbox {
     let axis = axis_sandbox(set, target, &facet.axis);
     if facet.name != "vehicle.prompts" || axis.hud == Game::Halo2 {

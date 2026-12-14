@@ -16,6 +16,8 @@
 //! | any HUD (`nhdt`), the zoom copies too | its converted Halo 1 and Halo 3 crosshairs marked to turn red on an aim target ([`crate::sandbox_reticle`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
 //! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms gets its own copy of that HUD when its donor HUD has no zoom piece (the zoom pieces of the `hud` sandbox's nearest-zoom weapon added) or has baked zoom labels (`5x`, `10x`, `2x`) that are not the weapon's magnifications (each label a text of the held weapon's magnification) ([`crate::sandbox_zoom_hud`]) |
+//! | a vehicle (`vehi`) | each seat's entry prompt and the flip prompt another game names: its name in the HUD's string list (`<prefix><name>`) where a stored string list of its prefix holds its text; else the Halo 2 role donor's when the ladder fills `vehicle.prompts`, else its own ([`prompt_text`]) |
+//! | the HUD's string list (`unic`, `hudg +0x3f8`) | the carried prompt rows, as a payload the build places after its own English rows ([`prompt_text`]) |
 //! | a Halo 1 shader (`shad`) in a retail Halo 2 level | the `stem` and `spas` it names, where the level's copy (or a pass under it) is not the store's main file the shader was built on, become `halo1\<path>` copies of the main file ([`templates`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
@@ -61,10 +63,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use map::FourCC;
 
 mod first_person;
+mod prompt_text;
 mod rider;
 mod seat_modes;
 mod templates;
 mod weapon_modes;
+pub use prompt_text::PromptGap;
 pub use templates::PinnedTemplate;
 use templates::TemplatePins;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
@@ -203,6 +207,12 @@ pub struct Applied {
     /// facet, rung and donor. A fill whose donor's value the object already
     /// has is not listed.
     pub fills: Vec<Step>,
+    /// Vehicle prompts whose text no stored string list holds
+    /// ([`prompt_text`]): each shows its Halo 2 role donor's prompt, or none.
+    pub prompt_gaps: Vec<PromptGap>,
+    /// Rows the HUD's string list gained: vehicle prompts in their own
+    /// game's text ([`prompt_text`]).
+    pub carried_prompts: usize,
     /// Event responses left with no sound: Halo 1 has no line for them.
     pub silenced: usize,
     /// Halo 1 tags the sheets name that the store lacks: each slot is
@@ -273,6 +283,10 @@ pub struct SandboxSource<S> {
     /// globals.
     numbers_apart: Option<TagKey>,
     steps: Vec<Step>,
+    /// The vehicles' prompts and the HUD's list, once planned ([`prompt_text`]).
+    prompt_plan: Option<prompt_text::Plan>,
+    /// The payloads of the HUD's list served with carried prompts, by hash.
+    prompt_payloads: HashMap<[u8; 32], Vec<u8>>,
 }
 
 fn invalid(why: impl Into<String>) -> Error {
@@ -323,6 +337,8 @@ impl<S: TagSource> SandboxSource<S> {
             elite_camera: None,
             steps: Vec::new(),
             numbers_apart: None,
+            prompt_plan: None,
+            prompt_payloads: HashMap::new(),
         };
         source.resolve_elite()?;
         source.resolve_facets()?;
@@ -1839,48 +1855,23 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// `vehicle.prompts`' writer: the entry prompt of each seat
     /// (`vehi seats[].enter_seat_string`) and the flip prompt
-    /// (`vehi +0x21c`) of `from`, the HUD sandbox's vehicle of the role.
-    /// Halo 2's HUD code looks them up in the HUD globals' own `unic` by
-    /// string id, so a vehicle whose strings name another game's rows
-    /// (Halo 3's names) draws no "Hold X to enter". A seat takes the
-    /// donor's seat of its kind (driver, gunner, passenger), the nth of
-    /// that kind as it is the nth of its kind here, else the last of the
-    /// kind, else the donor's first. Whether it changed the tag.
+    /// (`vehi +0x21c`). Halo 2's HUD code looks them up in the HUD globals'
+    /// own `unic` by string id, so a prompt another game names is carried
+    /// into that list with its own text where a stored string list holds it
+    /// ([`prompt_text`]); a prompt that is not takes the one of `from`, the
+    /// Halo 2 role donor. A seat takes the donor's seat of its kind (driver,
+    /// gunner, passenger), the nth of that kind as it is the nth of its kind
+    /// here, else the last of the kind, else the donor's first. Whether it
+    /// took any of the donor's prompts (a vehicle whose prompts are all its
+    /// own carried ones is not a fill).
     fn vehicle_prompts(&mut self, tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
         let key = tag.key.clone();
         let Some(source) = self.inner.read(from)? else {
             return Err(self.fail(&key, format!("its prompts are {from}'s, which the store lacks")));
         };
         let theirs = self.rec_of(&source)?;
-        let mut rec = self.rec_of(&tag)?;
-        let mut changed = false;
-        if let Some(value) = theirs.at(VEHICLE_FLIP).cloned()
-            && rec.at(VEHICLE_FLIP) != Some(&value)
-        {
-            rec.set(VEHICLE_FLIP, value).map_err(|e| self.fail(&key, format!("{VEHICLE_FLIP}: {e}")))?;
-            changed = true;
-        }
-        let donor_seats: &[Record] = match theirs.at(VEHICLE_SEATS) {
-            Some(Val::Block(b)) => b,
-            _ => &[],
-        };
-        let mine: Vec<SeatKind> = match rec.at(VEHICLE_SEATS) {
-            Some(Val::Block(b)) => b.iter().map(seat_kind).collect(),
-            _ => Vec::new(),
-        };
-        for i in 0..mine.len() {
-            let Some(from_seat) = paired_seat(donor_seats, &mine, i) else { continue };
-            let Some(value) = from_seat.at(SEAT_PROMPT).cloned() else { continue };
-            let path = format!("{VEHICLE_SEATS}[{i}].{SEAT_PROMPT}");
-            if rec.at(&path) != Some(&value) {
-                rec.set(&path, value).map_err(|e| self.fail(&key, format!("{path}: {e}")))?;
-                changed = true;
-            }
-        }
-        if !changed {
-            return Ok((tag, false));
-        }
-        Ok((self.tag_of(&key, &tag, &rec)?, true))
+        let (tag, _, took) = self.write_prompts(tag, Some(&theirs))?;
+        Ok((tag, took))
     }
 
     /// The HUD globals the level's globals name (interface `+0x110`,
@@ -2071,6 +2062,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.scoreboard(tag)?
         } else if key.group == FourCC(*b"hudg") && self.hud_globals()?.as_ref() == Some(key) {
             self.alarms(tag)?
+        } else if key.group == FourCC(*b"unic") && self.is_prompt_list(key)? {
+            self.prompt_list(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
             let tag = self.player_hud(tag)?;
             self.reticles(tag)?
@@ -2081,6 +2074,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.bind_ported_weapon(tag)?
         } else if self.steps.iter().any(|s| s.object == *key && s.rung.fills()) {
             self.fill(tag)?
+        } else if self.carries_prompts(key)? {
+            self.own_prompts(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
             self.swap_collection(tag)?
         } else if self.pins_templates(key) {
@@ -2093,6 +2088,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     }
 
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {
+        if let Some(bytes) = self.prompt_payloads.get(&raw.hash) {
+            return Ok(bytes.clone());
+        }
         if let Some(bytes) = self.strip_pixels.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {
             return Ok(bytes.clone());
         }
