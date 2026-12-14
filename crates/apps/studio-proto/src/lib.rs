@@ -981,6 +981,12 @@ pub mod method {
     pub const FILM_OPEN: &str = "film.open";
     pub const FILM_CONTROL: &str = "film.control";
     pub const SCREENSHOTS_LIST: &str = "screenshots.list";
+    // Theater's saved clips of a film (docs/apps/studio/films.md, "Clips").
+    pub const FILMS_CLIPS_LIST: &str = "films.clips.list";
+    pub const FILMS_CLIPS_OPEN: &str = "films.clips.open";
+    pub const FILMS_CLIPS_ADD: &str = "films.clips.add";
+    pub const FILMS_CLIPS_RENAME: &str = "films.clips.rename";
+    pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";

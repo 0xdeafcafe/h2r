@@ -2104,6 +2104,11 @@ fn every_method_in_methods_has_a_test() {
             // (`api/films.rs`'s tests make one).
             (None, Err(e)) if d.name == m::FILM_OPEN && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) if d.name == m::FILM_CONTROL && e.code == code::REFUSED => {}
+            // The clips' examples name that film too (`api/films.rs`'s
+            // tests make one and its clips).
+            (None, Err(e))
+                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_DELETE)
+                    && e.code == code::INVALID_PARAMS => {}
             // No game type is ready on this test's map (`playtest_tests`
             // readies one and plays it on a fake runner).
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
