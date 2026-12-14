@@ -14,7 +14,7 @@ use dear_imgui_rs::Ui;
 use super::controls;
 use crate::app::lightmap_status::{self, BspDisk};
 use crate::app::{Action, App};
-use crate::app::light_bake::{BakeAsk, BakeStatus, Bsps, Reload, TIERS};
+use crate::app::light_bake::{self, BakeAsk, BakeStatus, Bsps, Reload, TIERS};
 use crate::app::light_recipe::{RecipeEdit, SHADE_DENSITIES};
 use crate::theme;
 
@@ -28,11 +28,18 @@ pub fn draw(ui: &Ui, app: &mut App) {
         controls::note(ui, &why, Some(theme::FAINT));
         return;
     }
-    let status = app.light_bake.last().map(|r| r.job).and_then(|job| app.light_bake_status(job).ok());
-    bake_row(ui, app, &map, status.as_ref());
+    // The open map's own bake, and the one running for another map: each
+    // line below belongs to the map it names.
+    let status = app
+        .light_bake
+        .run_for(&map)
+        .map(|r| r.job)
+        .and_then(|job| app.light_bake_status(job).ok());
+    let other = app.light_bake_active().filter(|(m, _)| !light_bake::same_map(&map, m));
+    bake_row(ui, app, &map, status.as_ref(), other.as_ref());
     confirm_dialog(ui, app);
     if let Some(s) = &status {
-        result(ui, app, s);
+        result(ui, app, &map, s);
     }
     if let Some(note) = &app.light_bake.note {
         controls::note(ui, note, Some(theme::WARN));
@@ -66,10 +73,14 @@ fn lightmaps(ui: &Ui, app: &mut App) {
     ui.set_item_tooltip("Each BSP's lightmap, how the World shades, and Bake");
 }
 
-/// BSP or all, the tier, and Bake (Cancel while one runs).
-fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
+/// BSP or all, the tier, and Bake of the open map `map` (Cancel while a
+/// bake runs). `status` is the open map's own bake; `other` the map and
+/// status of a bake running for another map, which is named on its progress
+/// line and its Cancel.
+fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>, other: Option<&(String, BakeStatus)>) {
     let queued = app.light_bake.queue.active();
-    let running = status.is_some_and(|s| !s.done) || queued;
+    let own = status.filter(|s| !s.done);
+    let off = light_bake::bake_off_reason(map, own.is_some(), other.map(|(m, _)| m.as_str()), queued);
     let st = &mut app.light_bake;
     if controls::switch(ui, "All BSPs", "light-bake-all", st.pick_all) {
         st.pick_all = !st.pick_all;
@@ -86,8 +97,7 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
         st.pick_tier = i;
     }
     ui.set_item_tooltip("Draft and Standard bake at 1x (about 6 s a BSP); Final at the recipe's density");
-    let off = running.then_some(if queued { "A bake queue is running" } else { "A bake is running" });
-    if controls::action_off(ui, &format!("Bake {map}"), "light-bake", off) {
+    if controls::action_off(ui, &format!("Bake {map}"), "light-bake", off.as_deref()) {
         let ask = BakeAsk {
             map: map.to_owned(),
             bsps: if st.pick_all { Bsps::All } else { Bsps::One(st.pick_bsp.max(0) as u16) },
@@ -105,10 +115,13 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
             "Bakes with h2 lighting lightmaps; a running game takes the result at once",
         );
     }
-    if let Some(s) = status.filter(|s| !s.done) {
-        controls::note(ui, &s.progress(), Some(theme::DIM));
+    // Progress and Cancel belong to the job they name: the open map's, else
+    // the other map's, with its name.
+    let running = own.map(|s| (map, s)).or_else(|| other.map(|(m, s)| (m.as_str(), s)));
+    if let Some((bake_map, s)) = running {
+        controls::note(ui, &light_bake::progress_line(map, bake_map, &s.progress()), Some(theme::DIM));
         ui.same_line();
-        if controls::ghost(ui, "Cancel", "light-bake-cancel") {
+        if controls::ghost(ui, &light_bake::cancel_label(map, bake_map, queued), "light-bake-cancel") {
             app.light_bake.note = app.light_bake_cancel(s.job).err();
         }
     }
@@ -152,34 +165,29 @@ fn confirm_dialog(ui: &Ui, app: &mut App) {
     }
 }
 
-/// The status line of a bake that worked: `Baked in N s · live in the game`
-/// once the paired game has taken it, the map's name before.
-pub fn success_line(map: &str, seconds: f64, app: &App) -> String {
-    let live = app.light_bake.last().is_some_and(|r| r.applied_ms.is_some());
-    if live {
-        format!("Baked in {seconds:.1} s · live in the game")
-    } else {
-        format!("Baked {map} in {seconds:.1} s")
-    }
-}
-
-/// The last bake: its outcome, each BSP's line and steps.
-fn result(ui: &Ui, app: &App, s: &BakeStatus) {
+/// The open map's last bake: its outcome with the map's name, where its
+/// lightmaps are (written, waiting for the game, live), each BSP's line and
+/// steps. `map` is the open map, which `s` is the bake of.
+fn result(ui: &Ui, app: &App, map: &str, s: &BakeStatus) {
     if !s.done {
         for b in s.bsps.iter().filter(|b| b.state != "running") {
             controls::note(ui, &b.line(), None);
         }
         return;
     }
-    let map = app.light_bake.last().map(|r| r.ask.map.as_str()).unwrap_or("");
-    let (head, colour) = match (s.state.as_str(), &s.error) {
-        ("success", _) => (success_line(map, s.seconds, app), theme::OK),
-        ("stopped", _) => (format!("Cancelled after {:.1} s", s.seconds), theme::WARN),
-        (_, Some(e)) => (format!("Failed: {e}"), theme::ERROR),
-        _ => ("Failed (see Jobs)".to_owned(), theme::ERROR),
+    let landing = app.light_bake.landing(s.job).unwrap_or(light_bake::Landing::Written);
+    let colour = match (s.state.as_str(), &s.error) {
+        ("success", _) => theme::OK,
+        ("stopped", _) => theme::WARN,
+        _ => theme::ERROR,
     };
+    let head = light_bake::result_head(map, &s.state, s.error.as_deref(), s.seconds, &landing);
     controls::note(ui, &head, Some(colour));
-    if let Reload::Refused(why) = &app.light_bake.reload {
+    // The reload state is of the newest bake's swap.
+    let newest = app.light_bake.last().is_some_and(|r| r.job == s.job);
+    if let (Reload::Refused(why), true, false) =
+        (&app.light_bake.reload, newest, matches!(landing, light_bake::Landing::Skipped(_)))
+    {
         controls::note(ui, &format!("Not live in the game: {why}"), Some(theme::WARN));
     }
     for b in &s.bsps {

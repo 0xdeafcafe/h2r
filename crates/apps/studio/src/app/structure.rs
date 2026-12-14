@@ -85,6 +85,16 @@ impl ImportBake {
             ImportBake::Skipped(why) => serde_json::json!({"skipped": why}),
         }
     }
+
+    /// The status line for the import of map `name`. A skip names the map
+    /// that stays flat, and (when another map's bake holds the GPU) the
+    /// map baking, as the reason does.
+    pub fn line(&self, name: &str) -> String {
+        match self {
+            ImportBake::Job(job) => format!("baking the lighting of {name} on the GPU (job {job})"),
+            ImportBake::Skipped(why) => format!("{name} is flat \u{b7} its lighting is not baked: {why}"),
+        }
+    }
 }
 
 /// The map a written package serves, as the bake names it: its manifest's
@@ -520,6 +530,15 @@ mod tests {
         let ImportBake::Skipped(why) = app.bake_imported(&w) else { panic!("a second bake started") };
         assert!(why.contains("is running"), "{why}");
         app.light_bake_stop(job).unwrap();
+    }
+
+    #[test]
+    fn a_skipped_bake_names_the_map_left_flat_and_the_map_baking() {
+        let why = "bake 3 of ascension is running: cancel it or wait for it";
+        let line = ImportBake::Skipped(why.into()).line("yard");
+        assert!(line.starts_with("yard is flat"), "{line}");
+        assert!(line.contains("ascension"), "{line}");
+        assert_eq!(ImportBake::Job(7).line("yard"), "baking the lighting of yard on the GPU (job 7)");
     }
 
     #[test]
