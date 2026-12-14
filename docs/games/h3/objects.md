@@ -56,7 +56,11 @@ Props with `lightmap_shadow_mode = always` and the `does_not_cast_shadow` flag c
 
 Vehicle, biped and prop models carry Halo 3's `reduce_to_l1` detail distance (`hlmt +0x4c`) into the last Halo 2 detail slot (`objects::shadow_lod`). The converted model has one mesh detail level, so `4 - lod_count` selects `lod_distances[4]`. Halo 2's `nearby_casters::detail_byte` starts the shadow fade at that distance. A source value of zero keeps the immediate fade.
 
-`model::read` decodes nodes, regions, markers, materials and meshes (from the model's own `render_geometry` resource through `crate::geometry`); `model::to_halo1` lays them out as the Halo 1 model `h1_assets::models::mode::convert_model` writes.
+`model::read` decodes the current model's nodes, regions, markers, materials, compression and mesh layout. `crate::geometry` reads its vertex and index buffers. `model::to_halo1` lays them out as the Halo 1 model `h1_assets::models::mode::convert_model` writes.
+
+A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. A nonempty local slot always goes through the local ownership check. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
+
+The index reads the matching source spans on demand and bounds each span by the next segment on its page. All matching resource definitions, fixups and decoded buffers must agree. The model's loss record names the vacant slot and supplying resources. A missing or conflicting match is an export error.
 
 | Rule | Where |
 |---|---|

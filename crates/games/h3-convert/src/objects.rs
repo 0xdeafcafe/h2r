@@ -1275,12 +1275,40 @@ pub fn convert_level_object<R: Read + Seek>(
     id: H3Id,
     prefix: &str,
     halo2: &[String],
-    mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
     layouts: &mut ModelLayouts,
 ) -> Result<Object> {
+    convert_object_for(set, id, prefix, halo2, sounds, particles, layouts, false)
+}
+
+/// A solid moving fragment launched by an effect. Do not substitute a
+/// static body, scenery or a push volume when the source cannot be carried.
+pub(crate) fn convert_debris<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, halo2: &[String]) -> Result<Object> {
+    convert_object_for(set, id, prefix, halo2, None, None, &mut ModelLayouts::default(), true)
+}
+
+fn debris_body(count: usize, body: &crate::physics_shapes::BodyMotion) -> bool {
+    count == 1 && body.motion.is_some() && body.mass.is_finite() && body.mass > 0.0 && body.motors == 0 && body.phantoms == 0
+}
+
+fn convert_object_for<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+    mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+    layouts: &mut ModelLayouts,
+    debris: bool,
+) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
     let what = source.to_string();
+    // Check the actual datum before following its links. A device can
+    // lead back to the effect via its own references.
+    if debris && &source.group.0 != b"bloc" {
+        return Err(invalid(format!("{what}: the effect expected a bloc")));
+    }
     if halo2_group(&source.group.0, true).is_none() {
         return Err(Error::Unsupported(format!("{what}: a {} object", source.group)));
     }
@@ -1359,6 +1387,9 @@ pub fn convert_level_object<R: Read + Seek>(
         Some(p) => {
             let tag = set.main.read_typed(p)?;
             let motion = crate::physics_shapes::bodies_of(&tag.root)?;
+            if debris && !debris_body(tag.root.block("rigid_bodies").unwrap_or_default().len(), &motion) {
+                return Err(invalid(format!("{what}: effect debris needs one free dynamic body with positive mass")));
+            }
             let name = |id| if id == 0 { String::new() } else { set.main.string_id(id).unwrap_or("").to_owned() };
             let shapes = match crate::physics_shapes::read_shapes(&tag.root, &name) {
                 Ok(sh) => Some(sh),
@@ -1370,6 +1401,7 @@ pub fn convert_level_object<R: Read + Seek>(
             };
             (Some((p, motion)), shapes)
         }
+        None if debris => return Err(invalid(format!("{what}: effect debris has no physics model"))),
         None => (None, None),
     };
     let dynamic = bodies.as_ref().is_some_and(|(_, b)| b.motion.is_some());
@@ -1473,6 +1505,9 @@ pub fn convert_level_object<R: Read + Seek>(
         }
         _ => None,
     };
+    if debris && physics.is_none() {
+        return Err(invalid(format!("{what}: effect debris has no solid collision to launch")));
+    }
     // A lift can have working push volumes without a single solid cell.
     let physics = match (physics, phantoms.as_ref(), refs3.physics) {
         (None, Some(ph), Some(p)) if group != b"crea" => {

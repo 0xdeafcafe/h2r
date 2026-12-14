@@ -156,6 +156,81 @@ fn the_materials_name_their_placeholder_shaders() {
 // ---------------------------------------------------------------------------
 // The owner's disc.
 
+#[test]
+fn only_a_vacant_slot_can_use_indexed_geometry() {
+    use h3_map::resource::ResourceEntry;
+    let empty = ResourceEntry {
+        parent: H3Id(u32::MAX), salt: u16::MAX, type_index: 0xff, flags: 0, words: [0; 3], bits: 0,
+        segment: -1, root: 0, fixups: (0, 0), definition_fixups: (0, 0),
+    };
+    assert!(vacant_geometry(&empty));
+    assert!(!vacant_geometry(&ResourceEntry { parent: H3Id(0x1234), ..empty }));
+    assert!(!vacant_geometry(&ResourceEntry { type_index: 1, ..empty }));
+    assert!(!vacant_geometry(&ResourceEntry { segment: 0, ..empty }));
+    assert!(!vacant_geometry(&ResourceEntry { fixups: (1, 8), ..empty }));
+}
+
+#[test]
+fn indexed_geometry_checks_every_byte_and_reports_ambiguity() {
+    use h3_map::resource::{ResourceData, Target};
+    // One wrapped rigid vertex. Adjacent segment bytes are never available.
+    let row = |name: &str, bytes: Vec<u8>| {
+        let mut definition = vec![0; 88];
+        for (at, value) in [(24, 1u32), (60, 1), (64, 0x0002_0018), (68, 24)] {
+            definition[at..at + 4].copy_from_slice(&value.to_be_bytes());
+        }
+        let data = ResourceData {
+            definition, root: 0,
+            fixups: [(28, Target::Definition(48)), (48, Target::Definition(60)), (80, Target::Primary(0))].into(),
+            primary: Some((std::sync::Arc::new(bytes), 0)), secondary: None,
+        };
+        (name.to_owned(), data)
+    };
+    let mut notes = vec![];
+    assert!(indexed_buffers("mesh", 109, &[], &mut notes).is_err());
+    assert!(indexed_buffers("mesh", 109, &[row("short", vec![1; 23])], &mut notes).is_err());
+    let mut changed = vec![1; 24];
+    changed[23] = 2;
+    let rows = [row("first", vec![1; 24]), row("second", changed)];
+    let error = indexed_buffers("mesh", 109, &rows, &mut notes).unwrap_err().to_string();
+    assert!(error.contains("first and second disagree"), "{error}");
+    assert!(notes.is_empty());
+    let rows = [row("first", vec![1; 24]), row("second", vec![1; 28])];
+    let buffers = indexed_buffers("mesh", 109, &rows, &mut notes).unwrap();
+    assert_eq!(buffers.vertex[0].data, vec![1; 24]);
+    assert!(notes[0].contains("first, second"));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_chill_stripped_geometry_keeps_its_own_models() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let mut set = h3_map::disc::open_set(open, "chill").unwrap();
+    let mode = FourCc::new("mode").unwrap();
+    let shade = set.main.find_tag(r"objects\vehicles\shade\shade", mode).unwrap();
+    assert!(read(&mut set, shade, "halo3\\").is_err());
+    set.resources = Some(std::sync::Arc::new(h3_map::disc::resource_index(open, |e| eprintln!("{e}")).unwrap()));
+    let mut wrong = set.main.read_typed(shade).unwrap();
+    let checksum = wrong.root.def.index("import_info_checksum").unwrap();
+    wrong.root.values[checksum] = h3_map::Value::Int(1);
+    let name = set.main.tag_name(shade).unwrap();
+    assert!(set.resources.as_ref().unwrap().model_geometry(name, &wrong).unwrap().is_empty());
+    for (name, slot, count) in [
+        (r"objects\vehicles\shade\shade", 109, 10),
+        (r"objects\vehicles\shade\garbage\door\door", 139, 1),
+        (r"objects\vehicles\shade\garbage\gun\gun", 137, 1),
+        (r"objects\vehicles\shade\garbage\ring\ring", 128, 1),
+        (r"objects\levels\multi\snowbound\icicle_06_inch\icicle_06_inch", 105, 1),
+    ] {
+        let id = set.main.find_tag(name, mode).unwrap();
+        let model = read(&mut set, id, "halo3\\").unwrap();
+        assert_eq!(model.path, name);
+        assert_eq!(model.meshes.len(), count);
+        assert!(model.losses.iter().any(|s| s.contains(&format!("empty render geometry resource {slot}: exact disc buffers"))));
+    }
+}
+
 /// Every render model of Guardian through [`read`]: the sky's vertex colour
 /// is carried (no loss) and the halogram's ambient PRT is read, checked
 /// against its vertex count and named; a model that fails names a mesh

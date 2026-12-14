@@ -35,6 +35,7 @@ use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
 
+mod first_person;
 mod textures;
 pub(crate) mod reflections;
 
@@ -1001,6 +1002,7 @@ pub struct ObjectStage {
     draws: Vec<Draw>,
     /// The `render.toggle` pass the draws belong to.
     pass: native_render::passes::Pass,
+    aim: Option<first_person::Aim>,
     aux_depth: Option<frame_scene::AuxDepth>,
     aux_shown: Option<frame_scene::AuxDepth>,
 }
@@ -1009,13 +1011,25 @@ impl ObjectStage {
     /// A stage shares one frame block. Parts with the auxiliary depth
     /// toggle need a separate block from parts that draw at world depth.
     pub fn new(objects: Shared, draws: Vec<Draw>, pass: native_render::passes::Pass, aux_depth: Option<frame_scene::AuxDepth>) -> Self {
-        Self { objects, draws, pass, aux_depth, aux_shown: None }
+        Self { objects, draws, pass, aim: None, aux_depth, aux_shown: None }
+    }
+
+    /// Aim in the active HUD's guest window, captured with this player's
+    /// scene. Only the first-person auxiliary group uses the held lens.
+    pub fn with_aim(mut self, y: f32, window: [i16; 4]) -> Self {
+        self.aim = Some(first_person::Aim { y, window });
+        self
     }
 
     fn draw_view(&self, view: &ViewInputs, projection_factor: f32) -> ViewInputs {
         let mut out = *view;
         if let Some(aux) = self.aux_shown.as_ref().or(self.aux_depth.as_ref()) {
-            let drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            let mut drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            if self.pass == native_render::passes::Pass::FirstPerson && !drawn.at_hand {
+                if let Some(aim) = self.aim {
+                    aim.project(view, &mut drawn.rows);
+                }
+            }
             out.constants[..4].copy_from_slice(&drawn.rows);
             out.w_clip = Some((drawn.clip, view.w_clip.is_some_and(|(_, clamp)| clamp)));
         }

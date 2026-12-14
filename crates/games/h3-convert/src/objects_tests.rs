@@ -347,6 +347,19 @@ fn box_bsp(lo: [f32; 3], hi: [f32; 3]) -> Bsp {
     }
 }
 
+#[test]
+fn debris_requires_one_freely_moving_body() {
+    use crate::physics_shapes::BodyMotion;
+    let body = BodyMotion { motion: Some(2), mass: 6.0, ..Default::default() };
+    assert!(debris_body(1, &body));
+    assert!(!debris_body(2, &body));
+    assert!(!debris_body(1, &BodyMotion { motion: None, ..body }));
+    assert!(!debris_body(1, &BodyMotion { phantoms: 1, ..body }));
+    assert!(!debris_body(1, &BodyMotion { motors: 1, ..body }));
+    assert!(!debris_body(1, &BodyMotion { mass: 0.0, ..body }));
+    assert!(!debris_body(1, &BodyMotion { mass: f32::NAN, ..body }));
+}
+
 fn crate_collision(bsp: Bsp) -> Collision {
     Collision {
         materials: names(&["metal_thin"]),

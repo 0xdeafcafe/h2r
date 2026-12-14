@@ -1,0 +1,248 @@
+//! A stripped render model keeps its own meshes. Only the buffer resource
+//! may come from the disc index, and only for a genuinely vacant slot.
+use super::{ResourceIndex, SourceSpan};
+use crate::bitmap::Span;
+use crate::resource::{Play, ResourceData, ResourceEntry, Zone};
+use crate::tag::{Struct, read_root};
+use crate::{Error, FourCc, H3Map, Result, Tag, TagId, Value};
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek};
+use std::sync::{Arc, OnceLock};
+
+// zone.types GUID of the Xbox 360 render_geometry resources.
+const GEOMETRY: [u8; 16] = 0x8aeb8021_f60a4164_970c7091_23365545u128.to_be_bytes();
+
+type Cached<T> = OnceLock<std::result::Result<T, String>>;
+
+// Page salts and external table numbers are relative to each cache.
+type PageKey = (String, i32, i32, i32, i8, u32);
+
+impl Row {
+    fn page_key(&self) -> PageKey {
+        let p = self.source.page;
+        (self.source.file.clone(), p.offset, p.stored_size, p.size, p.codec, p.checksum)
+    }
+}
+
+struct Row {
+    file: String,
+    address: u32,
+    index: usize,
+    entry: ResourceEntry,
+    definitions: Option<(u32, u32)>,
+    source: SourceSpan,
+    end: usize,
+    layout: Cached<(Layout, ResourceData)>,
+}
+
+// A large page can hold several missing parts of one model. Inflate once
+// and retain only those parts. No page data is read while indexing.
+#[derive(Default)]
+struct Slices {
+    ranges: Vec<(usize, usize)>,
+    data: Cached<HashMap<(usize, usize), Arc<Vec<u8>>>>,
+}
+
+#[derive(Default)]
+pub(super) struct Models {
+    missing: HashSet<String>,
+    rows: HashMap<String, Vec<Row>>,
+    pages: HashMap<PageKey, Slices>,
+}
+
+impl Models {
+    pub(super) fn index<R: Read + Seek>(&mut self, file: &str, map: &H3Map<R>, modes: &[TagId], zone: &Zone, play: &Play) {
+        let mut owners = HashSet::new();
+        let mut starts: Vec<_> = play
+            .segments
+            .iter()
+            .flat_map(|s| [s.required(), s.optional()])
+            .flatten()
+            .collect();
+        starts.sort_unstable();
+        for (index, e) in zone.resources.iter().enumerate() {
+            if zone.types.get(e.type_index as usize).map(|t| t.guid) != Some(GEOMETRY)
+                || map.tag_group(e.parent).ok() != FourCc::new("mode")
+            {
+                continue;
+            }
+            owners.insert(e.parent);
+            let Some(name) = map.tag_name(e.parent) else { continue };
+            let Some(seg) = play.segments.get(e.segment as usize) else {
+                continue;
+            };
+            let Some((page, offset)) = seg.required() else { continue };
+            // Retail geometry has one primary span, with no size index.
+            if seg.secondary_page != -1 || seg.secondary_offset != -1 || seg.size_indices != [-1; 2] {
+                continue;
+            }
+            let Ok(source) = ResourceIndex::<R>::span(file, play, Span { page, offset }) else {
+                continue;
+            };
+            let Ok(size) = usize::try_from(source.page.size) else {
+                continue;
+            };
+            let next = starts.partition_point(|&v| v <= (page, offset));
+            let end = starts.get(next).filter(|v| v.0 == page).map_or(size, |v| v.1);
+            if offset >= end || end > size {
+                continue;
+            }
+            let Ok(owner) = map.tag(e.parent) else { continue };
+            self.rows.entry(name.to_owned()).or_default().push(Row {
+                file: file.to_owned(),
+                address: owner.vaddr,
+                index,
+                entry: *e,
+                definitions: zone.definitions,
+                source,
+                end,
+                layout: OnceLock::new(),
+            });
+        }
+        for &id in modes {
+            if !owners.contains(&id)
+                && let Some(name) = map.tag_name(id)
+            {
+                self.missing.insert(name.to_owned());
+            }
+        }
+    }
+}
+
+// Typed block addresses relocate between caches. Compare all the fields
+// within the blocks, including stream indices, part ranges and node maps.
+#[derive(PartialEq)]
+struct Layout {
+    checksum: i64,
+    node_checksum: i64,
+    nodes: Vec<Struct>,
+    flags: i64,
+    meshes: Vec<Struct>,
+    compression: Vec<Struct>,
+    node_maps: Vec<Struct>,
+}
+
+fn layout(r: &Struct) -> Option<Layout> {
+    fn relative(rows: &[Struct]) -> Vec<Struct> {
+        let mut out = rows.to_vec();
+        fn clear(rows: &mut [Struct]) {
+            for row in rows {
+                for field in &mut row.values {
+                    if let Value::Block(b) = field {
+                        b.addr = 0;
+                        clear(&mut b.elements);
+                    }
+                }
+            }
+        }
+        clear(&mut out);
+        out
+    }
+    let checksum = r.int("import_info_checksum")?;
+    let meshes = r.block("meshes")?;
+    if checksum == 0 || meshes.is_empty() {
+        return None;
+    }
+    // Node string IDs relocate too. Keep the whole hierarchy and the
+    // exact binding transforms even for models with a zero node checksum.
+    let mut nodes = relative(r.block("nodes")?);
+    for node in &mut nodes {
+        node.values[node.def.index("name")?] = Value::StringId(0);
+    }
+    Some(Layout {
+        checksum,
+        node_checksum: r.int("node_list_checksum")?,
+        nodes,
+        flags: r.int("flags_64")?,
+        meshes: relative(meshes),
+        compression: relative(r.block("compression_info")?),
+        node_maps: relative(r.block("per_mesh_node_map")?),
+    })
+}
+
+impl<R: Read + Seek> ResourceIndex<R> {
+    pub(crate) fn finish_models(&mut self) {
+        let Models { missing, rows, pages } = &mut self.models;
+        rows.retain(|name, _| missing.contains(name));
+        missing.clear();
+        rows.shrink_to_fit();
+        for row in rows.values().flatten() {
+            let key = row.page_key();
+            pages.entry(key).or_default().ranges.push((row.source.offset, row.end));
+        }
+        for page in pages.values_mut() {
+            page.ranges.sort_unstable();
+            page.ranges.dedup();
+        }
+    }
+
+    fn model_slice(&self, row: &Row) -> Result<Arc<Vec<u8>>> {
+        let key = row.page_key();
+        let page = self
+            .models
+            .pages
+            .get(&key)
+            .ok_or_else(|| Error::Page("unindexed model page".into()))?;
+        let data = page
+            .data
+            .get_or_init(|| {
+                let bytes = self.read(&row.source).map_err(|e| e.to_string())?;
+                page.ranges
+                    .iter()
+                    .map(|&(start, end)| {
+                        let slice = bytes
+                            .get(start..end)
+                            .ok_or_else(|| format!("model span {start}..{end} outside page"))?;
+                        Ok(((start, end), Arc::new(slice.to_vec())))
+                    })
+                    .collect()
+            })
+            .as_ref()
+            .map_err(|e| Error::Page(e.clone()))?;
+        data.get(&(row.source.offset, row.end))
+            .cloned()
+            .ok_or_else(|| Error::Page("missing model span".into()))
+    }
+
+    /// Raw render_geometry candidates for an empty mode slot. The converter
+    /// must compare the complete decoded buffers of all returned candidates.
+    pub fn model_geometry(&self, name: &str, tag: &Tag) -> Result<Vec<(String, ResourceData)>> {
+        let mut matches = Vec::new();
+        let Some(rows) = self.models.rows.get(name) else {
+            return Ok(matches);
+        };
+        let Some(want) = layout(&tag.root) else { return Ok(matches) };
+        if Some(tag.def.code) != FourCc::new("mode") {
+            return Err(Error::Invalid(format!("{name}: expected a render model")));
+        }
+        for row in rows {
+            let origin = format!("{} resource {}", row.file, row.index);
+            let (key, data) = row
+                .layout
+                .get_or_init(|| {
+                    let file = self.files.get(&row.file).ok_or("missing model source")?;
+                    let mut mem = file.lock().map_err(|_| "resource stream poisoned")?;
+                    let model = read_root(&mut *mem, row.entry.parent, row.address, tag.def).map_err(|e| e.to_string())?;
+                    let datum = model.root.int("zone_asset_datum").ok_or("no geometry datum")?;
+                    if (datum & 0xffff) as usize != row.index || (datum >> 16) as u16 != row.entry.salt {
+                        return Err("model does not reference its indexed geometry".into());
+                    }
+                    let key = layout(&model.root).ok_or("missing source model layout")?;
+                    let data = ResourceData::read_definition(&mut *mem, row.definitions, row.index, &row.entry)
+                        .map_err(|e| e.to_string())?;
+                    Ok((key, data))
+                })
+                .as_ref()
+                .map_err(|e| Error::Invalid(format!("{name}: {origin}: {e}")))?;
+            if *key == want {
+                let mut data = (*data).clone();
+                let payload = self
+                    .model_slice(row)
+                    .map_err(|e| Error::Page(format!("{name}: {origin}: {e}")))?;
+                data.primary = Some((payload, 0));
+                matches.push((origin, data));
+            }
+        }
+        Ok(matches)
+    }
+}

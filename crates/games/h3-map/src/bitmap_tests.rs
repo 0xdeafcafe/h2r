@@ -361,7 +361,7 @@ fn located() -> (Bitmap, Zone, Play, TagId) {
         hardware: vec![0xe1630000, 0xe1630001, 0xe1630001, 0xe1630001, 0xe1630001, 0xe1630001],
         interleaved: vec![0xe1630002, 0xe1630004],
     };
-    let entry = |parent: TagId, segment: i16| ResourceEntry { parent, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+    let entry = |parent: TagId, segment: i16| ResourceEntry { parent, salt: 0, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
     let zone = Zone { types: Vec::new(), resources: vec![entry(tag, 0), entry(tag, 1), entry(tag, 1), entry(TagId::new(9, 1), 0), entry(tag, 0)], definitions: None };
     let seg = |req: (i16, i32), opt: (i16, i32)| {
         let mut raw = [0u8; 16];
@@ -519,7 +519,7 @@ fn an_interleaved_cube_pair_reads_each_texture_s_faces() {
     }
     let tag = TagId::new(7, 0xe100);
     let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images: vec![t0, t1], hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
-    let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+    let entry = ResourceEntry { parent: tag, salt: 0, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
     let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
     let mut raw = [0xffu8; 16];
     raw[0..2].copy_from_slice(&3i16.to_be_bytes());
@@ -613,7 +613,7 @@ fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
         let images = if small_first { vec![small.clone(), lead.clone()] } else { vec![lead.clone(), small.clone()] };
         let tag = TagId::new(7, 0xe100);
         let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images, hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
-        let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+        let entry = ResourceEntry { parent: tag, salt: 0, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
         let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
         let mut raw = [0xffu8; 16];
         raw[0..2].copy_from_slice(&3i16.to_be_bytes());
@@ -678,7 +678,7 @@ fn a_smaller_interleaved_2d_texture_sits_beside_the_lead_s_level_1() {
         let small_base = tile_2d(&mut alloc, &small, 0, want, 40);
         let tag = TagId::new(7, 0xe100);
         let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images: vec![small.clone(), lead.clone()], hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
-        let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+        let entry = ResourceEntry { parent: tag, salt: 0, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
         let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
         let mut raw = [0xffu8; 16];
         raw[0..2].copy_from_slice(&3i16.to_be_bytes());
@@ -707,7 +707,7 @@ fn a_smaller_interleaved_2d_texture_with_high_resolution_data_has_its_base_after
     small.high_size = 0x800;
     let tag = TagId::new(7, 0xe100);
     let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images: vec![small.clone(), lead.clone()], hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
-    let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+    let entry = ResourceEntry { parent: tag, salt: 0, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
     let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
     let mut raw = [0xffu8; 16];
     raw[0..2].copy_from_slice(&3i16.to_be_bytes());

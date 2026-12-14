@@ -1,6 +1,8 @@
-//! The disc's populated bitmap and sound rows. Each record names the raw resource
+//! The disc's populated bitmap, sound and render geometry rows. Each record names the raw resource
 //! streams containing its bytes. Once indexed, the source's scenario,
 //! tag table and resource tables can all be dropped.
+
+mod models;
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
@@ -39,6 +41,7 @@ pub struct ResourceIndex<R> {
     files: HashMap<String, Mutex<Resources<R>>>,
     records: HashMap<String, Vec<Record>>,
     samples: HashMap<String, Vec<Samples>>,
+    models: models::Models,
     errors: HashMap<String, String>,
 }
 
@@ -48,6 +51,7 @@ impl<R> Default for ResourceIndex<R> {
             files: HashMap::new(),
             records: HashMap::new(),
             samples: HashMap::new(),
+            models: models::Models::default(),
             errors: HashMap::new(),
         }
     }
@@ -63,9 +67,13 @@ impl<R: Read + Seek> ResourceIndex<R> {
 
     fn index_tags(&mut self, file: &str, map: &mut H3Map<R>) -> Result<()> {
         let ids = map.tags_of_group(FourCc::new("bitm").expect("fourcc"));
-        if !ids.is_empty() {
+        let modes = map.tags_of_group(FourCc::new("mode").expect("fourcc"));
+        if !ids.is_empty() || !modes.is_empty() {
             let zone = map.zone()?;
             let play = map.play()?;
+            if !modes.is_empty() {
+                self.models.index(file, map, &modes, &zone, &play);
+            }
             for id in ids {
                 let Some(name) = map.tag_name(id).map(str::to_owned) else {
                     continue;

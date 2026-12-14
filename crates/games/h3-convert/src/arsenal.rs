@@ -1090,6 +1090,7 @@ struct Cx<'a, 's, R> {
     sounds: Option<&'a mut Sounds<'s, R>>,
     tags: Vec<Out>,
     done: BTreeSet<TagKey>,
+    debris_keys: BTreeMap<H3Id, TagKey>,
     /// The projectiles being converted: a projectile whose effect spawns it
     /// again names the tag the outer call writes.
     projecting: BTreeSet<TagKey>,
@@ -1293,6 +1294,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             "proj" => match self.projectile(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
+            },
+            "bloc" => match self.spawned_object(datum, true) {
+                Ok(k) => effects::Part::Kept(k.group, k),
+                Err(e) => effects::Part::Lost(format!("its crate did not convert: {e}")),
             },
             "beam" => self.beam(datum, cx.lifetime),
             // The effect's looping sound (`effe` `looping_sound`) goes through the same sound store.
@@ -2450,16 +2455,25 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(())
     }
 
-    /// The object `id` a deployable spawns, converted as a level's object of its group is
-    /// ([`crate::objects::convert_object_with`]), its tags joining the item's chain: its key.
-    fn cover(&mut self, id: H3Id) -> Result<TagKey> {
-        let object = crate::objects::convert_object_with(self.set, id, self.prefix, self.halo2, None, self.particles)?;
-        let key = object.key.clone();
+    /// Both deployables and effect parts spawn ordinary level objects.
+    /// Only a validated moving crate may satisfy a second debris part.
+    fn spawned_object(&mut self, id: H3Id, debris: bool) -> Result<TagKey> {
+        let object = if debris {
+            if let Some(key) = self.debris_keys.get(&id) {
+                return Ok(key.clone());
+            }
+            let o = objects::convert_debris(self.set, id, self.prefix, self.halo2)?;
+            self.debris_keys.insert(id, o.key.clone());
+            o
+        } else {
+            objects::convert_object_with(self.set, id, self.prefix, self.halo2, None, self.particles)?
+        };
+        let key = object.key;
+        self.losses.extend(object.losses);
         for t in object.tags {
             self.push(t);
         }
         self.materials.extend(object.materials);
-        self.losses.extend(object.losses);
         Ok(key)
     }
 
@@ -2575,7 +2589,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 // The cover the spawner makes converts as a level's crate or scenery is, and the
                 // extension names it for the step's `SpawnCover`.
                 if let Some(cover) = spawned_object(s)? {
-                    match self.cover(cover) {
+                    match self.spawned_object(cover, false) {
                         Ok(k) => set(&mut r, "h3_spawned_object", Val::tag(k.group, refs.id(&k)))?,
                         Err(why) => self.loss(&key, format!("{what}: the spawned object did not convert: {why}; nothing spawns")),
                     }
@@ -2718,6 +2732,7 @@ pub fn convert_grenades<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        debris_keys: BTreeMap::new(),
         projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
@@ -2860,6 +2875,7 @@ pub fn convert_item_with_particles<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        debris_keys: BTreeMap::new(),
         projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
@@ -2916,6 +2932,7 @@ fn reference_context<'a, 's, R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        debris_keys: BTreeMap::new(),
         projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
