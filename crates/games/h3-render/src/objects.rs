@@ -31,6 +31,7 @@ use h3_tags::shader::Family;
 use super::probe::{Probe, Probes};
 use super::reference::ChangeColours;
 use super::world::{self, Camera, Defaults, H3Look, Layouts, MapCache};
+use native_render::frame_graph::probe::ObjectCull;
 use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
@@ -201,6 +202,9 @@ pub struct PartInput {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Draw {
     pub key: PartKey,
+    /// World-space centre and radius for culling against a live probe
+    /// face. First-person and sky parts have no object sphere here.
+    pub sphere: Option<([f32; 3], f32)>,
     /// The record's palette rows, three per node.
     pub palette: Vec<[f32; 4]>,
     /// The object's light probe.
@@ -732,7 +736,7 @@ impl H3Objects {
         view: &ViewInputs,
         camera: Camera,
         level: Option<&Level>,
-        draws: &[Draw],
+        mut draws: Vec<&Draw>,
         sky: bool,
     ) -> Encoded {
         let buffer = |device: &wgpu::Device, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]| {
@@ -783,8 +787,7 @@ impl H3Objects {
             entries: &entries,
         });
         // The opaque parts first, then the blended in the order given.
-        let mut order: Vec<&Draw> = draws.iter().collect();
-        order.sort_by_key(|d| self.parts.get(&d.key).is_some_and(|r| r.look.shader.blend_mode.blended()));
+        draws.sort_by_key(|d| self.parts.get(&d.key).is_some_and(|r| r.look.shader.blend_mode.blended()));
         let mut recorded = Vec::with_capacity(draws.len());
         let align = super::draw_slots::alignment(&self.device.limits());
         let mut staged = 0usize;
@@ -793,7 +796,7 @@ impl H3Objects {
         let slot = crate::camera_atmosphere::slot();
         let setting = crate::camera_atmosphere::setting(slot);
         let fog = level.map_or(world::LevelFog::Halo2, |l| l.fog);
-        for d in order {
+        for d in draws {
             let Some(resident) = self.parts.get_mut(&d.key) else {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);
                 continue;
@@ -1082,6 +1085,14 @@ impl Stage for ObjectStage {
         Some(self.pass)
     }
 
+    fn probe_objects(&self) -> bool {
+        self.pass == native_render::passes::Pass::Objects
+    }
+
+    fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        self.record_objects(t, view, Some(ObjectCull::new(view)))
+    }
+
     fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
         for draw in &mut self.draws {
             draw.bind_rows(rows);
@@ -1093,8 +1104,23 @@ impl Stage for ObjectStage {
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        self.record_objects(t, view, None)
+    }
+}
+
+impl ObjectStage {
+    fn record_objects(&self, t: &ExternalAttachments, view: &ViewInputs, face: Option<ObjectCull>) -> StageWork {
         let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
-        if !native_render::passes::drawn(self.pass) || self.draws.is_empty() {
+        if !native_render::passes::drawn(self.pass) || (face.is_some() && !self.probe_objects()) {
+            return nothing();
+        }
+        // Filter the usual sort list before making GPU resources or
+        // uploading palettes. Each entry borrows the displayed pose.
+        let mut draws: Vec<_> = self.draws.iter().collect();
+        if let Some(face) = face {
+            draws.retain(|d| d.sphere.is_some_and(|s| face.visible(s)));
+        }
+        if draws.is_empty() {
             return nothing();
         }
         if native_render::program::drawing_multiview() {
@@ -1109,7 +1135,7 @@ impl Stage for ObjectStage {
         let level = level();
         let camera = object_camera(level.as_deref(), world::current_camera());
         let view = self.draw_view(view, native_render::stage::drawing_projection_factor().unwrap_or(1.0));
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), &self.draws, false);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), draws, false);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -1165,7 +1191,7 @@ impl Stage for SkyStage {
         };
         let level = level();
         let camera = object_camera(level.as_deref(), world::current_camera());
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, true);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), self.draws.iter().collect(), true);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -1306,11 +1332,22 @@ mod tests {
     fn draw(palette: Vec<[f32; 4]>, scene_rows: Option<std::ops::Range<u32>>) -> Draw {
         Draw {
             key: (1, 0, 0),
+            sphere: None,
             palette,
             probe: [[0.0; 4]; 4],
             change_colours: [[0.0; 3]; 4],
             functions: Default::default(),
             scene_rows,
+        }
+    }
+
+    #[test]
+    fn only_world_objects_opt_in_to_probe_faces_and_leave_mirrors_alone() {
+        use native_render::passes::Pass;
+        for pass in [Pass::Objects, Pass::FirstPerson, Pass::TransparentObjects] {
+            let stage = ObjectStage::new(Shared::default(), Vec::new(), pass, None);
+            assert_eq!(stage.probe_objects(), pass == Pass::Objects);
+            assert!(!stage.mirrors());
         }
     }
 
