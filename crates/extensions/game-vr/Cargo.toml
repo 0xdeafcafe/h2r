@@ -6,6 +6,8 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+# The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
 # The core every VR module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
 # `rules`: every mode runs on the rules engine, and game-core does not
 # build without it, so `-p game-vr` alone asks for it too.

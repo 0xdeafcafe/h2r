@@ -1235,7 +1235,7 @@ fn closed(code: u16, reason: String) -> Failure {
 
 /// `delay` give or take a fifth, so many games do not reconnect at once.
 fn jitter(delay: Duration) -> Duration {
-    let nanos = std::time::SystemTime::now()
+    let nanos = timeline::host_clock::system_now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos());
     // 0.8 to 1.2.

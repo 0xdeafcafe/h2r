@@ -28,7 +28,8 @@
 //! draws (`host.step`, or a resume).
 
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use timeline::host_clock::Instant;
 
 use agent_proto_render::FlycamParams;
 use input::host::{HostButton, HostPadState};

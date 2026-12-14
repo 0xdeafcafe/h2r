@@ -12,7 +12,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use timeline::host_clock::Instant;
 
 use runtime::Runtime;
 use serde::{Deserialize, Serialize};
@@ -269,7 +270,7 @@ pub fn image_id(entries: &[u32]) -> String {
 }
 
 fn unix_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    timeline::host_clock::system_now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Counts for one run and the merges into its ledger. Merges once more when
