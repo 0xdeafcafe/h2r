@@ -93,6 +93,7 @@ mod perf_tests;
 mod place_tests;
 mod water_tests;
 mod update_tests;
+mod gate1_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -1859,6 +1860,7 @@ fn every_method_in_methods_has_a_test() {
                 if matches!(
                     d.name,
                     m::GAME_STOP
+                        | m::GAME_DEBUG_DROP_LINK
                         | m::GAME_EDIT
                         | m::GAME_CONTROL
                         | m::GAME_PAUSE
@@ -2102,6 +2104,8 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
+            // No run was left unended here (`gate1_tests` offers a safe start).
+            (None, Err(e)) if d.name == m::SESSION_SAFE_START && e.code == code::REFUSED => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).

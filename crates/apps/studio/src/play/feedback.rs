@@ -239,17 +239,84 @@ mod tests {
     }
 
     #[test]
-    fn link_loss_and_verified_return_each_raise_one_toast() {
+    fn link_loss_and_return_raise_no_toast_and_the_world_says_it_is_reconnecting() {
         let (_temp, game, mut app, mut play) = paired("link-toasts", "example", SessionKind::Local);
         play.finder = finder_for(&[&game]);
         fake::until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
         play.on_event(&mut app, crate::play::link::Event::Lost("fixture drop".into()));
         play.on_event(&mut app, crate::play::link::Event::Lost("retry failed".into()));
-        assert_eq!(play.toasts(Instant::now()).count(), 1);
-        assert!(play.toasts(Instant::now()).any(|(text, problem)| problem && text.contains("fixture drop")));
+        assert_eq!(play.toasts(Instant::now()).count(), 0);
+        let recovery = play.recovery(&app);
+        assert_eq!(recovery.name(), "reconnecting");
+        assert_eq!(recovery.json()["why"], "retry failed");
+        assert_eq!(app.log().iter().filter(|l| l.status.text().starts_with("The live view stopped answering")).count(), 1);
         play.reconnect(&mut app, Instant::now() + Duration::from_secs(1));
         fake::until(&mut play, &mut app, "verified return", |p, _| p.is_paired());
-        assert!(play.toasts(Instant::now()).any(|(text, problem)| !problem && text == "The live view is back"));
+        assert_eq!(play.toasts(Instant::now()).count(), 0);
         assert_eq!(app.log().iter().filter(|l| l.status.text() == "The live view is back").count(), 1);
+    }
+
+    #[test]
+    fn the_drop_link_fault_is_reconnecting_not_exited_and_comes_back_without_a_toast() {
+        let (_temp, game, mut app, mut play) = paired("drop-link-phase", "example", SessionKind::Local);
+        play.finder = finder_for(&[&game]);
+        fake::until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
+        play.publish(&mut app);
+        let mut api = crate::api::Api::new();
+        let reply = api.call(&mut app, studio_proto::method::GAME_DEBUG_DROP_LINK, Value::Null).unwrap();
+        assert_eq!(reply["requested"], true);
+        play.update(&mut app);
+        assert_eq!(app.pairing.phase, crate::play::recovery::Phase::Reconnecting);
+        let status = api.call(&mut app, studio_proto::method::GAME_STATUS, Value::Null).unwrap();
+        assert_eq!(status["world"]["phase"], "reconnecting");
+        assert_eq!(status["exited"], Value::Null);
+        assert_eq!(status["recovery"]["state"], "reconnecting");
+        assert_eq!(play.toasts(Instant::now()).count(), 0);
+        play.reconnect(&mut app, Instant::now() + Duration::from_secs(1));
+        fake::until(&mut play, &mut app, "verified return", |p, _| p.is_paired());
+        assert_eq!(play.toasts(Instant::now()).count(), 0);
+        assert_eq!(app.log().iter().filter(|l| l.status.text() == "The live view is back").count(), 1);
+    }
+
+    #[test]
+    fn a_mirror_worker_that_panicked_is_a_lost_link_not_a_crash() {
+        let (_temp, game, mut app, mut play) = paired("mirror-died", "example", SessionKind::Local);
+        play.finder = finder_for(&[&game]);
+        fake::until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
+        app.pairing.mirror = Some(std::sync::Arc::new(crate::play::stream::Stream::dead("bad delta")));
+        play.update(&mut app);
+        assert_eq!(app.pairing.phase, crate::play::recovery::Phase::Reconnecting);
+        let recovery = play.recovery(&app);
+        assert_eq!(recovery.name(), "reconnecting");
+        assert!(recovery.json()["why"].as_str().unwrap().contains("bad delta"));
+        assert!(app.pairing.mirror.is_none(), "the dead mirror is dropped with the link");
+    }
+
+    #[test]
+    fn the_drop_link_fault_is_refused_with_no_connected_link() {
+        let mut app = App::new();
+        let mut api = crate::api::Api::new();
+        let e = api.call(&mut app, studio_proto::method::GAME_DEBUG_DROP_LINK, Value::Null).unwrap_err();
+        assert_eq!(e.code, studio_proto::code::REFUSED);
+    }
+
+    #[test]
+    fn a_deliberate_stop_stays_stopped_and_retry_ends_it() {
+        let (_temp, _game, mut app, mut play) = paired("world-stop", "example", SessionKind::Local);
+        play.stop_world(&mut app);
+        play.publish(&mut app);
+        assert_eq!(app.pairing.phase, crate::play::recovery::Phase::Stopped);
+        assert_eq!(app.pairing.recovery.name(), "stopped");
+        app.pairing.live_world = true;
+        for _ in 0..3 {
+            play.drive_rest(&mut app, Instant::now());
+            play.publish(&mut app);
+        }
+        assert!(app.pairing.requests.iter().all(|r| !matches!(r, crate::play::pair::Request::StartAtRest)));
+        assert_eq!(app.pairing.phase, crate::play::recovery::Phase::Stopped);
+        play.retry_rest(&mut app);
+        play.publish(&mut app);
+        assert!(app.pairing.run.stopped.is_none());
+        assert_ne!(app.pairing.phase, crate::play::recovery::Phase::Stopped);
     }
 }

@@ -17,20 +17,22 @@ use studio_proto::{code, method as m};
 use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
+use crate::app::shell::TOOL_DOCS;
 use crate::app::{Action, Doc, Refused};
 
 /// The name the Home tab answers to.
 pub const HOME: &str = "home";
 
 /// The tabs, in order, and the one in front. `front` is null when the Home
-/// tab is in front.
-pub fn tabs(app: &mut App) -> Value {
-    app.sync_tabs();
+/// tab is in front. A pure read: it does not sync the tabs (the window's
+/// frame does), and `body` is what the last frame drew (null before one).
+pub fn tabs(app: &App) -> Value {
     let front = app.front_doc().filter(|_| !app.home_front()).map(|d| app.doc_id(d));
     let tabs: Vec<Value> = app.tabs().iter().map(|t| app.tab_json(t)).collect();
     json!({
         "front": front,
         "home": app.home_front(),
+        "body": app.frame.body_drawn,
         "tool": super::tool_name(app.tool),
         "scope": app.scope().id(),
         "tabs": tabs,
@@ -124,6 +126,9 @@ fn answer(app: &mut App, doc: Doc, log: Vec<String>) -> Reply {
 fn open(app: &mut App, p: &P) -> Reply {
     let discard = p.bool("discard")?;
     let map = p.opt_str("map")?;
+    if let Some(page) = p.opt_str("page")? {
+        return open_page(app, p, page, discard);
+    }
     if let Some(asset) = p.opt_str("asset")? {
         if p.has("tag") {
             return Err(err(
@@ -182,6 +187,42 @@ fn open(app: &mut App, p: &P) -> Reply {
     // The scenario tag opens as the map's own tab.
     let shown = app.front_doc().unwrap_or(doc);
     answer(app, shown, log)
+}
+
+/// `shell.open {page}`: a page by its tab id, as `shell.tabs` lists it.
+/// `home` is the Home tab ([`Action::ShowHome`]). An open tab comes
+/// forward ([`Action::FocusDoc`]); a tool document that is not open opens
+/// ([`Action::OpenDoc`]). Any other id is refused with the open ones.
+fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
+    if p.has("asset") || p.has("tag") || p.has("map") {
+        return Err(err(code::INVALID_PARAMS, "shell.open takes page alone"));
+    }
+    app.sync_tabs();
+    if page == HOME {
+        let log = run(app, Action::ShowHome, discard)?;
+        app.sync_tabs();
+        return Ok(json!({
+            "page": HOME,
+            "front": Value::Null,
+            "home": app.home_front(),
+            "log": log,
+        }));
+    }
+    let doc = match app.find_doc(page) {
+        Some(doc) => doc,
+        None => match TOOL_DOCS.into_iter().find(|d| d.tool_id() == Some(page)) {
+            Some(doc) => doc,
+            None => return Err(tab_named(app, page).unwrap_err()),
+        },
+    };
+    let open = app.tabs().iter().any(|t| t.doc == doc);
+    let action = if open { Action::FocusDoc(doc) } else { Action::OpenDoc(doc) };
+    let log = run(app, action, discard)?;
+    app.sync_tabs();
+    if !app.tabs().iter().any(|t| t.doc == doc) {
+        return Err(err(code::REFUSED, format!("{page} did not open")));
+    }
+    answer(app, doc, log)
 }
 
 /// `shell.dialogs`: every dialog and whether it is open.

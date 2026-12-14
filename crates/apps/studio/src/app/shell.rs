@@ -1326,11 +1326,7 @@ impl App {
                 let verb = if undo { "undid" } else { "redid" };
                 self.info(format!("{verb} {what} in {}", self.doc_title(doc)));
             }
-            Ok(None) => self.info(if undo {
-                "nothing to undo"
-            } else {
-                "nothing to redo"
-            }),
+            Ok(None) => self.edit_nothing(undo),
             Err(why) => self.error(why),
         }
     }

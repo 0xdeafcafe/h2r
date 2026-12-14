@@ -21,6 +21,7 @@ use super::controls;
 use super::map_list::MapListUi;
 use crate::app::font_edit::Origin;
 use crate::app::glyph_set::{self, GameGlyphs, Run};
+use crate::app::string_drafts::{DraftFilter, DraftKey};
 use crate::theme;
 use crate::viewport::Gpu;
 use crate::{App, api::Api};
@@ -50,6 +51,9 @@ struct Editing {
     edit: String,
     /// The field's cursor as a byte offset, as of the last frame it was active.
     cursor: usize,
+    /// The app's draft of this string as this pane last saw it: a draft
+    /// that differs was staged or dropped elsewhere (`strings.draft.*`).
+    drafted: Option<String>,
 }
 
 impl Editing {
@@ -126,8 +130,43 @@ pub(super) struct TextUi {
     result: Option<Result<Value, String>>,
     icons: Icons,
     editing: Option<Editing>,
+    /// The write target the shown listing is for.
+    package: String,
+    /// A switch waiting on the owner's answer about unsaved text.
+    prompt: Option<Prompt>,
     /// What the last save or reset said.
     note: Option<Result<String, String>>,
+}
+
+/// Unsaved text a switch would leave behind: the drafts it covers, and the
+/// language to show once they are saved or discarded.
+struct Prompt {
+    scope: DraftFilter,
+    then: Option<Language>,
+}
+
+/// Ask what to do with the drafts of `scope` before a switch leaves them, when
+/// there are some and no question is open.
+fn ask(prompt: &mut Option<Prompt>, app: &App, scope: DraftFilter, then: Option<Language>) {
+    if prompt.is_none() && scope.map.is_some() && app.string_drafts.count(&scope) > 0 {
+        *prompt = Some(Prompt { scope, then });
+    }
+}
+
+/// `scope` as the params of `strings.draft.save` and `strings.draft.discard`.
+fn scope_params(scope: &DraftFilter) -> Value {
+    let mut v = json!({});
+    for (key, field) in [
+        ("map", &scope.map),
+        ("language", &scope.language),
+        ("id", &scope.id),
+        ("package", &scope.package),
+    ] {
+        if let Some(f) = field {
+            v[key] = json!(f);
+        }
+    }
+    v
 }
 
 /// The field's cursor, read each frame it is active.
@@ -257,19 +296,61 @@ impl TextUi {
     fn draw_strings(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         let map = app.shown_map_name().map(str::to_owned);
         if self.source != map {
+            // The drafts of the map being left stay; ask what to do with them.
+            let scope = DraftFilter {
+                map: self.source.clone(),
+                package: Some(self.package.clone()),
+                ..Default::default()
+            };
+            ask(&mut self.prompt, app, scope, None);
             self.source = map;
             self.result = None;
             self.page = 0;
             self.editing = None;
             self.note = None;
         }
+        self.draw_prompt(ui, app);
         let Some(map) = self.source.as_deref() else {
             ui.text_wrapped("Open a scenario or browse a map from Content to search its text.");
             return;
         };
+        let current = self.language.unwrap_or(Language::English);
+        // Unsaved text outside what the pane shows: kept, and offered.
+        let here = DraftFilter {
+            map: Some(map.to_owned()),
+            language: Some(current.code().to_owned()),
+            package: Some(self.package.clone()),
+            id: None,
+        };
+        let elsewhere = app.string_drafts.len() - app.string_drafts.count(&here);
+        if elsewhere > 0 {
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(format!(
+                "{elsewhere} unsaved edit{} in other maps, languages or packages",
+                if elsewhere == 1 { "" } else { "s" }
+            ));
+            let all = DraftFilter::default();
+            let (save, discard) = controls::action_group(ui, |row| {
+                (row.ghost("Save all", "text-drafts-save"), row.ghost("Discard all", "text-drafts-discard"))
+            });
+            if save {
+                let all_params = json!({"all": true});
+                self.note = Some(match Api::new().call(app, method::STRINGS_DRAFT_SAVE, all_params) {
+                    Ok(done) => match done["failed"].as_array().and_then(|f| f.first()) {
+                        Some(f) => Err(f["error"].as_str().unwrap_or("a draft did not save").to_owned()),
+                        None => Ok("Saved the unsaved text: the game shows it after a reload".to_owned()),
+                    },
+                    Err(why) => Err(why.message),
+                });
+                self.result = None;
+            }
+            if discard {
+                app.string_drafts.discard(&all);
+                self.editing = None;
+            }
+        }
         // The search row: the query, then the language at the right. The row
         // is the width the pane has, so the combo never runs under a scrollbar.
-        let current = self.language.unwrap_or(Language::English);
         let combo_w = 96.0;
         let spacing = ui.clone_style().item_spacing()[0];
         let changed = crate::theme::search(
@@ -295,10 +376,15 @@ impl TextUi {
                     .selected(language == current)
                     .build()
                 {
-                    self.language = Some(language);
-                    self.page = 0;
-                    self.editing = None;
-                    refresh = true;
+                    if language != current && app.string_drafts.count(&here) > 0 {
+                        // Unsaved text in this language: ask before leaving it.
+                        ask(&mut self.prompt, app, here.clone(), Some(language));
+                    } else {
+                        self.language = Some(language);
+                        self.page = 0;
+                        self.editing = None;
+                        refresh = true;
+                    }
                 }
             }
         }
@@ -372,6 +458,19 @@ impl TextUi {
         let language = self.language.unwrap_or(Language::English);
         let lang = language.code();
         let package = result["package"].as_str().unwrap_or_default();
+        if self.package != package {
+            // A new write target: the drafts for the old one stay, and are asked about.
+            if !self.package.is_empty() {
+                let scope = DraftFilter {
+                    map: Some(map.to_owned()),
+                    package: Some(self.package.clone()),
+                    ..Default::default()
+                };
+                ask(&mut self.prompt, app, scope, None);
+                self.editing = None;
+            }
+            self.package = package.to_owned();
+        }
         self.icons.sync(app);
         // The game font's glyphs on the GPU, when it has any.
         let sheet = self
@@ -431,6 +530,7 @@ impl TextUi {
                         original: row["originals"][lang].as_str().map(str::to_owned),
                         edit: glyph_set::to_tokens(text),
                         cursor: text.len(),
+                        drafted: None,
                     });
                 }
                 let tip = if own {
@@ -449,11 +549,99 @@ impl TextUi {
                 }
             }
         }
-        if let Some(p) = picked {
+        if let Some(mut p) = picked {
+            // A row with a draft opens on it.
+            let key = DraftKey {
+                map: self.source.clone().unwrap_or_default(),
+                language: p.language.code().to_owned(),
+                id: p.id.clone(),
+                package: self.package.clone(),
+            };
+            p.drafted = app.string_drafts.get(&key).map(str::to_owned);
+            if let Some(draft) = &p.drafted {
+                p.edit = glyph_set::to_tokens(draft);
+            }
             self.editing = Some(p);
             self.note = None;
         }
         self.draw_editor(ui, app, gpu, pictures);
+    }
+
+    /// The question a switch asks when it would leave unsaved text: Save
+    /// writes the drafts to their packages, Discard drops them, Cancel
+    /// keeps them (the pane still offers them) and stays.
+    fn draw_prompt(&mut self, ui: &Ui, app: &mut App) {
+        const ASK: &str = "Unsaved text###text-unsaved";
+        let Some(prompt) = self.prompt.as_ref() else {
+            return;
+        };
+        let (scope, then) = (prompt.scope.clone(), prompt.then);
+        let held = app.string_drafts.count(&scope);
+        if held == 0 {
+            self.prompt = None;
+            return;
+        }
+        if !ui.is_popup_open(ASK) {
+            ui.open_popup(ASK);
+        }
+        let Some(_modal) = controls::auto_dialog(ui, ASK, None) else {
+            return;
+        };
+        let width = controls::dialog_width(ui, 380.0);
+        let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+        let where_ = match (&scope.map, &scope.package) {
+            (Some(m), Some(p)) => format!("{m} in {p}"),
+            (Some(m), None) => m.clone(),
+            _ => "the maps".to_owned(),
+        };
+        ui.text(format!(
+            "{held} string edit{} of {where_} {} not saved. Save {} first?",
+            if held == 1 { "" } else { "s" },
+            if held == 1 { "is" } else { "are" },
+            if held == 1 { "it" } else { "them" },
+        ));
+        drop(wrap);
+        let (cancel, discard, save) = controls::action_group(ui, |row| {
+            (
+                row.ghost("Cancel", "text-unsaved-cancel"),
+                row.button("Discard", theme::ButtonKind::Danger),
+                row.primary_action_off("Save", "text-unsaved-save", None),
+            )
+        });
+        if cancel || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+            self.prompt = None;
+            ui.close_current_popup();
+        } else if discard || save {
+            let mut moved = true;
+            if save {
+                let done = Api::new().call(app, method::STRINGS_DRAFT_SAVE, scope_params(&scope));
+                self.note = Some(match done {
+                    Ok(done) => match done["failed"].as_array().and_then(|f| f.first()) {
+                        Some(f) => {
+                            moved = false;
+                            Err(f["error"].as_str().unwrap_or("a draft did not save").to_owned())
+                        }
+                        None => Ok("Saved: the game shows it after a reload".to_owned()),
+                    },
+                    Err(why) => {
+                        moved = false;
+                        Err(why.message)
+                    }
+                });
+            } else {
+                app.string_drafts.discard(&scope);
+            }
+            self.prompt = None;
+            ui.close_current_popup();
+            if moved {
+                self.editing = None;
+                self.result = None;
+                if let Some(language) = then {
+                    self.language = Some(language);
+                    self.page = 0;
+                }
+            }
+        }
     }
 
     /// The edit field under the table for the selected row: the text, how
@@ -476,6 +664,20 @@ impl TextUi {
             head.push_str(" · edited");
         }
         ui.text_disabled(controls::fit_text(ui, &head, ui.content_region_avail()[0]));
+        // The field and the app's draft of the string follow each other: a
+        // draft staged or dropped elsewhere shows here, and what is typed
+        // here is drafted, so no switch loses it.
+        let key = DraftKey {
+            map: self.source.clone().unwrap_or_default(),
+            language: e.language.code().to_owned(),
+            id: e.id.clone(),
+            package: self.package.clone(),
+        };
+        let held = app.string_drafts.get(&key).map(str::to_owned);
+        if held != e.drafted {
+            e.edit = glyph_set::to_tokens(held.as_deref().unwrap_or(&e.shown));
+            e.drafted = held;
+        }
         let Editing { edit, cursor, .. } = &mut *e;
         ui.input_text_multiline("##text-edit", edit, [-1.0, 64.0])
             .callback(InputTextCallback::ALWAYS, Caret(cursor))
@@ -494,6 +696,12 @@ impl TextUi {
         }
         let dirty = e.dirty();
         let (id, language, text) = (e.id.clone(), e.language, e.text());
+        if dirty {
+            app.string_drafts.set(key.clone(), text.clone());
+            e.drafted = Some(text.clone());
+        } else if e.drafted.take().is_some() {
+            app.string_drafts.remove(&key);
+        }
         let mut save = false;
         let mut reset = false;
         let mut insert: Option<u16> = None;
@@ -529,9 +737,9 @@ impl TextUi {
         }
         if save || reset {
             let call = if save {
-                (method::STRINGS_SET, json!({"id": id, "language": language.code(), "text": text}))
+                (method::STRINGS_SET, json!({"id": id, "language": language.code(), "text": text, "package": self.package}))
             } else {
-                (method::STRINGS_RESET, json!({"id": id, "language": language.code()}))
+                (method::STRINGS_RESET, json!({"id": id, "language": language.code(), "package": self.package}))
             };
             self.note = Some(match Api::new().call(app, call.0, call.1) {
                 Ok(done) => {

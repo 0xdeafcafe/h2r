@@ -374,6 +374,12 @@ fn main() -> Result<()> {
         || args.camera.is_some()
         || args.nudge.is_some()
         || args.dialog.is_some();
+    // A run that did not end last time offers a safe start (Home, the
+    // default layout, no game) in place of its session; this run's marker
+    // goes down now and comes up at a clean exit (`App::begin_run`).
+    if normal_session {
+        app.begin_run(!explicit_document && args.restore.is_none());
+    }
     // A plain start shows the window first, then opens the sources and the
     // last level from it, the level on its worker (docs/apps/studio/loading.md,
     // "Starting"). A start that names what to show reads it all here.
@@ -1586,6 +1592,9 @@ impl ApplicationHandler for Runner {
         if self.app.should_quit() {
             if self.save_session && let Err(why) = self.app.save_session_snapshot() {
                 eprintln!("h2-editor: the workspace was not saved: {why}");
+            }
+            if self.save_session {
+                self.app.end_run();
             }
             win.shutdown(&self.app);
             event_loop.exit();

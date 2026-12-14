@@ -226,6 +226,10 @@ Lake mirrors and live probes draw the painted sky after their opaque surfaces. W
 
 A fragment at a mirror's height reads the mirror through `xps_ssr_water_mirror` (`psh::ssr::WGSL_WATER_MIRROR`). The shader scales the scene pixel, the bump displacement and the viewport bounds to the mirror's dimensions. Each tap stays inside the view.
 
+For a single filtered water stage using the whole viewport, `water::mirror` bounds the mirror texels the shader can read. It projects groups of water triangles, including sloped stretches close to the mirror height, and allows for wave displacement, live ripples, the reflected direction and all four filter taps.
+
+The frame graph intersects each replay draw packet's scissor with this rectangle. If no group can read a mirror, the frame graph clears that target and skips the replay. Other readers and split views retain the full mirror.
+
 Four bilinear taps coincide up close. From 6 to 36 world units, they spread smoothly to at most 1.5 mirror texels per axis and the reflection takes up to 1.7 times the remaining ripple displacement. This softens distant reflections without another pass. The water applies Fresnel once, skips the march and glass boost and omits the extra sun spot because the mirror contains the lit scene.
 
 The stage reports its flat stretches as mirror planes (`water::planes`: triangles flat within `WATER_FLAT`, grouped within `lake::SAME_HEIGHT`; none for a cube-reflecting look, [Halo 1](#halo-1)), so `frame_graph::lake` plans the mirrors before it and the reflection copy is taken there ([graphics-options.md](post/graphics-options.md), "Reflections"). A sloped stretch (a river's run downhill) has no mirror; under Full the march still answers there. The row reaches the stage through `options::reflections()`.

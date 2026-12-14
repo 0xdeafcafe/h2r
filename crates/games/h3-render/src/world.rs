@@ -896,6 +896,25 @@ pub fn eye_of(view: &ViewInputs) -> [f32; 4] {
     [c[0], c[1], c[2], 1.0]
 }
 
+/// Only reflected world draws use distance LOD. An active panel in
+/// the main pass must never make the cube sample itself on replay.
+fn eye_mode(replay: bool, live: bool) -> f32 {
+    match (replay, live) {
+        (true, _) => 0.0,
+        (false, true) => -1.0,
+        (false, false) => 1.0,
+    }
+}
+
+#[test]
+fn reflected_terrain_detail_is_separate_from_the_main_camera_and_live_panels() {
+    assert_eq!(eye_mode(false, false), 1.0);
+    assert_eq!(eye_mode(false, true), -1.0);
+    for active in [false, true] {
+        assert_eq!(eye_mode(true, active), 0.0);
+    }
+}
+
 /// The two bind group layouts: group 0 the view block, the maps' sampler
 /// ([`wrap_sampler`]) and the camera block, group 1 the batch.
 pub struct Layouts {
@@ -1074,17 +1093,31 @@ fn sorted_world_culls_backs_and_keeps_the_blend_and_depth_test() {
 enum Fragment {
     General,
     Solid,
+    Cutout,
     Panel,
     Ground,
 }
 
 impl Fragment {
     fn of(s: &Halo3Shader) -> Self {
-        if s.blend_mode.blended() || s.alpha_test.is_some() || s.self_illum.is_some()
+        if s.blend_mode.blended() || s.self_illum.is_some()
             || s.fresnel.is_some() || s.overlay.is_some() || s.warp.is_some() || s.scroll.is_some()
             || s.cook.is_some() || s.albedo != h3_tags::shader::Albedo::Default
         {
             return Self::General;
+        }
+        if s.alpha_test.is_some() {
+            // A single alpha map and a flat diffuse layer (including
+            // swaying foliage). Other looks can need a second mask,
+            // perturbed coordinates or a specular lobe.
+            return if s.family == Family::Standard && s.alpha_multiply.is_none()
+                && s.layers.first().is_some_and(|l| !l.bump)
+                && s.parallax.is_none() && s.phong.is_none() && s.env.is_none()
+            {
+                Self::Cutout
+            } else {
+                Self::General
+            };
         }
         match s.family {
             Family::Standard if s.env.is_none() => {
@@ -1099,6 +1132,7 @@ impl Fragment {
         match self {
             Self::General => "fs_main",
             Self::Solid => "fs_solid",
+            Self::Cutout => "fs_cutout",
             Self::Panel => "fs_panel",
             Self::Ground => "fs_ground",
         }
@@ -1106,14 +1140,21 @@ impl Fragment {
 }
 
 #[test]
-fn opaque_entries_keep_cutouts_and_emission_on_the_general_path() {
+fn opaque_entries_only_route_simple_diffuse_cutouts_to_the_coverage_test() {
     use h3_tags::shader::{Albedo, SelfIllum};
     let solid = Halo3Shader::default();
     assert_eq!(Fragment::of(&solid), Fragment::Solid);
     let ground = Halo3Shader { family: Family::Terrain, ..solid.clone() };
     assert_eq!(Fragment::of(&ground), Fragment::Ground);
+    let foliage = Halo3Shader { alpha_test: Some(Some(1)), sway: Some(0.3), ..solid.clone() };
+    assert_eq!(Fragment::of(&foliage), Fragment::Cutout);
+    let mut bumped = foliage.clone();
+    bumped.layers[0].bump = true;
     for other in [
-        Halo3Shader { alpha_test: Some(None), ..solid.clone() },
+        bumped,
+        Halo3Shader { alpha_multiply: Some(2), ..foliage.clone() },
+        Halo3Shader { family: Family::Terrain, ..foliage.clone() },
+        Halo3Shader { self_illum: Some(SelfIllum::default()), ..foliage },
         Halo3Shader { self_illum: Some(SelfIllum::default()), ..solid.clone() },
         Halo3Shader { albedo: Albedo::DetailBlend, ..solid.clone() },
         Halo3Shader { family: Family::Decal, ..solid.clone() },
@@ -1131,7 +1172,7 @@ fn opaque_entries_validate_with_the_shared_lighting_functions() {
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));
-    for choice in [Fragment::General, Fragment::Solid, Fragment::Panel, Fragment::Ground] {
+    for choice in [Fragment::General, Fragment::Solid, Fragment::Cutout, Fragment::Panel, Fragment::Ground] {
         assert!(module.entry_points.iter().any(|e| e.name == choice.entry() && e.stage == naga::ShaderStage::Fragment));
     }
 }
@@ -1557,12 +1598,14 @@ impl H3World {
     /// ([`eye_of`]) after it: what the sorted pass writes, the camera
     /// block being the world pass's for the frame.
     pub fn view_write(&self, view: &ViewInputs) -> (wgpu::Buffer, u64, Vec<u8>) {
+        self.view_write_for(view, false)
+    }
+
+    fn view_write_for(&self, view: &ViewInputs, replay: bool) -> (wgpu::Buffer, u64, Vec<u8>) {
         let mut bytes = bytemuck::cast_slice(&native_render::family::frame_bytes(view)).to_vec();
         bytes.resize(EYE_OFFSET as usize, 0);
         let mut eye = eye_of(view);
-        if self.panels.active {
-            eye[3] = -1.0;
-        }
+        eye[3] = eye_mode(replay, self.panels.active);
         bytes.extend_from_slice(bytemuck::cast_slice(&eye));
         (self.frame.clone(), 0, bytes)
     }
@@ -1726,7 +1769,7 @@ impl ShaderFamily for H3World {
     /// light list. Running frame_write again would clear the live sun and
     /// shadow slots for both the reflection and the later transparent pass.
     fn replay_write(&self, view: &ViewInputs) -> Vec<Write> {
-        vec![self.view_write(view)]
+        vec![self.view_write_for(view, true)]
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

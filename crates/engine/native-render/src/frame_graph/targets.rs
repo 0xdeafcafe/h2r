@@ -300,6 +300,7 @@ pub struct Targets {
     /// size ([`Self::lake`], `super::lake`), made at the first use.
     lake: Option<((u32, u32), [Target; 2], Target)>,
     lake_used: u64,
+    lake_history: super::lake::History,
     /// The 3D sky's far models' private colour and depth at the scene's
     /// size ([`Self::far_layer`]), made at the first use.
     far: Option<((u32, u32), Target, Target)>,
@@ -385,7 +386,7 @@ fn one_texel_copies(device: &wgpu::Device, label: &str) -> gfx::external::Reflec
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, lake_history: Default::default(), far: None, far_used: 0, probes: Default::default(), probes_shared: false, early_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0, copies: Default::default() }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -593,10 +594,15 @@ impl Targets {
         if !made {
             let colours = [0, 1].map(|n| Target::new(device, &format!("lake mirror {n}"), size, COLOUR_FORMAT, 1));
             let depth = Target::new(device, "lake mirror depth", size, DEPTH_FORMAT, 1);
+            self.lake_history = Default::default();
             self.lake = Some((scene, colours, depth));
         }
         let (_, colours, depth) = self.lake.as_ref().expect("lake mirrors made");
         (colours[slot.min(colours.len() - 1)].clone(), depth.clone())
+    }
+
+    pub(super) fn reuse_lake(&mut self, slot: usize, image: Option<super::lake::Image>) -> bool {
+        self.lake_history.reuse(self.tick, slot, image)
     }
 
     /// The 3D sky's far models' own colour and depth at the scene's size

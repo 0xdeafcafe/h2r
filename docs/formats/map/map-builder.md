@@ -209,7 +209,9 @@ built, padding, slack up to the old size), then after it. With
 `reverse_built = true` places built tags in reverse slot order (used to
 move retail tags away from their old addresses while reusing freed space).
 `check_tag_memory = false` skips the tag-memory bound below; only for
-offline sizing or round trips. Firefight uses the final layout to report
+offline sizing or round trips. `metadata_limit` and `file_size_limit`
+replace the two bounds with a caller's own: an export for retail sets
+retail's ([cache-targets.md](cache-targets.md), "Bounds"). Firefight uses the final layout to report
 per-part costs and refuses to publish a package over the bound.
 
 For a fresh, unpinned set, `TagSet::build_resources` returns the original

@@ -2,6 +2,7 @@
 
 mod lab;
 mod loading;
+mod recovery;
 pub(super) mod possession;
 mod toasts;
 mod vr_bench;
@@ -904,6 +905,26 @@ impl PlayUi {
             let title = format!("Live view of {game}");
             if card(icon::MAP, &title, "Open the running game's level to see its picture and edit it.", Some(cmd)) {
                 self.play.open_game_map(app);
+            }
+            return;
+        }
+        // Starting, lost, restarting or gone: the loading and recovery
+        // screen (`play::recovery`), set by `Play::publish` this frame.
+        if !matches!(app.pairing.recovery, play::recovery::Recovery::None) {
+            let shown = app.pairing.recovery.clone();
+            let off = recovery::retry_off(
+                app.pairing.phase,
+                Request::StartOwn.refusal(&link),
+                app.pairing.resolver.may_replace_map().err(),
+                link.paired || link.can_stop,
+            );
+            let run = app.pairing.run.clone();
+            let screen = recovery::Screen { recovery: &shown, phase: app.pairing.phase, run: &run, map: Some(level), retry_off: off };
+            match recovery::draw(ui, [x, y, w, h], &screen) {
+                Some(recovery::Act::Retry) => self.play.retry_world(app, std::time::Instant::now()),
+                Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
+                Some(recovery::Act::Stop) => self.play.stop_world(app),
+                None => {}
             }
             return;
         }

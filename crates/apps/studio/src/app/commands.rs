@@ -48,6 +48,9 @@ pub(crate) struct MenuItem {
     pub label: &'static str,
     pub shortcut: String,
     pub action: Option<Action>,
+    /// What the command would do now, when that depends on the front edit
+    /// (Undo and Redo name their owner).
+    pub detail: Option<String>,
 }
 
 impl MenuCommand {
@@ -81,6 +84,7 @@ impl MenuCommand {
                     label: "Save",
                     shortcut: super::shortcuts::text(K::Save),
                     action: app.front_doc().and_then(|doc| app.doc_save_action(doc)),
+                    detail: None,
                 };
             }
             Self::SavePlaylist => (
@@ -144,6 +148,11 @@ impl MenuCommand {
             // The key is the one table's (`app::shortcuts`).
             shortcut: shortcut.map(super::shortcuts::text).unwrap_or_default(),
             action: enabled.then_some(action),
+            detail: match self {
+                Self::Undo => Some(app.edit_menu_text(true)),
+                Self::Redo => Some(app.edit_menu_text(false)),
+                _ => None,
+            },
         }
     }
 }

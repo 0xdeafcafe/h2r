@@ -400,6 +400,12 @@ pub trait Stage: Send {
         false
     }
 
+    /// A conservative rectangle of all mirror texels this stage can read
+    /// at the selected height. None keeps the whole target.
+    fn water_mirror_scissor(&self, _camera: &frame_scene::RenderCamera, _height: f32, _size: (u32, u32)) -> Option<gfx::ScissorRect> {
+        None
+    }
+
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
     /// then reported as `reflection_march`.
@@ -465,6 +471,13 @@ pub trait Stage: Send {
     /// colour or light is touched.
     fn far_layer(&self) -> bool {
         false
+    }
+
+    /// A mirror replay restricted to a rectangle in attachment pixels.
+    /// A world stage can reject geometry outside it before making packets.
+    /// The frame graph also intersects the returned draws with the scissor.
+    fn record_mirrored_in(&mut self, t: &ExternalAttachments, view: &ViewInputs, _rect: gfx::ScissorRect) -> StageWork {
+        self.record_mirrored(t, view)
     }
 
     /// The stage's work for the mirror: [`Stage::record`] under the

@@ -51,6 +51,18 @@ fn status_with_no_game_has_no_picture() {
     assert!(s.get("mode").is_none() && s.get("own").is_none() && s.get("attached").is_none());
 }
 
+/// `game.status` reports the World's recovery screen (`play::recovery`).
+#[test]
+fn status_reports_the_worlds_recovery_screen() {
+    let t = Temp::new("game-status-recovery");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(call(&mut api, &mut app, m::GAME_STATUS, Value::Null)["recovery"], json!({"state": "none"}));
+    app.pairing.recovery = crate::play::recovery::Recovery::Lost { why: "Broken pipe".into() };
+    let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
+    assert_eq!(s["recovery"], json!({"state": "lost", "why": "Broken pipe"}));
+}
+
 /// Opening a map asks for the game: the World is the game's picture
 /// (docs/apps/studio/frame.md, "One World"), and Play boots the level's
 /// game at rest (`Play::drive_rest`) on its next update. Until then nothing

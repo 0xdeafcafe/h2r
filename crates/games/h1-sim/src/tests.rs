@@ -618,12 +618,12 @@ fn vehicle_route(
     format: sim_tags::formats::TagFormat,
     definition: u32,
 ) -> sim_objects::movement::Route {
-    use sim_objects::movement::{Data, Kind, route, vehicle_game};
+    use sim_objects::movement::{Data, Kind, route};
     let mut steps = sim_objects::steps::MovementSteps::default();
     crate::seam::register_in(&mut steps);
     let mut host = Host::new(definition);
     host.tags.tag(MADE, *b"vehi", 0x60_0000, self::definition(Some(ENTRY)));
-    let game = vehicle_game(model, own_game, format);
+    let game = steps.vehicle_model(model, own_game, format);
     let claim = steps.claim_vehicle(game, definition, &mut host);
     route(game, Kind::Vehicle, Data { claim, globals: false })
 }
@@ -640,11 +640,13 @@ fn gameplay_and_the_definitions_record_pick_whether_halo_1s_step_moves_a_vehicle
     for format in [TagFormat::Halo2, TagFormat::Halo3] {
         assert_eq!(vehicle_route(Halo1, false, format, HALO2), Route::Gap(Halo1), "{format:?}");
     }
-    // Halo 2 and Halo 3: Halo 2's update on every vehicle (a Halo 1 one
-    // on the drive the level build refit), no gap here.
+    // Halo 2 and Halo 3: a Halo 1 vehicle is pinned to Halo 1's step (its
+    // refit Halo 2 drive does not drive yet); the rest run Halo 2's update.
     for model in [Halo2, Halo3] {
-        for (format, definition) in [(TagFormat::Halo1, VEHI), (TagFormat::Halo2, MADE), (TagFormat::Halo2, HALO2)] {
-            assert_eq!(vehicle_route(model, false, format, definition), Route::Halo2, "{model} {format:?}");
+        assert_eq!(vehicle_route(model, false, TagFormat::Halo1, VEHI), Route::Registered(Halo1), "{model}");
+        assert_eq!(vehicle_route(model, false, TagFormat::Halo1, HALO2), Route::Gap(Halo1), "{model}: no entry");
+        for definition in [MADE, HALO2] {
+            assert_eq!(vehicle_route(model, false, TagFormat::Halo2, definition), Route::Halo2, "{model}");
         }
     }
     // Its own game: a Halo 1 vehicle runs Halo 1's step whatever the model.

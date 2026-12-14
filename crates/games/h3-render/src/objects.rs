@@ -1292,6 +1292,7 @@ mod tests {
         };
         let light = |handle| Light {
             handle,
+            first_person_spot: false,
             position: [0.0; 3],
             forward: [0.0, 0.0, 1.0],
             colour: [1.0; 3],

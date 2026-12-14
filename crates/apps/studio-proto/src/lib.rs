@@ -81,6 +81,9 @@ pub mod method {
     /// (docs/apps/studio/studio-agent.md, "Fence 3: the scope").
     pub const SESSION_BIND: &str = "session.bind";
     pub const LOG: &str = "session.log";
+    /// Take or decline the safe start offered after a run that did not end
+    /// (docs/apps/studio/frame.md, "The session and a safe start").
+    pub const SESSION_SAFE_START: &str = "session.safe_start";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
@@ -360,6 +363,9 @@ pub mod method {
     pub const STRINGS_LIST: &str = "strings.list";
     pub const STRINGS_SET: &str = "strings.set";
     pub const STRINGS_RESET: &str = "strings.reset";
+    pub const STRINGS_DRAFT_LIST: &str = "strings.draft.list";
+    pub const STRINGS_DRAFT_SAVE: &str = "strings.draft.save";
+    pub const STRINGS_DRAFT_DISCARD: &str = "strings.draft.discard";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
@@ -642,6 +648,7 @@ pub mod method {
     pub const GAME_DISCONNECT: &str = "game.disconnect";
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
+    pub const GAME_DEBUG_DROP_LINK: &str = "game.debug.drop_link";
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";
     pub const GAME_CONTROL: &str = "game.control";

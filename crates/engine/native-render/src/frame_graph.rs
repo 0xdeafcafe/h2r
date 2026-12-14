@@ -1051,13 +1051,19 @@ impl<'a, 'g> Walk<'a, 'g> {
                 probe::bind(if ready { self.targets.probe_view(slot.view) } else { None })
             });
             match mirrored {
+                Some(mirror::Replay::Mirror { scissor: Some(rect), .. }) => stage.record_mirrored_in(&attachments, &inputs, rect),
                 Some(_) => stage.record_mirrored(&attachments, &inputs),
                 None if self.stereo.is_some() => stage.record_stereo(&attachments, &inputs),
                 None => stage.record(&attachments, &inputs),
             }
         };
         match work {
-            StageWork::Draws(draws) => {
+            StageWork::Draws(mut draws) => {
+                if let Some(mirror::Replay::Mirror { scissor: Some(rect), .. }) = mirrored {
+                    for packet in &mut draws.packets {
+                        packet.intersect_scissor(rect);
+                    }
+                }
                 // Mirrors and probe faces replay the opaque world and objects
                 // with the same light and maps. Only layer 3 needs the sun's
                 // pixel-to-world rows, scoped to the replay's own target.
@@ -1894,7 +1900,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
     fn after(&mut self, i: usize, ops: &mut [FrameOp], cameras: &Cameras, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
         let lakes: Vec<lake::LakeMirror> = self.lakes.iter().filter(|m| m.at == i).copied().collect();
         for m in &lakes {
-            self.walk.lake_mirror(ops, m, self.lake_clear, view);
+            self.walk.lake_mirror(ops, m, self.lake_clear, view, cameras, self.cut);
         }
         let probes: Vec<probe::ProbePlan> = self.probes.iter().filter(|p| p.at == i).cloned().collect();
         for p in &probes {

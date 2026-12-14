@@ -631,6 +631,12 @@ pub trait MovementStep: Send + Sync {
         let _ = (definition, host);
         false
     }
+    /// Whether the vehicles of the format this step claims ([`Self::claims`])
+    /// run this step under every gameplay model: their Halo 2 drive does
+    /// not drive them ([`MovementSteps::vehicle_model`]).
+    fn pins_vehicles(&self) -> bool {
+        false
+    }
     /// One tick of `object`, with what the host lets it reach.
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step;
     /// Whether the step turns an object of `kind` itself (its own
@@ -698,6 +704,16 @@ impl MovementSteps {
             .filter(|s| s.model() != model && s.serves(Kind::Vehicle))
             .find(|s| s.claims_vehicle(definition, host))
             .map(|s| s.model())
+    }
+
+    /// The game whose step a vehicle in `format` runs: a sole registered
+    /// owner of the format that pins its vehicles
+    /// ([`MovementStep::pins_vehicles`]), else [`crate::movement::vehicle_game`]'s.
+    pub fn vehicle_model(&self, model: MovementModel, own_game: bool, format: TagFormat) -> MovementModel {
+        match self.model_for(Kind::Vehicle, format) {
+            Some(owner) if self.for_model(owner).is_some_and(|s| s.pins_vehicles()) => owner,
+            _ => crate::movement::vehicle_game(model, own_game, format),
+        }
     }
 
     /// A sole registered owner of this kind and format. An ambiguous
@@ -1109,6 +1125,45 @@ mod tests {
         // A step that does not serve vehicles: Halo 2's update, no claim.
         steps.register(Arc::new(Fake(MovementModel::Halo3, Step::Ran)));
         assert_eq!(steps.claim_vehicle(MovementModel::Halo3, RECORD, &mut NoHost), Claim::NotServed);
+    }
+
+    /// A vehicle step claiming Halo 1's format, pinning its vehicles or not.
+    struct Pinning(MovementModel, bool);
+
+    impl MovementStep for Pinning {
+        fn model(&self) -> MovementModel {
+            self.0
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Vehicle
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == TagFormat::Halo1
+        }
+        fn pins_vehicles(&self) -> bool {
+            self.1
+        }
+        fn step(&self, _: Kind, _: u32, _: &mut dyn StepHost) -> Step {
+            Step::Ran
+        }
+    }
+
+    #[test]
+    fn a_pinned_format_keeps_its_vehicles_under_every_gameplay_with_a_sole_owner() {
+        let mut steps = MovementSteps::default();
+        let select = |steps: &MovementSteps, model| steps.vehicle_model(model, false, TagFormat::Halo1);
+        assert_eq!(select(&steps, MovementModel::Halo2), MovementModel::Halo2);
+        steps.register(Arc::new(Pinning(MovementModel::Halo1, false)));
+        assert_eq!(select(&steps, MovementModel::Halo2), MovementModel::Halo2);
+        steps.register(Arc::new(Pinning(MovementModel::Halo1, true)));
+        for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
+            assert_eq!(select(&steps, model), MovementModel::Halo1, "{model}");
+        }
+        assert_eq!(steps.vehicle_model(MovementModel::Halo2, false, TagFormat::Halo2), MovementModel::Halo2);
+        assert_eq!(steps.vehicle_model(MovementModel::Halo1, true, TagFormat::Halo2), MovementModel::Halo2);
+        // Two owners of the format: neither pins by registration order.
+        steps.register(Arc::new(Pinning(MovementModel::Halo3, true)));
+        assert_eq!(select(&steps, MovementModel::Halo2), MovementModel::Halo2);
     }
 
     #[test]

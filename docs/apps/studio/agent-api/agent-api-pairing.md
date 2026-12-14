@@ -828,10 +828,20 @@ One game session per Studio instance, launched or connected locally or through a
   Reading it takes the newest frame, as `game.status` does. `world` is
   the World's `source` (`draft` outside Play and when the game asked
   for in Play failed or exited; `game` in Play), `why` no
-  new game frame comes, and `exited {code, signal, why, log, restarts}`
-  (null until the own game exits without Studio ending it) with
+  new game frame comes, and `exited {code, signal, why, log, restarts, pid,
+  report}` (null until the own game exits without Studio ending it) with
   `restarts`, as `game.status` gives them
-  ([game-view.md](../game-view.md#when-the-game-exits)). `picture` is the
+  ([game-view.md](../game-view.md#when-the-game-exits)). `game.status`
+  also gives `recovery`, the World's loading and recovery screen
+  ([game-view.md](../game-view.md#the-worlds-loading-and-recovery-screen)),
+  and `world {phase, map, attempt, host, reason, stopped, run,
+  first_failure}`, the World's phase read from the process, the link and
+  the picture, with the current run and the first failure kept before any
+  retry ([game-view.md](../game-view.md#the-worlds-phases)).
+  `game.debug.drop_link` is a fault for gate tests: it ends the link to the
+  connected game as if its socket broke and leaves the game running;
+  `world.phase` goes `reconnecting` and back to `live`. It is refused with
+  no connected link. `picture` is the
   World's picture as last drawn, in pixels: the `pane`, the `frame` drawn
   in it (Studio's own target outside Play, the game's frame in Play), the
   `shown` part of the frame, `pane_aspect`, `frame_aspect` and `cropped`

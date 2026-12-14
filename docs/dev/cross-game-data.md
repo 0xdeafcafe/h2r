@@ -295,10 +295,12 @@ definition carries ([physics.md](../games/h1/physics.md#which-objects)):
 
 | Gameplay | Vehicle | Runs |
 |---|---|---|
-| `halo1` | names an `h1mv` entry, native or made | Halo 1's step |
-| `halo1` | names none (a type the maker leaves alone) | a named gap, then Halo 2's update |
-| `halo2`, `halo3` | any | Halo 2's update; a converted one on its refit drive |
-| `halo2`, `halo3` | converted, no friction or hover points (not refit) | a named gap, then Halo 2's update |
+| any | a converted Halo 1 vehicle (Halo 1's format, pinned) | Halo 1's step, until its refit Halo 2 drive (its Havok body included) drives; the build still writes the refit |
+| `halo1` | another, naming an `h1mv` entry, native or made | Halo 1's step |
+| `halo1` | another, naming none (a type the maker leaves alone) | a named gap, then Halo 2's update |
+| `halo2`, `halo3` | another | Halo 2's update |
+| `halo2`, `halo3` | another game's record, no friction or hover points, type 0, 1 or 4 | a named gap, then Halo 2's update |
+
 Two vehicles that share a model and need different markers or masses are
 an error too. Known limits: a Halo 3 donor's friction material index is
 copied as stored, not remapped to the level's globals; which step runs a

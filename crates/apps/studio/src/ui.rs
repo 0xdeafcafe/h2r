@@ -2061,6 +2061,12 @@ impl Studio {
             let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
             ui.text_disabled(format!("Save them before {what}?"));
+            // The other editors that hold unsaved changes: Discard here
+            // leaves them, and the prompt comes back for each.
+            let others = app.pending_tool().map(|t| app.other_dirty_names(t)).unwrap_or_default();
+            if !others.is_empty() {
+                ui.text_disabled(format!("Also unsaved: {}.", others.join(", ")));
+            }
             drop(wrap);
             ui.spacing();
             let answer = controls::action_group(ui, |row| {
