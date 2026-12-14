@@ -107,15 +107,15 @@ pub fn first_hit_normal<T: SolidTree + ?Sized>(
     b: [f32; 3],
 ) -> Option<(f64, [f32; 3])> {
     let (a, b) = (a.map(f64::from), b.map(f64::from));
-    hit(t, root(t), a, b, 0.0, 1.0, t.node_count() + 1, [0.0; 3])
+    hit(t, root(t), a, b, 0.0, 1.0, t.node_count() + 1, None)
 }
 
 fn at(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s)
 }
 
-/// `out` is the normal the solid's surface has if `k` is solid: the plane
-/// that bounds it, flipped when the solid is on its front side.
+/// `entry` is the normal of the plane crossed at `t0`. Descending through
+/// another partition on the same side does not cross its plane.
 #[allow(clippy::too_many_arguments)]
 fn hit<T: SolidTree + ?Sized>(
     t: &T,
@@ -125,13 +125,13 @@ fn hit<T: SolidTree + ?Sized>(
     t0: f64,
     t1: f64,
     depth: usize,
-    out: [f32; 3],
+    entry: Option<[f32; 3]>,
 ) -> Option<(f64, [f32; 3])> {
     if depth == 0 {
         return None;
     }
     let n = match k {
-        Kid::Solid => return Some((t0, out)),
+        Kid::Solid => return Some((t0, entry.unwrap_or_default())),
         Kid::Leaf(_) => return None,
         Kid::Node(n) => n,
     };
@@ -141,11 +141,17 @@ fn hit<T: SolidTree + ?Sized>(
     let flipped = normal.map(|c| -c);
     // The solid behind the plane has the plane's normal; in front, its reverse.
     let (back_out, front_out) = (normal, flipped);
+    // Only a segment starting inside solid lacks an entry plane. Report
+    // the enclosing node's normal in that case.
+    let same_side = |kid, end, out| {
+        let surface = entry.or_else(|| (kid == Kid::Solid).then_some(out));
+        hit(t, kid, a, b, t0, end, depth - 1, surface)
+    };
     if d0 >= 0.0 && d1 >= 0.0 {
-        return hit(t, front, a, b, t0, t1, depth - 1, front_out);
+        return same_side(front, t1, front_out);
     }
     if d0 < 0.0 && d1 < 0.0 {
-        return hit(t, back, a, b, t0, t1, depth - 1, back_out);
+        return same_side(back, t1, back_out);
     }
     let mid = t0 + (t1 - t0) * (d0 / (d0 - d1));
     let ((near, near_out), (far, far_out)) = if d0 >= 0.0 {
@@ -153,6 +159,6 @@ fn hit<T: SolidTree + ?Sized>(
     } else {
         ((back, back_out), (front, front_out))
     };
-    hit(t, near, a, b, t0, mid, depth - 1, near_out)
-        .or_else(|| hit(t, far, a, b, mid, t1, depth - 1, far_out))
+    same_side(near, mid, near_out)
+        .or_else(|| hit(t, far, a, b, mid, t1, depth - 1, Some(far_out)))
 }
