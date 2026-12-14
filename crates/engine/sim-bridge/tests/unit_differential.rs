@@ -778,6 +778,9 @@ mod leaves {
     }
 }
 
+#[path = "unit_differential/biped_update.rs"]
+mod biped_update;
+
 /// The biped update's systems with guest callees (slice K3).
 mod biped {
     use super::*;
@@ -1367,7 +1370,7 @@ mod biped {
         #[test]
         fn the_biped_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
-            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::update(cx)) };
+            let f = crate::biped_update::entry;
             let callees = callees();
             for seed in 1..=800u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);

@@ -554,6 +554,11 @@ host holds in an `ObjectTable` (typed through `BipedPart`, the unit part and
 the core); its module doc records the order of the calls and the record and
 out block it keeps in a guest frame at retail's offsets, and `sim-bridge/tests/unit_differential.rs`
 (`the_biped_update_matches_lifted`) compares it with the lifted original.
+
+The test host in `sim-bridge/tests/unit_differential/biped_update.rs`
+gives both sides the same seeded responses at the facing, movement input,
+movement step and state 3 step calls. The four movement differentials
+below compare the bodies of those calls separately.
 The bodies below are the leaves the register-level trees still fuse
 (`sim_objects::biped`); each body's doc comment records its own.
 
@@ -618,8 +623,9 @@ block; the harness's lifted side steps on through it (`SPLITS`).
 **Movement.** The seat updates `e3380` and `e3700` and seat aim `df380`
 remain guest calls. The facing update `e01d0` is `biped::facing_update`,
 the movement input `dc5c0` is `biped::movement_input` and the movement
-step `e24f0` is `biped::movement_step`. They use the retail frame. The
-input's six movement states select five finishes, with states 4 and 5
+step `e24f0` is `biped::movement_step`. They use the retail frame.
+
+The input's six movement states select five finishes, with states 4 and 5
 sharing a finish. An out-of-range state is a named gap.
 
 The movement kernels read the live body for forced crouch `e0dc0`
@@ -629,6 +635,7 @@ The crouch walk receives all three shifted flag bits. The held test
 throttle length squared at 53-bit precision and landing test. The step
 classifies the original request word with `biped_leaves::animation_kind`
 (`dd300`), using the image operands read by the outer update.
+
 `sim_biped::movement_input_tests`, `sim_biped::movement_step_tests` and
 `sim_biped::state3_step_tests` run the corresponding lifted checks as
 part of their reference bodies. `sim_biped::facing_update_tests` covers
@@ -643,6 +650,7 @@ The state 3 step `e0ef0` is `biped::state3_step`, a typed kernel over the
 retail frame. The state byte `+34b` selects the entry, periodic or fallback
 path. The entry uses `post::landing_at` and the random range `259d0`
 returns its answer in `st(0)`.
+
 The fall impact `e4d90` and its effect spawner `188180` are
 `biped::impact`, a typed kernel over the retail frames (the spawns go
 through `1883e0`, `1765e0`, `188dd0` and `189400`). Each other body is a later
