@@ -583,6 +583,7 @@ def root_exports():
             "content/ui/screens/account.yaml",
             "content/ui/screens/browser.filters.yaml",
             "content/ui/screens/campaign-home.yaml",
+            "content/ui/screens/campaign-rally.yaml",
             "content/ui/screens/campaigns.yaml",
             "content/ui/screens/clanker_player_options.yaml",
             "content/ui/screens/clankers.yaml",
