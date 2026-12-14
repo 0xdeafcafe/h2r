@@ -35,7 +35,6 @@ pub const FRAME_BYTES: u32 = 0x5c;
 
 /// The guest functions and globals.
 pub mod addr {
-    pub const POST_STATE_GATE: u32 = 0x000e_4050;
     pub const UNIT_GATE: u32 = 0x001e_cef0;
     pub const STATE_GATE: u32 = 0x0013_8fa0;
     pub const ANIMATION_READY: u32 = 0x0010_f720;
@@ -134,8 +133,8 @@ pub async fn state3_step<H: Callout>(h: &mut H, entry: u32, object: u32, entry_e
     esi = body.wrapping_add(0x3ec);
     let mut gate = true;
     if h.read_u8(body.wrapping_add(0x3fd)) != 0 && h.read_u8(esi.wrapping_add(0x12)) == 0 {
-        let r = h.call("biped state 0 post gate e4050", GuestCall::new(POST_STATE_GATE).eax(object)).await;
-        gate = r.eax as u8 != 0 && h.read_u8(body.wrapping_add(0xc1)) & 1 == 0;
+        // No call intervenes. e4050 already rejects +c1 bit 0.
+        gate = super::post::landing_at(h, body);
     }
     if gate {
         let r = h.call("biped state 0 unit gate 1ecef0", GuestCall::new(UNIT_GATE).eax(esi)).await;

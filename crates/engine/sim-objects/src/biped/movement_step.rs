@@ -39,10 +39,13 @@
 //! | `94` | the block's offset vector |
 //! | `a0`, `ac` | the two blocks `141710` and `1427f0` fill |
 
+use guest_layout::Datum;
 use guest_layout::entry::GuestCall;
 
+use super::post::{crouch_at, landing_at};
+use crate::biped_leaves::{KindIds, animation_kind};
 use crate::callout::Callout;
-use crate::damage::guest::{GuestMem, ONE, ZERO};
+use crate::damage::guest::{GuestMem, ONE, SMALL, ZERO};
 use crate::xmm::Xmm;
 
 /// Bytes of the frame below the entry's `ESP`: `0xd0` of locals, the four
@@ -50,16 +53,14 @@ use crate::xmm::Xmm;
 pub const FRAME_BYTES: u32 = 0xe0;
 
 /// The guest functions the step calls (those the other biped kernels also
-/// call are named there: `b9b90`, `e4050`, `e0dc0`, `1c3770`, `1c4b00`,
+/// call are named there: `b9b90`, `1c3770`, `1c4b00`,
 /// `bba20`, `b58c0`, `1e5af0`).
 pub mod addr {
-    pub const HELD: u32 = 0x000d_dfb0;
     pub const SETTLE: u32 = 0x000b_9b90;
     pub const PHYSICS: u32 = 0x001e_55d0;
     pub const MOVE_VECTORS: u32 = 0x001e_5af0;
     pub const STATE_RECORD: u32 = 0x000e_2e90;
     pub const BLOCK_VECTOR: u32 = 0x000b_75a0;
-    pub const ANIMATION_KIND: u32 = 0x000d_d300;
     pub const ANIMATION_FIND: u32 = 0x001c_b970;
     pub const ANIMATION_START: u32 = 0x001c_e1e0;
     pub const AIM_CROSS: u32 = 0x0014_1710;
@@ -68,9 +69,7 @@ pub mod addr {
     pub const PART_APPLY: u32 = 0x001c_db00;
     pub const STATE4_FINISH: u32 = 0x000e_6f90;
     pub const STATE_TIMER: u32 = 0x000e_5930;
-    pub const CROUCH_FORCED: u32 = 0x000e_0dc0;
     pub const CROUCH_WALK: u32 = 0x000e_0c70;
-    pub const POST_STATE_GATE: u32 = 0x000e_4050;
     pub const REQUEST: u32 = 0x001c_3770;
     pub const CROUCH_RATE: u32 = 0x000d_d7d0;
     pub const POSE_CHECK: u32 = 0x000b_87b0;
@@ -114,6 +113,33 @@ fn objects<H: GuestMem>(h: &H) -> u32 {
     h.read_u32(h.read_u32(at::OBJECTS).wrapping_add(0x44))
 }
 
+/// `ddfb0`: movement keeps a held unit active even at rest. State 3
+/// checks only the unit, state 6 always moves, and `+34b` vetoes both.
+fn held_at(h: &impl GuestMem, body: u32) -> bool {
+    if h.read_u8(body.wrapping_add(0x34b)) != 0 {
+        return false;
+    }
+    let unit = h.read_u32(body.wrapping_add(0xb4));
+    let held = unit != NONE && {
+        let table = h.read_u32(h.read_u32(at::UNITS).wrapping_add(0x44));
+        let row = table.wrapping_add((unit & 0xffff) * 160);
+        let view = h.read_u32(row.wrapping_add(0x70));
+        h.read_u8(view.wrapping_add(0x44)) != 0 && h.read_u32(row.wrapping_add(4)) & (1 << 18) == 0
+    };
+    match h.read_u8(body.wrapping_add(0x3dc)) {
+        3 => held,
+        4..=6 => true,
+        _ => {
+            // de022..de056 sums f32 squares in x87's 53-bit mode. Even
+            // the smallest and largest f32 squares fit f64. The jbe also
+            // succeeds for an unordered comparison.
+            let [x, y, z] = [0x1b0, 0x1b4, 0x1b8].map(|at| f64::from(h.f32_at(body.wrapping_add(at))));
+            let length_squared = (x * x + y * y) + z * z;
+            !(f64::from(h.f32_at(SMALL)) > length_squared.abs()) || held || landing_at(h, body)
+        }
+    }
+}
+
 /// The animation request half of `e24f0`, for a biped a registered step
 /// moves (docs/games/h3/bipeds.md, "The engine host"): the character
 /// physics `1e55d0` over the out block into a frame block, whose words `+4`
@@ -139,7 +165,7 @@ pub async fn animation_request<H: Callout>(h: &mut H, entry: u32, object: u32, r
 
 /// `e24f0 (object, record, out)`; the `al` it answers.
 #[allow(clippy::too_many_lines)]
-pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, record: u32, out: u32) -> u8 {
+pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, record: u32, out: u32, ids: &KindIds) -> u8 {
     let sp = entry.wrapping_sub(FRAME_BYTES);
     h.enter(sp);
     let s = |n: u32| sp.wrapping_add(n);
@@ -190,7 +216,7 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
     h.write_u8(s(0x13), 0);
 
     // The gate: held, then the settle, then the idle give-up.
-    let held = call!("movement step held ddfb0", GuestCall::new(a::HELD).esi(object)).eax as u8 != 0;
+    let held = held_at(h, body);
     let mut gated = true;
     if held {
         let c1 = h.read_u8(body.wrapping_add(0xc1)) & 1 != 0;
@@ -282,7 +308,9 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
             }
         }
     }
-    let kind = call!("movement step animation kind dd300", GuestCall::new(a::ANIMATION_KIND).ecx(word)).eax as u8;
+    // e26fb classifies the original word (EBX) even if the animation
+    // search replaced the record word. Reuse the update's image operands.
+    let kind = animation_kind(word as i32, ids);
     h.write_u8(body.wrapping_add(0x3a9), kind);
 
     // The part: skipped by its links and words, then by the body's byte.
@@ -327,14 +355,10 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
             // A linked part that is not past its count leaves the timer.
             if link != NONE && (h.read_u8(e.wrapping_add(0x32)) as i8) <= (h.read_u8(e.wrapping_add(0x33)) as i8) {
                 timer = false;
-            } else {
-                // e283c loads the link into ECX. e285b forwards the ECX
-                // returned by e0dc0 and keeps the NONE set in EDI at e270f.
-                let forced = call!("movement step crouch forced e0dc0", GuestCall::new(a::CROUCH_FORCED).eax(object).ecx(link));
-                if forced.eax as u8 != 0 {
-                    let walk = GuestCall::new(a::CROUCH_WALK).ecx(forced.ecx).ebx(object).esi(object).edi(NONE);
-                    call!("movement step crouch walk e0c70", walk);
-                }
+            } else if let Some(bits) = crouch_at(h, h.body(Datum(object))) {
+                // e285b forwards e0dc0's shifted flags and keeps EDI from e270f.
+                let walk = GuestCall::new(a::CROUCH_WALK).ecx(bits).ebx(object).esi(object).edi(NONE);
+                call!("movement step crouch walk e0c70", walk);
             }
         }
         if timer {
@@ -344,7 +368,7 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
 
     // The crouch counter walks to zero unless the crouch is forced.
     let count = h.read_u8(body.wrapping_add(0x3aa));
-    if count != 0 && call!("movement step crouch forced e0dc0", GuestCall::new(a::CROUCH_FORCED).eax(object)).eax as u8 == 0 {
+    if count != 0 && crouch_at(h, h.body(Datum(object))).is_none() {
         let step = if (count as i8) <= 0 { 1u8 } else { 0xff };
         h.write_u8(body.wrapping_add(0x3aa), step.wrapping_add(count));
     }
@@ -353,10 +377,7 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
     let bit23 = (h.read_u32(body.wrapping_add(0x134)) >> 23) & 1 != 0;
     let flag1 = (h.read_u8(s(0x30)) >> 1) & 1 != 0;
     let flag0 = h.read_u8(body.wrapping_add(0x148)) & 1 != 0;
-    let mut forced = 0u8;
-    if h.read_u8(state_at) == 6 && h.read_u8(body.wrapping_add(0x3f8)) != 0 && (h.read_u16(body.wrapping_add(0x348)) >> 13) & 1 != 0 {
-        forced = 1;
-    }
+    let forced = u8::from(crouch_at(h, body).is_some());
     h.write_u8(s(0x13), forced);
     if h.read_u8(state_at) != 4 && forced == 0 {
         let flags = h.read_u32(body.wrapping_add(0x134));
@@ -406,7 +427,7 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
     x.r[1] = x.r[0];
     let mut scaled = false;
     if (h.read_u32(def.wrapping_add(0x264)) >> 1) & 1 == 0 {
-        let gate = call!("movement step post state gate e4050", GuestCall::new(a::POST_STATE_GATE).eax(object)).eax as u8 != 0;
+        let gate = landing_at(h, h.body(Datum(object)));
         scaled = gate || h.read_u8(s(0x13)) != 0;
     }
     if scaled {
@@ -460,7 +481,7 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
                 let sum = x.r[3];
                 moving = x.cmp(sum, zero).ja();
             }
-            let held = call!("movement step held ddfb0", GuestCall::new(a::HELD).esi(object)).eax as u8 != 0;
+            let held = held_at(h, h.body(Datum(object)));
             h.write_u8(s(0x24), u8::from(held || moving));
             copy3!(s(0x3c), body.wrapping_add(0x88));
             let flag = h.read_u32(s(0x24));
@@ -611,4 +632,59 @@ enum Ramp {
     Up,
     /// Toward zero from either side.
     Toward,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::damage::guest::fake::Mem;
+
+    #[test]
+    fn held_uses_the_unit_in_state_three_and_the_veto_in_every_state() {
+        let mut h = Mem::new();
+        let body = Mem::slot_body(1);
+        h.write_u8(body + 0x3dc, 3);
+        h.put_f32(body + 0x1b0, 1.0);
+        h.write_u32(body + 0xb4, NONE);
+        assert!(!held_at(&h, body));
+        h.write_u32(body + 0xb4, 0xe200_0002);
+        h.write_u32(at::UNITS, 0x1000);
+        h.write_u32(0x1044, 0x2000);
+        let row = 0x2000 + 2 * 160;
+        h.write_u32(row + 0x70, 0x3000);
+        h.write_u8(0x3044, 1);
+        assert!(held_at(&h, body));
+        h.write_u32(row + 4, 1 << 18);
+        assert!(!held_at(&h, body));
+        h.write_u8(body + 0x3dc, 6);
+        assert!(held_at(&h, body));
+        h.write_u8(body + 0x34b, 1);
+        assert!(!held_at(&h, body));
+    }
+
+    #[test]
+    fn throttle_compares_before_rounding_to_single_precision() {
+        let mut h = Mem::new();
+        let body = Mem::slot_body(1);
+        h.write_u32(body + 0xb4, NONE);
+        // 0.01f squared rounds to SMALL in f32 but is below it in x87.
+        h.put_f32(body + 0x1b0, 0.01);
+        assert!(!held_at(&h, body));
+        h.put_f32(body + 0x1b4, 0.00001);
+        assert!(held_at(&h, body));
+        h.put_f32(body + 0x1b4, f32::NAN);
+        assert!(held_at(&h, body));
+    }
+
+    #[test]
+    fn crouch_walk_receives_the_whole_shifted_flag_word() {
+        let mut h = Mem::new();
+        let body = Mem::slot_body(1);
+        h.write_u8(body + 0x3dc, 6);
+        h.write_u8(body + 0x3f8, 1);
+        h.write_u16(body + 0x348, 0xe000);
+        assert_eq!(crouch_at(&h, body), Some(7));
+        h.write_u16(body + 0x348, 0xc000);
+        assert_eq!(crouch_at(&h, body), None);
+    }
 }

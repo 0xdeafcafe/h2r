@@ -3,7 +3,7 @@
 //! ground surface test `ddf60`, the landing update `e4330`, the crouch step
 //! `dd7d0`, the crouch height `dd8e0`, the jump update `e4680` and the
 //! contact update `e2fa0`. Each reads and writes the biped's record;
-//! `dd990` (the post update, in [`update`]) is their only caller; the ground
+//! `dd990` (the post update, in [`update`]) calls these systems. The ground
 //! probe `e30c0` is in [`probe`] and the physics input `dd0d0` in [`input`].
 
 pub mod input;
@@ -11,6 +11,8 @@ pub mod probe;
 pub mod update;
 
 use super::{BipedHost, NONE, core, part, set_part, unit};
+use crate::biped_leaves::{Airborne, airborne, seconds_to_ticks};
+use crate::damage::guest::GuestMem;
 use crate::kinds::biped::tail;
 use crate::unit_update::fistp;
 use crate::{BipedPart, ObjectCore, UnitPart};
@@ -71,6 +73,22 @@ pub fn landing_test(host: &impl BipedHost, object: u32) -> bool {
     host.rec(object).biped_landing(|| ticks_of(host, LANDING_SECONDS))
 }
 
+/// `e4050` inside a movement kernel. Its body is live in guest memory
+/// until the kernel returns to the object table.
+pub(super) fn landing_at(h: &impl GuestMem, body: u32) -> bool {
+    let biped = Airborne {
+        physics_flags: h.read_u8(body.wrapping_add(0xc1)),
+        flags_348: h.read_u8(body.wrapping_add(0x348)),
+        counter: h.read_u8(body.wrapping_add(0x399)) as i8,
+        state: h.read_u8(body.wrapping_add(0x3dc)),
+        parent: h.read_u32(body.wrapping_add(0x14)),
+    };
+    airborne(&biped, || {
+        let clock = h.read_u32(points::GAME_TIME.base);
+        seconds_to_ticks(h.read_u16(clock.wrapping_add(2)) as i16, h.f32_at(LANDING_SECONDS))
+    })
+}
+
 /// `e57e0`: a jump counts as airborne immediately, including on the launch tick.
 pub(super) async fn mark_airborne(host: &mut impl BipedHost, object: u32) {
     let flags = part(host, object, BipedPart::FLAGS) | 1;
@@ -83,9 +101,29 @@ pub(super) async fn mark_airborne(host: &mut impl BipedHost, object: u32) {
 /// `e0dc0 (object: eax) -> al`: state 6, `crouch_forced` (body `+3f8`)
 /// non-zero and `+348` bit 13 is set.
 pub fn crouch_forced(host: &impl BipedHost, object: u32) -> bool {
-    part(host, object, BipedPart::STATE) == 6
-        && core(host, object, tail::CROUCH_FORCED) != 0
-        && (flag_word(host, object) >> 13) & 1 != 0
+    crouch_mask(
+        part(host, object, BipedPart::STATE),
+        || core(host, object, tail::CROUCH_FORCED),
+        || flag_word(host, object),
+    )
+    .is_some()
+}
+
+/// On success the crouch walk consumes the full shifted word in ECX.
+fn crouch_mask(state: u8, forced: impl FnOnce() -> u8, flags: impl FnOnce() -> u16) -> Option<u32> {
+    if state != 6 || forced() == 0 {
+        return None;
+    }
+    let bits = u32::from(flags() >> 13);
+    (bits & 1 != 0).then_some(bits)
+}
+
+pub(super) fn crouch_at(h: &impl GuestMem, body: u32) -> Option<u32> {
+    crouch_mask(
+        h.read_u8(body.wrapping_add(0x3dc)),
+        || h.read_u8(body.wrapping_add(0x3f8)),
+        || h.read_u16(body.wrapping_add(0x348)),
+    )
 }
 
 /// `ddf60 (object: eax) -> al`: with no contact structure (`ground_structure`

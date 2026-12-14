@@ -690,13 +690,13 @@ impl BipedHost for BipedCalls {
         let g = GuestCall::new(MOVE_VECTORS).eax(out).ecx(up).edx(state).args([forward]);
         self.go("biped movement vectors 1e5af0", g).await;
     }
-    async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool {
+    async fn movement_step(&mut self, object: u32, record: u32, out: u32, ids: &sim_objects::biped_leaves::KindIds) -> bool {
         // `e24f0`: the kernel over guest memory
         // (`sim_objects::biped::movement_step`), as `dc5c0` above.
         self.publish();
         let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
-        let al = sim_objects::biped::movement_step::movement_step(&mut rt, entry, object, record, out).await;
+        let al = sim_objects::biped::movement_step::movement_step(&mut rt, entry, object, record, out, ids).await;
         self.reload();
         al != 0
     }
@@ -1142,7 +1142,6 @@ const CALLS: &[u32] = &[
     sim_objects::biped::facing_update::addr::F_142360,
     sim_objects::biped::facing_update::addr::F_1FAF80,
     sim_objects::biped::movement_input::addr::IMPORT_FRACTION,
-    sim_objects::biped::movement_input::addr::CROUCH_FORCED,
     sim_objects::biped::movement_input::addr::IN_SIGHT,
     sim_objects::biped::movement_input::addr::CROUCH_GATE,
     sim_objects::biped::movement_input::addr::SEAT_AIM,
@@ -1157,11 +1156,9 @@ const CALLS: &[u32] = &[
     sim_objects::biped::movement_input::addr::STATE5,
     sim_objects::biped::movement_input::addr::DIFFICULTY_SCALE,
     MOVE_VECTORS,
-    sim_objects::biped::movement_step::addr::HELD,
     sim_objects::biped::movement_step::addr::PHYSICS,
     sim_objects::biped::movement_step::addr::STATE_RECORD,
     sim_objects::biped::movement_step::addr::BLOCK_VECTOR,
-    sim_objects::biped::movement_step::addr::ANIMATION_KIND,
     sim_objects::biped::movement_step::addr::ANIMATION_FIND,
     sim_objects::biped::movement_step::addr::ANIMATION_START,
     sim_objects::biped::movement_step::addr::AIM_CROSS,
@@ -1175,7 +1172,6 @@ const CALLS: &[u32] = &[
     sim_objects::biped::movement_step::addr::POSE_CHECK,
     sim_objects::biped::movement_step::addr::ROOT_UPDATE,
     sim_objects::biped::movement_step::addr::ROOT_SETTLE,
-    state3_step::addr::POST_STATE_GATE,
     state3_step::addr::UNIT_GATE,
     state3_step::addr::STATE_GATE,
     state3_step::addr::ANIMATION_READY,

@@ -66,9 +66,7 @@ pub mod addr {
     pub const SEAT_AIM: u32 = 0x000d_f380;
     pub const CROUCH_GATE: u32 = 0x000d_fa60;
     pub const IMPORT_FRACTION: u32 = 0x000d_1210;
-    pub const CROUCH_FORCED: u32 = 0x000e_0dc0;
     pub const VECTORS: u32 = 0x000e_59e0;
-    pub const POST_STATE_GATE: u32 = 0x000e_4050;
     pub const NORMALIZE: u32 = 0x0003_0bf0;
     pub const REFERENCE: u32 = 0x0011_d090;
     pub const BODY_VELOCITY: u32 = 0x001d_0870;
@@ -266,7 +264,7 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
     h.write_u8(s(0x70), aim_bit);
 
     // The prepare: 21 stack words, first first.
-    let gate = call!("movement post state gate e4050", GuestCall::new(a::POST_STATE_GATE).eax(object).ebx(body).edi(object)).eax;
+    let gate = u32::from(super::post::landing_at(h, h.body(guest_layout::Datum(object))));
     let flags3 = (h.read_u32(body.wrapping_add(0x148)) >> 3) & 0xffff_ff01;
     let args = [
         object,
@@ -511,7 +509,7 @@ async fn sweep_toward<H: Callout>(h: &mut H, x: &mut Xmm, _f: &mut Fpu, sp: u32,
     let own = h.read_u32(table.wrapping_add(h.read_u32(s(0x60))).wrapping_add(8));
     let def2 = h.definition(h.read_u32(own));
     call!("movement own position b9dd0", GuestCall::new(a::POSITION).eax(object).esi(s(0x18)).ebx(body).edi(own));
-    let forced = call!("movement crouch forced e0dc0", GuestCall::new(a::CROUCH_FORCED).eax(object).esi(object).ebx(body).edi(own)).eax as u8 != 0;
+    let forced = super::post::crouch_at(h, h.body(guest_layout::Datum(object))).is_some();
     x.r[1] = 0.0;
     if !forced {
         x.r[1] = h.f32_at(own.wrapping_add(0x2c4));

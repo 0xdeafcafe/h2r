@@ -297,7 +297,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             result = true;
             host.animation_request(object, record, out).await;
         } else {
-            let did = host.movement_step(object, record, out).await;
+            let did = host.movement_step(object, record, out, &ids).await;
             result |= did;
         }
         // A biped the step moved takes none of Halo 2's mode moves.

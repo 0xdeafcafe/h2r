@@ -1,6 +1,7 @@
 //! `e0ef0` ([`sim_objects::biped::state3_step`]) against the lifted body on
 //! one memory (`crate::lifted_diff`; needs `H2_XBE`, else each test passes
-//! without running). Every guest callee is a stub; what a callee would leave
+//! without running). `e4050` runs in the lifted body.
+//! Other callees are stubs. What a callee would leave
 //! in the frame is written into it first, on both sides. The body, the
 //! cluster rows and the frame are compared. Each seed fills the body, the
 //! definitions and the frame with pseudo-random words, sets the words the
@@ -78,6 +79,9 @@ fn check(seed: u32, state: u8) -> bool {
     // The definition's flags, the body's state and flag words.
     put(&mut w, DEF + 0x1f0, rng.pick(&[0, 0, 0, 0x800]));
     w.push((BODY + 0x34b, vec![state]));
+    w.push((BODY + 0x3dc, vec![3]));
+    w.push((BODY + 0x399, vec![3]));
+    put(&mut w, BODY + 0x14, NONE);
     w.push((BODY + 0xc1, vec![rng.pick(&[0, 1, 1]) as u8]));
     w.push((BODY + 0x3fd, vec![rng.pick(&[0, 1, 1]) as u8]));
     w.push((BODY + 0x3fe, vec![rng.pick(&[0, 0, 1]) as u8]));
@@ -119,17 +123,17 @@ fn check(seed: u32, state: u8) -> bool {
         (0x0045_dd1c, 2.0),
         (0x0045_dc28, -1.0),
         (0x0045_dc0c, 0.5),
+        (0x0045_df20, 0.1),
     ] {
         putf(&mut w, at, v);
     }
 
     let pass = |rng: &mut Rng| u32::from(rng.next() % 8 != 0);
-    let (post, unit, gate, start, cluster) = (pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng));
+    let (unit, gate, start, cluster) = (pass(&mut rng), pass(&mut rng), pass(&mut rng), pass(&mut rng));
     let animation = ANIMATIONS[rng.next() as usize % 4];
     let object_new = rng.pick(&[NONE, 5, 7, 7, 2]);
     let st0 = f80_from_f64(f64::from(0.5 + (rng.next() % 8) as f32 * 0.25));
     let stubs = [
-        Stub::new(a::POST_STATE_GATE, 0, 0, post),
         Stub::new(a::UNIT_GATE, 0, 0, unit),
         Stub::new(a::STATE_GATE, 1, 4, gate),
         Stub { script: animation, ..Stub::new(a::ANIMATION_READY, 1, 4, 0) },

@@ -615,22 +615,34 @@ third clamp step, for a function start (`h2 analyze --explain de336`:
 the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
-**Not ported.** The seat updates `e3380` and `e3700` (`df380` and `e0dc0`
-stay guest callees of the movement kernels). The facing update `e01d0` is
-`biped::facing_update`, the movement input `dc5c0` is `biped::movement_input`
-and the movement step `e24f0` is `biped::movement_step`, typed kernels over
-the retail frame (the guest callees stay callouts; the input's movement state
-picks one of five finishes, and a state outside 1 to 5 is a named gap),
-checked by `sim_biped::facing_update_tests`,
-`sim_biped::movement_input_tests` and `sim_biped::movement_step_tests`. The
-step's frame (`0xd0` bytes of locals) keeps the `1e55d0` block at `+30`, the
+**Movement.** The seat updates `e3380` and `e3700` and seat aim `df380`
+remain guest calls. The facing update `e01d0` is `biped::facing_update`,
+the movement input `dc5c0` is `biped::movement_input` and the movement
+step `e24f0` is `biped::movement_step`. They use the retail frame. The
+input's six movement states select five finishes, with states 4 and 5
+sharing a finish. An out-of-range state is a named gap.
+
+The movement kernels read the live body for forced crouch `e0dc0`
+(`post::crouch_at`) and the landing test `e4050` (`post::landing_at`).
+The crouch walk receives all three shifted flag bits. The held test
+`ddfb0` (`movement_step::held_at`) uses the unit flags, movement state,
+throttle length squared at 53-bit precision and landing test. The step
+classifies the original request word with `biped_leaves::animation_kind`
+(`dd300`), using the image operands read by the outer update.
+`sim_biped::movement_input_tests`, `sim_biped::movement_step_tests` and
+`sim_biped::state3_step_tests` run the corresponding lifted checks as
+part of their reference bodies. `sim_biped::facing_update_tests` covers
+the facing update.
+
+The step's frame (`0xd0` bytes of locals) keeps the `1e55d0` block at `+30`, the
 position it integrates at `+18` and the two `141710`/`1427f0` blocks at `+a0`
-and `+ac`, as the retail slots; the early exit answers the byte `ddfb0`
-left, the full step answers 1.
-The state 3 step `e0ef0` is `biped::state3_step`, a typed
-kernel over the retail frame (the state byte `+34b` picks the entry, the
-periodic or the fallback; the guest callees stay callouts, and the random
-range `259d0` answers in `st(0)`), checked by `sim_biped::state3_step_tests`.
+and `+ac`. The early exit returns the byte from `ddfb0`. The full step
+returns 1.
+
+The state 3 step `e0ef0` is `biped::state3_step`, a typed kernel over the
+retail frame. The state byte `+34b` selects the entry, periodic or fallback
+path. The entry uses `post::landing_at` and the random range `259d0`
+returns its answer in `st(0)`.
 The fall impact `e4d90` and its effect spawner `188180` are
 `biped::impact`, a typed kernel over the retail frames (the spawns go
 through `1883e0`, `1765e0`, `188dd0` and `189400`). Each other body is a later

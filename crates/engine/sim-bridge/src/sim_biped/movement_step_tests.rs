@@ -1,7 +1,8 @@
 //! `e24f0` ([`sim_objects::biped::movement_step`]) against the lifted body
 //! on one memory (`crate::lifted_diff`; needs `H2_XBE`, else each test
-//! passes without running). Every guest callee is a stub; the body, the
-//! out block, the record and the frame's locals are compared, and each
+//! passes without running). `ddfb0`, `dd300`, `e0dc0` and `e4050` run in the lifted body.
+//! Other callees are stubs. The test compares the body, the
+//! out block, the record and the frame's locals and each
 //! callee's registers and stack arguments. A seed fills the body, the
 //! definition and the frame with pseudo-random words, sets the words the
 //! step branches on and picks the stubs' answers; the movement state (the
@@ -38,7 +39,19 @@ async fn entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let (object, record, out) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?);
     let mut rt = Rt::new(&cx, e.esp);
-    let al = movement_step::movement_step(&mut rt, e.esp, object, record, out).await;
+    // The operand values the outer update reads from dd300.
+    let ids = sim_objects::biped_leaves::KindIds {
+        a: 0x0a00_000f,
+        b: 0x0900_000e,
+        c: 0x0400_000c,
+        d: 0x0800_001e,
+        e: 0x0900_0015,
+        f: 0x0900_0016,
+        g: 0x0a00_0014,
+        step: 3,
+        i: 0x0300_002b,
+    };
+    let al = movement_step::movement_step(&mut rt, e.esp, object, record, out, &ids).await;
     Ok(Ret::new(u32::from(al), 12))
 }
 
@@ -72,7 +85,9 @@ fn check(seed: u32, state: u8) -> bool {
     putf(&mut w, CLOCK_AT + 4, 0.0333);
     put(&mut w, 0x0051_e9b8, UNIT_TABLE);
     put(&mut w, UNIT_TABLE + 0x44, UNITS);
-    put(&mut w, UNITS + UNIT_INDEX * 160 + 4, rng.pick(&[0, 0x800]));
+    put(&mut w, UNITS + UNIT_INDEX * 160 + 4, rng.pick(&[0, 0x800, 1 << 18]));
+    put(&mut w, UNITS + UNIT_INDEX * 160 + 0x70, CELLS);
+    w.push((CELLS + 0x44, vec![rng.pick(&[0, 1]) as u8]));
     put(&mut w, 0x0046_87a4, rng.pick(&[0, VEC]));
     // The game mode record.
     put(&mut w, 0x004e_6948, CELLS + 0x100);
@@ -93,8 +108,12 @@ fn check(seed: u32, state: u8) -> bool {
     w.push((BODY + 0x3a9, vec![rng.pick(&[0, 1]) as u8]));
     w.push((BODY + 0x3aa, vec![rng.pick(&[0, 3, 0xfd]) as u8]));
     w.push((BODY + 0x3f8, vec![rng.pick(&[0, 1]) as u8]));
-    w.push((BODY + 0x348, rng.pick(&[0, 0x2000, 0x4000, 0x2002]).to_le_bytes()[..2].to_vec()));
-    w.push((BODY + 0x349, vec![0]));
+    w.push((BODY + 0x348, rng.pick(&[0, 1, 0x2000, 0x4001, 0x2002, 0xe003]).to_le_bytes()[..2].to_vec()));
+    w.push((BODY + 0x399, vec![rng.pick(&[2, 3, 0xff]) as u8]));
+    putf(&mut w, BODY + 0x1b0, [0.0, 0.009, 0.01, 1.0, f32::NAN][seed as usize % 5]);
+    putf(&mut w, BODY + 0x1b4, 0.0);
+    putf(&mut w, BODY + 0x1b8, 0.0);
+    putf(&mut w, 0x0045_dbdc, 0.0001);
     put(&mut w, BODY + 0x4, rng.pick(&[0, 0x100]));
     put(&mut w, BODY + 0x14, rng.pick(&[u32::MAX, 0]));
     put(&mut w, BODY + 0xd4, rng.pick(&[u32::MAX, 7]));
@@ -113,7 +132,7 @@ fn check(seed: u32, state: u8) -> bool {
     w.push((BODY + 0x3f2, vec![rng.pick(&[0, 5, 0xfb]) as u8]));
     w.push((BODY + 0x3f3, vec![rng.pick(&[0, 3]) as u8]));
     // The record's step word.
-    put(&mut w, RECORD + 4, rng.pick(&[0x0400_000c, 0x0400_000c, 7]));
+    put(&mut w, RECORD + 4, rng.pick(&[0x0400_000c, 0x0400_000c, 0x0800_001e, 7]));
     // The definition's flag words.
     put(&mut w, DEF + 0x264, rng.pick(&[0, 2, 4, 6]));
     for (at, v) in [
@@ -127,17 +146,16 @@ fn check(seed: u32, state: u8) -> bool {
         (0x0045_dc10, 0.5),
         (0x0045_dbcc, 0.0),
         (0x0045_dbfc, 2.0),
+        (0x0045_df20, 0.1),
     ] {
         putf(&mut w, at, v);
     }
     let stubs = [
-        Stub::new(a::HELD, 0, 0, rng.pick(&[0, 1])),
         Stub { edx_low: true, ..Stub::new(a::SETTLE, 1, 4, 0) },
         Stub::new(a::PHYSICS, 2, 8, 0),
         Stub::new(a::MOVE_VECTORS, 1, 4, 0),
         Stub::new(a::STATE_RECORD, 3, 12, 0),
         Stub::new(a::BLOCK_VECTOR, 3, 12, 0),
-        Stub::new(a::ANIMATION_KIND, 0, 0, rng.pick(&[0, 1, 2])),
         Stub { effect: Some((t + 0x24, rng.pick(&[0xffff_0001, 0x0001_0002]))), ..Stub::new(a::ANIMATION_FIND, 2, 8, 0) },
         Stub::new(a::ANIMATION_START, 1, 4, 0),
         Stub::new(a::AIM_CROSS, 0, 0, 0),
@@ -146,9 +164,7 @@ fn check(seed: u32, state: u8) -> bool {
         Stub::new(a::PART_APPLY, 2, 8, 0),
         Stub::new(a::STATE4_FINISH, 0, 0, 0),
         Stub::new(a::STATE_TIMER, 0, 0, 0),
-        Stub::new(a::CROUCH_FORCED, 0, 0, rng.pick(&[0, 1])),
         Stub::new(a::CROUCH_WALK, 0, 0, 0),
-        Stub::new(a::POST_STATE_GATE, 0, 0, rng.pick(&[0, 1])),
         Stub::new(a::REQUEST, 2, 8, 0),
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::CROUCH_RATE, 0, 0, 0) },
         Stub::new(a::POSE_CHECK, 1, 4, 0),
