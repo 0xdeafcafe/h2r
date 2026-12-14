@@ -13,6 +13,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+/// A whole tag between the Xbox and PC layouts ([`convert::to_pc`],
+/// [`convert::to_xbox`]).
+pub mod convert;
+#[cfg(test)]
+mod convert_tests;
 /// A PC map's tags read into position-free trees ([`source::PcSource`]).
 pub mod source;
 #[cfg(test)]
