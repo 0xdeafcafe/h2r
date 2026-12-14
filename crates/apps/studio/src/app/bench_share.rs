@@ -160,7 +160,7 @@ pub fn set_user(app: &mut App, split: Split) {
     }
 }
 
-/// Workspace → Reset layout: every class follows what is in front again.
+/// View → Layout → Reset layout: every class follows what is in front again.
 pub fn reset(app: &mut App) {
     app.bench_share = BenchShare::default();
 }

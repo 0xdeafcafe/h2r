@@ -72,13 +72,18 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 
 ### Content menu
 
-**Content** has three groups: **Scenario** (Scenarios, New scenario, Forge,
-Lightmaps), **Library** (Tag repo, Strings, Fonts, Films & Screenshots) and
-**Sources** (Games, Imports). The sky and water are the level's Environment
-tool's; **File > New picture** holds the picture generator and its Codex
-settings. **Rules →
-Game content** lists game types, scripts, variants, map variants and films;
-a Firefight or Siege row also has its map setup. Variants and playlists sit under **Rules**.
+**Content** has four groups: **Scenario** (Scenarios, New scenario, Forge,
+Lightmaps), **Library** (Tag repo, Strings, Fonts, Captures), **Game
+content** (Game content, Game variants, Clips, Playlists, Skulls,
+Campaigns) and **Sources** (Games, Imports). Each row shows its
+explanation, or why it is off, and the page in front is marked
+([frame.md](frame.md#menus)). **Game content** lists game types, scripts,
+variants, map variants and films; a Firefight or Siege row also has its
+map setup ([game-setup.md](game-setup.md#game-content)). The sky and water
+are the level's Environment tool's (**View → Environment**, Shift+Cmd+L;
+the command bar finds **Place water**); **File → New picture** holds the
+picture generator and its Codex settings. The rules script editor,
+Firefight and Siege are command bar rows.
 
 ### Drawer
 

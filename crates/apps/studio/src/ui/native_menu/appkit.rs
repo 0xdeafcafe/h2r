@@ -16,7 +16,7 @@ use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_foundation::{NSObject, NSString};
 
-use super::{Entry, Item, Menu, MenuCommand, Row, State, Std};
+use super::{Entry, Item, Menu, MenuCommand, Row, Run, State, Std};
 use crate::app::shortcuts::Command as K;
 
 /// Tags picked since the window last looked.
@@ -117,8 +117,8 @@ fn system_action(item: Std) -> Sel {
 
 fn make_item(item: &Item, tag: usize, target: &MenuTarget) -> Option<Retained<AnyObject>> {
     let key = item.key.as_ref().map_or("", |k| k.chars.as_str());
-    let ns = match item.entry {
-        Entry::Std(std) => new_item(&item.title, Some(system_action(std)), key)?,
+    let ns = match item.entry.run() {
+        Some(Run::System(std)) => new_item(&item.title, Some(system_action(std)), key)?,
         _ => {
             let ns = new_item(&item.title, Some(sel!(pick:)), key)?;
             // SAFETY: setTarget: takes an object, which the item does not
@@ -148,6 +148,43 @@ pub(super) fn install(menus: &[Menu]) -> bool {
     build(menus).is_some()
 }
 
+/// Add `rows` to `menu`: each item tagged with its index in `items` (the
+/// order of `native_menu::flat`), a submenu as an item holding an NSMenu
+/// of its own rows.
+fn fill(
+    menu: &AnyObject,
+    rows: &[Row],
+    items: &mut Vec<Retained<AnyObject>>,
+    target: &MenuTarget,
+) -> Option<()> {
+    for row in rows {
+        match row {
+            Row::Separator => {
+                // SAFETY: a class method returning an NSMenuItem.
+                let separator: Retained<AnyObject> =
+                    unsafe { msg_send![class(c"NSMenuItem")?, separatorItem] };
+                add(menu, &separator);
+            }
+            Row::Item(item) => {
+                let ns = make_item(item, items.len(), target)?;
+                add(menu, &ns);
+                items.push(ns);
+            }
+            Row::Submenu(title, rows) => {
+                let sub = new_menu(title)?;
+                fill(&sub, rows, items, target)?;
+                let holder = new_item(title, None, "")?;
+                // SAFETY: setSubmenu: takes an NSMenu.
+                unsafe {
+                    let _: () = msg_send![&*holder, setSubmenu: &*sub];
+                }
+                add(menu, &holder);
+            }
+        }
+    }
+    Some(())
+}
+
 fn build(menus: &[Menu]) -> Option<()> {
     // SAFETY: sharedApplication and +new on our own class, from the main
     // thread (checked by `install`).
@@ -161,21 +198,7 @@ fn build(menus: &[Menu]) -> Option<()> {
     let mut items = Vec::new();
     for menu in menus {
         let submenu = new_menu(menu.title)?;
-        for row in &menu.rows {
-            match row {
-                Row::Separator => {
-                    // SAFETY: a class method returning an NSMenuItem.
-                    let separator: Retained<AnyObject> =
-                        unsafe { msg_send![class(c"NSMenuItem")?, separatorItem] };
-                    add(&submenu, &separator);
-                }
-                Row::Item(item) => {
-                    let ns = make_item(item, items.len(), &target)?;
-                    add(&submenu, &ns);
-                    items.push(ns);
-                }
-            }
-        }
+        fill(&submenu, &menu.rows, &mut items, &target)?;
         let top = new_item(menu.title, None, "")?;
         // SAFETY: setSubmenu: takes an NSMenu; the application's menu
         // setters take NSMenu too.
@@ -250,21 +273,21 @@ pub(super) fn sync(states: &[State], rules_front: bool) {
 fn rules_edit(entry: Entry) -> Option<(&'static str, usize, Option<Sel>)> {
     let cmd = 1 << 20;
     let shift = 1 << 17;
-    Some(match entry {
-        Entry::Clip(K::Cut) => ("x", cmd, Some(sel!(cut:))),
-        Entry::Clip(K::Copy) => ("c", cmd, Some(sel!(copy:))),
-        Entry::Clip(K::Paste) => ("v", cmd, Some(sel!(paste:))),
-        Entry::RulesSelectAll => ("a", cmd, Some(sel!(selectAll:))),
-        Entry::Command(MenuCommand::Undo) => ("z", cmd, None),
-        Entry::Command(MenuCommand::Redo) => ("z", cmd | shift, None),
-        Entry::RulesFind => ("f", cmd, None),
+    Some(match entry.run() {
+        _ if matches!(entry, Entry::RulesSelectAll) => ("a", cmd, Some(sel!(selectAll:))),
+        _ if matches!(entry, Entry::RulesFind) => ("f", cmd, None),
+        Some(Run::Clip(K::Cut)) => ("x", cmd, Some(sel!(cut:))),
+        Some(Run::Clip(K::Copy)) => ("c", cmd, Some(sel!(copy:))),
+        Some(Run::Clip(K::Paste)) => ("v", cmd, Some(sel!(paste:))),
+        Some(Run::Command(MenuCommand::Undo)) => ("z", cmd, None),
+        Some(Run::Command(MenuCommand::Redo)) => ("z", cmd | shift, None),
         _ => return None,
     })
 }
 
 impl Installed {
     fn update_save(&self) {
-        let tag = self.entries.iter().position(|e| matches!(e, Entry::Command(MenuCommand::Save)));
+        let tag = self.entries.iter().position(|e| e.id() == Some("save"));
         if let Some(tag) = tag {
             let action = if self.rules_front || self.rules_focus {
                 sel!(pickRules:)

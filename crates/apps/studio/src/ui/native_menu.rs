@@ -1,14 +1,20 @@
-//! The menu bar as the system draws it (macOS; docs/apps/studio/native-menu.md).
-//! [`menus`] lists the menus from the same commands the window's menu bar
-//! runs (`menu_commands`, `app::commands`); `appkit` builds them as an
-//! NSMenu, and a pick comes back as the index of its [`Entry`], run by the
-//! code that runs the window's item. The model is plain data, so it is
+//! The menu bar (docs/apps/studio/native-menu.md): the system's on macOS,
+//! drawn in the window elsewhere (`Studio::window_menu_bar`). [`menus`]
+//! lists the menus from the command catalogue
+//! (`app::commands::catalogue`): every command of a menu bar menu, under
+//! its one label and key, in its group (a submenu or a section between
+//! rules). `appkit` builds them as an NSMenu, and a pick comes back as
+//! the index of its [`Entry`], run by the code the bar's popovers, the
+//! command bar and `shell.menu` run. The model is plain data, so it is
 //! tested on every host.
 
 use dear_imgui_rs::Ui;
 
 use super::{Studio, interact};
 use crate::app::commands::MenuCommand;
+use crate::app::commands::catalogue::{self, Def, Menu as Place, Run, SUBMENUS};
+#[cfg(target_os = "macos")]
+use crate::app::commands::catalogue::System as Std;
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::dock::Panel;
 use crate::app::rules_view::RulesViewCommand;
@@ -35,45 +41,35 @@ mod appkit {
     }
 }
 
-/// What the system's own menu items do, with no help from Studio.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Std {
-    About,
-    Hide,
-    HideOthers,
-    ShowAll,
-    Minimize,
-    Zoom,
-    BringAllToFront,
-}
-
-/// What a menu item runs: a window item or command (as the window's menu
-/// bar does), or one of the system's own.
+/// What a menu item runs: a command of the catalogue, the Rules spike's
+/// own Find and Select All, or a panel of the dock (View > Panels).
 #[derive(Clone, Copy)]
 pub(super) enum Entry {
-    Window(WindowItem),
-    Command(MenuCommand),
-    /// Cut, copy and paste, for the panel that had the keys.
-    Clip(K),
+    Def(&'static Def),
     #[cfg_attr(not(all(feature = "rules-web", target_os = "macos")), allow(dead_code))]
     RulesFind,
     #[cfg_attr(not(all(feature = "rules-web", target_os = "macos")), allow(dead_code))]
     RulesSelectAll,
-    Home,
-    Review,
-    /// The Chat in the Console (`ui/console/chat.rs`).
-    Chat,
-    CheatSheet,
-    Std(Std),
-    /// The window's layout: reset it, show or hide a panel.
-    Dock(DockItem),
+    /// Show a closed panel where it was, or close an open one.
+    Panel(Panel),
 }
 
-/// What a Window menu row of the dock does (`app::dock`).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum DockItem {
-    Reset,
-    Panel(Panel),
+impl Entry {
+    /// The command's id (`shell.menus`), for a catalogue row.
+    pub fn id(self) -> Option<&'static str> {
+        match self {
+            Entry::Def(d) => Some(d.id),
+            _ => None,
+        }
+    }
+
+    /// What the command runs, for a catalogue row.
+    pub fn run(self) -> Option<Run> {
+        match self {
+            Entry::Def(d) => Some(d.run),
+            _ => None,
+        }
+    }
 }
 
 /// Modifier bits of a [`Key`].
@@ -144,6 +140,8 @@ impl Key {
 pub(super) enum Row {
     Item(Item),
     Separator,
+    /// A submenu: its title and rows.
+    Submenu(&'static str, Vec<Row>),
 }
 
 pub(super) struct Item {
@@ -166,201 +164,147 @@ pub(super) struct State {
 
 /// Entries whose keys stay with the window: what they do depends on the
 /// panel or text field that has the keyboard, which the window's own
-/// shortcut handling knows (`Studio::clip_command`, the Scene's list).
+/// shortcut handling knows (`Studio::clip_command`, the Scene's list), or
+/// the key means something else while typing (Cmd+Enter in the command
+/// bar opens a tag in a new tab).
 fn keeps_key_in_window(entry: Entry) -> bool {
     match entry {
-        Entry::Clip(_) | Entry::Std(_) | Entry::RulesFind | Entry::RulesSelectAll => true,
-        // The key reads the shown surface; the menu item is the map's.
-        Entry::Window(WindowItem::ExportMap) => true,
-        Entry::Command(c) => matches!(
-            c,
-            MenuCommand::Undo
-                | MenuCommand::Redo
-                | MenuCommand::Duplicate
-                | MenuCommand::Delete
-                | MenuCommand::SnapToGround
-        ),
-        _ => false,
+        Entry::RulesFind | Entry::RulesSelectAll => true,
+        Entry::Panel(_) => false,
+        Entry::Def(d) => matches!(
+            d.run,
+            Run::Clip(_)
+                | Run::System(_)
+                // The key reads the shown surface; the item is the map's.
+                | Run::Window(WindowItem::ExportMap | WindowItem::Back | WindowItem::Forward)
+                | Run::Command(
+                    MenuCommand::Undo
+                        | MenuCommand::Redo
+                        | MenuCommand::Duplicate
+                        | MenuCommand::Delete
+                        | MenuCommand::SnapToGround
+                )
+        ) || d.id == "preview-in-game",
     }
 }
 
-fn key_text(app: &App, entry: Entry) -> String {
+/// An entry's key as the menus write it: its catalogue row's, from the
+/// shortcut table.
+fn key_text(entry: Entry) -> String {
     match entry {
-        Entry::Window(item) => item.info().3.to_owned(),
-        Entry::Command(c) => c.item(app).shortcut,
-        Entry::Clip(c) => shortcuts::text(c),
+        Entry::Def(d) => d.shortcut(),
         Entry::RulesSelectAll => "Cmd+A".into(),
         Entry::RulesFind => shortcuts::text(K::Find),
-        Entry::Home => shortcuts::text(K::Home),
-        Entry::CheatSheet => shortcuts::text(K::CheatSheet),
-        Entry::Review | Entry::Chat | Entry::Std(_) | Entry::Dock(_) => String::new(),
+        Entry::Panel(_) => String::new(),
     }
 }
 
-fn title(app: &App, entry: Entry) -> String {
+fn title(entry: Entry) -> String {
     match entry {
-        Entry::Window(item) => item.info().2.to_owned(),
-        Entry::Command(c) => c.item(app).title(),
+        Entry::Def(d) => d.label.to_owned(),
         Entry::RulesFind => "Find".to_owned(),
         Entry::RulesSelectAll => "Select All".to_owned(),
-        Entry::Clip(K::Cut) => "Cut".to_owned(),
-        Entry::Clip(K::Copy) => "Copy".to_owned(),
-        Entry::Clip(_) => "Paste".to_owned(),
-        Entry::Home => "Here".to_owned(),
-        Entry::Review => "Review".to_owned(),
-        Entry::Chat => "Chat".to_owned(),
-        Entry::Dock(DockItem::Reset) => "Reset layout".to_owned(),
-        Entry::Dock(DockItem::Panel(p)) => p.label().to_owned(),
-        Entry::CheatSheet => "Keyboard shortcuts".to_owned(),
-        Entry::Std(Std::About) => "About Studio".to_owned(),
-        Entry::Std(Std::Hide) => "Hide Studio".to_owned(),
-        Entry::Std(Std::HideOthers) => "Hide Others".to_owned(),
-        Entry::Std(Std::ShowAll) => "Show All".to_owned(),
-        Entry::Std(Std::Minimize) => "Minimize".to_owned(),
-        Entry::Std(Std::Zoom) => "Zoom".to_owned(),
-        Entry::Std(Std::BringAllToFront) => "Bring All to Front".to_owned(),
+        // The Inspector's row shows and hides the whole side panel.
+        Entry::Panel(Panel::Bench) => "Side panel".to_owned(),
+        Entry::Panel(p) => p.label().to_owned(),
     }
 }
 
-/// The menus, in the bar's order: Studio, File, Edit, View, Game, Window,
-/// Help.
-pub(super) fn menus(app: &App) -> Vec<Menu> {
-    use WindowItem as W;
-    let item = |entry: Entry| {
-        let key = if keeps_key_in_window(entry) {
-            None
-        } else {
-            Key::parse(&key_text(app, entry))
-        };
-        Row::Item(Item { entry, title: title(app, entry), key })
+/// A View > Panels row's state: whether it can run, and its mark. The
+/// side panel has one visibility check (the Inspector's row, **Side
+/// panel**); a level tool is marked only while it is the tool the side
+/// panel shows, one mark among them, and is off with no level open. A
+/// drawer panel is checked while the drawer shows it.
+fn panel_state(app: &App, panel: Panel) -> (bool, bool) {
+    let enabled = panel.closable() && panel_off(app, panel).is_none();
+    let checked = match panel.tool() {
+        Some(tab) => app.panel_open(panel) && app.level_tab() == Some(tab),
+        None => app.panel_open(panel),
     };
-    let win = |w: WindowItem| item(Entry::Window(w));
-    let cmd = |c: MenuCommand| item(Entry::Command(c));
-    let sys = |s: Std| item(Entry::Std(s));
-    let clip = |c: K| item(Entry::Clip(c));
-    let sep = || Row::Separator;
-    vec![
-        Menu {
-            title: "Studio",
-            rows: vec![
-                sys(Std::About),
-                sep(),
-                sys(Std::Hide),
-                sys(Std::HideOthers),
-                sys(Std::ShowAll),
-                sep(),
-                cmd(MenuCommand::Quit),
-            ],
-        },
-        Menu {
-            title: "File",
-            rows: vec![
-                win(W::NewMap),
-                win(W::NewAsset),
-                win(W::OpenSource),
-                win(W::OpenFolder),
-                win(W::OpenPackage),
-                win(W::DeviceBuilds),
-                sep(),
-                cmd(MenuCommand::Save),
-                win(W::ExportMap),
-                win(W::ExportHud),
-                win(W::CloseScenario),
-                sep(),
-                win(W::ImportMesh),
-                win(W::ReplaceStructure),
-                win(W::ExportStructure),
-                sep(),
-                win(W::ImportPng),
-                win(W::ExportPng),
-                win(W::OpenPlaylist),
-                win(W::ExportPlaylist),
-            ],
-        },
-        Menu {
-            title: "Edit",
-            rows: vec![
-                cmd(MenuCommand::Undo),
-                cmd(MenuCommand::Redo),
-                sep(),
-                clip(K::Cut),
-                clip(K::Copy),
-                clip(K::Paste),
-                #[cfg(all(feature = "rules-web", target_os = "macos"))]
-                item(Entry::RulesSelectAll),
-                #[cfg(all(feature = "rules-web", target_os = "macos"))]
-                item(Entry::RulesFind),
-                sep(),
-                cmd(MenuCommand::Duplicate),
-                cmd(MenuCommand::Delete),
-                cmd(MenuCommand::SnapToGround),
-                sep(),
-                win(W::CommandBar),
-                win(W::QuickOpen),
-                sep(),
-                cmd(MenuCommand::AllowGrowth),
-                cmd(MenuCommand::AllowUnverifiedGeometry),
-            ],
-        },
-        Menu {
-            title: "View",
-            rows: vec![
-                cmd(MenuCommand::FrameAll),
-                cmd(MenuCommand::FocusSelected),
-                sep(),
-                win(W::Move),
-                win(W::Rotate),
-                win(W::Scale),
-                win(W::Local),
-                win(W::SnapGrid),
-                win(W::SnapAngles),
-                win(W::SlideGround),
-                cmd(MenuCommand::Overlay),
-                win(W::LightLens),
-                sep(),
-                item(Entry::Home),
-                item(Entry::Review),
-                item(Entry::Chat),
-            ],
-        },
-        Menu {
-            title: "Game",
-            rows: vec![
-                win(W::Play),
-                win(W::Stop),
-                sep(),
-                win(W::PauseEditing),
-                win(W::GameAudio),
-                win(W::AimSelect),
-                win(W::Pause),
-                win(W::Resume),
-                win(W::Step),
-                win(W::Edit),
-            ],
-        },
-        Menu {
-            title: "Window",
-            rows: [sys(Std::Minimize), sys(Std::Zoom), sep(), sys(Std::BringAllToFront), sep(), item(Entry::Dock(DockItem::Reset))]
-                .into_iter()
-                .chain([sep()])
-                .chain(Panel::ALL.into_iter().filter(|p| p.closable()).map(|p| item(Entry::Dock(DockItem::Panel(p)))))
-                .collect(),
-        },
-        Menu { title: "Help", rows: vec![item(Entry::CheatSheet)] },
-    ]
+    (enabled, checked)
 }
 
-/// Every item's entry, in order: the index is the item's tag in the system
-/// menu and what a pick answers with.
-pub(super) fn flat(menus: &[Menu]) -> Vec<Entry> {
-    menus
-        .iter()
-        .flat_map(|m| m.rows.iter())
-        .filter_map(|row| match row {
-            Row::Item(item) => Some(item.entry),
-            Row::Separator => None,
+/// Why a View > Panels row cannot run now: a level tool with no level.
+fn panel_off(app: &App, panel: Panel) -> Option<&'static str> {
+    (panel.tool().is_some() && app.level_tab().is_none()).then_some("Open a scenario first: the side panel's tools are a level's")
+}
+
+/// The menus, in the bar's order: Studio, File, Edit, View, Go, Game,
+/// Window, Help. Each is its catalogue rows, group by group: a group of
+/// [`SUBMENUS`] is a submenu, any other a section between rules. View
+/// ends with the dock's panels.
+pub(super) fn menus(_app: &App) -> Vec<Menu> {
+    let item = |entry: Entry| {
+        let key = if keeps_key_in_window(entry) { None } else { Key::parse(&key_text(entry)) };
+        Row::Item(Item { entry, title: title(entry), key })
+    };
+    Place::ALL
+        .into_iter()
+        .filter(|menu| menu.native())
+        .map(|menu| {
+            let mut rows: Vec<Row> = Vec::new();
+            // Whether the last group drawn was a submenu: two submenus
+            // sit together, anything else has a rule between.
+            let mut last_sub: Option<bool> = None;
+            let mut add = |rows: &mut Vec<Row>, sub: bool, group: Vec<Row>| {
+                if last_sub.is_some_and(|last| !(last && sub)) {
+                    rows.push(Row::Separator);
+                }
+                last_sub = Some(sub);
+                rows.extend(group);
+            };
+            for (group, ids) in catalogue::groups(menu) {
+                let mut group_rows = Vec::new();
+                for id in ids {
+                    let d = catalogue::get(id);
+                    // The agent methods are dialog rows, not menu items.
+                    if matches!(d.run, Run::Methods(_)) {
+                        continue;
+                    }
+                    group_rows.push(item(Entry::Def(d)));
+                    // The Rules spike's own Select All and Find.
+                    if cfg!(all(feature = "rules-web", target_os = "macos")) && id == "paste" {
+                        group_rows.push(item(Entry::RulesSelectAll));
+                        group_rows.push(item(Entry::RulesFind));
+                    }
+                }
+                if group_rows.is_empty() {
+                    continue;
+                }
+                if SUBMENUS.contains(&(menu, group)) {
+                    add(&mut rows, true, vec![Row::Submenu(group, group_rows)]);
+                } else {
+                    add(&mut rows, false, group_rows);
+                }
+            }
+            if menu == Place::View {
+                // The panels that can hide (`Panel::closable`); the main
+                // region's page is always there.
+                let panels = Panel::ALL.into_iter().filter(|p| p.closable()).map(|p| item(Entry::Panel(p))).collect();
+                add(&mut rows, true, vec![Row::Submenu("Panels", panels)]);
+            }
+            Menu { title: menu.title(), rows }
         })
         .collect()
+}
+
+/// Every item's entry, submenus' included, in order: the index is the
+/// item's tag in the system menu and what a pick answers with.
+pub(super) fn flat(menus: &[Menu]) -> Vec<Entry> {
+    fn walk(rows: &[Row], out: &mut Vec<Entry>) {
+        for row in rows {
+            match row {
+                Row::Item(item) => out.push(item.entry),
+                Row::Submenu(_, rows) => walk(rows, out),
+                Row::Separator => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for menu in menus {
+        walk(&menu.rows, &mut out);
+    }
+    out
 }
 
 impl Studio {
@@ -390,27 +334,54 @@ impl Studio {
         self.native_menu && appkit::has_picks()
     }
 
+    /// Whether an entry can run now and whether it shows a check: a
+    /// toggle that is on, or the page in front.
     fn native_state(&self, app: &App, entry: Entry) -> State {
         let (enabled, checked) = match entry {
-            Entry::Window(item) => (self.item_enabled(item, app), self.item_checked(item, app)),
-            Entry::Command(c) => {
-                let checked = match c {
-                    MenuCommand::AllowGrowth => app.session.allow_growth(),
-                    MenuCommand::AllowUnverifiedGeometry => app.modeling.allow_unverified,
-                    MenuCommand::Overlay => app.overlay_shown(),
-                    _ => false,
-                };
-                (c.item(app).action.is_some(), checked)
-            }
+            Entry::Def(d) => match d.run {
+                Run::Window(item) => (self.item_enabled(item, app), self.item_checked(item, app)),
+                Run::Command(c) => {
+                    let checked = match c {
+                        MenuCommand::AllowGrowth => app.session.allow_growth(),
+                        MenuCommand::AllowUnverifiedGeometry => app.modeling.allow_unverified,
+                        MenuCommand::Overlay => app.overlay_shown(),
+                        _ => false,
+                    };
+                    (c.item(app).action.is_some(), checked)
+                }
+                Run::Clip(_) | Run::System(_) => (true, false),
+                _ => (catalogue::off(app, d).is_none(), catalogue::current(app, d)),
+            },
             Entry::RulesFind | Entry::RulesSelectAll => (false, false),
-            Entry::Home => (true, app.frame.chain.cursor.is_none()),
-            Entry::Review => (true, self.show_review),
-            Entry::Chat => (true, self.console.chat_open()),
-            Entry::Dock(DockItem::Panel(p)) => (p.closable(), app.panel_open(p)),
-            Entry::Dock(_) => (true, false),
-            Entry::Clip(_) | Entry::CheatSheet | Entry::Std(_) => (true, false),
+            Entry::Panel(p) => panel_state(app, p),
         };
         State { enabled, checked }
+    }
+
+    /// What a row says on hover: why it is off, else what it does, for
+    /// the panel that has the keyboard (Edit follows the focus).
+    fn entry_line(&self, ui: &Ui, app: &App, entry: Entry) -> Option<String> {
+        if let Entry::Panel(p) = entry {
+            return panel_off(app, p).map(str::to_owned);
+        }
+        let Entry::Def(d) = entry else { return None };
+        let off = match d.run {
+            Run::Window(item) => self.item_off(item, app).map(str::to_owned),
+            Run::Clip(command) => {
+                let context = interact::context();
+                self.clip_command(ui, app, command, context)
+                    .is_none()
+                    .then(|| "Nothing to do in the focused panel".to_owned())
+            }
+            Run::System(_) => None,
+            _ => catalogue::off(app, d),
+        };
+        let focus = match d.run {
+            Run::Clip(command) => shortcuts::label_in(interact::context(), command).map(str::to_owned),
+            Run::Command(c) => c.item(app).detail,
+            _ => None,
+        };
+        Some(off.or(focus).unwrap_or_else(|| d.explain.to_owned()))
     }
 
     /// The system menu's state for this frame, and what it was picked to
@@ -426,11 +397,11 @@ impl Studio {
         for (tag, rules_pick) in appkit::take_picks() {
             if let (Some(entry), Some(state)) = (self.native_entries.get(tag).copied(), states.get(tag)) {
                 if rules_pick {
-                    let command = match entry {
-                        Entry::Command(MenuCommand::Save) => RulesViewCommand::Save,
-                        Entry::Command(MenuCommand::Undo) => RulesViewCommand::Undo,
-                        Entry::Command(MenuCommand::Redo) => RulesViewCommand::Redo,
-                        Entry::RulesFind => RulesViewCommand::Find,
+                    let command = match (entry, entry.id()) {
+                        (_, Some("save")) => RulesViewCommand::Save,
+                        (_, Some("undo")) => RulesViewCommand::Undo,
+                        (_, Some("redo")) => RulesViewCommand::Redo,
+                        (Entry::RulesFind, _) => RulesViewCommand::Find,
                         _ => continue,
                     };
                     if !app.rules_view.request(command) {
@@ -443,23 +414,70 @@ impl Studio {
         }
     }
 
+    /// The menus drawn in the window, where the system has none (and in
+    /// the headless screenshots): the same rows, keys and states.
+    pub(super) fn window_menu_bar(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        let Some(_bar) = ui.begin_main_menu_bar() else {
+            return;
+        };
+        for menu in menus(app) {
+            if let Some(_menu) = ui.begin_menu(menu.title) {
+                self.window_rows(ui, app, &menu.rows, actions);
+            }
+        }
+    }
+
+    fn window_rows(&mut self, ui: &Ui, app: &mut App, rows: &[Row], actions: &mut Vec<Action>) {
+        for row in rows {
+            match row {
+                Row::Separator => ui.separator(),
+                Row::Submenu(title, rows) => {
+                    if let Some(_menu) = ui.begin_menu(title) {
+                        self.window_rows(ui, app, rows, actions);
+                    }
+                }
+                Row::Item(item) => {
+                    let state = self.native_state(app, item.entry);
+                    // Undo and Redo name the editor they act on while they
+                    // can run; the id stays the row's title.
+                    let shown = match item.entry.run() {
+                        Some(Run::Command(c)) => c.item(app).title(),
+                        _ => item.title.clone(),
+                    };
+                    if ui.menu_item_enabled_selected_with_shortcut(
+                        format!("{shown}###{}", item.title),
+                        key_text(item.entry),
+                        state.checked,
+                        state.enabled,
+                    ) {
+                        self.run_native(ui, app, item.entry, actions);
+                    } else if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+                        && let Some(line) = self.entry_line(ui, app, item.entry)
+                    {
+                        ui.tooltip_text(line);
+                    }
+                }
+            }
+        }
+    }
+
     fn run_native(&mut self, ui: &Ui, app: &mut App, entry: Entry, actions: &mut Vec<Action>) {
         match entry {
-            Entry::Window(item) => self.run_window_item(item, app, actions),
-            Entry::Command(c) => actions.extend(c.item(app).action),
-            Entry::Clip(command) => {
-                let context = interact::context();
-                actions.extend(self.clip_command(ui, app, command, context));
-            }
-            // Here: the chain back to its first link; nothing closes.
-            Entry::Home => app.frame.chain.restore(None),
-            Entry::Review => self.show_review = !self.show_review,
-            Entry::Chat => self.toggle_chat(),
-            Entry::CheatSheet => interact::toggle_sheet(),
-            Entry::Dock(DockItem::Reset) => app.reset_layout(),
-            Entry::Dock(DockItem::Panel(p)) => app.toggle_panel(p),
+            Entry::Def(d) => match d.run {
+                Run::Window(item) => self.run_window_item(item, app, actions),
+                Run::Clip(command) => {
+                    let context = interact::context();
+                    actions.extend(self.clip_command(ui, app, command, context));
+                }
+                // The system runs its own; the rest are not menu items.
+                Run::System(_) | Run::Methods(_) | Run::Later(_) => {}
+                Run::Command(_) | Run::Page(_) | Run::Row(_) | Run::Act(_) => {
+                    actions.extend(catalogue::action(app, d));
+                }
+            },
+            Entry::Panel(p) => app.toggle_panel(p),
             // The system runs these itself.
-            Entry::Std(_) | Entry::RulesFind | Entry::RulesSelectAll => {}
+            Entry::RulesFind | Entry::RulesSelectAll => {}
         }
     }
 }
@@ -467,17 +485,24 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    fn walk<'a>(menu: &'static str, rows: &'a [Row], out: &mut Vec<(&'static str, &'a Item)>) {
+        for row in rows {
+            match row {
+                Row::Item(item) => out.push((menu, item)),
+                Row::Submenu(_, rows) => walk(menu, rows, out),
+                Row::Separator => {}
+            }
+        }
+    }
 
     fn items(menus: &[Menu]) -> Vec<(&'static str, &Item)> {
-        menus
-            .iter()
-            .flat_map(|m| {
-                m.rows.iter().filter_map(move |row| match row {
-                    Row::Item(item) => Some((m.title, item)),
-                    Row::Separator => None,
-                })
-            })
-            .collect()
+        let mut out = Vec::new();
+        for m in menus {
+            walk(m.title, &m.rows, &mut out);
+        }
+        out
     }
 
     #[test]
@@ -514,60 +539,73 @@ mod tests {
         assert_eq!(Key { chars: "a".into(), mods: 0 }.appkit_mask(), 0);
     }
 
+    /// Every command of a menu bar menu is in that menu once, under its
+    /// one label; nothing of another menu is.
     #[test]
-    fn every_window_command_is_in_exactly_one_menu_under_its_own_group() {
+    fn every_menu_bar_command_is_in_its_menu_once() {
         let app = App::new();
         let menus = menus(&app);
         let all = items(&menus);
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        for (menu, item) in &all {
+            let Entry::Def(d) = item.entry else { continue };
+            assert_eq!(d.menu.title(), *menu, "{}", d.id);
+            assert_eq!(item.title, d.label, "{}", d.id);
+            *seen.entry(d.id).or_default() += 1;
+        }
+        for d in catalogue::CATALOGUE.iter().filter(|d| d.menu.native() && !matches!(d.run, Run::Methods(_))) {
+            assert_eq!(seen.get(d.id), Some(&1), "{}", d.id);
+        }
         for &window in WindowItem::ALL {
-            let found: Vec<_> = all
-                .iter()
-                .filter(|(_, item)| matches!(item.entry, Entry::Window(w) if w == window))
-                .collect();
-            assert_eq!(found.len(), 1, "{}", window.info().0);
-            let (menu, item) = found[0];
-            assert_eq!(item.title, window.info().2);
-            // The command table's own group names the menu; the Game
-            // commands are the Game menu's.
-            let expected = match window.info().1 {
-                "View / Game" => "Game",
-                other => other,
-            };
-            assert_eq!(*menu, expected, "{}", window.info().0);
+            let d = window.def();
+            assert!(!d.menu.native() || seen.get(d.id) == Some(&1), "{}", d.id);
         }
     }
 
     #[test]
-    fn the_bar_has_the_app_edit_and_window_menus_and_quit_is_the_apps() {
+    fn the_bar_has_the_owners_menus_and_quit_is_the_apps() {
         let app = App::new();
         let menus = menus(&app);
         let titles: Vec<_> = menus.iter().map(|m| m.title).collect();
-        assert_eq!(titles, ["Studio", "File", "Edit", "View", "Game", "Window", "Help"]);
+        assert_eq!(titles, ["Studio", "File", "Edit", "View", "Go", "Game", "Window", "Help"]);
         let all = items(&menus);
-        let quit = all
-            .iter()
-            .find(|(_, i)| matches!(i.entry, Entry::Command(MenuCommand::Quit)))
-            .unwrap();
-        assert_eq!(quit.0, "Studio");
+        let menu_of = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).map(|(m, _)| *m);
+        assert_eq!(menu_of("quit"), Some("Studio"));
+        // File owns open, save, export and Close scenario.
+        for id in ["open-source", "save", "export-map", "close-scenario"] {
+            assert_eq!(menu_of(id), Some("File"), "{id}");
+        }
+        // Go owns Get Started, the history and the tab moves.
+        for id in ["home", "back", "forward", "next-tab", "previous-tab"] {
+            assert_eq!(menu_of(id), Some("Go"), "{id}");
+        }
+        // The layout moved from the cut Workspace menu to View.
+        for id in ["lock-layout", "side-panel", "dock-side", "reset-layout"] {
+            assert_eq!(menu_of(id), Some("View"), "{id}");
+        }
         let clip: Vec<_> = all
             .iter()
-            .filter(|(m, i)| *m == "Edit" && matches!(i.entry, Entry::Clip(_)))
+            .filter(|(m, i)| *m == "Edit" && matches!(i.entry.run(), Some(Run::Clip(_))))
             .map(|(_, i)| i.title.as_str())
             .collect();
         assert_eq!(clip, ["Cut", "Copy", "Paste"]);
+        // Window keeps the system's three; the panels are View's.
         let window: Vec<_> = all.iter().filter(|(m, _)| *m == "Window").collect();
-        let system = window.iter().filter(|(_, i)| matches!(i.entry, Entry::Std(_))).count();
-        assert_eq!(system, 3);
-        // The layout: Reset, and every panel that can hide (no presets).
-        let dock: Vec<&str> = window
+        assert_eq!(window.len(), 3);
+        assert!(window.iter().all(|(_, i)| matches!(i.entry.run(), Some(Run::System(_)))));
+        let panels = all.iter().filter(|(m, i)| *m == "View" && matches!(i.entry, Entry::Panel(_))).count();
+        assert_eq!(panels, Panel::ALL.iter().filter(|p| p.closable()).count());
+        // The submenus of File and View.
+        let file = menus.iter().find(|m| m.title == "File").unwrap();
+        let subs: Vec<&str> = file
+            .rows
             .iter()
-            .filter(|(_, i)| matches!(i.entry, Entry::Dock(_)))
-            .map(|(_, i)| i.title.as_str())
+            .filter_map(|r| match r {
+                Row::Submenu(t, _) => Some(*t),
+                _ => None,
+            })
             .collect();
-        assert_eq!(dock.len(), 1 + Panel::ALL.iter().filter(|p| p.closable()).count());
-        assert_eq!(dock[0], "Reset layout");
-        assert!(!dock.contains(&"World") && !dock.iter().any(|t| t.ends_with(" layout") && *t != "Reset layout"));
-        assert!(dock.contains(&"Scenario tags") && dock.contains(&"Outliner") && dock.contains(&"Console"));
+        assert_eq!(subs, ["New", "Open", "Import", "Export"]);
     }
 
     #[test]
@@ -575,39 +613,16 @@ mod tests {
         let app = App::new();
         let menus = menus(&app);
         let all = items(&menus);
-        let key_of = |want: fn(&Entry) -> bool| {
-            all.iter().find(|(_, i)| want(&i.entry)).and_then(|(_, i)| i.key.clone())
-        };
-        assert_eq!(
-            key_of(|e| matches!(e, Entry::Window(WindowItem::OpenSource))),
-            Some(Key { chars: "o".into(), mods: CMD })
-        );
-        assert_eq!(
-            key_of(|e| matches!(e, Entry::Window(WindowItem::CommandBar))),
-            Some(Key { chars: "k".into(), mods: CMD })
-        );
-        assert_eq!(
-            key_of(|e| matches!(e, Entry::Window(WindowItem::Play))),
-            Some(Key { chars: "\u{F708}".into(), mods: 0 })
-        );
-        assert!(key_of(|e| matches!(e, Entry::Command(MenuCommand::Save))).is_some());
-        assert!(key_of(|e| matches!(e, Entry::Command(MenuCommand::Quit))).is_some());
-        // The keys that read the focused panel are the window's.
-        for (_, item) in &all {
-            let owned_by_window = matches!(
-                item.entry,
-                Entry::Clip(_)
-                    | Entry::Std(_)
-                    | Entry::Window(WindowItem::ExportMap)
-                    | Entry::Command(
-                        MenuCommand::Undo
-                            | MenuCommand::Redo
-                            | MenuCommand::Duplicate
-                            | MenuCommand::Delete
-                            | MenuCommand::SnapToGround
-                    )
-            );
-            assert!(!owned_by_window || item.key.is_none(), "{}", item.title);
+        let key_of = |id: &str| all.iter().find(|(_, i)| i.entry.id() == Some(id)).and_then(|(_, i)| i.key.clone());
+        assert_eq!(key_of("open-source"), Some(Key { chars: "o".into(), mods: CMD }));
+        assert_eq!(key_of("command-bar"), Some(Key { chars: "k".into(), mods: CMD }));
+        assert_eq!(key_of("play"), Some(Key { chars: "\u{F708}".into(), mods: 0 }));
+        assert_eq!(key_of("light-lens"), Some(Key { chars: "l".into(), mods: SHIFT | CMD }));
+        assert!(key_of("save").is_some() && key_of("quit").is_some() && key_of("home").is_some());
+        // The keys that read the focused panel, or mean another thing
+        // while typing, are the window's.
+        for id in ["undo", "redo", "cut", "copy", "paste", "duplicate", "delete", "export-map", "back", "preview-in-game"] {
+            assert_eq!(key_of(id), None, "{id}");
         }
         // No bare letter is ever a key equivalent.
         for (_, item) in &all {
@@ -638,12 +653,8 @@ mod tests {
         let flat = flat(&menus);
         assert_eq!(flat.len(), items(&menus).len());
         for (i, (_, item)) in items(&menus).into_iter().enumerate() {
-            assert!(
-                std::mem::discriminant(&flat[i]) == std::mem::discriminant(&item.entry),
-                "{}",
-                item.title
-            );
-            assert_eq!(title(&app, flat[i]), item.title);
+            assert_eq!(flat[i].id(), item.entry.id(), "{}", item.title);
+            assert_eq!(title(flat[i]), item.title);
         }
     }
 }

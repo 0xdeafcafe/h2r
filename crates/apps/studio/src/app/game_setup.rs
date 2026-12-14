@@ -1,13 +1,16 @@
-//! Game setup in Studio (docs/apps/studio/game-setup.md): the skull sets
-//! and campaigns of the Game setup document (`Doc::GameSetup`), and the Firefight and Siege
-//! tools of the Map home. Each saves as content of the edit target: a
+//! Game setup in Studio (docs/apps/studio/game-setup.md): the skull sets,
+//! the campaigns and the game variants, each a tab of its own
+//! (`Doc::Skulls`, `Doc::Campaigns`, `Doc::GameVariants`, opened by page
+//! key with `App::open_page`), and the Firefight and Siege tools of the
+//! Map home. Each saves as content of the edit target: a
 //! skull set and a campaign as a `data` item, a Firefight or Siege setup as
 //! the open map's map variant (`map-variant` item). The Game variants page
 //! makes `.h2variant` files of the game's `game-variants` folder.
 //!
-//! **Game content** (`GameSetup::hub`, [`game_content`]) is the one way in
-//! to all of it: one searchable list of the game types and rules scripts,
-//! the saved game variants, the map variants and the films. A game type
+//! **Game content** (`Doc::GameContent`, page key `game-content`,
+//! [`game_content`]) is the one way in to all of it, a tab of its own:
+//! one searchable list of the game types and rules scripts, the saved
+//! game variants, the map variants and the films. A game type
 //! opens on the game type page ([`game_type`]: its Script, Variants and
 //! Map setup lenses, each saving on its own). A mode the open level cannot
 //! take stays listed with [`mode_blocker`]'s reason.
@@ -141,50 +144,16 @@ impl Check {
     }
 }
 
-/// Game setup's pages, one document (`Doc::GameSetup`) on the Engine
-/// bench: the skull sets and the campaigns.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SetupPage {
-    #[default]
-    Skulls,
-    Campaigns,
-    Variants,
-}
-
-impl SetupPage {
-    pub const ALL: [Self; 3] = [Self::Skulls, Self::Campaigns, Self::Variants];
-
-    /// The page's tab id after `game-setup:` (`shell.tabs`).
-    pub fn slug(self) -> &'static str {
-        match self {
-            Self::Skulls => "skulls",
-            Self::Campaigns => "campaigns",
-            Self::Variants => "game-variants",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Skulls => "Skulls",
-            Self::Campaigns => "Campaigns",
-            Self::Variants => "Game variants",
-        }
-    }
-}
-
 /// The game setup's state in the App.
 #[derive(Default)]
 pub struct GameSetup {
-    /// The page the document shows.
-    pub page: SetupPage,
-    /// The document's tab is open.
-    pub opened: bool,
     pub skulls: skulls::SkullsPage,
     pub campaign: campaign::CampaignEditor,
     pub variants: game_variants::VariantsPage,
     pub firefight: firefight::FirefightTool,
     pub siege: siege::SiegeTool,
-    /// The document shows Game content rather than its page.
+    /// Game content's tab is open (`Doc::GameContent`): set by its page
+    /// key, cleared when the tab closes.
     pub hub: bool,
     /// Game content's search, kind filter and selected row (its id).
     pub content_query: String,
@@ -207,7 +176,6 @@ pub struct GameSetup {
 /// functions.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupAction {
-    Page(SetupPage),
     Skulls(skulls::SkullsEdit),
     Campaign(campaign::CampaignEdit),
     Firefight(firefight::FirefightEdit),
@@ -235,7 +203,7 @@ pub enum SetupAction {
     /// The Siege tool's Plan from map, with the layout recipe's defaults.
     PlanSiege,
     /// Show Game content in the Game setup document, or go back to its
-    /// page (`shell.menu game-modes` shows it).
+    /// page (`shell.menu game-content` shows it).
     Hub(bool),
     /// Select a Game content row by its id.
     ContentPick(String),
@@ -272,14 +240,6 @@ impl super::App {
     /// [`super::Action::GameSetup`].
     pub(super) fn run_game_setup(&mut self, action: SetupAction) {
         let done = match action {
-            SetupAction::Page(page) => {
-                self.game_setup.page = page;
-                self.game_setup.hub = false;
-                self.game_setup.hub_focus = None;
-                self.game_setup.opened = true;
-                self.open_doc(super::Doc::GameSetup);
-                Ok(())
-            }
             SetupAction::Skulls(edit) => self.game_setup.skulls.apply(edit),
             SetupAction::Campaign(edit) => self.game_setup.campaign.apply(edit),
             SetupAction::Firefight(edit) => self.firefight_edit(edit),
@@ -307,15 +267,13 @@ impl super::App {
             }
             SetupAction::PlayMission(n) => self.campaign_play(n).map(|_| ()),
             SetupAction::PlanSiege => self.siege_plan(&forge_doc::siege_layout::Recipe::default()),
-            SetupAction::Hub(open) => {
-                self.game_setup.hub = open;
-                if open {
-                    self.game_setup.rows = None;
-                    self.game_setup.opened = true;
-                    self.open_doc(super::Doc::GameSetup);
-                } else {
-                    self.game_setup.hub_focus = None;
-                }
+            // Game content is a tab: shown by its page key, gone when closed.
+            SetupAction::Hub(true) => {
+                self.game_setup.rows = None;
+                self.open_page(game_content::KIND)
+            }
+            SetupAction::Hub(false) => {
+                self.close_doc(super::Doc::GameContent);
                 Ok(())
             }
             SetupAction::ContentPick(id) => {
@@ -397,8 +355,9 @@ impl super::App {
         self.game_setup.content_query.clear();
         self.game_setup.content_kind = None;
         self.game_setup.content_pick = Some(game_content::mode_row(mode));
-        self.game_setup.opened = true;
-        self.open_doc(super::Doc::GameSetup);
+        if let Err(why) = self.open_page(game_content::KIND) {
+            self.error(why);
+        }
     }
 
     /// [`SetupAction::Playtest`]: test the editor's own setup on the open
@@ -471,7 +430,7 @@ mod tests {
         app.run_game_setup(SetupAction::OpenMode(MapMode::Siege));
         assert!(app.game_setup.hub);
         assert_eq!(app.game_setup.hub_focus, Some(MapMode::Siege));
-        assert_eq!(app.front_doc(), Some(crate::app::Doc::GameSetup), "Game content is a page, not a dialog");
+        assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent), "Game content is a tab, not a dialog");
         assert_eq!(app.game_setup.content_pick, Some(game_content::mode_row(MapMode::Siege)));
         let why = app.playtest_map_mode(MapMode::Firefight).unwrap_err();
         assert!(why.starts_with("Firefight: Needs a Halo 2 multiplayer map"), "{why}");
