@@ -57,13 +57,14 @@ pub fn bank(depth: f32, influence: f32) -> f32 {
     (depth / influence.max(1e-6)).clamp(0.0, 1.0)
 }
 
-/// The foam by wave height: `saturate((h - foam_height) / (top -
-/// foam_height))^foam_pow`, `h` the vertex's rise times 10 and `top` the
-/// most it can rise times 10.
+/// Height foam uses ten times the damped rise and the undamped crest
+/// bound. Both the available range and the resulting ratio saturate.
 pub fn auto_foam(h: f32, top: f32, height: f32, pow: f32) -> f32 {
-    let d = top - height;
-    let x = if d.abs() < 1e-6 { 0.0 } else { ((h - height) / d).clamp(0.0, 1.0) };
-    x.powf(pow)
+    let span = (top - height).clamp(0.0, 1.0);
+    if span == 0.0 {
+        return 0.0;
+    }
+    ((h - height) / span).clamp(0.0, 1.0).powf(pow)
 }
 
 /// The cube's reflection weight: `min(a, cut) + saturate(a - cut) *

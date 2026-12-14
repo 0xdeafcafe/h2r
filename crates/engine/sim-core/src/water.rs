@@ -59,12 +59,16 @@ pub struct Wave {
 
 /// How far a vertex moves along its tangent, its side (minus its
 /// binormal) and its normal: the main and aux waves summed by their
-/// heights, over the square root of the array's larger scale, times the
+/// heights, over the square root of the absolute UV scale product, times the
 /// amplitude; forward chopped by the backward choppiness where it leans
 /// back (>= 0) and the forward where it leans ahead, side by the side
 /// choppiness, both by the shape's choppiness; up by the shape's height.
 pub fn displace(w: &Wave) -> [f32; 3] {
-    let k = w.amplitude / w.scale[0].max(w.scale[1]).sqrt();
+    let area = (w.scale[0] * w.scale[1]).abs();
+    if area == 0.0 {
+        return [0.0; 3];
+    }
+    let k = w.amplitude / area.sqrt();
     let d: [f32; 3] = std::array::from_fn(|i| (w.main[i] * w.heights[0] + w.aux[i] * w.heights[1]) * k);
     let forward = d[0] * if d[0] >= 0.0 { w.chop[1] } else { w.chop[0] } * w.shape[1];
     let side = d[1] * w.chop[2] * w.shape[1];
@@ -429,8 +433,8 @@ mod tests {
         // Every texel (0, 0, 255): up reads the range's top, +1.
         let body = WaveBody { surfaces: vec![surface(flat([0, 0, 255, 255]))] };
         let s = body.sample([4.0, 4.0, 10.0], 0).unwrap();
-        // main up 1, aux up 1: (1 * 1 + 1 * 0.5) * 3 / sqrt(4).
-        assert!((s.height - (10.0 + 1.5 * 3.0 / 2.0)).abs() < 1e-4, "{}", s.height);
+        // Both axes scale by four, so the divisor is sqrt(4 * 4).
+        assert!((s.height - (10.0 + 1.5 * 3.0 / 4.0)).abs() < 1e-4, "{}", s.height);
         // Constant texels make a flat surface.
         assert!((s.normal[2] - 1.0).abs() < 1e-5);
     }

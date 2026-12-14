@@ -380,13 +380,20 @@ fn pure_water_colour_and_a_painted_bank_read_their_own_values() {
     // The colour map stays: it holds the painted bank.
     assert_eq!(l.maps[map::WATERCOLOR].layout, Layout::Flat);
     assert!(paths.iter().any(|(p, _)| p.ends_with("riverworld_water_diffuse")));
+    // Depth controls the waves, but painted foam still samples blue.
+    assert_eq!(l.maps[map::SHAPE].layout, Layout::Flat);
+    let without_shape: Vec<_> = textures.iter().filter(|(n, ..)| n != "global_shape_texture").cloned().collect();
+    assert!(build("w", &zan, &floats, &without_shape, &animated).unwrap_err().contains("global_shape_texture"));
+    let automatic = with(&zan, "foam", "auto");
+    let (l, _, _) = build("w", &automatic, &floats, &without_shape, &animated).unwrap();
+    assert_eq!(l.maps[map::SHAPE].layout, Layout::None);
     // Pure colour with a depth bank draws no colour map at all.
     let flat = with(&zan, "bankalpha", "depth");
     floats.push(("bankalpha_infuence_depth".into(), [0.3; 4]));
     let (l, paths, _) = build("w", &flat, &floats, &textures, &animated).unwrap();
     assert_eq!((l.options.watercolor, l.options.bank_alpha), (0, 1));
     assert_eq!(l.maps[map::WATERCOLOR].layout, Layout::None);
-    assert_eq!(paths.len(), 5, "no colour map, no painted shape: the arrays, the cube and the two foam maps");
+    assert_eq!(paths.len(), 6, "two arrays, a cube, the painted foam mask and two foam maps");
     assert_eq!(l.params[param::BANKALPHA_INFLUENCE_DEPTH], 0.3);
     // A pure colour the template does not give refuses the look.
     floats.retain(|(n, _)| n != "water_color_pure");
@@ -421,6 +428,14 @@ fn disc_deadlock_s_and_zanzibar_s_water_convert() {
         assert_ne!(l.maps[map::WATERCOLOR].layout, Layout::None, "{stem}: the colour map holds the bank");
         let colour = &l.params[param::WATER_COLOR_PURE..param::WATER_COLOR_PURE + 3];
         assert_eq!(colour.iter().any(|&v| v != 0.0), pure, "{stem}: pure colour");
+        assert_eq!((l.options.global_shape, l.options.foam), (2, 3));
+        let shape = format!(r"levels\multi\{stem}\bitmaps\{stem}_water_awesome_chop");
+        assert!(paths.contains(&(shape.clone(), Layout::Flat)), "{stem}: {paths:?}");
+        let binding = l.maps[map::SHAPE];
+        assert_eq!((binding.layout, binding.key), (Layout::Flat, map_key(&shape)));
+        let (texture, _, _) = crate::textures::texture(&mut set, &mut Pages::default(), &shape).unwrap();
+        assert_eq!(texture.key, binding.key);
+        assert!(!texture.levels.is_empty());
     }
 }
 
