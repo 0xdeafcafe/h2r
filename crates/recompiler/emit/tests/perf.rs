@@ -216,6 +216,23 @@ H2_EXPORT uint32_t h2probe_write(ExecCtxOpaque *c, uint32_t a, uint32_t n, uint3
 "#;
     let mut extras = vec![("bridge.c", emit::host::BRIDGE)];
     if kind == "fast-semantics" { extras.push(("probe.c", probe)); }
+    if kind == "paged-span" {
+        extras.push(("paged-probe.c", r#"#include "h2gen.h"
+H2_EXPORT uint32_t h2probe_paged(ExecCtxOpaque *ctx, uint32_t addr, uint32_t rights) {
+    H2FastAccess *h2_mem_ = h2abi_v1_fast_acquire(ctx);
+    if (!h2_mem_) return 0;
+    H2Gate h2g_ = {0};
+    h2_gate_adopt(&h2g_, h2_gate_try(h2_mem_));
+    h2_gate_tick(h2_mem_, &h2g_);
+    H2_SPAN(span, addr, 12u, rights);
+    /* A hit must use the same hold, including its trip count. */
+    uint32_t mask = (span != NULL) | ((h2g_.held == 2u) << 1);
+    h2_gate_drop(h2_mem_, &h2g_);
+    h2abi_v1_fast_release(ctx);
+    return mask;
+}
+"#));
+    }
     if kind == "flat-store-order" {
         extras.push(("flat-probe.c", r#"#include "h2gen.h"
 H2_EXPORT uint32_t h2probe_flat(ExecCtxOpaque *ctx, uint32_t addr, uint8_t *value) {
@@ -1774,6 +1791,119 @@ fn stores_mark_exactly_their_pages() {
             assert_eq!(got, want, "accounting {accounting}, run {run}");
         }
         assert_eq!(rt.memory().u32(V + 0x10).unwrap(), 0x5eed_0001);
+    }
+}
+
+/// Probe the paged certificate under an existing hold, then run the real
+/// generated group against the checked accessors. In particular, failing
+/// the union of rights must not fail a valid earlier load or store.
+#[test]
+fn paged_span_preserves_gate_watch_charge_and_fault_order() {
+    use runtime::{DirtyRange, Event, abi, guest::Access, watch::CONTIGUOUS_BASE};
+    const SP: u32 = 0x200000;
+    const BACKING: u32 = 0x8000;
+    const PAGED: &str = "#undef H2_FLAT_RAM\n#define H2_FLAT_RAM 0\n\
+        #undef H2_FLAT_SPAN\n#define H2_FLAT_SPAN 0\n\
+        #undef H2_COLD_STATS\n#undef H2_FLAT_STATS_OWNER\n";
+    let f = function(A, |a| {
+        a.mov(ebx, dword_ptr(esp))?; // Enter the group with the gate held.
+        a.mov(edx, dword_ptr(esi))?;
+        a.mov(dword_ptr(esi + 4), eax)?;
+        a.mov(dword_ptr(esi + 8), ecx)?;
+        a.mov(ebp, dword_ptr(esi + 4))?;
+        a.ret()
+    });
+    let pc = |index: usize| f.blocks[&A].insns[index].pc;
+    let owners = emit::plan_with(vec![f.clone()], emit::opt::Passes::ALL);
+    let o = &owners[0];
+    let text = emit::c::function(&o.func, &emit::c::OwnerShape {
+        selectors: &o.selectors, loops: &o.loops, accounting: false, block_clock: false,
+        fp: Default::default(), functions: None,
+    });
+    assert_eq!(text.matches("H2_SPAN_LD(").count(), 2, "{text}");
+    assert_eq!(text.matches("H2_SPAN_ST(").count(), 2, "{text}");
+    for codegen in [emit::Codegen::BLOCK_CLOCK, emit::Codegen::accesses(false), emit::Codegen::accesses(true)] {
+        let (lib, dispatch) = compile_module_defines(
+            "paged-span", vec![f.clone()], false, true, emit::opt::Passes::ALL,
+            codegen, PAGED,
+        );
+        type Probe = unsafe extern "C" fn(*mut runtime::ExecCtxOpaque, u32, u32) -> u32;
+        // SAFETY: paged-probe.c exports this signature and releases its view before returning.
+        let probe: libloading::Symbol<Probe> = unsafe { lib.get(b"h2probe_paged") }.unwrap();
+        let rt = Runtime::new(Guest::new(), dispatch);
+        for (offset, protect, fault, pages) in [
+            (3, false, None, 1),        // unaligned, one physical page
+            (4084, true, None, 1),      // ends exactly at the boundary
+            (4088, false, None, 2),     // crosses into writable RAM
+            (4088, true, Some(3), 1),   // last store wholly read-only
+            (4086, true, Some(3), 1),   // last store straddles the boundary
+            (4096, true, Some(2), 0),   // read succeeds on the read-only page
+        ] {
+            let addr = DATA + offset;
+            let run = |fast| {
+                let mut g = Guest::new();
+                g.map(A, 4096, 0, Permissions::RX).unwrap();
+                g.map(SP, 4096, 4096, Permissions::RW).unwrap();
+                g.map(DATA, 8192, BACKING, Permissions::RW).unwrap();
+                g.set_u32(SP, runtime::exec::HARNESS_EXIT).unwrap();
+                g.set_u32(addr, 0x7654_3210).unwrap();
+                if protect {
+                    g.protect_range(DATA + 4096, 4096, Permissions::READ).unwrap();
+                }
+                let watch = g.subscribe_writes("paged-span");
+                g.watch_writes(watch, CONTIGUOUS_BASE + BACKING, 8192).unwrap();
+                *rt.memory() = g;
+                let mut ctx = ExecCtx::new(rt.clone(), 1);
+                ctx.enable_fast_memory(fast);
+                if fast {
+                    // SAFETY: the probe borrows the live context exclusively for one call.
+                    let mut check = |rights| unsafe { probe((&mut ctx as *mut ExecCtx).cast(), addr, rights) };
+                    let fits = (addr & 4095) <= 4096 - 12;
+                    let read = check(1);
+                    assert_eq!(read & 1 != 0, fits);
+                    if fits {
+                        assert_eq!(read, 3);
+                    }
+                    assert!(rt.memory().take_dirty(watch).unwrap().is_empty());
+                    let writable = fits && (!protect || offset < 4096);
+                    let mask = check(3);
+                    assert_eq!(mask & 1 != 0, writable);
+                    if writable {
+                        assert_eq!(mask, 3);
+                    }
+                    // A successful write preflight can mark the page. Drain it
+                    // so the next hold has to publish the generated stores.
+                    let dirty = rt.memory().take_dirty(watch).unwrap();
+                    assert!(writable || dirty.is_empty());
+                }
+                ctx.arm_preemption(1000);
+                let mut cpu = CpuAbi {
+                    eax: 0x1234_5678, ecx: 0x89ab_cdef, esi: addr, esp: SP, ..CpuAbi::default()
+                };
+                let status = Runner::default().run(&mut cpu, &mut ctx, A);
+                let spent = ctx.take_slice_spent();
+                assert_eq!(cpu.edx, 0x7654_3210);
+                if let Some(i) = fault {
+                    let charge = if codegen.block_clock { 6 } else { i as u64 + 1 };
+                    assert_eq!((status.kind, cpu.eip, spent), (abi::FAULT, pc(i), charge));
+                    assert!(matches!(ctx.event(status.event_id),
+                        Some(Event::MemoryFault { pc: site, fault }) if *site == pc(i) && fault.access == Access::Write));
+                } else {
+                    assert_eq!((status.kind, cpu.ebp, spent), (abi::STOP, cpu.eax, 6));
+                }
+                let mut g = rt.memory();
+                let dirty = g.take_dirty(watch).unwrap();
+                if pages == 0 {
+                    assert!(dirty.is_empty());
+                } else {
+                    assert_eq!(dirty, [DirtyRange { addr: CONTIGUOUS_BASE + BACKING, len: 4096 * pages }]);
+                }
+                assert_eq!(g.u32(addr + 4).unwrap(), if fault == Some(2) { 0 } else { cpu.eax });
+                assert_eq!(g.u32(addr + 8).unwrap(), if fault.is_some() { 0 } else { cpu.ecx });
+                (cpu, spent, dirty, format!("{:?}", ctx.events()))
+            };
+            assert_eq!(run(true), run(false), "{codegen:?} offset={offset} protect={protect}");
+        }
     }
 }
 
