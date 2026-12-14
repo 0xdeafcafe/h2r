@@ -93,6 +93,7 @@ mod perf_tests;
 mod place_tests;
 mod water_tests;
 mod update_tests;
+mod gate1_tests;
 
 struct Temp(PathBuf);
 impl Temp {
