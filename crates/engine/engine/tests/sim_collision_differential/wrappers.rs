@@ -459,6 +459,9 @@ fn volume_query_skips_instances_out_of_reach() {
     const PLACEMENTS: u32 = 0x006a_0000;
     const KEYS: u32 = 0x006b_8000;
     with_oracle("collision volume query instance reach", |oracle, image| {
+        // RESUME is an internal return site. Lift its enclosing function
+        // first so the oracle has the instructions on either side of it.
+        oracle.prime(points::COLLISION_VOLUME_QUERY.base);
         let entry = STACK - 0x1_0000;
         let low = entry - 0x1018 - 16;
         let out = entry + 0x24 + 0x168;
@@ -503,7 +506,10 @@ fn volume_query_skips_instances_out_of_reach() {
 
             let (mut guest, mut gm, mut calls) = (ir_cpu(&c), m.clone(), 0);
             let mut pc = RESUME;
-            while pc != CONTACT_RETURN {
+            for _ in 0..4_000_000 {
+                if pc == CONTACT_RETURN {
+                    break;
+                }
                 calls += u32::from(pc == CLUSTER_TEST);
                 guest.eip = pc;
                 oracle.prime(pc);
@@ -512,10 +518,14 @@ fn volume_query_skips_instances_out_of_reach() {
                     .target();
             }
 
+            assert_eq!(pc, CONTACT_RETURN, "{case}: guest step limit");
             let (mut got, mut nm, mut native_calls) = (ir_cpu(&c), m.clone(), 0);
             let mut pc = RESUME;
-            while pc != CONTACT_RETURN {
-                if pc == RESUME || volume_query::SITES.contains(&pc) {
+            for _ in 0..4_000_000 {
+                if pc == CONTACT_RETURN {
+                    break;
+                }
+                if volume_query::SITES.contains(&pc) {
                     let mut abi = lifted::cpu::from_interp(&got);
                     let transfer = volume_query::run(&mut abi, &mut nm, pc)
                         .unwrap_or_else(|f| panic!("{case}: port at {pc:#x}: {f:?}"));
@@ -531,6 +541,7 @@ fn volume_query_skips_instances_out_of_reach() {
                     .target();
             }
 
+            assert_eq!(pc, CONTACT_RETURN, "{case}: native step limit");
             assert_eq!(got.gpr, guest.gpr, "{case}: registers");
             assert_eq!(got.eflags, guest.eflags, "{case}: flags");
             assert_eq!(got.mxcsr, guest.mxcsr, "{case}: MXCSR");
