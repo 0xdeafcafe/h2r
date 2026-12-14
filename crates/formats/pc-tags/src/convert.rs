@@ -143,7 +143,11 @@ enum Way {
 fn step(table: &Table, side: PcKind, tag: &LooseTag, way: Way) -> Result<LooseTag> {
     let group = tag.key.group;
     let mut edits: BTreeMap<&[u32], &Edit> = BTreeMap::new();
-    for e in table.edits.iter().filter(|e| e.kind == side && e.group == group) {
+    for e in table
+        .edits
+        .iter()
+        .filter(|e| e.kind == side && e.group == group)
+    {
         if edits.insert(e.path.as_slice(), e).is_some() {
             return Err(Error::Invalid(format!(
                 "two {} edits for {} {}",
