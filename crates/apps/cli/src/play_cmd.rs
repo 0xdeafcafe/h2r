@@ -120,7 +120,7 @@ static HELP: Help = Help {
                 ("--window", "show the window in --editor mode"),
                 ("--editor-size <WxH>", "the hidden window's size, so the tool reads that picture"),
                 ("--editor-hold", "pause as soon as the level is loaded, for the tool to resume"),
-                ("--editor-view <JSON>", "opening render.view pose for --editor --editor-hold"),
+                ("--editor-view <JSON|->", "opening render.view pose for --editor --editor-hold, or - to await the preview on stdin"),
                 ("--editor-walkthrough", "keep mission scripts running, with no AI and no cutscenes"),
                 ("--bots <N>", "seat N Clankers (1 to 15) in an --editor multiplayer level"),
                 ("--bot-difficulty <easy|normal|heroic|legendary|mixed>", "the bots' difficulty (default: normal)"),
@@ -487,6 +487,7 @@ fn hosted(
             }
         })),
         // `run` sets it when cloud saves are on.
+        before_map: None,
         on_vfs: None,
     }
 }
@@ -850,10 +851,13 @@ pub(crate) fn run_with_theater(
         hold: editor_hold,
         walkthrough: editor_walkthrough,
     })?;
+    let await_view = editor_view.as_deref() == Some("-");
     if let Some(view) = editor_view {
         ensure!(editor.is_some() && editor_hold, "--editor-view requires --editor --editor-hold");
-        boot::agent_spawn_view::set_editor_view(&view)
-            .map_err(anyhow::Error::msg).context("--editor-view")?;
+        if !await_view {
+            boot::agent_spawn_view::set_editor_view(&view)
+                .map_err(anyhow::Error::msg).context("--editor-view")?;
+        }
     }
     let editor_bots = editor::bots(
         editor.is_some(),
@@ -1164,6 +1168,14 @@ pub(crate) fn run_with_theater(
         host.film_auto = film_auto;
         host.film_out = film_out;
         host.level = level;
+        if await_view {
+            host.before_map = Some(Box::new(|| {
+                if let Some(view) = editor::opening_view(std::io::stdin().lock())? {
+                    boot::agent_spawn_view::set_editor_view(&view)?;
+                }
+                Ok(())
+            }));
+        }
         host.level_local_profile = editor.is_none();
         host.on_vfs = on_vfs;
         // The menu sees every pad first, and hides them from the game while

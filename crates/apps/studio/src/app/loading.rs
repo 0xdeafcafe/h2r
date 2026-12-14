@@ -279,6 +279,20 @@ impl Loads {
         self.pending.is_some()
     }
 
+    /// Only direct sources have an unambiguous launch name before the
+    /// worker resolves packages, patches and fallback levels.
+    pub(crate) fn opening_target(&self) -> Option<(String, bool)> {
+        let pending = self.pending.as_ref()?;
+        if pending.cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        match &pending.open {
+            Open::Map { name } => Some((name.clone(), false)),
+            Open::Store { game, stem } => Some((game.map_name(stem), true)),
+            _ => None,
+        }
+    }
+
     /// Changes whenever an open starts.
     pub fn generation(&self) -> u64 {
         self.generation

@@ -841,6 +841,9 @@ fn run_configured(
     } else {
         Ok(())
     };
+    if let Some(ready) = host.before_map.take() {
+        timeline::launch::timed("Studio preview", ready).map_err(anyhow::Error::msg)?;
+    }
     let maps = map_override::dir();
     if let Some(dir) = maps.as_deref()
         && let Some(preview) = workspace::serve::StorePreview::read(dir)?

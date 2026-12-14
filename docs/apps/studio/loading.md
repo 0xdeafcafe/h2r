@@ -171,8 +171,20 @@ loading screen. The game's picture replaces the line at its first frame
 here (`play::world_cut`), as [game-view.md](game-view.md), "No loading
 screens", says.
 
-Studio sends the opening camera with the held launch (`--editor-view`).
-The game binds the eye to the requested scenario on its first loaded
+For a direct disc or store level with Live World on and a default setup,
+`Play::prepare_opening` starts the held renderer while the worker reads
+the scenario and tags. The game initializes graphics and registers its
+module. Before reading map overrides, it waits on Studio's input pipe
+(`--editor-view -`, timed as `Studio preview`). The editor never waits on
+that pipe. It installs the document and validates the preview as usual.
+
+`Play::start_prepared` publishes the copy or store descriptor in a private
+directory, then sends the camera and closes the pipe. An empty pipe
+cancels boot. A different open, cancellation or a failed read drops the
+unpaired child and its directory. A different launch configuration uses
+a fresh process. Attached games stay under their owner's control.
+Packages and custom setups start after resolution with the pose in the
+command line. The game binds the eye to the requested scenario on its first loaded
 draw, after activation clears the old camera. A camera already placed
 by the tool takes precedence. Later frames follow `render.view` as usual.
 
