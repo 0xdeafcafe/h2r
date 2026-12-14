@@ -749,6 +749,18 @@ Each of `add`, `set` and `remove` is one undo step, writes `blockout.yaml` befor
 
 A bad document is `INVALID_PARAMS`, an unpicked `starter/<name>` material or no source is `REFUSED`, no map `NO_DOCUMENT`, a failed build `FAILED`.
 
+### Structure
+
+A mesh file in as a map's structure, and a structure BSP out as a GLB ([structure-import.md](../structure-import.md)). Provider `api/structure.rs`; tests `api/tests/structure_tests.rs`.
+
+| Method | What it does |
+|---|---|
+| `structure.import {file, title?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); waits, and answers `{map, dir, map_id, scenario, opened, imported}` |
+| `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
+| `structure.export {file, bsp?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; answers `{file, bsp, meshes, triangles, materials, pictures, bytes, notes}` |
+
+`structure.import` is `REFUSED` when no source is open, the package was not made by `map.new`, the open package has unsaved edits, a build is running or a package of that name exists; `INVALID_PARAMS` for a file that cannot be read or a bad param; `FAILED` when the build fails. `structure.get` and `structure.export` are `NO_DOCUMENT` with no `structure.yaml` or no open map.
+
 ### Water
 
 The World's Water tool on any open level ([water.md](../water.md)): the pointer and these calls are the same functions (`app::water`).

@@ -1,0 +1,167 @@
+# Structure import and export
+
+Status: Built. One cluster only: no portals, no second BSP, no instanced geometry on import ("Not built").
+Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
+Switch: none.
+
+A mesh file becomes the structure of a map, and a map's structure becomes a mesh file. The importer sits between a modelling tool and the same `Brushed` structure the block-out build produces, so the stage installs it as the level's structure BSP. The rule that must hold: the build is deterministic, so the same scene and options give the same structure and report.
+
+## Pipeline
+
+```
+.glb .gltf .obj
+      |  structure_import::read   (gltf.rs, obj.rs; pictures by picture.rs)
+      v
+    Scene            meshes of triangles + materials + pictures, in the file's axes and units
+      |  structure_import::build  (build.rs; names.rs reads each material name)
+      v
+    Brushed          faces, materials, per-corner normals, collision BSP
+      |  content_kit::stage::kit::install_with
+      v
+    package          map.new's layout over the template; sources/<map>/structure.glb + structure.yaml
+
+    map on disk -> level::export -> Scene -> glb::write -> .glb      (the way out)
+```
+
+## What goes in
+
+| Item | Rule |
+|---|---|
+| Formats | `.glb`, `.gltf`, `.obj` (`structure_import::EXTENSIONS`). Another extension is `Unsupported` |
+| glTF | Default scene's node tree (every scene's roots when none is default); node matrices applied; a mirroring matrix flips the winding. Triangle lists only; compressed or sparse data and a required extension are refused; other extensions are noted and ignored. A `.gltf`'s buffers and images are read from its folder (a path that climbs out is refused) |
+| OBJ | `o` and `g` start a mesh; faces of more than three corners fan from the first; the `.mtl` is read from the folder with each `map_Kd` picture; a missing one is a note |
+| Pictures | PNG or JPEG, decoded to RGBA8 (`picture::decode`) |
+| Unit | glTF is metres. OBJ has no unit and is read as metres, with a note |
+| World unit | 1 world unit = 3.048 m. The default `scale` is `metres / 3.048`, world units per file unit |
+| `scale` | World units per file unit; replaces the file's own metres. Must be a finite positive number |
+| Up axis | glTF and OBJ are Y up. `up` is `y` or `z` and replaces the file's. Y up turns `(x, y, z)` to `(x, -z, y)`; Z up is the game's |
+| `max_picture` | Largest side of a material's picture, a power of two from 4 to 2048, default 1024 |
+| Winding | Counter-clockwise from the front, right-handed (`scene.rs`) |
+
+A triangle of area under `1e-8` after scaling is dropped as degenerate and counted in the report.
+
+## Materials
+
+Each scene material is matched in this order (`build::resolve`):
+
+| Order | Match | Result (`MaterialRow.kind`) |
+|---|---|---|
+| 0 | A special name, or a name that neither draws nor collides | `special`: left out of the structure |
+| 1 | The material's base name names a shader of the base map | `shader`: the base's shader, kept in the map |
+| 2 | The file gives the material a picture | `picture`: a bitmap and a shader built from it |
+| 3 | Neither | `dev`: the stage's ruler, with a row in `imported.problems` |
+
+A shader match is the `shad` tag whose path equals the name, ignoring case and reading `/` as `\`; else the one whose last path segment equals it, when exactly one does (`starter_map::shader_of`). Triangles with no material take the ruler and a problem row.
+
+A picture is fitted to the nearest power-of-two sides within `max_picture` (`picture::fit`) and multiplied by the material's base colour. Equal pictures share one tag; names are the base name's last path segment, `a-z 0-9 _` only, made unique with `_2`, `_3`. The stage installs each as a DXT5 `bitm` at `<dir>\bitmaps\import\<name>` and a `shad` at `<dir>\shaders\import\<name>` (`Material::Picture`, `Brushed::picture_keys`, `stage/kit.rs`).
+
+### Material names
+
+`names::parse` reads a name in four steps: lightmap parameters at either end (`lm:2.5`) come off; Blender's duplicate suffix (`.001`) comes off; the symbols trailing the rest are collected; what is left, lower case, is the base name. The base is what step 1 of the match above looks up.
+
+| Name part | Meaning here |
+|---|---|
+| `+portal` | A portal. Not drawn, no collision. Counted in `dropped`, with a note that the level is one cluster |
+| `+sky`, `+sky<n>` | Sky. Not drawn; collides |
+| `+seamsealer` | Seam sealer. Not drawn; collides |
+| `+weatherpoly`, `+media`, `+unused` | Not drawn, no collision |
+| `%`, `?` | Drawn from both sides: a back face is added and collision is two-sided |
+| `@` | Not drawn; collides |
+| `*` | Not drawn; collides |
+| `!` | Drawn; no collision |
+| `$` | Not drawn, no collision (a fog plane) |
+| `.`, `;` | Not drawn, no collision (ignored surface) |
+| `#` `^` `-` `&` `=` `)` `>` `<` `|` `~` `(` `{` `}` `[` | Read and ignored; listed in a note |
+| `lm:` `lp:` `hl:` `ds:` | Lightmap parameters, read and kept in `Name`; not used by the build |
+
+A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sided.
+
+## What is built
+
+| Part | Rule | Code |
+|---|---|---|
+| Clusters | One. Portals are not built | `build::build` |
+| Drawn faces | Triangles in file order; two triangles of one mesh and material join into a four-corner face when they make a flat convex quad that shares its corners and coordinates | `build::quad`, `join` |
+| Drawn vertex cap | 65,535 corners in the cluster, two-sided copies counted. More is `TooBig` | `MAX_VERTICES` |
+| Texture coordinates | The file's; a mesh without them is projected from the world along each face's dominant axis over a 2.56 unit tile, with a note | `texture_coordinates` |
+| Normals | The file's per corner; a glTF primitive without them gets one per vertex from the triangles that share it | `gltf.rs`, `Brushed::normals` |
+| Collision | The colliding triangles, joined and compiled by `collision-build` | `build::collision` |
+| Report | Counts, bounds in world units, one row per material, `dropped` by reason, `notes`, `problems` | `build::Report` |
+
+Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` past the vertex cap, and `Build` when the scale is not finite and positive or the collision does not compile.
+
+## API
+
+| Method | Params | Answers |
+|---|---|---|
+| `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?` | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report) |
+| `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
+| `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `materials`, `pictures`, `bytes`, `notes` |
+
+`structure.import` waits for the build. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name. It is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
+
+## Replacing a package's structure
+
+| `structure.import {map, placements}` | What happens |
+|---|---|
+| `keep` (default) | The package's structure is replaced and its scenario is kept as saved: every placement, palette, script and name (`starter_map::restructure`) |
+| `template` | The package is built again from its template (`template` param, else the one `report.json` names) as a new map, over the old package |
+
+A keep rebuild takes the package as saved, so an open package with unsaved edits is `REFUSED`. It needs a package made by `map.new` (with a `report.json`); a map edited from the disc is refused.
+
+The package's map with its edits applied is the base (`content_kit::stage::map::rebuild_over`). The stage's tags are installed again from the new structure and the layout:
+
+| Hidden from the old map | Kept |
+|---|---|
+| Every `sbsp` and `ltmp`; the map's own sky, light and layout keys except the scenario; every tag under `bitmaps\import\` and `shaders\import\` (`rebuild_hidden`) | The scenario, through `own_scenario`: its one BSP descriptor must name the map's `sbsp` and `ltmp`; its section words and skies block are rewritten |
+
+The hidden shaders are left out of the shader match, so a material named for a shader of the last import takes the file's picture. A new picture whose key names a tag the map keeps is refused (`rebuild_free`). The package keeps its name, list entry, packs and image; its edit layer is empty, the new map being its first layer. `report.json` gets `imported`, `structure: null`, the new `stage` report and the note "structure replaced; the scenario kept".
+
+## Export
+
+`structure.export` reads the open map from its file on disk, so unsaved edits are not in it (`level::export`, `glb::write`).
+
+| Part | Rule |
+|---|---|
+| Meshes | Each cluster section is `cluster_<i>`, each placed instance `instance_<i>`; drawn parts only, so collision-only faces are not exported |
+| Materials | One per distinct shader, named by its tag path, pictured by its base map (the first of its bitmaps whose name reads as a diffuse map). A shader without a decodable base map has no picture and adds a note |
+| Transparent parts | Kept |
+| Units and axes | Metres, Y up: the game's Z-up positions and normals turn `(x, y, z)` to `(x, z, -y)` and scale by 3.048; the winding is kept |
+| GLB layout | One node and glTF mesh per mesh; one primitive per material used, in first-use order; every scene material is written in order; identical pictures are written once, as PNG |
+| Refused | A BSP index past the scenario's BSPs (`INVALID_PARAMS`); a BSP with no geometry |
+
+## Round trip with Blender
+
+```
+structure.export {file: level.glb}  -> edit in Blender -> export .glb or .gltf (Y up, no compression)
+                                                              |
+structure.import {file, map, placements: keep}  <------------+
+```
+
+Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix and the symbols above are read from the name.
+
+## Package files
+
+| File | Holds |
+|---|---|
+| `sources/<map>/structure.glb` | The scene as imported, written by `glb::write` (`doc::MESH`). Read back with `gltf::read` |
+| `sources/<map>/structure.yaml` | `structure_import::doc::Document`: `file` (default `structure.glb`), `origin` (the imported path, for display), `scale?`, `up?` (`y`\|`z`), `max_picture` |
+| `report.json` `imported` | The build `Report` (`version`, counts, `materials`, `dropped`, `notes`, `problems`) |
+
+`blockout.build` on a package with a `structure.yaml` rebuilds it with the same mesh (`starter_map::load_mesh`). A package built without a mesh has the two files removed on write.
+
+## Not built
+
+| Item | State |
+|---|---|
+| ASS reader | None |
+| `.blend`, `.3ds` | Not read; export a `.glb` |
+| Portals, more than one cluster | A `+portal` face is dropped with a note; the level is one cluster |
+| A second BSP in one scenario | One structure per import |
+| Replacing a retail map's structure | Only a map made by `map.new` |
+| Instanced geometry on import | The importer reads meshes; a placed instance is not rebuilt as an instance |
+| Dropping a file on the window | `structure.import` is the entry point ([studio-redesign.md](studio-redesign.md)) |
+
+## Related
+
+[blockout.md](blockout.md) (the other writer of the `Brushed` structure), [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure), [content-stage.md](content-stage.md).
