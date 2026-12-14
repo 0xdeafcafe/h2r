@@ -156,7 +156,7 @@ until it finishes. With all slots running, a new request returns `busy`.
 | **Test**. No reference and no pixels sent; sheet size; reference-data path; Halo 3 takes no card; Keep and provenance; busy and bad params; ask carries the contract; script run, edit seen, a stale run refused, Keep into the asset's own recipe folder, a second asset beside it, a leftover recipe refused until replaced. | `api/tests/asset_maker_tests.rs` |
 | **Test**. Each asset has its own recipe folder; the recipe and the import are kept together or not at all. | `app::asset_maker::tests` |
 | **Test**. Every kind has both routes, the bitmap first; only built makers are ready; a partial need does not block. | `app::asset_maker::tests` |
-| **Test**. `make.kinds` states, sources and refusals, and it makes nothing; no maker chosen, none refused; Keep waits for the preview. | `api/tests/asset_maker_tests.rs` |
+| **Test**. `make.kinds` states, sources and refusals, and it makes nothing; no maker chosen, none refused; Keep waits for the preview; a failed sheet waits for Retry preview; the window keeps only the set made like its image, and a Sound maker no bitmap; a Classic maker imports its file. | `api/tests/asset_maker_tests.rs` |
 
 ## Not verified
 
