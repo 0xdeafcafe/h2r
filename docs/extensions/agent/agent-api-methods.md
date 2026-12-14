@@ -92,6 +92,9 @@ connection to hold `session.claim`.
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
 | `world.instance.set`, `world.instance.remove`, `world.instance.clear` | act | [Live instances](agent-api-edit.md#live-instances) |
 | `world.instances` | read | [Live instances](agent-api-edit.md#live-instances) |
+| `world.patch.set`, `world.patch.stroke`, `world.patch.state`, `world.patch.remove`, `world.patch.clear` | act | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
+| `world.patches`, `world.patch.at` | read | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
+| `world.ground` | read | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
 | `edit.collision.pairs` | read | [Collision edits](agent-api-edit.md#collision-edits) |
 | `edit.collision.stage`, `edit.collision.commit` | act | [Collision edits](agent-api-edit.md#collision-edits) |
 | `log.read` | read | [Reading the log](../../runtime/logging/logging.md#reading-the-log) |

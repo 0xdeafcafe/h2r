@@ -448,6 +448,7 @@ and the methods, tested there). The methods follow
 | `world.patch.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
 | `world.patches` | read | `{id?, data?}` | `{rev, patches: [{id, at, z0, min, max, holes, solid, reveal, materials, slot}], drawn, collides, bodies, body}` |
 | `world.patch.at` | read | `{at: [x, y]}` | `{id, cell: [c, r], z, normal, hole, solid}`, or `{id: null}` |
+| `world.ground` | read | `{at: [x, y], step, size: [nx, ny], top?, depth?, live?}` | `{at, step, size, z, material, hits, live}` |
 
 One patch of a `set`:
 
@@ -513,6 +514,21 @@ a patch's far edge belongs to the next patch. `body` is as in
 `world.instances`, with `patch_keys` (the keys of patch triangles among
 `keys`) and `clipped` (patch keys a query left out at its cap).
 
+`world.ground` samples the level's ground on a grid, for a builder that
+blends a patch into it. Sample `(c, r)` is at `(x + c * step, y + r * step)`;
+a ray runs straight down from `top` (default 100) over `depth` (default 200)
+with the ground flags of `collision.trace` `flags: 1`. `z` and `material`
+are row-major (`r * nx + c`): the hit's height and material index, or `null`
+where nothing was hit; `hits` counts the hits. `nx * ny` is 1 to 4,225,
+`step` 0.25 to 16, `depth` above 0 and at most 2e5, and every coordinate, `top` and `top - depth` stay within
+1e5 world units; anything else is refused with `INVALID_PARAMS` and the
+reason. With `live: false` (the default) the rays meet the level's own
+structure only, so the ground under a patch already placed reads as the level
+has it; `live: true` also meets the live hulls (`world.instance.*`) and the
+solid terrain patches, as `collision.trace` does, and its hits carry the
+default material. It runs at a tick boundary, like `collision.trace`, and
+answers `UNAVAILABLE` where the native query declines.
+
 Waking works as for instances. After each change publishes, the agent
 queues `Call::WakeNear` with the boxes of the solid patches the call changed,
 before and after (a stroke clips them to its square), so a body resting on
@@ -535,6 +551,7 @@ the weight, and `patch.grid` the heights and holes.
 h2 agent world.patch.set '{"patches":[{"id":"hill","at":[2,-4],"z0":0.5,"flat":0,"materials":["starter/covenant_rock"]}]}'
 h2 agent world.patch.stroke '{"tool":"raise","at":[76,-116],"radius":10,"amount":3}'
 h2 agent world.patch.at '{"at":[76,-116]}'
+h2 agent world.ground '{"at":[70,-120],"step":1,"size":[9,9]}'
 h2 agent world.patch.remove '{"ids":["hill"]}'
 ```
 

@@ -313,8 +313,21 @@ fn plan(
     cpu: &CpuAbi,
     g: &mut impl CollisionMemory,
     world: &CollisionWorld,
+    ray: Ray,
+    record: Record,
+) -> Result<Plan, Bail> {
+    plan_with(cpu, g, world, ray, record, true)
+}
+
+/// [`plan`], with the extra arm (live hulls and terrain patches) taken only
+/// when `live`.
+fn plan_with(
+    cpu: &CpuAbi,
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
     mut ray: Ray,
     mut record: Record,
+    live: bool,
 ) -> Result<Plan, Bail> {
     crate::bsp::vector_env(cpu)?;
     // Shape and model transforms can use forward string stores.
@@ -404,7 +417,7 @@ fn plan(
             )?;
         }
     }
-    let extra = ray.flags & 1 != 0 && extra_hit(&Read(&*g, (0, 0)), &ray, &mut record)?;
+    let extra = live && ray.flags & 1 != 0 && extra_hit(&Read(&*g, (0, 0)), &ray, &mut record)?;
     record.set_position(ray.position(&mut env, record.word(4))?);
     if ray.flags & RELOCATE != 0 && record.word(0) != 0 && !extra {
         relocate::nudge(&mut env, g, world, ray, structure, index, hit_bsp, &mut record)?;
@@ -428,11 +441,36 @@ pub fn trace(
     flags: u32,
     ignore: [u32; 2],
 ) -> Result<QueryResult, Bail> {
+    trace_with(g, world, start, delta, flags, ignore, true)
+}
+
+/// [`trace`] against the level's own structure only: the live hulls and terrain
+/// patches are left out (`world.ground` with `live: false`).
+pub fn trace_structure(
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    start: [u32; 3],
+    delta: [u32; 3],
+    flags: u32,
+    ignore: [u32; 2],
+) -> Result<QueryResult, Bail> {
+    trace_with(g, world, start, delta, flags, ignore, false)
+}
+
+fn trace_with(
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    start: [u32; 3],
+    delta: [u32; 3],
+    flags: u32,
+    ignore: [u32; 2],
+    live: bool,
+) -> Result<QueryResult, Bail> {
     let cpu = CpuAbi {
         mxcsr: 0x1fa0,
         ..CpuAbi::xbox_thread()
     };
-    let p = plan(
+    let p = plan_with(
         &cpu,
         g,
         world,
@@ -443,6 +481,7 @@ pub fn trace(
             ignore,
         },
         Record([0; RECORD_SIZE]),
+        live,
     )?;
     Ok(p.into_result())
 }

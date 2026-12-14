@@ -79,6 +79,11 @@ pub mod method {
     /// The ground at a point: `{at: [x, y]}` -> `{id, cell, z, normal, hole, solid}`
     /// or `{id: null}`.
     pub const WORLD_PATCH_AT: &str = "world.patch.at";
+    /// The level's ground on a grid: `{at: [x, y], step, size: [nx, ny], top?, depth?,
+    /// live?}` -> `{at, step, size, z, material, hits, live}` (row-major `z` and
+    /// `material`, `null` on a miss; docs/extensions/agent/agent-api-edit.md, "Live
+    /// terrain patches"). A game method, registered with `collision.trace`.
+    pub const WORLD_GROUND: &str = "world.ground";
     /// The loaded map's tags: `{"group"?: "shad", "name"?: "<substring>",
     /// "limit"?: 200}` → `{"scenario", "names", "total", "tags": [{"tag",
     /// "group", "name", "address", "size", "defined"}]}`.
@@ -167,6 +172,7 @@ pub mod method {
         WORLD_PATCH_CLEAR,
         WORLD_PATCHES,
         WORLD_PATCH_AT,
+        WORLD_GROUND,
         EDIT_TAGS,
         EDIT_GET,
         EDIT_SET,
