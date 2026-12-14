@@ -13,7 +13,7 @@ use crate::app::frame::Scope;
 
 /// The mark a tag's tab carries after its name. A tag edited for this
 /// scenario carries none: the tag head under the strip already says
-/// **Editable for <map> only**. A shared tag keeps its warning, since an
+/// **<map> only** on its write chip. A shared tag keeps its warning, since an
 /// edit to it reaches every map that uses it.
 pub(super) fn chip(scope: Option<&Scope>) -> Option<&'static str> {
     match scope {

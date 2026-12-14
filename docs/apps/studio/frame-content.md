@@ -159,7 +159,8 @@ previews are on the [tag hover card](frame.md#tag-hover-card) and at the top of 
 form, with Links beside the fields.
 
 The fields are editable at once. The Bench head says which maps an edit
-reaches. Click the scope chip beside the size to change where edits go.
+reaches on its write chip; **Tag actions** picks **This scenario only** or
+**All scenarios**.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. The page is a list and a detail, built from the
@@ -241,10 +242,10 @@ current catalogue it is one file. Browsing by type is the Type filter. It is
 Here on the Tags home. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
-A tag's data lives in its Bench: the Fields lens (the header with its path, the
-export and import bar, the fields and a **Resources** list), the Bytes lens (the
+A tag's data lives in its Bench: the Fields lens (the head with its path and
+**Tag actions** (export, import), the fields and a **Resources** list), the Bytes lens (the
 selected row's details, its element's bytes and the **Data and resources**
-fold with each data and raw resource's size) and, in the sheet, the size row
+fold with each data and raw resource's size) and, in the sheet, **Tag actions**
 (size) and **Links** (**Uses** and **Used by** with their fields). There is
 no panel of tags by type and none of data and bytes (`Panel::Tags` and
 `Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`; the Bytes
