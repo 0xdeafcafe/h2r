@@ -583,9 +583,11 @@ row objects_before_physics                    self: driver Rust, store copies
 | row | each `SYSTEMS` row in `sim_tick::run_table`; `phantom_build` around one seat's `sample_checked` | the row's end | row name |
 | `guest` | a Rust body's guest call: `hooks::entry::transfer`, `sim_bridge::port_callout::finish`, the phantom builder's `exec.call`; a phantom seat's call made in place, and the original a declined segment runs (`retail_input::body::drive`) | the callee's return to the body | target address |
 | `rust` | an async Rust entry (`hooks::entry::start_with`); a phantom input-stage piece; a phantom seat's segment, keyed by the seat's entry, and the typed spatial visit `bb050` (`retail_input::body`) | the body's return | entry address |
+| `handed` | a gap, not a frame (`nest::gap`): a phantom seat's call left to the runner (`retail_input::body::left`). Its exclusive time is the runner's round trip and the guest code it runs, less the frames closed meanwhile; a gap a nested seat left records nothing, the outer seat's holds it | the seat's resume at the site, under the same frame | the callee's address |
 
 Exclusive time is inclusive time less the frames directly below. Per row,
-`self_ms_per_tick + guest_ms_per_tick + rust_ms_per_tick = ms_per_tick`.
+`self_ms_per_tick + guest_ms_per_tick + rust_ms_per_tick = ms_per_tick`,
+with `handed` gaps counted in `guest_ms_per_tick`.
 A target recursing within a row counts its inclusive time once. Frames
 outside a row are not kept, and rows do not nest.
 
@@ -598,9 +600,9 @@ What the split cannot see:
   exclusive time includes its own guest callees.
 - In `phantom_build` the row's own time includes guest code the second
   executor runs outside a named call. The guest frame `186ab0` (the
-  builder's `exec.call`) keeps as its own time what no seat frame claims:
-  the dispatch into the seats and the calls left to the runner
-  (`wall.phantom_handoffs_per_tick`), which run outside `drive`.
+  builder's `exec.call`) keeps as its own time what no seat frame or
+  `handed` gap claims: the runner's dispatch into the builder and its
+  return to the harness.
 - Render entries move between threads and are never framed.
 - `nest.lost` counts frames closed out of order. Nonzero means some time
   stayed in a parent frame.

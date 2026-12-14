@@ -113,6 +113,7 @@ the same block:
 | `phantom_declines_per_tick` | Rust seat segments that run the original from the same point |
 | `phantom_inline_returns_per_tick` | calls from Rust seats that return in place |
 | `phantom_handoffs_per_tick` | calls from Rust seats left to the runner; with `-impl.sim.seat-probe`, the target search's stack probe too |
+| `phantom_handoffs_by_reason` | `phantom_handoffs_per_tick` by `runtime::Fallback` name (`busy`, `handed`, `not_live`, ...); reasons with none are left out |
 | `phantom_revert_ns_per_tick` | nanoseconds closing successful aliases or resetting the view between seats |
 | `phantom_read_ns_per_tick` | nanoseconds reading the action and history back |
 | `phantom_pages_written_per_seat` | mean physical pages restored per completed alias or reverted view. The final view of a tick is discarded without a revert. Absent without samples |

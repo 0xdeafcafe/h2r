@@ -111,6 +111,7 @@ pub fn build_costs() -> sim_bench::metrics::PhantomCosts {
         declined: body::DECLINED.load(Ordering::Relaxed),
         returned: body::RETURNED.load(Ordering::Relaxed),
         handed: body::HANDED.iter().map(|n| n.load(Ordering::Relaxed)).sum(),
+        handed_by: std::array::from_fn(|i| body::HANDED[i].load(Ordering::Relaxed)),
         revert_ns: REVERT_NS.load(Ordering::Relaxed),
         read_ns: READ_NS.load(Ordering::Relaxed),
         pages_written: PAGES_WRITTEN.load(Ordering::Relaxed),

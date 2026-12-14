@@ -413,6 +413,10 @@ pub struct Wall {
     /// Calls from the body handed back to the runner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_handoffs_per_tick: Option<f64>,
+    /// Calls from the body handed back to the runner, by why
+    /// ([`PHANTOM_HANDOFF_REASONS`]); reasons with none are left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_handoffs_by_reason: Option<BTreeMap<String, f64>>,
     /// Nanoseconds per tick undoing the journal or reverting the view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_revert_ns_per_tick: Option<f64>,
@@ -440,6 +444,22 @@ pub const PHANTOM_CALLS: [&str; 6] = [
     "input",
     "remap",
     "builder",
+];
+
+/// Why the body left a call to the runner: `runtime::Fallback::ALL`'s
+/// names, in its order (`bot_glue::retail_input` checks the two agree).
+pub const PHANTOM_HANDOFF_REASONS: [&str; 11] = [
+    "off",
+    "observer",
+    "depth",
+    "not_live",
+    "busy",
+    "yield",
+    "fault",
+    "handed",
+    "resume_busy",
+    "resume_observed",
+    "dispatch",
 ];
 
 /// The phantoms' action build on the game thread, as running totals
@@ -470,6 +490,8 @@ pub struct PhantomCosts {
     pub declined: u64,
     pub returned: u64,
     pub handed: u64,
+    /// `handed` by why, in [`PHANTOM_HANDOFF_REASONS`] order.
+    pub handed_by: [u64; PHANTOM_HANDOFF_REASONS.len()],
     /// Nanoseconds undoing the journal or reverting the view.
     pub revert_ns: u64,
     /// Nanoseconds reading the action and history back.
@@ -504,6 +526,7 @@ impl PhantomCosts {
             declined: self.declined.saturating_sub(start.declined),
             returned: self.returned.saturating_sub(start.returned),
             handed: self.handed.saturating_sub(start.handed),
+            handed_by: std::array::from_fn(|i| self.handed_by[i].saturating_sub(start.handed_by[i])),
             revert_ns: self.revert_ns.saturating_sub(start.revert_ns),
             read_ns: self.read_ns.saturating_sub(start.read_ns),
             pages_written: self.pages_written.saturating_sub(start.pages_written),
@@ -933,7 +956,8 @@ pub struct NestRow {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct NestTarget {
-    /// `guest` (a guest call from Rust) or `rust` (an async Rust entry).
+    /// `guest` (a guest call from Rust), `rust` (an async Rust entry) or
+    /// `handed` (a phantom seat's call left to the runner).
     pub kind: String,
     /// The address in hex (`dd360`), or `rest`.
     pub target: String,
@@ -1169,6 +1193,14 @@ impl Report {
         self.wall.phantom_declines_per_tick = Some(costs.declined as f64 / ticks);
         self.wall.phantom_inline_returns_per_tick = Some(costs.returned as f64 / ticks);
         self.wall.phantom_handoffs_per_tick = Some(costs.handed as f64 / ticks);
+        self.wall.phantom_handoffs_by_reason = Some(
+            PHANTOM_HANDOFF_REASONS
+                .iter()
+                .zip(costs.handed_by)
+                .filter(|(_, n)| *n > 0)
+                .map(|(name, n)| ((*name).to_owned(), n as f64 / ticks))
+                .collect(),
+        );
         self.wall.phantom_revert_ns_per_tick = Some(costs.revert_ns as f64 / ticks);
         self.wall.phantom_read_ns_per_tick = Some(costs.read_ns as f64 / ticks);
         self.wall.phantom_pages_written_per_seat =
@@ -1828,6 +1860,7 @@ impl Tally {
                 phantom_declines_per_tick: None,
                 phantom_inline_returns_per_tick: None,
                 phantom_handoffs_per_tick: None,
+                phantom_handoffs_by_reason: None,
                 phantom_revert_ns_per_tick: None,
                 phantom_read_ns_per_tick: None,
                 phantom_pages_written_per_seat: None,
@@ -2288,6 +2321,7 @@ mod tests {
             "phantom_declines_per_tick",
             "phantom_inline_returns_per_tick",
             "phantom_handoffs_per_tick",
+            "phantom_handoffs_by_reason",
             "phantom_revert_ns_per_tick",
             "phantom_read_ns_per_tick",
             "phantom_pages_written_per_seat",
@@ -2304,6 +2338,7 @@ mod tests {
             declined: 2,
             returned: 10,
             handed: 4,
+            handed_by: [0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0],
             pages_written: 5,
             pages_seats: 1,
             minor_faults: 2,
@@ -2318,6 +2353,7 @@ mod tests {
             declined: 4,
             returned: 90,
             handed: 20,
+            handed_by: [0, 0, 0, 0, 4, 0, 0, 16, 0, 0, 0],
             revert_ns: 2_000,
             read_ns: 800,
             pages_written: 35,
@@ -2344,6 +2380,9 @@ mod tests {
         assert_eq!(wall["phantom_declines_per_tick"], 0.5);
         assert_eq!(wall["phantom_inline_returns_per_tick"], 20.0);
         assert_eq!(wall["phantom_handoffs_per_tick"], 4.0);
+        assert_eq!(wall["phantom_handoffs_by_reason"]["busy"], 1.0);
+        assert_eq!(wall["phantom_handoffs_by_reason"]["handed"], 3.0);
+        assert!(wall["phantom_handoffs_by_reason"].get("off").is_none(), "reasons with none are left out");
         assert_eq!(wall["phantom_revert_ns_per_tick"], 500.0);
         assert_eq!(wall["phantom_read_ns_per_tick"], 200.0);
         assert_eq!(wall["phantom_pages_written_per_seat"], 5.0);
