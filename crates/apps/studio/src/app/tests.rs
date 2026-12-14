@@ -269,6 +269,32 @@ fn placement_edits_need_world_in_front_and_keep_the_selection_behind_a_page() {
     }
 }
 
+/// The Outliner draws Properties for what the inspector shows, a pick on
+/// open sky or the sun included: from an empty selection, and after a
+/// placement was selected (the sky pick clears it).
+#[test]
+fn the_outliner_shows_properties_for_a_sky_or_sun_pick() {
+    use crate::app::environment::SkyPick;
+    use crate::ui::inspector::has_scene_pick;
+    let t = Temp::new("sky-properties");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert!(!has_scene_pick(&app), "nothing picked");
+    for pick in [SkyPick::Sky, SkyPick::Clouds, SkyPick::Sun] {
+        app.pairing.environment.picked = Some(pick);
+        assert!(has_scene_pick(&app), "{pick:?} from an empty selection");
+        app.pairing.environment.picked = None;
+    }
+    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+    assert!(has_scene_pick(&app), "a placement");
+    // A click on open sky: the selection clears and the sky is picked.
+    app.dispatch(Action::Select(None));
+    app.pairing.environment.picked = Some(SkyPick::Sky);
+    assert!(app.session.selected().is_none());
+    assert!(has_scene_pick(&app), "the sky after a placement");
+}
+
 /// The add menu places through the placing tool's own path
 /// (`ViewportView::place_at_hit`): the new entry is where the cursor met
 /// the level, selected, and one undo step takes it away.
