@@ -1,3 +1,4 @@
+| ... around a point | `SIM_COLLISION_QUERY` (`0x1697c0`), then the rows above | `place_squad_around` | built; not run | "A squad at a point". One cast a cell, flags `0x840005`, six stack words (the flags, the start, the vector, two ignored objects of none, the record) with the vectors and the `0x5c`-byte record in the feature's `0x80` bytes of guest memory (`guest::GROUND_SCRATCH`); AL is the hit and the record's `+8` its position. The start's facing is the yaw and pitch at `+0x14` of the starting location, radians. The call goes to the query's address as any guest call does, so it is answered by whatever answers the engine's own casts: the native query, with live ground, where it is installed |
 # Firefight
 
 Status: Partly built. The definition format, validator, the built-in
@@ -307,7 +308,7 @@ pub struct GameState { players: Vec<PlayerSeen { slot, alive, team }>,
                       kills: Vec<Kill { class, killer, assist }>,
                       player_kills: Vec<PlayerKill { killer, victim }>,
                       ship: ShipSeen { ready, paths: Vec<bool> } }
-pub enum Command { PlaceSquad { slot, class, count, zone, weapon_tier },
+pub enum Command { PlaceSquad { slot, class, count, zone, weapon_tier, at: Option<Spot> },
                    DropSquad { slot, class, count, zone, weapon_tier },
                    ShipHover { on }, ShipUnload, ShipLeave { zone }, Target { slot, team },
                    Hunt { slot }, EraseSquad { slot }, Round { index }, Wave { index },
@@ -705,6 +706,69 @@ A snapshot is refused while a match runs.
    the bases, each team's lives and whether a wave is on. The runtime
    sends it at the start and whenever it changes, and clears it when the
    match is done.
+
+#### A squad at a point
+
+`PlaceSquad` carries an optional `at`, a `firefight::Spot`
+(`crates/formats/firefight/src/spot.rs`): the squad's starts are written
+around a point in place of the zone's firing positions. The zone still
+becomes the squad's (scenario squad `+0x38`), so its firing positions and
+orders are the zone's. Only the agent API's `firefight.command` makes
+one; the director's own placements, a pod's landing and a ship's rest on
+foot have none.
+
+| Field | In the log | From the call |
+|---|---|---|
+| `point` | three `i32`, 1/512 world unit | `at: [x, y, z]`, world units, finite and within 100000 |
+| `radius` | `u16`, 1/512 world unit | `radius`, 0 to 32 world units, 3 when absent |
+| `facing` | `u16`, 1/65536 turn from +x towards +y; absent keeps each start's authored facing | `facing`, a yaw in radians |
+
+The log hashes integers alone (`host_log::Entry::canonical_bytes`), so the
+call's world units become fixed point before the entry is appended
+(`runtime::command`). An entry without `at` has the bytes it always had.
+
+```
+  . . .       X  the point
+ . o o .      o  ring 1: 6 cells, 1 world unit from the point
+. o X o .     .  ring 2: 12 cells
+ . o o .
+  . . .       rings out to the radius: under 1 holds the point alone,
+              3 holds 37 cells
+```
+
+`Spot::offsets` gives the cells in the order they are taken: the point
+first, then each ring outwards, a ring's cells from a seeded first cell
+in golden-ratio order, so the first few of a ring stand around the point.
+The seed is the entry's own integers (`spot::seed`: the slot and the
+point). The cells are made with additions and multiplications alone, so
+every machine that applies the entry computes the same floats.
+
+`guest::place_squad_around` then, for each cell in order, casts the
+ground under it with the engine's collision query (`0x1697c0`,
+`SIM_COLLISION_QUERY`), straight down from 1 world unit above the point
+to 6 below it (`spot::GROUND_ABOVE`, `GROUND_BELOW`), with the flags
+`0x840005`: the structure, the instances the pathfinding data knows and
+front sides, which are the AI's place lookup's flags (`0x84000d`) without
+the objects. Live ground (a terrain patch or a live hull) answers the
+cast as the level does, so a squad stands on a patch
+([actors-on-live-ground.md](../../engine/sim-ai/actors-on-live-ground.md)).
+A cell with ground becomes a start at the ground's height, in world
+space (reference frame none), facing the yaw when the spot has one; a
+cell with none is passed over. The casts stop when there is a start for
+each actor and each of the squad's start records, or after 256.
+
+| Refused | Where | How it is reported |
+|---|---|---|
+| a coordinate not finite or beyond 100000, a radius outside 0 to 32, a yaw not finite | `runtime::command`, before the log | `INVALID_PARAMS` |
+| more actors than the radius holds cells | `runtime::command`; `Host::apply` for an entry from the log | `INVALID_PARAMS`; an `errors` row |
+| no ground under the point from 1 above to 6 below | `guest::place_squad_around`, before the squad is written | an `errors` row: "no ground within 6 world units below [x, y, z] for slot N" |
+| fewer cells with ground than actors | the same | an `errors` row: "only K of the C actors of slot N have ground within R world units of [x, y, z]" |
+
+The casts read the collision world of the machine that applies the entry.
+The level is the same on every machine; live ground is the same only
+where each machine holds the same patches and hulls, so an entry with
+`at` replays to the same starts on a machine and in a film that hold the
+same live ground.
 
 ### The kit
 
@@ -2049,6 +2113,11 @@ point: it needs the kit, the director and probe P2.
 
 ## Not verified
 
+- That a squad placed at a point (`place_squad` with `at`) stands where
+  its starts were written, on the level and on live ground, and that the
+  starting location's facing at `+0x14` turns the actors: read from the
+  code and the tag layout, not run
+  ([note](../../engine/sim-ai/notes/2026-12-14-actors-on-live-ground.md)).
 - That the engine accepts generated sectors and added `char` tags on a
   multiplayer map, and that actors placed there fight.
 - That actors and players on different teams damage each other under
