@@ -174,8 +174,9 @@ fault. All draw at start; nothing is saved.
 | `light.skip<N>` | every pass of light `N`: its shadow layers and layers 12 and 13 |
 
 A light is numbered in the order its origin (the frame's first three
-words) was first drawn; the game logs `light N at (x, y, z)` (target
-`native_lights`) on that first draw. An origin within
+words) was first drawn; `render.lights` lists the numbers with their
+positions, and with `H2_NATIVE_VERBOSE` set the game also logs `light N at
+(x, y, z)` (target `native_lights`) on that first draw. An origin within
 `light_toggles::TOLERANCE` (0.01 world units) on every axis of a
 numbered one is that light, so a light the game recomputes each frame a
 few low bits apart keeps its number. A moving light has a new origin

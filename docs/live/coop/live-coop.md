@@ -372,6 +372,9 @@ campaign picker's own list: the Halo 1 parts first, then what both share.
   for the spawn and puts it back after, as it does a body.
 - **Starts.** The converter pads a level's player starts to
   `MIN_STARTS` (4) in `h1-campaign` `scenario.rs` (`pad_start_points`).
+  The visibility ray starts 0.3 above the first start. Its origin selects
+  the collision BSP because the authored feet can sit below the floor.
+  The downward ray takes its normal from the plane it crosses into solid.
   Candidates sit on rings around start 0 (radii 0.6 to 6, 16 angles); one
   is kept when a ray down from 1 unit above start 0 meets the converted
   collision BSP (`Ground`, `CollisionGround`) within 2 units on a surface

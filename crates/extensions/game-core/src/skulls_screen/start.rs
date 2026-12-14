@@ -1,5 +1,5 @@
-//! Final campaign confirmation. The setup page owns the selection, so B
-//! can return to it and the next review sees every edit made in a picker.
+//! Final campaign confirmation. B returns to Sandbox. Every visit reads
+//! the current selection, including edits made after backing out.
 use std::sync::Arc;
 
 use content::campaign_list as cl;
@@ -33,7 +33,7 @@ pub struct Mission {
 impl Mission {
     /// Read the same names and picture as Select Level, including campaigns
     /// installed in the globals tag. Map IDs are unique across campaigns.
-    pub(super) fn selected(
+    pub(crate) fn selected(
         m: &dyn GuestMemory,
         map: Option<u32>,
         campaign: Option<u32>,
@@ -161,7 +161,7 @@ impl Start {
         .description(block(d.rect, d.font, d.colour))
         .panel(panel)
         .picture(crate::campaign_menu::PICTURE)
-        .footer(skulls_menu::FOOTER_ID)
+        .footer(skulls_menu::PLAY_FOOTER_ID)
         .pane_ready(Arc::new(move |_, _| {
             ready.opened.opened();
             Box::pin(async { Ok(()) })
@@ -195,12 +195,18 @@ impl Start {
                 fields.extend([label.to_owned(), text_fit::line(&value, 122)]);
             }
         }
-        fields.resize(FIELDS.len(), String::new());
+        // The rally caption sits below the artwork, after all six possible
+        // sandbox overrides, even when the mix fits a single line.
+        fields.resize(FIELDS.len() - 1, String::new());
+        fields.push(text_fit::line(
+            &crate::campaign_menu::rally::selected_label(),
+            220,
+        ));
         fields
     }
 }
 
-const FIELDS: [&str; 16] = [
+const FIELDS: [&str; 17] = [
     "text.game",
     "text.level",
     "text.difficulty",
@@ -217,6 +223,7 @@ const FIELDS: [&str; 16] = [
     "text.choice_4",
     "text.axis_5",
     "text.choice_5",
+    "text.rally",
 ];
 
 impl Rows for Start {
@@ -232,7 +239,7 @@ impl Rows for Start {
     }
     fn texts(&self, row: i16) -> Vec<(u32, u32)> {
         if row == 0 {
-            vec![(LABEL_SLOT, skulls_menu::START_ID)]
+            vec![(LABEL_SLOT, skulls_menu::PLAY_ID)]
         } else {
             vec![]
         }
@@ -279,12 +286,12 @@ impl Start {
         s.style = ValueStyle::Inline;
         s.inputs = vec![Input::A, Input::B];
         s.footer = true;
-        s.prompts = skulls_menu::RowLegend::Start.prompts();
-        s.ids = vec![self.title(), skulls_menu::FOOTER_ID];
+        s.prompts = skulls_menu::RowLegend::Play.prompts();
+        s.ids = vec![self.title(), skulls_menu::PLAY_FOOTER_ID];
         s.rows.push(
-            RowSpec::action(skulls_menu::START)
+            RowSpec::action(skulls_menu::PLAY)
                 .describe(&self.0.enabled_skulls())
-                .ids(&[skulls_menu::START_ID, skulls_menu::START_DESCRIPTION_ID]),
+                .ids(&[skulls_menu::PLAY_ID, skulls_menu::START_DESCRIPTION_ID]),
         );
         s.rows[0].prompts = Some(s.prompts.clone());
         s.art = crate::ui_kit::screens::skulls_art();
@@ -365,7 +372,9 @@ mod tests {
         let mut mission = Mission::sample();
         mission.profiles.push("Arbiter".into());
         setup.open_for("Chief".into(), h1_options::CAMPAIGN, Some(mission));
-        assert_eq!(setup.press(0), Chosen::Push(SCREEN));
+        assert_eq!(setup.press(0), Chosen::Push(h1_options::CAMPAIGN_SCREEN));
+        let sandbox = h1_options::CampaignPage(setup.store());
+        assert_eq!(sandbox.press(0), Chosen::Push(SCREEN));
         assert_eq!(start.press(0), Chosen::Act);
         assert_eq!(start.press(1), Chosen::Nothing);
         assert_eq!(
@@ -380,7 +389,8 @@ mod tests {
         choose(&h1_options::CAMPAIGN_SANDBOX, "Halo 3");
         let uniform = start.focused_panel(0).unwrap();
         assert_eq!(uniform[4..6], ["Sandbox", "Halo 3"]);
-        assert!(uniform[6..].iter().all(String::is_empty));
+        assert!(uniform[6..16].iter().all(String::is_empty));
+        assert_eq!(uniform[16], "Mission Start");
         choose(&h1_options::CAMPAIGN_GAMEPLAY, "Halo 1");
         choose(&h1_options::CAMPAIGN_BIPEDS, "Halo 2");
         choose(&h1_options::AI_CHARACTERS, "Native");
@@ -398,38 +408,35 @@ mod tests {
         );
         let cells = start.focused_panel(0).unwrap();
         assert_eq!(
-            cells,
+            cells[..16],
             [
                 "Halo: Combat Evolved",
                 "The Silent Cartographer",
                 "Difficulty",
                 "Heroic",
+                "Gameplay",
+                "Halo 1",
                 "HUD",
                 "Halo 3",
-                "Gameplay",
+                "Weapons",
+                "Halo 3",
+                "Vehicles",
                 "Halo 1",
                 "Player",
                 "Halo 2",
                 "AI Characters",
                 "Native",
-                "Weapons",
-                "Halo 3",
-                "Vehicles",
-                "Halo 1"
             ]
         );
         assert_eq!(
             spec.texts.iter().map(|t| &t.text).collect::<Vec<_>>(),
             cells.iter().collect::<Vec<_>>()
         );
-        // Follow Sandbox values change together after returning to setup.
+        // All replaces every override when returning from Review.
         choose(&h1_options::CAMPAIGN_SANDBOX, "Halo 2");
         let revised = start.focused_panel(0).unwrap();
-        assert_eq!(
-            [revised[5].as_str(), revised[13].as_str()],
-            ["Halo 2", "Halo 2"]
-        );
-        assert_eq!(revised[7], "Halo 1");
+        assert_eq!(revised[4..6], ["Sandbox", "Halo 2"]);
+        assert!(revised[6..16].iter().all(String::is_empty));
         (flip.set)(0);
         assert_eq!(
             start.presented().description_text().unwrap(),
@@ -444,7 +451,7 @@ mod tests {
         setup.open_for("Chief".into(), &[], Some(Mission::sample()));
         let cells = Start(setup).focused_panel(0).unwrap();
         assert_eq!(cells[3], "Heroic");
-        assert!(cells[4..].iter().all(String::is_empty));
+        assert!(cells[4..16].iter().all(String::is_empty));
     }
 
     #[test]
@@ -457,9 +464,10 @@ mod tests {
             skulls::record_pickup(&setup.store(), &["Chief".into()], i);
         }
         h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_SANDBOX, 1);
-        h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_GAMEPLAY, 1);
+        h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_GAMEPLAY, 0);
         let spec = Start(setup).presented();
-        assert_eq!(spec.texts.last().unwrap().text, "Halo 1");
+        assert_eq!(spec.texts[15].text, "Halo 1");
+        assert_eq!(spec.texts[16].id, "text.rally");
         let skulls = spec.description_text().unwrap();
         assert!(skulls.encode_utf16().count() < 256, "{skulls}");
         assert!(skulls.starts_with("21 skulls enabled: "));
@@ -479,17 +487,28 @@ mod tests {
                 );
             }
             assert!(
-                t.rect[2] > top && t.rect[3] < skulls_menu::PICTURE_BOX[1],
+                t.rect[2] > top
+                    && (t.rect[3] < skulls_menu::PICTURE_BOX[1]
+                        || t.rect[0] < skulls_menu::PICTURE_BOX[2]),
+                "{t:?}"
+            );
+            // The guest strips line breaks and wraps at the widget edge.
+            // Measure the lines the player sees, including each single-row cell.
+            let width = i32::from(t.rect[3] - t.rect[1]);
+            let wrapped = crate::ui_kit::spec::wrap(&t.text, width, &text_fit::width);
+            if t.id == "text.level" {
+                assert_eq!(wrapped.len(), 2);
+                assert_eq!(
+                    wrapped.join(" "),
+                    "A long mission title that needs two lines of space"
+                );
+            }
+            assert!(
+                wrapped.iter().all(|line| text_fit::width(line) <= width),
                 "{t:?}"
             );
             assert!(
-                t.text
-                    .lines()
-                    .all(|line| text_fit::width(line) <= i32::from(t.rect[3] - t.rect[1])),
-                "{t:?}"
-            );
-            assert!(
-                t.text.lines().count() * 20 <= (t.rect[0] - t.rect[2]) as usize,
+                wrapped.len() * 20 <= (t.rect[0] - t.rect[2]) as usize,
                 "{t:?}"
             );
         }

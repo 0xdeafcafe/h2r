@@ -67,8 +67,9 @@ fn inspect_menu(
         (None, Some(SCREEN), _, _) => "picker",
         (None, Some(home::SCREEN), _, _) => "home",
         (None, Some(crate::h1_options::CAMPAIGN_SCREEN), _, _) => "sandbox",
-        (None, Some(crate::skulls_screen::SCREEN), _, _) => "setup",
-        (None, Some(crate::skulls_screen::start::SCREEN), _, _) => "start",
+        (None, Some(super::rally_screen::SCREEN), _, _) => "rally",
+        (None, Some(crate::skulls_screen::SCREEN), _, _) => "skulls",
+        (None, Some(crate::skulls_screen::start::SCREEN), _, _) => "review",
         (None, _, 0, _) => "other",
         (None, _, _, Some(0xda)) => "options",
         (None, _, _, Some(0x0b)) => "levels",
@@ -79,6 +80,7 @@ fn inspect_menu(
     let list = screen.wrapping_add(ui::LIST);
     let games = Picker::new(&s.built);
     let entries = (page == "home").then(|| home::entries(s, &games));
+    let rally = (page == "rally").then(super::rally::page);
     let rows: Vec<String> = if let Some(entries) = &entries {
         entries
             .iter()
@@ -95,10 +97,34 @@ fn inspect_menu(
             .take(MAX_ROWS)
             .map(|(id, _)| key(*id).to_owned())
             .collect()
+    } else if let Some(rally) = &rally {
+        (0..rally.count())
+            .map(|i| {
+                if i == 0 {
+                    "mission_start".into()
+                } else {
+                    format!("rally.{i}")
+                }
+            })
+            .collect()
+    } else if page == "skulls" {
+        std::iter::once("sandbox".into())
+            .chain(
+                crate::skulls::by_tier()
+                    .into_iter()
+                    .map(|i| crate::skulls::SKULLS[i].key.to_owned()),
+            )
+            .collect()
     } else if page == "sandbox" {
-        crate::h1_options::CAMPAIGN.iter().map(|row| row.def.key.to_owned()).collect()
-    } else if page == "start" {
-        vec!["start_level".into()]
+        std::iter::once("review".into())
+            .chain(
+                crate::h1_options::CAMPAIGN
+                    .iter()
+                    .map(|row| row.def.key.to_owned()),
+            )
+            .collect()
+    } else if page == "review" {
+        vec!["play".into()]
     } else if page == "options" {
         (0..4)
             .map_while(|row| options::label(options::action(m, list, row).ok()??))
@@ -115,12 +141,13 @@ fn inspect_menu(
     .filter(|&r| r < rows.len());
     let selected = matches!(
         page,
-        "options" | "levels" | "difficulty" | "setup" | "sandbox" | "start"
+        "options" | "levels" | "difficulty" | "rally" | "skulls" | "sandbox" | "review"
     )
     .then(|| key(s.selection.campaign()));
     let caption = |id| {
-        crate::ui_audit::pane_text_at(m, screen, crate::skulls_menu::DESCRIPTION_TEXT.rect)
-            .or_else(|| crate::layout_glue::string_address(id).and_then(|at| card_description(m, at)))
+        crate::ui_audit::pane_text_at(m, screen, crate::skulls_menu::DESCRIPTION_TEXT.rect).or_else(
+            || crate::layout_glue::string_address(id).and_then(|at| card_description(m, at)),
+        )
     };
     let card = focus.and_then(|row| {
         if let Some(entry) = entries.as_ref().and_then(|v| v.get(row)) {
@@ -128,6 +155,11 @@ fn inspect_menu(
             let saved = match entry { Entry::Resume(_,run)=>Some(run), _=>None };
             return Some(json!({"description":description, "picture_datum":entry.picture(s,&games),
                 "save":saved,"details":saved.map(crate::campaign_info::resume_detail)}));
+        }
+        if let Some(rally) = &rally {
+            let (name, description) = rally.choice(row)?;
+            return Some(json!({"level":rally.mission, "name":name,
+                "description":description, "picture_datum":rally.picture}));
         }
         if page != "picker" { return None; }
         let id = games.campaign(row as i16)?;
@@ -145,7 +177,9 @@ fn inspect_menu(
         .flatten();
     let list_state = match page {
         "options" => Some(list_state(m, screen, ui::CAMPAIGN_OPTIONS_PRESS)),
-        "home" | "picker" | "setup" | "sandbox" | "start" => Some(list_state(m, screen, ui::CONTROLS_PRESS)),
+        "home" | "picker" | "rally" | "skulls" | "sandbox" | "review" => {
+            Some(list_state(m, screen, ui::CONTROLS_PRESS))
+        }
         _ => None,
     };
     json!({"installed": true, "page": page, "game": selected, "rows": rows,
@@ -192,6 +226,15 @@ mod tests {
         let home = inspect_menu(&m, &state, channel, screen, Some(home::SCREEN));
         assert_eq!(home["page"], "home");
         assert_eq!(home["rows"], json!(["new_campaign", "co_op"]));
+        let rally = inspect_menu(
+            &m,
+            &state,
+            channel,
+            screen,
+            Some(super::super::rally_screen::SCREEN),
+        );
+        assert_eq!(rally["page"], "rally");
+        assert_eq!(rally["rows"], json!(["mission_start"]));
         let setup = inspect_menu(
             &m,
             &state,
@@ -199,14 +242,27 @@ mod tests {
             screen,
             Some(crate::skulls_screen::SCREEN),
         );
-        assert_eq!(setup["page"], "setup");
+        assert_eq!(setup["page"], "skulls");
+        assert_eq!(setup["rows"][0], "sandbox");
+        assert_eq!(
+            setup["rows"].as_array().unwrap().len(),
+            1 + crate::skulls::TOTAL
+        );
         let sandbox = inspect_menu(
-            &m, &state, channel, screen, Some(crate::h1_options::CAMPAIGN_SCREEN),
+            &m,
+            &state,
+            channel,
+            screen,
+            Some(crate::h1_options::CAMPAIGN_SCREEN),
         );
         assert_eq!(sandbox["page"], "sandbox");
-        assert_eq!(sandbox["rows"].as_array().unwrap().len(), 7);
-        assert_eq!(sandbox["rows"][4], "game.sandbox.characters");
-        assert_eq!(sandbox["list"]["press_record"], screen + ui::LIST + ui::CONTROLS_PRESS);
+        assert_eq!(sandbox["rows"].as_array().unwrap().len(), 8);
+        assert_eq!(sandbox["rows"][0], "review");
+        assert_eq!(sandbox["rows"][7], "game.sandbox.characters");
+        assert_eq!(
+            sandbox["list"]["press_record"],
+            screen + ui::LIST + ui::CONTROLS_PRESS
+        );
         let start = inspect_menu(
             &m,
             &state,
@@ -214,8 +270,8 @@ mod tests {
             screen,
             Some(crate::skulls_screen::start::SCREEN),
         );
-        assert_eq!(start["page"], "start");
-        assert_eq!(start["rows"], json!(["start_level"]));
+        assert_eq!(start["page"], "review");
+        assert_eq!(start["rows"], json!(["play"]));
         let before = inspect_menu(&m, &state, channel, screen, Some(SCREEN));
         assert!(before["pick"].is_null());
         assert_eq!(

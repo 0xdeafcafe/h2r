@@ -102,7 +102,10 @@ let ids = install_sounds(&mut set, vec![(name, c)])?;
   `install(set, name)` writes it back as a built tree in the same slot (same datum).
   `install_sounds` does all three for a list. The store path keeps the sound as its
   header with no indices and the samples as a raw resource
-  (`ConvertedSound::to_payload`); the build makes the gestalt ([asset-store.md](../asset-store.md)).
+  (`ConvertedSound::to_payload`). The [map build](../asset-store.md) makes the gestalt.
+  One `tag_writers::sounds::payload::SamplePool` per map shares the file offset
+  of byte-identical sample chunks after checking their hash, alignment and bytes.
+  The chunk rows, playback parameters and permutation order stay independent.
 
 ### Looping sounds and sound environments (`h1_assets::sounds::looping`)
 

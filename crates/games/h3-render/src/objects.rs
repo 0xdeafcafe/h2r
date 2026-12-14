@@ -35,6 +35,7 @@ use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
 
+mod first_person;
 mod textures;
 pub(crate) mod reflections;
 
@@ -1001,6 +1002,7 @@ pub struct ObjectStage {
     draws: Vec<Draw>,
     /// The `render.toggle` pass the draws belong to.
     pass: native_render::passes::Pass,
+    aim: Option<first_person::Aim>,
     aux_depth: Option<frame_scene::AuxDepth>,
     aux_shown: Option<frame_scene::AuxDepth>,
 }
@@ -1009,13 +1011,25 @@ impl ObjectStage {
     /// A stage shares one frame block. Parts with the auxiliary depth
     /// toggle need a separate block from parts that draw at world depth.
     pub fn new(objects: Shared, draws: Vec<Draw>, pass: native_render::passes::Pass, aux_depth: Option<frame_scene::AuxDepth>) -> Self {
-        Self { objects, draws, pass, aux_depth, aux_shown: None }
+        Self { objects, draws, pass, aim: None, aux_depth, aux_shown: None }
+    }
+
+    /// Aim in the active HUD's guest window, captured with this player's
+    /// scene. Only the first-person auxiliary group uses the held lens.
+    pub fn with_aim(mut self, y: f32, window: [i16; 4]) -> Self {
+        self.aim = Some(first_person::Aim { y, window });
+        self
     }
 
     fn draw_view(&self, view: &ViewInputs, projection_factor: f32) -> ViewInputs {
         let mut out = *view;
         if let Some(aux) = self.aux_shown.as_ref().or(self.aux_depth.as_ref()) {
-            let drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            let mut drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            if self.pass == native_render::passes::Pass::FirstPerson && !drawn.at_hand {
+                if let Some(aim) = self.aim {
+                    aim.project(view, &mut drawn.rows);
+                }
+            }
             out.constants[..4].copy_from_slice(&drawn.rows);
             out.w_clip = Some((drawn.clip, view.w_clip.is_some_and(|(_, clamp)| clamp)));
         }
@@ -1470,8 +1484,11 @@ mod tests {
         let colours = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6], [0.7, 0.8, 0.9], [1.0, 0.5, 0.25]];
         let cc = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() };
         let u = object_uniform(&cc, [[Curve::Gamma2; 2]; h3_tags::shader::LAYERS], [false; h3_tags::shader::LAYERS], &colours);
-        assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[0.1, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0]);
-        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
+        // Halo 2's gamma-2 colours, squared to this family's linear.
+        let square = |c: [f32; 3]| c.map(|x| x * x);
+        let [a, b, d] = [square(colours[0]), square(colours[1]), square(colours[3])];
+        assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[a[0], a[1], a[2], 1.0, b[0], b[1], b[2], 1.0]);
+        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[d[0], d[1], d[2], 1.0]);
         assert!(world::reads_change_colours(&cc));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::FourChangeColor, ..Default::default() }));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::DecalChangeColor, ..Default::default() }));

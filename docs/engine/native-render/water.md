@@ -130,13 +130,22 @@ A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add 
 
 ### Presets
 
-Placed water may take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
+Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
 
 | Preset | Built by | Draws through | Maps |
 |---|---|---|---|
 | `halo1` | `native_water_h2::look_of` of a Halo 1 shader, the ripples from `h1_render::preset_water_ripples` through `h1_slopes` | four slope layers scrolling at their own angles and speeds over the aux slope; refraction 0 with bank alpha 1 over a constant depth (water value 1), so a teal tint covers the scene behind at 0.62 and nothing bends; the cube by the look's Fresnel (`FRESNEL_COEFFICIENT` 0.3, power 2.5); `cube_reflection`, so never a mirror | a 128 ripple bump, a 32 cube of a cool, hazy sky |
 | `halo2` | `native_water_h2::look_of` of a Halo 2 pool shader, unchanged | refraction 2 (the fixed bump offset), a clear body, the cube by Halo 2's linear ramp; no waves, no colour | a 256 bump of tighter crossing ripples, a 32 cube of a warm late sky |
 | `halo3` | `h3_render::water::style::make` | amplitude 0.05 over the displacement array: crests rise about 0.12 units, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
+
+For a flat lake with the Halo 3 preset, `native_water_authored::surfaces::paint`
+uses world XY at `UV_PER_UNIT` with the same tangent frame as placed
+rectangles. Adjacent parts share the wave phase and displacement direction
+even across seams in their source textures.
+
+Sloped surfaces keep their
+own mapping. Original restores the source mapping and reflection mode on
+reload. Presets affect drawing only.
 
 The bumps and Halo 3's arrays are sums of sines with whole cycles across a tile, each read from one sine table at whole indices, so they tile without a seam. Halo 3's sines also turn whole times over the 16 slices, so the 8 s main and 5.3 s aux loops have no seam.
 
@@ -189,15 +198,19 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 
 ### Drawing
 
-`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. Its record (the level's game's draw, `h3_render::water::draw` or, with `Ready::h2_water_parts`, `native_water_h2::draw`, over `GpuWorld::level_water` → `Water::encode`) copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
+`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. `Ready::uses_h3_water_pack` selects the adapter matching the installed lighting bindings. Imported water packs use `h3_render::water::draw`, and Halo 1 and Halo 2 use `native_water_h2::draw` even on a dry level with only Studio placements. Both use `GpuWorld::level_water` → `Water::encode`.
+
+The stage copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
 
 ### Reflections
 
 | Reflections | The water reflects | Fresnel |
 |---|---|---|
 | Retail | the look's cube, as retail | `fresnel_coefficient`, 2.5 |
-| Planar | the lake mirror where the fragment is within 0.5 units of a mirror's height (`MIRROR_REACH`), else the cube's sky; the cube's sun spot on top | `fresnel_coefficient`, 2.5 |
-| Full | the march first, then the mirror, then the live probe (campaign) or the cube's sky; the sun spot on top | `WATER_F0` 0.04, `WATER_K` 2 (`shaders::psh::water_fresnel`) |
+| Planar | the lake mirror where the fragment is within 0.5 units of a mirror's height (`MIRROR_REACH`), read filtered (below); else the cube's sky, the cube's sun spot on top | `fresnel_coefficient`, 2.5 |
+| Full | the lake mirror where the fragment is within `MIRROR_REACH` of one, alone; elsewhere the march, then the live probe (campaign) or the cube's sky, the sun spot on top at the weight the march missed | `WATER_F0` 0.04, `WATER_K` 2 (`shaders::psh::water_fresnel`) |
+
+A fragment at a mirror's height reads the mirror through `xps_ssr_water_mirror` (`psh::ssr::WGSL_WATER_MIRROR`): the mirror is at the view's own pixels, so the lookup, moved by the bump's lean, is a bilinear tap (four loads), with no march over it and no Glamour glass boost (`1 + glass * F`, which belongs to glass and would count the water's Fresnel twice), and the cube's sun spot is not added to it (the mirror already holds the lit scene). The reflection is the screen colour taken back to the exposed value (`water_from_screen`, within 0..1), weighed by Fresnel at most 1, so it is never brighter than what it reflects. Cost: three more mirror loads and a few multiplies per water fragment at a mirror's height, and one march fewer there.
 
 The stage reports its flat stretches as mirror planes (`water::planes`: triangles flat within `WATER_FLAT`, grouped within `lake::SAME_HEIGHT`; none for a cube-reflecting look, [Halo 1](#halo-1)), so `frame_graph::lake` plans the mirrors before it and the reflection copy is taken there ([graphics-options.md](post/graphics-options.md), "Reflections"). A sloped stretch (a river's run downhill) has no mirror; under Full the march still answers there. The row reaches the stage through `options::reflections()`.
 

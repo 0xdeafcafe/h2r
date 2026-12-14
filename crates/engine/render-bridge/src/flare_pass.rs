@@ -16,10 +16,14 @@
 //! last draws before the overlay. Its arithmetic keeps the guest's order
 //! (SSE in `f32`, the x87 parts in `f64`).
 //!
-//! A pass this cannot make panics by cause (`one_frame: flare pass:
-//! <cause>`): `unread` (a word of the lens, the entry or the camera does
-//! not read), `function` (the tag function evaluator refuses), `no_host`
-//! or `no_view` (from the billboard push).
+//! A reflection whose bitmap cannot be registered (`bitmap_decode`,
+//! `bitmap_tag`, `no_host`, `no_view`, ...) is a draw gap: it is skipped,
+//! logged once per bitmap with its tag name and datum
+//! ([`skip_reflection`]), and the rest of the pass draws. A pass this
+//! cannot make at all is a gap too (`one_frame: flare pass: <cause>`,
+//! `crate::gap::refusal`): `function` (the tag function evaluator
+//! refuses). `unread` (a word of the lens, the entry or the camera does
+//! not read) and `unwritable` are guest memory faults and stop.
 
 use engine::light_constants::Fpu;
 use engine::screen_effects::{function_at, property_at};
@@ -532,6 +536,26 @@ pub fn walk(mem: &dyn GuestMemory, view: u32, fp: Fpu) -> Result<Option<Walked>,
     Ok(Some(walked))
 }
 
+/// A reflection whose bitmap `image` of tag `bitmap` was refused with
+/// `cause`: a draw gap, logged once per bitmap and cause with the tag's
+/// name, and the pass carries on. A guest memory fault (`unread`) is
+/// returned and stops.
+fn skip_reflection(bitmap: u32, image: i16, cause: Cause) -> Result<(), Cause> {
+    if cause == "unread" || cause == "unwritable" {
+        return Err(cause);
+    }
+    let name = crate::native_particles::HOST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .and_then(|host| host.bitmap_name(bitmap));
+    crate::gap::once(format_args!(
+        "flare reflection bitmap {} ({bitmap:#010x} image {image}): {cause}",
+        name.as_deref().unwrap_or("<unnamed>"),
+    ));
+    Ok(())
+}
+
 /// The pass: the late list reset, the walk, each reflection through
 /// `reflect`, then each late-list entry's glow through `glow(mem, datum,
 /// &position)`, the order of `0x0002df00`.
@@ -568,7 +592,10 @@ pub fn pass(
         mem.set_u8(LATE_OVERFLOW, 1).map_err(unwritable)?;
     }
     for billboard in walked.reflections {
-        reflect(&*mem, billboard)?;
+        let (bitmap, image) = (billboard.material.bitmap, billboard.material.image);
+        if let Err(cause) = reflect(&*mem, billboard) {
+            skip_reflection(bitmap, image, cause)?;
+        }
     }
     for i in 0..walked.late.len() as u32 {
         let slot = fl::LATE + 16 * i;
@@ -701,6 +728,30 @@ mod tests {
         pass(&mut m, 0, FP, &mut |_, _| Ok(()), &mut |_, _, _| {}).unwrap();
         let last = last_walk(0).expect("the pass keeps its walk");
         assert_eq!((last.view, last.frame, last.entries.len()), (0, 5, 2));
+    }
+
+    /// A reflection the host refuses (a bitmap that does not decode) is
+    /// skipped and logged once; the next reflection and the glows still
+    /// draw. A memory fault still stops.
+    #[test]
+    fn a_reflection_whose_bitmap_fails_is_skipped_and_the_pass_carries_on() {
+        let mut m = mem();
+        entry(&mut m, 0, 0, 0, [0.0, 0.0, 10.0]);
+        entry(&mut m, 1, 0, 0, [0.0, 0.0, 20.0]);
+        let (mut asked, mut glows) = (0, 0);
+        pass(
+            &mut m,
+            0,
+            FP,
+            &mut |_, _| {
+                asked += 1;
+                Err("bitmap_decode")
+            },
+            &mut |_, _, _| glows += 1,
+        )
+        .expect("a refused bitmap is a gap, not a stop");
+        assert_eq!((asked, glows), (2, 2), "every reflection tried, every glow drawn");
+        assert_eq!(pass(&mut m, 0, FP, &mut |_, _| Err("unread"), &mut |_, _, _| {}), Err("unread"));
     }
 
     #[test]

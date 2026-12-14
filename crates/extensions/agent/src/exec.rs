@@ -2478,7 +2478,7 @@ mod tick_count_tests {
     fn counters_carry_the_frame_rows_and_they_sum() {
         use engine::frame_ledger::{Ledger, Step};
         assert!(super::frame_counts(&Ledger::new().rows()).is_empty());
-        let t0 = std::time::Instant::now();
+        let t0 = timeline::host_clock::Instant::now();
         let mut l = Ledger::new();
         l.begin_frame(t0);
         l.add(Step::Tick, 20_000_000);

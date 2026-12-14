@@ -61,19 +61,18 @@ rendered from the level** (`h2 h1 cards`,
 
 ## Halo 1 options (**Built**, tests only: `boot::h1_options`, `boot::h1_options_row`)
 
-The per-game choice is the sandbox: `game.sandbox` (`native` default,
-`halo1`, `halo2`, `halo3`, `custom`) over five axes (`game.sandbox.hud`,
-`.weapons`, `.vehicles`, `.bipeds`, `.gameplay`), with the
-campaign's own `game.sandbox.campaign`: rows on the pregame pages (the
-campaign's has its Sandbox and Gameplay). The settings, the
-build on load and the data table are in
-[asset-store.md](../asset-store.md) ("Settings", "The sandbox table").
+Open **Game Setup → Sandbox Options** to choose **All**, **Gameplay**,
+**HUD**, **Weapons**, **Vehicles**, **Player** and **AI Characters**.
+**All** sets every row, replacing any individual choices. It shows
+**Custom** when the rows differ. **Native** uses the map's game.
+For example, leave Player on Native and change AI Characters to Halo 1
+to face a Halo 1 Elite in a [built-in Firefight kit](../../../formats/firefight/firefight.md).
 
 | Where | What |
 |---|---|
-| `game_core::h1_options`, `content/ui/screens/h1-options.yaml` | the options screen (`h1-options`, the shared settings dialog, `h1_options::page`): the lobby's Quick Options look, header, the Sandbox, Gameplay, HUD, Weapons, Vehicles and Bipeds rows; left or right changes one, A opens the value picker that explains the choices, B backs out |
-| `game_core::h1_options_row` | the Game Setup dialog's "Sandbox..." row (squad settings, screen 23; list ctor `0x2bb4d2`, row text `0x2bb74f`, row chosen `0x2bb801`), under Quick Options, above the "Switch To:" rows; shown for every custom game map. Only custom lobbies have Change Map (action 0), so only they get the row |
-| Mission Setup | Sandbox (its own setting, no Custom), Gameplay and AI Characters appear below Review Mission and above the skulls. A opens the value picker. Review Mission shows the choices before Start Level |
+| `game_core::h1_options`, `content/ui/screens/h1-options.yaml` | The `h1-options` settings dialog. Left or right steps through choices. A opens the picker and B goes back. |
+| `game_core::h1_options_row` | Game Setup shows Sandbox Options under Quick Options in custom lobbies with Change Map (action 0). Screen 23 uses list constructor `0x2bb4d2`, row text `0x2bb74f` and row choice `0x2bb801`. |
+| Campaign | Skulls opens Sandbox with Review Mission above the same seven rows. Campaign saves its own [settings](../asset-store.md#settings). |
 
 The choice is saved to `settings.toml` at once and applies from the
 level's next load; `--set game.sandbox=<id>` sets it for one run of

@@ -11,8 +11,8 @@ settings:
   icon: halo1
   name: "This map"
   caller:
-    label: "Sandbox..."
-    help: "Its own game's weapons, vehicles and health, or another game's."
+    label: "Sandbox Options"
+    help: "Choose one game for all options or mix settings from different games."
 widgets:
   title:
     component: title
@@ -20,43 +20,50 @@ widgets:
 rows:
   row.0:
     kind: value
-    text: "Sandbox"
+    text: "All"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3", "Custom"]
-    help: "All parts from one game, or Custom; from the next load."
+    help: "Set every option below to the same game."
     setting: game.sandbox
-    explain: "Which game's parts this level plays with. Native keeps its own game's; Halo 1, Halo 2 or Halo 3 swaps in that game's; Custom sets each part below. From the next load."
+    explain: "Set every option to one game. Native uses the map's game. Change any row below to create a custom mix."
   row.1:
     kind: value
     text: "Gameplay"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
-    help: "Movement, physics, damage and health rules, from the next load."
+    help: "Movement, physics, damage and health."
     setting: game.sandbox.gameplay
-    explain: "Whose movement, physics, damage and health this level plays with. Halo 1: no health regeneration, health packs and a meter. Halo 2 and 3: shields over recharging health. From the next load."
+    explain: "Choose movement, physics, damage and health rules. Halo 1 uses health packs. Halo 2 and Halo 3 have recharging health."
   row.2:
     kind: value
     text: "HUD"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
-    help: "HUD style, HUD alarms and announcer, from the next load."
+    help: "Display, shield alerts and announcer."
     setting: game.sandbox.hud
-    explain: "Which game's HUD style, HUD alarms and announcer this level plays with. Native keeps the level's own game's. From the next load."
+    explain: "Choose the heads-up display, shield alerts and announcer. Native uses the map's own presentation."
   row.3:
     kind: value
     text: "Weapons"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
-    help: "Weapons, equipment, grenades and arms, from the next load."
+    help: "Weapons, equipment, grenades and arms."
     setting: game.sandbox.weapons
-    explain: "Which game's weapons, equipment, grenades and first-person arms this level plays with. Native keeps the level's own game's. From the next load."
+    explain: "Choose weapons, equipment, grenades and first-person arms. Native uses the map's own equipment."
   row.4:
     kind: value
     text: "Vehicles"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
-    help: "Vehicles, from the next load."
+    help: "Vehicles available on the map."
     setting: game.sandbox.vehicles
-    explain: "Which game's vehicles this level plays with. Native keeps the level's own game's. From the next load."
+    explain: "Choose which game supplies the vehicles. Native keeps the vehicles from the map's game."
   row.5:
     kind: value
-    text: "Bipeds"
+    text: "Player"
     values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
-    help: "Player units, characters, health and falling damage, from the next load."
+    help: "Player model and falling damage."
     setting: game.sandbox.bipeds
-    explain: "Which game's player units, characters, health and falling damage this level plays with. Native keeps the level's own game's. From the next load."
+    explain: "Choose the player model independently of AI characters. Native uses the map's own player model."
+  row.6:
+    kind: value
+    text: "AI Characters"
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
+    help: "Models for AI allies and enemies."
+    setting: game.sandbox.multiplayer.characters
+    explain: "Choose the models for AI allies and enemies. This leaves the player model and squad behavior unchanged."

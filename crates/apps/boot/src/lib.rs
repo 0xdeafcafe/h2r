@@ -748,14 +748,22 @@ fn run_configured(
     if sim_mode.is_some() {
         packages::staged_or_named(&staged)?;
     }
-    // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
+    // Campaign menu and imported missions (docs/games/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which builds its levels from the store. It reads only
     // `<data>/campaigns`, the tag store's levels and the disc, none of which
     // the map list install, the map select or the sandbox below write or
     // set, so it runs beside them (docs/runtime/boot.md, "Steps run at once").
     let (data_root, disc): (&Path, &Path) = (&opts.data_root, &opts.disc);
+    let campaigns_on = features.switches().feature(campaigns::FEATURE, true);
+    let has_menu = !host.levels_only && !host_light;
     let (campaigns, maps_ready) = beside::beside(
-        || timeline::launch::timed("campaigns", || campaigns::boot_state(data_root, disc)),
+        || timeline::launch::timed("campaigns", || {
+            if campaigns_on {
+                campaigns::boot_state(data_root, disc, has_menu)
+            } else {
+                None
+            }
+        }),
         || -> Result<()> {
             #[cfg(feature = "test-maps")]
             let forge_level = host.level.as_mut().filter(|_| {
@@ -848,15 +856,22 @@ fn run_configured(
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
-    // A levels-only host draws no menu, so it reads no pictures.
-    let cards = campaigns.as_ref().filter(|_| !host.levels_only).and_then(|s| {
+    // A host without a menu needs no pictures.
+    let cards = campaigns.as_ref().filter(|_| has_menu).and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
             .iter()
             .flat_map(|b| b.levels.iter().map(|l| (b.key.clone(), l.map.clone())))
             .collect();
         let mut cards = campaign_cards::read_cards(&opts.data_root, &levels);
-        timeline::launch::timed("campaign cards", || campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards, &h1_contract::campaign::CAMPAIGN_ORDER));
+        let halo1_order: &[&str] = if s.built.iter().any(|b| b.key == campaigns::HALO1_KEY) {
+            &h1_contract::campaign::CAMPAIGN_ORDER
+        } else {
+            &[]
+        };
+        timeline::launch::timed("campaign cards", || {
+            campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards, halo1_order)
+        });
         workspace::kits::Cards::new(cards, s.cards.clone(), campaign_cards::register_large)
     });
     // The game's content packages: their per-map items and kits through the
@@ -1037,10 +1052,7 @@ fn run_configured(
         }
         None => None,
     };
-    // More than one campaign (docs/games/h1-runtime/campaign-picker.md): campaigns
-    // with a manifest and available levels get their level lists and the
-    // picker ahead of Campaign Options. None installed: nothing is
-    // hooked and the disc is not read for it.
+    // Prepare the picker ahead of Campaign Options, including on Halo 2 alone.
     let campaigns = campaigns.map(|c| campaign_menu::prepare(c, host.settings.clone()));
     let level = match (host.level.take(), &sim_mode) {
         (Some(l), _) => Some(l),

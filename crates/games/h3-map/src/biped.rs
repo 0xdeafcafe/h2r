@@ -359,6 +359,54 @@ pub struct DamageSection {
     pub instant_responses: Vec<InstantResponse>,
 }
 
+/// One aim-assist target of a model (`hlmt +0x94`, `0x20` bytes each): a
+/// marker the shooter's aim assist and lock-on take as a point of the body.
+/// Angles are radians.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelTarget {
+    /// `marker_name` (`+0x0`), a string id.
+    pub marker: u32,
+    /// `size` (`+0x4`): the target sphere's radius.
+    pub size: f32,
+    /// `cone_angle` (`+0x8`).
+    pub cone_angle: f32,
+    /// `damage_section_index` (`+0xc`).
+    pub damage_section_index: i64,
+    /// `variant_index` (`+0xe`).
+    pub variant_index: i64,
+    /// `targeting_relevance` (`+0x10`).
+    pub targeting_relevance: f32,
+    /// `lock_on_flags` (`+0x18`): 0 human tracking, 1 plasma tracking,
+    /// 2 headshot, 3 vulnerable, 4 always plasma tracking, 5 and 6 Halo 3's.
+    pub lock_on_flags: u32,
+    /// `lock_on_distance` (`+0x1c`).
+    pub lock_on_distance: f32,
+}
+
+impl ModelTarget {
+    /// The `targets` block of a typed `hlmt` tag, in order.
+    pub fn from_tag(tag: &Tag) -> Result<Vec<Self>> {
+        check_group(tag, "hlmt", "model")?;
+        Fields { s: &tag.root, what: "hlmt" }
+            .block("targets")?
+            .iter()
+            .map(|t| {
+                let f = Fields { s: t, what: "hlmt targets" };
+                Ok(Self {
+                    marker: f.u32("marker_name")?,
+                    size: f.f32("size")?,
+                    cone_angle: f.f32("cone_angle")?,
+                    damage_section_index: f.int("damage_section_index")?,
+                    variant_index: f.int("variant_index")?,
+                    targeting_relevance: f.f32("targeting_relevance")?,
+                    lock_on_flags: f.u32("lock_on_flags")?,
+                    lock_on_distance: f.f32("lock_on_distance")?,
+                })
+            })
+            .collect()
+    }
+}
+
 /// A model's `new_damage_info` (`hlmt +0x88`, `0x100` bytes), the first
 /// element: body and shield vitality, stun and recharge.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -682,6 +730,11 @@ pub fn read_biped<R: Read + Seek>(map: &mut H3Map<R>, id: TagId) -> Result<Biped
 /// Reads the damage information of an `hlmt` of the map by its tag id.
 pub fn read_damage_information<R: Read + Seek>(map: &mut H3Map<R>, id: TagId) -> Result<Option<DamageInformation>> {
     DamageInformation::from_tag(&map.read_typed(id)?)
+}
+
+/// Reads the aim-assist targets of an `hlmt` of the map by its tag id.
+pub fn read_model_targets<R: Read + Seek>(map: &mut H3Map<R>, id: TagId) -> Result<Vec<ModelTarget>> {
+    ModelTarget::from_tag(&map.read_typed(id)?)
 }
 
 /// Reads the map's `matg` player blocks.

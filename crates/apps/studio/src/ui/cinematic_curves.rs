@@ -661,7 +661,8 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
     // Delete removes the picked keys, once: the editor is on screen with
     // keys picked, the pointer is over this window, no text field, popup or
     // drag has the keyboard and the key is a press, not a repeat.
-    if delete_pressed(ui, app) && !none {
+    let over = ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS);
+    if delete_pressed(ui, over, app.pairing.input.captured()) && !none {
         actions.push(set(&e, &name, edit::delete_keys(&was.keys, sel)));
     }
 
@@ -695,19 +696,30 @@ pub fn editor(ui: &Ui, app: &App, tracks: &[Track], g: &Geo<'_>, actions: &mut V
     ui.dummy([1.0, 1.0]);
 }
 
-/// Whether a Delete (or Backspace) press is this window's to act on.
-fn delete_pressed(ui: &Ui, app: &App) -> bool {
+/// One press shared by recording, motion and mouth tracks. The caller
+/// supplies its exact hit area, which can be smaller than the window.
+pub(super) fn delete_pressed(ui: &Ui, over: bool, captured: bool) -> bool {
+    (ui.is_key_pressed_with_repeat(Key::Delete, false)
+        || ui.is_key_pressed_with_repeat(Key::Backspace, false))
+        && shortcut_allowed(ui, over, captured, false)
+}
+
+pub(super) fn shortcut_allowed(ui: &Ui, over: bool, captured: bool, allow_shift: bool) -> bool {
     let io = ui.io();
-    let pressed = ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false);
-    pressed
-        && keyboard_is_ours(
-            io.want_text_input(),
-            ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS),
-            app.pairing.input.captured(),
-            ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
-            ui.is_any_item_active(),
-            io.key_ctrl() || io.key_alt() || io.key_super() || io.key_shift(),
-        )
+    keyboard_is_ours(
+        io.want_text_input(),
+        over,
+        captured,
+        ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
+        ui.is_any_item_active(),
+        io.key_ctrl() || io.key_alt() || io.key_super() || (io.key_shift() && !allow_shift),
+    )
+}
+
+/// A track may itself be the active item during a drag.
+pub(super) fn pointer_allowed(ui: &Ui, captured: bool) -> bool {
+    !captured && !ui.io().want_text_input()
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
 }
 
 /// Whether a keyboard shortcut of the timeline may act: the pointer is

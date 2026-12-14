@@ -506,7 +506,7 @@ of a tree) can be finished by ours.
 
 ```
 loop:
-  body = BODIES.find(pc)            // entry or site; sorted table, binary search
+  body = BODIES.find(pc)            // entry or site, full PC in a linear-probing index
   match body.run(cx, pc):
     Call{target, site}: push site
         if a body starts at target and supported(cpu): pc = target; continue

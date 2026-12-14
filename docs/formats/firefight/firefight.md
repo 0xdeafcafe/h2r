@@ -1500,6 +1500,23 @@ team is never a seat.
 With no compatible kit installed, the map picker is empty and Start
 Game reports the missing kit. Change Rules remains available.
 
+**Choosing the Elite.** On desktop, open **Game Setup → Sandbox Options**
+and choose **AI Characters**. The built-in kits use that choice at load.
+
+| AI Characters | How the kit loads |
+|---|---|
+| Native or Halo 2 | Apply the kit's patch to the disc map. |
+| Halo 1 or Halo 3 | Rebuild the kit on the store's Halo 2 multiplayer map with the selected Elite biped as an extra root of the tag set. |
+
+The Elite keeps the kit's authored AI. The player, equipment and kit
+rules stay Halo 2's. Custom packages keep their own cast. Campaign uses a
+separate [AI Characters setting](../../games/h1/asset-store.md#settings).
+
+`game_core::new_maps::kit_level` registers the stamped built-in package.
+`boot::store_status::kits` selects the disc patch or the store image.
+`workspace::level_sandbox::variant` requires an Elite biped in the chosen
+cast and reports a missing unit before the kit starts.
+
 **The built-in kits build themselves.** Eleven retail multiplayer maps are
 built in (`firefight_kit::builtin::MAPS`); Coagulation and Zanzibar have
 authored layouts (`firefight_kit::builtin`), the other nine are built by the

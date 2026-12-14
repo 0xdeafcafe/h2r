@@ -695,6 +695,13 @@ new key for every crate. xtask does not use it.
 
 ### 5. The gate
 
+For a focused Studio run, dispatch **Studio checks** in GitHub Actions
+or push a branch under `checks/studio/`. The workflow
+(`.github/workflows/studio.yml`) runs Studio, map loading, scheduling and
+timing, and content tools on separate macOS runners. These jobs need no
+game files. Disc checks and first-frame measurements run on a machine
+with the game installed.
+
 `cargo xtask test` is the one command a branch passes before it merges
 (`crates/tools/xtask/src/main.rs`; the crate's README has every flag):
 

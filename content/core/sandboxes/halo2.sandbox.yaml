@@ -23,6 +23,11 @@ player:
 # multiplayer player's HUD.
 donors:
   unit: player.multiplayer
+# A zooming weapon of another game whose HUD has no zoom piece (Halo 1's
+# pistol under the magnum's panel) takes the zoomed crosshair, label and
+# scope effect of the weapon here whose zoom is nearest its own; among
+# equals, the first listed. One level near 2x is the battle rifle's.
+zoom_donors: [weapon.rifle.battle, weapon.carbine, weapon.sniper, weapon.beam.rifle]
 roles:
   # Weapons. `precision` is the tag a precision variant (battle rifle,
   # carbine or sniper rifle start) places instead.

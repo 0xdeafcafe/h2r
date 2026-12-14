@@ -294,8 +294,8 @@ fn apply_start_preset(store: &settings::Store) -> bool {
     // axis the preset.
     let preset = store.state(GAME_SANDBOX.key);
     let preset_locked = preset.as_ref().is_some_and(|s| s.locked);
-    let axes_locked = SANDBOX_AXES.iter().any(|d| store.state(d.key).is_some_and(|s| s.locked));
-    if preset_locked && !axes_locked {
+    // A flag on one part overrides just that part of the requested preset.
+    if preset_locked {
         if let Some(Value::Int(v)) = preset.map(|s| s.value).filter(|v| *v != Value::Int(SANDBOX_CUSTOM)) {
             for d in run_preset_axes() {
                 if !store.state(d.key).is_some_and(|s| s.locked) {
@@ -387,6 +387,9 @@ pub struct Built {
     /// `sim_objects::movement`), empty for Halo 2's.
     /// [`crate::loaded_map::republish`] starts the match with it.
     pub movement: String,
+    /// The game the level is of when imported (`halo1`, `halo3`), empty
+    /// for a Halo 2 level: what its nav key carries ([`nav_key`]).
+    pub game: String,
     /// The image's format table: each tag in Halo 1's or Halo 3's format,
     /// by datum. [`crate::loaded_map::republish`] installs it for the native
     /// simulation (`sim_tags::formats`) at each start.
@@ -418,6 +421,21 @@ pub fn game_word(name: &str) -> &'static str {
         Some(b) if b.movement == "halo1" || b.halo1_health => "h1",
         _ => "h2",
     }
+}
+
+/// The folder of the imported game the map file `name` is a level of
+/// (`halo1_beavercreek` is `halo1`), empty for any other name.
+pub fn store_game_of(name: &str) -> String {
+    level_store::key::split_map_name(name.trim()).map(|(game, _)| game.dir().to_owned()).unwrap_or_default()
+}
+
+/// The nav key of the loaded map `name` (the cache header's name): the
+/// name every nav, visibility and spots file of the map is keyed by, with
+/// the game of an imported level in it (`bots::cache::nav_key`), so a
+/// Halo 1 level and a Halo 2 map of one name keep separate files.
+pub fn nav_key(name: &str) -> String {
+    let game = loaded(name).map(|b| b.game).unwrap_or_default();
+    bots::cache::nav_key(&game, name)
 }
 
 /// What the level `name` (the loaded map's name) was built for, when it is
@@ -754,6 +772,19 @@ mod tests {
         assert_eq!(get(), expected);
         assert_eq!(game_sandbox(&s), "halo1");
         set(NATIVE);
+    }
+
+    #[test]
+    fn multiplayer_cast_flag_overrides_only_the_cast_of_a_run_preset() {
+        use crate::setting_defs::*;
+        let flags = ["game.sandbox=halo2", "game.sandbox.multiplayer.characters=halo1"]
+            .map(|v| settings::Flag::parse_set(v).unwrap());
+        let (store, problems) = settings::Store::load(ALL, None, &|_| None, &flags);
+        assert!(problems.is_empty(), "{problems:?}");
+        let mix = vfs::level_map::Mix::parse(&boot_id_of(&store)).unwrap();
+        assert_eq!(mix.for_campaign().id(), "halo2");
+        assert_eq!(mix.for_multiplayer().characters, "halo1");
+        assert_eq!(mix.for_multiplayer().bipeds, "halo2");
     }
 
     #[test]

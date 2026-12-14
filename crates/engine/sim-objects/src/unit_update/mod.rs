@@ -153,7 +153,9 @@ pub trait UnitHost {
     /// A game hooks the guest's dialogue update `114c60` or integrated
     /// light `c50a0` (a feature kept that body with `calls_guest`): the host
     /// runs the guest body, through its hook chain, and answers true. False
-    /// (the default) runs the typed kernel.
+    /// (the default) runs the typed kernel. For the light, [`update`] runs
+    /// the kernel as well outside the campaign, where retail's body does
+    /// nothing.
     async fn dialogue_guest(&mut self, _unit: Datum) -> bool {
         false
     }
@@ -533,7 +535,12 @@ pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     }
     team(h, unit);
     camo(h, unit).await;
-    if !h.light_guest(unit).await {
+    // A hooked guest body (Halo 1's scope and flashlight hooks sit on it)
+    // runs through its chain, but retail's body returns at once outside the
+    // campaign, so only in the campaign does it stand in for the kernel; a
+    // multiplayer or sandbox unit keeps the kernel's flashlight.
+    let guest_light = h.light_guest(unit).await && h.campaign();
+    if !guest_light {
         light(h, unit).await;
     }
     equipment(h, unit).await;

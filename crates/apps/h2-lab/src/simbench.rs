@@ -365,13 +365,16 @@ pub fn bot_data(maps: &[String], root: &Path) -> Result<BTreeMap<String, String>
     let mut out = BTreeMap::new();
     let mut total = 0usize;
     for map in maps {
+        // A catalogue name (`halo1/beavercreek`, `halo1_beavercreek`, a bare
+        // Halo 2 map) is the nav key the files are named by.
+        let key = bots::cache::nav_key_of(map);
         ensure!(
-            dir.join(bots::cache::file_name(map, 0)).is_file(),
+            dir.join(bots::cache::file_name(&key, 0)).is_file(),
             "no bot nav mesh for {map} in {}: run `h2 bots nav {map}` first (a lab sim never builds one, and bots without it stand still)",
             dir.display()
         );
         for bsp in 0.. {
-            let names = [bots::cache::file_name(map, bsp), bots::vis::file_name(map, bsp)];
+            let names = [bots::cache::file_name(&key, bsp), bots::vis::file_name(&key, bsp)];
             if !dir.join(&names[0]).is_file() {
                 break;
             }
@@ -1334,6 +1337,28 @@ mod tests {
         assert!(bot_data(&maps(&["midship"]), &d).is_err());
         let e = format!("{:#}", bot_data(&maps(&["lockout"]), &d.join("none")).unwrap_err());
         assert!(e.contains("h2 bots nav lockout"), "{e}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_qualified_name_ships_its_own_games_files_and_not_another_games() {
+        let d = scratch("qualified");
+        // Halo 2's Beaver Creek and Halo 1's share a stem, not a file.
+        mesh(&d, "beavercreek", 0, true, b"h2");
+        mesh(&d, "halo1_beavercreek", 0, true, b"h1");
+        let one = |m: &str| bot_data(&[m.to_owned()], &d).unwrap();
+        let h1 = one("halo1/beavercreek");
+        assert_eq!(h1["bots/halo1_beavercreek.0.bots"], "6831");
+        assert!(!h1.contains_key("bots/beavercreek.0.bots"));
+        assert_eq!(one("halo1_beavercreek"), h1);
+        for name in ["beavercreek", "halo2/beavercreek"] {
+            let h2 = one(name);
+            assert_eq!(h2["bots/beavercreek.0.bots"], "6832");
+            assert!(!h2.contains_key("bots/halo1_beavercreek.0.bots"));
+        }
+        // Halo 3's has no files, though Halo 2's and Halo 1's do.
+        let e = format!("{:#}", bot_data(&["halo3/beavercreek".to_owned()], &d).unwrap_err());
+        assert!(e.contains("halo3_beavercreek.0.bots") || e.contains("h2 bots nav halo3/beavercreek"), "{e}");
         let _ = fs::remove_dir_all(&d);
     }
 

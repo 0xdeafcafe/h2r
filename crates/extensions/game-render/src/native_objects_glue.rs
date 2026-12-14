@@ -21,7 +21,7 @@ use native_render::object_lighting::ShaderValues;
 use native_render::object_nodes::{Compression, decompression_rows};
 use native_render::object_program_gpu::{
     EngineStages, LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, OVERRIDE_LAYERS, OVERRIDE_MATERIAL, PlannedDraw, Texaccum,
-    lit_listed, lit_model, lit_subparts, override_sections, uniform,
+    lit_listed, lit_model, lit_overrides, lit_subparts, override_sections, uniform,
 };
 use h1_render::objects::H1Objects;
 use native_render::object_state::EntryStates;
@@ -479,7 +479,7 @@ impl Glue {
         if let Some(retired) = retired {
             native_map::retire_owned(timeline::setup::Stage::Objects, retired);
         }
-        let launched = background::spawn("native-objects load", move || {
+        let launched = background::spawn_load("native-objects load", move || {
             load_objects(&name, generation, &job, &state, &palette, palettes, formats, live_cubes, gpu);
         });
         if let Err(e) = launched {
@@ -1763,11 +1763,13 @@ fn load_objects(
     live_cubes: bool,
     (device, queue): (wgpu::Device, wgpu::Queue),
 ) {
+    let lane_wait = timeline::setup::Stage::ObjectLaneWait.worker();
     let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, || {
         generation == native_map_work::generation()
     }) else {
         return;
     };
+    drop(lane_wait);
     let _timer = timeline::setup::Stage::Objects.worker();
     let _scope = mem_watch::scope("native.objects.load");
     // The load's compiled passes are shared by its models and dropped with
@@ -1847,8 +1849,8 @@ fn load_objects(
         if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
             return;
         }
-        ahead.wait_for(n);
-        let result = load_definition(&mut opened, &mut loaded, (&device, &queue), definition, &mut |mode| ahead.take(mode))
+        let resolved = ahead.wait_for(n).unwrap_or_else(|| resolve_definition(&opened, definition));
+        let result = load_definition(&mut opened, &mut loaded, (&device, &queue), definition, resolved, &mut |mode| ahead.take(mode))
             .and_then(|made| {
                 let Some((mode, regions)) = made else { return Ok(None) };
                 marker_variants.insert(definition.0, regions);
@@ -1891,7 +1893,7 @@ fn load_objects(
     // The sky models follow the definitions in the reader's order.
     let donors = sky::donor_models(&opened);
     let skies = sky_models.into_iter().enumerate().map(|(n, mode)| {
-        ahead.wait_for(definitions.len() + n);
+        let _ = ahead.wait_for(definitions.len() + n);
         let read = ahead.take(mode);
         let loaded = sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3, Some(generation));
         // The sky's whole paint is put in force at once, only while this
@@ -1975,6 +1977,29 @@ struct Loaded {
     casters: CasterSet,
 }
 
+/// One definition's render model, variant, absence or refusal.
+type Definition = Result<Option<Box<ResolvedDefinition>>, String>;
+
+struct ResolvedDefinition {
+    mode: TagId,
+    model: tags::object::ResolvedModel,
+    /// Prepared alongside the first read of this mode, using the same
+    /// decoded bitmaps as its material passes.
+    cutouts: Option<ModelCutouts>,
+}
+
+fn resolve_definition(o: &Opened, definition: TagId) -> Definition {
+    let Some(model) = o.ctx.resolve_object(definition).map_err(|e| e.to_string())?.model else {
+        return Ok(None);
+    };
+    if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
+        .is_some_and(|reference| reference.id == TagId::NULL) {
+        return Ok(None);
+    }
+    let mode = model.render_model.as_ref().ok_or("the model has no valid render model")?.id;
+    Ok(Some(Box::new(ResolvedDefinition { mode, model, cutouts: None })))
+}
+
 /// Loads object definition `definition`'s render model into `loaded`, as
 /// the game's map load does for each definition ([`load_objects`]) and a
 /// host with no game does for its placements ([`host::HostObjects`]):
@@ -1987,16 +2012,11 @@ fn load_definition(
     loaded: &mut Loaded,
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     definition: TagId,
+    resolved: Definition,
     read: &mut dyn FnMut(TagId) -> Option<ReadModel>,
 ) -> Result<Option<(TagId, Vec<tags::object::RegionChoice>)>, String> {
-    let Some(model) = o.ctx.resolve_object(definition).map_err(|e| e.to_string())?.model else {
-        return Ok(None);
-    };
-    if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
-        .is_some_and(|reference| reference.id == TagId::NULL) {
-        return Ok(None);
-    }
-    let mode = model.render_model.as_ref().ok_or("the model has no valid render model")?.id;
+    let Some(resolved) = resolved? else { return Ok(None) };
+    let ResolvedDefinition { mode, model, cutouts } = *resolved;
     // The geometry read for the first definition of a render model.
     let mut fresh = None;
     let Loaded { coverage, lit, h1, h3, casters } = loaded;
@@ -2008,8 +2028,11 @@ fn load_definition(
     if model.node_count as usize != cover.nodes {
         return Err("model and render model disagree on the node count".into());
     }
+    if let Some(cutouts) = cutouts {
+        casters.cutouts.entry(mode).or_insert_with(|| Arc::new(cutouts));
+    }
     casters.add(definition, mode, &model, fresh.take(), o);
-    Ok(Some((mode, model.regions.clone())))
+    Ok(Some((mode, model.regions)))
 }
 
 /// Each definition's model for Vibey's sun tiles
@@ -2438,10 +2461,13 @@ const LOAD_AHEAD: usize = 4;
 /// A model read by [`load_model`], or why not.
 type ReadModel = Result<(CpuModel, ModelCoverage, RenderModelGeometry), String>;
 
-/// One reader message per definition (then per sky model), in their
-/// order: the render model read for it when it was the first definition of
-/// that model, else `None`.
-type Ahead = Option<(TagId, ReadModel)>;
+/// A definition keeps its own variant and any refusal, even when its
+/// render model was already sent. Sky entries carry only the render model.
+#[derive(Default)]
+struct Ahead {
+    definition: Option<Definition>,
+    model: Option<(TagId, ReadModel)>,
+}
 
 /// What the reader hands back when it ends: the prewarm its sources were
 /// queued on, kept until the upload is done, and the stage palettes its
@@ -2496,7 +2522,7 @@ impl LoadAhead {
             device: device.clone(),
             threads,
         };
-        match background::spawn("native-objects read", move || reader.run(send)) {
+        match background::spawn_load("native-objects read", move || reader.run(send)) {
             Ok(job) => Self { receive: Some(receive), reader: Some(job), received: 0, models: HashMap::new() },
             Err(e) => {
                 logging::info!(target: "native_objects", "{name}: models are read at their upload (the reader did not start: {e})");
@@ -2513,14 +2539,18 @@ impl LoadAhead {
     /// Takes the reader's messages up to item `n` (counting from 0): every
     /// model read ahead for it or before it. Returns at once without a
     /// reader, and once the reader has ended.
-    fn wait_for(&mut self, n: usize) {
+    fn wait_for(&mut self, n: usize) -> Option<Definition> {
+        let _wait = timeline::setup::Stage::ObjectReadWait.worker();
         while self.received <= n {
-            let Some(receive) = self.receive.as_ref() else { return };
+            let receive = self.receive.as_ref()?;
             match receive.recv() {
                 Ok(item) => {
                     self.received += 1;
-                    if let Some((mode, read)) = item {
+                    if let Some((mode, read)) = item.model {
                         self.models.insert(mode, read);
+                    }
+                    if self.received == n + 1 {
+                        return item.definition;
                     }
                 }
                 // The reader ended early (the map moved on, or its open
@@ -2528,6 +2558,7 @@ impl LoadAhead {
                 Err(_) => self.receive = None,
             }
         }
+        None
     }
 
     /// `mode`'s model when it was read ahead and not taken yet.
@@ -2602,38 +2633,34 @@ impl Reader {
             if native_map_work::generation() != self.generation {
                 break;
             }
-            let mode = match item {
-                ReadItem::Definition(definition) => read_mode(&opened, definition).filter(|&mode| seen.insert(mode)),
-                ReadItem::Model(mode) => Some(mode),
+            let timer = timeline::setup::Stage::ObjectRead.worker();
+            let (mut definition, mode) = match item {
+                ReadItem::Definition(id) => {
+                    let resolved = resolve_definition(&opened, id);
+                    let mode = resolved.as_ref().ok().and_then(Option::as_ref)
+                        .map(|r| r.mode).filter(|mode| seen.insert(*mode));
+                    (Some(resolved), mode)
+                }
+                ReadItem::Model(mode) => (None, Some(mode)),
             };
             let read = mode.map(|mode| {
                 let read = load_model(&mut opened, mode).map_err(|error| error.to_string());
-                if let Ok((cpu, _, _)) = &read {
-                    for source in cpu.lit.program_sources(&self.device) {
-                        prewarm.submit(source);
+                if let Ok((cpu, _, geo)) = &read {
+                    cpu.lit.prewarm(&self.device, &mut prewarm);
+                    if let Some(Ok(Some(resolved))) = &mut definition {
+                        resolved.cutouts = Some(caster_cutouts(&mut opened, geo));
                     }
                 }
                 (mode, read)
             });
             // The loader stopped (its load ended or the map moved on).
-            if send.send(read).is_err() {
+            drop(timer);
+            if send.send(Ahead { definition, model: read }).is_err() {
                 break;
             }
         }
         ReaderEnd { prewarm, used: opened.decoder.used().clone() }
     }
-}
-
-/// The render model the upload reads for `definition`
-/// ([`load_definition`]): `None` for a definition it refuses or skips
-/// before reading.
-fn read_mode(opened: &Opened, definition: TagId) -> Option<TagId> {
-    let model = opened.ctx.resolve_object(definition).ok()?.model?;
-    if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
-        .is_some_and(|reference| reference.id == TagId::NULL) {
-        return None;
-    }
-    Some(model.render_model.as_ref()?.id)
 }
 
 /// Adds to `into` each stage palette `from` used that `into` did not: the
@@ -2662,6 +2689,7 @@ fn preload_model(
         Some(read) => read?,
         None => load_model(opened, mode).map_err(|error| error.to_string())?,
     };
+    let _upload = timeline::setup::Stage::ObjectUpload.worker();
     let lit = lit.get_or_insert_with(|| LitObjects::new(device));
     if let Some(texture) = &cpu.normalization {
         lit.set_normalization(device, queue, texture);
@@ -2751,7 +2779,9 @@ fn upload_h1(
 /// Gives shader tag `shader` the gains of the material look that takes its
 /// path, when one does (docs/engine/native-render/material-look.md).
 fn material_look(map: &NativeMap, shader: TagId) {
-    let name = map.tags().iter().find(|t| t.id.0 & 0xffff == shader.0 & 0xffff).and_then(|t| t.name.as_deref());
+    let name = map.tag(shader).ok()
+        .or_else(|| map.tags().iter().find(|t| t.id.0 & 0xffff == shader.0 & 0xffff))
+        .and_then(|t| t.name.as_deref());
     if let Some(name) = name {
         crate::material_look_package::register(shader, name);
     }
@@ -2788,10 +2818,6 @@ fn load_model_tinted(
         // A shader a material look names (`material-look` item) takes its
         // gains before its passes compile.
         material_look(&o.map, m.shader.id);
-        reflective |= o.lib.shader(m.shader.id).ok().is_some_and(|s| {
-            s.compiled()
-                .is_ok_and(crate::cinematic_pass::is_model_reflection)
-        });
         // A Halo 1 shader tag by its group alone: the family's look, drawn
         // by its object pass (`h1_render::objects`), never a
         // translated material and never read as a `shad`.
@@ -2814,6 +2840,7 @@ fn load_model_tinted(
         let result = o
             .lib
             .material_with(m.shader.id, None, |sp| {
+                reflective |= crate::cinematic_pass::is_model_reflection(sp);
                 if let Some(tint) = tint {
                     crate::cinematic_pass::tint_model_reflection(sp, tint);
                 }
@@ -3263,13 +3290,13 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     // material has no base pass.
     if (!overrides.is_empty() || o.hologram_material.is_some()) && sections.iter().any(|s| !s.parts.is_empty()) {
         let every_part = override_sections(&sections);
-        for m in &overrides {
-            let theirs = lit_model(&every_part, m, &formats, &engine, &mut vertex, &mut image);
-            let shader = m[&OVERRIDE_MATERIAL].material.shader.0;
-            for (_, layer, why) in &theirs.layer_refused {
-                log_override_refusal(shader, *layer, why);
+        if !overrides.is_empty() {
+            let materials = overrides.iter().map(|m| &m[&OVERRIDE_MATERIAL]);
+            let theirs = lit_overrides(&every_part, materials, &formats, &engine, &mut vertex, &mut image);
+            for (&(layer, shader), why) in &theirs.layer_refused {
+                log_override_refusal(shader, layer, why);
             }
-            build.input.append(theirs.input);
+            build.input.append(theirs);
         }
         if let Some(source) = &mut o.hologram_material {
             build.input.append(source.compile(&every_part, &formats, &engine).input);
@@ -3409,7 +3436,10 @@ struct ObjectsPass {
     draws: Vec<(u32, PlannedDraw)>,
     /// The sky's parts a far model of the 3D sky replaces, planned as they
     /// were ([`sky::plan`]): drawn after `draws` in a mirror, which has no
-    /// far models, never in the view. Empty for every other pass.
+    /// far models, never in the view; and in the opaque base's pass, the
+    /// view's own player's body (`plan::split_by`), which the first person
+    /// leaves out of the view and the planar mirrors draw. Empty for every
+    /// other pass.
     mirror_extra: Vec<(u32, PlannedDraw)>,
     /// The sky's parts the 3D sky's bodies replace, planned as they were:
     /// drawn after `draws` in a mirror or probe that does not replay the
@@ -3676,9 +3706,8 @@ impl ObjectsPass {
             return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
         }
         let view = ViewInputs { size: t.size, ..*request };
-        // The sun's block holds the view's rows, not the mirror's: the
-        // reflection keeps retail's colour, as the world's does.
-        lit.set_sun_live(false);
+        // The frame graph installs the reflected projection for layer 3.
+        lit.set_sun_live(self.slot == ViewSlot::OpaqueBase && t.lighting == gfx::external::Lighting::Dynamic);
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
@@ -3770,18 +3799,18 @@ mod tests {
     #[test]
     fn the_loader_takes_messages_up_to_the_definition_it_uploads() {
         let (mut ahead, send) = fed(4);
-        send.send(Some((TagId(0xa), refused("a")))).unwrap();
-        send.send(None).unwrap();
-        send.send(Some((TagId(0xb), refused("b")))).unwrap();
-        ahead.wait_for(1);
+        send.send(Ahead { model: Some((TagId(0xa), refused("a"))), ..Ahead::default() }).unwrap();
+        send.send(Ahead { definition: Some(Err("invalid model".into())), model: None }).unwrap();
+        send.send(Ahead { model: Some((TagId(0xb), refused("b"))), ..Ahead::default() }).unwrap();
+        assert!(matches!(ahead.wait_for(1), Some(Err(why)) if why == "invalid model"));
         assert_eq!(ahead.received, 2);
         assert!(ahead.take(TagId(0xb)).is_none(), "definition 2's model is not taken before definition 2");
         assert_eq!(ahead.take(TagId(0xa)).map(|r| r.err()), Some(Some("a".to_owned())));
         assert!(ahead.take(TagId(0xa)).is_none(), "a model is taken once");
         // Already past: no wait, nothing taken.
-        ahead.wait_for(0);
+        assert!(ahead.wait_for(0).is_none());
         assert_eq!(ahead.received, 2);
-        ahead.wait_for(2);
+        assert!(ahead.wait_for(2).is_none());
         assert!(ahead.take(TagId(0xb)).is_some());
     }
 
@@ -3790,9 +3819,9 @@ mod tests {
     #[test]
     fn a_reader_that_ends_early_ends_the_wait() {
         let (mut ahead, send) = fed(4);
-        send.send(Some((TagId(0xa), refused("a")))).unwrap();
+        send.send(Ahead { model: Some((TagId(0xa), refused("a"))), ..Ahead::default() }).unwrap();
         drop(send);
-        ahead.wait_for(10);
+        assert!(ahead.wait_for(10).is_none());
         assert!(ahead.receive.is_none());
         assert_eq!(ahead.received, 1);
         assert!(ahead.take(TagId(0xa)).is_some());
@@ -3804,7 +3833,7 @@ mod tests {
     #[test]
     fn without_a_reader_nothing_is_read_ahead() {
         let mut ahead = LoadAhead::without_reader();
-        ahead.wait_for(5);
+        assert!(ahead.wait_for(5).is_none());
         assert!(ahead.take(TagId(1)).is_none());
     }
 
@@ -3813,9 +3842,9 @@ mod tests {
     #[test]
     fn finishing_closes_the_channel_for_a_blocked_reader() {
         let (mut ahead, send) = fed(1);
-        send.send(None).unwrap();
+        send.send(Ahead::default()).unwrap();
         ahead.finish();
-        assert!(send.send(None).is_err());
+        assert!(send.send(Ahead::default()).is_err());
     }
 
     /// The load's models hold while every stage palette either decoder

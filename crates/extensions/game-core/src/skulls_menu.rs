@@ -1,14 +1,14 @@
 //! The in-game Skulls pages (docs/extensions/game/skulls.md "Menu", "Choosing them"):
-//! after difficulty, mission setup and a separate Start Level confirmation;
+//! Skulls after difficulty, then Sandbox and Review Mission;
 //! and the multiplayer one the variant editor's Skulls row opens.
 //!
 //! **The flow** is `crate::skulls_screen`'s: a press on a difficulty opens
-//! mission setup. Review Mission opens the final Start Level screen. Only
-//! its confirmation runs the kept difficulty press.
+//! Skulls. Sandbox leads to Review Mission, where Play runs the retained
+//! difficulty press.
 //!
 //! **The screen** is our own list class (`crate::list_class`, as the Video
-//! screen is), feature `skulls-screen`, showing a [`SkullsScreen`]: Review
-//! Mission, Sandbox, then every skull, gold
+//! screen is), feature `skulls-screen`, showing a [`SkullsScreen`]: Sandbox
+//! followed by every skull, gold
 //! first. Both pages, the campaign one and the multiplayer one, are one
 //! design (docs/extensions/game/skulls.md "The page"):
 //!
@@ -24,9 +24,9 @@
 //!   Locked is not a value. A on it does nothing. Its help says what it
 //!   does, then on a line of its own where to find it.
 //! - The legend follows the focused row ([`RowLegend`]): `A SELECT  B BACK`
-//!   on Review Mission and Sandbox, `A START  B BACK`
-//!   on Start Level, `A CHANGE  B BACK` on a row A changes, `B BACK` on a
-//!   locked skull; the same on both pages. B goes back.
+//!   on Sandbox and Review Mission, `A PLAY  B BACK` on Play, `A START  B BACK`
+//!   on the lobby's Start Level, `A CHANGE  B BACK` on an editable row and
+//!   `B BACK` on a locked skull.
 //!
 //! **The layout** is the campaign level select's
 //! (`ui\screens\game_shell\load_level\load_level`, screen 11): its list
@@ -97,10 +97,10 @@ const FOUND: Range<u32> = SKULLS_ID_BASE + 0xc0..SKULLS_ID_BASE + 0x100;
 /// per row, so a collected skull's value is in its label.
 const ROW_BASE: u32 = crate::ui_kit::ids::family("skull rows").base;
 pub const TITLE: &str = "Skulls";
-/// The multiplayer title.
+/// The shared campaign and multiplayer title.
 pub const PAGE_TITLE: &str = "SKULLS";
 pub const PAGE_TITLE_ID: u32 = SKULLS_ID_BASE + 0x14;
-pub const SETUP_TITLE_ID: u32 = SKULLS_ID_BASE + 0x19;
+pub const PLAY_ID: u32 = SKULLS_ID_BASE + 0x19;
 pub const START_TITLE_ID: u32 = SKULLS_ID_BASE + 0x1a;
 pub const REVIEW_ID: u32 = SKULLS_ID_BASE + 0x1b;
 pub const REVIEW_FOOTER_ID: u32 = SKULLS_ID_BASE + 0x1c;
@@ -109,12 +109,14 @@ pub const SANDBOX_ID: u32 = SKULLS_ID_BASE + 0x1e;
 pub const SANDBOX_DESCRIPTION_ID: u32 = SKULLS_ID_BASE + 0x1f;
 pub const SANDBOX: &str = "Sandbox";
 pub const SANDBOX_DESCRIPTION: &str =
-    "Choose a base game and set the HUD, gameplay, player, AI characters, weapons and vehicles.";
-pub const SETUP_TITLE: &str = "MISSION SETUP";
-pub const START_TITLE: &str = "START MISSION";
+    "Choose one game for all options or mix gameplay, HUD, weapons, vehicles, player and AI characters.";
+pub const PLAY: &str = "Play";
+pub const PLAY_FOOTER_ID: u32 = SKULLS_ID_BASE + 0x20;
+pub const PLAY_PROMPT: &str = "\u{e100} PLAY  \u{e101} BACK";
+pub const START_TITLE: &str = "REVIEW MISSION";
 pub const REVIEW: &str = "Review Mission";
 pub const REVIEW_PROMPT: &str = "\u{e100} SELECT  \u{e101} BACK";
-pub const REVIEW_DESCRIPTION: &str = "Check your difficulty, sandbox and active skulls before you start.";
+pub const REVIEW_DESCRIPTION: &str = "Check your mission, rally point, difficulty, skulls and sandbox before you play.";
 pub const START: &str = "Start Level";
 pub const START_ID: u32 = SKULLS_ID_BASE + 0x15;
 pub const START_DESCRIPTION: &str =
@@ -140,7 +142,9 @@ pub const LOCKED_FOOTER_ID: u32 = SKULLS_ID_BASE + 0x18;
 pub enum RowLegend {
     /// Review the chosen mission before starting.
     Review,
-    /// Start Level: A starts the level.
+    /// A launches the mission from Review.
+    Play,
+    /// A applies the lobby difficulty.
     Start,
     /// A collected skull or a Sandbox setting opens the value picker.
     Setting,
@@ -153,6 +157,7 @@ impl RowLegend {
     pub fn id(self) -> u32 {
         match self {
             Self::Review => REVIEW_FOOTER_ID,
+            Self::Play => PLAY_FOOTER_ID,
             Self::Start => FOOTER_ID,
             Self::Setting => SETTING_FOOTER_ID,
             Self::Locked => LOCKED_FOOTER_ID,
@@ -162,6 +167,7 @@ impl RowLegend {
     pub fn text(self) -> &'static str {
         match self {
             Self::Review => REVIEW_PROMPT,
+            Self::Play => PLAY_PROMPT,
             Self::Start => PROMPT,
             Self::Setting => SETTING_PROMPT,
             Self::Locked => LOCKED_PROMPT,
@@ -172,6 +178,7 @@ impl RowLegend {
         use crate::ui_kit::components::legend;
         match self {
             Self::Review => vec![legend::select(), legend::back()],
+            Self::Play => vec![Prompt::new(&[crate::ui_kit::input::Glyph::A], PLAY), legend::back()],
             Self::Start => vec![legend::start(), legend::back()],
             Self::Setting => legend::setting_row(),
             Self::Locked => legend::disabled_row(),
@@ -486,7 +493,7 @@ pub fn strings() -> Vec<(u32, &'static str)> {
         .collect();
     v.push((TITLE_ID, TITLE));
     v.push((PAGE_TITLE_ID, PAGE_TITLE));
-    v.push((SETUP_TITLE_ID, SETUP_TITLE));
+    v.push((PLAY_ID, PLAY));
     v.push((START_TITLE_ID, START_TITLE));
     v.push((REVIEW_ID, REVIEW));
     v.push((REVIEW_DESCRIPTION_ID, REVIEW_DESCRIPTION));
@@ -494,7 +501,7 @@ pub fn strings() -> Vec<(u32, &'static str)> {
     v.push((SANDBOX_DESCRIPTION_ID, SANDBOX_DESCRIPTION));
     v.push((START_ID, START));
     v.push((START_DESCRIPTION_ID, START_DESCRIPTION));
-    for l in [RowLegend::Review, RowLegend::Start, RowLegend::Setting, RowLegend::Locked] {
+    for l in [RowLegend::Review, RowLegend::Play, RowLegend::Start, RowLegend::Setting, RowLegend::Locked] {
         v.push((l.id(), l.text()));
     }
     v.extend(ROW_TEXTS.iter().map(|(i, t)| (*i, t.as_str())));
@@ -641,7 +648,7 @@ pub struct SkullsScreen {
     store: Arc<Store>,
     open: Mutex<Option<String>>,
     mission: Mutex<Option<crate::skulls_screen::start::Mission>>,
-    /// The available Sandbox options. An empty list hides its setup row.
+    /// Campaign Sandbox options. An empty slice means the class is off or this is a lobby.
     options: Mutex<&'static [&'static OptionRow]>,
     /// What this instance lists, whoever opens it.
     fixed: Mode,
@@ -650,7 +657,7 @@ pub struct SkullsScreen {
 /// What a campaign page row is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageRow {
-    /// A opens the confirmation screen.
+    /// A opens Review directly if the Sandbox class is switched off.
     Review,
     /// A applies a lobby difficulty (there is no solo mission to review).
     Start,
@@ -681,11 +688,7 @@ impl SkullsScreen {
     /// The screen shows `profile`'s skulls from now (the pressing player's;
     /// one screen of each instance is open at a time).
     pub fn open(&self, profile: String) {
-        self.open_with(profile, &[]);
-    }
-    /// Open the profile's skulls, offering Sandbox when options are available.
-    pub fn open_with(&self, profile: String, options: &'static [&'static OptionRow]) {
-        self.open_for(profile, options, None);
+        self.open_for(profile, &[], None);
     }
     pub(crate) fn open_for(
         &self,
@@ -723,28 +726,23 @@ impl SkullsScreen {
     pub fn options(&self) -> &'static [&'static OptionRow] {
         *self.options.lock().unwrap_or_else(|e| e.into_inner())
     }
-    fn skull_offset(&self) -> usize {
-        1 + usize::from(!self.options().is_empty())
-    }
-    /// Review or Start, then Sandbox when available, then the skulls.
+    /// One forward action, then the skulls in the same order in every campaign.
     pub fn page_row(&self, row: i16) -> Option<PageRow> {
         let r = usize::try_from(row).ok()?;
-        if r == 0 {
-            return Some(if self.mission.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                PageRow::Review
-            } else {
-                PageRow::Start
-            });
+        if r != 0 {
+            return ORDER.get(r - 1).copied().map(PageRow::Skull);
         }
-        let offset = self.skull_offset();
-        if r < offset {
-            return Some(PageRow::Sandbox);
+        if self.mission.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+            Some(PageRow::Start)
+        } else if self.options().is_empty() {
+            Some(PageRow::Review)
+        } else {
+            Some(PageRow::Sandbox)
         }
-        ORDER.get(r - offset).copied().map(PageRow::Skull)
     }
     /// The campaign page's row of skull `i`.
     pub fn row_of_skull(&self, i: usize) -> Option<i16> {
-        row_of(i).map(|r| r + self.skull_offset() as i16)
+        row_of(i).map(|r| r + 1)
     }
     pub fn profile(&self) -> Option<String> {
         self.open
@@ -848,12 +846,12 @@ impl Rows for SkullsScreen {
 
     fn count(&self) -> usize {
         match self.mode() {
-            Mode::Campaign => self.skull_offset() + TOTAL,
+            Mode::Campaign => 1 + TOTAL,
             Mode::Multiplayer => crate::skulls_mp::MP.len(),
         }
     }
     fn title(&self) -> u32 {
-        if self.mode() == Mode::Campaign { SETUP_TITLE_ID } else { PAGE_TITLE_ID }
+        PAGE_TITLE_ID
     }
     fn texts(&self, row: i16) -> Vec<(u32, u32)> {
         if self.mode() == Mode::Campaign {
@@ -868,7 +866,7 @@ impl Rows for SkullsScreen {
             .map(|(i, state)| vec![(LABEL_SLOT, row_label_id(i, state))])
             .unwrap_or_default()
     }
-    /// A opens the mission review or the focused setting's picker.
+    /// A advances to Sandbox or opens a collected skull's picker.
     /// The lobby applies its difficulty directly. Locked skulls have no action.
     fn press(&self, row: i16) -> Chosen {
         if self.mode() == Mode::Campaign {
@@ -1045,7 +1043,7 @@ mod tests {
         );
         assert!(s.texts(s.count() as i16).is_empty());
         assert!(s.texts(-1).is_empty());
-        assert_eq!(s.title(), SETUP_TITLE_ID);
+        assert_eq!(s.title(), PAGE_TITLE_ID);
         assert_eq!(text(PAGE_TITLE_ID), "SKULLS");
     }
 
@@ -1269,7 +1267,7 @@ mod tests {
         // Level and Review Mission with their descriptions, and the legends.
         assert_eq!(
             all.len(),
-            2 * TOTAL + 14 + 3 * TOTAL + 2 * crate::skulls_mp::MP.len() + crate::skulls_custom::OURS
+            2 * TOTAL + 15 + 3 * TOTAL + 2 * crate::skulls_mp::MP.len() + crate::skulls_custom::OURS
         );
         let mut ids: Vec<u32> = all.iter().map(|(i, _)| *i).collect();
         assert!(ids.iter().all(|i| is_ours(*i)));
@@ -1363,7 +1361,7 @@ mod tests {
             State::On,
             "the pickup turned it on for the campaign"
         );
-        assert_eq!(s.title(), SETUP_TITLE_ID);
+        assert_eq!(s.title(), PAGE_TITLE_ID);
     }
 
     /// The picture follows the focused skull: gold or silver by tier,
@@ -1507,7 +1505,7 @@ mod tests {
     }
 
     #[test]
-    fn setup_pushes_the_sandbox_list_and_footers_follow_focus() {
+    fn skulls_pushes_the_sandbox_list_and_footers_follow_focus() {
         use crate::h1_options::{CAMPAIGN, CAMPAIGN_SCREEN};
         use crate::ui_kit::input::footer_legend;
 
@@ -1518,21 +1516,20 @@ mod tests {
         skulls::record_pickup(&store, &names(&["Chief"]), 2);
         let collected = screen.row_of_skull(2).unwrap();
         assert_eq!(text(screen.focused_footer(Some(0)).unwrap()), REVIEW_PROMPT);
-        assert_eq!(text(screen.focused_footer(Some(1)).unwrap()), REVIEW_PROMPT);
         assert_eq!(text(screen.focused_footer(Some(collected)).unwrap()), SETTING_PROMPT);
         assert_eq!(text(screen.focused_footer(Some(locked)).unwrap()), LOCKED_PROMPT);
-        for row in [0, 1, collected, locked] {
+        for row in [0, collected, locked] {
             assert_eq!(
                 text(screen.focused_footer(Some(row)).unwrap()),
                 footer_legend(&screen.row_prompts(row))
             );
         }
-        assert_eq!(screen.texts(1), [(LABEL_SLOT, SANDBOX_ID)]);
-        assert_eq!(text(screen.description(1).unwrap()), SANDBOX_DESCRIPTION);
-        assert_eq!(screen.press(1), Chosen::Push(CAMPAIGN_SCREEN));
-        assert!(screen.pick(1).is_none());
-        assert_eq!(screen.model_picture(1), None);
-        assert_eq!(screen.row_of_skull(ORDER[0]), Some(2));
+        assert_eq!(screen.texts(0), [(LABEL_SLOT, SANDBOX_ID)]);
+        assert_eq!(text(screen.description(0).unwrap()), SANDBOX_DESCRIPTION);
+        assert_eq!(screen.press(0), Chosen::Push(CAMPAIGN_SCREEN));
+        assert!(screen.pick(0).is_none());
+        assert_eq!(screen.model_picture(0), None);
+        assert_eq!(screen.row_of_skull(ORDER[0]), Some(1));
         let mp = SkullsScreen::multiplayer(Arc::clone(&store));
         mp.open("Chief".into());
         assert_eq!(mp.focused_footer(Some(0)), Some(LOCKED_FOOTER_ID), "Famine: locked");

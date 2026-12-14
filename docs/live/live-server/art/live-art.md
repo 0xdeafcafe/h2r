@@ -51,7 +51,11 @@ Every glb and JSON file has `.br` and `.gz` copies beside it
 `kind` is `"multiplayer"` or `"campaign"` (the map's cache type); `bsps` is
 how many structure BSPs `map.glb` holds. Both are absent in manifests from
 older builds. A converted Halo 1 map's entry also has `"game": "halo1"` and
-`"name"`, its display name ([Halo 1 maps](live-art-viewer-packs.md#halo-1-maps)); Halo 2's own maps
+`"name"`, its display name ([Halo 1 maps](live-art-viewer-packs.md#halo-1-maps)).
+
+A store level's entry is keyed by its qualified map name (`halo1_<stem>`,
+`halo3_<stem>`) and has `"game": "halo1"` or `"halo3"` and `"name"`
+([Store levels](live-art-viewer-packs.md#store-levels)). Halo 2's own maps
 have neither.
 
 Paths are relative to the manifest. A map whose geometry could
@@ -312,6 +316,10 @@ Moved to [Live art: the 3D viewer, map packs and mods](live-art-viewer-packs.md#
 ### Halo 1 maps
 
 Moved to [Live art: the 3D viewer, map packs and mods](live-art-viewer-packs.md#halo-1-maps).
+
+### Store levels
+
+Moved to [Live art: the 3D viewer, map packs and mods](live-art-viewer-packs.md#store-levels).
 
 ### Mods
 

@@ -246,6 +246,8 @@ struct ReadBufs {
     headers: Vec<u8>,
     words: Vec<u8>,
     body: Vec<u8>,
+    /// Pending children while re-reading a unit tree after a guest call.
+    children: Vec<u32>,
     /// The slots a listed read visits.
     visit: Vec<u16>,
 }
@@ -1080,22 +1082,64 @@ impl ObjectTable {
             return Ok(false);
         }
         let (body_addr, body_size) = (header.get(ObjectHeader::BODY)?, header.get(ObjectHeader::BODY_SIZE)?);
-        let mut body = vec![0u8; if body_addr == 0 { 0 } else { usize::from(body_size) }];
+        // Stage the read until every fallible field has succeeded. The
+        // previous slot buffer becomes scratch for the next refresh.
+        let body = &mut self.bufs.body;
+        body.resize(if body_addr == 0 { 0 } else { usize::from(body_size) }, 0);
         if !body.is_empty() {
-            m.read_bytes(body_addr, &mut body)?;
+            m.read_bytes(body_addr, body)?;
         }
-        let record = ObjectRecord {
-            flags: header.get(ObjectHeader::FLAGS)?,
-            kind: header.get(ObjectHeader::KIND)?,
-            cluster: header.get(ObjectHeader::CLUSTER)?,
-            body_size,
-            body_addr,
-            body,
-        };
+        let flags = header.get(ObjectHeader::FLAGS)?;
+        let kind = header.get(ObjectHeader::KIND)?;
+        let cluster = header.get(ObjectHeader::CLUSTER)?;
         let Some(slot) = self.pool.get_mut(h) else { return Ok(false) };
-        self.imported.set(h.index(), &record.body);
-        *slot = record;
+        self.imported.set(h.index(), body);
+        std::mem::swap(&mut slot.body, body);
+        (slot.flags, slot.kind, slot.cluster) = (flags, kind, cluster);
+        (slot.body_size, slot.body_addr) = (body_size, body_addr);
         Ok(true)
+    }
+
+    /// Reconcile a live unit or biped after a callout, under one guest
+    /// memory guard. Unlike admission of an older table in `resync_tree`,
+    /// an absent slot ends its branch and a stale salt leaves its copy
+    /// alone. A changed allocation state requires a complete import.
+    pub fn reload_after_call<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<(), ImportError> {
+        const NONE: u32 = u32::MAX;
+        if !self.agrees_with(m)? {
+            *self = Self::import(m)?.ok_or(ImportError::Corrupt("callout removed the objects array"))?;
+            return Ok(());
+        }
+        let link = |table: &Self, object, field: Off<guest_layout::Datum>| {
+            table.at_slot_of(object).map_or(NONE, |(_, r)| r.field(field).raw())
+        };
+        let cap = self.capacity();
+        let mut root = raw;
+        for _ in 0..cap {
+            self.resync_one(m, root)?;
+            let parent = link(self, root, crate::ObjectCore::PARENT);
+            if parent == NONE {
+                break;
+            }
+            root = parent;
+        }
+        self.bufs.children.clear();
+        self.bufs.children.push(root);
+        let mut seen = 0;
+        while let Some(o) = self.bufs.children.pop() {
+            seen += 1;
+            assert!(seen <= cap, "the object tree of {raw:#x} loops");
+            let mut child = link(self, o, crate::ObjectCore::FIRST_CHILD);
+            while child != NONE {
+                self.resync_one(m, child)?;
+                self.bufs.children.push(child);
+                child = link(self, child, crate::ObjectCore::NEXT_SIBLING);
+                seen += 1;
+                assert!(seen <= cap, "the siblings of {raw:#x} loop");
+            }
+        }
+        self.clear_dirty();
+        Ok(())
     }
 
     /// Bring a table read at an earlier time up to the guest for the object

@@ -202,6 +202,23 @@ fn templates_resolve_on_the_hud_editors_fixture_map() {
     assert!(t.art(&nope).unwrap_err().contains("no bitmap widget nope"));
 }
 
+#[test]
+fn pogo_guidance_clears_the_theater_transport() {
+    use crate::views::{superbounce_readout::Readout, theater::Theater};
+    let mut src = synthetic();
+    let r = check::all(&mut src, &[&Readout, &Theater], &Mode::ALL).unwrap();
+    let overlaps = r.of(Check::Own).collect::<Vec<_>>();
+    assert!(overlaps.is_empty(), "{overlaps:#?}");
+
+    // A draft can put the prompt back over the transport. The check must
+    // use that layout for both the element and the cross-HUD claims.
+    let mut draft = Readout.hud();
+    draft.elements.iter_mut().find(|e| e.id == "sbr.focus").unwrap().at.full.1 = -204;
+    let layouts = std::collections::HashMap::from([(draft.name, draft)]);
+    let r = check::all_with_layouts(&mut src, &[&Readout, &Theater], &Mode::ALL, &layouts).unwrap();
+    assert!(r.of(Check::Own).any(|f| f.to_string().contains("sbr.focus")));
+}
+
 /// The readout beside the superbounce HUD: every check passes for both
 /// in every mode but the glyphs (no fonts), no element of one meets one
 /// of the other, and the readout draws fullscreen only, bottom left.

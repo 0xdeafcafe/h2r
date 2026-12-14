@@ -2035,13 +2035,13 @@ fn check_structure_pairs(kind: CacheType) {
 /// Joined layouts put pressure on both the tag arena and the on-disk slot.
 /// Exercise the real sandbox closure, including campaign sounds and bitmaps.
 #[test]
-#[ignore = "reads Floodgate and Tsavo Highway exports under H2_DATA"]
+#[ignore = "reads Sierra 117, Floodgate and Tsavo Highway exports under H2_DATA"]
 fn disc_joined_campaign_images_fit_their_slots() {
     let store = content::store::tags_root(&content::store::default_data_root());
     let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).unwrap();
     let set = crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
     let mut failures = Vec::new();
-    for stem in ["halo3/050_floodvoi", "halo3/030_outskirts"] {
+    for stem in ["halo3/010_jungle", "halo3/050_floodvoi", "halo3/030_outskirts"] {
         let level = level_ref(&store, stem).unwrap();
         assert_eq!(level.cache_type, CacheType::Campaign);
         for sandbox in ["halo3", "halo1", "halo2"] {
@@ -2062,4 +2062,116 @@ fn disc_joined_campaign_images_fit_their_slots() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn level_sandbox_multiplayer_variant_pins_the_cast_without_changing_the_base() {
+    use crate::tests::{ADD_C, ADD_C_FILE, C, pkg};
+    use map::build::{Block, TagPayload, TagSet};
+    use std::io::Read;
+    use tags::repo::TagFormat;
+    use vfs::level_map::{LevelBuilds as _, Mix};
+
+    let fx = fixture("kit-cast");
+    // No scenario or player reference reaches this unit.
+    let unit = k("bipd", r"b\kit");
+    let mut tag = plain(&unit, &[&k("mode", r"b\fpelite")]);
+    let Body::Tree(tree) = &mut tag.body else {
+        unreachable!()
+    };
+    tree.format = TagFormat::Halo1;
+    TagRepo::open(&fx.root).unwrap().put(&tag).unwrap();
+    let bb = BB.replace(r"b\elite", &unit.path);
+    let set = resolve(
+        vec![
+            Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
+            Sandbox::parse("bb.sandbox.yaml", &bb).unwrap(),
+        ],
+        &keys(&fx.root),
+    )
+    .unwrap();
+    let package = pkg(
+        "one",
+        &[],
+        &[("tag", ADD_C_FILE, Some(C), r#"["halo1_mix"]"#)],
+        &[(ADD_C_FILE, ADD_C.as_bytes())],
+    );
+    let told = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = Arc::clone(&told);
+    let mut levels = SandboxLevels::new(fx.root.clone(), fx.images.clone(), set, vec![package])
+        .on_served(Arc::new(move |name, e| {
+            log.lock()
+                .unwrap()
+                .push((name.to_owned(), e.unwrap().clone()));
+        }));
+    let mut mix = Mix::uniform("aa");
+    mix.multiplayer_characters = Some("bb".into());
+    let sandbox = mix.id();
+    let key = "kit-v1:alias";
+    let id = levels.variant_id("mix", &sandbox, key).unwrap();
+    assert_ne!(id, levels.id("mix", &sandbox).unwrap().unwrap());
+    assert_ne!(
+        id,
+        levels.variant_id("mix", &sandbox, "kit-v2:alias").unwrap()
+    );
+    assert_ne!(
+        id,
+        levels.variant_id("mix", &sandbox, "kit-v1:other").unwrap()
+    );
+    assert_ne!(id, levels.variant_id("mix", "aa", key).unwrap());
+    mix.characters = "bb".into();
+    assert_eq!(id, levels.variant_id("mix", &mix.id(), key).unwrap());
+
+    let mut worker = levels.variant_worker();
+    let first = worker
+        .variant_image("mix", &sandbox, key, "alias", |bytes, path| {
+            assert_eq!(path, unit.path);
+            let mut map = Map::from_reader(Cursor::new(bytes.to_vec())).unwrap();
+            let tags = names(&map);
+            for name in [&unit.path[..], r"b\fpelite", C] {
+                assert!(tags.contains(name), "missing {name} from {tags:?}");
+            }
+            let mut set = TagSet::from_map(&mut map).unwrap();
+            set.add_group(FourCC(*b"char"), None, None);
+            set.relocate_groups = true;
+            set.add_tag(
+                FourCC(*b"char"),
+                r"extra\actor",
+                TagPayload::Built(Block::zeroed(0x40)),
+            )
+            .unwrap();
+            Ok(set.build().unwrap().0)
+        })
+        .unwrap();
+    assert_eq!(first.id, id);
+    assert!(told.lock().unwrap().is_empty());
+    let opened = levels
+        .variant_image("mix", &sandbox, key, "alias", |_, _| panic!("cache miss"))
+        .unwrap();
+    assert_eq!(opened.id, id);
+    let (_, mut file) =
+        crate::level::open_image(&fx.images, &fx.root.join("raw"), &id.parse().unwrap()).unwrap();
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).unwrap();
+    let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
+    assert_eq!(map.header().name, "alias");
+    map.validate_checksum().unwrap();
+    assert!(names(&map).contains(r"extra\actor"));
+    let datum = map
+        .tag(map::TagQuery::NameInGroup(&unit.path, unit.group))
+        .unwrap()
+        .id;
+    let reports = told.lock().unwrap();
+    assert_eq!(reports.len(), 1);
+    let (name, entry) = &reports[0];
+    assert_eq!(name, "alias");
+    assert_eq!(entry.level, "alias");
+    assert_eq!(entry.format_table().unwrap().of(datum.0), TagFormat::Halo1);
+    assert_eq!(entry.map_items.as_ref().unwrap().packages, ["one"]);
+    drop(reports);
+    assert!(
+        levels
+            .variant_image("mix", &sandbox, key, "other", |_, _| panic!())
+            .is_err()
+    );
 }

@@ -174,6 +174,11 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 | `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | row 15's host (`engine::effects_seam::host`) |
 | `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | row 15's host (`engine::effects_seam::host`) |
 
+`VehicleCalls::record` reads the header and body under one guard.
+`flush` skips clean bodies and compares 32-byte blocks, writing only
+contiguous runs of changed bytes, including runs crossing block boundaries.
+No guard crosses a guest call.
+
 The tick calls the three walk kernels directly after publishing the phase's inputs to the arena. The phase ends with a read of the writes made during the walk. The registered guest entries use the same kernels for calls from outside the tick.
 
 `object_walks::visit_next` scans skipped slots and the next eligible slot in one memory borrow. It releases the borrow before writing a header or calling back. A callback can allocate, delete or relink objects, so the next scan reads the array shape and bitmap again, even within the same bitmap word.

@@ -13,7 +13,7 @@ states:
 widgets:
   title:
     component: title
-    text: "MISSION SETUP"
+    text: "SKULLS"
   description:
     component: description
     at: [39, -30]

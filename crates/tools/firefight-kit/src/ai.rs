@@ -16,6 +16,21 @@ mod tests;
 
 pub(crate) const ELITE_PATH: &str = r"firefight\characters\elite";
 const ELITE_UNIT: &str = r"objects\characters\elite\elite_mp";
+
+/// The kit's behavior and the separate biped chosen for its AI. Both
+/// come through every fit attempt, including those which omit a ship.
+#[derive(Clone, Copy)]
+pub(crate) struct Elite<'a> {
+    pub rows: &'a character::EliteRows,
+    pub unit_path: &'a str,
+}
+
+impl<'a> From<&'a character::EliteRows> for Elite<'a> {
+    fn from(rows: &'a character::EliteRows) -> Self {
+        Self { rows, unit_path: ELITE_UNIT }
+    }
+}
+
 const WEAPONS: &[&str] = &[
     r"objects\weapons\rifle\plasma_rifle\plasma_rifle",
     r"objects\weapons\pistol\needler\needler",
@@ -57,7 +72,7 @@ pub(crate) fn prepare<R: Read + Seek>(
     drops: Vec<Zone>,
     bases: Vec<Zone>,
     elite: TagId,
-    elite_rows: &character::EliteRows,
+    body: Elite<'_>,
     classes: &[(&str, TagId, Faction)],
     probe: bool,
     stands: &[Marker],
@@ -87,8 +102,8 @@ pub(crate) fn prepare<R: Read + Seek>(
     }
 
     let unit = map
-        .tag(TagQuery::NameInGroup(ELITE_UNIT, FourCC(*b"bipd")))
-        .map_err(|e| format!("required Elite biped {ELITE_UNIT}: {e}"))?
+        .tag(TagQuery::NameInGroup(body.unit_path, FourCC(*b"bipd")))
+        .map_err(|e| format!("required Elite biped {}: {e}", body.unit_path))?
         .id;
     let weapon = WEAPONS
         .iter()
@@ -96,7 +111,7 @@ pub(crate) fn prepare<R: Read + Seek>(
         .ok_or("the base has no supported Elite weapon (plasma rifle, needler, plasma pistol or battle rifle)")?
         .id;
     let character =
-        character::elite(unit, weapon, elite_rows).map_err(|e| format!("author Elite: {e}"))?;
+        character::elite(unit, weapon, body.rows).map_err(|e| format!("author Elite: {e}"))?;
     let mut fields = ScenarioBlocks { fields: Vec::new() };
     let weapon_index = weapon_slot(map, &root, weapon, &mut fields)?;
     let mut squads = squads(&drops, weapon_index, probe, stands)?;

@@ -131,6 +131,13 @@ pub fn loaded_map_name(m: &dyn GuestMemory) -> Result<String, MemFault> {
     Ok(read_map_name(m, &mut [0; 32])?.into_owned())
 }
 
+/// The loaded map's nav key (`crate::sandbox::nav_key`): its name, with the
+/// game of an imported level, as every bot nav, visibility, spots and
+/// ghosts file of the map is keyed.
+pub fn loaded_nav_key(m: &dyn GuestMemory) -> Result<String, MemFault> {
+    loaded_map_name(m).map(|name| crate::sandbox::nav_key(&name))
+}
+
 /// Read the resident cache identity for a draw without allocating an owned name.
 pub fn read_map_name<'a>(
     m: &dyn GuestMemory, field: &'a mut [u8; 32],
@@ -368,10 +375,16 @@ impl hooks::Feature for H1Health {
                     else {
                         return;
                     };
-                    eprintln!(
-                        "{}",
-                        restore_line(object, before, o.cpu.eax & 0xff != 0, mode())
-                    );
+                    // A body standing on a pack it can't use is refused every
+                    // tick: one line per body until a pack restores one.
+                    static LAST_REFUSED: std::sync::atomic::AtomicU32 =
+                        std::sync::atomic::AtomicU32::new(u32::MAX);
+                    let restored = o.cpu.eax & 0xff != 0;
+                    let mark = if restored { u32::MAX } else { object };
+                    let was = LAST_REFUSED.swap(mark, Ordering::Relaxed);
+                    if restored || was != object {
+                        eprintln!("{}", restore_line(object, before, restored, mode()));
+                    }
                 });
         }
         {

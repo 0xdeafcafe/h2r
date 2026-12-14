@@ -329,8 +329,10 @@ the window and the API stay one path.
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates
   added fields and keeps its reference backdrop. The game supplies its
-  loaded sensor positions and actual map artwork. `check.run`'s `hud.kit`
-  adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
+  loaded sensor positions and actual map artwork. `check.run` uses the
+  checkout layouts with each registered HUD's sample states and the
+  built-in layout where there is no file. Invalid files produce
+  `hud.kit.invalid`. The check adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
   (the HUDs the build carries are checked against the disc by `h2 hud
   sheet`).
 - **Modeling (studio-modeling, landed in part).** `api/geometry.rs`:
@@ -406,7 +408,10 @@ the window and the API stay one path.
   `merge {at?}`, `dissolve`, `flip` or a list of `ops`, one undo step with
   the level collision rebuilt (REFUSED with the reason when it cannot
   be); `bsp.mesh.undo {redo?}`; `bsp.mesh.save {package?}` writes a
-  `map-patch` item. Each answers `bsp.mesh.state`: the area, its
+  `map-patch` item. `bsp.mesh.rebuild_collision {}` rebuilds stale level
+  collision for the open area or whole BSP in one undo step and returns
+  `bsp` (hex) and `collision {state, removed, added}`. A refusal keeps
+  the mesh and history intact. `bsp.mesh.state` reports the area, its
   `geometry` (`both` in step, else `render`), mode, counts, `collision` (`file`, `in_step`, `pending`, `stale`),
   `lightmap_stale`, `needs_rebake`, `save_refusal`, `sealed` (`{sealed,
   open, non_manifold}`) and `instance` (the picked snipped placement).
@@ -748,14 +753,14 @@ The World's Water tool on any open level ([water.md](../water.md)): the pointer 
 
 | Method | Does |
 |---|---|
-| `water.tool {on?, picker?, look?, select?, style?}` | the tool in hand (`on`) or away, the look dialog open or closed (`picker`), the look new water takes (`look`, and the picked surface's), the picked water (`select`: a surface or built-in id, `""` for none), its `style` (`original`, `halo1`, `halo2`, `halo3`; one undo step, the look unchanged); answers the state |
-| `water.list {}` | `surfaces` (`{id, rect [x0, y0, x1, y1], height, look, style}`, world units), `built_in` (`{id, look, centre, style}`, as the game listed them), `selected` (placed), `builtin_selected`, `source` (`placed`, `built_in` or null), `style` (the picked water's), `looks`, `look`, `package`, `file`, `reload`, `off` (why water cannot be placed now), `can_undo`, `can_redo` |
-| `water.add {rect, height, look?, id?}` | a surface, one undo step; the package's `water` item is written first and the game asked to load the level's world again |
+| `water.tool {on?, picker?, look?, select?, style?, new_style?, built_in_style?}` | `on` toggles the tool, `picker` opens or closes the look dialog, `look` sets the look for new water and the selected placed surface. `select` picks a placed or built-in id, or `""` clears selection. `style` applies to the selected surface. Use `new_style` separately for future rectangles or `built_in_style` separately for all listed built-in parts in a single undo step. Each accepts `original`, `halo1`, `halo2` or `halo3`. Returns the state. |
+| `water.list {}` | `surfaces` (`{id, rect [x0, y0, x1, y1], height, look, style}`, world units), `built_in` (`{id, look, centre, style, loaded_style}`, with package style and the last style reported by the game), `selected` (placed), `builtin_selected`, `source` (`placed`, `built_in` or null), `style` (the picked water's), `new_style` (future rectangles), `looks`, `look`, `package`, `file`, `reload`, `off` (why water cannot be placed now), `can_undo`, `can_redo` |
+| `water.add {rect, height, look?, id?, style?}` | Places the rectangle and saves its style in one undo step. The style defaults to `new_style`. The package write precedes the game reload. |
 | `water.set {id, rect?, height?, look?}`, `water.remove {id}` | change or delete a surface, one undo step each |
 | `water.looks {}` | the level's own water looks, then `plain`; `current` is the look new water takes |
 | `water.apply {}` | asks the game to load the world again now |
 
-No level open is `NO_DOCUMENT` with the Water row's words; a rectangle under 0.05 world units a side, a number out of range, a repeated id, a look, surface or built-in water the level lacks, or a style with nothing picked, is `INVALID_PARAMS`; a package that cannot be written is `REFUSED`. The game's side is `water.state` and `water.reload` ([agent-api.md](../../../extensions/agent/agent-api.md), "water").
+No level open is `NO_DOCUMENT` with the Water row's words; a rectangle under 0.05 world units a side, a number out of range, a repeated id, a look, surface or built-in water the level lacks, a selected style with nothing picked, or a bulk style with no listed built-in surfaces, is `INVALID_PARAMS`; a package that cannot be written is `REFUSED`. The game's side is `water.state` and `water.reload` ([agent-api.md](../../../extensions/agent/agent-api.md), "water").
 
 ### Plan
 

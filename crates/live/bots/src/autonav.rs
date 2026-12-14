@@ -926,6 +926,12 @@ impl Worker {
             }
             _ => {}
         }
+        // Every file of the map is keyed by its nav key, which carries an
+        // imported level's game (`cache::nav_key`).
+        let header = MapHeader {
+            name: cache::source_key(&key, &header.name),
+            ..header
+        };
         let stamp = Stamp::now(header.fingerprint);
         let mut status = status(&self.dir, &header.name, header.fingerprint);
         drop(read_header);

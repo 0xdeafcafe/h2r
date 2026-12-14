@@ -524,7 +524,7 @@ variant is loaded once per process.
 
 ## Rules and limits
 
-- **Continue on A over the focused row only.** A selects the focused row (Start Level goes on, a value row changes), B goes back, and the class takes no extra buttons (`ListClass::action_buttons(&[])`). Mission Setup opens a review with Start Level focused. Only A on that action starts the level.
+- **Continue on A over the focused row only.** A selects the focused row, B goes back, and the class takes no extra buttons (`ListClass::action_buttons(&[])`). Sandbox opens Review Mission with Play focused. Only A on Play starts the level.
 - **Give a widget of ours the animation of the retail screen it copies.** A text or bitmap block with animation 0 has no transition: it stays fully drawn through its screen's out transition (`TextBlock::animation`, `PictureSpec::animation`).
 - **Our screens are built on the Controls tag, whose list lays out 6 rows (5 seen).** A layout that wants the page's height sets `ListLayout::visible`; the rows past the Controls handler's six item widgets come from item widgets of ours (`list_class::extra_items`).
 - **Run a level start from the press with our screen up when the press itself pushes the next screen** (the difficulty's loading screen). Running a retail press from the destructor of a closed screen of ours makes the player watch the screen underneath come back first, and races the stack when the close comes early. Otherwise run it after the close (Lifecycle).

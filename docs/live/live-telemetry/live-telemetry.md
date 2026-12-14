@@ -35,6 +35,20 @@ observe after the original returns. If continuation setup fails, the wrapper
 restores the guest stack and invokes the original directly. The kill wrapper
 invokes the original immediately after its read.
 
+## Map and variant names
+
+- **Map.** The cache header's short name (`+0x198`), except for a store
+  level: when the active cache slot's file is `d:\maps\<game>_<header>.map`,
+  the map is that file's stem (`halo3_guardian`, `halo1_bloodgulch`;
+  `memory::qualified`, [asset-store.md](../../games/h1/asset-store.md#map-names)).
+  A Halo 2 map keeps its header name.
+- **Variant.** The variant record's own name (`+0x04`, UTF-16: "Team
+  Slayer", "Rockets"). Every scripted game plays on engine index 6, the
+  script index, so the index names no game type; it is used only for a
+  record with no name, and never for index 6 (`layout::variant_name`).
+  Films find objective scoring from the name's words
+  (`live_proto::film::events::objective_type`).
+
 At `guest_layout::points::PLAYER_KILLED`, the killer is the player who
 receives credit. The weapon and headshot flag come from the damage report
 that depleted the victim's body. These can have different sources.

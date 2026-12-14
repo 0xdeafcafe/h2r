@@ -1432,6 +1432,8 @@ fn parse_train_args(args: Vec<String>) -> Result<TrainArgs> {
 /// The text of `dir`'s `<map>.learned`, if there is one (the file's name
 /// is the map's, any case).
 fn learned_in(dir: &Path, map: &str) -> Option<(PathBuf, String)> {
+    let map = bots::cache::nav_key_of(map);
+    let map = map.as_str();
     let safe = sim_bench::config::safe(map);
     for e in std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok()) {
         let path = e.path();
@@ -1466,7 +1468,7 @@ fn run_rows(
     };
     match sim_bench::train::parse_rows(&text) {
         Ok(rows) => sim_bench::train::shard_rows(&rows, run.shard, shards, &|stand| {
-            bots::learn::spot_id(&run.map, stand)
+            bots::learn::spot_id(&bots::cache::nav_key_of(&run.map), stand)
         }),
         Err(e) => {
             eprintln!("{}: {e}", path.display());
@@ -1497,7 +1499,8 @@ fn train_report(plan: &sim_bench::train::Plan, shared: &Path) -> sim_bench::trai
 
 /// The bounce sites a map's scan found, as a dry run lists them.
 fn scanned_sites(shared: &Path, map: &str) -> Option<Vec<[f32; 3]>> {
-    let bytes = std::fs::read(bots::cache::dir(shared).join(bots::spots::file_name(map))).ok()?;
+    let key = bots::cache::nav_key_of(map);
+    let bytes = std::fs::read(bots::cache::dir(shared).join(bots::spots::file_name(&key))).ok()?;
     let (spots, _) = bots::spots::from_bytes(&bytes)?;
     Some(
         spots
@@ -1574,7 +1577,7 @@ fn train(args: Vec<String>) -> Result<()> {
                             .iter()
                             .filter(|s| {
                                 sim_bench::train::owns(
-                                    bots::learn::spot_id(&map, **s),
+                                    bots::learn::spot_id(&bots::cache::nav_key_of(&map), **s),
                                     shard,
                                     plan.shards,
                                 )
@@ -1693,7 +1696,7 @@ fn scan_targets(
     map: &str,
     max: Option<u32>,
 ) -> Result<Vec<sim_bench::drops::TargetSpec>> {
-    let path = bots::cache::dir(shared).join(bots::spots::file_name(map));
+    let path = bots::cache::dir(shared).join(bots::spots::file_name(&bots::cache::nav_key_of(map)));
     let bytes = std::fs::read(&path).with_context(|| {
         format!(
             "{}: no spot scan for {map}; `h2 bots nav {map}` writes it",

@@ -1039,7 +1039,34 @@ impl<'a, 'g> Walk<'a, 'g> {
             None => stage.record(&attachments, &inputs),
         };
         match work {
-            StageWork::Draws(draws) => self.draws(&c, &d, draws, key),
+            StageWork::Draws(draws) => {
+                // Mirrors and probe faces replay the opaque world and objects
+                // with the same light and maps. Only layer 3 needs the sun's
+                // pixel-to-world rows, scoped to the replay's own target.
+                let sun = if mirrored.is_some() && stage.layer() == Some(3)
+                    && self.options.lighting == crate::lighting::Lighting::Dynamic && !draws.packets.is_empty()
+                {
+                    crate::sun_world::registered(self.gpu.device)
+                } else {
+                    None
+                };
+                if let Some(sun) = &sun {
+                    let mut uploads = gfx::ring::EncoderUploads {
+                        arena: &self.arena,
+                        device: self.gpu.device,
+                        queue: self.gpu.queue,
+                        encoder: &mut self.encoder,
+                    };
+                    if !sun.replay_view(&mut uploads, &ViewInputs { size: c.size, ..inputs }) {
+                        logging::warn_once!(target: "native_render", "reflection: singular camera, skipping opaque replay");
+                        return;
+                    }
+                }
+                self.draws(&c, &d, draws, key);
+                if let Some(sun) = sun {
+                    sun.restore_view(&mut self.encoder);
+                }
+            }
             StageWork::Encoded(encoded) => {
                 // The commands are the stage's own passes: each takes its
                 // stamps from the open scope, and timestamps between

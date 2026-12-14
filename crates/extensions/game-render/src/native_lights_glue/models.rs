@@ -150,7 +150,7 @@ impl Loader {
         let palettes = palettes();
         let device = device.clone();
         let name = name.to_string();
-        let launched = background::spawn("native-lights models", move || {
+        let launched = background::spawn_load("native-lights models", move || {
             let Some(formats) = formats else {
                 let _ = send.send(Err("the game's stream formats do not read".into()));
                 return;

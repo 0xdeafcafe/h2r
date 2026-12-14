@@ -84,7 +84,7 @@ whose sandbox gives them through its own tables.
 | | `unit.grenades` | slots, counts, throw launch | `weapons` | portable |
 | | `unit.camera` | standing and crouched heights | `bipeds` | portable |
 | | `unit.body` | shapes, seats, first-person arms and graphs | `bipeds` | bound |
-| weapon | `weapon.hud` | the panel and crosshair it draws, and the pickup and swap prompts it shows (ladder) | `hud` | portable |
+| weapon | `weapon.hud` | the panel and crosshair it draws, the zoom pieces of a zooming weapon (a copy of the donor's HUD with another weapon's zoom pieces when the donor has none, `sandbox_zoom_hud`), and the pickup and swap prompts it shows (ladder) | `hud` | portable |
 | | `weapon.triggers` | triggers, barrels, charge, heat | `weapons` | bound |
 | | `weapon.aim` | aim assist, magnetism, lock-on | `weapons` | bound |
 | | `weapon.melee` | the weapon's own blows | `weapons` | bound |
@@ -408,6 +408,23 @@ A Halo 2 Grunt under Halo 3 Gameplay; Halo 3's sandbox has no such role.
 | c. Refuse the mix | nothing surprising | most mixes with campaign characters fail |
 
 Chosen: **a** for `unit.*`, as the match's table does today, with a `donors` row per sandbox so the choice is data.
+
+### Zoom pieces
+
+Halo 2 gates a widget on the unit's zoom state in show and hide word A: `0x40` unzoomed, `0x80` level 0, `0x100` level 1. A zoom piece is a bitmap widget, text widget or screen effect (`nhdt +0x20`) shown on `0x80` or `0x100` and not shown unzoomed. A zooming weapon whose donor HUD has no zoom piece draws a copy of it, `<weapon path>_zoom_hud`, with the pieces of one weapon of the `hud` sandbox added. That weapon is the one with the fewest zoom levels apart, then the nearest magnification range, then the first in the `hud` sandbox's `zoom_donors` (Halo 2's lists the battle rifle first, so one level near 2x takes its scope).
+
+A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared as it is. A zooming weapon with no weapon to take from fails the build, naming it, unless its row says `no_zoom_hud: true`. `Applied::zoom_huds` lists each copy.
+
+### Weapon icons
+
+A weapon under another game's HUD draws the donor's panel, icon included: Halo 3's and Halo 1's assault rifle under Halo 2's HUD draw the SMG's weapon icon. The zoom copy (`weapon.hud`, [asset-store.md](../games/h1/asset-store.md#mixed-sandboxes)) leaves the icon as the donor has it. Swapping in the weapon's own icon is not built. What the store carries:
+
+| Game | Own icon | Form |
+|---|---|---|
+| Halo 3 | the weapon's `<chdt>_h3_hud` (`h3_store_hud::hud`, `h3_convert::hud::plan_weapon`) has the panel's icon as a bitmap widget | a Halo 2 bitmap widget on a Halo 3 bitmap: the swap can copy that widget (bitmap, shader, sequence) over the donor panel's icon widget |
+| Halo 1 | none as a bitmap: the weapon's glyph (`<data>/h1/weapon-glyphs.h1wg`, `h1_assets::glyphs`) is a font character, and a converted `wphi` draws no weapon icon (only the ammunition type icon overlay) | a text widget would need a string row in Halo 2's `unic`; a Halo 1 weapon keeps the donor's icon |
+
+The writer needs two things the data does not name yet: which widget of a donor panel is the icon (the weapon panel's widget on the weapon's own state words and sequence, found by its role in the panel), and which widget of the Halo 3 HUD is the icon. Until a marker for each is in the tags (a widget `name`, a sequence name), the build cannot pick one without a per-weapon table. Weapons with no usable icon keep the donor's: every Halo 1 weapon, and any Halo 3 weapon whose `_h3_hud` has no icon widget.
 
 ### 4. When the gaps are filled
 

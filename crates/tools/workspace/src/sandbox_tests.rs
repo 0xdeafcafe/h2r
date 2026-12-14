@@ -788,6 +788,7 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
 fn mix(hud: &str, weapons: &str, vehicles: &str, bipeds: &str) -> Mix {
     Mix {
         campaign_overrides: Default::default(),
+        multiplayer_characters: None,
         hud: hud.into(),
         weapons: weapons.into(),
         vehicles: vehicles.into(),
@@ -1222,6 +1223,25 @@ fn sandbox_mix_health_is_the_gameplay_axis() {
     assert_eq!(m.health, r.get("halo1").unwrap().health);
     assert_eq!(m.player_multiplayer, r.get("halo2").unwrap().player_multiplayer, "bipeds stay halo2's");
     assert_eq!(m.hud, r.get("halo2").unwrap().hud);
+}
+
+/// A mix with Halo 3 weapons on Halo 2's gameplay takes no materials sheet
+/// (the `materials` row follows the gameplay axis), yet reads Halo 3 tags
+/// whose projectile responses and material effects index past Halo 2's
+/// materials: the build must append the aliases
+/// (`SandboxSource::halo3_materials`).
+#[test]
+fn sandbox_mix_of_halo3_weapons_on_halo2_gameplay_reads_halo3_tags() {
+    let mut set = shipped();
+    set.push(Sandbox::parse("halo3.sandbox.yaml", H3).unwrap());
+    let store: BTreeSet<TagKey> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    let r = resolve(set, &store).unwrap();
+    let weapons = r.compose(&mix("halo2", "halo3", "halo2", "halo2")).unwrap();
+    assert_eq!(weapons.materials, None, "the materials row follows the gameplay axis");
+    assert!(r.takes_halo3_tags(&weapons));
+    assert!(!r.takes_halo3_tags(&r.compose(&mix("halo2", "halo1", "halo2", "halo2")).unwrap()));
+    assert!(r.takes_halo3_tags(r.get("halo3").unwrap()));
+    assert!(!r.takes_halo3_tags(r.get("halo2").unwrap()));
 }
 
 #[test]

@@ -458,6 +458,12 @@ the tick times a constant toward 1 (bit 4) or 0, clamped.
 **Light `c50a0`.** For a player's unit, in every game mode: retail's
 body returns at once outside the campaign, and `unit_update::light` lifts
 that gate so a multiplayer or System Link player has the flashlight.
+A feature that hooks this point keeps the guest body (`keep_guest_body`),
+and `unit_update::update` runs that body through the hook chain; outside
+the campaign the body does nothing, so the kernel runs after it
+(`unit_update/tests.rs`, `a_kept_guest_light_body_leaves_the_multiplayer_flashlight`).
+Halo 1's scope and flashlight hooks are on every map, so without that the
+multiplayer flashlight was lost on all of them.
 
 The toggle is a control flag (bit 2, beside jump's bit 1), so it travels
 with the player's input as any control does. In the campaign, without

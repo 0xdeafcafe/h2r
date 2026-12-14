@@ -362,7 +362,7 @@ fn list_page(name: &str) -> ListPage {
     crate::ui_kit::screens::list_page(name).unwrap_or_else(|| panic!("{name} is not a list"))
 }
 
-/// A opens confirmation or a collected skull's picker. Consume Start
+/// A opens Sandbox or a collected skull's picker. Consume Start
 /// before the Controls list can treat it as A. Locked rows stay put.
 #[test]
 fn game_options_page() {
@@ -372,14 +372,14 @@ fn game_options_page() {
     let last = p.count() - 1;
     let make = || list_page("skulls");
     let cases = vec![
-        list_case("focus-0", &[A], vec![E::Open("skulls.start")], "focus 0 Review Mission"),
+        list_case("focus-0", &[A], vec![E::Open("skulls.sandbox")], "focus 0 Sandbox"),
         list_case(
             "focus-0",
             &[X, Start, Y, Left, Right],
             vec![E::None, E::Hook, E::None, E::None, E::None],
-            "focus 0 Review Mission",
+            "focus 0 Sandbox",
         ),
-        list_case("focus-0", &[Up], vec![E::None], "focus 0 Review Mission"),
+        list_case("focus-0", &[Up], vec![E::None], "focus 0 Sandbox"),
         list_case(
             "focus-0",
             &[Down, Left, Right],
@@ -398,8 +398,8 @@ fn game_options_page() {
             vec![E::Focus(1), E::Focus(2), E::None, E::None, E::None],
             "focus 2 Thunderstorm",
         ),
-        list_case("focus-0", &[B], vec![E::Close], "focus 0 Review Mission"),
-        list_case("focus-0", &[Back], vec![E::Close], "focus 0 Review Mission"),
+        list_case("focus-0", &[B], vec![E::Close], "focus 0 Sandbox"),
+        list_case("focus-0", &[Back], vec![E::Close], "focus 0 Sandbox"),
     ];
     check(make, cases);
     // The last row: down goes no further.
@@ -409,52 +409,60 @@ fn game_options_page() {
 }
 
 #[test]
-fn campaign_review_back_edits_and_only_start_level_launches() {
+fn campaign_back_retraces_each_page_and_only_play_launches() {
     use ListEffect as E;
-    for setup in ["skulls", "skulls.h1"] {
-        let stack = StackPage::new(setup, list_page(setup))
-            .screen("skulls.start", list_page("skulls.start"));
+    use crate::h1_options::CAMPAIGN_SCREEN;
+    use crate::skulls_screen::start::SCREEN as REVIEW;
+
+    for skulls in ["skulls", "skulls.h1"] {
+        let stack = StackPage::new(skulls, list_page(skulls))
+            .screen(CAMPAIGN_SCREEN, list_page(CAMPAIGN_SCREEN))
+            .screen(REVIEW, list_page(REVIEW));
         let mut state = stack.after(&[A]);
-        assert_eq!(StackPage::top(&state), Some("skulls.start"));
-        assert_eq!(stack.spec(&state).rows[0].label, "Start Level");
+        assert_eq!(StackPage::top(&state), Some(CAMPAIGN_SCREEN));
+        assert_eq!(stack.spec(&state).rows[0].label, "Review Mission");
+        assert_eq!(stack.step(&mut state, A), E::Open(REVIEW));
+        assert_eq!(StackPage::top(&state), Some(REVIEW));
+        assert_eq!(stack.spec(&state).rows[0].label, "Play");
         assert_eq!(
             run(&stack, &mut state, [X, Start, Left, Right]),
             [E::None, E::Hook, E::None, E::None]
         );
         assert_eq!(stack.step(&mut state, B), E::Close);
-        assert_eq!(StackPage::top(&state), Some(setup));
+        assert_eq!(StackPage::top(&state), Some(CAMPAIGN_SCREEN));
+        assert_eq!(stack.step(&mut state, B), E::Close);
+        assert_eq!(StackPage::top(&state), Some(skulls));
         assert_eq!(stack.step(&mut state, Down), E::Focus(1));
         assert_eq!(stack.step(&mut state, Up), E::Focus(0));
-        assert_eq!(stack.step(&mut state, A), E::Open("skulls.start"));
+        assert_eq!(stack.step(&mut state, A), E::Open(CAMPAIGN_SCREEN));
+        assert_eq!(stack.step(&mut state, A), E::Open(REVIEW));
         assert_eq!(stack.step(&mut state, A), E::Action);
     }
 }
 
 #[test]
-fn campaign_sandbox_opens_pickers_and_back_returns_to_setup() {
+fn campaign_sandbox_opens_pickers_and_back_returns_to_skulls() {
     use ListEffect as E;
     use crate::h1_options::CAMPAIGN_SCREEN;
 
     let stack = StackPage::new("skulls.h1", list_page("skulls.h1"))
         .screen(CAMPAIGN_SCREEN, list_page(CAMPAIGN_SCREEN));
-    let mut state = stack.after(&[Down]);
-    assert_eq!(stack.summary(&state), "skulls.h1 | focus 1 Sandbox");
+    let mut state = stack.after(&[]);
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 0 Sandbox");
     assert_eq!(stack.step(&mut state, A), E::Open(CAMPAIGN_SCREEN));
     assert_eq!(StackPage::top(&state), Some(CAMPAIGN_SCREEN));
-    assert_eq!(stack.spec(&state).rows.len(), 7);
+    assert_eq!(stack.spec(&state).rows.len(), 8);
     assert_eq!(stack.step(&mut state, B), E::Close);
-    assert_eq!(stack.summary(&state), "skulls.h1 | focus 1 Sandbox");
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 0 Sandbox");
+    assert_eq!(stack.step(&mut state, Down), E::Focus(1));
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 1 Assassins = On");
     assert_eq!(stack.step(&mut state, Down), E::Focus(2));
-    assert_eq!(stack.summary(&state), "skulls.h1 | focus 2 Assassins = On");
-    assert_eq!(stack.step(&mut state, Down), E::Focus(3));
     assert_eq!(stack.step(&mut state, A), E::None, "Thunderstorm is locked");
 
     let page = list_page(CAMPAIGN_SCREEN);
     let mut focus = Focus(0);
-    for row in 0..7 {
-        if row > 0 {
-            assert_eq!(page.step(&mut focus, Down), E::Focus(row));
-        }
+    for row in 1..=7 {
+        assert_eq!(page.step(&mut focus, Down), E::Focus(row));
         assert_eq!(
             run(&page, &mut focus, [Left, Right, Start, A]),
             [E::None, E::None, E::Hook, E::Open(crate::ui_kit::picker::NAME)]
@@ -498,7 +506,7 @@ fn multiplayer_skulls_page() {
 fn skull_row_kind(r: &crate::ui_kit::spec::RowSpec) -> &'static str {
     use crate::ui_kit::spec::Press;
     match &r.press {
-        Press::Act => "start",
+        Press::Act => "play",
         Press::Open(n) if n == "skulls.start" || n == "skulls.sandbox" => "select",
         Press::Open(n) if n == crate::ui_kit::picker::NAME => "setting",
         Press::Nothing => "locked",
@@ -507,10 +515,10 @@ fn skull_row_kind(r: &crate::ui_kit::spec::RowSpec) -> &'static str {
 }
 
 /// Both skulls pages, campaign (Halo 2's and Halo 1's) and multiplayer, are
-/// one design: each row kind has the same legend on every page (`A START
+/// one design: each row kind has the same legend on every page (`A PLAY
 /// B BACK`, `A CHANGE  B BACK`, `B BACK`), no legend offers left and
 /// right and no page takes them, a locked skull is its name alone with no
-/// value, and the title distinguishes campaign setup from multiplayer.
+/// value, and both skull lists use the same title.
 #[test]
 fn skulls_pages_share_a_legend_per_row_kind() {
     use crate::ui_kit::input::{Glyph, footer_legend};
@@ -519,10 +527,9 @@ fn skulls_pages_share_a_legend_per_row_kind() {
     for name in ["skulls", "skulls.h1", "skulls.mp", "skulls.sandbox", "skulls.start"] {
         let s = crate::ui_kit::screens::sample(name).unwrap();
         assert_eq!(s.title, match name {
-            "skulls.mp" => "SKULLS",
             "skulls.sandbox" => "SANDBOX",
-            "skulls.start" => "START MISSION",
-            _ => "MISSION SETUP",
+            "skulls.start" => "REVIEW MISSION",
+            _ => "SKULLS",
         });
         assert!(s.footer, "{name}: the legend is in the footer");
         assert!(
@@ -551,9 +558,9 @@ fn skulls_pages_share_a_legend_per_row_kind() {
         legends.into_iter().collect::<Vec<_>>(),
         [
             ("locked", crate::skulls_menu::LOCKED_PROMPT.to_string()),
+            ("play", crate::skulls_menu::PLAY_PROMPT.to_string()),
             ("select", crate::skulls_menu::REVIEW_PROMPT.to_string()),
             ("setting", crate::skulls_menu::SETTING_PROMPT.to_string()),
-            ("start", crate::skulls_menu::PROMPT.to_string()),
         ]
     );
 }
@@ -584,7 +591,7 @@ fn halo1_options_page() {
                 "focus-0",
                 &[A],
                 vec![E::Open(crate::ui_kit::picker::NAME)],
-                "focus 0 Sandbox = Native",
+                "focus 0 All = Native",
             ),
             list_case(
                 "focus-0",
@@ -598,7 +605,7 @@ fn halo1_options_page() {
                 vec![E::Stepped(
                     "h1-options: right on row 0: game.sandbox -> Halo 1".into(),
                 )],
-                "focus 0 Sandbox = Halo 1",
+                "focus 0 All = Halo 1",
             ),
         ],
     );

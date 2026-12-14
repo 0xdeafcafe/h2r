@@ -1916,8 +1916,10 @@ fn rebuilt_light_is_halo_1s_sphere_or_cone_with_its_colours() {
     use crate::h1::Light;
     use tags::defs::{self, Defs, Val};
     let mut l = Light {
-        flags: 0,
+        flags: Light::DYNAMIC,
         radius: 2.5,
+        radius_modifier: [1.0, 1.0],
+        lens_flare_radius: 0.0,
         falloff_angle: std::f32::consts::PI,
         cutoff_angle: std::f32::consts::PI,
         colour_lower: [1.0, 0.1, 0.2, 0.3],
@@ -1943,6 +1945,84 @@ fn rebuilt_light_is_halo_1s_sphere_or_cone_with_its_colours() {
     assert_eq!(r.at("field_of_view"), Some(&Val::Float(1.0)));
     assert_eq!(r.at("cutoff_distance"), Some(&Val::Float(2.5)));
     assert_eq!(r.at("radius"), Some(&Val::Float(0.0)));
+}
+
+#[test]
+fn a_dynamic_lights_radius_is_halo_1s_unscaled_one_and_the_loss_is_named() {
+    use crate::h1::Light;
+    use tags::defs::{self, Defs, Val};
+    // The plasma grenade's light: modifier 1..2, so 2x at scale 1 (V:
+    // H1 `0x00092b2e` sets the scale to 1 with no attachment function).
+    let mut l = Light {
+        flags: Light::DYNAMIC,
+        radius: 1.5,
+        radius_modifier: [1.0, 2.0],
+        lens_flare_radius: 0.0,
+        falloff_angle: std::f32::consts::PI,
+        cutoff_angle: std::f32::consts::PI,
+        colour_lower: [1.0; 4],
+        colour_upper: [1.0; 4],
+        duration_ticks: 0.0,
+        lens_flare: None,
+    };
+    let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
+    let read = |l: &Light| defs::from_built(d, &crate::rebuild::light(l).unwrap()).unwrap();
+    let r = read(&l);
+    assert_eq!(r.at("radius"), Some(&Val::Float(3.0)));
+    assert_eq!(r.at("specular_radius"), Some(&Val::Float(3.0)));
+    let notes = l.left_out();
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("radius modifier 1..2"), "{notes:?}");
+    // A cone's range takes it too.
+    l.cutoff_angle = 1.0;
+    let r = read(&l);
+    assert_eq!(r.at("cutoff_distance"), Some(&Val::Float(3.0)));
+    assert_eq!(r.at("falloff_distance"), Some(&Val::Float(3.0)));
+    // Equal bounds scale by that value and name no loss.
+    l.radius_modifier = [0.5, 0.5];
+    assert_eq!(read(&l).at("cutoff_distance"), Some(&Val::Float(0.75)));
+    assert!(l.left_out().is_empty());
+    // A static light is not modified (its radius only bounds the flare).
+    l.flags = 0;
+    l.radius_modifier = [0.0, 1.0];
+    assert_eq!(l.shading_radius(), 1.5);
+    assert!(l.left_out().is_empty());
+}
+
+#[test]
+fn a_static_light_links_its_flare_without_lighting_the_wall() {
+    use crate::h1::Light;
+    use tags::defs::{self, Defs, Val};
+    let mut source = Light {
+        flags: 0,
+        radius: 1.0,
+        radius_modifier: [1.0, 1.0],
+        lens_flare_radius: 0.0,
+        falloff_angle: std::f32::consts::PI,
+        cutoff_angle: std::f32::consts::PI,
+        colour_lower: [0.0, 0.0, 1.0, 0.58],
+        colour_upper: [0.0, 0.0, 1.0, 0.53],
+        duration_ticks: 0.0,
+        lens_flare: Some(h1_map::TagId(42)),
+    };
+    let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
+    let read = |l| defs::from_built(d, &crate::rebuild::light(l).unwrap()).unwrap();
+    for (cutoff, flare, bound) in [(std::f32::consts::PI, 0.0, 1.0), (0.5, 3.0, 3.0)] {
+        source.cutoff_angle = cutoff;
+        source.lens_flare_radius = flare;
+        let r = read(&source);
+        assert_eq!(r.at("flags"), Some(&Val::Int(8)));
+        assert_eq!(r.at("kind"), Some(&Val::Enum(0)));
+        assert_eq!(r.at("bounding_radius"), Some(&Val::Float(bound)));
+        assert_eq!(r.at("radius"), Some(&Val::Float(0.0)));
+        assert_eq!(r.at("specular_radius"), Some(&Val::Float(0.0)));
+        assert_eq!(r.at("diffuse_colour_lower"), Some(&Val::floats(&source.colour_lower[1..])));
+        assert_eq!(r.at("intensity_bounds"), Some(&Val::floats(&[0.0, 1.0])));
+    }
+    source.lens_flare = None;
+    let inert = read(&source);
+    assert_eq!(inert.at("flags"), Some(&Val::Int(9)));
+    assert_eq!(inert.at("bounding_radius"), Some(&Val::Float(0.0)));
 }
 
 #[test]
@@ -2070,6 +2150,22 @@ fn dialogue_takes_the_first_slot_holding_a_sound_per_vocalization() {
         els[4].at("vocalization_flags"),
         Some(&Val::Int(i64::from(map::H1_DIALOGUE_SLOT | 0x0a))),
     );
+}
+
+#[test]
+fn a_single_voice_model_uses_the_default_dialogue_slot() {
+    use tags::defs::{self, Defs, Val};
+
+    let hlmt = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let mut model = defs::default_record(hlmt);
+    let voice = local(1);
+    crate::rebuild::model_dialogue(&mut model, &[(0, voice)]).unwrap();
+    let block = defs::to_built(hlmt, &model, &mut |_| None).unwrap();
+    let decoded = defs::from_built(hlmt, &block).unwrap();
+    assert!(matches!(
+        decoded.at("default_dialogue"),
+        Some(Val::Ref { target: defs::Target::Id(id), .. }) if *id == voice
+    ));
 }
 
 #[test]
@@ -3623,8 +3719,10 @@ fn only_the_source_projectile_slots_get_references() {
 #[test]
 fn a_fixture_changes_the_light_emission_and_keeps_the_shape() {
     let source = crate::h1::Light {
-        flags: 0,
+        flags: crate::h1::Light::DYNAMIC,
         radius: 3.5,
+        radius_modifier: [1.0, 1.0],
+        lens_flare_radius: 0.0,
         falloff_angle: 0.0,
         cutoff_angle: std::f32::consts::PI,
         colour_lower: [1.0; 4],
@@ -4633,4 +4731,21 @@ fn scenery_variants_select_one_corresponding_render_and_collision_shape() {
         assert_eq!(permutation.bytes[4], i as u8);
         assert_eq!(tags::bytes::f32_at(&permutation.bytes, 8), 1.);
     }
+}
+
+/// A held trigger slower than a press cycle takes its period as the fire
+/// recovery, so presses fire no faster than Halo 1's rate; a fast one and
+/// one with no rate take none.
+#[test]
+fn a_slow_held_trigger_recovers_for_its_period() {
+    let trigger = |from: f32, to: f32| {
+        let mut t = vec![0u8; 0x114];
+        t[4..8].copy_from_slice(&from.to_le_bytes());
+        t[8..12].copy_from_slice(&to.to_le_bytes());
+        t
+    };
+    assert_eq!(crate::arsenal::held_recovery(&trigger(3.5, 3.5)), Some(1.0 / 3.5));
+    assert_eq!(crate::arsenal::held_recovery(&trigger(6.0, 10.0)), Some(0.1));
+    assert_eq!(crate::arsenal::held_recovery(&trigger(15.0, 15.0)), None);
+    assert_eq!(crate::arsenal::held_recovery(&trigger(0.0, 0.0)), None);
 }
