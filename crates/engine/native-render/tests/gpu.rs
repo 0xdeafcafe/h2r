@@ -281,7 +281,7 @@ fn selected_and_indirect_world_draws_match_for_both_cameras_at_both_scales_in_on
 fn the_debug_views_keep_a_cut_out_materials_holes() {
     use native_render::debug_mode::{self, DebugMode};
     use native_render::program::ProgramSet;
-    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutMap};
     use std::collections::HashMap;
     use std::sync::Arc;
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -295,12 +295,15 @@ fn the_debug_views_keep_a_cut_out_materials_holes() {
     b.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, None);
     let world = b.finish();
     let cutout = Cutout {
-        width: 2,
-        height: 1,
-        alpha: vec![0, 255],
-        transform: [1.0, 1.0, 0.0, 0.0],
-        address: [CutoutAddress::Clamp; 2],
-        linear: false,
+        map: CutoutMap {
+            width: 2,
+            height: 1,
+            alpha: vec![0, 255],
+            transform: [1.0, 1.0, 0.0, 0.0],
+            address: [CutoutAddress::Clamp; 2],
+            linear: false,
+        },
+        multiply: None,
         compare: AlphaCompare::Greater,
         reference: 127,
     };

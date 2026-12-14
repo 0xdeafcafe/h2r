@@ -56,7 +56,7 @@ pub const FOLIAGE_APPROXIMATED: &[&str] = &[
 ];
 
 /// The picks the [`Family::Terrain`] family draws: each `material_<i>`
-/// diffuse (its specular a loss) or off. `material_3`'s drawn options are
+/// diffuse, diffuse with highlights, or off. `material_3`'s drawn options are
 /// the four-material ones ([`FOUR_MATERIAL_DIFFUSE`] and
 /// [`FOUR_MATERIAL_SPECULAR`]). Only four simultaneous layers exclude
 /// detail bumps. A fourth channel with a gap can still sample them.
@@ -82,8 +82,7 @@ fn terrain_specular(option: &str) -> bool {
 
 /// What [`Family::Terrain`] does not draw of the materials it covers.
 pub const TERRAIN_LOSSES: &[&str] = &[
-    "a diffuse_plus_specular layer's specular",
-    "simple (dynamic) lights",
+    "specular response to local simple lights",
 ];
 
 /// The picks the [`Family::Standard`] family draws: category and the
@@ -166,9 +165,6 @@ pub fn approximations(picks: &[(String, String)]) -> Vec<&'static str> {
         .filter(|(c, o, _)| picks.iter().any(|(pc, po)| pc == c && po == o))
         .map(|(.., why)| *why)
         .collect();
-    if picks.iter().any(|(c, o)| c.starts_with("material_") && terrain_specular(o)) {
-        out.push("a diffuse_plus_specular terrain layer: drawn diffuse only");
-    }
     if picks.iter().any(|(c, o)| c == "environment_map" && o == "dynamic") {
         out.push("a terrain's dynamic environment_map: drawn from its authored cube bitmap, not a cube made at run time");
     }
@@ -458,6 +454,25 @@ pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
 impl Params {
     pub fn float(&self, name: &str) -> Option<[f32; 4]> {
         self.floats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+    }
+
+    fn terrain_lobe(&self, i: usize) -> Option<h3_tags::shader::TerrainSpecular> {
+        let scalar = |name| self.float(&format!("{name}_m_{i}")).map(|v| v[0])
+            .filter(|v| v.is_finite() && *v >= 0.0);
+        let tint = self.float(&format!("specular_tint_m_{i}"))?;
+        let blend = scalar("albedo_specular_tint_blend")?;
+        let power = scalar("specular_power")?;
+        scalar("fresnel_curve_steepness")?;
+        if power == 0.0 || blend > 1.0 || !tint[..3].iter().all(|v| v.is_finite() && *v >= 0.0) {
+            return None;
+        }
+        Some(h3_tags::shader::TerrainSpecular {
+            coefficient: scalar("specular_coefficient")?,
+            power,
+            area: scalar("area_specular_contribution")?,
+            analytical: scalar("analytical_specular_contribution")?,
+            albedo_blend: blend,
+        })
     }
 
     // The charted opaque branch masks the specular lobes with base alpha.
@@ -1000,7 +1015,12 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     continue;
                 }
                 let (b, d, n) = (format!("base_map_m_{i}"), format!("detail_map_m_{i}"), format!("bump_map_m_{i}"));
-                let diffuse = terrain_specular(pick).then(|| params.float(&format!("diffuse_coefficient_m_{i}"))).flatten();
+                let diffuse = if terrain_specular(pick) {
+                    shader.terrain_specular[i] = params.terrain_lobe(i);
+                    params.float(&format!("diffuse_coefficient_m_{i}"))
+                } else {
+                    None
+                };
                 let l = layer([&b, &d, &n], texture(&n).is_some_and(|(p, _)| p.is_some()), diffuse, &mut bitmaps);
                 shader.layers.push(l);
             }
@@ -1027,8 +1047,11 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             // and each layer's contribution, Fresnel steepness and
             // specular tint (docs/games/h3/materials.md, "The terrain
             // family"). A dynamic one whose bitmap is missing draws none.
-            if picks.iter().any(|(c, o)| c == "environment_map" && o != "none") {
-                let path = texture("environment_map").and_then(|(p, _)| p);
+            // Even a material without a cube shares the tint and Fresnel
+            // constants with the highlights (e.g. riverworld_ground).
+            let cube = picks.iter().any(|(c, o)| c == "environment_map" && o != "none");
+            if cube || shader.terrain_specular.iter().any(Option::is_some) {
+                let path = if cube { texture("environment_map").and_then(|(p, _)| p) } else { None };
                 if let Some(p) = &path {
                     bitmaps.push(p.clone());
                     cubes.push(p.clone());
