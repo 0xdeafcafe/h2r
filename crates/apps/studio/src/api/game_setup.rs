@@ -305,11 +305,10 @@ impl Provider for GameSetup {
             m::GAME_CONTENT_LIST => game_content_list(app, p),
             m::GAME_CONTENT_OPEN => game_content_open(app, p),
             m::GAME_TYPE_STATUS => Ok(app.game_type_json()),
-            m::GAME_TYPE_LENS => {
-                let lens = lens_of(p)?;
+            m::GAME_TYPE_LENS => lens_of(p).map(|lens| {
                 app.game_type_lens(lens);
-                Ok(app.game_type_json())
-            }
+                app.game_type_json()
+            }),
             m::GAME_TYPE_SAVE => game_type_save(app, p),
             _ => return None,
         })

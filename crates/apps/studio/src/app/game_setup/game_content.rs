@@ -414,7 +414,7 @@ impl App {
                     settings: s.text.as_deref().map_or_else(String::new, script_counts),
                     checks,
                     ok,
-                    usage: usage(Some(&s.id), None),
+                    usage: usage(Some(s.id.as_str()), None),
                     game_type: Some(s.id.clone()),
                     map_mode: None,
                     actions: vec![RowAction::EditScript, RowAction::EditVariants, RowAction::Playtest],
