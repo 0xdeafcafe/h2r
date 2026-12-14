@@ -135,7 +135,10 @@ starts decoding and uploading the requested map's object definitions
 when boot mounts the preview VFS. Up to four readers feed the bounded
 queue during guest startup. The worker keeps its GPU set private.
 
-At activation the object loader checks the level, checksum, metadata,
+At activation the object loader identifies the requested level by the
+active slot's filename when it qualifies the cache name. This uses the
+same rule as telemetry and keeps two sources with the same bare name
+distinct. The loader checks the level, checksum, metadata,
 definition order, stream formats, live cube mode and the palettes used
 for decoding. A mismatch or a failed preparation takes the normal load
 path. Only the activation worker publishes the full set, including
@@ -181,7 +184,11 @@ Below the sets, `native_render::shader_cache::module` keeps one `wgpu::ShaderMod
 
 A `wgpu::ShaderModule` keeps the naga IR it was parsed from for as long as it lives (wgpu's Metal backend writes each pipeline's MSL from it), which came to about 125 MiB over the few hundred modules a map leaves behind. The cache therefore keeps each source and owns the modules: a program (`pipelines::Pipelines`) parks its module there and each pipeline build asks for it (`shader_cache::ask`), and when the last pipeline job of a burst ends with nothing queued and no load reading models (`shader_cache::settle_when_idle`), every made module of the device is taken back (`shader_cache::settle`) and its IR frees. A variant asked for after that is still built as before, its module parsed once more from the kept source on the build's worker; at steady state nothing is asked for and nothing is reparsed. The kept sources' bytes are gauged as `native.shader_module_source_bytes`.
 
-The object load reads, parses and uploads side by side. `native_objects_glue::LoadAhead` starts two model readers for a load larger than the queue when at least four shader workers are configured, and one for smaller loads or fewer workers. Each has a map handle (`opened_with`, metadata shared by `Arc`) and its own decoder. Under a short lock each reader reserves the next upload slot in a shared queue of four, resolves the definition and claims its render model if it is the first use. It releases the lock before reading geometry, materials, images and caster cutouts. The readers share one `shader_cache::Prewarm` for the load. It deduplicates before copying and sends cache slots to workers, so a worker can start parsing without hashing the source again. The loader thread uploads meanwhile, in the definitions' order, and finds each module made or being made:
+The object load reads, parses and uploads side by side. `native_objects_glue::LoadAhead` starts model readers: half the cores, at most four (`reader_count`), for a load larger than the queue, and one for a smaller load; none when `H2_SHADER_THREADS=0`. Each has a map handle (`opened_with`, metadata shared by `Arc`) and its own decoder.
+
+Under a short lock each reader reserves the next upload slot in a shared queue of at least four and two per reader (`queue_depth`), resolves the definition and claims its render model if it is the first use. It releases the lock before reading geometry, materials, images and caster cutouts.
+
+The readers share one `shader_cache::Prewarm` for the load. It deduplicates before copying and sends cache slots to workers, so a worker can start parsing without hashing the source again. The loader thread uploads meanwhile, in the definitions' order, and finds each module made or being made:
 
 ```
 slots:    d0        d1        d2        …  sky   (ordered even when d1 finishes before d0)
@@ -192,7 +199,7 @@ workers:  [parse][parse][parse]…  (H2_SHADER_THREADS, default cores − 2, at 
 ```
 
 - A reader sends each definition's resolved variant, absence or refusal. Only the first definition of a render model carries its geometry and programs. The uploader consumes the same resolution even for a shared model. The loader takes message `n` before it uploads definition `n` (`LoadAhead::wait_for`), so it never waits for a model the reader will not send. A model the reader did not read (a Forge twin, a reader that stopped) is read at its upload.
-- Each reader's stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
+- Each reader's stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The readers and the loader decode each bitmap once between them: their decoders share one `stage_images::SharedDecodes`, whose tables (`OnceTable`) are keyed by (bitmap, image) for a cube or volume and by (bitmap, image) plus, for a palettized image, the first stage holding its palette, for a 2D stage image. The first asker of a key claims its slot and decodes with no table lock held; any other asker of that key takes the same `Arc` (blocking on that slot alone while it is made) instead of decoding again. A decoder still keeps its own image map and records. `render.scene` lists `native_stage_image_decoded`, `native_stage_image_shared` (decodes avoided) and `native_stage_image_waited` (of those, asks that blocked on a decode in progress). `load_objects` empties the tables once the skies are uploaded. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
 - The prewarm lives until the loader has uploaded the skies (`LoadAhead::finish`); a load that ends early closes the channel, and a reader waiting to send ends.
 - Each source is still parsed once: a worker skips a slot that is made, and an upload that reaches a source first parses it itself.
 - The first ask of a source a worker made counts as neither parsed nor reused, so the counters read as they do with no workers.
@@ -205,7 +212,7 @@ The compile before the upload is shared the same way: `object_program::object_pa
 
 Each program keeps only its own bind group. A stage whose image is missing gets a black texel that is never shared.
 
-A load keeps no decoded CPU image: `native_objects_glue::load_objects` calls `stage_images::release_decoded` once every definition and sky model is uploaded, and the reader's decodes go when it ends (the first-person and Halo 1 loads release once their model is), so the GPU texture is the only copy (`native.decoded_image_bytes` falls back) and a bitmap several models share is decoded once by the reader.
+A load keeps no decoded CPU image: `native_objects_glue::load_objects` calls `stage_images::release_decoded` once every definition and sky model is uploaded, and the reader's decodes go when it ends (the first-person and Halo 1 loads release once their model is), so the GPU texture is the only copy (`native.decoded_image_bytes` falls back) and a bitmap several models share is decoded once across the readers (`SharedDecodes`).
 
 A staging set (`LitObjects::empty_with_layout`) starts with nothing shared, so a refreshed model uploads its edited images again. An image rewrite (`LitObjects::rewrite_image`) writes the shared texture, so every program that binds it sees the edit. `LitObjects::created` counts what a set made. The size of the saving is in [notes/native-objects-resources.md](../../../graphics/notes/native-objects-resources.md).
 

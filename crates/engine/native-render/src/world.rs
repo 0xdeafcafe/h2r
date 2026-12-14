@@ -325,6 +325,9 @@ pub struct World {
     /// Sorted by batch.
     pub draws: Vec<WorldDraw>,
     pub batches: Vec<Batch>,
+    /// Placement lighting resolved before reflection and shader-level splits.
+    /// Absence means this world has not been grouped for Dynamic.
+    pub lighting_placements: Option<std::collections::HashMap<Owner, u32>>,
     /// The transparent parts, sorted by (owner, part) for
     /// [`World::transparent`].
     pub transparents: Vec<TransparentDraw>,
@@ -732,6 +735,7 @@ impl WorldBuilder {
             light_parts: std::sync::Arc::new(self.light_parts),
             draws: self.draws,
             batches,
+            lighting_placements: None,
             transparents: self.transparents,
             bounds: (!bounds.is_empty()).then_some(bounds),
             stats: self.stats,
@@ -746,6 +750,7 @@ impl WorldBuilder {
 /// game, the editor, Theater's host view).
 pub fn keep_draws(mut world: World, keep: &dyn Fn(&WorldDraw) -> bool) -> World {
     world.draws.retain(|d| keep(d));
+    world.lighting_placements = None;
     rebuild_batches(&mut world.draws, &mut world.batches);
     world
 }
@@ -797,6 +802,7 @@ impl World {
     /// Regroup the resident layer-3 draws after assigning a program slot
     /// to each (BSP material, lighting implementation) pair.
     pub fn regroup_draws(&mut self) {
+        self.lighting_placements = None;
         sort_and_batch(&mut self.draws, &mut self.batches);
     }
 
@@ -1256,6 +1262,30 @@ mod tests {
         assert_eq!(bits[2], [words[3], words[6], words[9], words[12]]);
         assert_eq!(model_rows(&e[..PLACEMENT_ROW_BYTES]).map(|r| r.map(|r| r.map(f32::to_bits))), Some(bits));
         assert_eq!(model_rows(&e[..PLACEMENT_ROW_BYTES - 1]), None);
+    }
+
+    #[test]
+    fn dynamic_splits_shared_pages_before_shader_levels() {
+        let mut b = WorldBuilder::new();
+        for owner in [Owner::Cluster(0), Owner::Cluster(0), Owner::Cluster(2), Owner::Instance(0)] {
+            b.add_section(owner, &quad(5, false, true), &Placement::IDENTITY, PAGE);
+        }
+        let mut world = b.finish();
+        assert_eq!(world.batches.len(), 1);
+        crate::program::split_lighting_clusters(&mut world, |_| true);
+        world.add_level_batches(&[(5, vec![1])].into());
+        let clusters = crate::program::batch_clusters(&world);
+        let levels = world.level_batches();
+        assert_eq!(world.draws[0].batch, world.draws[1].batch);
+        for draw in &world.draws {
+            let batch = draw.batch as usize;
+            let want = match draw.owner {
+                Owner::Cluster(i) => i,
+                Owner::Instance(_) => crate::cluster_light::OUTDOOR,
+            };
+            assert_eq!(clusters[batch], want);
+            assert_eq!(clusters[levels[&(batch, 1)]], want);
+        }
     }
 
     #[test]

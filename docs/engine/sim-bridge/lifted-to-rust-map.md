@@ -519,7 +519,7 @@ The five callees of `0xd7b80` that are not leaves are typed entries over `damage
 |---|---|---|
 | `0xd9b60` damage scale (record `eax`, block `ecx`, victim `ebx`, a byte on the stack) | `damage::scale::scale` | `0xbadc0`, `0x1c8440`, `0xd7ae0`, `0x15dec0`, `0x1e9700`; the amount's local is at `ESP - 4`, where `1c8440` saw it |
 | `0xdc230` chain weight (object `eax`, next `ecx`, record `edx`) | `damage::weight::chain_weight` | none |
-| `0xd9490` report built (report `eax`, frame `edi`, record `esi`, victim) | `damage::report_build::build_report` | `0xc9e70`, `0x119280` |
+| `0xd9490` report built (report `eax`, frame `edi`, record `esi`, victim) | `damage::report_build::build_report` | `0xc9e70`, `0x119280` (both carry the report in `ebx`) |
 | `0xd82e0` section pass (record, scale word, victim, frame) | `damage::apply::apply` (the links live in a Vec, not retail's 32-entry arrays; a child is the same pass a frame `0x170` below) | `0xb8d30`, `0x30bf0`, `0x322bd8`, `0xd5bc0`, `0xd5d20`, `0xdaaa0`, `0xd9640`, `0xb8540` |
 | `0xdb210` passenger notice (record, victim) | `damage::notice::notice` (a frame `0xc8` below for each vehicle child) | `0xd05c0`, `0x1df560`, `0xd7b80` |
 

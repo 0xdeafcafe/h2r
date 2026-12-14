@@ -300,6 +300,56 @@ Rank 0 is Halo 1's (`h1_hud_text`), rank 1 the kit's: their widgets never overla
 
 A seam's string is a feature's own, and the walk lays it out on one line: shaped from the rectangle's left edge in a room as wide as the measure's (1000). In the rectangle itself, which is the string's measured width, the line measure (`text_layout` in `crates/extensions/game-core/src/ui_kit/preview/`) ends the line at its last space when the pen's travel through the last glyph reaches the rectangle's right edge, and the last word goes to a row the rectangle's height does not draw: the HUD kit's `Time left 0:59` drew `Time left`. The room is the measure's down as well (1000 from the rectangle's top). The line draw skips a row whose baseline the rectangle's bottom is not below (`0x0013f331`), and the rectangle is as high as the string's measure: a letter's glyph is a cell of the whole line, past the baseline, but a picture a kit adds to the font (`font::skulls`, `font::ring`) hangs from the line's top and can end above it, so a HUD kit gauge, whose string is one picture, measured a rectangle that drew nothing ([the note](../../../formats/firefight/notes/2026-12-14-score-plate.md)). The walk's own strings (the table's, a number, a name) are shaped in the rectangle, as the guest's draw does. Tests: `a_seams_string_keeps_its_last_word_on_one_line`, `a_seams_picture_that_ends_above_the_baseline_is_drawn`.
 
+### Empty shield warning
+
+A player HUD with a legacy shield meter gets bitmap special type
+`0x0800` (`walk::DEPLETION_METER`, clear of the digit bits and the dual
+reticle halves `0x0400` and `0x0401`) from `workspace::sandbox_health::shield_warning`. The native
+layered shield keeps its own draw. The legacy meter reads the shield
+and the HUD clock, and `walk::depletion_colour` pulses red on zero
+charge. An explicit seam colour takes priority. `hud_native::tint_meter`
+changes only the RGB endpoints selected by `widget_legacy_meter` in
+stages 2 and 3, preserving the fill test, shape and opacity.
+
+### Target reticles
+
+Halo 2's own crosshairs turn red on HUD input `0x12` (the unit's
+"autoaimed", record `+0x20` at 1 or more). The Halo 1 and Halo 3
+converters write their crosshairs with no inputs, so the build marks them
+in every HUD it reads (`workspace::sandbox_reticle`, from the store as it
+is) and the walk answers the marks:
+
+| Mark (bitmap widget) | Walk (`hud_kit_core::walk`) |
+|---|---|
+| input 4 `0x12` and special `0x0803` (`FOLLOW_RETICLE`) or a dual half (`0x0400`, `0x0401`) | drawn always; on a target its colour is `TARGET_COLOUR` (`#f02525`, Halo 3's HUD flash red) in place of any seam colour (`target_colour`) |
+| input 4 `0x12` and special `0x0802` (`REST_RETICLE`) | drawn only off a target (`target_shown`) |
+| input 4 `0x12` and special `0x0801` (`TARGET_RETICLE`) | drawn only on a target, in `TARGET_COLOUR` |
+
+Both marks are needed: a stock widget that reads `0x12` with any other
+special type keeps its own colour. The colour goes on the combiner
+constants of stages 1, 2 and 4 (`hud_native::tint`), which
+`widget_gradient_flash` colours from; a Halo 3 crosshair baked through
+`player_training` (which passes its texel through) therefore rests on
+`0x0802` and has a `0x0801` copy through `widget_gradient_flash`.
+
+| Source | Widgets the build marks |
+|---|---|
+| Halo 1 | `h1_crosshair`, `h1_scope`: centred, `widget_gradient_flash`, no inputs |
+| Halo 3, baked | `_h3_hud` HUD, centred, `player_training`, no inputs, special 0: `0x0802` plus a `0x0801` copy |
+| Halo 3, not baked | centred, `widget_gradient_flash`, no inputs, special 0, in a `_h3_hud` HUD |
+
+Only Halo 3 widgets named for a crosshair follow the target. The
+`scope` and `scope_mask` sprites use `0x0804`. The walk extends their
+outermost texels to the view edges, preserving the size of the opening
+and the seams between mirrored quadrants.
+
+Tests: `a_stock_widget_on_the_autoaimed_input_keeps_its_own_colour`,
+`a_reticle_on_the_autoaimed_input_turns_red_only_on_a_target`,
+`the_target_copy_and_the_rest_sprite_take_turns`,
+`our_special_types_stay_clear_of_the_digits_and_the_reticle_halves`,
+`a_left_reticle_half_with_no_inputs_is_no_depleted_meter`
+(`walk_tests.rs`); `sandbox_reticle_tests.rs` for the marks.
+
 ### Digit widgets
 
 A bitmap widget can draw one decimal digit of its first input as a sprite of its own sequence, so a number takes a sprite sheet's digits rather than a font. Halo 2 has no such widget; this one is ours (`tags::hud_digit`, `walk::digit_sprite`). Its special type (`+0x60`) names it:

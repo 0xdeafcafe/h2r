@@ -174,6 +174,11 @@ impl Presenter {
         Self(Out::Sink { target: OffscreenTarget::new(&ctx.device, size, SINK_FORMAT), publish })
     }
 
+    /// Offscreen publication has no surface acquisition to bound GPU latency.
+    pub fn is_sink(&self) -> bool {
+        matches!(&self.0, Out::Sink { .. })
+    }
+
     /// The colour format (what pipelines must target).
     pub fn format(&self) -> wgpu::TextureFormat {
         match &self.0 {

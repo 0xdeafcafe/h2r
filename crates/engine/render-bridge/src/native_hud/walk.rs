@@ -68,6 +68,9 @@ pub struct WalkWidget {
     /// A seam's colour (ARGB) for the shader's combiner constants
     /// ([`seam::colour`]).
     pub colour: Option<u32>,
+    /// Empty legacy meter warning, RGB only. Its alpha holds the fill
+    /// threshold and must stay as the material evaluated it.
+    pub meter_colour: Option<u32>,
     pub quads: Vec<WalkQuad>,
 }
 
@@ -180,6 +183,11 @@ pub fn enter(
             // Inputs Studio holds (`hud.inputs.set`) replace what the byte reads; the sim never sees them.
             if seamed {
                 crate::hud_held::apply(&w[4..8], &mut inputs);
+            }
+            // A converted reticle and its on-target copy take turns on the
+            // autoaimed input (`walk::target_shown`).
+            if kind == Kind::Bitmap && !walk::target_shown(w, &inputs) {
+                continue;
             }
             shown.push((kind, address, inputs));
         }
@@ -414,7 +422,11 @@ fn lay_out(
     let widget = WalkWidget {
         weapon_source: None,
         fit: widget_fit(draw.anchor, u16::from_le_bytes([w[0x1e], w[0x1f]])),
-        anchor: u32::from(draw.anchor), point: draw.point, bitmap: draw.bitmap, shader: draw.shader, colour: seam::colour(mem, at), quads,
+        anchor: u32::from(draw.anchor), point: draw.point, bitmap: draw.bitmap, shader: draw.shader,
+        // On a target a converted reticle is red, over any seam colour.
+        colour: walk::target_colour(&w, inputs).or_else(|| seam::colour(mem, at)),
+        meter_colour: walk::depletion_colour(&w, inputs),
+        quads,
     };
     Ok(Some((widget, draw.writes)))
 }

@@ -44,6 +44,13 @@ are such shaders, each a DXT3 base three quarters clear.
 
 The leaf cards draw on `opaque\tex_bump_alpha_test_single_pass`, which cuts out through the alpha of the bump map in slot 0. A cut-out `soso` with no bump gets one built from its base (`h1_assets::bitmaps::mask::cutout_bump`, tag `<base name>_alpha_test_bump`): flat normal, alpha 0 where the base is below 128. The objects, the stem's passes and the proof: [reference](notes/2026-12-05-objects-build-weapons-reference.md#cut-out-model-shaders-built).
 
+The same template draws alpha-tested environment surfaces (`senv`).
+`h1_convert::shad::bindings` uses the base alpha when present. On
+Timberland's perimeter trees the DXT1 base is opaque, so the aligned
+ARGB normal supplies the silhouette for both colour and depth.
+`h1_assets::bitmaps::mask::cutout_into_alpha` thresholds each mip at 128,
+preserving the colour and the normal in their respective slots.
+
 ### Change colours (`obje +0xac`, **Built**)
 
 Halo 2 colours a player by its object's change colours, not its shader.
@@ -233,7 +240,7 @@ The Halo 2 sandbox uses its native player models and weapons.
 | Halo 1's cannon cycle (reload plus chamber) | D, not read in Halo 1's code | `arsenal::vehicle_shot_cycle` |
 | Ghost gun's 50-round reload pause | dropped with the magazine | `arsenal::vehicle_barrel` |
 | Warthog gun bullet's range | Halo 1's maximum range is 0; Halo 2 ends a projectile with no range at its air damage range (100) | `arsenal::projectile` |
-| Alpha-tested `senv` shader on the cut-out stem | still binds its own P8 bump or the default, whether or not the bump's alpha cuts | `h1_convert::shad` |
+| Alpha-tested `senv` with a P8 bump | keeps its palette cut-out without comparing it to the base | `h1_convert::shad` |
 | Change-colour stem for cut-out shaders | none in the base, leaves stay without | `h1_assets::bitmaps::mask` |
 | Rifle `compass` (D out) | draws its first image | `Converter::counter_shader` |
 | Ammunition digits changing as the rifle fires | the stored `mode` names the digits; needs a re-import and a game run | `model_shaders_disc`, `weapon_counter` |

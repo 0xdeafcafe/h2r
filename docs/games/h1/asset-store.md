@@ -274,9 +274,17 @@ An existing mode wins. Only requested aliases require a source mode,
 and the build fails if one is missing. The script, seat and marker keep
 their names and positions, preserving the seat admission check at `0xc8200`.
 
-Some campaign graphs hold only the seats used by one mission.
-`sandbox_source::rider` checks the vehicles in the resolved scenario and
-looks up missing modes in other installed disc copies of the same graph.
+Retail maps can omit rider animations for vehicles they never spawn.
+In multiplayer, `SandboxSource::multiplayer_seats` reads both player units
+from the resolved globals. For each imported player it gathers the seat
+labels on the scenario's vehicles, the netgame collections and the vehicle
+list in the multiplayer globals, after the sandbox swaps. It also follows
+model attachments to seats on separate turrets. In campaign,
+the scenario supplies the vehicles and the script can request aliases.
+
+`sandbox_source::rider` looks up missing modes in other installed disc
+copies of the same graph. The seat search at `0xc7160` requires an entry
+action in the mode named by the seat.
 It requires the same tag format and an identical skeleton. The copy with
 the most matching modes supplies them first, with ties in variant order.
 

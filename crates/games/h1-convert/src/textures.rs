@@ -303,8 +303,7 @@ fn plan_with(
         library,
         ..Retexture::default()
     };
-    let mut converted = HashMap::<(h1_map::TagId, Option<u32>), usize>::new();
-    let mut half_alpha = HashMap::new();
+    let mut converted = HashMap::new();
     let mut done: HashMap<(usize, String), ()> = HashMap::new();
     for (i, name) in materials {
         if done.insert((*i, name.clone()), ()).is_some() {
@@ -342,41 +341,19 @@ fn plan_with(
         }
         let mut maps = Vec::new();
         let mut swapped = Vec::new();
-        for (role, m) in &chosen.maps {
-            // A plasma's picture with its brightness as alpha (converter
-            // version 90, `shad::plasma_shader`), else the bitmap as it is.
-            let gain = (*role == shad::Role::Mask)
-                .then_some(chosen.extras.brightest_mask)
-                .flatten();
-            // The level emits this shader in place of the asset pass.
-            // Keep the same reflection mask as bind_to_store, separate
-            // from any ordinary use of that bitmap (including the mask).
-            let k = if chosen.extras.illumination.is_some()
-                && chosen.layout.stem == shad::TEX_BUMP_ENV.stem
-                && *role == shad::Role::Base
-            {
-                if let Some(&k) = half_alpha.get(&m.bitmap) {
-                    k
-                } else {
-                    let bitmap = h1.tag(m.bitmap)?;
-                    let image = h1_assets::bitmaps::mask::convert_half_alpha(h1, bitmap)
-                        .map_err(|e| fail(&e.to_string()))?;
-                    let k = out.bitmaps.len();
-                    out.bitmaps.push((format!("{}_reflection_half", bitmap.name), image));
-                    half_alpha.insert(m.bitmap, k);
-                    k
-                }
-            } else {
-                bitmap_index(h1, &mut out, &mut converted, m.bitmap, gain)?
-            };
-            maps.push((*role, k, m.scale, shad::h1_lod_offset(h1, m.bitmap)));
-            swapped.push((role_name(*role), out.bitmaps[k].0.clone()));
+        // The level can emit this shader in place of the asset pass.
+        // Keep its masks and extra bump bindings identical to the store's.
+        let (bindings, extras) = shad::bindings(h1, tag, chosen);
+        for shad::Binding { role, map: m, derive } in bindings {
+            let k = bitmap_index(h1, &mut out, &mut converted, m.bitmap, derive)?;
+            maps.push((role, k, m.scale, shad::h1_lod_offset(h1, m.bitmap)));
+            swapped.push((role_name(role), out.bitmaps[k].0.clone()));
         }
         out.copies.push(ShaderCopy {
             h1_shader: name.clone(),
             material: *i,
             layout: chosen.layout,
-            extras: chosen.extras.clone(),
+            extras,
             maps,
             swapped,
         });
@@ -384,26 +361,23 @@ fn plan_with(
     Ok(out)
 }
 
-/// Converts the Halo 1 bitmap `id` once for the set ([`Retexture::bitmaps`]),
-/// a plasma's brightness mask (`gain`) as its own copy, and returns its
-/// index.
+/// Convert each source bitmap and derived part once for the set.
 fn bitmap_index(
     h1: &H1Map,
     out: &mut Retexture,
-    converted: &mut HashMap<(h1_map::TagId, Option<u32>), usize>,
+    converted: &mut HashMap<(h1_map::TagId, Option<String>), usize>,
     id: h1_map::TagId,
-    gain: Option<f32>,
+    derive: shad::Derive,
 ) -> Result<usize> {
-    let key = (id, gain.map(f32::to_bits));
+    let key = (id, derived_part(h1, derive));
     if let Some(&k) = converted.get(&key) {
         return Ok(k);
     }
     let bitmap = h1.tag(id)?;
     let fail = |why: String| crate::Error::no_rebuild(&h1.header().name, &bitmap.name, why);
-    let (name, image) = if let Some(gain) = gain {
-        let image = h1_assets::bitmaps::mask::convert_brightest(h1, bitmap, gain)
-            .map_err(|e| fail(e.to_string()))?;
-        (shad::brightness_mask_name(&bitmap.name, gain), image)
+    let (name, image) = if let Some(part) = &key.1 {
+        let image = bake_derived(h1, bitmap, derive).map_err(|e| fail(e.to_string()))?;
+        (format!("{}_{part}", bitmap.name), image)
     } else {
         let (_, image, _) =
             h1_assets::bitmaps::convert_bitmap(h1, bitmap).map_err(|e| fail(e.to_string()))?;
@@ -427,7 +401,7 @@ pub fn plan_native(
     h1: &H1Map,
     tag: &h1_map::Tag,
     out: &mut Retexture,
-    converted: &mut HashMap<(h1_map::TagId, Option<u32>), usize>,
+    converted: &mut HashMap<(h1_map::TagId, Option<String>), usize>,
     stack: &mut Vec<h1_map::TagId>,
 ) -> Result<usize> {
     use h1_contract::shaders::Group;
@@ -453,7 +427,7 @@ pub fn plan_native(
             let code = t.group.0.to_be_bytes();
             let kind = match &code {
                 b"bitm" => NativeRef::Bitmap(
-                    bitmap_index(h1, out, converted, id, None).map_err(|e| e.to_string())?,
+                    bitmap_index(h1, out, converted, id, shad::Derive::Plain).map_err(|e| e.to_string())?,
                 ),
                 b"lens" => {
                     let at = match out.lenses.iter().position(|l| l.0 == t.name) {
@@ -462,7 +436,7 @@ pub fn plan_native(
                             let l = crate::lens::H1Lens::read(h1, t).map_err(|e| e.to_string())?;
                             let bitmap = l
                                 .bitmap
-                                .map(|b| bitmap_index(h1, out, converted, b, None))
+                                .map(|b| bitmap_index(h1, out, converted, b, shad::Derive::Plain))
                                 .transpose()
                                 .map_err(|e| e.to_string())?;
                             out.lenses.push((t.name.clone(), l, bitmap));
@@ -528,7 +502,6 @@ pub fn bind_to_store(
     shad::Extras,
     Vec<h1_assets::store::Stored>,
 )> {
-    use h1_assets::bitmaps::mask;
     let (bindings, extras) = shad::bindings(ctx.map, tag, s);
     let mut maps = HashMap::new();
     let mut stored = Vec::new();
@@ -539,23 +512,7 @@ pub fn bind_to_store(
             None => ctx.key(&bitmap, b"bitm")?,
             Some(part) => {
                 let key = ctx.part(&bitmap, b"bitm", &part)?;
-                let c = match b.derive {
-                    shad::Derive::ReflectionMask(id) => {
-                        let multipurpose = ctx.map.tag(id).map_err(|e| ctx.fail(tag, e))?.clone();
-                        mask::convert_reflection_mask(ctx.map, &bitmap, &multipurpose)
-                    }
-                    shad::Derive::Brightest(gain) => mask::convert_brightest(ctx.map, &bitmap, gain),
-                    shad::Derive::ChangeColour(slot) => mask::convert_change_colour(
-                        ctx.map,
-                        &bitmap,
-                        shad::SOSO_CHANGE_COLOUR_CHANNEL,
-                        slot,
-                    ),
-                    shad::Derive::CutoutBump => mask::convert_cutout_bump(ctx.map, &bitmap),
-                    shad::Derive::HalfAlpha => mask::convert_half_alpha(ctx.map, &bitmap),
-                    shad::Derive::Plain => unreachable!("a plain map has no part"),
-                }
-                .map_err(|e| ctx.fail(&bitmap, e))?;
+                let c = bake_derived(ctx.map, &bitmap, b.derive).map_err(|e| ctx.fail(&bitmap, e))?;
                 stored.push(ctx.put_converted(&bitmap, key.clone(), &c, &h1_store::Refs::new(), None)?);
                 key
             }
@@ -581,20 +538,43 @@ pub fn bind_to_store(
 /// | brightness | the picture | `brightness_<gain × 1000>` |
 /// | change colour | the multipurpose map | `change_color_<slot>` |
 /// | cut-out bump | the base | `alpha_test_bump` |
+/// | cut-out mask | the base or normal | `cutout_<mask leaf>` |
 /// | half alpha | an `senv` base | `reflection_half` |
 pub fn derived_part(h1: &H1Map, derive: shad::Derive) -> Option<String> {
     Some(match derive {
         shad::Derive::Plain => return None,
-        shad::Derive::ReflectionMask(id) => {
+        shad::Derive::ReflectionMask(id) | shad::Derive::CutoutMask(id) => {
             let name = h1.tag(id).map_or_else(|_| format!("{:08x}", id.0), |t| t.name.clone());
-            let leaf = name.rsplit('\\').next().unwrap_or(&name).to_owned();
-            format!("reflection_{leaf}")
+            let leaf = name.rsplit('\\').next().unwrap_or(&name);
+            let kind = if matches!(derive, shad::Derive::CutoutMask(_)) { "cutout" } else { "reflection" };
+            format!("{kind}_{leaf}")
         }
         shad::Derive::Brightest(gain) => format!("brightness_{}", (gain * 1000.0).round() as u32),
         shad::Derive::ChangeColour(slot) => format!("change_color_{slot}"),
         shad::Derive::CutoutBump => "alpha_test_bump".to_owned(),
         shad::Derive::HalfAlpha => "reflection_half".to_owned(),
     })
+}
+
+/// Bake a binding that has a [`derived_part`], for either a level or the tag store.
+pub fn bake_derived(
+    h1: &H1Map,
+    bitmap: &h1_map::Tag,
+    derive: shad::Derive,
+) -> h1_assets::bitmaps::Result<h1_assets::models::Converted> {
+    use h1_assets::bitmaps::mask;
+    use shad::Derive;
+    match derive {
+        Derive::ReflectionMask(id) => mask::convert_reflection_mask(h1, bitmap, h1.tag(id)?),
+        Derive::CutoutMask(id) => mask::convert_cutout_mask(h1, bitmap, h1.tag(id)?),
+        Derive::Brightest(gain) => mask::convert_brightest(h1, bitmap, gain),
+        Derive::ChangeColour(slot) => {
+            mask::convert_change_colour(h1, bitmap, shad::SOSO_CHANGE_COLOUR_CHANNEL, slot)
+        }
+        Derive::CutoutBump => mask::convert_cutout_bump(h1, bitmap),
+        Derive::HalfAlpha => mask::convert_half_alpha(h1, bitmap),
+        Derive::Plain => unreachable!("a plain map has no part"),
+    }
 }
 
 /// The report line for a shader Halo 1 draws as nothing.

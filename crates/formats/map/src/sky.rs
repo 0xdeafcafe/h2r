@@ -97,13 +97,13 @@ pub mod params {
     /// Flags (`u32`; 15 common, 12, 13 and 0 also seen).
     pub const FLAGS: usize = 0x00;
     /// A zero `u32` on retail.
-    pub const WORD_04: usize = 0x04;
+    pub const WORD_18: usize = 0x18;
     /// Colour (RGB).
-    pub const COLOR: usize = 0x08;
+    pub const COLOR: usize = 0x04;
     /// Power.
-    pub const POWER: usize = 0x14;
+    pub const POWER: usize = 0x10;
     /// Falloff distance (50.0 and 80.0 seen).
-    pub const FALLOFF: usize = 0x18;
+    pub const FALLOFF: usize = 0x14;
     /// A zero scalar on retail; not interpreted.
     pub const WORD_1C: usize = 0x1c;
     /// A zero scalar on retail; not interpreted.
@@ -181,8 +181,8 @@ pub struct Tint {
 pub struct LightParams {
     /// Flags.
     pub flags: u32,
-    /// The `u32` at `+0x04`.
-    pub word_04: u32,
+    /// The reserved `u32` at `+0x18`.
+    pub word_18: u32,
     /// Colour.
     pub color: [f32; 3],
     /// Power.
@@ -317,7 +317,7 @@ impl Sky {
                     }
                     Some(LightParams {
                         flags: u32(&b, params::FLAGS),
-                        word_04: u32(&b, params::WORD_04),
+                        word_18: u32(&b, params::WORD_18),
                         color: rgb(&b, params::COLOR),
                         power: f32(&b, params::POWER),
                         falloff_distance: f32(&b, params::FALLOFF),

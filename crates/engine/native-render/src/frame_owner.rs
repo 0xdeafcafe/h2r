@@ -37,6 +37,8 @@ pub struct Capture {
 pub struct FrameOwner {
     renderer: Renderer,
     presenter: gfx::Presenter,
+    #[cfg(not(target_arch = "wasm32"))]
+    pace: FramePace,
     frames: Receiver<Frame>,
     display: Display,
     captures: mpsc::Receiver<Capture>,
@@ -58,7 +60,11 @@ pub type Options = Box<dyn Fn() -> RenderOptions + Send>;
 impl FrameOwner {
     pub fn new(renderer: Renderer, presenter: gfx::Presenter, frames: Receiver<Frame>, display: Display) -> Self {
         let (capture_tx, captures) = mpsc::channel();
-        Self { renderer, presenter, frames, display, captures, capture_tx, newest: None, options: None, output: None }
+        Self {
+            renderer, presenter, frames, display, captures, capture_tx, newest: None, options: None, output: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            pace: FramePace::default(),
+        }
     }
 
     /// The options each turn draws with, read at its start: a row change
@@ -216,7 +222,15 @@ impl FrameOwner {
     /// `false` when the surface had no frame to give.
     fn show(&mut self, marks: Present, made: bool) -> bool {
         let (renderer, presenter) = (&mut self.renderer, &mut self.presenter);
-        present_camera::with(Some(marks), || renderer.present(presenter, made))
+        let shown = present_camera::with(Some(marks), || renderer.present(presenter, made));
+        // A surface has its own latency limit. The headset uses eye_flight
+        // and must never wait here, including when it repeats the last eyes.
+        #[cfg(not(target_arch = "wasm32"))]
+        if shown && presenter.is_sink() {
+            let eyes = renderer.eyes_ready() || renderer.eye_frame_skipped();
+            self.pace.submitted(renderer.context(), eyes);
+        }
+        shown
     }
 
     fn serve_captures(&mut self) {
@@ -231,4 +245,74 @@ impl FrameOwner {
             let _ = reply.send(image);
         }
     }
+}
+
+/// The window's compositor and the renderer share a queue. A busy scene can
+/// keep whole frames alive long after the mailbox has moved on. Submit one
+/// frame ahead, then wait for the previous frame outside the handoff lock
+/// before taking the newest scene. This covers both real and blended frames.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+struct FramePace {
+    previous: Option<mpsc::Receiver<()>>,
+    stalled: bool,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl FramePace {
+    fn submitted(&mut self, ctx: &gfx::GfxContext, eyes: bool) {
+        if eyes {
+            *self = Self::default();
+            return;
+        }
+        let (tx, done) = mpsc::channel();
+        ctx.queue.on_submitted_work_done(move || {
+            let _ = tx.send(());
+        });
+        let Some(previous) = self.previous.replace(done) else { return };
+        // Queue::submit itself delivers callbacks for work already finished.
+        if previous.try_recv().is_ok() {
+            self.stalled = false;
+            return;
+        }
+        let timeout = std::time::Duration::from_secs(2);
+        match gfx::readback::wait_for_callback(&ctx.device, &previous, Some(timeout)) {
+            Ok(()) => self.stalled = false,
+            Err(e) => {
+                if !self.stalled {
+                    eprintln!("display frame completion: {e}");
+                }
+                self.stalled = true;
+            }
+        }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn offscreen_display_waits_for_previous_gpu_work_and_releases_pacing_for_eyes() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let Ok(ctx) = gfx::GfxContext::headless() else { return };
+    let completed = Arc::new(AtomicUsize::new(0));
+    let mut pace = FramePace::default();
+    for frame in 0..6 {
+        ctx.queue.submit([]);
+        let count = completed.clone();
+        ctx.queue.on_submitted_work_done(move || {
+            count.fetch_add(1, Ordering::Release);
+        });
+        pace.submitted(&ctx, false);
+        assert!(!pace.stalled);
+        assert!(pace.previous.is_some());
+        assert!(completed.load(Ordering::Acquire) >= frame);
+    }
+    // A headset switch must drop the flat frame's outstanding ticket.
+    let (pending, done) = mpsc::channel();
+    pace.previous = Some(done);
+    pace.submitted(&ctx, true);
+    assert!(pending.send(()).is_err());
+    assert!(!pace.stalled && pace.previous.is_none());
+    pace.submitted(&ctx, false);
+    assert!(pace.previous.is_some());
 }
