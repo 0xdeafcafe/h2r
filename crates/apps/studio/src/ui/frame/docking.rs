@@ -1,4 +1,9 @@
-//! The frame's dock (docs/apps/studio/frame.md, "Docking"): the panels of
+                window.build(|| {
+                    super::super::library::draw(ui, app, &mut self.library, "here", true, gpu, &mut self.map_list, actions);
+                    // A window here must end on an item (the abort in
+                    // `ImGui::End()` under `dock_panel`).
+                    theme::settle_cursor(ui);
+                });//! The frame's dock (docs/apps/studio/frame.md, "Docking"): the panels of
 //! the window laid out from the tree of `app::dock`, each place with a
 //! strip of tabs, the dividers between places, the panels that float, and
 //! the drag that moves a panel by its tab.
@@ -237,7 +242,7 @@ fn panel_menu(ui: &Ui, panel: Panel) -> Option<Ask> {
     if ui.menu_item("Float") {
         return Some(Ask::Float(panel));
     }
-    if ui.menu_item("Close") {
+    if panel.closable() && ui.menu_item("Close") {
         return Some(Ask::Close(panel));
     }
     ui.separator();
@@ -451,7 +456,9 @@ impl Studio {
                         }
                     }
                 }
-                if !locked {
+                // The World has no close button: it never closes
+                // (`Panel::closable`).
+                if !locked && leaf.active.closable() {
                     ui.set_cursor_pos([strip.size[0] - theme::BAR_PAD_X - theme::control_h(), theme::STRIP_INSET_Y]);
                     closed = theme::icon_button(ui, theme::icon::CLOSE, &format!("dock-close-{}", leaf.active.id()), "Close this panel (the Workspace menu opens it again)", false);
                 }
@@ -479,7 +486,7 @@ impl Studio {
         if let Some(panel) = clicked {
             self.dock_pick(app, idx, panel);
         }
-        if closed {
+        if closed && leaf.active.closable() {
             app.frame.docks[idx].close(leaf.active);
         }
         self.dock_ask(ui, app, idx, ask);
@@ -617,7 +624,12 @@ impl Studio {
             Panel::Library => {
                 let _t = crate::perf::span("ui.here");
                 let window = pinned(ui.window("Library###here-library"), r, WindowFlags::empty());
-                window.build(|| super::super::library::draw(ui, app, &mut self.library, "here", true, gpu, &mut self.map_list, actions));
+                window.build(|| {
+                    super::super::library::draw(ui, app, &mut self.library, "here", true, gpu, &mut self.map_list, actions);
+                    // The window must end on an item, not on a cursor set
+                    // past its content (`ImGui::End()`'s check).
+                    theme::settle_cursor(ui);
+                });
             }
             Panel::Bench => {
                 let _t = crate::perf::span("ui.bench");
@@ -744,8 +756,10 @@ impl Studio {
                     );
                     ui.set_cursor_pos([title.size[0] - buttons, theme::STRIP_INSET_Y]);
                     redock = theme::icon_button(ui, theme::icon::LAYERS, &format!("dock-back-{}", f.panel.id()), "Dock this panel back into the window", false);
-                    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-                    close = theme::icon_button(ui, theme::icon::CLOSE, &format!("dock-float-close-{}", f.panel.id()), "Close this panel (the Workspace menu opens it again)", false);
+                    if f.panel.closable() {
+                        ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+                        close = theme::icon_button(ui, theme::icon::CLOSE, &format!("dock-float-close-{}", f.panel.id()), "Close this panel (the Workspace menu opens it again)", false);
+                    }
                 });
             }
             self.dock_panel(ui, app, gpu, f.panel, body, actions);

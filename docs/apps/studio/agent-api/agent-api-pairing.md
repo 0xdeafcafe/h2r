@@ -828,10 +828,12 @@ One game session per Studio instance, launched or connected locally or through a
   Reading it takes the newest frame, as `game.status` does. `world` is
   the World's `source` (`draft` outside Play and when the game asked
   for in Play failed or exited; `game` in Play), `why` no
-  new game frame comes, and `exited {code, signal, why, log, restarts}`
-  (null until the own game exits without Studio ending it) with
+  new game frame comes, and `exited {code, signal, why, log, restarts, pid,
+  report}` (null until the own game exits without Studio ending it) with
   `restarts`, as `game.status` gives them
-  ([game-view.md](../game-view.md#when-the-game-exits)). `picture` is the
+  ([game-view.md](../game-view.md#when-the-game-exits)). `game.status`
+  also gives `recovery`, the World's loading and recovery screen
+  ([game-view.md](../game-view.md#the-worlds-loading-and-recovery-screen)). `picture` is the
   World's picture as last drawn, in pixels: the `pane`, the `frame` drawn
   in it (Studio's own target outside Play, the game's frame in Play), the
   `shown` part of the frame, `pane_aspect`, `frame_aspect` and `cropped`

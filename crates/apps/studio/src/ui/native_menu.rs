@@ -408,7 +408,7 @@ impl Studio {
             Entry::Home => (true, app.frame.chain.cursor.is_none()),
             Entry::Review => (true, self.show_review),
             Entry::Chat => (true, self.console.chat_open()),
-            Entry::Dock(DockItem::Panel(p)) => (true, app.frame.docks[super::frame::panel_index(app)].is_open(p)),
+            Entry::Dock(DockItem::Panel(p)) => (p.closable(), app.frame.docks[super::frame::panel_index(app)].is_open(p)),
             Entry::Dock(_) => (true, false),
             Entry::Clip(_) | Entry::CheatSheet | Entry::Std(_) => (true, false),
         };

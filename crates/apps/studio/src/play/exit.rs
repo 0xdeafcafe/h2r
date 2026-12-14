@@ -8,9 +8,9 @@
 //!   playing (sim mounted)    ─> stop: the reason and Restart
 //! ```
 //!
-//! At rest, once the one restart is spent, the World keeps the Draft and
-//! shows the reason along its foot with Restart (`PlayUi::world_note`); no
-//! last frame is held.
+//! Once the one restart is spent, the World shows the loading and recovery
+//! screen's crash (`play::recovery`): the reason, the log's last lines, the
+//! crash report and Restart; no last frame is held.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -37,6 +37,12 @@ pub struct Exited {
     /// The log's last lines (the game's stdout and stderr), oldest first.
     pub tail: Vec<String>,
     pub log: Option<PathBuf>,
+    /// The game's pid and when it started: its crash report is looked for
+    /// by them (`play::crash_report`).
+    pub pid: Option<u32>,
+    pub since: Option<std::time::SystemTime>,
+    /// The macOS crash report of a game stopped by a signal, once found.
+    pub report: Option<super::crash_report::CrashReport>,
 }
 
 impl Exited {
@@ -62,7 +68,7 @@ impl Exited {
             Some(line) => format!("{how}: {line}"),
             None => how,
         };
-        Self { code, signal, why, tail, log: log.map(Path::to_path_buf) }
+        Self { code, signal, why, tail, log: log.map(Path::to_path_buf), ..Self::default() }
     }
 
     /// `game.status`' and `view.stats`' `exited`.
@@ -73,6 +79,8 @@ impl Exited {
             "why": self.why,
             "log": self.log,
             "restarts": restarts,
+            "pid": self.pid,
+            "report": self.report.as_ref().map(super::crash_report::CrashReport::json),
         })
     }
 
@@ -109,7 +117,7 @@ pub fn tail(text: &str, n: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(n)..].iter().map(|l| (*l).to_owned()).collect()
 }
 
-fn signal_name(s: i32) -> Option<&'static str> {
+pub(crate) fn signal_name(s: i32) -> Option<&'static str> {
     Some(match s {
         4 => "SIGILL",
         5 => "SIGTRAP",

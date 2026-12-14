@@ -17,6 +17,7 @@ pub mod auto;
 mod blockout_live;
 pub mod camera;
 pub(crate) mod display;
+pub mod crash_report;
 pub mod exit;
 pub mod figure;
 pub mod fly_out;
@@ -36,6 +37,7 @@ pub mod picture;
 pub mod session;
 pub mod playtest;
 pub mod recording_path;
+pub mod recovery;
 pub(crate) mod presence;
 pub(crate) mod collision_sync;
 pub(crate) mod raw_sync;
@@ -392,6 +394,9 @@ pub struct Play {
     /// When the launched game was spawned: one that ran [`exit::STEADY`]
     /// has its restart owed again.
     spawned_at: Option<Instant>,
+    /// When the own game that a signal stopped exited, and when its crash
+    /// report is next looked for (`play::crash_report`).
+    crash_look: Option<(Instant, Instant)>,
     /// "Halo 2 running on {level}" has been printed for the launched game.
     own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -548,6 +553,7 @@ impl Play {
             rest_due: None,
             spartan: None,
             spawned_at: None,
+            crash_look: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -1446,6 +1452,33 @@ impl Play {
         Self::back_to_map(app);
     }
 
+    /// Once a frame after the own game was stopped by a signal: its macOS
+    /// crash report is looked for every [`crash_report::LOOK_EVERY`] for
+    /// [`crash_report::LOOK_FOR`] (ReportCrash writes it a moment after
+    /// the exit), and kept on the exit for the World and `game.status`.
+    fn look_for_crash_report(&mut self, app: &mut App, now: Instant) {
+        let Some((exited_at, next)) = self.crash_look else { return };
+        if now < next {
+            return;
+        }
+        let Some(exited) = app.pairing.exited.as_mut().filter(|e| e.report.is_none()) else {
+            self.crash_look = None;
+            return;
+        };
+        let since = exited.since.unwrap_or_else(std::time::SystemTime::now);
+        let found = crash_report::reports_dir().and_then(|dir| crash_report::find(&dir, exited.pid, since));
+        if let Some(report) = found {
+            let line = format!("the game's crash report: {}", report.path.display());
+            exited.report = Some(report);
+            self.crash_look = None;
+            app.log_only(line);
+        } else if now.saturating_duration_since(exited_at) >= crash_report::LOOK_FOR {
+            self.crash_look = None;
+        } else {
+            self.crash_look = Some((exited_at, now + crash_report::LOOK_EVERY));
+        }
+    }
+
     /// Once a frame: while the World shows the Spartan's view (the game's
     /// picture on Player) his eye is kept; the frame it stops (Stop,
     /// Free or Editor picked) the editor camera is put in his
@@ -1738,9 +1771,13 @@ impl Play {
         if let Some(c) = &mut self.child
             && let Ok(Some(status)) = c.try_wait()
         {
-            let exited = exit::Exited::of(&status, self.log_path.as_deref());
+            let mut exited = exit::Exited::of(&status, self.log_path.as_deref());
+            exited.pid = Some(c.id());
+            exited.since = self.spawned_at.and_then(|t| std::time::SystemTime::now().checked_sub(now.saturating_duration_since(t)));
+            self.crash_look = exited.signal.is_some().then_some((now, now));
             self.child_exited(app, exited, now);
         }
+        self.look_for_crash_report(app, now);
         self.announce_own_game(app);
         self.follow_document(app);
         self.warm_upkeep(app, now);
@@ -2102,8 +2139,45 @@ impl Play {
         }
     }
 
+    /// What the World draws over itself now (`play::recovery`): the start
+    /// under way, the link lost or retried, the restart due or the game
+    /// that ended.
+    fn recovery(&self, app: &App) -> recovery::Recovery {
+        let now = Instant::now();
+        let link = match &self.conn {
+            Conn::Off => recovery::LinkPhase::Off,
+            Conn::Connecting => recovery::LinkPhase::Connecting,
+            Conn::Connected => recovery::LinkPhase::Connected,
+            Conn::Reconnecting { backoff, why } => recovery::LinkPhase::Reconnecting {
+                why: why.clone(),
+                elapsed: now.saturating_duration_since(backoff.since),
+            },
+            Conn::Lost(why) => recovery::LinkPhase::Lost(why.clone()),
+        };
+        let shown = app
+            .pairing
+            .picture
+            .as_ref()
+            .and_then(|p| p.frame())
+            .is_some_and(|f| self.world_cut.shows(f.present));
+        recovery::state(&recovery::Inputs {
+            level: self.own_game.as_ref().map(|(level, _)| level.as_str()),
+            exited: app.pairing.exited.as_ref(),
+            restarts: app.pairing.restarts,
+            restart_in: self.rest_due.map(|due| due.saturating_duration_since(now)),
+            start_failure: app.pairing.start_failure.as_deref(),
+            link,
+            child: self.child.is_some(),
+            since_spawn: self.spawned_at.map(|t| now.saturating_duration_since(t)),
+            paired: self.is_paired(),
+            load: self.game_load().map(|load| load.describe()),
+            shown,
+        })
+    }
+
     /// What `game.status` and `game.list` answer, read each frame.
     fn publish(&self, app: &mut App) {
+        app.pairing.recovery = self.recovery(app);
         let (state, why) = match &self.conn {
             Conn::Off => ("off", None),
             Conn::Connecting => ("connecting", None),
@@ -2215,9 +2289,8 @@ impl Play {
                 self.call(method::METHODS, Value::Null, Purpose::Capabilities);
             }
             Event::Lost(why) => {
-                if self.is_paired() {
-                    self.feedback.toast(format!("The live view stopped answering: {why}"), true, Instant::now());
-                }
+                // No toast: the World's recovery screen says it is lost,
+                // why, and how long it is retried (`play::recovery`).
                 app.pairing.possession.clear();
                 self.objects.transport_lost();
                 if matches!(self.waiting, Waiting::Spawn(_)) {
@@ -2260,7 +2333,7 @@ impl Play {
                 if let Conn::Reconnecting { why: last, .. } = &mut self.conn {
                     *last = why;
                 } else if self.reconnectable() {
-                    app.info(format!("The live view stopped answering: {why}"));
+                    app.log_only(format!("The live view stopped answering: {why}"));
                     self.conn = Conn::Reconnecting {
                         backoff: auto::Backoff::new(Instant::now()),
                         why,
@@ -2312,8 +2385,7 @@ impl Play {
         }
         self.revalidate_object_dispatch(app);
         if reconnecting && self.is_paired() {
-            self.feedback.toast("The live view is back".into(), false, Instant::now());
-            app.info("The live view is back");
+            app.log_only("The live view is back");
         }
     }
 

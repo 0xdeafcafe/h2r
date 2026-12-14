@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
 Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel (GV2: the ring's picture of the session's game, `game.status`, `game.snapshot`), the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, F5 through `game.play`), the one session resolver ("The one session"), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). Pop out is built: the panel moves into Studio's Game window and snaps back (`game.placement`; "Pop out").
-Code: built in `crates/extensions/agent/src/picture.rs`, `crates/extensions/agent-proto/src/picture.rs` and `picture_surface.rs` (the frame feed, `render.picture`, and its shared surfaces), `crates/apps/app/src/picture.rs` and `crates/platform/gfx/src/surface.rs` (the game's surface copy, `SharedSurface`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the surface and ring reader), `src/viewport/picture_marks.rs` (the captions over the picture), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`edit`, the World's backdrop) and `viewport.rs` (`ViewportView::draw`, `pick_click`, `gizmo_action`).
+Code: built in `crates/extensions/agent/src/picture.rs`, `crates/extensions/agent-proto/src/picture.rs` and `picture_surface.rs` (the frame feed, `render.picture`, and its shared surfaces), `crates/apps/app/src/picture.rs` and `crates/platform/gfx/src/surface.rs` (the game's surface copy, `SharedSurface`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the surface and ring reader), `src/viewport/picture_marks.rs` (the captions over the picture), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/recovery.rs`, `src/play/crash_report.rs` and `src/ui/play/recovery.rs` (the World's loading and recovery screen), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`edit`, the World's backdrop) and `viewport.rs` (`ViewportView::draw`, `pick_click`, `gizmo_action`).
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -667,10 +667,53 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 
 | Part | What |
 |---|---|
-| The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines |
-| The World | The reason while a restart is due, or a centred explanation with **Restart** after a failure (`PlayUi::world_note`, [frame.md](frame.md#one-world)) |
+| The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines. A crash report found later adds `the game's crash report: <path>` |
+| The World | the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, then the crash with its log, its crash report and **Restart** |
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart** clears the count |
-| The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts}` and `restarts` |
+| The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2-editor-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
+| The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
+
+### The World's loading and recovery screen
+
+While the World asks for the game and has no picture of the level, it
+draws one screen over itself for the state the game is in
+(`play/recovery.rs`, `recovery::state`, a pure function of what `Play`
+holds; `Play::publish` keeps it in `app.pairing.recovery` once a frame,
+`ui/play/recovery.rs` draws it from `PlayUi::world_note`). No toast says
+the link was lost or is back: the screen does, and the Log keeps one line
+of each.
+
+```
+restart due (rest_due)          ─> restarting
+exited, no game, not paired     ─> crashed
+start failed (game up or not)   ─> failed
+link retried                    ─> reconnecting
+link given up                   ─> lost
+own game up, no picture yet     ─> starting
+otherwise                       ─> none (the picture, or the idle card)
+```
+
+| State | The screen |
+|---|---|
+| starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>` |
+| restarting | `The game stopped. Restarting…`, why it ended, `Restart <n> of <exit::MAX_RESTARTS>, <exit::BACKOFF> after the exit; starting in <t>` |
+| reconnecting | `The live view stopped answering`, why (`Broken pipe`), how long it has been retried and when Studio gives up (30 s, `auto::Backoff`) |
+| lost | `The live view was lost`, why, **Restart** |
+| crashed | `The game crashed` (a signal) or `The game stopped` (a code), `Stopped by signal 11 (SIGSEGV)` or `Exited with code 101`, why, the restarts spent; **Restart**, **Copy log** (the reason, the log's last lines, its path and the crash report's frames: `console::copy_text`), **Open log**, **Open crash report**; the log's last 10 lines and the crash report's name, exception and top 8 frames |
+| failed | `Live World couldn't start` and why, **Restart** |
+
+**Restart** is `Play::retry_rest` (it clears the count and the exit and
+starts the open level at rest), off while a game runs or the session may
+not replace the map. `game.status`' `recovery` is the same state:
+`{state: none|starting|restarting|reconnecting|lost|crashed|failed, ...}`
+with `starting {level, step, steps, elapsed_ms, slow, load}`, `restarting
+{why, restarts, max_restarts, backoff_ms, due_in_ms}`, `reconnecting {why,
+elapsed_ms, gives_up_in_ms}`, `lost` and `failed` `{why}`, `crashed {why,
+code, signal, restarts, max_restarts, gave_up, log, tail, report}`. Tests:
+`studio::play::recovery::tests`, `studio::play::crash_report::tests`,
+`studio::ui::play::recovery::tests`,
+`studio::api::tests::game_tests::status_reports_the_worlds_recovery_screen`,
+`studio::play::feedback::tests::link_loss_and_return_raise_no_toast_and_the_world_says_it_is_reconnecting`.
 
 ### Play and the warm game
 
