@@ -4,6 +4,7 @@ For translated first-person parts under Dynamic, `surface_fog::first_person`
 scales the combined opaque light in linear space. This includes the
 accumulation texture and reflections. The night hemisphere sets the tint
 at night. The auxiliary projection receives no world fog or shadow lookup.
+
 Retail, the HUD and separate emissive passes keep their own inputs.
 
 Status: The Rust game frame gathers each local player's pose and submits
