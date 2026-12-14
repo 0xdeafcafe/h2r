@@ -88,6 +88,10 @@ A converted weapon carries the cone in `+0x208..+0x218`: Halo 1 by offset
 (`h1_objects::arsenal::WEAPON_WORDS`), Halo 3 by name (`WEAPON_FIELDS`:
 `autoaim_*`, `deviation_angle`, and its `magnetism_*` as `aim_magnetism_*`).
 
+The red reticle is the HUD's input `0x12` (autoaimed). Halo 2's crosshairs
+read it; converted Halo 1 and Halo 3 crosshairs are marked by the build to
+follow it ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md#target-reticles)).
+
 ## What each level changes
 
 Each value is retail times the factor, capped, and never below retail:

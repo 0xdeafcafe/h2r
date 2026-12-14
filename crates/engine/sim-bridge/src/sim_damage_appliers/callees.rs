@@ -23,7 +23,7 @@
 //! | `d5bc0` effect scale | `ecx`, `edx`; stack: two words | `xmm0` |
 //! | `d5d20` norm | `eax` victim; stack: a word | `xmm0` |
 //! | `daaa0` section effect | stack: information, victim, owner, index, amount, frame | none |
-//! | `c9e70` unit report | stack: victim, frame flags, record, report | none |
+//! | `c9e70` unit report | ebx: report, stack: victim, frame flags, record, report | none |
 //! | `119280` special report | `eax` victim; stack: frame flags | none |
 //! | `d05c0` child step | `esi` iterator | `eax` |
 //! | `1df560` team test | `ecx`, `esi` (high halves as retail left them) | `al` |
@@ -184,7 +184,7 @@ impl ScaleHost for Rt {
 
 impl ReportHost for Rt {
     async fn unit_report(&mut self, victim: Datum, flags: u32, record: u32, report: u32) {
-        let c = GuestCall::new(UNIT_REPORT).args([victim.raw(), flags, record, report]);
+        let c = GuestCall::new(UNIT_REPORT).ebx(report).args([victim.raw(), flags, record, report]);
         self.go("damage report unit c9e70", c).await;
     }
 

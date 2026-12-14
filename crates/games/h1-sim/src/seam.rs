@@ -113,6 +113,10 @@ impl MovementStep for Halo1Movement {
         format == TagFormat::Halo1
     }
 
+    fn vehicle_requires_native(&self) -> bool {
+        true
+    }
+
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step {
         let tick = match kind {
             Kind::Biped => biped_tick(object, host),

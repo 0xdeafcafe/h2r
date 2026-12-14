@@ -1049,7 +1049,7 @@ pub struct Extras {
     /// ([`water::RIPPLE_VECTOR`]) for the renderer to read; `None`: the
     /// shader has the one vector.
     pub ripples: Option<WaterRipples>,
-    /// Independent transforms of the four masked-wave texture stages.
+    /// Independent transforms of the masked wave and flowing water stages.
     pub wave_uvs: Option<Box<program::force_field::FourUvs>>,
 }
 
@@ -1163,7 +1163,7 @@ impl Library {
     /// Whether the base has `layout`'s stem and every default bitmap it
     /// needs.
     pub fn has(&self, layout: &Layout) -> bool {
-        if layout.stem == program::waves::WAVES.stem {
+        if program::waves::handles(layout) {
             return true;
         }
         if layout.stem == program::glass::CLEAR.stem {
@@ -1362,8 +1362,8 @@ impl Library {
         maps: &HashMap<Role, Bound>,
         extras: &Extras,
     ) -> Result<Block> {
-        if layout.stem == program::waves::WAVES.stem {
-            let stem = program::waves::install(set)?;
+        if program::waves::handles(layout) {
+            let stem = program::waves::install(set, layout)?;
             let record = self.record_on_stem(layout, maps, extras, stem)?;
             return defs::to_built(shad_def(), &record, &mut |_| None)
                 .map_err(|e| Error::Textures(format!("shad: {e}")));
@@ -2071,7 +2071,7 @@ pub const SENV_MICRO: usize = environment::MICRO;
 /// - `senv`: [`TEX_BUMP`], or [`TEX_BUMP_ALPHA_TEST`] with flags bit 0;
 ///   base, detail and bump maps with their scales
 ///   ([`crate::textures::h1_maps_of`], [`crate::textures::h1_scales_of`]);
-///   a bump map is kept only when it is palettized bump (format 17).
+///   keeps P8 bumps and the aligned ARGB normals of PC cut-outs.
 /// - `soso`: [`TEX_BUMP_ENV`] with its base and detail maps and its
 ///   reflection (`soso_reflection`) when it has one, else [`TEX_BUMP`],
 ///   or [`TEX_BUMP_ALPHA_TEST`] when its base is cut out
@@ -2092,7 +2092,8 @@ pub const SENV_MICRO: usize = environment::MICRO;
 /// - `schi`, `scex` additive with maps multiplied together
 ///   ([`multiply_chain`]): [`TWO_ADD_CLOUDS`] (two maps, one scrolling,
 ///   the rest folded into the tint), falling back to [`ONE_ADD_ILLUM`].
-/// - Two masked waves with colour detail use the four UV sets of [program::waves].
+/// - Masked waves with colour detail and alpha-blended Chicago water keep
+///   their separate moving samples through [program::waves].
 /// - An additive `sotr` whose only stage multiplies two textures
 ///   ([`generic_product`]) uses [`TWO_ADD_CLOUDS`] with both maps.
 /// - `sotr` additive and one of Halo 1's plasma programs ([`is_plasma`]):
@@ -2298,7 +2299,13 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
                     |bm| {
                         bm.images
                             .first()
-                            .is_some_and(|i| i.format.raw() == crate::textures::P8_BUMP)
+                            .is_some_and(|i| {
+                                i.format.raw() == crate::textures::P8_BUMP
+                                    || (group == "senv"
+                                        && alpha_tested
+                                        && s.bump == 1.0
+                                        && i.format == h1_map::bitmap::PixelFormat::A8R8G8B8)
+                            })
                     },
                 )
             {
@@ -2459,7 +2466,7 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
             })
         }
         "schi" | "scex" | "sotr" => {
-            if group == "sotr" && let Some(waves) = program::waves::read(h1, tag).ok()? {
+            if let Some(waves) = program::waves::read(h1, tag).ok()? {
                 return Some(waves);
             }
             let s = crate::sky_shaders::read_h1(h1, tag.id)?;
@@ -3599,6 +3606,8 @@ pub enum Derive {
     /// A flat bump cut out where the bitmap's alpha is under a half
     /// (`h1_assets::bitmaps::mask::convert_cutout_bump`).
     CutoutBump,
+    /// Colour or normal with the paired bitmap's cut-out in alpha.
+    CutoutMask(h1_map::TagId),
     /// The bitmap with half its own alpha, an `senv` base's reflection
     /// mask on [`TEX_BUMP_ENV`]
     /// (`h1_assets::bitmaps::mask::convert_half_alpha`).
@@ -3638,7 +3647,9 @@ pub struct Binding {
 ///   [`Derive::Brightest`].
 /// - [`Role::ChangeColour`]: [`Derive::ChangeColour`] in the slot of the
 ///   `soso`'s change colour ([`soso_change_colour`]).
-/// - A `soso` on [`TEX_BUMP_ALPHA_TEST`] with no bump map: the base again
+/// - A cut-out `senv` with an aligned ARGB normal takes its cut-out
+///   from the base if it stores alpha, otherwise from the normal.
+/// - A shader on [`TEX_BUMP_ALPHA_TEST`] with no bump map: the base again
 ///   as [`Role::Bump`], [`Derive::CutoutBump`]. The stem's depth and
 ///   shadow passes kill by the bump map's alpha (slot 0), not the base's;
 ///   the default bump is opaque.
@@ -3664,16 +3675,33 @@ pub fn bindings(h1: &h1_map::H1Map, tag: &h1_map::Tag, s: &H1Shader) -> (Vec<Bin
             Binding { role, map, derive }
         })
         .collect();
-    if soso
+    if (soso || senv)
         && s.layout.stem == TEX_BUMP_ALPHA_TEST.stem
-        && !out.iter().any(|b| b.role == Role::Bump)
         && let Some(base) = out.iter().find(|b| b.role == Role::Base).copied()
     {
-        out.push(Binding {
-            role: Role::Bump,
-            map: base.map,
-            derive: Derive::CutoutBump,
-        });
+        if let Some(bump) = out.iter().find(|b| b.role == Role::Bump).copied() {
+            // Timberland's perimeter trees have opaque DXT1 colour and
+            // the silhouette in their ARGB normal. The ladder already
+            // has colour alpha. P8 bumps keep their own palette cut-out.
+            if senv && bump.map.scale == base.map.scale && h1_has_alpha(h1, bump.map.bitmap) {
+                let mask = if h1_has_alpha(h1, base.map.bitmap) {
+                    base.map.bitmap
+                } else {
+                    bump.map.bitmap
+                };
+                for b in &mut out {
+                    if b.role == Role::Bump || (b.role == Role::Base && mask != base.map.bitmap) {
+                        b.derive = Derive::CutoutMask(mask);
+                    }
+                }
+            }
+        } else {
+            out.push(Binding {
+                role: Role::Bump,
+                map: base.map,
+                derive: Derive::CutoutBump,
+            });
+        }
     }
     let mut extras = s.extras.clone();
     extras.cinematic_reflection = soso && env;
@@ -3845,7 +3873,7 @@ pub fn to_store(
         return Err(ctx.fail(tag, unsupported_definition(ctx.map, tag)));
     };
     if s.layout.stem == program::glass::CLEAR.stem
-        || s.layout.stem == program::waves::WAVES.stem
+        || program::waves::handles(s.layout)
         || uses_detail_program(s.layout, &s.extras)
         || s.extras.illumination.is_some()
     {
@@ -5345,22 +5373,27 @@ mod tests {
         );
     }
 
-    /// An environment shader has no multipurpose map: no cut-out bump is
-    /// added to it, and its base is derived only on the reflection stem
-    /// (half its alpha, [`Derive::HalfAlpha`]).
+    /// Reflections halve the base's mask. A cut-out without its own
+    /// normal still needs coverage in the depth and shadow slot.
     #[test]
-    fn only_a_model_shader_takes_derived_maps() {
+    fn environment_masks_follow_the_selected_template() {
         let (map, base, _) = soso_map(0);
         let tag = map
             .find(h1_map::Group::new(b"senv"), "levels\\test\\tiny\\shaders\\floor")
             .unwrap()
             .clone();
         let b = |bitmap| H1Bound { bitmap, scale: [1.0, 1.0] };
-        for layout in [&TEX_BUMP_ENV, &TEX_BUMP_ALPHA_TEST] {
+        for (layout, want) in [
+            (&TEX_BUMP_ENV, vec![(Role::Base, base, Derive::HalfAlpha)]),
+            (&TEX_BUMP, vec![(Role::Base, base, Derive::Plain)]),
+            (&TEX_BUMP_ALPHA_TEST, vec![
+                (Role::Base, base, Derive::Plain),
+                (Role::Bump, base, Derive::CutoutBump),
+            ]),
+        ] {
             let s = model_shader(layout, vec![(Role::Base, b(base))], Extras::default());
             let (got, extras) = bindings(&map, &tag, &s);
-            let want = if layout.stem == TEX_BUMP_ENV.stem { Derive::HalfAlpha } else { Derive::Plain };
-            assert_eq!(derives(&got), vec![(Role::Base, base, want)], "{}", layout.stem);
+            assert_eq!(derives(&got), want, "{}", layout.stem);
             assert!(!extras.cinematic_reflection);
         }
     }
@@ -5378,6 +5411,10 @@ mod tests {
         assert_eq!(derived_part(&map, Derive::Brightest(1.329)).as_deref(), Some("brightness_1329"));
         assert_eq!(derived_part(&map, Derive::ChangeColour(2)).as_deref(), Some("change_color_2"));
         assert_eq!(derived_part(&map, Derive::CutoutBump).as_deref(), Some("alpha_test_bump"));
+        assert_eq!(
+            derived_part(&map, Derive::CutoutMask(multipurpose)).as_deref(),
+            Some("cutout_gun multipurpose")
+        );
     }
 
     /// A glass draws its diffuse map (`+0x158`, at its own scale) as the

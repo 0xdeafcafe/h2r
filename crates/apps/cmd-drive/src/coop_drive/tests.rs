@@ -927,3 +927,14 @@ fn the_unnamed_live_menu_is_learnt_after_the_players_screen() {
     assert!(p[..p.len() - 1].iter().all(|b| *b == "down"), "{p:?}");
     assert_eq!(p.len() as u32, COOP_ROW + 1, "{p:?}");
 }
+
+/// The main menu came back on Xbox Live (row 1, run 20261214-160933): UP
+/// to Campaign before A, not A on Xbox Live.
+#[test]
+fn the_pick_starts_from_the_main_menus_remembered_row() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] }).with_target(Some(target(0, 1)));
+    d.line(0, "Alpha", "coop-live: lobby mode 4294967295");
+    d.line(10, "Alpha", "ui: screen none (slot 4: window 5 active 0x84539070 pending 0x0 list [0x1/0xe16e0001]; slot 0: no window)");
+    let mut t = 0;
+    assert_eq!(presses(&mut d, &mut t, 5000), ["up", "a"]);
+}

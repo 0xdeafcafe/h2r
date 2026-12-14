@@ -1,7 +1,6 @@
 use super::*;
-use map::FourCC;
 use tags::defs::{default_record, encode};
-use tags::repo::{Region, TagKey, TagSource};
+use tags::repo::{Node, Region, TagSource};
 
 fn graph() -> TagKey {
     TagKey::new(
@@ -12,6 +11,145 @@ fn graph() -> TagKey {
 
 fn text(label: &str) -> Val {
     Val::String(Str::Text(label.into()))
+}
+
+#[test]
+fn multiplayer_riders_use_both_players_and_the_resolved_vehicle_lists() {
+    let key = |group, name: &str| TagKey::new(FourCC(group), name);
+    let globals = key(*b"matg", "globals");
+    let scenario = key(*b"scnr", "level");
+    let universal = key(*b"mulg", "multiplayer");
+    let collection = key(*b"vehc", "collection");
+    let spartan = key(*b"bipd", r"halo3\mp_player");
+    let elite = key(*b"bipd", r"halo3\mp_elite");
+    let placed = key(*b"vehi", "placed");
+    let listed = key(*b"vehi", "listed");
+    let spawned = key(*b"vehi", "spawned");
+    let model = key(*b"hlmt", "hull");
+    let turret = key(*b"vehi", "turret");
+    let node = |fields| Node {
+        fields,
+        ..Default::default()
+    };
+    let mut reps = node(vec![
+        (0xb4, Value::Ref(key(*b"bipd", r"halo3\campaign"))),
+        (2 * 0xbc + 0xb4, Value::Ref(spartan.clone())),
+        (3 * 0xbc + 0xb4, Value::Ref(elite.clone())),
+    ]);
+    reps.size = 0xbc;
+    reps.count = 4;
+    let mut tags = BTreeMap::from([
+        (
+            globals.clone(),
+            vec![
+                node(vec![
+                    (0x138, Value::Block(1)),
+                    (0x16c, Value::Ref(universal.clone())),
+                ]),
+                reps,
+            ],
+        ),
+        (
+            scenario.clone(),
+            vec![node(vec![
+                (4, Value::Ref(placed.clone())),
+                (12, Value::Ref(collection.clone())),
+            ])],
+        ),
+        (universal, vec![node(vec![(4, Value::Ref(listed.clone()))])]),
+        (
+            model.clone(),
+            vec![node(vec![(4, Value::Ref(turret.clone()))])],
+        ),
+        (
+            collection,
+            vec![node(vec![
+                (4, Value::Ref(spawned.clone())),
+                (12, Value::Ref(placed.clone())),
+            ])],
+        ),
+    ]);
+    for (vehicle, name) in [
+        (placed.clone(), "driver"),
+        (listed, "pilot"),
+        (turret, "gunner"),
+        (spawned, "passenger"),
+    ] {
+        let mut seat = node(vec![
+            (4, Value::String(name.into())),
+            (8, Value::String("marker".into())),
+        ]);
+        seat.size = 0xb4;
+        seat.count = 1;
+        tags.insert(vehicle, vec![node(vec![(0x1c8, Value::Block(1))]), seat]);
+    }
+    tags.get_mut(&placed).unwrap()[0]
+        .fields
+        .insert(0, (0x38, Value::Ref(model)));
+    let (players, labels) = multiplayer(&globals, &scenario, |key| {
+        let nodes = tags.remove(key).expect("each resolved source read once");
+        Ok(Some(LooseTag {
+            key: key.clone(),
+            body: Body::Tree(Tree {
+                nodes,
+                ..Default::default()
+            }),
+        }))
+    })
+    .unwrap();
+    assert!(tags.is_empty());
+    assert_eq!(players, BTreeSet::from([spartan, elite]));
+    assert_eq!(
+        labels,
+        BTreeSet::from([
+            "driver".into(),
+            "gunner".into(),
+            "passenger".into(),
+            "pilot".into()
+        ])
+    );
+}
+
+#[test]
+#[ignore = "reads imported Halo 3 Guardian and vehicle maps under H2_TAGS"]
+fn multiplayer_rider_recovers_warthog_entry_from_another_map() {
+    let root = std::path::PathBuf::from(std::env::var_os("H2_TAGS").unwrap());
+    let mut repo = TagRepo::open(&root).unwrap();
+    let level = level_store::LevelEntry::read_in(Game::Halo3, &root, "guardian")
+        .unwrap()
+        .unwrap();
+    let mut tag = level_store::View::new(&mut repo, &level.variants)
+        .read(&graph())
+        .unwrap()
+        .unwrap();
+    let def = def_of(tag.key.group).unwrap();
+    let wanted = BTreeSet::from(["warthog_d".into(), "warthog_p".into(), "warthog_g".into()]);
+    assert!(!labels(tag.tree().unwrap(), 0x34, 0).any(|s| s == "warthog_d"));
+    complete(&root, &mut tag, wanted.clone()).unwrap();
+    let build = decode(def, &tag).unwrap();
+    for name in wanted {
+        let mode = block(&build, "modes")
+            .unwrap()
+            .iter()
+            .find(|r| r.get("name") == Some(&text(&name)))
+            .unwrap_or_else(|| panic!("missing {name}"));
+        let enters = block(mode, "classes")
+            .unwrap()
+            .iter()
+            .flat_map(|class| block(class, "types").unwrap())
+            .flat_map(|ty| block(ty, "actions").unwrap())
+            .any(|a| {
+                let Some(Val::Int(i)) = a.get("animation_index") else {
+                    return false;
+                };
+                let Some(clip) = block(&build, "animations").unwrap().get(*i as usize) else {
+                    return false;
+                };
+                a.get("name") == Some(&text("enter"))
+                    && clip.get("name") == Some(&text(&format!("{name}:enter")))
+            });
+        assert!(enters, "{name} lacks a playable enter action");
+    }
 }
 
 #[test]

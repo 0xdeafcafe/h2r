@@ -135,7 +135,13 @@ The regions and windows are then listed as `0x001730a0` and `0x00172ee0` list th
 
 #### Limits
 
-Every pool and list has the guest's size. When one is full, Rust drops what the guest drops, in the guest's order, and the flood still answers. `0x00173130` does not read the walk's answer.
+The table gives the guest's sizes. When a pool is full, Rust drops what the guest drops in the guest's order, and the flood still answers.
+
+`render_bridge::scene_step::gather_limits` sizes the native game view's
+portal pools from the final gather lens. Widescreen projection, a wider
+field of view and headset margins can bring more portals into view.
+`flood::Limits::for_window` rounds the tangent area up to a multiple of
+the 4:3, 70° view, from 1 to 16, with at most 512 regions.
 
 | Limit | Size | When it is full |
 |---|---|---|
@@ -147,7 +153,7 @@ Every pool and list has the guest's size. When one is full, Rust drops what the 
 | Regions (`0x00172ee0`) | 128 | the first cluster past it ends the listing, so later clusters get neither region nor windows |
 | Windows (`0x00172ee0`) | 512 | any node met with 512 slots taken ends the listing. A cluster new to the list still gets its region first. A window whose rectangle makes no frustum takes a slot all the same |
 
-One flood makes at most 256 windows, so only a light's faces, which share the lists, reach 512.
+At the guest sizes one flood makes at most 256 windows, so only a light's faces, which share the lists, reach 512.
 
 The three values the guest's code reads from its data are read from the running image each frame (`guest::tuning`), never committed: the straddle distance (`0x0045e060`, a double), the widening (`0x0045dfa0`) and the merge factor (`0x0043ff08`).
 
