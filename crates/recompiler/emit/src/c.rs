@@ -929,8 +929,8 @@ impl Emitter<'_> {
                             let name = reg_name(r);
                             if self.home & (1 << r.index()) != 0 { name.to_string() } else { format!("cpu->{name}") }
                         });
-                        self.line(1, format!("H2_SPAN(sp_{:08x}, (uint32_t)({base} + {:#x}u), {}u, {}u);",
-                            insn.pc, span.start, span.len, span.rights));
+                        self.line(1, format!("{}(sp_{:08x}, (uint32_t)({base} + {:#x}u), {}u, {}u);",
+                            span.prefix, insn.pc, span.start, span.len, span.rights));
                         self.span = Some((insn.pc, span));
                     }
                 self.insn(insn, last);
@@ -1194,7 +1194,7 @@ impl Emitter<'_> {
                     let args = format!("{}, {}, t{}, {pc:#x}u, {a}", ty(w), w.bytes(), dst.id);
                     if let Some((start, group)) = &mut self.span {
                         let off = group.offsets.pop_front().expect("group covers this load");
-                        let call = format!("H2_SPAN_LD(sp_{start:08x}, {off}u, {args});");
+                        let call = format!("{}_LD(sp_{start:08x}, {off}u, {args});", group.prefix);
                         self.line(d, call);
                     } else {
                         let m = if self.in_repeat { "H2_LDR" } else { "H2_LD" };
@@ -1207,7 +1207,7 @@ impl Emitter<'_> {
                     let args = format!("{}, {}, {pc:#x}u, {a}, {}", ty(w), w.bytes(), val(value));
                     if let Some((start, group)) = &mut self.span {
                         let off = group.offsets.pop_front().expect("group covers this store");
-                        let call = format!("H2_SPAN_ST(sp_{start:08x}, {off}u, {args});");
+                        let call = format!("{}_ST(sp_{start:08x}, {off}u, {args});", group.prefix);
                         self.line(d, call);
                     } else {
                         let m = if self.in_repeat { "H2_STR" } else { "H2_ST" };

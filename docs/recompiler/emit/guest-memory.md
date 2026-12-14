@@ -49,6 +49,16 @@ gate held marks it wanted; the handler gives way at its next loop header.
 Stores set physical dirty bits (`dirty_lo`, `dirty_hi`) so write watches
 see them, and the hold remembers the last page it marked.
 
+In the paged model, `c/span.rs` groups three or more straight-line
+accesses with one unchanged base and constant offsets. `H2_SPAN` in
+`h2gen.h` checks the whole range and the combined permissions once under
+the gate. A watched group with a store marks the physical page once.
+Each instruction still executes and charges its own access. A page
+crossing or failed check retries each site in order through
+`h2_span_retry`, so earlier writes and the faulting PC are preserved.
+The per-site diagnostic builds keep individual checks. The flat span
+model also groups pairs.
+
 `REP MOVS` that the emitter recognises, flat and without segment override,
 copies in page-bounded `memmove` chunks under the same gate
 (`h2_fast_movs` in `crates/recompiler/emit/c/h2fastmem.h`; `crates/recompiler/emit/tests/fast_copy.rs`). Both spans

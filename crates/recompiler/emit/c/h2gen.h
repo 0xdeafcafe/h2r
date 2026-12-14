@@ -793,11 +793,71 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
 
 /* The emitter proved each member uses the same base plus its literal
  * displacement. No selector, gate drop or host call occurs inside a
- * successful group. On rejection, each site runs in order with its own
- * PC, MMIO and fault semantics. Taking the gate alone has no guest effect.
- * Only the opt-in span image groups; the paged and flat models run each
- * site as it is. */
-#if H2_FLAT_SPAN && H2_FASTMEM
+ * successful group. A rejected group still executes each access separately
+ * at its original PC, including MMIO and the first fault. */
+#if H2_FASTMEM && !H2_FLAT_ && !H2_FLAT_SPAN && !H2_COLD_STATS && !defined(H2_FLAT_STATS_OWNER)
+static __attribute__((noinline, unused)) H2_PRESERVE uint8_t *
+h2_begin_paged_span(H2FastAccess *f, H2Gate *g, uint32_t addr, uint32_t size, uint32_t rights) {
+    if (!size || size > 4096u - (addr & 4095u)) return NULL;
+    if (!g->held && f) h2_gate_adopt(g, h2_gate_try(f));
+    if (!g->held) return NULL;
+    H2FastPage page = g->data->pages[addr >> 12];
+    if ((page.permissions & rights) != rights || page.physical > H2_RAM_SIZE - 4096u) return NULL;
+    if ((rights & 2u) && (g->data->watching & 1u) && page.physical != g->dirtied) {
+        h2_mark_dirty(g->data, page.physical);
+        g->dirtied = page.physical;
+    }
+    return g->data->ram + page.physical + (addr & 4095u);
+}
+
+/* A span may cross a page even when its members do not. Retry each
+ * member under the same gate before taking the ordinary cold path. */
+static H2_COLD H2_PRESERVE uint32_t
+h2_span_retry(ExecCtxOpaque *ctx, H2FastAccess *f, H2Gate *g, uint32_t pc,
+              uint32_t addr, uint32_t width, int write, uint8_t *buf) {
+    H2FastPage page;
+    uint8_t *host;
+    H2Cold c;
+    H2_HELD_TRY(f, *g, addr, width, write, page, host, slow);
+    if (write) h2_copy_width(host, buf, width);
+    else h2_copy_width(buf, host, width);
+    return 0;
+slow:
+    c = h2_access_cold(ctx, f, g->held, pc, addr, width, write, buf);
+    h2_gate_adopt(g, c.held);
+    return c.status;
+}
+#define H2_SPAN(name, addr, n, rw) \
+    uint8_t *const name = h2_begin_paged_span(h2_mem_, &h2g_, (addr), (n), (rw))
+#define H2_SPAN_LD(span, off, T, n, dst, pc, addr) \
+    T dst = 0; \
+    do { \
+        H2_ACC_ONE(); \
+        if (span) { \
+            H2_FAST_CHARGE(h2_mem_); \
+            memcpy(&dst, (span) + (off), (n)); \
+        } else { \
+            uint8_t b_[16]; \
+            uint32_t s_ = h2_span_retry(ctx, h2_mem_, &h2g_, (pc), (addr), (n), 0, b_); \
+            if (s_) { H2_FAULT_EVENT(pc, s_); } \
+            memcpy(&dst, b_, (n)); \
+        } \
+    } while (0)
+#define H2_SPAN_ST(span, off, T, n, pc, addr, value) \
+    do { \
+        T v_ = (value); \
+        H2_ACC_ONE(); \
+        if (span) { \
+            H2_FAST_CHARGE(h2_mem_); \
+            memcpy((span) + (off), &v_, (n)); \
+        } else { \
+            uint8_t b_[16]; \
+            memcpy(b_, &v_, (n)); \
+            uint32_t s_ = h2_span_retry(ctx, h2_mem_, &h2g_, (pc), (addr), (n), 1, b_); \
+            if (s_) { H2_FAULT_EVENT(pc, s_); } \
+        } \
+    } while (0)
+#elif H2_FLAT_SPAN && H2_FASTMEM
 #define H2_SPAN(name, addr, n, rw)                                              \
     uint8_t *const name = h2_begin_span(h2_mem_, &h2g_, (addr), (n), (rw))
 #define H2_SPAN_LD(span, off, T, n, dst, pc, addr)                              \
@@ -819,6 +879,18 @@ static inline uint32_t h2i_sse_cvttps2pi(CpuAbi *cpu, uint64_t a, uint64_t *out)
 #define H2_SPAN(name, addr, n, rw) ((void)0)
 #define H2_SPAN_LD(span, off, T, n, dst, pc, addr) H2_LD(T, n, dst, pc, addr)
 #define H2_SPAN_ST(span, off, T, n, pc, addr, value) H2_ST(T, n, pc, addr, value)
+#endif
+
+/* For two sites the paged probe can cost more than the checks it saves.
+ * The flat span model retains its existing two-site groups. */
+#if H2_FLAT_SPAN && H2_FASTMEM
+#define H2_PAIR H2_SPAN
+#define H2_PAIR_LD H2_SPAN_LD
+#define H2_PAIR_ST H2_SPAN_ST
+#else
+#define H2_PAIR(name, addr, n, rw) ((void)0)
+#define H2_PAIR_LD(span, off, T, n, dst, pc, addr) H2_LD(T, n, dst, pc, addr)
+#define H2_PAIR_ST(span, off, T, n, pc, addr, value) H2_ST(T, n, pc, addr, value)
 #endif
 
 /* Locals to CpuAbi and back, around a runtime call that reads and writes
