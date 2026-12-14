@@ -139,8 +139,9 @@ The data root (`/data`) is `hostfs`'s file system. When the worker can open
 two origin private files, `h2-data.pack` and `h2-data.index`, as sync access
 handles (`openDataFiles` in `gameWorker.ts`), it calls `h2rt_data_open` and
 the runtime installs a `hostfs::PackFs` over them (`src/data_root.rs`,
-[hostfs.md](../../formats/hostfs/hostfs.md), "The pack"). The import's work
-is then kept between visits: `h2rt_halo1_import` syncs the pack and index
+[hostfs.md](../../formats/hostfs/hostfs.md), "The pack").
+
+The import's work is then kept between visits: `h2rt_halo1_import` syncs the pack and index
 when it ends, even when it stopped on an error. A visit says on the hint line
 what it found (`describe_opened`: files and MB kept, MB unused, or a damaged
 index it started again from) and what it skipped: Halo 2's tags kept (the
