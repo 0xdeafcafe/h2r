@@ -213,10 +213,14 @@ async fn build_poses(
     objects: &Mutex<sim_objects::ObjectTable>,
 ) -> Result<usize, guest_layout::entry::EntryError> {
     let _poses = timeline::sim_loop::work("poses");
-    cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    {
+        let _t = engine::seam_static!("tick poses scatter", "poses", "").time();
+        cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    }
     let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
     engine::tick_poses::preload_overlays(cx, sim_tick::GUEST_RESERVE).await?;
     if built > 0 {
+        let _t = engine::seam_static!("tick poses import", "poses", "").time();
         cx.write(|m| crate::world::import_object_table_watched(m, objects));
     }
     Ok(built)
@@ -494,6 +498,7 @@ impl Feature for TickDriver {
         sim_objects::table::SHARE_TREE_HEAD.store(b.switches().implementation("sim.tick-trees", false), std::sync::atomic::Ordering::Relaxed);
         sim_players::REUSE_VIEW_INPUTS.store(b.switches().implementation("sim.tick-views", false), std::sync::atomic::Ordering::Relaxed);
         GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
+        engine::tick_poses::NATIVE_RENDER_ONLY.store(b.switches().implementation("sim.tick-poses", true), std::sync::atomic::Ordering::Relaxed);
         crate::physics_store::WATCH_HEAP.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;

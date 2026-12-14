@@ -42,7 +42,7 @@ pub struct Switch {
 
 /// The most rows the table may hold. Raise it only with a reason in the
 /// commit; lower it when a switch goes.
-pub const BUDGET: usize = 28;
+pub const BUDGET: usize = 29;
 
 use Initial::{Group, Off, On};
 
@@ -104,6 +104,7 @@ pub const TABLE: &[Switch] = &[
     sw("impl.sim.tick-trees", Off, "sim", "2026-12-14", EXACT),
     sw("impl.sim.tick-views", Off, "sim", "2026-12-14", EXACT),
     sw("impl.sim.tick-heap", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.tick-poses", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-bsp", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-journal", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-alias", On, "sim", "2026-11-22",
