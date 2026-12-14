@@ -262,17 +262,17 @@ The Director's session may also call `director.terrain` with `apply` on its own 
 
 `director.terrain {spec, prefix?, apply?}` (`director/terrain.rs`, `api/director.rs`) turns a small spec into live terrain patches ([`world.patch.set`](../../extensions/agent/agent-api-edit.md#live-terrain-patches)) so the Director can lay out a place. It is the owner's and the Director's session's (`scope::OWNER_ONLY`, `scope::DIRECTOR_ADMITTED`). Without `apply` it builds and answers `{report, patches: [{id, at, z0, min, max}]}` and touches no game. With `apply: true` it needs the paired game: it reads the epoch from `edit.map`, reads the level's ground over the cells' bounding box at 1 wu when the game lists `world.ground` (otherwise the place is not blended), builds, sends the patches 16 a call and answers also `{applied, ground, game: [replies]}`. A patch is one 32 wu lattice cell; its id is `<prefix>:<i>,<j>` (default prefix `terrain`).
 
-One height function `h(x, y) = base + amplitude * fbm(seed, x / scale, y / scale, octaves)` (`forge_shapes::noise`, the same bits on every host), then the features in order, gives every sample of every patch, so shared edges match by construction. Within `blend` wu of the outer boundary of the cell set (a side no other cell of the spec shares, as the distance to that boundary) the height eases to the level's ground minus a quarter of a wu: `lerp(ground - 0.25, h, smoothstep(d / blend))`. Where the ground has no sample the height is kept.
+One height function `h(x, y) = base + amplitude * fbm(seed, x / scale, y / scale, octaves)` (with `relief.ridged`, `1 - |fbm|` in place of the fbm; with `relief.warp`, the sample point first moves by up to `warp * scale / 2` along a second noise) (`forge_shapes::noise`, the same bits on every host), then the features in order, gives every sample of every patch, so shared edges match by construction. Within `blend` wu of the outer boundary of the cell set (a side no other cell of the spec shares, as the distance to that boundary) the height eases to the level's ground minus a quarter of a wu: `lerp(ground - 0.25, h, smoothstep(d / blend))`. Where the ground has no sample the height is kept.
 
 | Spec field | Default | Meaning |
 |---|---|---|
 | `seed` | 0 | noise seed |
 | `cells` | required | `[[i, j], ..]`, 1 to 64 distinct cells, each within 3,125 |
 | `base` | 0 | wu the noise rises and falls about |
-| `relief` | `{amplitude: 3, scale: 40, octaves: 4}` | noise height in wu, the wavelength it varies over in wu, 1 to 8 octaves |
+| `relief` | `{amplitude: 3, scale: 40, octaves: 4, ridged: false, warp: 0}` | noise height in wu, the wavelength it varies over in wu, 1 to 8 octaves; `ridged` sits the noise at 0 to 1 above `base` for rocky ground; `warp` 0 to 1 bends the grid alignment away; seeded, off by default |
 | `features` | none | applied in order, below |
 | `blend` | 6 | wu of the band that meets the ground; 0 turns it off |
-| `materials` | `{flat: "dev", steep: "dev", steep_deg: 35}` | a grid cell steeper than `steep_deg` takes weight 255 on `steep`, else on `flat`; one name for both gives a one-material patch |
+| `materials` | `{flat: "dev", steep: "dev", steep_deg: 35}`, `road`, `peak`, `peak_z` unset | each grid cell takes weight 255 on one material: `road` inside a road bed, else `steep` above `steep_deg`, else `peak` above `peak_z` (needs `peak`, and `peak_z` needs it), else `flat`. A patch lists `flat`, `steep` (when its name differs), then `road` and `peak` only where the patch uses them, so at most four; the weights index that list |
 
 | Feature | Fields | Does |
 |---|---|---|
@@ -280,8 +280,14 @@ One height function `h(x, y) = base + amplitude * fbm(seed, x / scale, y / scale
 | `pad` | `at`, `radius`, `z` | flat at `z` inside `radius`, eased back to the terrain over the next quarter radius |
 | `ramp` | `from: [x, y, z]`, `to: [x, y, z]`, `width` | flat across `width`, linear in z along `from` to `to`, eased over a quarter width at the sides and ends |
 | `hole` | `at`, `radius` | no ground in the grid cells whose centre is within `radius`; the heights stay |
+| `road` | `points: [[x, y]]` (2 to 16), `width` (3 to 16), `shoulder` (3), `grade_deg` (12, at most 30), `z: [first, last]` | a drivable bed along a Catmull-Rom through the points. The bed height starts as the ground under the centreline at this point in the list, is smoothed over a few wu, then limited to `grade_deg` forward and back; `z` pins the two ends. Across `width` the bed is flat (no camber); over `shoulder` wu each side it eases back to the ground (cut above, fill below). A bend tighter than half the width plus the shoulder is refused. Later features still apply on top, so a road usually comes last |
+| `ridge` | `from`, `to`, `width`, `height` | a spine `height` wu high along the line (capped ends), full within a quarter width of it, gone at half the width |
+| `basin` | `at`, `radius`, `depth`, `floor` | a bowl whose flat floor is `depth` under the terrain at `at`, held within `floor` of `at`, eased back to the terrain at `radius` |
+| `terrace` | `at`, `radius`, `z`, `steps` (1 to 6), `rise` | `steps` concentric flat treads of equal width, the outer at `z`, each inward `rise` higher, joined by eased risers; the outer tread eases to the terrain at `radius` |
 
-Unknown fields are refused. A spec is also refused for no cells, over 64 cells, a cell twice, a number that is not finite, a `radius`, `width` or `scale` of 0 or less, a ramp whose ends share x and y, and relief past 127.998 wu inside one patch (the `u16` range of a patch). The report is `{min, max, steepest_deg, steep_cells, cells, seams_ok}`: the lowest and highest sample in wu, the steepest grid cell in degrees, the grid cells over `steep_deg`, the patches built, and whether every shared edge matches sample for sample.
+Unknown fields are refused. A spec is also refused for no cells, over 64 cells, a cell twice, a number that is not finite, a `radius`, `width` or `scale` of 0 or less, a ramp whose ends share x and y, and relief past 127.998 wu inside one patch (the `u16` range of a patch). Also refused: a road with fewer than 2 or more than 16 points, a `width` outside 3 to 16, a `grade_deg` above 30, a basin `floor` not under its `radius`, `steps` outside 1 to 6, a `warp` outside 0 to 1, and `peak` without `peak_z` or the reverse.
+
+The report is `{min, max, steepest_deg, steep_cells, cells, seams_ok, max_slope_deg, drivable, roads}`: the lowest and highest sample in wu, the steepest grid cell in degrees, the grid cells over `steep_deg`, the patches built, whether every shared edge matches sample for sample, the steepest step between neighbouring samples in degrees, whether every road met its grade, and per road `{length, max_grade_deg, min_width_clear}` (the bed's length in wu, its steepest stretch, and its width left clear of holes). `drivable` is false when the pinned ends are too far apart in z for `grade_deg`; the build still succeeds, the ends stay pinned and `max_grade_deg` says how steep the bed is. A road meets the outer blend like any other height.
 
 ```sh
 h2 studio director.terrain '{"prefix":"den","apply":true,"spec":{
@@ -292,6 +298,18 @@ h2 studio director.terrain '{"prefix":"den","apply":true,"spec":{
     {"kind":"ramp","from":[32,40,3],"to":[32,60,9],"width":6},
     {"kind":"hole","at":[10,50],"radius":2}],
   "materials":{"flat":"starter/human_floor","steep":"starter/covenant_rock"}}}'
+```
+
+A valley over two cells with a road through it (the road last, pinned at both ends):
+
+```sh
+h2 studio director.terrain '{"prefix":"valley","spec":{
+  "seed":3,"cells":[[0,0],[1,0]],"relief":{"amplitude":1.5,"scale":20,"ridged":true,"warp":0.4},
+  "features":[
+    {"kind":"hill","at":[8,40],"radius":24,"height":6},
+    {"kind":"basin","at":[32,16],"radius":14,"depth":3,"floor":6},
+    {"kind":"road","points":[[4,16],[24,20],[40,12],[60,16]],"width":6,"grade_deg":10,"z":[0,0]}],
+  "materials":{"flat":"starter/human_floor","steep":"starter/covenant_rock","road":"starter/human_trim"}}}'
 ```
 
 The Director's session calls it on its own socket. There `apply` needs a run that is on and meets the checks of an `open_place` against the run's latest observation (a live player within `place_clear_wu` of the cells, or over `place_cells` open) and is refused with the same reason; the call writes one `place` row, and the terrain's cells count against `place_cells`. The owner's call is unchanged.
