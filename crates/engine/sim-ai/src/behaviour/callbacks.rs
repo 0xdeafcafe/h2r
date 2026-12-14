@@ -60,6 +60,49 @@ pub(super) fn initialise(
             r[5] &= !0xff0000;
             r[6] &= !0xff00;
         }
+        0x256150 => {
+            let Some(longest) = clump_timer(cx, actor) else {
+                return Some(false);
+            };
+            let r = request.expect("action 112");
+            r[3] = r[3] & !0xffff | u32::from(longest);
+        }
+        0x2571e0 => {
+            let character = cx.actor(actor).character();
+            if let Some(block) = cx.tags.l2.chain_block(character, 0xc4, function) {
+                let seconds = l2::rdf(&block.data, 8);
+                let ticks = l2::ticks(cx, if seconds > 0.0 { seconds } else { 5.0 });
+                cx.actor_mut(actor).set_o318(0.0);
+                let r = request.expect("action 121");
+                r[3] = r[3] & !0xffff | u32::from(ticks as u16);
+            }
+        }
+        0x1b7770 => {
+            let a = cx.actor(actor);
+            if a.o3b8() == 0 {
+                return Some(false);
+            }
+            // 1e28b0 sets o3b8 only after it has found this block.
+            let block = cx
+                .tags
+                .l2
+                .chain_block(a.character(), 0x3c, function)
+                .expect("1b7770: actor marked by 1e28b0 has a response block");
+            let (lo, hi) = (l2::rdf(&block.data, 0x54), l2::rdf(&block.data, 0x58));
+            if hi.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+                return Some(false);
+            }
+            let scale = a.o3bc();
+            let v = a.o3c0();
+            let x = fp::x87();
+            let span = x.sub(fp::ld(&x, hi), fp::ld(&x, lo));
+            let random = x.mul(fp::rand_real(&x, cx.rng), span);
+            let seconds = x.add(x.mul(random, fp::ld(&x, scale)), fp::ld(&x, lo));
+            let ticks = duration_ticks(&x, cx, seconds);
+            let r = request.expect("action 128");
+            r[3] = r[3] & !0xffff | u32::from(ticks);
+            r[4..7].copy_from_slice(&v.map(f32::to_bits));
+        }
         0x1aebd0 | 0x1b7650 => {
             let a = cx.actor_mut(actor);
             let guarded = function == 0x1b7650;
@@ -112,6 +155,30 @@ pub(super) fn initialise(
         _ => return None,
     }
     Some(true)
+}
+
+/// 256150 inherits the longest positive timer among the clump's other
+/// active instances of action 112. A clump with no such peers starts at zero.
+fn clump_timer(cx: &AiCx, actor: Handle) -> Option<u16> {
+    let clump = cx.actor(actor).clump();
+    if clump == NONE {
+        return None;
+    }
+    let mut longest = 0i16;
+    let mut next = l2::clump(cx.ai, clump).first_actor();
+    while next != NONE {
+        let peer = Handle::from_raw(next);
+        let a = cx.actor(peer);
+        next = a.next_in_clump();
+        if peer.index() == actor.index() {
+            continue;
+        }
+        let index = super::table::f1a6fe0(cx, peer, 112) as i16;
+        if index >= 0 {
+            longest = longest.max(rd16(a.layer(index), 0xc) as i16);
+        }
+    }
+    Some(longest as u16)
 }
 
 /// The duration stays on the x87 until the product is stored and reloaded

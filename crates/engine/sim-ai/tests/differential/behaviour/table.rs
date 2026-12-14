@@ -132,6 +132,41 @@ fn callback_cases() -> Vec<Case> {
     use Cmp::*;
     let mut out = vec![
         controls::<5>("follow a direct target"),
+        controls::<6>("low level takes priority two"),
+        sim_ai::case!(0x1a8320, "level seven follows a target", seed: |f| {
+            active::<6>(f);
+            let h = f.ai.actors.handle_at(0).unwrap();
+            f.ai.actors.get_mut(h).unwrap().set_level2(7);
+        }, args: Args::none(), compare: [Actors]),
+        sim_ai::case!(0x1a8320, "look at a tracked target in state six", seed: |f| {
+            active::<45>(f);
+            let mut t = sim_ai::records::Track::default();
+            t.bytes[0x70] = 6;
+            let track = f.ai.tracks.alloc(t).unwrap();
+            let h = f.ai.prop_refs.handle_at(0).unwrap();
+            f.ai.prop_refs.get_mut(h).unwrap().set_track(track.raw());
+        }, args: Args::none(), compare: [Actors]),
+        sim_ai::case!(0x1a8320, "positive position count without a track", seed: |f| {
+            active::<45>(f);
+            let h = f.ai.prop_refs.handle_at(0).unwrap();
+            f.ai.prop_refs.get_mut(h).unwrap().set_track(NONE);
+            let h = f.ai.actors.handle_at(0).unwrap();
+            f.ai.actors.get_mut(h).unwrap().set_o358(2);
+        }, args: Args::none(), compare: [Actors]),
+        sim_ai::case!(0x1a82d0, "remember the position key in the next slot", seed: |f| {
+            active::<81>(f);
+            let h = f.ai.actors.handle_at(0).unwrap();
+            let a = f.ai.actors.get_mut(h).unwrap();
+            a.set_o504(2);
+            a.set_o3fe(3);
+            a.bytes[0x418..0x41c].copy_from_slice(&0x12345678u32.to_le_bytes());
+        }, args: Args::none(), compare: [Actors]),
+        sim_ai::case!(0x1a80e0, "inherit a clump timer except the actor's own", seed: clump, args: request(112), compare: [Actors, Ret, Mem]),
+        sim_ai::case!(0x1a80e0, "a missing clump refuses the action", seed: active::<2>, args: request(112), compare: [Actors, Ret, Mem]),
+        sim_ai::case!(0x1a80e0, "response copies direction and draws one duration", seed: |f| response(f, 1.25, 0.0), args: request(128), compare: [Actors, Ret, Mem, Rng]),
+        sim_ai::case!(0x1a80e0, "an invalid upper bound draws nothing", seed: |f| response(f, 0.0, 0.0), args: request(128), compare: [Actors, Ret, Mem, Rng]),
+        sim_ai::case!(0x1a80e0, "character duration rounds ties to even", seed: |f| response(f, 1.0, 0.75), args: request(121), compare: [Actors, Ret, Mem]),
+        sim_ai::case!(0x1a80e0, "nonpositive duration selects five seconds", seed: |f| response(f, 1.0, -1.0), args: request(121), compare: [Actors, Ret, Mem]),
         controls::<9>("look at an object position"),
         controls::<10>("follow a prop of kind two"),
         controls::<12>("pose from a layer vector"),
@@ -178,4 +213,74 @@ fn callback_cases() -> Vec<Case> {
         out.push(sim_ai::case!(0x1a80e0, name, seed: active::<2>, args: request(id), compare: [Actors, Ret, Mem, Rng]));
     }
     out
+}
+
+fn response(f: &mut Fixture, upper: f32, duration: f32) {
+    use sim_ai::tags_l2::{CharImage, Lane2Tags, RawBlock};
+    active::<2>(f);
+    let mut data = vec![0; 0x70];
+    data[0x54..0x58].copy_from_slice(&0.25f32.to_le_bytes());
+    data[0x58..0x5c].copy_from_slice(&upper.to_le_bytes());
+    let mut time = vec![0; 12];
+    time[8..].copy_from_slice(&duration.to_le_bytes());
+    let blocks = [
+        (
+            0x3c,
+            RawBlock {
+                count: 1,
+                stride: 0x70,
+                data,
+            },
+        ),
+        (
+            0xc4,
+            RawBlock {
+                count: 1,
+                stride: 12,
+                data: time,
+            },
+        ),
+    ]
+    .into_iter()
+    .collect();
+    f.tags.l2 = Lane2Tags::default().with_char(
+        seed::CHAR,
+        CharImage {
+            parent: NONE,
+            blocks,
+        },
+    );
+    let h = f.ai.actors.handle_at(0).unwrap();
+    let a = f.ai.actors.get_mut(h).unwrap();
+    a.set_o318(1.5);
+    a.set_o3b8(1);
+    a.set_o3bc(0.75);
+    a.set_o3c0([0.25, -0.75, -0.5]);
+}
+
+fn clump(f: &mut Fixture) {
+    use sim_ai::records::Clump;
+    active::<112>(f);
+    let first = f.ai.actors.handle_at(0).unwrap();
+    let mut group = Clump::default();
+    group.set_first_actor(first.raw());
+    let c = f.ai.clumps.alloc(group).unwrap();
+    let head = f.ai.actors.get_mut(first).unwrap();
+    head.set_clump(c.raw());
+    head.bytes[0x9c..0x9e].copy_from_slice(&300i16.to_le_bytes());
+    let mut prev = first;
+    for (id, ticks) in [(112, 17i16), (2, 99), (112, 38), (112, -1)] {
+        let h = seed::actor(f, NONE, seed::CHAR);
+        f.ai.actors
+            .get_mut(prev)
+            .unwrap()
+            .set_next_in_clump(h.raw());
+        let a = f.ai.actors.get_mut(h).unwrap();
+        a.set_clump(c.raw());
+        a.set_next_in_clump(NONE);
+        a.set_stack_top(1);
+        a.bytes[0xd0] = id;
+        a.bytes[0xdc..0xde].copy_from_slice(&ticks.to_le_bytes());
+        prev = h;
+    }
 }

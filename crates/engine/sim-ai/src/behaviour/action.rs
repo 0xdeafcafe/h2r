@@ -1,4 +1,4 @@
-//! Action behaviours (lane 6): `2551c0` to `257d00`.
+//! Action callbacks selected by the live behaviour descriptor.
 
 use crate::entry::{Entry, Port};
 
@@ -8,7 +8,7 @@ pub const PORTS: &[Port] = &[];
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
 
-use crate::l2::{self, NONE, rd_vec, rd16, wr_vec, wr16, wr32, wrf};
+use crate::l2::{self, NONE, rd_vec, rd16, rd32, wr_vec, wr16, wr32, wrf};
 use crate::records::Actor;
 use crate::{AiCx, foreign, fp};
 use sim_world::Handle;
@@ -132,6 +132,20 @@ fn aim(a: &mut Actor, layer: i16, pending: bool) {
 /// The action's descriptor slots at +0x44 (before 1e3860) and +0x48 (after).
 pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -> bool {
     match function {
+        0x1a94b0 => {
+            let target = cx.actor(actor).o338();
+            let tracked = target != NONE
+                && crate::perception::f25d700(cx, target)
+                    .is_some_and(|t| rd16(l2::track_block(l2::track(cx.ai, t)), 0) as i16 >= 6);
+            let a = cx.actor_mut(actor);
+            if tracked {
+                a.bytes[0x488] = 1;
+                look(a, 4, 2);
+            } else {
+                let mode = if a.o358() as i16 > 0 { 5 } else { 2 };
+                look(a, 2, mode);
+            }
+        }
         0x1aa6e0 | 0x1ab300 => aim(cx.actor_mut(actor), layer, function == 0x1ab300),
         0x1ab2c0 => {
             let a = cx.actor(actor);
@@ -149,6 +163,17 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
             look(a, 4, 2);
             if state == 7 {
                 a.bytes[0x488] = 1;
+            }
+        }
+        0x1b0c70 => {
+            let a = cx.actor_mut(actor);
+            if a.o270() != 4 {
+                if a.level2() >= 7 {
+                    a.bytes[0x488] = 1;
+                    look(a, 3, 2);
+                } else {
+                    look(a, 2, 2);
+                }
             }
         }
         0x1b21f0 | 0x1bf360 | 0x1c22c0 => follow_target(cx, actor, function),
@@ -177,6 +202,13 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
             let a = cx.actor_mut(actor);
             if a.o50c() != 0 {
                 look(a, 2, 0);
+            }
+        }
+        0x1bcc10 => {
+            let a = cx.actor(actor);
+            if a.o504() == 2 {
+                let key = rd32(&a.bytes, 0x418);
+                crate::props::third::f262800(cx, actor, 0, key);
             }
         }
         0x1bcc50 => {
