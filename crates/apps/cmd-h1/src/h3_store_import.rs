@@ -21,7 +21,7 @@ static HELP: Help = Help {
         ("--data <DIR>", "the data root, as for `h2 play`"),
         ("--force", "convert maps again, even one already imported"),
         ("--dry-run", "say what would be imported; write nothing"),
-        ("--verbose", "print every conversion loss and every detail line of every map, repeats included (default: one line per map and each loss once; the detail is in <data>/tags/halo3/import.log, the losses in losses.txt)"),
+        ("--verbose", "also print per-tag notes, conversion losses and phase timings (saved in <data>/tags/halo3/import.log and losses.txt)"),
         ("--lightmaps-only", "write only each BSP's lightmap bundles; no tag, store or pack is touched"),
     ],
     sections: &[

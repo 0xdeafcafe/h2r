@@ -8,6 +8,28 @@ fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| (*x).to_owned()).collect()
 }
 
+#[test]
+fn a_loss_is_saved_quietly_but_a_failed_report_write_is_visible() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut map = MapReport { stem: "guardian".into(), ..MapReport::default() };
+    map.losses.push(Loss {
+        level: map.stem.clone(),
+        tag: "test.rmsh".into(),
+        why: "drawn diffuse only".into(),
+    });
+    let mut lines = Vec::new();
+    say_losses(dir.path(), std::iter::once(&map), false, &mut |s| lines.push(s));
+    assert!(lines.is_empty(), "{lines:?}");
+    let path = dir.path().join("halo3/losses.txt");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("test.rmsh: drawn diffuse only"));
+    say_losses(dir.path(), std::iter::once(&map), true, &mut |s| lines.push(s));
+    assert!(lines.iter().any(|s| s.contains("test.rmsh: drawn diffuse only")));
+    lines.clear();
+    // A file cannot serve as the report directory.
+    say_losses(&path, std::iter::once(&map), false, &mut |s| lines.push(s));
+    assert!(lines.iter().any(|s| s.contains("not written")));
+}
+
 fn built(game: Game, path: &str, marker: u8) -> Built {
     let key = TagKey::new(FourCC(*b"bitm"), format!("{}{path}", game.prefix()));
     let root = Block::new(vec![0, 0, 0, 0, 0, 0, 0, marker]);

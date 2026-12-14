@@ -23,14 +23,8 @@
 //! A tag that does not convert (a format Halo 2 has no form for, a BSP the
 //! writer refuses) is a named error recorded under its key and the map's
 //! stem, as for Halo 1 (`h2 h1 store errors` reads them); the other tags
-//! import. A bitmap that is no Halo 2 `bitm` by design is left out and named
-//! in the printed report, not recorded: one whose zone row is blank and that
-//! no map of the disc holds with pixels (docs/games/h3/bitmaps.md, "Empty
-//! resource rows"), and an array, with the output that reads it or "no
-//! reader" (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays"). A
-//! debug or default bitmap with no pixels anywhere (`rasterizer\invalid`,
-//! `shaders\default_bitmaps`) is in `import.log` and on the console with
-//! `--verbose` only ([`crate::h3_store_console::is_unused_debug_bitmap`]).
+//! import. The log and `--verbose` name bitmaps omitted by design, including
+//! arrays and entries with no pixels on the disc (docs/games/h3/bitmaps.md).
 //!
 //! A background sound or sound environment that does not store is left out of the palettes, its clusters naming none
 //! (`h3_convert::acoustics::Acoustics::keeping`), so the level still enters;
@@ -120,8 +114,7 @@ pub struct Request<'a> {
     pub force: bool,
     /// Say what would be imported; write nothing.
     pub dry_run: bool,
-    /// Print every conversion loss, tag by tag, as the import goes; else
-    /// only the summary (`h3_store_losses`).
+    /// Also print optional conversion notes and losses, tag by tag.
     pub verbose: bool,
 }
 
@@ -160,8 +153,7 @@ pub struct MapReport {
     /// The bitmaps put.
     pub bitmaps: Counts,
     /// The bitmaps that are no Halo 2 `bitm` by design, each with why: no
-    /// pixels in the map, or an array (and what reads it). Printed, not
-    /// recorded as errors.
+    /// pixels in the map, or an array (and what reads it). Kept in import.log.
     pub bitmaps_left: Vec<(TagKey, String)>,
     /// The sound step: the ambient sounds put.
     pub sounds: SoundStep,
@@ -207,7 +199,7 @@ impl MapReport {
         let snd = [&self.sounds.looping, &self.sounds.sounds, &self.sounds.environments];
         let new = b.new + s.new + snd.iter().map(|c| c.new).sum::<usize>();
         let reused = b.reused + s.reused + snd.iter().map(|c| c.reused + c.variant).sum::<usize>();
-        h1_import::console::map_line(&self.stem, time, new, reused, self.errors.len(), "tags converted")
+        h1_import::console::map_line(&self.stem, time, new, reused, self.rejection_count(), "tags converted")
     }
 
     /// The full line, for the log.
@@ -539,14 +531,14 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         run.timings.add("lightmap bundles + texture packs (parallel, wall clock)", elapsed);
         finish_deferred(&mut store, &mut run, &mut maps, &jobs, outs, say)?;
     }
-    // The map's summary line is the log's (the console printed a short one
-    // as the tags converted); here only each map's new losses, under its name.
+    // Show new errors after the deferred jobs have finished.
     for m in maps.iter_mut().chain(&mut cast).filter(|m| !m.skipped && m.failed.is_none()) {
         m.losses = map_losses(m);
         let digest = run.console.digest(m, r.verbose);
-        if digest.console.len() > 1 {
-            say(format!("{}: left out (repeats of an earlier map are in import.log)", m.stem));
-            for line in digest.console.into_iter().skip(1) {
+        if !digest.console.is_empty() {
+            let heading = if r.verbose { "details" } else { "conversion errors" };
+            say(format!("{}: {heading}", m.stem));
+            for line in digest.console {
                 say(line);
             }
         }
@@ -588,12 +580,17 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     store.commit().map_err(|e| anyhow!("{e}"))?;
     run.timings.add("store commit", committing.elapsed());
     let log = root.join(Game::Halo3.dir()).join("import.log");
-    match run.console.write_log(&log) {
-        Ok(()) => say(format!("the full detail of every map (each item, the sandbox rows, repeats) is in {}", log.display())),
-        Err(e) => say(format!("{}: not written: {e}", log.display())),
+    let elapsed = started.elapsed();
+    let timings = run.timings.lines(elapsed);
+    if let Err(e) = run.console.write_log(&log, &timings) {
+        say(format!("{}: not written: {e}", log.display()));
     }
-    for line in run.timings.lines(started.elapsed()) {
-        say(line);
+    if r.verbose {
+        for line in timings {
+            say(line);
+        }
+    } else {
+        say(format!("total: {}", crate::h3_store_console::seconds(elapsed)));
     }
     Ok(sum)
 }
@@ -1453,8 +1450,7 @@ fn map_losses(report: &MapReport) -> Vec<Loss> {
     v
 }
 
-/// After the maps: the losses summary on the console and the full list in
-/// `<store>/halo3/losses.txt` (a write that fails is said, not an error).
+/// Always refresh the loss file. Only verbose imports print its contents.
 fn say_losses<'a>(root: &Path, reports: impl Iterator<Item = &'a MapReport>, verbose: bool, say: &mut dyn FnMut(String)) {
     let done: Vec<&MapReport> = reports.filter(|m| !m.skipped && m.failed.is_none()).collect();
     if done.is_empty() {
@@ -1468,26 +1464,15 @@ fn say_losses<'a>(root: &Path, reports: impl Iterator<Item = &'a MapReport>, ver
     if let Err(e) = written {
         say(format!("{}: not written: {e}", file.display()));
     }
-    if losses.is_empty() {
+    if !verbose || losses.is_empty() {
         return;
     }
-    // By-design differences (a zone, field or mode Halo 2 has no concept of)
-    // are in the file and with `--verbose`, not in the summary.
-    let (design, shown): (Vec<Loss>, Vec<Loss>) = losses.iter().cloned().partition(|l| h3_store_losses::is_by_design(&l.why));
-    for line in h3_store_losses::summary(if verbose { &losses } else { &shown }) {
+    for line in h3_store_losses::summary(&losses) {
         say(line);
     }
-    if verbose {
-        for line in h3_store_losses::full(&losses) {
-            say(line);
-        }
+    for line in h3_store_losses::full(&losses) {
+        say(line);
     }
-    let by_design = if design.is_empty() || verbose {
-        String::new()
-    } else {
-        format!(", {} of them by-design differences listed only there", design.len())
-    };
-    say(format!("{} conversion loss(es) in all{by_design}; every one, tag by tag, is in {} (--verbose prints them)", losses.len(), file.display()));
 }
 
 /// Every `bitm` of the map, through `h3_assets::store::to_store`.

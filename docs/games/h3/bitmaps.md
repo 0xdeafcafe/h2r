@@ -111,7 +111,7 @@ no map order. The steam particle `spout` and the wind tunnel's `dust` in
 `020_base` have empty segments without a populated match, so they stay
 `Error::NoData`.
 
-The 39 bitmaps with blank zone rows on every map that names them (listed in the bitmap coverage note) have no pixels anywhere: the import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"), and a texture pack that wants one names it as a by-design loss (`h3_map::bitmap::NOWHERE_BY_DESIGN`: in `losses.txt`, not an error) and draws the family default, as retail has nothing to draw either. The debug and default ones (`rasterizer\invalid`, `fx\particles\debug`, `shaders\default_bitmaps`) are in `import.log` only, and on the console with `--verbose`: nothing draws them. The rest, by map:
+The 39 bitmaps with blank zone rows on every map that names them (listed in the bitmap coverage note) have no pixels anywhere: the import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"), and a texture pack that wants one names it as a by-design loss (`h3_map::bitmap::NOWHERE_BY_DESIGN`: in `losses.txt`, not an error) and draws the family default, as retail has nothing to draw either. All omissions appear in `import.log` and with `--verbose`. The table excludes unused debug and default bitmaps.
 
 | Bitmap | Maps blank | What names it, and why nothing loads it |
 |---|---|---|
