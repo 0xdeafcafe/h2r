@@ -1,7 +1,7 @@
 //! The retail leaves the generated bodies in [`super::guest_calls`] hand the
 //! host: the lift keeps them only when declared (docs/recompiler/emit/lift-pruning.md,
 //! "Reachability"). `natives::tests::declared_calls` fails when this list and
-//! the generated bodies disagree, so regenerate it after `scripts/hs-gen.py --emit`.
+//! the generated bodies disagree, so regenerate it after `cargo xtask gen hs-gen --emit`.
 pub const GUEST_CALLS: &[u32] = &[
     0x001e_c4c0,
     0x0029_f5b0,

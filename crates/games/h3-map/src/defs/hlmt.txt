@@ -1,6 +1,6 @@
 # hlmt: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group hlmt 0x188 hlmt
   0x0 tagref render_model
   0x10 tagref collision_model

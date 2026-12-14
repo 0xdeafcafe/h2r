@@ -393,7 +393,7 @@ they are shown, as kill medals are worked out from kills.
   owner's disc where the server has game art
   ([web-viewer.md](../web/web-viewer.md), `medalKey`). The disc has no
   bounce medal, so `medalKey` gives none for the eight ids; the pack's
-  eight are drawn from the HUD glyphs' pixels (`scripts/superbounce-medals.py`
+  eight are drawn from the HUD glyphs' pixels (`cargo xtask gen medals superbounce`
   makes the glyphs; the site's files are their nearest-neighbour upscale)
   and listed in `PACK_MEDALS` (`web/src/lib/art.ts`).
 - **Theater.** A film played in the game runs the simulation again,

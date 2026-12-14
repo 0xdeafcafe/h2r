@@ -505,7 +505,7 @@ branch. `sim_script::natives` has its own unit tests over an in-memory host
 
 ### The generator
 
-`scripts/hs-gen.py` reads each gap evaluator's disassembly (name, parameters
+`cargo xtask gen hs-gen` reads each gap evaluator's disassembly (name, parameters
 and return from `FUNCTION_TABLE`) and sorts it by shape: unpack + one call to
 a guest leaf, unpack + stores, or other (a branch, SSE compare, several
 calls). For a leaf that has a port (`fn leaf_<address>` in
@@ -515,8 +515,9 @@ calls). For a leaf that has a port (`fn leaf_<address>` in
 (`hs_differential/builtins/generated_cases.rs`: none, valid and stale
 handles, extreme reals, both booleans). A generated body that does not match
 its lifted evaluator in `hs_builtin` goes in `scripts/hs-gen-dropped.txt` (new).
-`scripts/hs-gen.py --emit --eval 0xADDR=name` adds evaluators the census does
-not reach.
+`cargo xtask gen hs-gen --emit --eval 0xADDR=name` adds evaluators the census does
+not reach. It needs `h2` on `PATH`, `$H2_XBE` (the disc's `default.xbe`) and the
+gap list from `cargo xtask gen crash-census` (`crates/tools/xtask/src/generators/`).
 
 An evaluator that branches on the current command script, stores several fields or parks its thread is hand-ported (`sim_script::natives::cs_commands`, the `cs_` commands above); the generator lists it under `hand-port:` and leaves it.
 

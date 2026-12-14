@@ -6,6 +6,8 @@ use anyhow::{Result, bail};
 
 mod announcer_mix;
 mod flood_pod_atlas;
+mod paint;
+mod png;
 mod pogo_atlas;
 mod pogo_sounds;
 mod ui_art;

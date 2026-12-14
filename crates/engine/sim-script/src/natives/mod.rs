@@ -8,7 +8,7 @@
 //! - [`Spec`]s, the ported builtins. One function per evaluator, in the
 //!   module of its area ([`object`], [`unit`], [`ai`], [`camera`],
 //!   [`cinematic`], [`sound`], [`game`], [`player`], [`volume`], [`cs`], [`cs_commands`],
-//!   [`world`], [`campaign`], [`calls`], [`hand_calls`], and [`generated`] and [`guest_calls`], which `scripts/hs-gen.py` writes), bound by the evaluator's address
+//!   [`world`], [`campaign`], [`calls`], [`hand_calls`], and [`generated`] and [`guest_calls`], which `cargo xtask gen hs-gen` writes), bound by the evaluator's address
 //!   (a builtin's name exists only in map tokens). A body unpacks its
 //!   arguments, makes the one engine call and answers the cell the lifted
 //!   evaluator hands to its return cast, at the descriptor's return type.

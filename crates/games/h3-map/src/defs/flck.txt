@@ -1,6 +1,6 @@
 # flock: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, not yet proven on retail data (the round trip is the disc test `disc_creatures_and_flocks_are_read_and_named`);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group flck 0x5c flock
   0x0 f32 forward_scale
   0x4 f32 leveling_force_scale

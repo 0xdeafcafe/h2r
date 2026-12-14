@@ -534,7 +534,7 @@ them at once.
 embeds them: `pogo/compress`, `pogo/spring`, `pogo/settle` from
 `boot::pogo_sound::CLIPS`, `announcer/<medal>` from
 `boot::medal_announcer::CLIPS`) or `path` (a WAV file, such as one
-`scripts/pogo-sounds.py` just wrote). WAVs are read by the game's
+`content-gen pogo-sounds` just wrote). WAVs are read by the game's
 `parse_wav`: 16-bit PCM, one or two channels; a Git LFS pointer is
 `FAILED` and names `git lfs pull`. A tag is measured in every
 permutation of `range` (default 0), or the one `permutation` names;

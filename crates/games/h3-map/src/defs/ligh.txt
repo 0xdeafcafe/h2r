@@ -1,6 +1,6 @@
 # light: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group ligh 0x94 light
   0x0 flags32 flags 0=allow_shadows_and_gels 1=shadow_casting 2=render_first_person_only 3=render_third_person_only 4=dont_render_splitscreen 5=render_while_active_camo 6=render_in_multiplayer_override 7=move_to_camera_in_first_person 8=never_priority_cull 9=affected_by_game_can_use_flashlights
   0x4 enum16 type 0=sphere 1=frustum

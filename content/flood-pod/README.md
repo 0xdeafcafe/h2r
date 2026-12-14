@@ -53,14 +53,15 @@ it outward and down.
 `content_kit::flood_pod::source::parse` refuses a source whose nodes or markers are
 not these.
 
-The atlas is painted by `scripts/flood-pod-atlas.py`, which uses the Python
-standard library, reads nothing and paints the same pixels every run:
+The atlas is painted by `cargo run -p content-kit --bin content-gen -- flood-pod-atlas`
+(`crates/tools/content-kit/src/generate/flood_pod_atlas.rs`), which reads
+nothing and paints the same pixels every run:
 
 ```sh
-python3 -I scripts/flood-pod-atlas.py
+cargo run -p content-kit --bin content-gen -- flood-pod-atlas
 ```
 
-`--check` exits 1 when the PNG's pixels differ from what the script paints.
+`--check` exits 1 when the PNG's pixels differ from what the generator paints.
 Both print the pixels' hash, which the kit's tests hold
 (`crates/tools/content-kit/src/flood_pod/tests.rs`, `ATLAS_PIXELS`): after a change
 to the paint, write the PNG and put the new hash there.

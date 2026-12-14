@@ -1,4 +1,4 @@
-//! The generated guest calls (`natives::guest_calls`, `scripts/hs-gen.py`):
+//! The generated guest calls (`natives::guest_calls`, `cargo xtask gen hs-gen`):
 //! one test per argument shape, then the table test, which runs every
 //! evaluator's marshal bytes over probe cells and checks the body makes the
 //! same call.

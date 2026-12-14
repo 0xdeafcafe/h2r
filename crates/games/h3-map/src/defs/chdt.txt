@@ -1,6 +1,6 @@
 # chud_definition: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, proven on Guardian (docs/games/h3/hud.md);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group chdt 0x18 chud_definition
   0x0 block widget_collections 0x50
     0x0 stringid artist_name

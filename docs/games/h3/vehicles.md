@@ -296,7 +296,7 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
 ## Evidence
 
 - `trak` (`h3-map/src/defs/trak.txt`) is Halo 2's layout with Halo 3's twelve-byte block header (root `0x10`, point `0x1c`), written from the layout, not yet read from a retail map: `disc_every_typed_tag_of_guardian_reads_and_writes_back_to_its_bytes` round-trips it where a Guardian tag exists, and `disc_riverworld_vehicles_convert_over_their_halo_2_kinds` reads the warthog's track.
-- Field names, offsets and enum values: Assembly's retail Halo 3 `vehi.xml`, carried into `h3-map/src/defs/vehi.txt` (`scripts/h3-plugin-to-def.py`); it round-trips byte for byte on Guardian's and Riverworld's vehicles (`tag_tests`, disc tier). Halo 2's: `tags::defs` `unit.txt`.
+- Field names, offsets and enum values: Assembly's retail Halo 3 `vehi.xml`, carried into `h3-map/src/defs/vehi.txt` (`cargo xtask gen h3-def`); it round-trips byte for byte on Guardian's and Riverworld's vehicles (`tag_tests`, disc tier). Halo 2's: `tags::defs` `unit.txt`.
 - Units, read from both games' retail tags ([notes/2026-12-06-vehicles-evidence.md](notes/2026-12-06-vehicles-evidence.md)): Halo 3 keeps the drive's turn angles in radians and Halo 2 in degrees (the Banshee's 9.4248 against 540); speeds, seat, friction and hover layouts agree by name.
 - The `hlmt` variant layouts of both games and Halo 3's `phmo` masses: the same note.
 

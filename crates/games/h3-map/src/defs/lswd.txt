@@ -1,6 +1,6 @@
 # leaf_system: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, not yet proven on retail data (no disc read; the round trip is the disc test `disc_every_leaf_system_and_muffin_reads_and_writes_back_to_its_bytes`);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group lswd 0x58 leaf_system
   0x0 flags32 flags 0=collides_structure 1=collides_objects 2=collides_water 3=affected_by_explosions
   0x4 stringid marker_attach_name

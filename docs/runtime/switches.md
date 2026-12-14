@@ -346,7 +346,7 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 |---|---|
 | `H2_BUILD_SHA`, `H2_BUILD_BRANCH`, `H2_BUILD_UNIX` | Build identity shown in the watermark and the lab host's report. `H2_BUILD_SHA` and `H2_BUILD_BRANCH` override what `crates/apps/app/build.rs` reads from git; `H2_BUILD_UNIX` is the build time it records. |
 | `H2_ISO` | `just iso=PATH` default: the disc image, else `H2_DISC`, else `disc/halo2.iso` (`justfile`). |
-| `H2_IMAGE_LIB`, `H2_CENSUS_COMMIT` | `scripts/crash-census.py`: the image module whose pruned table the guest callouts are looked up in (default the agent image's fast module), and the commit label printed in the report (default `the working tree`). |
+| `H2_IMAGE_LIB`, `H2_CENSUS_COMMIT` | `cargo xtask gen crash-census`: the image module whose pruned table the guest callouts are looked up in (default the agent image's fast module), and the commit label printed in the report (default `the working tree`). |
 | `H2_PARITY_BOOT_SECS`, `H2_PARITY_CALL_SECS` | `scripts/render-parity`: the bound on the game reaching gameplay (default 420) and on each other call (default 60), in seconds. |
 | `H2_BIN` | Studio’s game executable. `h2 studio` sets it to the launching CLI. An existing `h2` binary for `ship/deploy/host/build.sh` and `scripts/h1-parity.sh`, instead of building one. |
 | `H2_OPT_VALUE` | The `H2_OPT` a Buck module rule exports to the build (`ship/platform/linux/BUCK`). |

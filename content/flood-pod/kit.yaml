@@ -1,5 +1,5 @@
 # The Flood pod's kit manifest (crates/tools/content-kit, `atlas`): its atlas,
-# the regions a part names (the table scripts/flood-pod-atlas.py paints and
+# the regions a part names (the table `content-gen flood-pod-atlas` paints and
 # README.md lists), the most triangles the pod has, and the rest of what the
 # kit builds the pod from.
 item: flood_pod

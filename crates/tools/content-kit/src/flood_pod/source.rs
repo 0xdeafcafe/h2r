@@ -35,7 +35,7 @@ pub fn atlas_size() -> (u16, u16) {
 }
 
 /// The atlas regions a part names, in pixels (x0, y0, x1, y1): the table
-/// `scripts/flood-pod-atlas.py` paints and `content/flood-pod/README.md`
+/// `content-gen flood-pod-atlas` paints and `content/flood-pod/README.md`
 /// lists.
 pub fn regions() -> Vec<(&'static str, [u16; 4])> {
     manifest().atlas.regions()

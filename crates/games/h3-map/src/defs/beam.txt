@@ -1,5 +1,5 @@
 # beam: Halo 3 (Xbox 360) tag layout, big-endian. The root (0xc) is one block of beam systems, each 0x208 bytes.
-# Names and layout from Assembly's retail Halo 3 plugin, made by scripts/h3-plugin-to-def.py. The first
+# Names and layout from Assembly's retail Halo 3 plugin, made by `cargo xtask gen h3-def`. The first
 # function group (+0x68..+0x84) is the plugin's unnamed one and is named `length` here: proved on Guardian's
 # six beam tags (the Spartan laser's tracer and beam, the sentinel beam's): its constant is 120.0 on all of them,
 # the laser's range (docs/games/h3/weapon-sim.md, "The beam"), and `runtime_m_max_profile_count` (+0x1e0) is

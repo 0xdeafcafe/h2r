@@ -1,6 +1,6 @@
 # chud_globals: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, proven on Guardian (docs/games/h3/hud.md);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group chgd 0xf0 chud_globals
   0x0 block hud_globals 0x208
     0x0 enum32 type 0=default 1=dervish 2=monitor 3=mp_ffa 4=mp_red_team 5=mp_blue_team

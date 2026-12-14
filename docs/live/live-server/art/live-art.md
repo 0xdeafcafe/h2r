@@ -468,7 +468,7 @@ superbounce family and Incel) drawn natively at 512 × 512 and halved to 256 (`<
 source art for banners and other pictures, not for a medal view, where
 they would sit wrong beside the 24-pixel medals and Halo 2's glyphs. They
 are outside `web/public/`, so not served, and no page names them.
-`python3 scripts/live-medals.py --out DIR --hires` draws Incel and the
+`cargo xtask gen medals live --out DIR --hires` draws Incel and the
 bounce medals into `DIR/hires/`, from the same drawing as the site's medal
 files (`web/public/art/ART.md`, Batches 07 and 08). Halo 2's own medals
 have no source art.

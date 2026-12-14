@@ -1,6 +1,6 @@
 # decal_system: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);
-# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# made by `cargo xtask gen h3-def`. Bytes no field names are raw spans.
 group decs 0x24 decal_system
   0x0 flags32 flags 0=random_rotation 1=random_u_mirror 2=random_v_mirror 3=force_quad_use_with_care 4=force_planar 5=restrict_to_single_material 6=use_primary_collision_only 7=don_t_collide_with_structure 8=don_t_collide_with_instances
   0x4 i32 maximum_overlapping

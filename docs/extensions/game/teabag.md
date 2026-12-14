@@ -105,9 +105,9 @@ The site does not work the rule out. It shows the `incel` count Live
 serves in a game's and an account's `medals`.
 
 **The pictures.** A teabag under a red no sign, drawn by
-`scripts/live-medals.py` in the bounce medals' manner. The HUD message
+`cargo xtask gen medals live` in the bounce medals' manner. The HUD message
 fonts carry it at U+E2A7 (`font::medals::INCEL`; the rows are
-`art::INCEL`, which the script writes with `--font-art`). The site's
+`art::INCEL`, which the generator writes with `--font-art`). The site's
 files are `medals/incel.webp` and `@2x` (`web/public/art/medals/`, in
 `PACK_MEDALS`), named after the id.
 

@@ -214,13 +214,13 @@ output and the `game.preview` result
 ### 7. Art for a new screen
 
 A screen shows our own art in its slot, not a retail picture standing in.
-The jobs live in `content/ui/art/generate.yaml`; `scripts/ui-art-generate.py`
+The jobs live in `content/ui/art/generate.yaml`; `content-gen ui-art`
 queues them in Studio.
 
 | Step | Do | Result |
 |---|---|---|
 | 1 | Add a job to `content/ui/art/generate.yaml`: `id`, `title`, `uses` (the retail picture it replaces), `bitmap` and `image: new` (with `like`), `references` (the slot's retail neighbours, for style), `prompt` (the look, never a game's logo or asset by name), `style` (a name in `styles:` for a look other than the manifest's, as the Settings pane pictures' `blueprint`), `review.note` | one job per picture |
-| 2 | Start Studio with `H2_IMAGEGEN=codex` and `H2_IMAGEGEN_CODEX_MODEL=gpt-6.2-astra` ([switches](../../runtime/switches.md)), then run `scripts/ui-art-generate.py <id>` | `image.generate {review}` runs; the picture is a pending item |
+| 2 | Start Studio with `H2_IMAGEGEN=codex` and `H2_IMAGEGEN_CODEX_MODEL=gpt-6.2-astra` ([switches](../../runtime/switches.md)), then run `cargo run -p content-kit --bin content-gen -- ui-art <id>` | `image.generate {review}` runs; the picture is a pending item |
 | 3 | Review it in Studio's Review panel ([Reviewing agent work](../../apps/studio/guide/editor-guide-content.md#reviewing-agent-work)) | Accept, Comment or Discard |
 | 4 | Accept | the picture is written to the slot as one Textures undo step and saved with the map |
 | 5 | Export the accepted art to `content/ui/art/<id>.png` and list it in the bitmap's `bitmap-images` item in `content/ui/package.toml` | the package build appends it to the retail bitmap |

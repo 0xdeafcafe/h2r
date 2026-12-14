@@ -67,7 +67,7 @@ The group carries one Halo 3 particle system as Halo 3 stores it, made ready for
 | mesh | the `pmdf` | through `h3-convert`'s render geometry path, or a reference to a converted model ("Open choices" 3) |
 | bitmaps | the render method's parameters | `bitm` references converted by the existing bitmap step ([bitmaps.md](../../games/h3/bitmaps.md)) |
 
-Every field is Halo 3's value in Halo 3's units, little-endian once stored. Names come from `h3-map` definition files made with `scripts/h3-plugin-to-def.py` and proved by the tag round trip on every `prt3` and `pmdf` of Guardian and Valhalla, as for the other groups ([tags.md](../../games/h3/tags.md)). Whether the tag also carries the Halo 3 format marker another lane is adding is "Open choices" 2.
+Every field is Halo 3's value in Halo 3's units, little-endian once stored. Names come from `h3-map` definition files made with `cargo xtask gen h3-def` and proved by the tag round trip on every `prt3` and `pmdf` of Guardian and Valhalla, as for the other groups ([tags.md](../../games/h3/tags.md)). Whether the tag also carries the Halo 3 format marker another lane is adding is "Open choices" 2.
 
 ## The converted effect
 

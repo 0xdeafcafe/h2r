@@ -1,5 +1,5 @@
 # effect scenery: Halo 3 (Xbox 360) tag layout, big-endian. The object header (+0x00..+0xf7) is scen's; the root is 0xf8 bytes.
-# Names and layout from Assembly's retail Halo 3 plugin, made by scripts/h3-plugin-to-def.py. Proven on Guardian's two
+# Names and layout from Assembly's retail Halo 3 plugin, made by `cargo xtask gen h3-def`. Proven on Guardian's two
 # effect scenery tags (`levels\multi\guardian\fx\mancannon\mancannon` and `levels\multi\guardian\fx\holy_light_lift\holy_light_lift`):
 # `object_type` is 13 (effect scenery), `model` is `fx\null_object\null_up\null_up`, `crate_object`, `collision_damage`,
 # `creation_effect`, `material_effects` and `melee_sound` are none, and `attachments` (+0xbc) holds one element each: an `effe` of

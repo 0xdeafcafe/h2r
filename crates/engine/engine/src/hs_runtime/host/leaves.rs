@@ -1,4 +1,4 @@
-//! The guest leaves the generated builtins call (`scripts/hs-gen.py`,
+//! The guest leaves the generated builtins call (`cargo xtask gen hs-gen`,
 //! docs/formats/hs/hs_vm.md, "The generator"). One `leaf_<address>` per retail
 //! function, hand-written once: the generator emits the evaluator, its host
 //! method and its cases for every leaf named here, and lists the leaves it

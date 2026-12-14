@@ -384,14 +384,13 @@ their own 12-bit colours, and the tier told as a multi-kill tells it,
 by the count of marks on the disc and the disc's colour, with a frame
 for the top tier as the sprees have. The art is data,
 `crates/formats/font/src/medals/art.rs` (ARGB 4444 rows, written by
-`scripts/superbounce-medals.py` from its drawing, which also draws a
-preview sheet beside the retail medals with `--preview DIR --h2 BIN`), and
+`cargo xtask gen medals superbounce` from its drawing), and
 `font::medals::replacements` adds the eight glyphs to `conduit-13` and
 `conduit-12` through the font rewrite ([button-icons.md](../../platform/input/button-icons.md),
 `font::patch`) at spare code points of the icon range, U+E2A0 to
 U+E2A6 and U+E2A8 (Monster Bounce), and one at U+E2A7 for the Incel medal
 ([teabag.md](../../extensions/game/teabag.md)), a teabag under a red no sign drawn by
-`scripts/live-medals.py`, which no HUD line shows; each placed as the font's own Double Kill (U+E038: its advance
+`cargo xtask gen medals live`, which no HUD line shows; each placed as the font's own Double Kill (U+E038: its advance
 and offsets; a font without a 24 by 24 one gets none). Every other font
 is left alone. `font::medals::patch` is the same patch for tools that
 read the disc's fonts (`hud-edit`'s renderer, the preview). New art is a new `art.rs`: the

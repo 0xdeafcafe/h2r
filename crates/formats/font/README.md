@@ -21,7 +21,7 @@ draw host text, `hud-edit` and `h1-objects` to read and write fonts, and
   that identify one of ours.
 - `src/gear.rs`, `src/icons/`: the button and gear icon glyphs.
 - `src/medals/`: the superbounce medal glyphs; `art.rs` is the pictures,
-  written by `scripts/superbounce-medals.py`.
+  written by `cargo xtask gen medals superbounce`.
 
 ## Tests
 
