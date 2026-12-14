@@ -25,6 +25,7 @@ pub mod layout;
 pub mod live_faces;
 pub mod mem;
 pub mod mopp;
+pub mod patches;
 pub mod pill;
 pub mod queries;
 mod store;
