@@ -160,8 +160,11 @@ fn continue_card(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) ->
     }
     ui.text_disabled(plan.line());
     if plan.ok() {
-        let _ok = ui.push_style_color(StyleColor::Text, theme::OK);
-        ui.text_wrapped("Checked: everything it reopens is there. No game starts.");
+        // "Checked" only for a level found in its source's list of maps;
+        // else that the source is there and the level is checked on open.
+        let (checked, line) = plan.check_line();
+        let _ok = ui.push_style_color(StyleColor::Text, if checked { theme::OK } else { theme::TEXT });
+        ui.text_wrapped(line);
     } else {
         let _bad = ui.push_style_color(StyleColor::Text, theme::ERROR);
         for why in &plan.blockers {

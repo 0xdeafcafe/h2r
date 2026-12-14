@@ -36,7 +36,7 @@ without knowing about tags, packages or scenarios.
 | Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing |
 | **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. With nothing to list, its empty state takes a path or **Choose** and opens the source |
 | **New scenario** | The New scenario dialog |
-| **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`) |
+| **Continue** | The session the last run left, held, not applied. It names the level or package, source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why |
 | Recent levels | The levels last opened, as the picker's cards (`app::tags_side::resolve`) |
 | More | **Devices**, **Game content** (packages), **Rules**, **Tag repo** (or its first-run Set up Tags), **Disc and maps** (the Maps page below) |
 
