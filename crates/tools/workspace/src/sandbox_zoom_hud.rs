@@ -128,24 +128,41 @@ pub fn add_zoom(hud: &mut Record, from: &Record) -> Result<usize, String> {
     // those levels. A label or a screen effect alone still needs it.
     const AIM: i64 = 4;
     let mut replaced = 0;
+    let mut surround = 0;
     for (name, piece) in &found {
+        if *name != "bitmap_widgets" || int(piece.get("anchor")) != AIM || label_number(piece).is_some() {
+            continue;
+        }
+        let (show, hide) = gates(piece);
+        let levels = show & ZOOMED & !hide;
         // The rifle's scope mask, side brackets and range ticks surround
         // its persistent crosshair. None supplies the central aim point.
         if let Some(Val::String(Str::Text(s))) = piece.get("name")
             && (s == "scope" || s.starts_with("scope_"))
         {
-            continue;
-        }
-        if *name == "bitmap_widgets" && int(piece.get("anchor")) == AIM && label_number(piece).is_none() {
-            let (show, hide) = gates(piece);
-            replaced |= show & ZOOMED & !hide;
+            surround |= levels;
+        } else {
+            replaced |= levels;
         }
     }
-    if replaced != 0 && let Some(Val::Block(base)) = hud.get_mut("bitmap_widgets") {
+    if (replaced | surround) != 0 && let Some(Val::Block(base)) = hud.get_mut("bitmap_widgets") {
         for piece in base.iter_mut().filter(|p| int(p.get("anchor")) == AIM) {
             // A primary slot match can satisfy show even with no bit in
             // word A. Hide takes precedence across all four words.
-            let hide = gates(piece).1 | replaced;
+            let (show, mut hide) = gates(piece);
+            // The magnum has no native zoom. Its crosshair explicitly
+            // hides at both levels even when its weapon slot matches.
+            if let Some(Val::String(Str::Text(s))) = piece.get("name")
+                && s.ends_with("_crosshair")
+                && hide & UNZOOMED == 0
+            {
+                let keep = surround & !replaced;
+                hide &= !keep;
+                if show & UNZOOMED != 0 && keep != 0 {
+                    piece.set("show_when_a", Val::Flags((show | keep) as u32)).map_err(|e| format!("reticle show_when_a: {e}"))?;
+                }
+            }
+            let hide = hide | replaced;
             piece.set("hide_when_a", Val::Flags(hide as u32)).map_err(|e| format!("reticle hide_when_a: {e}"))?;
         }
     }
@@ -353,6 +370,25 @@ mod tests {
         assert!(has_zoom(&magnum));
         let mut empty = hud(Vec::new(), Vec::new());
         assert!(add_zoom(&mut empty, &hud(vec![widget(0x50, 0x180)], Vec::new())).is_err());
+    }
+
+    #[test]
+    fn a_borrowed_surround_unhides_the_magnum_reticle_only_on_its_own_level() {
+        let mut aim = widget(0, 0x180);
+        aim.set("anchor", Val::Enum(4)).unwrap();
+        aim.set("name", Val::text("pistol_crosshair")).unwrap();
+        aim.set("show_when_c", Val::Flags(3)).unwrap();
+        let mut icon = aim.clone();
+        icon.set("name", Val::text("meter")).unwrap();
+        let mut pistol = hud(vec![aim, icon], Vec::new());
+        let mut mask = widget(0x80, 0x140);
+        mask.set("anchor", Val::Enum(4)).unwrap();
+        mask.set("name", Val::text("scope")).unwrap();
+        add_zoom(&mut pistol, &hud(vec![mask], Vec::new())).unwrap();
+        let b = block(&pistol, "bitmap_widgets");
+        assert_eq!(gates(&b[0]), (0, 0x100));
+        assert_eq!(int(b[0].get("show_when_c")), 3);
+        assert_eq!(gates(&b[1]), (0, 0x180));
     }
 
     #[test]
