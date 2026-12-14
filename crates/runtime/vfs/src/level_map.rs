@@ -41,6 +41,15 @@ use crate::{
 /// The sandbox id meaning "the level's own game".
 pub const NATIVE: &str = "native";
 
+/// An installed source for individual sandbox axes. The full preset
+/// and the Player axis also require the selected mode's representation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SandboxOffer {
+    pub id: String,
+    pub campaign_player: bool,
+    pub multiplayer_player: bool,
+}
+
 /// The sandbox in force: set by the game's `game.sandbox`, read at each
 /// open. Cheap to clone; every clone is the same setting.
 #[derive(Clone, Debug)]

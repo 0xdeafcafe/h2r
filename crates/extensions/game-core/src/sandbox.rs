@@ -18,7 +18,7 @@ use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 pub use vfs::level_map::NATIVE;
-use vfs::level_map::{ActiveSandbox, LevelPaths};
+use vfs::level_map::{ActiveSandbox, LevelPaths, SandboxOffer};
 
 static ACTIVE: LazyLock<ActiveSandbox> = LazyLock::new(ActiveSandbox::default);
 static PATHS: LazyLock<LevelPaths> = LazyLock::new(LevelPaths::default);
@@ -134,7 +134,7 @@ pub fn gameplay_is_native(id: &str, campaign: bool) -> bool {
 
 /// The sandboxes the set offers, as the boot resolved them against the
 /// store (`boot::store_status::level_serve`); `None` until a boot says.
-static OFFERED: Mutex<Option<Vec<String>>> = Mutex::new(None);
+static OFFERED: Mutex<Option<Vec<SandboxOffer>>> = Mutex::new(None);
 
 /// Names the content of a store level by its build identity.
 pub type Fingerprints = std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
@@ -159,33 +159,33 @@ pub fn fingerprint(map: &str) -> Option<String> {
     f(map)
 }
 
-/// Puts the ids of the sandboxes the set offers (`halo1`, `halo2`): every
-/// axis of a level's mix must name one of them, or the level's build
-/// refuses it (`workspace::sandbox::Resolved::compose`). An empty list when
-/// no store level is served: no sandbox but the level's own applies.
-pub fn set_offered(ids: Vec<String>) {
-    *OFFERED.lock().unwrap_or_else(|e| e.into_inner()) = Some(ids);
+/// Install the sources the level resolver offers, with a separate player
+/// check for each mode. An empty list leaves only the level's own game.
+pub fn set_offered(sources: Vec<SandboxOffer>) {
+    *OFFERED.lock().unwrap_or_else(|e| e.into_inner()) = Some(sources);
 }
 
-/// The ids [`set_offered`] put; `None` before a boot has said (a test, a
-/// tool).
-pub fn offered() -> Option<Vec<String>> {
-    OFFERED.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
-/// Whether a Sandbox row lists the choice named `id`: [`NATIVE`], `custom`
-/// and `sandbox` always (they name no sandbox of their own), another id when
-/// the set offers it ([`set_offered`]), every id before a boot has said.
+/// Whether a source is installed for the non-player axes.
 pub fn offers(id: &str) -> bool {
-    offers_in(offered().as_deref(), id)
+    offers_for(id, None)
 }
 
-/// [`offers`] over the ids `offered`.
-fn offers_in(offered: Option<&[String]>, id: &str) -> bool {
+/// The All and Player rows also require a player for the current mode.
+pub(crate) fn offers_for(id: &str, player: Option<map::CacheType>) -> bool {
+    let sources = OFFERED.lock().unwrap_or_else(|e| e.into_inner());
+    offers_in(sources.as_deref(), id, player)
+}
+
+/// Before boot reports the installed set, tools can show every choice.
+pub(crate) fn offers_in(sources: Option<&[SandboxOffer]>, id: &str, player: Option<map::CacheType>) -> bool {
     if matches!(id, NATIVE | "custom" | "sandbox") {
         return true;
     }
-    offered.is_none_or(|ids| ids.iter().any(|o| o == id))
+    sources.is_none_or(|set| set.iter().any(|s| s.id == id && match player {
+        Some(map::CacheType::Campaign) => s.campaign_player,
+        Some(_) => s.multiplayer_player,
+        None => true,
+    }))
 }
 
 /// The sandbox in force, as the VFS's level backend holds it.
@@ -881,18 +881,22 @@ mod tests {
 
 #[cfg(test)]
 mod offer_tests {
-    use super::offers_in;
+    use super::{SandboxOffer, offers_in};
 
     #[test]
     fn a_sandbox_row_lists_special_choices_and_the_offered_sandboxes() {
-        let set = ["halo2".to_owned(), "halo1".to_owned()];
+        let set = ["halo2", "halo1"].map(|id| SandboxOffer {
+            id: id.to_owned(),
+            campaign_player: true,
+            multiplayer_player: true,
+        });
         for id in ["native", "custom", "sandbox", "halo1", "halo2"] {
-            assert!(offers_in(Some(&set), id), "{id}");
+            assert!(offers_in(Some(&set), id, None), "{id}");
         }
-        assert!(!offers_in(Some(&set), "halo3"), "no halo3 sandbox in the set");
-        assert!(!offers_in(Some(&[]), "halo2"), "no store level served: only the level's own");
-        assert!(offers_in(Some(&[]), "native"));
-        assert!(offers_in(Some(&[]), "sandbox"));
-        assert!(offers_in(None, "halo3"), "before a boot has said, every choice");
+        assert!(!offers_in(Some(&set), "halo3", None), "no halo3 sandbox in the set");
+        assert!(!offers_in(Some(&[]), "halo2", None), "no store level served: only the level's own");
+        assert!(offers_in(Some(&[]), "native", None));
+        assert!(offers_in(Some(&[]), "sandbox", None));
+        assert!(offers_in(None, "halo3", None), "before a boot has said, every choice");
     }
 }

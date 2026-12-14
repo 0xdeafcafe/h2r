@@ -5,7 +5,7 @@
 //! Review Mission. A on a setting opens a value picker. Multiplayer uses
 //! a separate settings dialog
 //! ([`page`]) over Game Setup, with sideways steps as well as the picker.
-//! Both read the installed games from [`crate::sandbox::offers`]. Every
+//! Both read the installed games from [`crate::sandbox::offers_for`]. Every
 //! choice is saved at once and applies at the next level load.
 
 use std::sync::Arc;
@@ -358,31 +358,42 @@ pub fn choose(store: &Store, row: &OptionRow, i: usize) -> String {
     line
 }
 
-/// Whether `row` lists choice `c` under `offers` (`crate::sandbox::offers`:
-/// the sandbox ids the set offers).
-fn offered(c: &Choice, offers: &dyn Fn(&str) -> bool) -> bool {
-    c.name != "custom" && offers(c.name)
+/// Only the All and Player rows install a player body.
+fn player_mode(row: &OptionRow) -> Option<map::CacheType> {
+    if row == &CAMPAIGN_SANDBOX || row == &CAMPAIGN_BIPEDS {
+        Some(map::CacheType::Campaign)
+    } else if row == &SANDBOX || row == &BIPEDS {
+        Some(map::CacheType::Multiplayer)
+    } else {
+        None
+    }
+}
+
+type Offers = dyn Fn(&str, Option<map::CacheType>) -> bool + Send + Sync;
+
+fn offered(row: &OptionRow, c: &Choice, offers: &Offers) -> bool {
+    c.name != "custom" && offers(c.name, player_mode(row))
 }
 
 /// Preserve the definition's indices even if an installed game is missing.
 /// Keep a saved value visible until the player chooses another one.
-fn listed(store: &Store, row: &OptionRow, offers: &dyn Fn(&str) -> bool) -> Vec<(usize, Choice)> {
+fn listed(store: &Store, row: &OptionRow, offers: &Offers) -> Vec<(usize, Choice)> {
     let held = current(store, row);
     choices(row)
         .iter()
         .copied()
         .enumerate()
-        .filter(|(i, c)| *i == held || offered(c, offers))
+        .filter(|(i, c)| *i == held || offered(row, c, offers))
         .collect()
 }
 
 /// Steps `row` to its next listed choice ([`listed`]), wrapping, saved at
 /// once; what to log.
 pub fn step(store: &Store, row: &OptionRow) -> String {
-    step_with(store, row, &crate::sandbox::offers)
+    step_with(store, row, &crate::sandbox::offers_for)
 }
 
-fn step_with(store: &Store, row: &OptionRow, offers: &dyn Fn(&str) -> bool) -> String {
+fn step_with(store: &Store, row: &OptionRow, offers: &Offers) -> String {
     let list = listed(store, row, offers);
     let held = current(store, row);
     let at = list.iter().position(|(i, _)| *i == held).unwrap_or(0);
@@ -391,10 +402,10 @@ fn step_with(store: &Store, row: &OptionRow, offers: &dyn Fn(&str) -> bool) -> S
 
 /// Campaign picker with the current choice focused and help on the right.
 pub fn pick(store: &Arc<Store>, row: &'static OptionRow) -> crate::ui_kit::picker::Pick {
-    pick_with(store, row, &crate::sandbox::offers)
+    pick_with(store, row, &crate::sandbox::offers_for)
 }
 
-fn pick_with(store: &Arc<Store>, row: &'static OptionRow, offers: &dyn Fn(&str) -> bool) -> crate::ui_kit::picker::Pick {
+fn pick_with(store: &Arc<Store>, row: &'static OptionRow, offers: &Offers) -> crate::ui_kit::picker::Pick {
     let list = listed(store, row, offers);
     let now = current(store, row);
     let at = list.iter().position(|(i, _)| *i == now).unwrap_or(0);
@@ -429,19 +440,18 @@ pub const SCREEN: &str = "h1-options";
 /// text and help (`settings.caller`). Its class is
 /// `features.h1-options-screen` (`crate::h1_options_row::SCREEN_FEATURE`).
 ///
-/// A Sandbox row lists only the sandboxes the set offers
-/// (`crate::sandbox::offers`), which every level's build checks each axis
-/// against: Native, Custom and those the store has tags for.
+/// All and Player require the multiplayer representation. The other
+/// rows can also use a source installed from a campaign map.
 pub fn page(store: Arc<Store>) -> KitScreen {
-    page_with(store, Arc::new(crate::sandbox::offers))
+    page_with(store, Arc::new(crate::sandbox::offers_for))
 }
 
-fn page_with(store: Arc<Store>, offers: Arc<dyn Fn(&str) -> bool + Send + Sync>) -> KitScreen {
+fn page_with(store: Arc<Store>, offers: Arc<Offers>) -> KitScreen {
     let mut binds = Bindings::new();
     for row in MULTIPLAYER.iter().copied() {
         let offers = Arc::clone(&offers);
         binds = binds.offer(row.def.key, move |v| match v {
-            Value::Int(v) => choices(row).iter().find(|c| c.value == *v).is_some_and(|c| offered(c, &*offers)),
+            Value::Int(v) => choices(row).iter().find(|c| c.value == *v).is_some_and(|c| offered(row, c, &*offers)),
             _ => false,
         });
     }
@@ -557,14 +567,14 @@ mod tests {
     #[test]
     fn ai_characters_filter_unavailable_games() {
         let s = Arc::new(Store::defaults(DEFS));
-        let offers = |id: &str| matches!(id, "sandbox" | "native" | "halo2");
+        let offers = |id: &str, _| matches!(id, "sandbox" | "native" | "halo2");
         let pick = pick_with(&s, &AI_CHARACTERS, &offers);
         assert_eq!(pick.values, ["Native", "Halo 2"]);
         assert_eq!(pick.current, 0);
         (pick.set)(1);
         assert_eq!(current_label(&s, &AI_CHARACTERS), "Halo 2");
 
-        let none = |id: &str| matches!(id, "sandbox" | "native");
+        let none = |id: &str, _| matches!(id, "sandbox" | "native");
         let held = pick_with(&s, &AI_CHARACTERS, &none);
         assert_eq!(held.values, ["Native", "Halo 2"]);
         assert_eq!(held.current, 1);
@@ -762,13 +772,52 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    #[test]
+    fn sandbox_picker_requires_the_current_modes_player_only_for_all_and_player() {
+        use vfs::level_map::SandboxOffer;
+        let sources = [
+            SandboxOffer { id: "halo1".into(), campaign_player: true, multiplayer_player: false },
+            SandboxOffer { id: "halo2".into(), campaign_player: true, multiplayer_player: true },
+            SandboxOffer { id: "halo3".into(), campaign_player: false, multiplayer_player: true },
+        ];
+        let offers: Arc<Offers> = Arc::new(move |id, mode| crate::sandbox::offers_in(Some(&sources), id, mode));
+        let store = Arc::new(Store::defaults(DEFS));
+        let all = ["Native", "Halo 1", "Halo 2", "Halo 3"];
+        for row in CAMPAIGN.iter().copied() {
+            let pick = pick_with(&store, row, &*offers);
+            if row == &CAMPAIGN_SANDBOX || row == &CAMPAIGN_BIPEDS {
+                assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2"], "{}", row.label);
+            } else {
+                assert_eq!(pick.values, all, "{}", row.label);
+            }
+        }
+        let page = page_with(Arc::clone(&store), Arc::clone(&offers));
+        for (i, row) in MULTIPLAYER.iter().copied().enumerate() {
+            assert_eq!(page.press(i as i16), Chosen::Open(crate::ui_kit::picker::NAME));
+            let pick = crate::ui_kit::picker::current().unwrap();
+            if row == &SANDBOX || row == &BIPEDS {
+                assert_eq!(pick.values, ["Native", "Halo 2", "Halo 3"], "{}", row.label);
+            } else {
+                assert_eq!(pick.values, all, "{}", row.label);
+            }
+        }
+
+        // The filtered choices must still write the original setting indices.
+        let player = MULTIPLAYER.iter().position(|r| *r == &BIPEDS).unwrap() as i16;
+        page.sideways(player, true).unwrap();
+        assert_eq!(current_label(&store, &BIPEDS), "Halo 2");
+        choose(&store, &CAMPAIGN_BIPEDS, 2);
+        step_with(&store, &CAMPAIGN_BIPEDS, &*offers);
+        assert_eq!(current_label(&store, &CAMPAIGN_BIPEDS), "Native");
+    }
+
     /// A level's build refuses a sandbox the set does not offer, so no
     /// Sandbox row lists one: not the page's rows (left, right and the
     /// value picker), not the campaign's picker. A held one stays listed
     /// until it is changed away from.
     #[test]
     fn sandbox_rows_list_only_the_offered_sandboxes() {
-        let set = |id: &str| id != "halo3";
+        let set = |id: &str, _| id != "halo3";
         let s = Arc::new(Store::defaults(DEFS));
         let p = page_with(Arc::clone(&s), Arc::new(set));
         let weapons = MULTIPLAYER.iter().position(|r| r.def.key == WEAPONS.def.key).unwrap() as i16;
@@ -801,7 +850,7 @@ mod tests {
         step_with(&s, &CAMPAIGN_SANDBOX, &set);
         assert_eq!(current_label(&s, &CAMPAIGN_SANDBOX), "Native", "Halo 2 wraps past Halo 3");
         // Only Native when no store level is served.
-        let none = |id: &str| id == "native" || id == "custom";
+        let none = |id: &str, _| id == "native" || id == "custom";
         assert_eq!(pick_with(&s, &CAMPAIGN_SANDBOX, &none).values, ["Native"]);
     }
 }
