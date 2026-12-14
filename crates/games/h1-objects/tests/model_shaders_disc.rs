@@ -75,7 +75,7 @@ fn a10_cryo_tube_glass_is_alpha_blended_with_its_own_maps() {
     // Only the tree's own (local) IDs name its tags; the stem and default
     // bitmaps are the base's.
     let named = |id: TagId| {
-        (id.0 & 0xffff_0000 == local(0).0 & 0xffff_0000)
+        h1_objects::convert::local_index(id).is_some()
             .then(|| {
                 tree.tags
                     .get((id.0 & 0xffff) as usize)
@@ -206,7 +206,7 @@ fn bloodgulch_sniper_metal_reflects_its_cube_map() {
     }
     let tree = &conv.tree;
     let named = |id: TagId| {
-        (id.0 & 0xffff_0000 == local(0).0 & 0xffff_0000)
+        h1_objects::convert::local_index(id).is_some()
             .then(|| {
                 tree.tags
                     .get((id.0 & 0xffff) as usize)
@@ -289,7 +289,7 @@ fn bloodgulch_leaves_cut_out_and_details_tile_by_their_scale() {
     let names: Vec<&str> = refs
         .iter()
         .filter_map(|&id| {
-            (id.0 & 0xffff_0000 == local(0).0 & 0xffff_0000)
+            h1_objects::convert::local_index(id).is_some()
                 .then(|| tree.tags.get((id.0 & 0xffff) as usize).map(|(n, _)| n.as_str()))
                 .flatten()
         })
@@ -408,7 +408,7 @@ fn bloodgulch_cyborg_and_scorpion_take_change_colours() {
     }
     let tree = &conv.tree;
     let named = |id: TagId| {
-        (id.0 & 0xffff_0000 == local(0).0 & 0xffff_0000)
+        h1_objects::convert::local_index(id).is_some()
             .then(|| {
                 tree.tags
                     .get((id.0 & 0xffff) as usize)
@@ -863,7 +863,7 @@ fn bloodgulch_leaves_cut_their_depth_out_by_the_leaf_alpha() {
     }
     let tree = &conv.tree;
     let named = |id: TagId| {
-        (id.0 & 0xffff_0000 == local(0).0 & 0xffff_0000)
+        h1_objects::convert::local_index(id).is_some()
             .then(|| {
                 tree.tags
                     .get((id.0 & 0xffff) as usize)
