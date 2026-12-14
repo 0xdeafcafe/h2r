@@ -531,6 +531,34 @@ at most eight, every centroid walking its reference's 2D tree back to
 its surface, every reference on its leaf's path on its flip bit's side,
 and the leaf flag rule.
 
+**Clusters from portals** (`zones.rs`).
+`build_zoned(polygons, portals, options)` compiles the polygons with
+each portal polygon as a splitter and says which cluster (room) each
+leaf is in and which clusters each portal joins. `prep.rs` welds a
+portal with the surfaces' welder and gives it a plane in the shared
+list, after every surface's, so the surfaces, their vertices and their
+plane indices are those `build_with` gives. In `tree.rs` a splitter
+fragment is partitioned like a surface fragment but never decides a
+solid side and gives a leaf no reference. While a node holds a surface
+fragment its plane is chosen from the surface fragments alone, so the
+surface tree is the one the polygons give without portals; a side left
+with splitters only is solid when the node's surfaces make it so (its
+splitters dropped), and otherwise splits on them, so no open leaf has
+portal area inside it. Leaves are then linked node by node: the node's
+cross-section (a quad over the bounds grown by 10% plus 1.0, clipped by
+its ancestors) goes down its front subtree and then its back subtree;
+of each piece between two open leaves, what the node's surfaces leave
+uncovered is a portal link under a splitter the node kept and an open
+link elsewhere. A part counts only when its area is over 1e-4 and its
+area over perimeter over 5e-3, so a hairline gap joins nothing. Leaves
+joined by open links are one cluster, numbered by their lowest leaf.
+Each portal gives a `ZonePortal` (its welded polygon, the node's plane,
+the clusters behind and in front of it) per distinct pair of clusters
+its links join; a portal that joins none, such as one floating in a room
+or one short of its doorway, is idle. With no portals every leaf is in
+cluster 0 and the BSP is `build_with`'s. `Zoned::cluster_at` gives the
+cluster at a point, `None` in solid.
+
 **`coll`** (`coll.rs`). `mesh_from_bsp` opens a BSP as a mesh: a vert per
 BSP vertex, a face per surface wound about its open side, the material
 as the face material, and the surface flags and breakable byte as the
