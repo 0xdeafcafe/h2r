@@ -67,11 +67,18 @@ platform, and most of them cannot build on Linux.
 **Third party.** `build/third-party/rust/Cargo.toml` depends on every external
 package a workspace member uses, at the exact resolved version and with the
 features Cargo's resolver unified. Reindeer reads it with a copy of
-`Cargo.lock` and writes `build/third-party/rust/BUCK`. Crates are not vendored:
-each is an `http_archive` from crates.io pinned by SHA-256. A package used
+`Cargo.lock` and writes `build/third-party/rust/BUCK`.
+
+Registry crates use `http_archive` from crates.io pinned by SHA-256. A package used
 at two versions gets a version suffix (`//build/third-party/rust:sha2-0_10`). The
 script fails if Reindeer resolves a version the workspace lock does not
 contain.
+
+Git dependencies use `git_fetch` pinned by revision. `scripts/buck/gitdeps.go`
+normalises the URL-only names emitted by older Reindeer versions to include
+the revision in the hash. For libraries under `src/lib.rs`, it recovers the
+manifest directory from the crate root so nested packages such as `vendor/vte`
+read their own manifest.
 
 **First party.** Buck has no feature unification, so each crate gets the
 features Cargo enables for it in a whole-workspace build.
@@ -86,7 +93,9 @@ paths. It holds the crate, plus every package its sources reach through a
 `../` string literal that names an existing path: `include_str!`,
 `#[path]`, and the source trees that `recomp` and `game` hash in their build
 scripts. Directories are real, so `../` resolves the way it does in a
-checkout. Files outside `crates/` (test fixtures under `docs/` or `web/`,
+checkout.
+
+Files outside `crates/` (test fixtures under `docs/` or `web/`,
 `Cargo.lock`) enter a tree one by one, and only if git does not ignore them
 (`build/buck/root_exports.bzl`). Game data never enters a tree:
 `disc/` is excluded, and so are ignored captures such as the README frames.
@@ -127,7 +136,7 @@ A third-party crate with a build script needs
 `build/third-party/rust/fixups/<crate>/fixups.toml`; Reindeer warns about each one
 that has none. Prefer `buildscript.run = true`. A script that compiles C
 and links it also needs `rustc_link_lib` and `rustc_link_search` under
-`[buildscript.run]` (`ring`, `zstd-sys`). Use `buildscript.run = false` when
+`[buildscript.run]` (`aws-lc-sys`, `ring`, `zstd-sys`). Use `buildscript.run = false` when
 the script probes the host (pkg-config, test links) and declare its result
 instead, as `alsa-sys` and `libudev-sys` do.
 
