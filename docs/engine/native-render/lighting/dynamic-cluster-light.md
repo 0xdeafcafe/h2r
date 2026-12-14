@@ -35,7 +35,9 @@ whole surface emits at the authored strength. Colour alone emits nothing.
 `program::split_lighting_clusters` splits each material and page run
 where the lighting cluster changes, before reflection bindings and
 shader levels copy its draw ranges. Each surface samples its own
-cluster's probe volume. Placements share one visibility survey
+cluster's probe volume.
+
+Placements share one visibility survey
 (`program::placement_clusters`, one BVH over the world's opaque triangles).
 From a placement's centre, over half the sky-view directions open means it
 is in the open (the outdoor record, `OUTDOOR`, 511). Otherwise it takes the
@@ -62,13 +64,17 @@ each cluster below the probe openness threshold. It samples the decoded
 palette page at the UV centroid of each near-vertical triangle (absolute
 mean normal z below 0.5). The area-weighted median by luminance picks a
 single RGB sample, so unused atlas pixels, narrow seams and isolated
-lamps have little influence. The estimate reserves 40% of that sample
+lamps have little influence.
+
+The estimate reserves 40% of that sample
 for room fill at the default ambient setting. The rest of the lighting
 comes from live sky visibility, bounced light, fixtures and the sun.
 
 This fill replaces the analytic hemisphere, warm bounce and lamp fill.
 It follows the sky tint and fades into the night model. An explicit
-hemisphere override wins. Open clusters, absent or black samples and
+hemisphere override wins.
+
+Open clusters, absent or black samples and
 direct-colour pages use the geometric estimate below. There is no list
 of maps and no new bake or per-pixel lookup.
 
@@ -162,7 +168,7 @@ its own wall's probe.
 | The dials and the atlas size sit in a header record after the outdoor record (`GI_HEADER`, 512), rewritten every frame | `cluster_light::gi_header`, `ProgramSet::cluster_writes` |
 
 The default fill retains the room's indirect light where the probes
-see no sky. The cluster already accounts for enclosure. Sky visibility
+see no sky because the cluster already accounts for enclosure. Sky visibility
 blends that fill towards the outdoor sky. Probe bounce and emissive
 radiance add to the result. A lower manual fill still has a half-ambient
 floor (`XPS_GI_FLOOR` in `DYNAMIC_LIGHT_WGSL`).
