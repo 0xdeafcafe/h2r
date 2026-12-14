@@ -1,12 +1,18 @@
 # The Director
 
-Status: Built. Studio watches a paired Firefight game, applies a room plan's local rules and, when asked, lets a model on the owner's Rush account nudge the fight; every action goes through one gate. Not verified against a real paired game and Rush session in this page's tests (see "Not verified").
-Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the terrain builder, `terrain.rs`; the site builder, `site.rs`; the place banks, `places.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
+Status: Adaptive Incursion is a solo pilot. Studio also directs Firefight and runs the fixed Falls Road driving test. See [Not verified](#not-verified) for coverage.
+Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion), `run.rs` (Firefight), `expedition.rs` (Falls Road) and `brain/rush.rs` (shared session transport). The methods are in `crates/apps/studio/src/api/director.rs` and controls in `crates/apps/studio/src/ui/console/director.rs`.
+Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-The game type the Director runs is called Incursion: that is the name on menus, variants and player-facing pages, and "the Director" names this tool and its `director.*` methods.
+Studio's Director watches a paired game. In [adaptive Incursion](#adaptive-incursion)
+it plans new ground, defenders and objectives as the player moves.
+[Falls Road](#falls-road) tests a fixed route without a model or combat.
 
-The Director reads the paired game once a second, keeps a pace line against a room plan's target, and nudges the game with a small set of verbs sent as `firefight.command`. The game's own director is never held; the script stays the floor. Studio holds no key and calls no model API: the model is a Rush session on the owner's own Claude or Codex login.
+In [Firefight](#start-a-run), the Director reads the game once a second
+and compares the pace with a room plan. The game's script runs the waves.
+Studio sends any adjustments through `firefight.command`. Both modes use
+the owner's Rush login for model decisions.
 
 ```
  paired game ──firefight.state──► Builder ──► Obs (obs/1) ──► Policy (plan rules)
@@ -27,19 +33,26 @@ for the match. The player gets no model dialogue.
 
 | Mode | What to expect |
 |---|---|
-| Start Incursion | Start alive on the pad of a freshly loaded map. The host must report `incursion.encounter` ready and inactive, with no live patches or instances. Studio publishes the canyon, watches the player and prepares the next place. |
+| Start Incursion | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
-The opening canyon has a checked continuation in reserve. The Director can
-change the pending place until the player reaches the reveal line. At the
-canyon exit that crossing opens the destination. At later exits the host
-must also confirm the objective. Hold the designated yard or deck for 60
-ticks (two seconds) to earn an overshield and unlock the way out. A slower
-or disconnected Director leaves the last checked continuation available.
-The run has room for four generated destinations after the canyon. The last
-one ends in a turnaround. The shore uses a rocky beach and solid pier
-without rendered water.
+The pilot supports one human and up to four destinations after the canyon.
+The Director chooses from a kit of places and approaches. The shore has a
+rocky beach and solid pier without rendered water.
+
+| Stage | What happens |
+|---|---|
+| Canyon | Drive to the exit to reveal the first destination. The Director can revise the next unseen place until the crossing. A failed revision or slow session leaves the last checked plan in reserve. |
+| Arrival | The HUD names the patrol's destination three seconds before the defenders arrive. A redirect changes the patrol's route while the control stays put. |
+| Control | Hold the marked yard or deck for two seconds to earn an overshield. The host then points to the exit. Clearing the patrol alone leaves the control to take. |
+| Exit | Reach the exit after securing the control to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
+| Recovery | Respawn at the last entry reached, or on the pad before the first crossing. If both vehicle bays are blocked, continue on foot. Pausing preserves the last sample. Resuming requires the same map epoch. |
+
+If the [host encounter](../../extensions/agent/agent-api-sim.md#incursion-encounters)
+fails, stops or becomes inactive, Studio records a bypass and lets the
+player continue without granting an unearned reward. A patrol that fails
+to deploy can leave a working control. That control still needs to be held.
 
 ### Incursion API
 
@@ -58,14 +71,13 @@ run cannot own the game at the same time.
 The scripted fixture exercises the same worker and decision checks without
 a Rush session. It proposes a wide freight yard in a vehicle or a compact
 landing on foot. Each place allows up to two changes of mind and one patrol
-redirect. A scripted result tests the mechanics and supplies no evidence of
-model behavior.
+redirect. Only a Rush run can demonstrate a model's response to the player.
 
 The owner and this match's Director can use the following tools.
 
 | Method | Input and result |
 |---|---|
-| `director.incursion.obs` | `{run}` returns the latest observation, including the map `epoch`, plan `revision`, `observation` number, game `tick`, player, route, events, encounter, pending plan, recent results and `can_plan` and `can_redirect`. |
+| `director.incursion.obs` | `{run}` returns the latest observation, including the map `epoch`, plan `revision`, `observation` number, game `tick`, player, route, events, encounter, pending plan, recent results and `can_plan` and `can_redirect`. In play, `anchors` gives `entry`, `yard`, `deck_or_rim`, `exit`, `forward` (+x) and `north` (+y). |
 | `director.incursion.act` | Copy `run`, `epoch`, `revision` and `observation` from one sample. Supply `action`, a `reason` of 1 to 400 bytes and the action fields below. A receipt `{queued, decision, observation, revision}` confirms queuing. Check `recent` or the trace for the outcome. |
 
 | Action | Fields |
@@ -84,8 +96,9 @@ earlier decision.
 
 `director/live/brain.rs` uses the common Rush transport and the
 [Incursion prompt](../../../crates/apps/studio/src/director/live/brain/first.md).
-The first validated sample starts the conversation. The game schedules a
-push every 15 seconds or on an event at least three game seconds after
+The first validated sample starts the conversation.
+
+The game schedules a push every 15 seconds or on an event at least three game seconds after
 the last scheduled push. While a turn runs, Studio keeps one pending
 request and sends the latest observation when the turn ends. Studio
 limits a session to 150 pushes.
@@ -94,13 +107,14 @@ The session runs `"$H2_STUDIO_EDITOR" call` with an explicit
 `--socket "$H2_STUDIO"`. The match listener accepts only its two tools
 and checks its bound run against both the request and active run. A
 connection from an earlier match cannot take over the next one. The
-Firefight socket cannot use either Incursion tool. This limits Studio's
-endpoint. Codex still runs with the same full shell access as the
-Firefight Director.
+Firefight socket cannot use either Incursion tool.
 
-Each run holds a lock on its `rush.id` file. On startup Studio checks
-unlocked receipts against Rush sessions tagged `studio=incursion` and
-stops matching leftovers. Firefight uses a separate session tag.
+The restrictions apply to Studio's endpoint. Codex still runs with the
+same full shell access as the Firefight Director.
+
+Each run holds a lock on its `rush.id` file. At startup Studio ignores
+receipts held by another window and stops leftover sessions only when
+both the receipt and the Rush tag `studio=incursion` match.
 
 ## Falls Road
 
@@ -567,7 +581,8 @@ h2 studio director.site '{"prefix":"outpost","apply":true,"spec":{
 ## Not verified
 
 
-- A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
+- The adaptive pilot's end-to-end response to a human changing course during a live Rush match. The scripted fixture and fake Rush runner test separate parts of the loop.
+- Firefight against a real paired game and Rush session together.
 - The replay page in a browser with a video: its output was read as HTML and its page script run against a stub of the page, with no video element.
 - `rush session read --json` for a Codex session and the shape of a tool call's arguments and result.
 - Claude as the Director's agent: its permission mode is unset and a clean-environment session may reach no Claude login.

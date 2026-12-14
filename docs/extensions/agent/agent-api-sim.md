@@ -139,19 +139,25 @@ the yard to the deck against live collision.
 `index` increases with each place. Finish the current objective or stop
 its encounter before starting another. `target` and `objective` each
 select `yard` or `deck`. A redirect moves the existing patrol and keeps
-the objective. All coordinates are world XYZ at the walking surface.
+the objective.
+
+All coordinates are world XYZ at the walking surface.
 Give one to four distinct `arrivals`, at least `squad_size` (1–4), and
 up to 24 ramp waypoints in `to_deck` from yard to deck.
 
-After a 90-tick warning the host seats opposing [Clankers](#seating-bots).
-Each gets one life. The game places each new unit at its landing, then
-its brain walks the route. A patrol that cannot deploy withdraws, leaving
-the control available. Stop retires this encounter's phantoms.
+The HUD names the yard or upper deck as the patrol's destination.
+After 90 ticks (three seconds) the host seats opposing
+[Clankers](#seating-bots), each with one life. Each defender walks
+from its landing to the selected area.
+
+A patrol that cannot deploy withdraws, leaving the control available.
+Stop retires this encounter's phantoms.
 
 Hold the marked control for 60 consecutive living ticks, within 3 units
 horizontally and 1.5 vertically. A rider uses the vehicle position.
-Leaving or dying resets an unfinished hold. Completion grants one
-overshield and marks the exit for Studio to open. Death preserves earned
+Leaving or dying resets an unfinished hold.
+
+Completion grants one overshield and marks the exit for Studio to open. Death preserves earned
 completion. The host updates the HUD and tracks progress between calls.
 
 Status reports `ready` and `refusal` for host admission. The encounter
@@ -160,7 +166,11 @@ reports `phase` (`inactive`, `cue`, `arriving`, `active`, `cleared`,
 `objective_complete`, `reward` (`exit` once earned), `overshield_awarded`,
 `alive` and `enemies`. Each defender reports handle, name, player slot,
 unit, position, team, current waypoint, arrival and retirement.
-`cleared` describes the patrol. Only `objective_complete` grants the exit.
+
+`cleared` describes the patrol. Only `objective_complete` earns the
+reward. If the encounter fails, stops or becomes inactive,
+[Studio](../../apps/studio/director.md#adaptive-incursion) can release
+the route without awarding a new overshield.
 See `crates/extensions/game/src/agent_methods/incursion.rs`.
 
 ## Bounce routes

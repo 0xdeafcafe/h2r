@@ -592,6 +592,7 @@ h2 agent world.patch.remove '{"ids":["hill"]}'
 [instances](#live-instances) at one tick boundary. It requires the current
 `edit.map` epoch and a writable local `incursion` game. The host must
 be the only human. Phantom peers may join for [Incursion encounters](agent-api-sim.md#incursion-encounters).
+
 `edit.map.incursion_local` reports this check. External Live sessions,
 unclassified remote peers and requests during loading are refused.
 

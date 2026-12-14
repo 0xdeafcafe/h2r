@@ -418,7 +418,9 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 [adaptive Incursion](../director.md#incursion-api). Call `check` offline
 or omit the action for `status`. The owner can `start` with `source`
 set to `rush` or `scripted`, and `stop`. Set `observe_only` to record
-proposals without publishing. The match's private socket admits only
+proposals without publishing.
+
+The match's private socket admits only
 `director.incursion.obs` and `director.incursion.act`, each bound to
 that run. These tools also work on the ordinary owner socket.
 

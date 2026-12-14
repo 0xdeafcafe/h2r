@@ -405,6 +405,7 @@ The default game starts one human on a private loopback System Link host.
 It plays Team Slayer with unlimited lives, no time or score limit and
 friendly fire off. Only [Incursion encounters](../../extensions/agent/agent-api-sim.md#incursion-encounters)
 request the defending patrols. The drive starts with no defenders.
+
 `--endless` keeps these defaults, including on `h2 lab run --level incursion --serve`.
 An explicit variant or time limit follows the normal level boot.
 `h2 run` and `h2 serve` with `H2_LEVEL=incursion` build the same map

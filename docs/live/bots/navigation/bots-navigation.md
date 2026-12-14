@@ -10,15 +10,17 @@ On Incursion, the published terrain and buildings can extend well beyond
 the starting pad. A Phantom Clanker following a `GoUntilCleared` or `Hold`
 order uses those surfaces when either end of the walk lies on a live
 patch. [The planner](../../../../crates/live/bots/src/mind/live.rs) reads
-the same solid terrain grids and convex hulls as collision. A destination
-is a world position at foot height. The encounter can check it first with
+the same solid terrain grids and convex hulls as collision.
+
+A destination is a world position at foot height. The encounter can check it first with
 `bots::mind::live::route`, which returns the walking points after the start.
 
 The planner checks a direct walk first. A detour uses half-unit spacing
 and keeps separate heights at the same XY so a tunnel and a deck can both
 carry traffic. Each step needs support and standing clearance. A change
-to the destination or published collision triggers a fresh plan. A failed
-plan stops the bot. The search covers local orders up to 256 world units
+to the destination or published collision triggers a fresh plan.
+
+A failed plan stops the bot. The search covers local orders up to 256 world units
 apart and visits at most 4,096 nodes. Longer journeys use intermediate
 destinations. The Clanker still moves through ordinary controller input.
 
