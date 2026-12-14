@@ -1,6 +1,7 @@
 //! The Devices workspace. The job belongs to App
 //! so changing pages never interrupts the build or loses its output.
 mod art;
+mod found;
 mod signing;
 mod targets;
 
@@ -10,6 +11,7 @@ use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
 
 use crate::app::{App, panel_state::Loading};
 use crate::device_build::{self, Action, Options, State, Target};
+use crate::device_discovery::{self, Destination};
 use crate::theme::{self, Fonts};
 use crate::ui::{console, controls, states, toast};
 
@@ -110,7 +112,12 @@ impl Panel {
         }
         ui.dummy([0., 1.]);
         app.device_build.scan.poll();
-        if !busy && app.device_build.scan.found.is_none() && !app.device_build.scan.scanning() {
+        // The first look starts when the page opens; tests never run xcrun.
+        if !cfg!(test)
+            && !busy
+            && app.device_build.scan.found.is_none()
+            && !app.device_build.scan.scanning()
+        {
             crate::device_discovery::refresh(app);
         }
         if busy {
@@ -311,7 +318,7 @@ impl Panel {
             };
             controls::note(ui, note, None);
             if target.takes_iso(action) && !external {
-                self.detected_content(ui, app);
+                self.detected_content(ui, app, action);
             }
             if target.takes_iso(action)
                 && path_input(
@@ -399,23 +406,30 @@ impl Panel {
             if self.detected_devices(ui, app, target) {
                 crate::device_discovery::refresh(app);
             }
-            let manual = !self.devices[slot].is_empty();
-            if theme::fold(ui, "Enter manually##device-manual", manual) {
-            ui.set_next_item_width(ui.content_region_avail()[0]);
-            let hint = match target {
-                Target::Ios | Target::Tvos => "Paired name or UDID · leave blank for one device",
-                Target::Quest | Target::QuestViewer => {
-                    "ADB serial · leave blank for one USB headset"
+            // Apple devices are picked from the list; typing is the folded
+            // fallback. The Xbox address and the Quest serial stay in view.
+            let open = !apple
+                || theme::fold(
+                    ui,
+                    "Enter manually##device-manual",
+                    !self.devices[slot].is_empty(),
+                );
+            if open {
+                ui.set_next_item_width(ui.content_region_avail()[0]);
+                let hint = match target {
+                    Target::Ios | Target::Tvos => "Paired name or UDID · leave blank for one device",
+                    Target::Quest | Target::QuestViewer => {
+                        "ADB serial · leave blank for one USB headset"
+                    }
+                    Target::Xbox => "Xbox IP address · defaults to H2_XBOX",
+                };
+                if ui
+                    .input_text("##device-destination", &mut self.devices[slot])
+                    .hint(hint)
+                    .build()
+                {
+                    self.error = None;
                 }
-                Target::Xbox => "Xbox IP address · defaults to H2_XBOX",
-            };
-            if ui
-                .input_text("##device-destination", &mut self.devices[slot])
-                .hint(hint)
-                .build()
-            {
-                self.error = None;
-            }
             }
         }
         if matches!(action, Action::Build | Action::Install) {
@@ -429,108 +443,11 @@ impl Panel {
         }
     }
 
-    /// The devices the last lookup found for `target`; picking one fills
-    /// the destination. True when Refresh was pressed.
-    fn detected_devices(&mut self, ui: &Ui, app: &App, target: Target) -> bool {
-        let slot = self.device_slot();
-        let scan = &app.device_build.scan;
-        let scanning = scan.scanning();
-        let refresh = controls::action_off(
-            ui,
-            "Refresh",
-            "device-refresh",
-            scanning.then_some("Looking for devices"),
-        );
-        if scanning {
-            controls::same_line_if_fits(ui, "Looking for devices…");
-            controls::readout(ui, "Looking for devices…", None);
-        }
-        if matches!(target, Target::Quest | Target::QuestViewer) {
-            controls::note(
-                ui,
-                "Quest headsets are not listed. Leave blank for one USB headset, or enter the ADB serial.",
-                None,
-            );
-            return refresh;
-        }
-        let Some(found) = &scan.found else { return refresh };
-        let mut any = false;
-        for (i, device) in found.devices.iter().enumerate() {
-            if device.target != Some(target) {
-                continue;
-            }
-            any = true;
-            let kind = if device.simulator { "Simulator" } else { device.kind.as_str() };
-            let os = if device.os.is_empty() { String::new() } else { format!(" {}", device.os) };
-            let text = format!("{}  ·  {kind}{os}  ·  {}##device-found-{i}", device.name, device.state);
-            let on = self.devices[slot].trim() == device.id;
-            if ui.selectable_config(text).selected(on).build() {
-                self.devices[slot] = device.id.clone();
-                self.error = None;
-            }
-        }
-        if !any {
-            controls::note(
-                ui,
-                if target == Target::Xbox {
-                    "No console configured. Start Studio with H2_XBOX set to the console address, or enter it below."
-                } else {
-                    "No paired device found. Connect it and press Refresh, or enter it below."
-                },
-                None,
-            );
-        }
-        for note in &found.notes {
-            controls::note(ui, note, Some(theme::ERROR));
-        }
-        refresh
-    }
-
-    /// Disc images and maps found on this Mac. A disc image fills the
-    /// matching path; imported levels and packages are listed as held.
-    fn detected_content(&mut self, ui: &Ui, app: &App) {
-        use crate::device_discovery::Slot;
-        let Some(found) = &app.device_build.scan.found else { return };
-        if found.content.is_empty() {
-            return;
-        }
-        let label = format!("Detected content ({})##device-content-found", found.content.len());
-        if !theme::fold(ui, label, true) {
-            return;
-        }
-        for (i, item) in found.content.iter().enumerate() {
-            let Some(slot) = item.slot else {
-                let note = match item.origin {
-                    "store" => format!("{}  ·  imported; the build packs Halo 1 and Halo 3 from their ISOs", item.label),
-                    "package" => format!("{}  ·  custom map; not carried by the device recipe", item.label),
-                    _ => format!("{}  ·  a folder; the recipe takes a disc image", item.label),
-                };
-                controls::note(ui, &note, None);
-                continue;
-            };
-            let field = match slot {
-                Slot::Halo2 => &mut self.iso,
-                Slot::MapPack => &mut self.mappack,
-                Slot::Halo1 => &mut self.halo1,
-                Slot::Halo3 => &mut self.halo3,
-            };
-            let on = field.trim() == item.path;
-            if ui
-                .selectable_config(format!("{}  ·  {}##device-content-{i}", item.label, item.path))
-                .selected(on)
-                .build()
-            {
-                *field = item.path.clone();
-                self.error = None;
-            }
-        }
-    }
-
     fn review(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         let action = ACTIONS[self.action];
         let target = PLATFORMS[self.platform];
         let apple = target.apple();
-        let options = self.options();
+        let mut options = self.options();
         {
             let _font = ui.push_font(fonts.title);
             ui.text(LABELS[self.platform]);
@@ -601,12 +518,26 @@ impl Panel {
                 "Read device logs"
             }
         };
+        // Check the destination against the last lookup, as the recipe will:
+        // a blank one takes the single available device by its UDID, a
+        // stale pick is refused with why (device_discovery::destination).
+        let destination = if matches!(action, Action::Build | Action::Setup) {
+            Ok(())
+        } else {
+            let found = app.device_build.scan.found.as_ref();
+            device_discovery::destination(found, target, &options.device).map(|pick| {
+                if let Destination::Device(id) = pick {
+                    options.device = id;
+                }
+            })
+        };
         let command = options.preview(action);
         let reason = match &self.checkout {
             Some(Err(why)) => Some(why.as_str()),
             _ => self
                 .signing
                 .problem(target, action)
+                .or_else(|| destination.as_ref().err().map(String::as_str))
                 .or_else(|| command.as_ref().err().map(String::as_str)),
         };
         if let Some(why) = reason {
@@ -823,6 +754,11 @@ mod tests {
         assert!(h.scene.find("##device-halo1").is_err());
         h.step(&mut app, &click("Data###device-task-4")).unwrap();
         assert!(h.scene.find("##device-mappack").is_ok());
+        // Apple destinations are picked from the lookup; typing is folded.
+        assert!(h.scene.find("##device-destination").is_err());
+        assert!(h.controls.iter().any(|c| c.label == "Refresh###device-refresh"));
+        h.step(&mut app, &click("Enter manually##device-manual"))
+            .unwrap();
         assert!(h.scene.find("##device-destination").is_ok());
         h.step(&mut app, &click("Quest###device-target-2")).unwrap();
         assert!(h.scene.find("##device-iso").is_err());
