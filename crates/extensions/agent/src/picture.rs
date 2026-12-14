@@ -198,6 +198,8 @@ pub enum Pump {
 pub struct Pictures {
     feed: Arc<dyn FrameFeed>,
     dir: PathBuf,
+    /// Where recordings go, a folder each.
+    records: PathBuf,
     /// Run a worker thread (tests drive [`Pictures::pump`] themselves).
     worker: bool,
     inner: Mutex<Inner>,
@@ -215,19 +217,26 @@ pub struct Pictures {
 
 impl Default for Pictures {
     fn default() -> Self {
-        Pictures::new(
-            Arc::new(HubFeed),
-            agent_proto::cache_dir().join("pictures"),
-            true,
-        )
+        // Recordings sit under the frames directory, which `h2 lab` relays
+        // (`relay_shots`), beside what `render.capture` writes.
+        Pictures {
+            records: agent_proto::cache_dir().join("frames").join("records"),
+            ..Pictures::new(
+                Arc::new(HubFeed),
+                agent_proto::cache_dir().join("pictures"),
+                true,
+            )
+        }
     }
 }
 
 impl Pictures {
-    /// Pictures reading `feed`, keeping ring files in `dir`.
+    /// Pictures reading `feed`, keeping ring files in `dir` and recordings
+    /// in `dir/records`.
     pub fn new(feed: Arc<dyn FrameFeed>, dir: PathBuf, worker: bool) -> Pictures {
         Pictures {
             feed,
+            records: dir.join("records"),
             dir,
             worker,
             inner: Mutex::new(Inner::default()),
@@ -450,7 +459,7 @@ impl Pictures {
             Err(e) => return Err(RpcError::new(code::UNAVAILABLE, e)),
         };
         let size = record::even_fit(src, width);
-        let root = self.dir.join("records");
+        let root = self.records.clone();
         std::fs::create_dir_all(&root).map_err(|e| {
             RpcError::new(code::UNAVAILABLE, format!("creating {}: {e}", root.display()))
         })?;

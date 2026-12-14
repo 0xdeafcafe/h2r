@@ -47,9 +47,9 @@ copied by the host into `runs/<id>/shots/` under its own name (at most
 `render.scene '{"dump":true}'` result's `dump`, written under the game's
 cache directory (`scenes/`), is copied the same way and gains
 `"lab_dump"` (`relay_shots`, `crates/apps/h2-lab/src/host.rs`). A
-`render.record.stop` result's `path`, a recording folder under the cache
-directory's `pictures/records/` (the video and its `frames.jsonl`), is
-copied the same way. A path outside
+`render.record.stop` result's `path`, a recording folder under the game's
+frames directory (the video and its `frames.jsonl`), is copied as a
+`render.capture` file is. A path outside
 those directories is left as it is. `h2 lab fetch` brings `shots/` with the
 run.
 

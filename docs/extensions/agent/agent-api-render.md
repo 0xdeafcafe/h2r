@@ -913,7 +913,7 @@ nothing recording is `UNAVAILABLE`. `start` is `UNAVAILABLE` when the
 picture feed is not ready, as `render.picture.open` is. When nothing is
 recording, `status` reports the newest finished recording.
 
-The folder is `<cache directory>/pictures/records/<name>/`, where the
+The folder is `<cache directory>/frames/records/<name>/`, where the
 cache directory is `agent_proto::cache_dir()`. A name that is already a
 folder there is refused. It holds:
 
@@ -938,7 +938,7 @@ fails; the failure shows as `error` in `status` with `recording` false.
 as long as `ffmpeg` takes to close the file.
 
 Under `h2 lab`, the result's `path` is under the cache directory's
-`pictures/records/`, which the host relays into the run's `shots/` (see
+`frames/`, which the host relays into the run's `shots/` (see
 [Lab runs](../../apps/cli/lab-runs.md)). The code is
 `crates/extensions/agent/src/picture/record.rs`.
 
