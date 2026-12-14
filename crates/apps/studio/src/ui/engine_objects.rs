@@ -14,12 +14,16 @@ use serde_json::Value;
 
 use super::engine_page;
 use crate::app::App;
-use crate::play::engine::live::{PAGE, Selected, Which, bytes, span};
+use crate::play::engine::live::{Live, PAGE, Selected, Which, bytes, span};
 use crate::theme;
 use crate::ui::controls;
 
 /// Height kept under the table for the selected object.
 const DETAIL_H: f32 = 180.0;
+/// What Hold freezes and what it still reads (`live::Live::hold`).
+const HOLD_TIP: &str = "Pause the once-a-second refresh and keep what is shown. Choosing a row, filtering or paging still reads once.";
+/// The line beside Hold while it is on.
+const HELD: &str = "Held: no refresh; a row, filter or page you choose is read once";
 
 /// The Objects page.
 pub fn draw(ui: &Ui, app: &mut App) {
@@ -31,6 +35,11 @@ pub fn draw(ui: &Ui, app: &mut App) {
     let mut hold = app.pairing.engine_live.hold;
     if controls::toggle(ui, "Hold", "engine-objects-hold", &mut hold) {
         app.pairing.engine_live.hold = hold;
+    }
+    ui.set_item_tooltip(HOLD_TIP);
+    if hold {
+        ui.same_line();
+        ui.text_disabled(HELD);
     }
     memory(ui, app, now);
     pools(ui, app, now);
@@ -215,7 +224,7 @@ fn selected(ui: &Ui, app: &mut App, now: Instant) {
     theme::group_header(ui, &format!("Selected: {id}"));
     let clear = controls::action(ui, "Clear", "engine-objects-clear");
     match &live.objects.selected {
-        None => ui.text_disabled("Reading the object"),
+        None => ui.text_disabled(unread(live)),
         Some(p) => match &p.value {
             Selected::Gone => {
                 controls::note(ui, &format!("Gone {}: the object left the world, or its slot holds another", age(now, p.at)), Some(theme::WARN));
@@ -235,6 +244,19 @@ fn selected(ui: &Ui, app: &mut App, now: Instant) {
     }
     if clear {
         app.pairing.engine_live.select(None);
+    }
+}
+
+/// The selected object's line before it is read: "Reading" only while a
+/// read is asked or under way, so it never promises one that is not coming.
+fn unread(live: &Live) -> &'static str {
+    let gate = live.gate(Which::Objects);
+    if gate.in_flight() || gate.dirty {
+        "Reading the object"
+    } else if live.hold {
+        "Not read: Hold is on; turn it off to read the object again"
+    } else {
+        "Not read: world.object failed (above); read again in a second"
     }
 }
 
@@ -258,6 +280,27 @@ mod tests {
 
     fn ok(method: &'static str, v: Value) -> Answer {
         Answer { method, result: Ok(v) }
+    }
+
+    /// Held, a new selection is still read, and the line under it says
+    /// "Reading" only while that read is asked or under way: a read that
+    /// answered without the object says why, never "Reading" for ever.
+    #[test]
+    fn the_selected_line_says_reading_only_while_a_read_is_coming() {
+        let nowhere = agent_proto::Endpoint::Unix(std::env::temp_dir().join(format!("h2e-objects-held-{}.sock", std::process::id())));
+        let mut live = Live { hold: true, ..Live::default() };
+        live.select(Some("weapon.e0000002".into()));
+        assert_eq!(unread(&live), "Reading the object", "asked");
+        live.want(Which::Objects);
+        live.pump(Some((1, nowhere)), Instant::now());
+        assert!(live.gate(Which::Objects).in_flight(), "held, the selection is read");
+        assert_eq!(unread(&live), "Reading the object", "under way");
+        let page = json!({"at": {"tick": 9}, "total": 0, "offset": 0, "more": false, "objects": []});
+        live.answer_for_test(1, Job::Objects(live.query.clone()), vec![ok("world.query", page)]);
+        assert!(live.objects.selected.is_none(), "the answer held no world.object");
+        assert_eq!(unread(&live), "Not read: Hold is on; turn it off to read the object again");
+        live.hold = false;
+        assert_eq!(unread(&live), "Not read: world.object failed (above); read again in a second");
     }
 
     /// Each Engine page draws offline, then over a read of a populated game

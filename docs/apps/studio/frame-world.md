@@ -337,8 +337,11 @@ The reads live in `play/engine/live.rs` on `app.pairing.engine_live`:
   empty, and when a filter keeps nothing.
 - **Selection.** A row's id stays selected through refreshes, pages and
   filters, and is read with `world.object` each refresh; when it leaves the
-  world it reads "Gone" until cleared. Hold stops the reads and keeps what
-  is shown.
+  world it reads "Gone" until cleared. Hold pauses the once-a-second
+  refresh and keeps what is shown; a row chosen, a filter or a page is
+  still read once (`Live::pump` reads a dirty gate, and a page with nothing
+  read yet), and "Reading the object" shows only while that read is asked
+  or under way.
 
 `engine.live {page, filter?, offset?, select?, hold?}` answers what a page
 shows and shows it, so an agent reads the same numbers. Only read methods
