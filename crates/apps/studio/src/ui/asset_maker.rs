@@ -233,7 +233,7 @@ fn code_run(ui: &Ui, app: &mut App) {
                 let mut picked = None;
                 if let Some(_list) = theme::combo(ui, &label, cur.as_str().unwrap_or("Choose…"), ui.content_region_avail()[0] * 0.55) {
                     for option in p["options"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-                        if ui.selectable_config(option).selected(cur == option).build() {
+                        if controls::option_row(ui, option, cur == option) {
                             picked = Some(Value::from(option));
                         }
                     }

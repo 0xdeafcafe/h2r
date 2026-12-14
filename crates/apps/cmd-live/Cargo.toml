@@ -11,6 +11,7 @@ publish = false
 cli-help = { path = "../cli-help" }
 # The default disc, opening it and its maps, and no-clobber output: `crate::default_disc` and its siblings.
 cli-common = { path = "../cli-common", optional = true }
+map-pack = { path = "../map-pack", optional = true }
 # The lower command crate whose modules answer to `crate::x` here.
 cmd = { path = "../cmd", default-features = false }
 # The lower command crate whose modules answer to `crate::x` here.
@@ -18,6 +19,8 @@ cmd-h1 = { path = "../cmd-h1", default-features = false }
 # The default data root (`content::store::default_data_root`).
 content-hash.workspace = true
 level-packs.workspace = true
+# The store's Halo 1 and Halo 3 levels (`live_store_levels`).
+level-store.workspace = true
 content.workspace = true
 hs = { workspace = true, optional = true }
 tags = { workspace = true, optional = true }
@@ -26,6 +29,8 @@ shaders = { path = "../../formats/shaders", optional = true }
 font = { path = "../../formats/font", optional = true }
 assets = { workspace = true, optional = true }
 map = { workspace = true, optional = true }
+# The bounce colour and glow a shader gives (`native_render::level_world::materials`), shared with the renderer.
+native-render = { path = "../../engine/native-render", optional = true }
 xiso = { workspace = true, optional = true }
 mappack-layout.workspace = true
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
@@ -38,6 +43,9 @@ forge = { workspace = true, optional = true }
 # `h2 live maps census`: the start gate's census of a map file.
 forge-doc = { workspace = true, optional = true }
 h1-assets = { path = "../../games/h1-assets", optional = true }
+# Halo 1 shader roots and the stored Halo 3 shader (`live_store_looks`): the looks of the store's levels.
+h1-contract = { workspace = true, optional = true }
+h3-tags = { workspace = true, optional = true }
 # Halo 1 objects for the Halo 1 sandbox (`h2 h1 convert --sandbox h1`).
 h1-objects = { path = "../../games/h1-objects", optional = true }
 xbe = { workspace = true, optional = true }
@@ -78,7 +86,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop"]
+desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:native-render", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-contract", "dep:h3-tags", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "dep:map-pack", "cmd/desktop", "cmd-h1/desktop"]
 
 [dev-dependencies]
 tag-defs-data.workspace = true

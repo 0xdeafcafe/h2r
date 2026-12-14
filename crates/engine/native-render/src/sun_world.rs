@@ -245,28 +245,36 @@ fn invert3(m: [[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
 }
 
 impl SunBlock {
+    /// The rows that locate a fragment in the world. A reflection changes
+    /// these alone, using the dimensions of its own target and viewport.
+    fn projection(view: &ViewInputs) -> Option<Self> {
+        let c = &view.constants;
+        let (r0, r1, r3) = (c[0], c[1], c[3]);
+        let inv = invert3([[r0[0], r0[1], r0[2]], [r1[0], r1[1], r1[2]], [r3[0], r3[1], r3[2]]])?;
+        let ([sx, sy, ..], [cx, cy, ..]) = (c[10], c[11]);
+        if sx == 0.0 || sy == 0.0 || view.guest_size.0 == 0 || view.guest_size.1 == 0 || view.size.0 == 0 || view.size.1 == 0 {
+            return None;
+        }
+        // Host pixels to guest pixels, then the viewport's map back to clip.
+        let scale = [view.size.0 as f32 / view.guest_size.0 as f32, view.size.1 as f32 / view.guest_size.1 as f32];
+        Some(Self {
+            inverse: inv.map(|r| [r[0], r[1], r[2], 0.0]),
+            offset: [r0[3], r1[3], r3[3], 1.0],
+            pixel: [1.0 / (scale[0] * sx), 1.0 / (scale[1] * sy), -cx / sx, -cy / sy],
+            ..Default::default()
+        })
+    }
+
     /// The block for `view` (the constants its vertex programs read and the
     /// target it draws), `camera` the lens the cascades were fitted to
     /// ([`fit`]) and the sun towards `to_sun`. `None` when the view's clip
     /// rows cannot be inverted: the sun is then not drawn for it.
     pub fn new(view: &ViewInputs, camera: &RenderCamera, cascades: &[Cascade; MAPS], to_sun: [f32; 3]) -> Option<Self> {
-        let c = &view.constants;
-        let (r0, r1, r3) = (c[0], c[1], c[3]);
-        let inv = invert3([[r0[0], r0[1], r0[2]], [r1[0], r1[1], r1[2]], [r3[0], r3[1], r3[2]]])?;
-        let ([sx, sy, ..], [cx, cy, ..]) = (c[10], c[11]);
-        if sx == 0.0 || sy == 0.0 || view.guest_size.0 == 0 || view.guest_size.1 == 0 {
-            return None;
-        }
-        // Host pixels to guest pixels, then the viewport's map back to clip.
-        let scale = [view.size.0 as f32 / view.guest_size.0 as f32, view.size.1 as f32 / view.guest_size.1 as f32];
         let to_w = view.z_scale / camera.far;
         let mut b = Self {
-            inverse: inv.map(|r| [r[0], r[1], r[2], 0.0]),
-            offset: [r0[3], r1[3], r3[3], 1.0],
-            pixel: [1.0 / (scale[0] * sx), 1.0 / (scale[1] * sy), -cx / sx, -cy / sy],
             split: [fade_start(cascades[0].end) * to_w, cascades[0].end * to_w, 0.0, 0.0],
             light: [to_sun[0], to_sun[1], to_sun[2], 0.0],
-            ..Default::default()
+            ..Self::projection(view)?
         };
         let empty = Cascade::disabled();
         for (k, cascade) in cascades.iter().chain(std::iter::once(&empty)).enumerate() {
@@ -374,6 +382,8 @@ impl SunBlock {
 pub struct SunShared {
     /// The block ([`SunBlock`]); written ahead of each view's passes.
     pub block: wgpu::Buffer,
+    /// The parent view's projection while a mirror or probe face draws.
+    saved_projection: wgpu::Buffer,
     /// The maps as a depth array, for the programs: [`LAYERS`] layers of
     /// [`EDGE`] squared (12 MiB). The static map is kept in its layer across
     /// frames ([`SunDepth::plan`], docs/engine/native-render/lighting/dynamic-lighting.md,
@@ -397,6 +407,26 @@ pub struct SunShared {
 }
 
 impl SunShared {
+    const PROJECTION_BYTES: u64 = std::mem::offset_of!(SunBlock, split) as u64;
+
+    /// Save the actual rows in draw order, including any stereo eye swap.
+    /// The replay shares the sun, exposure, selected depth layer and maps.
+    /// Leave offset.w (the sun enable) alone even on a level with no sun.
+    pub(crate) fn replay_view(&self, uploads: &mut gfx::ring::EncoderUploads<'_>, view: &ViewInputs) -> bool {
+        let Some(projection) = SunBlock::projection(view) else { return false };
+        let bytes = bytemuck::bytes_of(&projection);
+        let enabled = std::mem::offset_of!(SunBlock, offset) + 3 * size_of::<f32>();
+        let pixel = std::mem::offset_of!(SunBlock, pixel);
+        uploads.copy(&self.block, 0, &self.saved_projection, 0, Self::PROJECTION_BYTES);
+        uploads.write(&self.block, 0, &bytes[..enabled]);
+        uploads.write(&self.block, pixel as u64, &bytes[pixel..Self::PROJECTION_BYTES as usize]);
+        true
+    }
+
+    pub(crate) fn restore_view(&self, encoder: &mut wgpu::CommandEncoder) {
+        encoder.copy_buffer_to_buffer(&self.saved_projection, 0, &self.block, 0, Self::PROJECTION_BYTES);
+    }
+
     /// The full depth array ([`LAYERS`] layers of [`EDGE`] squared, 12 MiB),
     /// at the current generation.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
@@ -440,7 +470,7 @@ impl SunShared {
                 .collect::<Vec<_>>(),
         );
         if let Some(k) = kept {
-            return Self { block: k.block.clone(), map, layers, texture, compare: k.compare.clone(), black: k.black.clone(), generation, built };
+            return Self { block: k.block.clone(), saved_projection: k.saved_projection.clone(), map, layers, texture, compare: k.compare.clone(), black: k.black.clone(), generation, built };
         }
         let block = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sun block"),
@@ -449,6 +479,12 @@ impl SunShared {
             mapped_at_creation: false,
         });
         queue.write_buffer(&block, 0, bytemuck::bytes_of(&SunBlock::off()));
+        let saved_projection = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sun projection before reflection"),
+            size: Self::PROJECTION_BYTES,
+            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let compare = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("sun compare"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -464,7 +500,7 @@ impl SunShared {
             &crate::gpu::Image::from_levels(vec![(1, 1, vec![0; 4])]).expect("one black texel"),
             "sun black page",
         );
-        Self { block, map, layers, texture, compare, black, generation, built }
+        Self { block, saved_projection, map, layers, texture, compare, black, generation, built }
     }
 
     /// The cascade array's texture (a test reads its layers back).
@@ -778,19 +814,21 @@ pub struct SunDepth {
 }
 
 /// What the static map was drawn from: the world (its vertices, ranges,
-/// cutouts and the edits made to it so far). The same again holds the
-/// same depth.
+/// cutouts and the edits made to it so far) and the cascade array it was
+/// drawn into ([`cascade_generation`]: a switch to Retail and back makes a
+/// new, empty array). The same again holds the same depth.
 #[derive(Clone)]
 pub(crate) struct WorldKey {
     world: wgpu::Buffer,
     ranges: Arc<Vec<Range<u32>>>,
     cutouts: Arc<Vec<(Range<u32>, wgpu::BindGroup)>>,
     edits: u64,
+    cascades: u64,
 }
 
 impl PartialEq for WorldKey {
     fn eq(&self, o: &Self) -> bool {
-        self.world == o.world && Arc::ptr_eq(&self.ranges, &o.ranges) && Arc::ptr_eq(&self.cutouts, &o.cutouts) && self.edits == o.edits
+        self.world == o.world && Arc::ptr_eq(&self.ranges, &o.ranges) && Arc::ptr_eq(&self.cutouts, &o.cutouts) && self.edits == o.edits && self.cascades == o.cascades
     }
 }
 
@@ -1279,6 +1317,7 @@ impl SunDepth {
             ranges: Arc::clone(&world.ranges),
             cutouts: Arc::clone(&world.cutouts),
             edits: WORLD_EDITS.load(std::sync::atomic::Ordering::Relaxed),
+            cascades: cascade_generation(),
         };
         let end = shadow_end(camera);
         let plan = kept.plan(PlanInput { camera: camera.position, end, to_light, reach, key, lost: lost_count(), casting, advance });
@@ -2239,6 +2278,80 @@ mod tests {
                     assert!((q[i] - p[i]).abs() < 1e-2, "{size:?} {p:?} came back as {q:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn reflection_replay_reconstructs_the_mirrored_eye_and_each_probe_face() {
+        use crate::frame_graph::{mirror, probe};
+        let cam = camera();
+        let mut main = ViewInputs::from_camera(&cam, (640, 480)).with_game_view_block(&cam);
+        main.size = (1280, 960);
+        let height = -1.75;
+        let lake = mirror::inputs(&main, &mirror::reflected(&main.constants, height), height, None);
+        let check = |v: &ViewInputs, eye: [f32; 3], point: [f32; 3]| {
+            let b = SunBlock::projection(v).unwrap();
+            let c = &v.constants;
+            let at = |i: usize| dot([c[i][0], c[i][1], c[i][2]], point) + c[i][3];
+            let w = at(3);
+            assert!(w > 0.0);
+            let scale = [v.size.0 as f32 / v.guest_size.0 as f32, v.size.1 as f32 / v.guest_size.1 as f32];
+            let pixel = std::array::from_fn(|i| (c[10][i] * at(i) / w + c[11][i]) * scale[i]);
+            for (got, want) in [(b.world(pixel, 0.0), eye), (b.world(pixel, w), point)] {
+                assert!(got.iter().zip(want).all(|(a, b)| (*a - b).abs() < 1e-3), "{got:?} vs {want:?}");
+            }
+        };
+        check(&lake, [cam.position[0], cam.position[1], 2.0 * height - cam.position[2]], [18.0, 13.0, 1.0]);
+        let centre = [20.0, -4.0, 7.0];
+        for side in 0..6 {
+            let face = probe::face_camera(centre, side, &cam);
+            let size = (probe::SIZE, probe::SIZE);
+            let v = mirror::probe_inputs(&ViewInputs { size, ..main }, &probe::face_words(&face), size);
+            check(&v, centre, std::array::from_fn(|i| centre[i] + face.forward[i] * 5.0 + face.up[i]));
+        }
+    }
+
+    #[test]
+    fn reflection_replay_preserves_lighting_and_restores_the_parent_in_draw_order() {
+        use crate::frame_graph::mirror;
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let cam = camera();
+        let view = ViewInputs::from_camera(&cam, (640, 480)).with_game_view_block(&cam);
+        let reflected = mirror::inputs(&view, &mirror::reflected(&view.constants, 1.0), 1.0, None);
+        let parent = SunBlock::new(&view, &cam, &fit(&cam, SUN, 300.0), SUN).unwrap()
+            .static_layer(1).exposed(Some((1.25, 0.6))).scaled(0.7).tinted(Some([0.7, 0.6, 0.5]));
+        let sun = SunShared::placeholder(&ctx.device, &ctx.queue, 0);
+        let len = size_of::<SunBlock>() as u64;
+        let snapshots = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None, size: 4 * len, mapped_at_creation: false,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        });
+        let arena = gfx::ring::UploadPool::default().begin();
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let mut uploads = gfx::ring::EncoderUploads { arena: &arena, device: &ctx.device, queue: &ctx.queue, encoder: &mut enc };
+        for (i, block) in [parent, SunBlock::off()].into_iter().enumerate() {
+            uploads.write(&sun.block, 0, bytemuck::bytes_of(&block));
+            assert!(sun.replay_view(&mut uploads, &reflected));
+            let at = i as u64 * 2 * len;
+            uploads.encoder.copy_buffer_to_buffer(&sun.block, 0, &snapshots, at, len);
+            sun.restore_view(uploads.encoder);
+            uploads.encoder.copy_buffer_to_buffer(&sun.block, 0, &snapshots, at + len, len);
+        }
+        arena.flush(&ctx.queue);
+        ctx.queue.submit([enc.finish()]);
+        snapshots.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = snapshots.slice(..).get_mapped_range().unwrap();
+        let projection = SunBlock::projection(&reflected).unwrap();
+        for (pair, block) in data.chunks_exact(2 * len as usize).zip([parent, SunBlock::off()]) {
+            let mut replay = projection;
+            replay.offset[3] = block.offset[3];
+            let expected = SunBlock { inverse: replay.inverse, offset: replay.offset, pixel: replay.pixel, ..block };
+            assert_eq!(&pair[..len as usize], bytemuck::bytes_of(&expected));
+            assert_eq!(&pair[len as usize..], bytemuck::bytes_of(&block));
         }
     }
 

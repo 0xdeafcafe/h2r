@@ -293,3 +293,25 @@ name = "Delta Halo"
     }
     assert_eq!(LevelInfo::new("a10", "x").check_setup(), Ok(()));
 }
+
+/// The ids follow the installed set, so two machines disagree on them; the
+/// identity (key and stem) is what names a level, and each side translates
+/// it to its own ids.
+#[test]
+fn a_level_is_named_by_key_and_stem_and_ids_are_local() {
+    let (c, m) = retail();
+    let mut other = CampaignManifest::parse(FIXTURE).unwrap();
+    other.campaign.order = Some(-5);
+    let both = build(&[halo1(), other.clone()], &c, &m).unwrap();
+    let only = build(&[halo1()], &c, &m).unwrap();
+    let (key, stem) = ("halo1", only[0].levels[1].stem().unwrap());
+    let a = local_ids(&only, key, &stem).unwrap();
+    let b = local_ids(&both, key, &stem).unwrap();
+    assert_eq!(a.0, only[0].campaign_id);
+    assert_eq!(a.1, only[0].levels[1].map_id);
+    assert_ne!(a, b, "installing another campaign moves the ids");
+    let test = both.iter().find(|b| b.key == "test").unwrap();
+    assert_eq!(local_ids(&both, "test", "03a_oldmombasa").map(|i| i.0), Some(test.campaign_id));
+    assert_eq!(local_ids(&only, "test", "03a_oldmombasa"), None, "not installed here");
+    assert_eq!(local_ids(&only, key, "no_such_level"), None);
+}

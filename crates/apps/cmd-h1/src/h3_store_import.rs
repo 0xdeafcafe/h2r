@@ -68,8 +68,9 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 196;
+/// Revision 198 gives units and vehicles Halo 3's aim-assist targets and
+/// weapons Halo 3's magnetism as the aim pull.
+pub const CONVERTER: u32 = 198;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the

@@ -1766,7 +1766,10 @@ impl RunPass {
         if self.draws == Draws::Glow {
             native_render::glow_lights::mark(number);
         }
-        if new {
+        // One line a light is a log of the whole level (a moving light adds
+        // one a frame, to 4096): `render.lights` lists the numbers; this
+        // line is for `H2_NATIVE_VERBOSE` alone.
+        if new && hooks::native_verbose() {
             logging::info!(
                 target: "native_lights",
                 "light {number} at ({}, {}, {}): render.toggle light.skip{number}",

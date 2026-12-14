@@ -41,6 +41,10 @@ pub(super) struct ObjectsPlan {
     pub view: u8,
     /// The view in its frame (`native_world_glue::view_token`).
     pub token: u64,
+    /// The view's own player, whose body (the third-person model, opaque
+    /// parts) the plan keeps out of the view's draws and into the mirrors'
+    /// ([`split_by`]); `None` when the mirrors do not draw it.
+    pub own_body: Option<u32>,
     /// The layers besides 3.
     pub layers: LayerPlans,
     /// The Halo 1 opaque parts' ops, drawn after layer 3's.
@@ -85,7 +89,7 @@ impl Plan for ObjectsPlan {
     }
 
     fn plan(self: Box<Self>, scene: &FrameScene) -> Vec<FrameOp> {
-        let ObjectsPlan { models, plan, view, token, layers, h1, world } = *self;
+        let ObjectsPlan { models, plan, view, token, own_body, layers, h1, world } = *self;
         let LayerPlans { passes, entry, sorted_of, sorted } = layers;
         let frame = scene.id.frame;
         let Some((scene_view, instances, inputs)) = scene.object_plan(plan) else {
@@ -165,14 +169,16 @@ impl Plan for ObjectsPlan {
             Opaque::Draws(draws, states) => {
                 let (draws, _, waits) = issue(draws, &states, &held, view);
                 render_bridge::frame_wait::planned(frame, "objects", waiting || waits);
-                if !draws.is_empty() {
+                // The owner's body draws in the mirrors alone.
+                let (draws, own) = split_by(draws, |(_, d)| d.instance, own_body.map(InstanceKey));
+                if !draws.is_empty() || !own.is_empty() {
                     let texaccum = frame_accumulation(&draws);
                     let pass = ObjectsPass {
                         slot: frame_scene::ViewSlot::OpaqueBase,
                         view: 0,
                         models: Arc::clone(&models),
                         draws,
-                        mirror_extra: Vec::new(),
+                        mirror_extra: own,
                         mirror_bodies: Vec::new(),
                         texaccum,
                         spheres: Default::default(),
@@ -191,6 +197,18 @@ impl Plan for ObjectsPlan {
         };
         drop(world);
         ops
+    }
+}
+
+/// `items` without the ones whose instance is `own`, and those alone: the
+/// view's draws and the mirrors'. With no `own` every item is the view's.
+pub(super) fn split_by<T>(items: Vec<T>, instance: impl Fn(&T) -> InstanceKey, own: Option<InstanceKey>) -> (Vec<T>, Vec<T>) {
+    match own {
+        None => (items, Vec::new()),
+        Some(own) => {
+            let (mine, rest): (Vec<T>, Vec<T>) = items.into_iter().partition(|item| instance(item) == own);
+            (rest, mine)
+        }
     }
 }
 
@@ -473,6 +491,7 @@ mod tests {
             plan,
             view: 0,
             token: 0,
+            own_body: None,
             layers: LayerPlans { passes: Vec::new(), entry: entry(), sorted_of: Vec::new(), sorted: None },
             h1: vec![bind(), bind()],
             world: None,
@@ -554,5 +573,20 @@ mod tests {
         assert_eq!(admit(&[Ready, Warming, Ready], &[a, b, b], &held), [false, false, true]);
         assert!(holds_object(1) && holds_object(3));
         assert!(!holds_object(7) && !holds_object(15) && !holds_object(20));
+    }
+}
+
+#[cfg(test)]
+mod own_body_tests {
+    use super::*;
+
+    #[test]
+    fn the_owners_draws_leave_the_view_and_go_to_the_mirrors() {
+        let draws = vec![(0u32, InstanceKey(1)), (1, InstanceKey(9)), (2, InstanceKey(2)), (3, InstanceKey(9))];
+        let (view, mirrors) = split_by(draws.clone(), |d| d.1, Some(InstanceKey(9)));
+        assert_eq!(view, [(0, InstanceKey(1)), (2, InstanceKey(2))]);
+        assert_eq!(mirrors, [(1, InstanceKey(9)), (3, InstanceKey(9))]);
+        let (view, mirrors) = split_by(draws.clone(), |d| d.1, None);
+        assert_eq!((view, mirrors.len()), (draws, 0), "no owner to keep out: the view draws all");
     }
 }

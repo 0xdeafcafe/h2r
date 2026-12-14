@@ -409,3 +409,103 @@ fn name_jitter_biases_fresh_reactions_within_the_skill_window() {
     }
     assert!(fast_sum < slow_sum);
 }
+
+fn charger(seconds: f32) -> Gun {
+    Gun {
+        def: 2,
+        ammo: Ammo::Rounds {
+            loaded: 1,
+            capacity: 1,
+            reserve: 1,
+            reserve_max: 1,
+        },
+        profile: Profile {
+            trigger: Trigger::Charge,
+            zoom: 1,
+            rate: 1.0,
+            charge_time: seconds,
+            ..Profile::default()
+        },
+    }
+}
+
+#[test]
+fn a_charging_weapon_is_held_for_its_charge_time() {
+    let normal = Style::of(Skill::Normal);
+    // Spartan Laser: 2.5 s is 75 ticks, plus the discharge margin.
+    let pull = Shot::of(Some(charger(2.5)), true, &normal, None, 90.0).pull;
+    assert_eq!(pull, Pull::Charge(75 + CHARGE_MARGIN));
+    // A plasma pistol's 0.6 s.
+    assert_eq!(
+        Shot::of(Some(charger(0.6)), true, &normal, None, 90.0).pull,
+        Pull::Charge(18 + CHARGE_MARGIN)
+    );
+    // A charge time not read: the old tap.
+    assert!(matches!(
+        Shot::of(Some(charger(0.0)), true, &normal, None, 90.0).pull,
+        Pull::Tap(_)
+    ));
+    let mut t = Tactics::default();
+    let down: Vec<_> = (0..120).map(|k| t.trigger(k, pull, true, true)).collect();
+    let run = longest(&down);
+    assert_eq!(run, 78, "held through the charge, not tapped: {down:?}");
+    assert!(down[78..78 + CHARGE_REST as usize].iter().all(|d| !d), "let go at the discharge");
+    assert!(down[78 + CHARGE_REST as usize], "then charges again");
+}
+
+#[test]
+fn a_charge_rides_out_a_stray_and_lets_go_when_the_target_is_lost() {
+    let pull = Pull::Charge(75);
+    let mut t = Tactics::default();
+    assert!(t.trigger(0, pull, true, true));
+    // Off target for less than the grace: still charging.
+    for k in 1..=(CHARGE_GRACE - 1) {
+        assert!(t.trigger(k, pull, false, false), "tick {k}");
+    }
+    assert!(t.holding());
+    // Back on target resets the grace.
+    assert!(t.trigger(CHARGE_GRACE, pull, true, true));
+    // Lost for good: let go past the grace.
+    let lost = CHARGE_GRACE + 1;
+    let down: Vec<_> = (0..=CHARGE_GRACE + 1)
+        .map(|k| t.trigger(lost + k, pull, false, false))
+        .collect();
+    assert!(down[0] && !down[CHARGE_GRACE as usize]);
+    assert!(!t.holding());
+    // A new press needs the target, and waits the two ticks.
+    assert!(!t.trigger(lost + CHARGE_GRACE + 2, pull, false, false));
+    let mut t = Tactics::default();
+    assert!(t.trigger(0, pull, true, true));
+    t.stop_trigger(1);
+    assert!(!t.trigger(1, pull, true, true));
+}
+
+#[test]
+fn a_vehicles_gun_is_worked_as_its_weapon_is() {
+    let normal = Style::of(Skill::Normal);
+    let none = Profile::default();
+    // Not read: held, as before.
+    assert_eq!(
+        pull_for(&none, Role::Unknown, &normal, Some((24, 8))),
+        Pull::Hold(Some((24, 8)))
+    );
+    // A once-per-pull cannon is tapped at its rate; a charging one held.
+    let cannon = Profile {
+        trigger: Trigger::Single,
+        rate: 1.0,
+        ..Profile::default()
+    };
+    assert_eq!(
+        pull_for(&cannon, Role::Unknown, &normal, None),
+        Pull::Tap(30 + normal.pace)
+    );
+    let beam = Profile {
+        trigger: Trigger::Charge,
+        charge_time: 1.0,
+        ..Profile::default()
+    };
+    assert_eq!(
+        pull_for(&beam, Role::Unknown, &normal, None),
+        Pull::Charge(30 + CHARGE_MARGIN)
+    );
+}

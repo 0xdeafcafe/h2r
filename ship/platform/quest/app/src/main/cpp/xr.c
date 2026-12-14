@@ -87,6 +87,7 @@ static GLuint g_framebuffer;
 static XrActionSet g_actions;
 // Controllers: [0] left, [1] right wherever an action has a subaction path.
 static XrPath g_hand_path[2];
+static XrAction g_trigger_touch, g_thumb_touch;
 static XrAction g_grip_pose, g_aim_pose, g_trigger_v, g_squeeze_v, g_stick_v,
     g_stick_click, g_btn_a, g_btn_b, g_btn_x, g_btn_y, g_btn_menu, g_haptic;
 static XrSpace g_grip_space[2], g_aim_space[2];
@@ -490,6 +491,8 @@ static int make_actions(void) {
         make_action(&g_squeeze_v, "squeeze", XR_ACTION_TYPE_FLOAT_INPUT, true) ||
         make_action(&g_stick_v, "thumbstick", XR_ACTION_TYPE_VECTOR2F_INPUT, true) ||
         make_action(&g_stick_click, "thumbstick_click", XR_ACTION_TYPE_BOOLEAN_INPUT, true) ||
+        make_action(&g_trigger_touch, "trigger_touch", XR_ACTION_TYPE_BOOLEAN_INPUT, true) ||
+        make_action(&g_thumb_touch, "thumb_touch", XR_ACTION_TYPE_BOOLEAN_INPUT, true) ||
         make_action(&g_btn_a, "a", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
         make_action(&g_btn_b, "b", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
         make_action(&g_btn_x, "x", XR_ACTION_TYPE_BOOLEAN_INPUT, false) ||
@@ -526,7 +529,16 @@ static int make_actions(void) {
             BIND(g_stick_v, "/user/hand/%s/input/thumbstick", side[h]);
             BIND(g_stick_click, "/user/hand/%s/input/thumbstick/click", side[h]);
             BIND(g_haptic, "/user/hand/%s/output/haptic", side[h]);
+            // Capacitive touch: the middle-finger gesture reads a finger on
+            // the trigger and the thumb on the stick or thumb rest.
+            BIND(g_trigger_touch, "/user/hand/%s/input/trigger/touch", side[h]);
+            BIND(g_thumb_touch, "/user/hand/%s/input/thumbstick/touch", side[h]);
+            BIND(g_thumb_touch, "/user/hand/%s/input/thumbrest/touch", side[h]);
         }
+        BIND(g_thumb_touch, "/user/hand/left/input/x/touch");
+        BIND(g_thumb_touch, "/user/hand/left/input/y/touch");
+        BIND(g_thumb_touch, "/user/hand/right/input/a/touch");
+        BIND(g_thumb_touch, "/user/hand/right/input/b/touch");
         BIND(g_btn_a, "/user/hand/right/input/a/click");
         BIND(g_btn_b, "/user/hand/right/input/b/click");
         BIND(g_btn_x, "/user/hand/left/input/x/click");
@@ -663,6 +675,10 @@ static bool read_pad(int64_t now, struct h2_pad *out) {
     in.rt = float_of(g_trigger_v, R);
     in.lg = float_of(g_squeeze_v, L);
     in.rg = float_of(g_squeeze_v, R);
+    in.ltt = bool_of(g_trigger_touch, L);
+    in.rtt = bool_of(g_trigger_touch, R);
+    in.lth = bool_of(g_thumb_touch, L);
+    in.rth = bool_of(g_thumb_touch, R);
     for (int h = 0; h < 2; h++) {
         XrActionStateVector2f st = {.type = XR_TYPE_ACTION_STATE_VECTOR2F};
         float x = 0, y = 0;
@@ -742,24 +758,6 @@ static int start_passthrough(bool passthrough) {
     g_passthrough_on = true;
     LOGI("xr: passthrough on");
     return 0;
-}
-
-/// The head's yaw and pitch out of a view pose, in the game's axes
-/// (world z-up, yaw from +x towards +y, pitch up positive): the same
-/// mapping the page applies.
-static void head_angles(const XrPosef *pose, float *yaw, float *pitch) {
-    float x = pose->orientation.x, y = pose->orientation.y,
-          z = pose->orientation.z, w = pose->orientation.w;
-    float eyaw = atan2f(2 * (w * y + x * z), 1 - 2 * (x * x + y * y));
-    float epitch = asinf(fmaxf(-1, fminf(1, 2 * (w * x - y * z))));
-    *yaw = -eyaw;
-    *pitch = epitch;
-}
-
-static float wrap_pi(float a) {
-    while (a > (float)M_PI) a -= 2 * (float)M_PI;
-    while (a < -(float)M_PI) a += 2 * (float)M_PI;
-    return a;
 }
 
 /// Puts the screen `distance` ahead of the view's yaw, level.
@@ -852,6 +850,7 @@ void xr_teardown(void) {
     g_hud_gen = 1;
 #endif
     g_actions = XR_NULL_HANDLE;
+    g_trigger_touch = g_thumb_touch = XR_NULL_HANDLE;
     g_grip_pose = g_aim_pose = g_trigger_v = g_squeeze_v = g_stick_v =
         g_stick_click = g_btn_a = g_btn_b = g_btn_x = g_btn_y = g_btn_menu =
         g_haptic = XR_NULL_HANDLE;
@@ -928,8 +927,12 @@ int xr_run(void) {
     if (stream_start() != 0)
         return -1;
 
-    float last_yaw = 0, last_pitch = 0;
-    bool have_pose = false, screen_placed = false;
+    bool screen_placed = false;
+    bool recenter_pending = false;
+    XrTime local_change = 0;
+    uint64_t previous_pose_id = 0;
+    struct view_panel panel = {0};
+    bool pointer_was_main_menu = false;
     bool pointer_trigger[2] = {false, false};
     bool pointer_live = false;
     // When this run's session started, for the settle window (view.h), and
@@ -974,7 +977,11 @@ int xr_run(void) {
                         began_ms = view_now_ms();
                         was_immersive = true;
                         screen_placed = false;
-                        have_pose = false;
+                        panel = (struct view_panel){0};
+                        previous_pose_id = g_pose_id;
+                        if (previous_pose_id) g_epoch++;
+                        recenter_pending = false;
+                        local_change = 0;
                         stream_clear_pointers();
                         pointer_live = false;
 #endif
@@ -992,6 +999,16 @@ int xr_run(void) {
                     return 0;
                 }
             }
+#ifndef H2QUEST_GAME
+            // A system recenter changes LOCAL at changeTime, which can
+            // still be several display frames in the future.
+            if (ev.type == XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING) {
+                const XrEventDataReferenceSpaceChangePending *change =
+                    (const XrEventDataReferenceSpaceChangePending *)&ev;
+                if (change->referenceSpaceType == XR_REFERENCE_SPACE_TYPE_LOCAL)
+                    local_change = change->changeTime;
+            }
+#endif
             ev = (XrEventDataBuffer){.type = XR_TYPE_EVENT_DATA_BUFFER};
         }
 #ifdef H2QUEST_GAME
@@ -1036,7 +1053,8 @@ int xr_run(void) {
                 recenter = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec, &pad);
             }
             uint16_t motors[2] = {0};
-            layer = game_layer(g_local, tracked ? &head.pose : NULL, recenter, &pad, motors);
+            layer = game_layer(g_local, tracked ? &head.pose : NULL, recenter,
+                               g_pad_state.menu && !g_pad_state.chord, &pad, motors);
             if (g_state == XR_SESSION_STATE_FOCUSED) apply_rumble(motors);
         }
         CHK(xrEndFrame(g_session, &(XrFrameEndInfo){
@@ -1059,7 +1077,8 @@ int xr_run(void) {
                     .space = g_local},
                 &vstate, 2, &nviews, views));
             if (nviews != 2 ||
-                !(vstate.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT)) {
+                !(vstate.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) ||
+                !(vstate.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT)) {
                 if (pointer_live) {
                     stream_clear_pointers();
                     pointer_live = false;
@@ -1099,7 +1118,11 @@ int xr_run(void) {
                     .countActiveActionSets = 1,
                     .activeActionSets = &(XrActiveActionSet){
                         .actionSet = g_actions, .subactionPath = XR_NULL_PATH}});
+            // One aim sample for the app UI, the pose post and both eyes'
+            // laser passes. Different samples can disagree during a turn.
+            struct h2_hand hands[2] = {0};
             if (sr == XR_SUCCESS) {
+                locate_hands(frame.predictedDisplayTime, hands);
                 struct timespec ts;
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 recentre = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec,
@@ -1110,43 +1133,37 @@ int xr_run(void) {
                 // The app's own menu: Menu's tap, its rows, and no pad for the
                 // game while it is up (ui.c).
                 {
-                    struct h2_hand ui_hands[2];
-                    locate_hands(frame.predictedDisplayTime, ui_hands);
-                    ui_frame(&(struct ui_frame_in){.pad = &pad, .hands = ui_hands,
+                    ui_frame(&(struct ui_frame_in){.pad = &pad, .hands = hands,
                                                    .head = head_ok ? &head_loc.pose : NULL,
                                                    .state = g_state});
-                    recentre = recentre || ui_take_recenter();
+                    recentre = ui_take_recenter() || recentre;
                 }
                 // Not connected: any button or trigger press knocks.
                 if (pad.b || pad.lt > 0.6f || pad.rt > 0.6f || pad.lg > 0.6f ||
                     pad.rg > 0.6f)
                     stream_knock();
-                if (recentre) {
-                    stream_send_recenter();
-                    screen_ahead(&views[0].pose, 2.4f);
-                    if (head_ok) {
-                        const XrQuaternionf *o = &head_loc.pose.orientation;
-                        g_origin_yaw = atan2f(
-                            2 * (o->w * o->y + o->x * o->z),
-                            1 - 2 * (o->x * o->x + o->y * o->y));
-                        g_origin_p[0] = head_loc.pose.position.x;
-                        g_origin_p[1] = head_loc.pose.position.y;
-                        g_origin_p[2] = head_loc.pose.position.z;
-                        g_epoch++;
-                    }
-                }
+                recenter_pending |= recentre;
             } else if (sr != XR_SESSION_NOT_FOCUSED) {
                 LOGW("xrSyncActions: %d %s", (int)sr, xrstr(sr));
             }
-
-            float yaw, pitch;
-            head_angles(&views[0].pose, &yaw, &pitch);
-            last_yaw = yaw;
-            last_pitch = pitch;
-            have_pose = true;
-            if (!screen_placed) {
-                screen_ahead(&views[0].pose, 2.4f);
+            if (local_change && frame.predictedDisplayTime >= local_change) {
+                local_change = 0;
+                recenter_pending = true;
+            }
+            // Wait for a valid centre-eye pose. A left-eye anchor biases
+            // every fallback panel by half the IPD, especially up close.
+            bool recentered = recenter_pending && head_ok;
+            if (recentered) {
+                recenter_pending = false;
+                stream_send_recenter();
+                screen_ahead(&head_loc.pose, 2.4f);
                 screen_placed = true;
+                g_origin_yaw = 2.0f * atan2f(g_screen_quat[1], g_screen_quat[3]);
+                g_origin_p[0] = head_loc.pose.position.x;
+                g_origin_p[1] = head_loc.pose.position.y;
+                g_origin_p[2] = head_loc.pose.position.z;
+                g_epoch++;
+                stream_clear_pointers();
             }
 
             // the newest decoded frame into the texture
@@ -1154,63 +1171,70 @@ int xr_run(void) {
                 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
             codec_update_texture(tex_matrix, (int64_t)frame.predictedDisplayTime);
 
-            // the screen's size follows the frame's aspect
             unsigned cw = codec_width(), ch = codec_height();
-            float height = cw > 0 && ch > 0 ? 2.0f * g_screen_width * (float)ch / (float)cw
-                                  : g_screen_width / 2.0f;
+            unsigned pw = cw ? cw : 3840, ph = ch ? ch : 1920;
 
             // The latched picture's record decides the submission. An
             // immersive picture of this epoch is blitted per eye and
             // submitted with the poses and fovs it was drawn from, so
             // the compositor timewarps from them to the display pose;
             // one of another epoch (drawn before a recentre) is dropped.
-            // Floating (mode 0, or no record) is the world-locked screen.
+            // Floating (mode 0) is the world-locked screen.
             struct render_record rec;
             bool have_rec = codec_latched_record(&rec);
+            uint64_t now_ms = view_now_ms();
+            if (have_rec && !view_record_current(rec.pose_id, previous_pose_id, now_ms - began_ms))
+                have_rec = false;
             ui_note_picture(have_rec ? &rec : NULL, frame.predictedDisplayTime);
             bool immersive = have_rec && rec.mode == 1;
             // What is shown (view.h): the immersive picture, the flat screen
             // or, until the game has answered a pose of this run, nothing.
             // The panel counts only while the newest answer names one.
-            float panel[12];
-            bool panel_fresh = stream_panel(panel);
+            float answer[12];
+            // An answer has no epoch on the wire. Do not let the last
+            // panel override a recenter before a new posed frame arrives.
+            bool old_pose = have_rec && rec.pose_id && rec.epoch != g_epoch;
+            bool panel_fresh = !old_pose && !recentered && stream_panel(answer);
             enum view_kind view = view_choose(&(struct view_in){
                 .have_record = have_rec,
                 .record_immersive = immersive,
                 .answered = stream_answered(),
                 .panel_fresh = panel_fresh,
-                .waited_ms = view_now_ms() - began_ms});
+                .waited_ms = now_ms - began_ms});
             immersive = view == VIEW_IMMERSIVE;
             // The flat screen appears where the head looks whenever it
             // comes back (the first picture, a menu, a cutscene), never
             // where LOCAL happened to face when the app started.
-            if (view == VIEW_FLOATING && was_immersive && head_ok)
-                screen_ahead(&views[0].pose, 2.4f);
-            if (view != VIEW_WAIT)
-                was_immersive = immersive;
-            // The panel the game placed (`x-h2-panel`, a menu or a cutscene):
-            // the screen stands there, the size it names, instead of where
-            // screen_ahead put it, and the frame is its texture.
-            // The last panel is kept for VIEW_PANEL_LINGER_MS so the flat
-            // frames still in flight when a cutscene or menu ends stay put.
-            static float last_panel[12];
-            static uint64_t last_panel_ms;
-            uint64_t now_ms = view_now_ms();
-            if (panel_fresh) {
-                memcpy(last_panel, panel, sizeof last_panel);
-                last_panel_ms = now_ms;
+            if (view == VIEW_FLOATING && (was_immersive || !screen_placed)) {
+                if (head_ok) {
+                    screen_ahead(&head_loc.pose, 2.4f);
+                    screen_placed = true;
+                } else {
+                    view = VIEW_WAIT;
+                }
             }
-            bool panel_on = view == VIEW_FLOATING &&
-                view_panel_stands(panel_fresh, now_ms, last_panel_ms);
-            const float *shown_panel = panel_fresh ? panel : last_panel;
-            const float *scr_pos = panel_on ? shown_panel : g_screen_pos;
-            const float *scr_quat = panel_on ? shown_panel + 3 : g_screen_quat;
-            float scr_w = panel_on ? shown_panel[7] : g_screen_width;
-            float scr_h = panel_on ? shown_panel[8] : height;
+            if (view != VIEW_WAIT) was_immersive = immersive;
+            if (recentered) {
+                if (have_rec && rec.pose_id)
+                    view_panel_recenter(&panel, rec.head.pos, g_origin_p, g_screen_quat);
+                else
+                    panel.last_ms = 0;
+            }
+            bool panel_on = view_panel_step(&panel, view, have_rec ? rec.frame_id : 0,
+                                            now_ms, panel_fresh ? answer : NULL);
+            const float *scr_pos = panel_on ? panel.data : g_screen_pos;
+            const float *scr_quat = panel_on ? panel.data + 3 : g_screen_quat;
+            struct fov_axis warp[2];
+            if (have_rec)
+                for (int a = 0; a < 2; a++)
+                    record_fov_axis(rec.fov_scale[a], rec.fov_centre, rec.fov_edge_ratio, &warp[a]);
+            float scr_w = panel_on ? panel.data[7] : g_screen_width;
+            float scr_h = panel_on ? panel.data[8] : 0;
+            if (view == VIEW_FLOATING && !panel_on)
+                scr_h = scr_w / view_screen_aspect(rec.rect[0], pw, ph, warp[0].scale, warp[1].scale);
             bool main_menu = immersive && (rec.flags & RECORD_FLAG_MAIN_MENU) && rec.epoch == g_epoch;
-            bool pointer_active = (!immersive || main_menu) && head_ok && !ui_open() &&
+            bool pointer_active = (panel.interactive || main_menu) && head_ok && !ui_open() &&
                 g_state == XR_SESSION_STATE_FOCUSED && sr == XR_SUCCESS;
-            static bool pointer_was_main_menu;
             if (pointer_live && (!pointer_active || pointer_was_main_menu != main_menu))
                 stream_clear_pointers();
             pointer_was_main_menu = main_menu;
@@ -1243,7 +1267,10 @@ int xr_run(void) {
                 s.epoch = g_epoch;
                 s.origin_yaw = g_origin_yaw;
                 memcpy(s.origin_p, g_origin_p, sizeof(s.origin_p));
-                locate_hands(frame.predictedDisplayTime, s.hands);
+                if (sr == XR_SUCCESS)
+                    memcpy(s.hands, hands, sizeof hands);
+                else
+                    locate_hands(frame.predictedDisplayTime, s.hands);
                 s.pad = pad;
                 for (int h = 0; h < 2; h++) {
                     // The decoded record is also the compositor submission:
@@ -1273,7 +1300,6 @@ int xr_run(void) {
                 }
                 goto empty_frame;
             }
-            unsigned pw = cw ? cw : 3840, ph = ch ? ch : 1920;
             // Once a second: how old the shown picture's pose is at
             // display, and how far the head has turned from it - the
             // numbers behind lag and a part-filled view.
@@ -1302,7 +1328,10 @@ int xr_run(void) {
             glBindFramebuffer(GL_FRAMEBUFFER, g_framebuffer);
             glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
                                    GL_TEXTURE_2D, g_image_textures[index], 0);
-            glClearColor(0, 0, 0, 1);
+            // The menu floats in passthrough. Cinema keeps a dark surround
+            // even through its closing frames, with no room leaking in.
+            bool passthrough = g_passthrough_on && !immersive && (!panel_on || panel.data[9] > 0);
+            glClearColor(0, 0, 0, passthrough ? 0 : 1);
             glClear(GL_COLOR_BUFFER_BIT);
             gl_use_program();
 
@@ -1310,10 +1339,8 @@ int xr_run(void) {
             float laser_a[3], laser_b[3], laser_hit[3];
             bool laser_on_panel = false, laser = false;
             // A cutscene's screen names a laser 0 thick: none.
-            if (panel_on && panel[9] > 0.0f) {
-                struct h2_hand laser_hands[2];
-                locate_hands(frame.predictedDisplayTime, laser_hands);
-                laser = panel_laser(&laser_hands[panel[11] > 0.5f ? 1 : 0], scr_pos,
+            if (pointer_active && panel.interactive) {
+                laser = panel_laser(&hands[panel.data[11] > 0.5f ? 1 : 0], scr_pos,
                                     scr_quat, scr_w, scr_h, laser_a, laser_b,
                                     laser_hit, &laser_on_panel);
             }
@@ -1354,11 +1381,7 @@ int xr_run(void) {
                 if (immersive) {
                     // the picture is squeezed (foveated encoding): un-warp
                     // it with the record's own parameters
-                    struct fov_axis fov_axes[2];
-                    for (int a = 0; a < 2; a++)
-                        record_fov_axis(rec.fov_scale[a], rec.fov_centre,
-                                        rec.fov_edge_ratio, &fov_axes[a]);
-                    gl_blit_eye(viewport, rec.rect[e], pw, ph, tex_matrix, fov_axes, &inset);
+                    gl_blit_eye(viewport, rec.rect[e], pw, ph, tex_matrix, warp, &inset);
                     ui_draw_lasers(viewport, rec.eye[e].pose.pos, rec.eye[e].pose.quat,
                                    rec.eye[e].fov);
                     continue;
@@ -1371,16 +1394,11 @@ int xr_run(void) {
                                  views[e].pose.orientation.y,
                                  views[e].pose.orientation.z,
                                  views[e].pose.orientation.w};
-                struct fov_axis warp[2] = {{1, 1, 1, 0}, {1, 1, 1, 0}};
-                if (have_rec)
-                    for (int a = 0; a < 2; a++)
-                        record_fov_axis(rec.fov_scale[a], rec.fov_centre,
-                                        rec.fov_edge_ratio, &warp[a]);
                 // the eye's part of the picture: the record's rect (an
                 // inset frame is an atlas, not two halves), else its half
                 float half = e == 0 ? 0.0f : 0.5f;
                 float uv[4] = {half, half + 0.5f, 0.0f, 1.0f};
-                if (have_rec && rec.rect[e][2] > 0 && rec.rect[e][3] > 0) {
+                if (view_eye_rect(rec.rect[e], pw, ph)) {
                     uv[0] = (float)rec.rect[e][0] / (float)pw;
                     uv[1] = (float)(rec.rect[e][0] + rec.rect[e][2]) / (float)pw;
                     uv[2] = (float)rec.rect[e][1] / (float)ph;
@@ -1391,8 +1409,8 @@ int xr_run(void) {
                             scr_h, uv, pw, ph, tex_matrix, warp, &inset);
                 if (laser)
                     draw_laser(viewport, pos, quat, fov, laser_a, laser_b,
-                               laser_on_panel, laser_hit, scr_quat, panel[9],
-                               panel[10]);
+                               laser_on_panel, laser_hit, scr_quat, panel.data[9],
+                               panel.data[10]);
                 ui_draw_lasers(viewport, pos, quat, fov);
             }
 
@@ -1405,7 +1423,7 @@ int xr_run(void) {
             // it (the room would show around the picture's edge) and no
             // source-alpha blend (the picture's alpha is not coverage).
             // Outside the layer the OPAQUE blend mode is black.
-            if (g_passthrough_on && !immersive) {
+            if (passthrough) {
                 layers[nlayers++] = (XrCompositionLayerBaseHeader *)&(
                     XrCompositionLayerPassthroughFB){
                     .type = XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB,
@@ -1414,9 +1432,7 @@ int xr_run(void) {
             }
             XrCompositionLayerProjection projection = {
                 .type = XR_TYPE_COMPOSITION_LAYER_PROJECTION,
-                .layerFlags = immersive
-                                  ? 0
-                                  : XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                .layerFlags = passthrough ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0,
                 .space = g_local,
                 .viewCount = 2,
                 .views = layer_views,

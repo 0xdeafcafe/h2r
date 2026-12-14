@@ -13,8 +13,8 @@ player:
   elite:
     unit: { group: bipd, path: 'objects\characters\elite\elite_mp' }
     arms: { group: mode, path: 'objects\characters\elite\fp_arms\fp_arms' }
-  # The campaign player has the aft pair of passenger poses. The
-  # insertion scripts use the forward pair, on the same respective sides.
+  # A script requesting row 01 can use the same side's row 05 pose
+  # when the campaign player's graph omits row 01.
   campaign_seats:
     pelican_p_l01: pelican_p_l05
     pelican_p_r01: pelican_p_r05
@@ -23,10 +23,15 @@ player:
 # multiplayer player's HUD.
 donors:
   unit: player.multiplayer
+# A zooming weapon of another game whose HUD has no zoom piece (Halo 1's
+# pistol under the magnum's panel) takes the zoomed crosshair, label and
+# scope effect of the weapon here whose zoom is nearest its own; among
+# equals, the first listed. One level near 2x is the battle rifle's.
+zoom_donors: [weapon.rifle.battle, weapon.carbine, weapon.sniper, weapon.beam.rifle]
 roles:
   # Weapons. `precision` is the tag a precision variant (battle rifle,
   # carbine or sniper rifle start) places instead.
-  weapon.rifle.automatic:  { group: weap, path: 'objects\weapons\rifle\smg\smg', precision: 'objects\weapons\rifle\battle_rifle\battle_rifle' }
+  weapon.rifle.automatic:  { group: weap, path: 'objects\weapons\rifle\smg\smg', hud_role: weapon.smg, precision: 'objects\weapons\rifle\battle_rifle\battle_rifle' }
   weapon.pistol:           { group: weap, path: 'objects\weapons\pistol\magnum\magnum' }
   weapon.plasma.pistol:    { group: weap, path: 'objects\weapons\pistol\plasma_pistol\plasma_pistol' }
   weapon.plasma.rifle:     { group: weap, path: 'objects\weapons\rifle\plasma_rifle\plasma_rifle' }
@@ -110,10 +115,11 @@ aliases:
   vehicle.prowler:           vehicle.ghost
   vehicle.chopper:           vehicle.ghost
   vehicle.hornet:            vehicle.banshee
+  # The SMG fills the automatic slot and has its own matching HUD panel.
+  weapon.smg:                weapon.rifle.automatic
   # Halo 3 weapons and grenades with no counterpart here, sent to the
   # nearest by role (halo3.sandbox.yaml).
   weapon.missile.pod:        weapon.rocket.launcher
-  weapon.smg:                weapon.rifle.automatic
   weapon.mauler:             weapon.shotgun
   weapon.spiker:             weapon.plasma.rifle
   weapon.gravity.hammer:     weapon.energy.sword

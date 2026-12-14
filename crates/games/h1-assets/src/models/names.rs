@@ -41,7 +41,7 @@ impl H2Name {
 }
 
 /// Unit (mode) labels whose Halo 2 name differs. Every target is a mode of
-/// the retail masterchief and/or elite biped graphs (seat animations live in
+/// the retail biped graphs (seat animations live in
 /// the biped's own graph, not the vehicle's).
 pub const MODES: &[(&str, &str)] = &[
     ("stand", "combat"),
@@ -56,16 +56,26 @@ pub const MODES: &[(&str, &str)] = &[
     ("scorpion-driver", "scorpion_d"),
     // Seats verified against the same retail graphs. `c_turret_ap` is the
     // retail covenant turret (its jmad is on every multiplayer map);
-    // `guntower_d` appears on the 03a elite; the pelican's retail passenger
-    // modes are numbered per side (01 = front row assumed); the scorpion's
+    // `guntower_d` appears on the 03a elite. The scorpion's passenger modes
     // are `_p_lf`/`_p_lb`/`_p_rf`/`_p_rb`, one per Halo 1 rider seat
     // (`scorpionLF`, `RF`, `LB`, `RB`): with Halo 1's own words a seat
     // named a mode no retail biped graph has, so Halo 2's Elite (and any
     // retail graph) found no animation to sit in it.
     ("CT-driver", "c_turret_ap_d"),
     ("GT-gunner", "guntower_d"),
-    ("P-riderLF", "pelican_p_l01"),
-    ("P-riderRF", "pelican_p_r01"),
+    // The Pelican models' passenger markers agree by side and position.
+    // Halo 1's back02 corresponds to 01, and its front to 05. Seat block
+    // order differs between games, even between sides on the same vehicle.
+    ("P-riderLF", "pelican_p_l05"),
+    ("P-riderLM", "pelican_p_l04"),
+    ("P-riderLB", "pelican_p_l03"),
+    ("P-riderLB01", "pelican_p_l02"),
+    ("P-riderLB02", "pelican_p_l01"),
+    ("P-riderRF", "pelican_p_r05"),
+    ("P-riderRM", "pelican_p_r04"),
+    ("P-riderRB", "pelican_p_r03"),
+    ("P-riderRB01", "pelican_p_r02"),
+    ("P-riderRB02", "pelican_p_r01"),
     ("scorpionLF", "scorpion_p_lf"),
     ("scorpionRF", "scorpion_p_rf"),
     ("scorpionLB", "scorpion_p_lb"),
@@ -242,8 +252,8 @@ mod tests {
             "c_turret_ap_d:unarmed:idle"
         );
         assert_eq!(map_name("GT-gunner enter").full(), "guntower_d:enter");
-        assert_eq!(map_name("P-riderLF enter").full(), "pelican_p_l01:enter");
-        assert_eq!(map_name("P-riderRF exit").full(), "pelican_p_r01:exit");
+        assert_eq!(map_name("P-riderLF enter").full(), "pelican_p_l05:enter");
+        assert_eq!(map_name("P-riderRF exit").full(), "pelican_p_r05:exit");
         assert_eq!(
             map_name("scorpionLF rifle idle").full(),
             "scorpion_p_lf:rifle:idle"
@@ -462,8 +472,8 @@ mod tests {
         assert_eq!(mode_name("ct-driver"), "c_turret_ap_d");
         assert_eq!(mode_name("CT-driver"), "c_turret_ap_d");
         assert_eq!(mode_name("w-gunner"), "warthog_g");
-        assert_eq!(mode_name("P-riderLF"), "pelican_p_l01");
-        assert_eq!(mode_name("p-riderlf"), "pelican_p_l01");
+        assert_eq!(mode_name("P-riderLF"), "pelican_p_l05");
+        assert_eq!(mode_name("p-riderlf"), "pelican_p_l05");
         for (h1, h2) in [
             ("scorpionLF", "scorpion_p_lf"),
             ("scorpionRF", "scorpion_p_rf"),
@@ -477,5 +487,21 @@ mod tests {
         assert_eq!(mode_name("cd-passengerl01"), "cd_passengerl01");
         assert_eq!(mode_name("alert"), "combat");
         assert_eq!(unit_mode("alert"), "patrol");
+    }
+
+    #[test]
+    fn pelican_seats_and_rider_clips_use_the_same_marker_row() {
+        for side in ["L", "R"] {
+            for (label, row) in [("F", 5), ("M", 4), ("B", 3), ("B01", 2), ("B02", 1)] {
+                let name = format!("P-rider{side}{label}");
+                let mode = format!("pelican_p_{}{row:02}", side.to_ascii_lowercase());
+                assert_eq!(mode_name(&name), mode);
+                assert_eq!(unit_mode(&name.to_ascii_lowercase()), mode);
+                assert_eq!(
+                    map_name(&format!("{name} exit")).full(),
+                    format!("{mode}:exit")
+                );
+            }
+        }
     }
 }

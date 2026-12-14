@@ -56,6 +56,49 @@ pub(crate) fn activate(path: Option<&str>) {
 #[cfg(test)]
 pub static TEST_LOCK: Mutex<()> = Mutex::new(());
 
+/// The sandbox a headless run decided for itself (`h2 sim`, the match's
+/// `sandbox` key): the run's own, held in memory only. It beats the
+/// settings file's preset and per-axis values, the environment and the
+/// flags, and nothing is written to the user's settings
+/// ([`set_run_override`]).
+static RUN_OVERRIDE: Mutex<Option<String>> = Mutex::new(None);
+
+/// The preset value of sandbox `id` (`native`, `halo1`, `halo2`,
+/// `halo3`), as the settings hold it.
+fn preset_value(id: &str) -> Option<i64> {
+    use crate::setting_defs::{SANDBOX_HALO1, SANDBOX_HALO2, SANDBOX_HALO3, SANDBOX_NATIVE};
+    match id {
+        NATIVE => Some(SANDBOX_NATIVE),
+        "halo1" => Some(SANDBOX_HALO1),
+        "halo2" => Some(SANDBOX_HALO2),
+        "halo3" => Some(SANDBOX_HALO3),
+        _ => None,
+    }
+}
+
+/// The run decides the sandbox: every level opens in `id` (`native`,
+/// `halo1`, `halo2` or `halo3`) whatever the settings file, its saved
+/// axes, the environment or a flag say, for this process only: the
+/// settings are not written. `None` takes it back. An unknown id is an
+/// error.
+pub fn set_run_override(id: Option<&str>) -> Result<(), String> {
+    if let Some(id) = id
+        && preset_value(id).is_none()
+    {
+        return Err(format!("unknown sandbox {id:?} (native, halo1, halo2, halo3)"));
+    }
+    *RUN_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = id.map(str::to_owned);
+    if let Some(id) = id {
+        set(id);
+    }
+    Ok(())
+}
+
+/// The sandbox the run decided ([`set_run_override`]).
+pub fn run_override() -> Option<String> {
+    RUN_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Puts sandbox `id` (`native` or a sandbox of the set) in force: each
 /// level's next open is built for it.
 pub fn set(id: &str) {
@@ -66,7 +109,13 @@ pub fn set(id: &str) {
 /// native levels (`Host::levels_native`), else `saved`, the id the settings
 /// say. `saved` is not read for a native boot.
 pub fn boot_id(levels_native: bool, saved: impl FnOnce() -> String) -> String {
-    if levels_native { NATIVE.to_owned() } else { saved() }
+    if levels_native {
+        NATIVE.to_owned()
+    } else if let Some(id) = run_override() {
+        id
+    } else {
+        saved()
+    }
 }
 
 /// The sandbox id in force.
@@ -86,6 +135,29 @@ pub fn gameplay_is_native(id: &str, campaign: bool) -> bool {
 /// The sandboxes the set offers, as the boot resolved them against the
 /// store (`boot::store_status::level_serve`); `None` until a boot says.
 static OFFERED: Mutex<Option<Vec<String>>> = Mutex::new(None);
+
+/// Names the content of a store level by its build identity.
+pub type Fingerprints = std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// What names a store level's built content (`boot::store_status::level_serve`
+/// puts it): `None` until a boot says.
+static FINGERPRINTS: Mutex<Option<Fingerprints>> = Mutex::new(None);
+
+/// Puts the function that names a store level's built content by the
+/// store's recorded build identity (`workspace::level::Level::id`), which
+/// moves with the level's source and the packages laid over it. It never
+/// waits: `None` for a level it cannot name now.
+pub fn set_fingerprints(f: Fingerprints) {
+    *FINGERPRINTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+}
+
+/// The fingerprint of the store level whose map file is `map`
+/// (`halo1_a30`), as [`set_fingerprints`] names it; `None` when no boot
+/// has said or the level is not named.
+pub fn fingerprint(map: &str) -> Option<String> {
+    let f = FINGERPRINTS.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+    f(map)
+}
 
 /// Puts the ids of the sandboxes the set offers (`halo1`, `halo2`): every
 /// axis of a level's mix must name one of them, or the level's build
@@ -208,6 +280,15 @@ fn apply_start_preset(store: &settings::Store) -> bool {
     use crate::setting_defs::{GAME_SANDBOX, SANDBOX_AXES, SANDBOX_CUSTOM};
     use settings::Value;
 
+    // A sandbox the run decided for itself (`set_run_override`): the preset
+    // and every axis, whatever the file saved, and nothing written.
+    if let Some(v) = run_override().as_deref().and_then(preset_value) {
+        for d in crate::setting_defs::SANDBOX_ALL {
+            let _ = store.run_as(d.key, Value::Int(v));
+        }
+        let _ = store.run_as(GAME_SANDBOX.key, Value::Int(v));
+        return true;
+    }
     apply_gameplay_flag(store);
     // The run's own start: a locked preset sets the axes it names, a locked
     // axis the preset.
@@ -504,6 +585,37 @@ mod tests {
         assert_eq!(loaded("bloodgulch"), Some(b));
         record("bloodgulch", None);
         assert_eq!(loaded("bloodgulch"), None);
+    }
+
+    #[test]
+    fn a_run_override_beats_saved_axes_and_writes_nothing() {
+        use crate::setting_defs::{self as defs, SANDBOX_AXES};
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("h2-sandbox-override-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // The user saved every axis as Halo 3.
+        let (store, _) = defs::load(&dir, &[]);
+        for d in SANDBOX_AXES {
+            store.set(d.key, settings::Value::Int(defs::SANDBOX_HALO3)).unwrap();
+        }
+        let saved = std::fs::read_to_string(settings::path_in(&dir)).unwrap();
+        assert!(set_run_override(Some("halo4")).is_err());
+        set_run_override(Some("halo1")).unwrap();
+        let (fresh, _) = defs::load(&dir, &[]);
+        assert_eq!(boot_id_of(&fresh), "halo1");
+        assert_eq!(boot_id(false, || "saved".into()), "halo1");
+        assert_eq!(boot_id(true, || "saved".into()), NATIVE, "a native boot still wins");
+        let fresh = std::sync::Arc::new(fresh);
+        install(&fresh);
+        assert_eq!(get(), "halo1");
+        for d in SANDBOX_AXES {
+            assert_eq!(fresh.get(d.key), Some(settings::Value::Int(defs::SANDBOX_HALO1)));
+        }
+        assert_eq!(std::fs::read_to_string(settings::path_in(&dir)).unwrap(), saved, "the file is untouched");
+        set_run_override(None).unwrap();
+        set(NATIVE);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

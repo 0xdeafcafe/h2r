@@ -56,6 +56,7 @@ pub mod anim_sample;
 pub mod anim_write;
 /// Object family (`obje` subtypes, `hlmt`, `itmc`, `vehc`); see `docs/formats/tags/objects.md`.
 pub mod object;
+pub mod order_areas;
 /// Shader instances, templates and passes (`shad`, `stem`, `spas`); see
 /// `docs/formats/tags/shader-instances.md`.
 pub mod shader;

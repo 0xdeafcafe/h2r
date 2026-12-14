@@ -16,6 +16,9 @@ tag_defs_data::install_for_tests!();
 
 use game_core::*;
 use game_render::*;
+// Named outright (the glob above also carries it) so the AI control's and the
+// conversations' `crate::coop_players::...` paths do not rest on the glob alone.
+use game_core::coop_players;
 
 pub mod h1_projectiles;
 pub mod h1_scope_zoom;
@@ -32,6 +35,7 @@ pub mod h1_squad_storage;
 mod h1_registration;
 pub use h1_registration::{GUEST_CALL_LISTS, Halo1};
 pub mod h1_ai_control;
+pub mod h1_coop_roster;
 pub mod h1_command_atoms;
 pub mod h1_hud_text;
 pub mod h1_cinematics;

@@ -263,6 +263,16 @@ impl Headless {
         read_texture(&self.device, &self.queue, texture)
     }
 
+    /// Render only the native kit. No app commands, live link or document
+    /// state participate in this capture.
+    pub(crate) fn components(&mut self, density: crate::theme::Density, frames: usize, path: &Path) -> Result<()> {
+        for _ in 0..frames {
+            self.draw(|ui| crate::ui::controls::catalogue::draw(ui, density))?;
+        }
+        let [w, h] = Self::pixels(self.size, self.scale);
+        write_png(path, &self.read(&self.target)?, w, h)
+    }
+
     /// Render `frames` frames and write the last to `path` as a PNG.
     pub fn screenshot(&mut self, app: &mut App, frames: usize, path: &Path) -> Result<()> {
         let (rgba, [w, h]) = self.capture(app, frames)?;
@@ -942,6 +952,11 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
+        let tabs = ["document-Map", "home-tags", "document-scripts", "document-cinematics"]
+            .map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        for tab in &tabs[1..] {
+            assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
+        }
         let row = ["###launch-level", "###area-objects", "###toolbar-transform-0",
             "###toolbar-transform-1", "###toolbar-more"].map(|id| h.scene.find(id).unwrap().0);
         for pair in row.windows(2) {

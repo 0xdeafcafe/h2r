@@ -239,7 +239,7 @@ the throttle, clip and velocity at one tick with
 
 The jump: a player's is the stand's held jump (`0x4b330`, the jump bit held after five ticks on the ground), which the step runs. The unit animation update `0x41b40` launches one only while the unit's animation byte `+0x253` is `0x27` and the base animation's advance (`0xa3130`) passes its key frame (`0x41d75`); only an actor's leap starts state `0x27` (`0x40d40`, called from the AI at `0x15ba6f`), and a live biped's AI is Halo 2's, so `host::Live::animation` answers 0.
 
-The melee: Halo 2's melee action is the one strike (`cf3d0` from its update `ea090`, at the tick its count `+0x32` reaches its strike tick `+0x33`; it ends at its length `+0x35`). On the action's first tick the press starts Halo 1's timer (`0x4cc28..0x4ccbd`, `host::melee_timer`), taking the action's length and strike tick as the melee animation's frame count and key frame (`0xbdf10` on the weapon's animation 13): the timer is the frames less a quarter, the strike `key` ticks after the press. The action is written back with the timer's length (`Motion::melee` out, `step_host::finish`), so it ends when Halo 1's timer does, and strikes on the timer's strike tick; the timer's strike (`0x43af0`) asks the host for nothing, so one hit lands. While Halo 1's timer runs a new action keeps Halo 2's timing.
+The melee: Halo 2's melee action is the one strike (`cf3d0` from its update `ea090`, at the tick its count `+0x32` reaches its strike tick `+0x33`; it ends at its length `+0x35`). On the action's first tick the press starts Halo 1's timer (`0x4cc28..0x4ccbd`, `host::melee_timer`), taking the action's length and strike tick as the melee animation's frame count and key frame (`0xbdf10` on the weapon's animation 13): the timer is the frames less a quarter, the strike `key` ticks after the press. The action is written back with the timer's length (`Motion::melee` out, `step_host::finish`), so it ends when Halo 1's timer does, and strikes on the timer's strike tick; the timer's strike (`0x43af0`) asks the host for nothing, so one hit lands. While Halo 1's timer runs a new action keeps Halo 2's timing. The strike's reach is the weapon's: Halo 2's hit test casts the weapon's damage pyramid, which the converter sets to Halo 1's grid ([objects.md](objects/objects.md), the melee reach).
 
 The after stages (`biped::after`, `0x4cba9` to `0x4cce8`) run for a biped with no parent: the limp pass `0x4a9f0`, the airborne `0x48e10`, the action `0x4b410`, the settle `0x4b3a0`, the melee timer, the footsteps `0x4b000`, the actor's fall probe `0x49280` and the removal below the world `0x493e0`. The seat branch (`biped::seated`, `0x4c9cf` to `0x4ca52`) reacts to the seat; the host's seat update places a seated biped and does not call the step. What the stages ask of the host's own systems (`h1_sim::host::Action`: the contact effects `0x4af60`, leaving or being thrown from the seat, removal, falling and terminal damage) the seam hands the biped host as `sim_objects::steps::Request`s after the step (`StepHost::request`, `BipedHost::step_request`). An actor's and a limp biped's actions (the AI's fall probe and call-out, the ragdoll) are asked of no live biped: the AI and the ragdoll are Halo 2's.
 
@@ -291,6 +291,17 @@ adding the structure and its static instances to the contact set. The
 first pass already resolved both against the Halo 1 geometry.
 
 Halo 1's ray (`0x1721b0`), features-in-a-sphere (`0x171f10`), feature tests (`0x86720`, `0x864c0`) and water depth (`0x58020`) queries map to the structure BSP's vector test (`Bsp::vector_test`, front-facing surfaces), `sim_collision::queries::features::in_sphere` (Halo 1's structure walk `0x88110`: `0x87ea0`, `0x87e10`, `0x86f50`, `0xb0cb0`), `h1_sim::features` (the features `0x868f0` builds from it and the tests `0x86720`, `0x84f50`, `0x85fe0`, `0x85ea0`) and `sim_collision::queries::liquid::depth`; `h1_sim::structure::Structure` is the game's `World` over them. The world bounds come from the structure. Routine-by-routine table: [Collision queries](notes/2026-12-05-h1-physics-reference.md#collision-queries).
+
+Imported planes and placement matrices can contain finite components
+smaller than the collision fast path's nonzero minimum, 2⁻⁶³.
+`h1-sim/src/structure.rs` retries point and segment walks that return
+`Bail::Float` on finite inputs under the guest arithmetic model.
+`instances.rs` uses the same model for local rays and world planes.
+
+The queries use nearest-even rounding and masked exceptions. They consume
+only the values, so the SSE precision flag starts sticky to keep ordinary
+operands on the fast path. For both bipeds and vehicles, `seam.rs` reports
+the collision rejection reason and reserves read failures for memory faults.
 
 For mixed maps the structure includes static instanced geometry. The movement
 seam caches the placements per structure generation and decodes each nearby

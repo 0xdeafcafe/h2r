@@ -56,7 +56,7 @@ fn choice(ui: &Ui, id: &str, names: &[&str], index: &mut usize) -> bool {
     let before = *index;
     if let Some(_combo) = theme::combo(ui, id, names[before], room) {
         for (i, name) in names.iter().enumerate() {
-            if ui.selectable_config(name).selected(i == before).build() {
+            if crate::ui::controls::option_row(ui, name, i == before) {
                 *index = i;
             }
         }
@@ -193,7 +193,7 @@ fn batch(ui: &Ui, sim: &mut Sim, session: &Session) -> usize {
                 let start = i * capacity;
                 let end = (start + capacity).min(capacity + extra);
                 let name = format!("Page {}  ·  {}–{end}", i + 1, start + 1);
-                if ui.selectable_config(name).selected(i == sim.page).build() {
+                if crate::ui::controls::option_row(ui, name, i == sim.page) {
                     sim.page = i;
                     n = end - start;
                 }

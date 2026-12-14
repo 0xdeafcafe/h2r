@@ -93,6 +93,13 @@ pub(super) fn load_wanted(
 ) -> Vec<FarModel> {
     let mut cache: FarCache<Loaded> = FarCache::new(MODEL_BUDGET);
     let mut out = Vec::new();
+    // Every sky of the level is in force by now: an item none of them
+    // paints is refused here, naming them.
+    for why in native_render::sky_paint::far_refusals() {
+        if sky_far::first_time(&why) {
+            logging::info!(target: "native_render", "3D sky preset: {why}");
+        }
+    }
     for (sky, item) in sky_far::wanted() {
         match load_one(&mut cache, &item, map, palettes, formats, device, queue) {
             Ok(loaded) => match item.fitted(loaded.silhouette) {

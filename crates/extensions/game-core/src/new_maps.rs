@@ -123,6 +123,7 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
                 logging::info!(target: "new_maps", "{n}");
             }
             LIST_SLOTS.store(r.list_slots, std::sync::atomic::Ordering::SeqCst);
+            *HOSTED.lock().unwrap_or_else(|e| e.into_inner()) = catalogue_of(&r);
             crate::sandbox::level_paths().replace(r.levels.iter().cloned());
             if let Some(l) = r.line() {
                 eprintln!("{l}");
@@ -455,7 +456,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                     .or_else(|| pack_base.map(|(b, _)| b))
                     .or_else(|| first_slot.map(|(b, _)| b));
                 let mut entry = Entry::for_manifest(&p.manifest, id, base_entry, preview);
-                entry.scenario = format!("scenarios\\multi\\{map}\\{map}");
+                entry.scenario = hosted_scenario(map);
                 // A store level's own game types: the teams its converted
                 // scenario has the markers and spawns for
                 // (`level_store::LevelInfo::teams`), not the list's first slot's.
@@ -498,6 +499,50 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
         }
     }
     Ok(report)
+}
+
+/// A multiplayer map as the installed map list holds it: what a System Link
+/// lobby names to host it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostedLevel {
+    /// The list slot's map id (`Report::installed`'s third field): the id the
+    /// lobby's squad carries for the map.
+    pub map_id: u32,
+    /// The scenario the game loads it as ([`hosted_scenario`]).
+    pub scenario: String,
+}
+
+/// The scenario path an offer's list entry names for `map`
+/// (`scenarios\multi\<map>\<map>`).
+pub fn hosted_scenario(map: &str) -> String {
+    format!("scenarios\\multi\\{map}\\{map}")
+}
+
+/// The installed offers as the hosted catalogue, by lower-case map name.
+fn catalogue_of(report: &Report) -> Vec<(String, HostedLevel)> {
+    report
+        .installed
+        .iter()
+        .map(|(map, _, id)| {
+            (map.to_ascii_lowercase(), HostedLevel { map_id: *id, scenario: hosted_scenario(map) })
+        })
+        .collect()
+}
+
+/// What the last [`install_at_boot`] put in the map list, by map name.
+static HOSTED: Mutex<Vec<(String, HostedLevel)>> = Mutex::new(Vec::new());
+
+/// The installed multiplayer offer for `map` (a store level's map name,
+/// `halo3_zanzibar`, or a Map Pack map's), as the last [`install_at_boot`]
+/// left the list: `None` for a map not installed, or before any install.
+pub fn hosted_level(map: &str) -> Option<HostedLevel> {
+    let key = map.trim().to_ascii_lowercase();
+    HOSTED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(m, _)| *m == key)
+        .map(|(_, h)| h.clone())
 }
 
 /// The data partition's path of a package's map, as 1.0 opens it

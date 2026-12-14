@@ -78,6 +78,12 @@ of its own (`h1::objects::ObjectStage`), beside Halo 2's object passes
                                                          ─► the layer cut where it falls ─► ObjectStage
 ```
 
+A record that carries a shader override in the main walk (a variant overlay:
+the shield impact and the overshield, [native-objects.md](objects/native-objects.md))
+does not hand its family parts over: the override is a Halo 2 `shad`, so the
+part takes an item with the override's shader and Halo 2's layers draw it
+(`first_person_items::record_loop`). The family draws the base record.
+
 **No Halo 1 tag reaches a `shad` read.** A native part is marked by tag group (`native_objects_glue::is_family`, `ShaderLibrary::drawn`; Halo 3's stored shaders take the same path, [materials.md](../../games/h3/materials.md), "Object materials") and leaves the item walk before any shader read: load builds an `H1Look` and uploads the part to the map's `H1Objects`; opaque draws are one `ObjectStage` after layer 3 and transparent draws are `SortedH1` entries in layer 15's list, cut where one falls. Test: `a_native_familys_part_is_handed_over_without_reading_its_shader`. The step table (load, walk, opaque, transparent, draw) and the readers avoided: [reference](notes/2026-12-05-h1-shaders-reference.md#objects-in-the-frame).
 
 ### Pass table

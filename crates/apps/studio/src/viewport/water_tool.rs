@@ -24,7 +24,7 @@ const GHOST: [f32; 4] = [0.45, 0.80, 1.0, 0.55];
 const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// The water panel's width, pixels.
-const PANEL_WIDTH: f32 = 272.0;
+const PANEL_WIDTH: f32 = 304.0;
 /// How far the water panel stays above the picture's foot (the day bar).
 const PANEL_FOOT: f32 = 56.0;
 /// How near a handle the pointer is to take it, pixels.
@@ -314,6 +314,32 @@ pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
 
 fn panel_body(ui: &Ui, app: &mut App) {
     theme::group_header(ui, "Water");
+    let new_style = app.water.new_style();
+    let new_label = format!("New water · {}", style_label(new_style));
+    if let Some(_menu) = controls::menu(ui, &new_label, "water-new-style", "Style for the next rectangles you draw") {
+        for (style, label) in w::STYLES {
+            if ui.selectable_config(label).selected(style == new_style).build()
+                && let Err(why) = app.water_set_new_style(style)
+            {
+                app.error(why);
+            }
+        }
+    }
+    let count = app.water.built_in.len();
+    if count > 0
+        && let Some(_menu) = controls::menu(ui, &format!("All built-in water ({count})"), "water-area-style",
+            "Change every built-in water surface in the loaded area. Placed water stays as it is.")
+    {
+        theme::menu_group(ui, "Apply to all in this area", 210.0);
+        for (style, label) in w::STYLES {
+            let all = app.water.built_in.iter().all(|b| app.water_style_of(&b.id) == style);
+            if ui.selectable_config(label).selected(all).build()
+                && let Err(why) = app.water_set_built_in_style(style)
+            {
+                app.error(why);
+            }
+        }
+    }
     // The picked water first, so its style is in view however long the
     // lists under it are.
     picked_body(ui, app);
@@ -326,26 +352,33 @@ fn panel_body(ui: &Ui, app: &mut App) {
     }
     for (id, look, height) in &rows {
         let on = app.water.selected.as_deref() == Some(id.as_str());
-        let row = controls::fit_text(ui, &format!("{id}  {look}  {height:.2}"), (ui.content_region_avail()[0] - 8.0).max(40.0));
+        let style = style_label(app.water_style_of(&w::placed_key(id)));
+        let row = controls::fit_text(ui, &format!("{style}  {id}  {height:.2}  {look}"), (ui.content_region_avail()[0] - 8.0).max(40.0));
         if ui.selectable_config(format!("{row}###water-surface-{id}")).selected(on).build() {
             app.water_select_placed(Some(id.clone()));
         }
         ui.set_item_tooltip(format!("{id}: {look} at height {height:.2} wu"));
     }
-    let built_in: Vec<(String, String)> = app.water.built_in.iter().map(|b| (b.id.clone(), b.look.clone())).collect();
+    let built_in = app.water.built_in.clone();
     if !built_in.is_empty() {
         theme::group_header(ui, "Built into the level");
     }
-    for (id, look) in &built_in {
+    for water in &built_in {
+        let (id, look) = (&water.id, &water.look);
         let on = app.water.builtin_selected.as_deref() == Some(id.as_str());
-        let row = controls::fit_text(ui, &format!("{}  {look}", builtin_name(id)), (ui.content_region_avail()[0] - 8.0).max(40.0));
+        let style = style_label(app.water_style_of(id));
+        let row = controls::fit_text(ui, &format!("{style}  {}  {look}", builtin_name(id)), (ui.content_region_avail()[0] - 8.0).max(40.0));
         if ui.selectable_config(format!("{row}###water-builtin-{id}")).selected(on).build()
             && let Err(e) = app.water_select_builtin(id)
         {
             app.error(e);
         }
-        ui.set_item_tooltip(format!("{id}: {look}"));
+        ui.set_item_tooltip(format!("{id}  {look}\nLast game load · {}", style_label(&water.loaded_style)));
     }
+}
+
+fn style_label(style: &str) -> &str {
+    w::STYLES.iter().find(|(id, _)| *id == style).map_or(style, |(_, label)| *label)
 }
 
 /// A built-in water's short name from its id `bsp:<checksum>:<index>`.
@@ -359,10 +392,10 @@ fn picked_body(ui: &Ui, app: &mut App) {
     let placed = app.water.selected.as_deref().and_then(|id| app.water.doc().get(id)).cloned();
     let built_in = app.water.builtin_selected.as_deref().and_then(|id| app.water.built_in.iter().find(|b| b.id == id)).cloned();
     match (&placed, &built_in) {
-        (Some(s), _) => controls::note(ui, &format!("{}: placed water", s.id), None),
-        (None, Some(b)) => controls::note(ui, &format!("{}: built into the level", builtin_name(&b.id)), None),
+        (Some(s), _) => controls::note(ui, &format!("Selected · {}", s.id), None),
+        (None, Some(b)) => controls::note(ui, &format!("Selected · {}", builtin_name(&b.id)), None),
         (None, None) => {
-            controls::note(ui, "Pick a water to change its style", Some(theme::DIM));
+            controls::note(ui, "Pick a surface to style it individually", Some(theme::DIM));
             return;
         }
     }

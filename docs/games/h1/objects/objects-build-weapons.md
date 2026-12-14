@@ -132,6 +132,8 @@ put as `halo1\<schi path>_<place>.shad` (`h1_convert::shad::counter_to_store`,
 named by `counter_name`, as the object converter's tree names it), and
 the stored model names it (`model_to_store`'s `digit`).
 
+**In a Halo 2 level.** The digit `shad` is built on the store's main `illum_detail` template. Some Halo 2 maps hold a newer copy with more parameter bindings, so under `weapons=halo1` the build gives the digits a `halo1\` copy of the main template and pass ([asset-store.md](../asset-store.md#mixed-sandboxes), `sandbox_source::templates`); the player biped, arms and HUD axis do not enter. A game run checks the digits on one of those maps and on one that holds the main copy.
+
 A model shown by two weapons of different magazines has no single count:
 the import names it and the model keeps the plain picture. Tests:
 `weapon_counter::the_stored_weapon_models_draw_the_rounds_digits` and

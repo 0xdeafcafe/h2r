@@ -13,5 +13,11 @@ pub const FORGE: &str = "forge";
 /// Superbounce's Pogo Stick (`pogo_mode`); `H2_FEATURES=-pogo` turns it off.
 pub const POGO: &str = "pogo";
 
+/// The headset's middle-finger gesture (`middle_finger`, in `game-vr`);
+/// `H2_FEATURES=-middle-finger` turns it off. Its tick hook re-enters the
+/// tick, so the tick hooks that should run in the tick it runs order after
+/// it.
+pub const MIDDLE_FINGER: &str = "middle-finger";
+
 /// Rules scripts (`rules::feature`, in `game-rules`).
 pub const RULES: &str = "rules";

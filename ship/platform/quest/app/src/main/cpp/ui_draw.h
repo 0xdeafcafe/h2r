@@ -1,7 +1,6 @@
 // What the menu, the status card and the stats overlay look like, drawn
-// into an RGBA8 canvas (ui_text.h) in the Halo 2 look (the "Halo 2 look" in
-// ui_text.h): blue dialog panel, hint-blue titles, a lit row. Pure; the host
-// test draws them and reads pixels back, test/ui_render.c draws them to PNG.
+// into an RGBA8 canvas (ui_text.h): dark translucent panel, white text, one
+// accent. Pure; the host test draws them and reads pixels back.
 #ifndef H2QUEST_UI_DRAW_H
 #define H2QUEST_UI_DRAW_H
 

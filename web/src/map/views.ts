@@ -153,9 +153,26 @@ export function mapFilesFor(
     }
   }
   if (!map) return null;
-  const stem = mapStem(map);
-  const files = maps[stem];
-  return files ? { stem, files } : null;
+  for (const stem of stemCandidates(map)) {
+    const files = maps[stem];
+    if (files) return { stem, files };
+  }
+  return null;
+}
+
+/** The stems a reported map may be keyed by, in order. A store level's
+ *  map name is its game's prefix and stem (`halo3_guardian`,
+ *  `halo1_bloodgulch`; docs/games/h1/asset-store.md, "Map names"); the
+ *  older converter keyed Halo 1 maps `h1_<map>`, and games recorded before
+ *  the prefix reported the bare stem. A bare stem is tried as itself
+ *  first, so Halo 2's own maps keep theirs. */
+export function stemCandidates(map: string): string[] {
+  const s = mapStem(map);
+  if (!s) return [];
+  const h1 = /^(halo1|h1)_(.+)$/.exec(s);
+  if (h1) return [s, h1[1] === "halo1" ? `h1_${h1[2]}` : `halo1_${h1[2]}`];
+  if (/^halo3_./.test(s)) return [s];
+  return [s, `halo1_${s}`, `h1_${s}`, `halo3_${s}`];
 }
 
 /** The map's stem, as the art manifest keys it: the file name without path
@@ -170,12 +187,23 @@ export function mapStem(map: string): string {
  *  one, and none of these is a Halo 2 stem (those are `00a_`..`08b_`). */
 const HALO1_LEVELS = new Set(["a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40"]);
 
-/** True for a Halo 1 map: the manifest says so, or its stem is the
- *  converter's `h1_<map>` or one of Halo 1's campaign levels (so a server
+/** A game other than Halo 2 whose levels the art and the viewer draw. */
+export type OtherGame = "halo1" | "halo3";
+
+/** The game a map is from, when not Halo 2: the manifest says so, or its
+ *  stem carries the game's prefix (`halo1_`, the converter's `h1_`,
+ *  `halo3_`), or it is one of Halo 1's campaign levels (so a server
  *  without game art still tells them apart). */
-export function isHalo1(stem: string, files?: MapFiles | null): boolean {
+export function mapGameOf(stem: string, files?: MapFiles | null): OtherGame | null {
   const s = mapStem(stem);
-  return files?.game === "halo1" || /^h1_./.test(s) || HALO1_LEVELS.has(s);
+  if (files?.game === "halo1" || /^(h1|halo1)_./.test(s) || HALO1_LEVELS.has(s)) return "halo1";
+  if (files?.game === "halo3" || /^halo3_./.test(s)) return "halo3";
+  return null;
+}
+
+/** True for a Halo 1 map ([`mapGameOf`]). */
+export function isHalo1(stem: string, files?: MapFiles | null): boolean {
+  return mapGameOf(stem, files) === "halo1";
 }
 
 function safeFile(file: unknown): file is string {

@@ -7,10 +7,16 @@ Switch: none. The ignored render test reads `H2_CARD_LEVEL`, listed in [switches
 Each Halo 1 level's menu picture (the campaign level select's card and a
 multiplayer package's `preview.png`) is rendered from the level itself: the
 level built from the tag store under its native sandbox, drawn by Studio's
-offscreen renderer from a camera kept as content. Halo 1's own menu art
-(`ui.map`'s 139x113 corner of each list image) is not used; `ui.map` gives
-only the name and description (`h1_convert::ui`), which `h2 import halo1` writes into each level's entry from the Xbox disc (`h1_import::import::menu_cards`, English) so the map list names it; a level the disc's lists lack (Halo PC's own) is listed by its stem. A level with no GPU
-adapter is a named error; nothing stands in for its picture.
+offscreen renderer from a camera kept as content. Studio reports a card
+render error if it has no GPU adapter.
+
+The Xbox disc also supplies the names, descriptions and campaign thumbnails
+for automatic imports. `h1_convert::ui::campaign_preview` reads the visible
+139×113 corner of each mission image in `ui.map`'s `sp_levels` sequence.
+The last image is the lock icon. `h1_import::import::menu_cards` fills missing
+`<data>/tags/halo1/levels/<map>/preview.png` files without replacing existing
+previews. A Studio campaign card takes precedence. A PC-only map with no
+disc name uses its stem.
 
 ## How it works
 

@@ -2073,6 +2073,22 @@ fn dialogue_takes_the_first_slot_holding_a_sound_per_vocalization() {
 }
 
 #[test]
+fn a_single_voice_model_uses_the_default_dialogue_slot() {
+    use tags::defs::{self, Defs, Val};
+
+    let hlmt = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let mut model = defs::default_record(hlmt);
+    let voice = local(1);
+    crate::rebuild::model_dialogue(&mut model, &[(0, voice)]).unwrap();
+    let block = defs::to_built(hlmt, &model, &mut |_| None).unwrap();
+    let decoded = defs::from_built(hlmt, &block).unwrap();
+    assert!(matches!(
+        decoded.at("default_dialogue"),
+        Some(Val::Ref { target: defs::Target::Id(id), .. }) if *id == voice
+    ));
+}
+
+#[test]
 fn a_multi_voice_model_keeps_selectors_and_duplicate_generic_alternatives() {
     use crate::rebuild::model_dialogue;
     use tags::defs::{self, Defs, Val};
@@ -4633,4 +4649,21 @@ fn scenery_variants_select_one_corresponding_render_and_collision_shape() {
         assert_eq!(permutation.bytes[4], i as u8);
         assert_eq!(tags::bytes::f32_at(&permutation.bytes, 8), 1.);
     }
+}
+
+/// A held trigger slower than a press cycle takes its period as the fire
+/// recovery, so presses fire no faster than Halo 1's rate; a fast one and
+/// one with no rate take none.
+#[test]
+fn a_slow_held_trigger_recovers_for_its_period() {
+    let trigger = |from: f32, to: f32| {
+        let mut t = vec![0u8; 0x114];
+        t[4..8].copy_from_slice(&from.to_le_bytes());
+        t[8..12].copy_from_slice(&to.to_le_bytes());
+        t
+    };
+    assert_eq!(crate::arsenal::held_recovery(&trigger(3.5, 3.5)), Some(1.0 / 3.5));
+    assert_eq!(crate::arsenal::held_recovery(&trigger(6.0, 10.0)), Some(0.1));
+    assert_eq!(crate::arsenal::held_recovery(&trigger(15.0, 15.0)), None);
+    assert_eq!(crate::arsenal::held_recovery(&trigger(0.0, 0.0)), None);
 }

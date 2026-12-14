@@ -120,9 +120,21 @@ fn body_through(i: u32, z: f32) -> vec3f {
     let w = block.sky_zenith.w;
     let t = trans_view(z);
     if body_ring(i) {
-        return ring_foot(z) * (vec3f(w) + (1.0 - w) * t * t);
+        let wr = ring_dome(w, z);
+        return ring_foot(z) * (vec3f(wr) + (1.0 - wr) * t * t);
     }
     return vec3f(w) + (1.0 - w) * t;
+}
+
+// sky_compose::ring_dome: the dome's share seen from the ring point at
+// elevation sine z: the twilight curve at the sun's elevation as that point
+// sees it, its horizon dipped by its height over the floor (2 R z^2, up to
+// the top of the air), so the band loses the sun from its base upwards.
+fn ring_dome(w: f32, z: f32) -> f32 {
+    let sun_deg = degrees(asin(clamp(block.sky_sun.z, -1.0, 1.0)));
+    let h = min(2.0 * RING_KM * z * z, AIR_SPAN);
+    let dip = degrees(acos(AIR_BOTTOM / (AIR_BOTTOM + h)));
+    return max(w, smoothstep(TWILIGHT_NIGHT, TWILIGHT_DAY, sun_deg + dip));
 }
 
 // atmosphere::tint_row: a horizon row at elevation sine `z` (TINT_Z and

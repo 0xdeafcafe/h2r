@@ -3409,7 +3409,10 @@ struct ObjectsPass {
     draws: Vec<(u32, PlannedDraw)>,
     /// The sky's parts a far model of the 3D sky replaces, planned as they
     /// were ([`sky::plan`]): drawn after `draws` in a mirror, which has no
-    /// far models, never in the view. Empty for every other pass.
+    /// far models, never in the view; and in the opaque base's pass, the
+    /// view's own player's body (`plan::split_by`), which the first person
+    /// leaves out of the view and the planar mirrors draw. Empty for every
+    /// other pass.
     mirror_extra: Vec<(u32, PlannedDraw)>,
     /// The sky's parts the 3D sky's bodies replace, planned as they were:
     /// drawn after `draws` in a mirror or probe that does not replay the
@@ -3676,9 +3679,8 @@ impl ObjectsPass {
             return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
         }
         let view = ViewInputs { size: t.size, ..*request };
-        // The sun's block holds the view's rows, not the mirror's: the
-        // reflection keeps retail's colour, as the world's does.
-        lit.set_sun_live(false);
+        // The frame graph installs the reflected projection for layer 3.
+        lit.set_sun_live(self.slot == ViewSlot::OpaqueBase && t.lighting == gfx::external::Lighting::Dynamic);
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,

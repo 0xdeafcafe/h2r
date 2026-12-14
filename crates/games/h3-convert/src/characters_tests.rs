@@ -1037,3 +1037,69 @@ fn control_room_monitor_uses_its_native_sentinel_team_only() {
     let wrong = defs::encode(d, key, &r, Region::Metadata).unwrap();
     assert!(spartan_biped(&wrong, &src).is_err());
 }
+
+#[test]
+fn coop_seats_play_chief_arbiter_and_two_elites() {
+    assert_eq!(h3_coop_seat_body(0), CHIEF.biped);
+    assert_eq!(h3_coop_seat_body(1), ARBITER_SEAT_BIPED);
+    assert_eq!(h3_coop_seat_body(2), ELITE.biped);
+    assert_eq!(h3_coop_seat_body(3), ELITE.biped);
+    assert_eq!(h3_coop_seat_body(4), ELITE.biped);
+    assert_eq!(
+        [0, 1, 4, 4].map(coop_seat_role),
+        [Some("chief"), Some("arbiter"), Some("elite"), Some("elite")]
+    );
+    assert_eq!(coop_seat_role(2), None);
+}
+
+/// A Halo 3 model's aim targets become Halo 2's `hlmt` targets, which the
+/// target search resolves by marker: without them nothing turns the reticle
+/// red, pulls it or bends the shot.
+#[test]
+fn model_targets_land_in_the_hlmt_targets_block() {
+    use h3_map::biped::ModelTarget;
+    let body = ModelTarget {
+        marker: 1,
+        size: 0.35,
+        cone_angle: 0.0,
+        damage_section_index: 0,
+        variant_index: -1,
+        targeting_relevance: 1.0,
+        lock_on_flags: 0x2 | 1 << 5,
+        lock_on_distance: 15.0,
+    };
+    let head = ModelTarget { marker: 2, size: 0.1, cone_angle: 3.14, damage_section_index: 1, lock_on_flags: 0x6, ..body };
+    let gone = ModelTarget { marker: 3, ..body };
+    let wide = ModelTarget { marker: 1, damage_section_index: 9, variant_index: 2, ..body };
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+
+    let mut r = defs::default_record(d);
+    let markers = names(&["body", "head", "vanished"]);
+    let model = names(&["body", "head"]);
+    let losses = model_targets(&mut r, &[body, head, gone], &markers, &model, 2).unwrap();
+    assert_eq!(r.at("targets[0].marker"), Some(&Val::text("body")));
+    assert_eq!(r.at("targets[0].radius"), Some(&Val::Float(0.35)));
+    assert_eq!(r.at("targets[0].weight"), Some(&Val::Float(1.0)));
+    assert_eq!(r.at("targets[0].lock_on_distance"), Some(&Val::Float(15.0)));
+    assert_eq!(r.at("targets[0].flags"), Some(&Val::Int(0x2)), "Halo 3's bit 5 has no Halo 2 bit");
+    assert_eq!(r.at("targets[0].variant_index"), Some(&Val::Int(-1)));
+    assert_eq!(r.at("targets[1].marker"), Some(&Val::text("head")));
+    assert_eq!(r.at("targets[1].cone_angle"), Some(&Val::Float(3.14)));
+    assert_eq!(r.at("targets[1].damage_section_index"), Some(&Val::Int(1)));
+    assert_eq!(r.at("targets[1].flags"), Some(&Val::Int(0x6)));
+    assert_eq!(r.at("targets[2].marker"), None, "a target whose marker the model lacks is left out");
+    assert!(losses.iter().any(|l| l.contains("vanished")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("0x20")), "{losses:?}");
+
+    // A section the model lacks and a variant: -1, and the variant is a loss.
+    let mut r = defs::default_record(d);
+    let losses = model_targets(&mut r, &[wide], &names(&["body"]), &model, 2).unwrap();
+    assert_eq!(r.at("targets[0].damage_section_index"), Some(&Val::Int(-1)));
+    assert_eq!(r.at("targets[0].variant_index"), Some(&Val::Int(-1)));
+    assert!(losses.iter().any(|l| l.contains("variant 2")), "{losses:?}");
+
+    // No Halo 3 targets leaves the block as it was.
+    let mut r = defs::default_record(d);
+    model_targets(&mut r, &[], &[], &model, 0).unwrap();
+    assert_eq!(r.at("targets[0].marker"), None);
+}

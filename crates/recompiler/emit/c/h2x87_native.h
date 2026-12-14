@@ -179,8 +179,13 @@ static inline uint32_t h2x87n_xch(X87Abi *s, uint32_t i) {
     /* Tag classification and stack faults belong to the reference. */
     return h2x87_v1_xch(s, i);
 }
-static inline H2X87N_FAST uint32_t h2x87n_arith_at(X87Abi *s, unsigned top, uint32_t op, uint32_t dst, uint32_t kind, uint64_t src) {
-    double a, b, q, err;
+/* exact: compute PE and C1 (the h2x87n_arith form). 0 is the _nf form for
+ * modules whose guest code never reads them (H2GEN_FEATURE_X87_FLAGS_UNREAD,
+ * docs/recompiler/emit/fp-unread-flags.md): the same register result, no error
+ * term, PE and C1 left as they were. Always a constant, so each form
+ * compiles to its own straight path. */
+static inline H2X87N_FAST uint32_t h2x87n_arith_core(X87Abi *s, unsigned top, uint32_t op, uint32_t dst, uint32_t kind, uint64_t src, int exact) {
+    double a, b, q, err = 0.0;
     unsigned p = ((top + dst) & 7u);
     if (!h2x87n_mode(s) || !h2x87n_get(s, p, &a)) goto slow;
     if (kind == 0) {
@@ -204,40 +209,60 @@ static inline H2X87N_FAST uint32_t h2x87n_arith_at(X87Abi *s, unsigned top, uint
     if (code <= 2) {
         if (code) b = -b;
         q = a + b;
-        /* FastTwoSum, magnitude-ordered: exact signed error exact-q. */
-        if (__builtin_fabs(a) < __builtin_fabs(b)) { double t = a; a = b; b = t; }
-        err = b - (q - a);
+        if (exact) {
+            /* FastTwoSum, magnitude-ordered: exact signed error exact-q. */
+            if (__builtin_fabs(a) < __builtin_fabs(b)) { double t = a; a = b; b = t; }
+            err = b - (q - a);
+        }
     } else if (code == 3) {
         q = a * b;
-        err = __builtin_fma(a, b, -q);
+        if (exact) err = __builtin_fma(a, b, -q);
     } else {
         if (!(h2x87n_bits(b) << 1)) goto slow; /* +-0: no FP compare */
         q = a / b;
-        err = __builtin_fma(-q, b, a);
-        if (b < 0.0) err = -err;
+        if (exact) {
+            err = __builtin_fma(-q, b, a);
+            if (b < 0.0) err = -err;
+        }
     }
     h2x87n_put(s, p, h2x87n_bits(q));
-    s->status = h2x87n_status(s->status, err != 0.0,
-        (q < 0.0 && err > 0.0) || (q > 0.0 && err < 0.0));
+    if (exact)
+        s->status = h2x87n_status(s->status, err != 0.0,
+            (q < 0.0 && err > 0.0) || (q > 0.0 && err < 0.0));
     if (op & 0x100u) h2x87n_pop_at(s, top);
     return H2X87_OK;
 slow:
     return h2x87_v1_arith(s, op, dst, kind, src);
 }
+static inline H2X87N_FAST uint32_t h2x87n_arith_at(X87Abi *s, unsigned top, uint32_t op, uint32_t dst, uint32_t kind, uint64_t src) {
+    return h2x87n_arith_core(s, top, op, dst, kind, src, 1);
+}
 static inline H2X87N_FAST uint32_t h2x87n_arith(X87Abi *s, uint32_t op, uint32_t dst, uint32_t kind, uint64_t src) {
     return h2x87n_arith_at(s, h2x87n_phys(s, 0), op, dst, kind, src);
 }
-static inline H2X87N_FAST uint32_t h2x87n_unary(X87Abi *s, uint32_t op) {
+static inline H2X87N_FAST uint32_t h2x87n_arith_nf(X87Abi *s, uint32_t op, uint32_t dst, uint32_t kind, uint64_t src) {
+    return h2x87n_arith_core(s, h2x87n_phys(s, 0), op, dst, kind, src, 0);
+}
+static inline H2X87N_FAST uint32_t h2x87n_unary_core(X87Abi *s, uint32_t op, int exact) {
     double a;
     unsigned p = h2x87n_phys(s, 0);
     if (op != 0 || !h2x87n_mode(s) || !h2x87n_get(s, p, &a) ||
         (h2x87n_bits(a) >> 63 && h2x87n_bits(a) << 1))
         return h2x87_v1_unary(s, op);
     H2X87N_BARRIER(a);
-    double q = __builtin_sqrt(a), err = __builtin_fma(q, q, -a);
+    double q = __builtin_sqrt(a);
     h2x87n_put(s, p, h2x87n_bits(q));
-    s->status = h2x87n_status(s->status, err != 0.0, err > 0.0);
+    if (exact) {
+        double err = __builtin_fma(q, q, -a);
+        s->status = h2x87n_status(s->status, err != 0.0, err > 0.0);
+    }
     return H2X87_OK;
+}
+static inline H2X87N_FAST uint32_t h2x87n_unary(X87Abi *s, uint32_t op) {
+    return h2x87n_unary_core(s, op, 1);
+}
+static inline H2X87N_FAST uint32_t h2x87n_unary_nf(X87Abi *s, uint32_t op) {
+    return h2x87n_unary_core(s, op, 0);
 }
 /* FST narrows ext80 to its destination precision regardless of PC. For
  * canonical normals in the target exponent range the only possible flag
@@ -308,7 +333,9 @@ static inline H2X87N_FAST uint32_t h2x87n_st_f32(X87Abi *s, uint32_t i, uint32_t
 #define h2x87n_store_commit h2x87_v1_store_commit
 #define h2x87n_st_st h2x87_v1_st_st
 #define h2x87n_arith h2x87_v1_arith
+#define h2x87n_arith_nf h2x87_v1_arith
 #define h2x87n_unary h2x87_v1_unary
+#define h2x87n_unary_nf h2x87_v1_unary
 #define h2x87n_xch h2x87_v1_xch
 #endif
 

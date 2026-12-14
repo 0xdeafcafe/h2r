@@ -192,6 +192,7 @@ pub fn register() {
     vehicle_behaviour::register(Arc::new(Halo3Vehicle));
     object_floats::register(Arc::new(Halo3Floats));
     detach_rules::register(Arc::new(Halo3Detach));
+    crate::coop_roster::register();
 }
 
 /// Registers Halo 3's turret detach in a registry the host holds.

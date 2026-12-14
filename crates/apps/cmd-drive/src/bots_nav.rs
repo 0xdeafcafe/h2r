@@ -1,9 +1,10 @@
-//! `h2 bots nav`: build the bots' nav mesh and walls for disc and store maps, cached
+//! `h2 bots nav`: build the bots' nav mesh and walls for disc maps, cached
 //! under the data root (docs/live/bots/bots.md, stage 2). Derived from the
 //! user's disc, so the files stay on this machine. The game builds the
 //! same files by itself (`bots::autonav`); this is the same worker, run in
 //! the foreground.
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
 use bots::autonav::{Region, Source, Worker};
@@ -26,10 +27,11 @@ static HELP: Help = Help {
 
 static HELP_NAV: Help = Help {
     name: "h2 bots nav",
-    usage: &["h2 bots nav <MAP|all> [--force] [--disc <PATH>] [--data <PATH>]"],
+    usage: &["h2 bots nav <MAP|all> [--sandboxes <LIST|all>] [--force] [--disc <PATH>] [--data <PATH>]"],
     summary: "Build each map's bot nav mesh and line-of-sight walls from its collision into the data root.",
     commands: &[],
     options: &[
+        ("--sandboxes <LIST|all>", "the sandboxes to build for: native, halo1, halo2, halo3 (comma-separated) or all; one pass per distinct movement profile, each map once, into files keyed by it"),
         ("--force", "rebuild and skip the shared cache (a named map always does)"),
         ("--disc <PATH>", "the disc .iso to read maps from (default: the repo disc or H2_DISC)"),
         ("--data <PATH>", "the data root to write <data>/bots/ into (default: the one `h2 play` uses)"),
@@ -37,8 +39,8 @@ static HELP_NAV: Help = Help {
     sections: &[(
         "ARGUMENTS",
         &[
-            ("<MAP>", "a disc or imported map such as lockout or halo3_guardian, or a .map file"),
-            ("all", "every disc multiplayer map whose file is missing or stale"),
+            ("<MAP>", "a disc map name such as lockout, an imported level such as halo1_a10 or halo3_guardian, or a .map file"),
+            ("all", "every disc and imported (halo1, halo3 store) multiplayer map whose file is missing or stale"),
         ],
     ), (
         "ENVIRONMENT",
@@ -47,11 +49,7 @@ static HELP_NAV: Help = Help {
     examples: &["h2 bots nav lockout", "h2 bots nav all --data /tmp/h2data"],
     see: &["docs/live/bots/bots.md"],
 };
-/// The bin supplies the game's level resolver and image builder. Only a
-/// name outside the store may fall through to the disc.
-pub type StoreSource = fn(Option<&Path>, &Path, &str) -> Result<Option<Box<dyn Source>>>;
-
-pub fn run(args: Vec<String>, store: StoreSource) -> Result<()> {
+pub fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
         Some("nav") => {}
@@ -59,6 +57,7 @@ pub fn run(args: Vec<String>, store: StoreSource) -> Result<()> {
         Some(other) => return Err(HELP.error(format!("unknown bots command {other}"))),
     }
     let (mut positional, mut disc, mut data, mut force) = (Vec::new(), None, None, false);
+    let mut sandboxes: Vec<&'static str> = vec!["native"];
     while let Some(a) = args.next() {
         match a.as_str() {
             "--disc" => {
@@ -71,6 +70,10 @@ pub fn run(args: Vec<String>, store: StoreSource) -> Result<()> {
                     args.next().context("--data needs a directory")?,
                 ))
             }
+            "--sandboxes" => {
+                let v = args.next().context("--sandboxes needs a list or `all`")?;
+                sandboxes = parse_sandboxes(&v).map_err(|e| HELP_NAV.error(e))?;
+            }
             "--force" => force = true,
             "-h" | "--help" => HELP_NAV.exit(),
             s if s.starts_with('-') => return Err(HELP_NAV.unknown(s)),
@@ -80,27 +83,74 @@ pub fn run(args: Vec<String>, store: StoreSource) -> Result<()> {
     let [map] = positional.as_slice() else {
         return Err(HELP_NAV.error("nav takes one map name, a map file, or `all`"));
     };
-    let data = data.unwrap_or_else(content::store::default_data_root);
-    let out = bots::cache::dir(&data);
+    let out = bots::cache::dir(&data.clone().unwrap_or_else(content::store::default_data_root));
     std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
     let all = map == "all";
-    let sources = if all {
-        disc_maps(&disc.map(Ok).unwrap_or_else(super::default_disc)?)?
-    } else {
-        vec![one(map, disc, &data, store)?]
-    };
-    let mut sources = Some(sources);
-    let (worker, _) = Worker::new(out, Box::new(move || sources.take().unwrap_or_default()));
-    let sum = worker
-        .shared_cache(bots::autonav::shared_cache_dir())
-        .force(force || !all)
-        .any_kind(!all)
-        .log(|l| println!("{l}"))
-        .run();
-    if !sum.failed.is_empty() {
-        bail!("{} maps failed", sum.failed.len());
+    let root = data.unwrap_or_else(content::store::default_data_root);
+    let scratch = scratch_dir();
+    let disc = if all { Some(disc.map(Ok).unwrap_or_else(super::default_disc)?) } else { disc };
+    if all {
+        println!("h2 bots nav: sandboxes {}", sandboxes.join(", "));
+    }
+    let mut build_failures: Vec<String> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    // One build per distinct movement profile: each sandbox's links are
+    // made for its own movement and land in files keyed by it, so the
+    // game finds them ahead of play. Sandboxes of one profile share a pass.
+    for (sandbox, profile) in distinct_profiles(&sandboxes) {
+        bots::movement::set_active(profile);
+        println!("h2 bots nav: sandbox {sandbox} ({})", profile_files(&profile));
+        let sources = if all {
+            let disc = disc.as_deref().context("no disc")?;
+            let (sources, failures) = all_sources(disc, &root, &scratch, STORE.get().copied())?;
+            if build_failures.is_empty() {
+                build_failures = failures;
+            }
+            dedup_keys(sources)
+        } else {
+            vec![nav_source(disc.as_deref(), &root, &scratch, STORE.get().copied(), map, sandbox)?]
+        };
+        let mut sources = Some(sources);
+        let (worker, _) = Worker::new(out.clone(), Box::new(move || sources.take().unwrap_or_default()));
+        let sum = worker
+            .shared_cache(bots::autonav::shared_cache_dir())
+            .force(force || !all)
+            .any_kind(!all)
+            .log(|l| println!("{l}"))
+            .run();
+        failed.extend(sum.failed.iter().map(|f| format!("{f} ({sandbox})")));
+    }
+    bots::movement::set_active(Default::default());
+    let _ = std::fs::remove_dir_all(&scratch);
+    failed.extend(build_failures);
+    if !failed.is_empty() {
+        bail!("{} maps failed: {}", failed.len(), failed.join(", "));
     }
     Ok(())
+}
+
+/// The movement profile a sandbox builds its links for
+/// (`MovementProfile::of_model`; Halo 3's table is read by the game, so
+/// building ahead of play assumes Halo 2's numbers for it).
+fn sandbox_profile(sandbox: &str) -> bots::movement::MovementProfile {
+    bots::movement::MovementProfile::of_model(sandbox, None)
+}
+
+/// `sandboxes` with their profiles, the first of each distinct profile.
+fn distinct_profiles(sandboxes: &[&'static str]) -> Vec<(&'static str, bots::movement::MovementProfile)> {
+    let mut out: Vec<(&'static str, bots::movement::MovementProfile)> = Vec::new();
+    for &sandbox in sandboxes {
+        let profile = sandbox_profile(sandbox);
+        if !out.iter().any(|(_, p)| p.hash() == profile.hash()) {
+            out.push((sandbox, profile));
+        }
+    }
+    out
+}
+
+/// What the profile's files are called, for the log.
+fn profile_files(profile: &bots::movement::MovementProfile) -> String {
+    bots::cache::file_name_for("<map>", 0, profile)
 }
 
 /// The nav step of `h2 import`'s "Finishing" (docs/apps/cli/import.md): the
@@ -110,9 +160,15 @@ pub fn run(args: Vec<String>, store: StoreSource) -> Result<()> {
 pub fn build_all(disc: &Path, data: &Path, log: impl FnMut(&str) + Send + 'static) -> Result<bots::autonav::Summary> {
     let out = bots::cache::dir(data);
     std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
-    let mut sources = Some(disc_maps(disc)?);
+    let scratch = scratch_dir();
+    let (found, failures) = all_sources(disc, data, &scratch, STORE.get().copied())?;
+    let mut sources = Some(found);
     let (worker, _) = Worker::new(out, Box::new(move || sources.take().unwrap_or_default()));
-    Ok(worker.shared_cache(bots::autonav::shared_cache_dir()).log(log).run())
+    let mut sum = worker.shared_cache(bots::autonav::shared_cache_dir()).log(log).run();
+    let _ = std::fs::remove_dir_all(&scratch);
+    // A store level whose map would not build is a failed map.
+    sum.failed.extend(failures);
+    Ok(sum)
 }
 
 /// Makes sure `map`'s nav mesh and visibility grid are in `data`'s bots
@@ -120,12 +176,217 @@ pub fn build_all(disc: &Path, data: &Path, log: impl FnMut(&str) + Send + 'stati
 /// `H2_BOTS_NAV_AUTO=0`): a fresh file is kept, a finished build in the
 /// shared cache is copied, and anything else is built here, in the
 /// foreground. A Firefight kit map (`firefight-<base>`) plays on its base
-/// map's mesh. A build that fails is an error naming the map.
-pub fn ensure(disc: &Path, data: &Path, map: &str, store: StoreSource) -> Result<()> {
+/// map's mesh. `map` is a disc map (`lockout`, `halo2/lockout`) or an imported
+/// level, qualified or by the name the game opens it by (`halo1/a10`,
+/// `halo1_a10`, `halo3_guardian`; a bare name both the disc and the store
+/// hold is an error listing the choices); `sandbox`
+/// (`native`, `halo1`, `halo2`, `halo3`; `None` is native) is checked, and
+/// is the sandbox the run loads the level in. A build that fails is an
+/// error naming the map.
+pub fn ensure(disc: &Path, data: &Path, map: &str, sandbox: Option<&str>) -> Result<()> {
     let base = map.strip_prefix("firefight-").unwrap_or(map);
-    let source = one(base, Some(disc.to_owned()), data, store)
-        .with_context(|| format!("the bots' nav for {base}: finding the map"))?;
-    ensure_with(source, data, base, bots::autonav::shared_cache_dir())
+    let scratch = scratch_dir();
+    // The files the run loads are keyed by its sandbox's movement.
+    bots::movement::set_active(sandbox_profile(parse_sandbox(sandbox)?));
+    let source = nav_source(
+        Some(disc),
+        data,
+        &scratch,
+        STORE.get().copied(),
+        base,
+        parse_sandbox(sandbox)?,
+    )
+    .with_context(|| format!("the bots' nav for {base}: finding the map"));
+    let built = source.and_then(|s| ensure_with(s, data, base, bots::autonav::shared_cache_dir()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    built
+}
+
+/// One multiplayer level of the imported store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreLevel {
+    /// The game's store folder (`halo1`, `halo3`).
+    pub folder: String,
+    /// The store's stem (`bloodgulch`).
+    pub stem: String,
+    /// The map name the game opens it by, and its mesh's key (`halo1_bloodgulch`).
+    pub map: String,
+}
+
+impl StoreLevel {
+    /// The level as the resolvers qualify it (`halo1/bloodgulch`).
+    pub fn qualified(&self) -> String {
+        format!("{}/{}", self.folder, self.stem)
+    }
+}
+
+/// What the app that has the game's store hands cmd-drive (`set_store`):
+/// cmd-drive has no game of its own to read the store with.
+#[derive(Clone, Copy)]
+pub struct StoreApi {
+    /// The store's multiplayer levels under a data root: listed only, nothing built.
+    pub list: fn(data: &Path) -> Vec<StoreLevel>,
+    /// One level's map image, built as the game builds it into the scratch
+    /// directory (made by the caller), as a source keyed by its map name.
+    pub build: fn(data: &Path, scratch: &Path, level: &StoreLevel) -> Result<Box<dyn Source>, String>,
+}
+
+static STORE: OnceLock<StoreApi> = OnceLock::new();
+
+/// Registers the imported levels' source (once; a second call is ignored).
+pub fn set_store(api: StoreApi) {
+    let _ = STORE.set(api);
+}
+
+/// Whether `name` is an imported level's map name (`halo1_<stem>`,
+/// `halo3_<stem>`) rather than a disc map: store levels never take a disc
+/// map's name, so a same-stem pair (`zanzibar`, `halo3_zanzibar`) are two
+/// maps with two mesh files.
+pub fn is_store_map(name: &str) -> bool {
+    use level_store::key::{MapRef, parse_map_ref};
+    matches!(parse_map_ref(name), MapRef::Store(..)) && !name.contains(['/', '\\'])
+}
+
+/// The sandbox ids (`sim_bench::config::SANDBOXES`, `game.sandbox`).
+const SANDBOXES: [&str; 4] = ["native", "halo1", "halo2", "halo3"];
+
+fn sandbox_id(s: &str) -> Result<&'static str, String> {
+    let t = s.trim().to_ascii_lowercase();
+    SANDBOXES
+        .iter()
+        .copied()
+        .find(|id| *id == t)
+        .ok_or_else(|| format!("unknown sandbox {s:?} (native, halo1, halo2, halo3)"))
+}
+
+/// A sandbox id, `None` as native.
+fn parse_sandbox(s: Option<&str>) -> Result<&'static str> {
+    s.map_or(Ok("native"), |s| sandbox_id(s).map_err(anyhow::Error::msg))
+}
+
+/// `--sandboxes`: a comma list of ids, or `all`.
+fn parse_sandboxes(v: &str) -> Result<Vec<&'static str>, String> {
+    if v.trim().eq_ignore_ascii_case("all") {
+        return Ok(SANDBOXES.to_vec());
+    }
+    let mut out: Vec<&'static str> = Vec::new();
+    for part in v.split(',').filter(|p| !p.trim().is_empty()) {
+        let id = sandbox_id(part)?;
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    if out.is_empty() {
+        return Err("--sandboxes names no sandbox".into());
+    }
+    Ok(out)
+}
+
+fn scratch_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("h2-nav-store-{}", std::process::id()))
+}
+
+/// Builds one store level's map image (`StoreApi::build`) into `scratch`.
+fn build_level(api: StoreApi, data: &Path, scratch: &Path, level: &StoreLevel) -> Result<Box<dyn Source>> {
+    std::fs::create_dir_all(scratch)?;
+    (api.build)(data, scratch, level).map_err(|e| anyhow::anyhow!("{}: {e}", level.map))
+}
+
+/// The error for a bare name more than one source holds: each choice, qualified.
+fn ambiguous(name: &str, choices: &[String]) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{name:?} is more than one map; say which: {}",
+        choices.join(", ")
+    )
+}
+
+/// The map to build for `map`, read as every resolver reads a level's name
+/// (`level_store::key::parse_map_ref`): `halo2/x` is the disc's, `halo1/x`,
+/// `halo3/x` and `halo3_x` the store's level, a map file's path itself, and
+/// a bare name the disc's or the store's, whichever holds it; one both
+/// hold, or two games' levels share, is an error listing the qualified
+/// choices. Only the one level named is built from the store. `sandbox`
+/// picks no other file: a mesh is keyed by its map's name, which already
+/// tells the game's levels apart.
+fn nav_source(
+    disc: Option<&Path>,
+    data: &Path,
+    scratch: &Path,
+    store: Option<StoreApi>,
+    map: &str,
+    sandbox: &str,
+) -> Result<Box<dyn Source>> {
+    use level_store::key::{MapRef, parse_map_ref};
+    let _ = sandbox;
+    if Path::new(map).is_file() {
+        return one(map, disc.map(Path::to_owned));
+    }
+    let from_store = |level: &StoreLevel| -> Result<Box<dyn Source>> {
+        let api = store.with_context(|| format!("{map} is an imported level, and this build has no store to read it from"))?;
+        build_level(api, data, scratch, level)
+    };
+    let listed = || store.map(|api| (api.list)(data)).unwrap_or_default();
+    match parse_map_ref(map) {
+        MapRef::Disc(name) => one(name, disc.map(Path::to_owned)),
+        MapRef::Store(game, stem) => {
+            if store.is_none() {
+                bail!("{map} is an imported level, and this build has no store to read it from");
+            }
+            let level = listed()
+                .into_iter()
+                .find(|l| l.folder.eq_ignore_ascii_case(game.dir()) && l.stem.eq_ignore_ascii_case(stem))
+                .with_context(|| format!("{map} is not a multiplayer level of the imported store (`h2 import halo1` or `halo3`)"))?;
+            from_store(&level)
+        }
+        MapRef::Bare(name) => {
+            let hits: Vec<StoreLevel> = listed().into_iter().filter(|l| l.stem.eq_ignore_ascii_case(name)).collect();
+            let on_disc = one(name, disc.map(Path::to_owned));
+            let choices = || {
+                let mut c: Vec<String> = on_disc.iter().map(|_| format!("halo2/{name}")).collect();
+                c.extend(hits.iter().map(StoreLevel::qualified));
+                c
+            };
+            match (&on_disc, hits.as_slice()) {
+                (_, [_, _, ..]) | (Ok(_), [_]) => Err(ambiguous(name, &choices())),
+                (Err(_), [only]) => from_store(only),
+                _ => on_disc,
+            }
+        }
+    }
+}
+
+/// Every multiplayer map there is: the disc's and the store's. Each store
+/// level is built once; one that will not build is told on stderr and
+/// returned, named, with the sources, so the caller counts it as a failure.
+fn all_sources(
+    disc: &Path,
+    data: &Path,
+    scratch: &Path,
+    store: Option<StoreApi>,
+) -> Result<(Vec<Box<dyn Source>>, Vec<String>)> {
+    let mut sources = disc_maps(disc)?;
+    let mut failures = Vec::new();
+    if let Some(api) = store {
+        for level in (api.list)(data) {
+            match build_level(api, data, scratch, &level) {
+                Ok(source) => sources.push(source),
+                Err(e) => {
+                    eprintln!("h2 bots nav: {e:#}");
+                    failures.push(format!("{e:#}"));
+                }
+            }
+        }
+    }
+    Ok((sources, failures))
+}
+
+/// The first source of each key.
+fn dedup_keys(sources: Vec<Box<dyn Source>>) -> Vec<Box<dyn Source>> {
+    let mut seen = std::collections::HashSet::new();
+    sources
+        .into_iter()
+        .filter(|s| seen.insert(s.key().to_ascii_lowercase()))
+        .collect()
 }
 
 fn ensure_with(source: Box<dyn Source>, data: &Path, map: &str, shared: Option<PathBuf>) -> Result<()> {
@@ -177,23 +438,14 @@ fn disc_region(disc: &Path, partition: u64, e: &xiso::Entry) -> Box<dyn Source> 
     ))
 }
 
-/// Explicit files and disc paths stay literal. An imported name resolves
-/// through the game's level index before a DVD file is considered.
-fn one(name: &str, disc: Option<PathBuf>, data: &Path, store: StoreSource) -> Result<Box<dyn Source>> {
+/// A map file, or a disc map by name.
+fn one(name: &str, disc: Option<PathBuf>) -> Result<Box<dyn Source>> {
     if Path::new(name).is_file() {
         return Ok(Box::new(Region::file(PathBuf::from(name))));
     }
-    let name = match name.split_once(['/', '\\']) {
-        Some((source, stem)) if source.eq_ignore_ascii_case("halo2") => stem,
-        Some((source, _)) if source.eq_ignore_ascii_case("maps") || source.is_empty() => name,
-        _ => match store(disc.as_deref(), data, name)? {
-            Some(source) => return Ok(source),
-            None => name,
-        },
-    };
     let disc = disc.map(Ok).unwrap_or_else(super::default_disc)?;
     let mut iso = super::open_iso(&disc)?;
-    let mut path = name.trim_start_matches(['/', '\\']).replace('\\', "/");
+    let mut path = name.trim_start_matches('/').to_owned();
     if !path.to_ascii_lowercase().ends_with(".map") {
         path.push_str(".map");
     }
@@ -213,64 +465,9 @@ mod tests {
         cli_help::assert_help_documented!([super::HELP, super::HELP_NAV], &[]);
     }
 
-    #[test]
-    fn explicit_disc_paths_bypass_the_store_even_when_the_disc_is_missing() {
-        let missing = std::env::temp_dir().join(format!("missing-nav-{}.iso", std::process::id()));
-        for name in ["halo2/zanzibar", "maps/zanzibar.map", r"\maps\zanzibar.map"] {
-            let result = one(name, Some(missing.clone()), Path::new("."), |_, _, _| {
-                panic!("an explicit disc path must not consult the store")
-            });
-            assert!(result.is_err());
-        }
-    }
-
-    #[test]
-    fn imported_nav_uses_the_header_name_and_replaces_a_same_name_disc_mesh() {
-        use bots::autonav::{self, Status};
-        use bots::cache::MapData;
-
-        struct Imported;
-        impl Source for Imported {
-            fn key(&self) -> &str {
-                "halo3_zanzibar"
-            }
-            fn header(&mut self) -> Result<Vec<u8>, String> {
-                let mut h = vec![0u8; autonav::MAP_HEADER_LEN];
-                h[..4].copy_from_slice(b"daeh");
-                h[4..8].copy_from_slice(&8u32.to_le_bytes());
-                h[0x140..0x144].copy_from_slice(&1u32.to_le_bytes());
-                h[0x198..0x1a0].copy_from_slice(b"zanzibar");
-                h[0x7fc..].copy_from_slice(b"toof");
-                Ok(h)
-            }
-            fn build(&mut self) -> Result<Vec<MapData>, String> {
-                use bots::nav::{NavMesh, Poly};
-                let face = Poly::new(vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0]]);
-                Ok(vec![MapData {
-                    nav: NavMesh::new(vec![face], vec![]),
-                    ..MapData::default()
-                }])
-            }
-        }
-
-        let data = std::env::temp_dir().join(format!("nav-overlap-{}", std::process::id()));
-        let dir = bots::cache::dir(&data);
-        let mut header = Imported.header().unwrap();
-        let imported = autonav::fingerprint(&header);
-        header[0x2d0] ^= 1;
-        let disc = autonav::fingerprint(&header);
-        autonav::write_map(&dir, "zanzibar", disc, &[MapData::default()]).unwrap();
-        let source = one("halo3_zanzibar", None, &data, |_, _, name| {
-            assert_eq!(name, "halo3_zanzibar");
-            Ok(Some(Box::new(Imported)))
-        }).unwrap();
-        ensure_with(source, &data, "halo3_zanzibar", None).unwrap();
-        assert_eq!(autonav::status(&dir, "zanzibar", imported), Status::Fresh);
-        assert_eq!(autonav::status(&dir, "zanzibar", disc), Status::OtherMap);
-        assert_eq!(autonav::status(&dir, "halo3_zanzibar", imported), Status::Missing);
-        std::fs::remove_dir_all(&data).unwrap();
-    }
-
+    /// Against the user's disc (`H2_DISC` or `disc/`), read in place: every
+    /// multiplayer map builds into a scratch directory, then a second pass
+    /// finds them all up to date.
     /// A map whose nav cannot be built stops the run with the map named,
     /// rather than running bots that only roam.
     #[test]
@@ -287,9 +484,108 @@ mod tests {
         std::fs::remove_dir_all(&t).unwrap();
     }
 
-    /// Against the user's disc (`H2_DISC` or `disc/`), read in place: every
-    /// multiplayer map builds into a scratch directory, then a second pass
-    /// finds them all up to date.
+    fn level(folder: &str, stem: &str) -> StoreLevel {
+        StoreLevel { folder: folder.into(), stem: stem.into(), map: format!("{folder}_{stem}") }
+    }
+
+    fn fake_list(_data: &Path) -> Vec<StoreLevel> {
+        vec![level("halo3", "zanzibar"), level("halo1", "a10"), level("halo1", "shared"), level("halo3", "shared"), level("halo1", "broken")]
+    }
+
+    fn fake_build(_data: &Path, scratch: &Path, level: &StoreLevel) -> Result<Box<dyn Source>, String> {
+        if level.stem == "broken" {
+            return Err("the level will not build".into());
+        }
+        let path = scratch.join(format!("{}.map", level.map));
+        std::fs::write(&path, b"x").unwrap();
+        Ok(Box::new(Region::file(path)))
+    }
+
+    const FAKE: StoreApi = StoreApi { list: fake_list, build: fake_build };
+
+    /// An imported level and a disc map of the same stem are two maps with
+    /// two keys: the store's is found by its game-prefixed name, the disc's
+    /// by its own, and neither stands in for the other. Every spelling of
+    /// the store's level finds the one mesh, and only it is built.
+    #[test]
+    fn a_store_level_and_a_disc_map_of_one_stem_are_apart() {
+        let t = std::env::temp_dir().join(format!("cli-bots-store-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let scratch = t.join("scratch");
+        let data = t.join("data");
+        assert!(is_store_map("halo3_zanzibar") && is_store_map("halo1_a10"));
+        assert!(!is_store_map("zanzibar") && !is_store_map("halo2_zanzibar") && !is_store_map("halo3/zanzibar"));
+        for sandbox in SANDBOXES {
+            for name in ["halo3_zanzibar", "halo3/zanzibar", "Halo3\\Zanzibar", "halo3_zanzibar.map"] {
+                let src = nav_source(None, &data, &scratch, Some(FAKE), name, sandbox).unwrap();
+                assert_eq!(src.key(), "halo3_zanzibar", "{name}");
+            }
+        }
+        // A named lookup builds only its level.
+        let built: Vec<_> = std::fs::read_dir(&scratch).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(built.len(), 1, "{built:?}");
+        let missing = nav_source(None, &data, &scratch, Some(FAKE), "halo3_nowhere", "native");
+        assert!(missing.err().unwrap().to_string().contains("not a multiplayer level"));
+        let bare = nav_source(None, &data, &scratch, None, "halo3_zanzibar", "native");
+        assert!(bare.err().unwrap().to_string().contains("no store"));
+        // The bare stem is the disc's or a store level's: a disc that is
+        // missing and a store without it finds nothing.
+        let disc = nav_source(Some(&t.join("none.iso")), &data, &scratch, Some(FAKE), "lockout", "native");
+        assert!(disc.is_err());
+        // A bare stem two games share lists each qualified choice.
+        let shared = nav_source(Some(&t.join("none.iso")), &data, &scratch, Some(FAKE), "shared", "native");
+        let e = shared.err().unwrap().to_string();
+        assert!(e.contains("halo1/shared") && e.contains("halo3/shared"), "{e}");
+        // A level that will not build is its own named error.
+        let broken = nav_source(None, &data, &scratch, Some(FAKE), "halo1/broken", "native");
+        assert!(broken.err().unwrap().to_string().contains("halo1_broken: the level will not build"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// Every store level is built once for the whole run and one that will
+    /// not build is named in the failures, not left out.
+    #[test]
+    fn a_store_level_that_does_not_build_is_counted_once() {
+        let t = std::env::temp_dir().join(format!("cli-bots-store-all-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(&t).unwrap();
+        let mut built = 0;
+        let mut failed = Vec::new();
+        for level in fake_list(&t) {
+            match build_level(FAKE, &t, &t.join("scratch"), &level) {
+                Ok(_) => built += 1,
+                Err(e) => failed.push(format!("{e:#}")),
+            }
+        }
+        assert_eq!((built, failed.len()), (4, 1));
+        assert!(failed[0].starts_with("halo1_broken"), "{failed:?}");
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    /// `--sandboxes` takes a list or `all`, and `ensure` refuses a sandbox
+    /// that is none before it looks for anything.
+    #[test]
+    fn sandboxes_parse_and_ensure_checks_its_sandbox() {
+        assert_eq!(parse_sandboxes("all").unwrap(), SANDBOXES);
+        assert_eq!(parse_sandboxes("halo3, Halo1,halo3").unwrap(), ["halo3", "halo1"]);
+        assert!(parse_sandboxes("halo9").unwrap_err().contains("unknown sandbox"));
+        assert!(parse_sandboxes(",").is_err());
+        // Native and Halo 2 share a profile and its files; Halo 1 has its own.
+        let all = distinct_profiles(&SANDBOXES);
+        assert_eq!(all.iter().map(|(s, _)| *s).collect::<Vec<_>>(), ["native", "halo1"]);
+        assert!(sandbox_profile("native").is_default() && !sandbox_profile("halo1").is_default());
+        assert_ne!(profile_files(&sandbox_profile("halo1")), profile_files(&sandbox_profile("native")));
+        let e = ensure(Path::new("none.iso"), Path::new("none"), "lockout", Some("halo9")).unwrap_err();
+        assert!(e.to_string().contains("unknown sandbox"), "{e}");
+        let dir = std::env::temp_dir().join(format!("h2-dedup-keys-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let one = |level: &StoreLevel| fake_build(Path::new("."), &dir, level).unwrap();
+        let (a, b) = (level("halo3", "zanzibar"), level("halo1", "a10"));
+        let twice = [one(&a), one(&b), one(&a), one(&b)];
+        assert_eq!(dedup_keys(twice.into_iter().collect()).len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "needs the user's disc"]
     fn every_multiplayer_map_builds_then_is_up_to_date() {

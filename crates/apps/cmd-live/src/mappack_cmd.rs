@@ -17,14 +17,13 @@ use anyhow::{Context, Result, anyhow, bail};
 use cli_help::Help;
 use xiso::{Entry, Xiso};
 
+#[cfg(test)]
 use content::patch_lvl;
+#[cfg(test)]
+use map_pack::is_named;
+pub use map_pack::{MapPackage, Package, Plan, layout, map_offer};
+use map_pack::{HALO2_TITLE, PATCH_V2, file_name};
 use crate::safe_out::OutDir;
-
-pub use mappack_layout::{
-    CONTENT_META, CONTENT_META_MAX, CONTENT_META_NAME, DLC_DIR, FATX_NAME_MAX, HALO2_TITLE,
-    MapPackage, PATCH_V2, PATCH_V3, PATCH_V3_MAX, Package, Plan, UPDATE_DIR, UPDATE_STEM,
-    check_fatx_name, file_name, is_content_meta, is_map, is_named, map_offer,
-};
 
 static HELP: Help = Help {
     name: "h2 import-mappack",
@@ -84,14 +83,6 @@ pub fn parse_args(args: &[String]) -> Result<Args> {
     Ok(Args { iso, data, disc, update, force, dry_run, disk_only })
 }
 
-/// The packages to install: [`mappack_layout::layout`], signed for this
-/// console (`kernel::content::sign`).
-pub fn layout<R: Read + Seek>(iso: &mut Xiso<R>, plan: &Plan) -> Result<Vec<MapPackage>> {
-    mappack_layout::layout(iso, plan, &|meta| {
-        kernel::content::sign(meta, HALO2_TITLE).map_err(anyhow::Error::from)
-    })
-}
-
 /// Checks a candidate update against the base image: same title, and the
 /// low byte of its certificate version names the base disc's version.
 /// Returns the update's certificate version.
@@ -105,22 +96,6 @@ pub fn check_update(update: &[u8], base: &xbe::Certificate) -> Result<u32> {
         bail!("update version {:#x} is not an update for base version {:#x}", c.version, base.version);
     }
     Ok(c.version)
-}
-
-/// Output path components, relative to the data root, for one file of the
-/// package with `offer`. Matches `vfs::Config::content_dir`.
-fn package_components(offer: u64, name: &str) -> Vec<String> {
-    [
-        "disk",
-        "Partition1",
-        "TDATA",
-        &format!("{HALO2_TITLE:08X}"),
-        vfs::CONTENT_DIR,
-        &vfs::content_dir_name(offer),
-        name,
-    ]
-    .map(str::to_string)
-    .to_vec()
 }
 
 fn update_components(version: u32) -> Vec<String> {
@@ -228,22 +203,7 @@ fn install_packages<R: Read + Seek>(
             done.written.push(workspace::converted::marker_path(&store, &stem));
         }
     }
-    for m in packages {
-        let generated = [(CONTENT_META_NAME, &m.meta), (PATCH_V2, &m.patch_lvl)];
-        for (name, bytes) in generated {
-            let comps = package_components(m.offer, name);
-            done.written.push(if dry_run { at(&comps) } else { out.write(&comps, bytes)? });
-        }
-        for f in std::iter::once(&m.map).chain(&m.extras) {
-            let comps = package_components(m.offer, file_name(f));
-            done.written.push(if dry_run {
-                at(&comps)
-            } else {
-                out.write_with(&comps, |w| iso.copy_to(f, w).map(drop).map_err(|e| std::io::Error::other(e.to_string())))
-                    .with_context(|| format!("writing {}", f.path))?
-            });
-        }
-    }
+    done.written.extend(map_pack::write_offers(iso, packages, out, data_root, dry_run)?);
     if let Some((comps, bytes)) = update {
         done.written.push(if dry_run { at(&comps) } else { out.write(&comps, &bytes)? });
     }
@@ -757,19 +717,6 @@ mod tests {
         assert_eq!(ups, [3, 4]);
         assert_eq!(plan.update_for(3).unwrap().path, "/demos/update/Updates/default.xbe.03");
         assert_eq!(plan.update_for(0x10a), None);
-    }
-
-    #[test]
-    fn offer_ids_keep_the_title_and_never_reuse_a_package_number() {
-        assert_eq!(map_offer(1, 0).unwrap(), 0x4D53_0064_0000_0101);
-        assert_eq!(map_offer(3, 4).unwrap(), 0x4D53_0064_0000_0305);
-        assert_eq!(map_offer(2, 1).unwrap() >> 32, u64::from(HALO2_TITLE));
-        assert!(map_offer(0, 0).is_err());
-        assert!(map_offer(1, 0xff).is_err());
-        assert!(map_offer(0x0100_0000, 0).is_err());
-        for n in 1..=3 {
-            assert_ne!(map_offer(n, 0).unwrap(), vfs::offer_id(HALO2_TITLE, n));
-        }
     }
 
     #[test]

@@ -26,17 +26,41 @@ use super::controls::{self, Mark, ToolItem};
 
 /// The collision line: where the level collision stands against the
 /// render surface.
-pub fn collision_line(s: &BspStatus) -> String {
-    match s.collision {
+pub fn collision_line(collision: CollisionState) -> String {
+    match collision {
         CollisionState::File => "Collision: as the file holds it".to_owned(),
         CollisionState::InStep { removed, added } => {
             format!("Collision: rebuilt with the edit ({removed} surfaces out, {added} in)")
         }
         CollisionState::Pending => "Collision: rebuilt when the drag ends".to_owned(),
-        CollisionState::Stale if s.keep_collision => {
-            "Collision: behind the edit; the next edit rebuilds it".to_owned()
+        CollisionState::Stale => STALE_COLLISION.to_owned(),
+    }
+}
+
+const STALE_COLLISION: &str = "Collision is stale. Players still collide with the old surface.";
+
+/// Use one warning and retry path for a single cluster and the whole BSP.
+fn collision_retry(ui: &Ui, app: &App, tag: map::TagId, actions: &mut Vec<Action>) {
+    let target = app.bsp_rebuild_tag();
+    let failure = app.bsp_rebuild_error(tag);
+    let label = if failure.is_some() { "Retry rebuild" } else { "Rebuild now" };
+    theme::section_gap(ui);
+    controls::mark_badge(ui, Mark::Font(theme::icon::ALERT_TRIANGLE), "Stale collision", theme::WARN);
+    ui.set_item_tooltip(collision_line(CollisionState::Stale));
+    let width = theme::action_width(ui, label, theme::ButtonKind::Secondary);
+    controls::same_line_with_room(ui, width + ui.clone_style().item_spacing()[0]);
+    if controls::action_off(ui, label, "bsp-rebuild-collision", target.err())
+        && let Ok(tag) = target
+    {
+        actions.push(Action::Bsp(BspAction::RebuildCollision(tag)));
+    }
+    if let Err(why) = target {
+        ui.text_wrapped(why);
+    } else {
+        ui.set_item_tooltip("Rebuild collision, portals and pathfinding from all edited clusters in one undo step");
+        if let Some(reason) = failure {
+            ui.text_wrapped(reason);
         }
-        CollisionState::Stale => "Collision: stale, players collide with the old surface".to_owned(),
     }
 }
 
@@ -130,20 +154,14 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     controls::strip_rule(ui);
     collision_view(ui, app, actions);
 
+    if s.collision == CollisionState::Stale {
+        collision_retry(ui, app, t.tag, actions);
+    }
     surgery_rows(ui, app, &s, actions);
 
-    // What stands out, as badges; the whole line is the badge's tooltip.
-    let behind = s.collision == CollisionState::Stale;
-    if behind {
-        controls::mark_badge(ui, Mark::Font(theme::icon::ALERT_TRIANGLE), "Collision behind", theme::WARN);
-        ui.set_item_tooltip(collision_line(&s));
-    }
     // Only a custom map rebakes (`app::light_bake::gate`): a disc map's
     // shipped lighting is kept, so it offers no rebake.
     if let Some(line) = rebake_line(&s).filter(|_| app.light_bake_custom_map().is_some()) {
-        if behind {
-            ui.same_line();
-        }
         controls::mark_badge(ui, Mark::Drawn(ToolGlyph::Sun), "Needs rebake", theme::WARN);
         ui.set_item_tooltip(&line);
         ui.same_line();
@@ -258,7 +276,7 @@ fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>
         .collect();
     for (d, p) in snipped {
         let picked = target == Some((d, p));
-        if ui.selectable_config(format!("Instance {d} · placement {p}##bsp-instance-{d}-{p}")).selected(picked).build() {
+        if crate::ui::controls::option_row(ui, format!("Instance {d} · placement {p}##bsp-instance-{d}-{p}"), picked) {
             actions.push(act(SurgeryAction::PickInstance((!picked).then_some((d, p)))));
         }
     }
@@ -299,10 +317,10 @@ mod tests {
     #[test]
     fn the_lines_say_where_collision_and_light_stand() {
         let s = status(CollisionState::InStep { removed: 2, added: 3 }, true, 1);
-        assert_eq!(collision_line(&s), "Collision: rebuilt with the edit (2 surfaces out, 3 in)");
+        assert_eq!(collision_line(s.collision), "Collision: rebuilt with the edit (2 surfaces out, 3 in)");
         assert_eq!(rebake_line(&s).unwrap(), "Needs rebake: 1 face lit by the old surface");
         let s = status(CollisionState::Stale, false, 0);
-        assert!(collision_line(&s).contains("stale"));
+        assert!(collision_line(s.collision).contains("stale"));
         assert_eq!(rebake_line(&s), None);
     }
 
@@ -416,6 +434,9 @@ pub fn whole_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(state) = app.geometry_in_game() {
         super::modeling::in_game_line(ui, &state);
     }
+    if s.collision == CollisionState::Stale {
+        collision_retry(ui, app, s.tag, actions);
+    }
     whole_tools(ui, &mut app.bsp.whole_tools.clone(), actions);
     material_row(ui, app, actions);
     paint_row(ui, app, actions);
@@ -426,10 +447,6 @@ pub fn whole_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::ZAP), "whole-open-bake", "Bake in Environment")) {
             open_light_lens(app);
         }
-    }
-    if s.collision == CollisionState::Stale {
-        controls::mark_badge(ui, Mark::Font(theme::icon::ALERT_TRIANGLE), "Collision behind", theme::WARN);
-        ui.set_item_tooltip("Collision no longer matches the surface: turn on Keep collision in step");
     }
     if let Some(why) = refusal.filter(|_| s.edited > 0) {
         ui.text_wrapped(format!("Save refused: {why}"));
@@ -514,7 +531,7 @@ fn material_row(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let needle = search.to_lowercase();
         for m in materials.iter().filter(|m| needle.is_empty() || m.name.to_lowercase().contains(&needle)) {
             let label = format!("{}  ({} faces)##whole-mat-{}", short(&m.name), faces.get(&m.index).copied().unwrap_or(0), m.index);
-            if ui.selectable_config(&label).selected(selected == Some(m.index)).build() {
+            if crate::ui::controls::option_row(ui, &label, selected == Some(m.index)) {
                 picked = Some(m.index);
             }
             if ui.is_item_hovered() {

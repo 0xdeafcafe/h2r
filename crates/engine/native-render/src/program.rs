@@ -1584,6 +1584,8 @@ fn translate_program(
             provided_inputs: p.provided_inputs,
             input_fetch: p.input_fetch,
             stereo_rows: if STEREO.get() { VIEW_CONSTANTS as u8 } else { 0 },
+            // Dynamic's stage (either program) shades with the smooth normal.
+            world_normal: BUNDLE.get() && p.sun_stage.is_some(),
             ..Default::default()
         },
     )
@@ -2890,6 +2892,11 @@ pub struct ProgramSet {
     sky: Option<SkyBatches>,
     /// Dynamic's cluster constants ([`ProgramSet::install_clusters`]).
     clusters: Option<ClusterState>,
+    /// Dynamic's probe volume ([`ProgramSet::install_volume`]).
+    volume: Option<Arc<crate::level_world::gi_volume::GiVolume>>,
+    /// The device's probe volume generation the groups were bound at
+    /// ([`ProgramSet::refilter`]).
+    volume_generation: u64,
     /// The cull the passes that inherit it draw with
     /// ([`ProgramSet::pipelines`]).
     cull: InheritedCull,
@@ -2947,23 +2954,101 @@ struct BakedFile {
     queue: wgpu::Queue,
 }
 
-/// The BSP cluster a world batch draws in, for Dynamic's cluster constants
-/// ([`crate::cluster_light`]): the cluster its draws belong to (a lightmap
-/// page and palette are one cluster's), or [`crate::cluster_light::OUTDOOR`]
-/// for a batch of placements, which no cluster owns.
-pub(crate) fn batch_cluster(world: &World, batch: &crate::world::Batch) -> u32 {
-    let from = batch.first_draw as usize;
-    let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
+/// The BSP cluster each world batch draws in, for Dynamic's cluster
+/// constants ([`crate::cluster_light`]), index for index with
+/// `world.batches`: the cluster its draws belong to (a lightmap page and
+/// palette are one cluster's). A batch of placements, which no cluster owns,
+/// takes the cluster most of its placements are lit as
+/// ([`placement_clusters`]), so a slab or pillar in a shut room is lit as the
+/// room; [`crate::cluster_light::OUTDOOR`] where none is.
+pub(crate) fn batch_clusters(world: &World) -> Vec<u32> {
+    let placed = placement_clusters(world);
     world
-        .draws
-        .get(from..to)
-        .unwrap_or_default()
+        .batches
         .iter()
-        .find_map(|d| match d.owner {
-            Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
-            _ => None,
+        .map(|batch| {
+            let from = batch.first_draw as usize;
+            let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
+            let draws = world.draws.get(from..to).unwrap_or_default();
+            if let Some(c) = draws.iter().find_map(|d| match d.owner {
+                Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
+                _ => None,
+            }) {
+                return c;
+            }
+            let mut votes: std::collections::BTreeMap<u32, usize> = Default::default();
+            let mut seen = std::collections::HashSet::new();
+            for d in draws {
+                if seen.insert(d.owner)
+                    && let Some(c) = placed.get(&d.owner)
+                {
+                    *votes.entry(*c).or_default() += 1;
+                }
+            }
+            votes.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map_or(crate::cluster_light::OUTDOOR, |(c, _)| c)
         })
-        .unwrap_or(crate::cluster_light::OUTDOOR)
+        .collect()
+}
+
+/// The cluster each placement of `world` is lit as; a placement left out
+/// is lit as open sky (the outdoor record). From the centre of a
+/// placement's bounds (its own parts let the rays through): where over
+/// [`crate::cluster_light::SKY_VIEW_OPEN`] of the sky-view directions
+/// (`level_world::sky_view::directions`) meet no opaque part, it is in the
+/// open; else it takes the first opaque cluster surface straight down,
+/// else straight up (a placement hung under a roof). The centre, not the
+/// top: a tall broken wall's top reaches a roof's hole. One hierarchy over
+/// the world's opaque triangles answers every ray.
+pub fn placement_clusters(world: &World) -> HashMap<Owner, u32> {
+    let mut owners: Vec<Owner> = Vec::new();
+    let mut index: HashMap<Owner, u32> = HashMap::new();
+    let mut bounds: HashMap<Owner, ([f32; 3], [f32; 3])> = HashMap::new();
+    let mut tris = Vec::new();
+    for d in &world.draws {
+        let tag = *index.entry(d.owner).or_insert_with(|| {
+            owners.push(d.owner);
+            owners.len() as u32 - 1
+        });
+        if matches!(d.owner, Owner::Instance(_)) {
+            let b = bounds.entry(d.owner).or_insert(([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]));
+            for k in 0..3 {
+                b.0[k] = b.0[k].min(d.bounds.min[k]);
+                b.1[k] = b.1[k].max(d.bounds.max[k]);
+            }
+        }
+        let first = d.first_index as usize;
+        let Some(idx) = world.indices.get(first..first + d.index_count as usize) else { continue };
+        for t in idx.chunks_exact(3) {
+            if let Some(v) = t.iter().map(|&i| world.vertices.get(i as usize).map(|v| v.position)).collect::<Option<Vec<_>>>() {
+                tris.push(([v[0], v[1], v[2]], tag));
+            }
+        }
+    }
+    let occ = crate::level_world::sky_view::Occluders::tagged(tris);
+    let dirs = crate::level_world::sky_view::directions();
+    let cluster_of = |tag: u32| match owners.get(tag as usize) {
+        Some(Owner::Cluster(c)) if *c < crate::cluster_light::OUTDOOR => Some(*c),
+        _ => None,
+    };
+    let mut out = HashMap::new();
+    for (owner, (lo, hi)) in bounds {
+        if !lo.iter().chain(&hi).all(|v| v.is_finite()) {
+            continue;
+        }
+        let own = index[&owner];
+        let centre: [f32; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
+        let open = dirs.iter().filter(|d| !occ.blocked_by(centre, **d, &|t| t != own)).count();
+        if open as f32 > crate::cluster_light::SKY_VIEW_OPEN * dirs.len() as f32 {
+            continue;
+        }
+        let under = [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]
+            .into_iter()
+            .find_map(|dir| occ.first(centre, dir, &|t| cluster_of(t).is_some()).and_then(cluster_of));
+        if let Some(c) = under {
+            out.insert(owner, c);
+        }
+    }
+    out
 }
 
 /// What Dynamic's cluster constants follow each frame
@@ -3660,15 +3745,19 @@ impl Gpu {
         let paged = options.lightmap_arm.is_some() && !options.dynamic_light;
         let sky = paged.then(|| crate::sky_visibility::registered(device));
         let shared = options.dynamic_light.then(|| crate::cluster_light::registered(device));
-        if let Some(shared) = &shared {
-            entries.extend(shared.clusters.entries(&shared.draw));
+        // The level's probe volume, bound with the cluster constants
+        // (`ProgramSet::refilter` binds the groups again when it is replaced).
+        let volume = shared.as_ref().map(|s| s.volume());
+        if let (Some(shared), Some(volume)) = (&shared, &volume) {
+            entries.extend(shared.clusters.entries(&shared.draw, volume));
         }
         // A branch program binds the cluster constants beside the page, and
         // the batch's draw block (off unless the group is Dynamic's).
         let branch = (paged && options.dynamic_branch).then(|| crate::cluster_light::registered(device));
-        if let Some(shared) = &branch {
+        let branch_volume = branch.as_ref().map(|s| s.volume());
+        if let (Some(shared), Some(volume)) = (&branch, &branch_volume) {
             let draw = layers.and_then(|l| l.draw.as_ref()).unwrap_or(&shared.draw);
-            entries.extend(shared.clusters.branch_entries(draw));
+            entries.extend(shared.clusters.branch_entries(draw, volume));
         }
         if paged
             && let Some(layers) = layers.or(retail_layers.as_ref())
@@ -4247,11 +4336,13 @@ impl ProgramSet {
             bundle: None,
             sky: None,
             clusters: None,
+            volume: None,
+            volume_generation: crate::cluster_light::volume_generation(),
             cull: InheritedCull::default(),
             pages,
             frame_groups,
             batch_keys,
-            batch_clusters: world.batches.iter().map(|batch| batch_cluster(world, batch)).collect(),
+            batch_clusters: batch_clusters(world),
             filtering,
             sun_generation: crate::sun_world::registered(device).map_or(0, |s| s.generation),
             families: Vec::new(),
@@ -4438,11 +4529,15 @@ impl ProgramSet {
         // The groups that bind the sun's cascades are made again when the
         // array was built or freed ([`crate::sun_world::cascade_generation`]).
         let sun = crate::sun_world::registered(device).map_or(0, |s| s.generation);
-        if clamp == self.filtering && sun == self.sun_generation {
+        // And the groups that bind Dynamic's probe volume, when a level
+        // replaced the device's ([`ProgramSet::install_volume`]).
+        let volume = crate::cluster_light::volume_generation();
+        if clamp == self.filtering && sun == self.sun_generation && volume == self.volume_generation {
             return false;
         }
         self.filtering = clamp;
         self.sun_generation = sun;
+        self.volume_generation = volume;
         let (batch_groups, frame_groups) = bind_batches(device, &self.materials, &self.batch_keys, &self.pages);
         self.batch_groups = batch_groups;
         self.frame_groups = frame_groups;
@@ -4702,7 +4797,9 @@ impl ProgramSet {
             bicubic: std::sync::atomic::AtomicBool::new(bicubic_now()),
         };
         let mut groups: HashMap<(u16, LightmapKey, u32), [BatchTextures; 3]> = HashMap::new();
-        for batch in &world.batches {
+        // The clusters the set was built with, when it was built over this world.
+        let clusters_of = if self.batch_clusters.len() == world.batches.len() { self.batch_clusters.clone() } else { batch_clusters(world) };
+        for (batch_index, batch) in world.batches.iter().enumerate() {
             let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
             if !gpu.program.samples_lightmap() {
                 out.batches.iter_mut().for_each(|b| b.push(None));
@@ -4740,7 +4837,7 @@ impl ProgramSet {
                 let layers: [wgpu::TextureView; 6] = std::array::from_fn(|i| if i == 0 { ambient.clone() } else { rest[i - 1].clone() });
                 e.insert((layers, blocks));
             }
-            let cluster = batch_cluster(world, batch);
+            let cluster = clusters_of[batch_index];
             let pair = match groups.get(&(batch.material, key, cluster)) {
                 Some(pair) => pair.clone(),
                 None => {
@@ -4808,13 +4905,15 @@ impl ProgramSet {
         let mut draws: HashMap<u32, wgpu::Buffer> = HashMap::new();
         let mut batches = Vec::with_capacity(world.batches.len());
         let mut missing = 0;
-        for batch in &world.batches {
+        // The clusters the set was built with, when it was built over this world.
+        let clusters_of = if self.batch_clusters.len() == world.batches.len() { self.batch_clusters.clone() } else { batch_clusters(world) };
+        for (batch_index, batch) in world.batches.iter().enumerate() {
             let Some(gpu) = self.materials.get(&batch.material).filter(|g| g.program.samples_lightmap()) else {
                 batches.push(None);
                 continue;
             };
             let group = if gpu.program.pixel_options.lightmap_arm.is_some() && !gpu.has_frames() {
-                let cluster = batch_cluster(world, batch);
+                let cluster = clusters_of[batch_index];
                 // The sky groups are Dynamic's alone: the stage is on, in
                 // the batch's cluster.
                 let layers = if gpu.program.pixel_options.dynamic_branch {
@@ -4867,6 +4966,37 @@ impl ProgramSet {
         });
     }
 
+    /// Dynamic's probe volume (`level_world::gi_volume`): its texture is
+    /// uploaded to the device's shared one, which the lit groups bind
+    /// ([`Self::refilter`] binds the groups again), and its header is
+    /// written with the cluster constants ([`Self::cluster_writes`]). Call
+    /// with [`Self::install_clusters`], before the set is moved into a world.
+    pub fn install_volume(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, volume: Arc<crate::level_world::gi_volume::GiVolume>) {
+        let gpu = crate::level_world::gi_volume::GiGpu::of(device, queue, &volume);
+        crate::cluster_light::registered(device).set_volume(gpu);
+        // Each interior cluster's record names its grid in the atlas.
+        if let Some(state) = &self.clusters {
+            state.set.lock().unwrap_or_else(|e| e.into_inner()).set_boxes(&volume.layout.records());
+        }
+        self.volume = Some(volume);
+    }
+
+    /// The installed probe volume.
+    pub fn volume(&self) -> Option<&Arc<crate::level_world::gi_volume::GiVolume>> {
+        self.volume.as_ref()
+    }
+
+    /// The per-frame probe volume step for `to_sun`, the live direction
+    /// towards the sun: a finished background bake of the sun's bounce is
+    /// written to the texture, and one starts when the sun has moved
+    /// ([`crate::level_world::gi_volume::GiVolume::poll`]).
+    pub(crate) fn volume_frame(&self, device: &wgpu::Device, queue: &wgpu::Queue, to_sun: [f32; 3]) {
+        let Some(volume) = &self.volume else { return };
+        if let Some(bytes) = volume.poll(to_sun) {
+            crate::cluster_light::registered(device).volume().write(queue, &bytes);
+        }
+    }
+
     /// Whether cluster constants are installed.
     pub fn has_clusters(&self) -> bool {
         self.clusters.is_some()
@@ -4881,17 +5011,20 @@ impl ProgramSet {
     pub(crate) fn cluster_writes(&self, tint: [f32; 3], night: Option<&crate::cluster_light::NightShare>) -> Vec<crate::sun_tiles_gpu::BufferWrite> {
         use std::sync::atomic::Ordering;
         let Some(state) = &self.clusters else { return Vec::new() };
-        let mut sky = state.day;
+        let mut sky = crate::cluster_light::dials::apply(state.day);
         sky.hemisphere = sky.hemisphere.map(|h| std::array::from_fn(|c| h[c] * tint[c]));
         if let Some(n) = night {
             sky = sky.with_night(n);
         }
         let mut set = state.set.lock().unwrap_or_else(|e| e.into_inner());
         set.follow(&sky);
-        if state.written.swap(set.generation(), Ordering::Relaxed) == set.generation() {
-            return Vec::new();
+        // The probe volume's header follows the dials each frame.
+        let header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
+        let mut writes = vec![state.shared.clusters.header_write(&header)];
+        if state.written.swap(set.generation(), Ordering::Relaxed) != set.generation() {
+            writes.extend(state.shared.clusters.writes(&set));
         }
-        state.shared.clusters.writes(&set)
+        writes
     }
 
     /// The sun the sky groups light with ([`Self::install_sky`]): the
@@ -9241,6 +9374,7 @@ mod tests {
                 flat_shading: false,
                 input_fetch: fetch,
                 stereo_rows: 0,
+                world_normal: false,
             };
             let vs = vsh::translate(&program, &options).unwrap();
             shaders::link(&vs, &psh::translate(def, &p.pixel_options)).unwrap()

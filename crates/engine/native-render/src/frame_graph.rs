@@ -670,6 +670,28 @@ impl<'a, 'g> Walk<'a, 'g> {
         }
     }
 
+    /// Shade the opaque colour before a particle blends across it. The
+    /// late grade must skip contact only after this draw was recorded.
+    fn contact(&mut self, camera: &RenderCamera) -> bool {
+        let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
+            return false;
+        };
+        let Some(rect) = guest_rect(camera) else { return false };
+        let Some(lens) = crate::glamour::Lens::of(camera, texel_viewport(rect, scene.size)) else { return false };
+        let scope = self.open(gfx::timing::StageKey::frame("glamour_contact"));
+        let passes = self.targets.glamour(self.gpu.device).contact(self.gpu.device, &mut self.encoder, &scene, &depth, lens);
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        if passes == 0 {
+            return false;
+        }
+        self.report.stages += 1;
+        self.report.draws += passes;
+        self.report.render_passes += passes;
+        true
+    }
+
     /// Glamour ([`crate::glamour`]) on the scene's colour: bloom, the sun's
     /// glare where `slot`'s view shows the sun, the cavity of the scene's
     /// depth through `camera`'s lens (`slot`'s view), the shoulder and the
@@ -1016,7 +1038,34 @@ impl<'a, 'g> Walk<'a, 'g> {
             None => stage.record(&attachments, &inputs),
         };
         match work {
-            StageWork::Draws(draws) => self.draws(&c, &d, draws, key),
+            StageWork::Draws(draws) => {
+                // Mirrors and probe faces replay the opaque world and objects
+                // with the same light and maps. Only layer 3 needs the sun's
+                // pixel-to-world rows, scoped to the replay's own target.
+                let sun = if mirrored.is_some() && stage.layer() == Some(3)
+                    && self.options.lighting == crate::lighting::Lighting::Dynamic && !draws.packets.is_empty()
+                {
+                    crate::sun_world::registered(self.gpu.device)
+                } else {
+                    None
+                };
+                if let Some(sun) = &sun {
+                    let mut uploads = gfx::ring::EncoderUploads {
+                        arena: &self.arena,
+                        device: self.gpu.device,
+                        queue: self.gpu.queue,
+                        encoder: &mut self.encoder,
+                    };
+                    if !sun.replay_view(&mut uploads, &ViewInputs { size: c.size, ..inputs }) {
+                        logging::warn_once!(target: "native_render", "reflection: singular camera, skipping opaque replay");
+                        return;
+                    }
+                }
+                self.draws(&c, &d, draws, key);
+                if let Some(sun) = sun {
+                    sun.restore_view(&mut self.encoder);
+                }
+            }
             StageWork::Encoded(encoded) => {
                 // The commands are the stage's own passes: each takes its
                 // stamps from the open scope, and timestamps between
@@ -1229,9 +1278,15 @@ pub(crate) fn walk_eyes(
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
     crate::immersive::set_layered(crate::immersive::Layered::NONE);
     let Some((view, camera)) = cameras.views.first().copied() else {
+        crate::immersive::clear_gameplay_overlays();
         let [left, right] = eyes;
         walk_with(gpu, left, frame, cameras, options, gfx::timing::Source::Private, false);
-        return walk_with(gpu, right, frame, cameras, options, source, true);
+        let report = walk_with(gpu, right, frame, cameras, options, source, true);
+        // UI-only and movie frames must not reuse the previous game's insets.
+        if let (Some((targets, fovs)), Some(pose)) = (insets, immersive) {
+            panel_insets(gpu, eyes, targets, scope.blitter, pose, fovs);
+        }
+        return report;
     };
     // On a Halo 1 level both eyes read one probe cube per view, which the
     // first eye's walk draws (`probe::Schedules::plan`); a Halo 2 level's
@@ -1258,17 +1313,13 @@ pub(crate) fn walk_eyes(
     // A flat draw (a menu's panel, a cutscene's theatre screen) is the game's
     // own picture: no head-placed HUD, reticle, markers, scope, pickup
     // bracket or HUD layer over it, as in the main menu's world.
-    let main_menu = crate::immersive::drawn_main_menu()
-        || crate::immersive::drawn_cinematic()
-        || immersive.is_some_and(|pose| crate::wide_face::hides_hud(pose.id));
+    let screen_content = crate::immersive::drawn_main_menu() || crate::immersive::drawn_cinematic();
+    let hide_gameplay_hud = screen_content || immersive.is_some_and(|pose| crate::wide_face::hides_hud(pose.id));
     let mut scopes = [None; 2];
-    if main_menu {
-        crate::immersive::set_hud([None; 2]);
+    if immersive.is_none() || hide_gameplay_hud {
+        crate::immersive::clear_gameplay_overlays();
     }
-    if immersive.is_none() || main_menu {
-        crate::immersive::set_scopes(scopes);
-    }
-    if let Some(pose) = immersive.filter(|_| !main_menu) {
+    if let Some(pose) = immersive.filter(|_| !hide_gameplay_hud) {
         // Reticle, markers and scope are seen along the retail camera.
         let base = crate::immersive::sight_camera(&camera);
         crate::immersive::set_hud(crate::immersive::hud_placements_dual(
@@ -1314,7 +1365,7 @@ pub(crate) fn walk_eyes(
         fade: facts.fade,
         zoom: scopes.iter().any(Option::is_some) || crate::immersive::zoomed(),
     };
-    if immersive.is_some() && !main_menu {
+    if immersive.is_some() && !hide_gameplay_hud {
         // The pickup's bracket stands in each eye unless a UI screen, a
         // fade or a zoom draws (`immersive::cue_hidden`).
         crate::immersive::place_pickup(&pair, cue_facts);
@@ -1366,8 +1417,12 @@ pub(crate) fn walk_eyes(
         }
     }
     if let (Some((targets, fovs)), Some(pose)) = (insets, immersive) {
-        let walk = InsetWalk { view, camera, pose, fovs, main_menu, cue_facts };
-        walk_insets(gpu, eyes, targets, scope, frame, cameras, options, &walk);
+        if screen_content && !crate::wide_face::is_face_id(pose.id) {
+            panel_insets(gpu, eyes, targets, scope.blitter, pose, fovs);
+        } else {
+            let walk = InsetWalk { view, camera, pose, fovs, hide_gameplay_hud, cue_facts };
+            walk_insets(gpu, eyes, targets, scope, frame, cameras, options, &walk);
+        }
     }
     crate::immersive::set_walk_camera(None);
     crate::immersive::set_eye(None);
@@ -1375,6 +1430,32 @@ pub(crate) fn walk_eyes(
     crate::immersive::end_eye_draw();
     crate::immersive::end_layered();
     report.unwrap()
+}
+
+/// A second camera walk would put the entire screen-space UI, subtitles
+/// and fades inside the centre patch. Sample the completed eye instead.
+/// This keeps the codec atlas and the viewer's feathered window unchanged.
+fn panel_insets(
+    gpu: &Gpu<'_>,
+    eyes: &mut [Targets; 2],
+    targets: &mut [Targets; 2],
+    blitter: &mut gfx::blit::Blitter,
+    pose: &crate::immersive::ImmersivePose,
+    fovs: [[f32; 4]; 2],
+) {
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    for n in 0..2 {
+        let src = eyes[n].get(gpu.device, TargetRef::SceneColour).expect("eye colour");
+        let dst = targets[n].get(gpu.device, TargetRef::SceneColour).expect("inset colour");
+        let opts = gfx::blit::BlitOptions {
+            src_rect: crate::immersive::panel_inset_rect(pose.eyes[n].2, fovs[n]),
+            linear: true,
+            ..Default::default()
+        };
+        blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, opts);
+        targets[n].end_draw();
+    }
+    gpu.queue.submit([encoder.finish()]);
 }
 
 /// The camera table eye `n`'s walk draws with: `camera` for the game view
@@ -1401,7 +1482,7 @@ struct InsetWalk<'a> {
     camera: RenderCamera,
     pose: &'a crate::immersive::ImmersivePose,
     fovs: [[f32; 4]; 2],
-    main_menu: bool,
+    hide_gameplay_hud: bool,
     cue_facts: crate::immersive::CueFacts,
 }
 
@@ -1432,7 +1513,7 @@ fn walk_insets(
     crate::immersive::narrow_eye_cull(&pair);
     crate::immersive::set_inset_walk(true);
     let mut scopes = [None; 2];
-    if !walk.main_menu {
+    if !walk.hide_gameplay_hud {
         let base = crate::immersive::sight_camera(&walk.camera);
         crate::immersive::set_hud(crate::immersive::hud_placements_dual(
             &pose,
@@ -1641,6 +1722,9 @@ struct Stepped<'a, 'g> {
     /// The op the edge pass and the grade follow.
     smooth_after: Option<usize>,
     grade_after: Option<usize>,
+    /// A pending particle view, or a completed opaque contact pass.
+    contact_view: Option<u8>,
+    contact_drawn: bool,
     /// The map's cloud layer, and the game views it draws over (by their last op).
     clouds: Option<sky_clouds::SkyClouds>,
     cloud_views: Vec<(usize, u8)>,
@@ -1709,6 +1793,11 @@ impl<'a, 'g> Stepped<'a, 'g> {
             probe::publish(targets.probe_stats(&probes));
         }
         let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
+        let contact_view = if options.glamour == Glamour::On {
+            frame.particles.as_deref().and_then(|set| particles::contact_view(set, cameras))
+        } else {
+            None
+        };
         let extra = graph_stages(frame, cameras, &options, &lakes, &probes, early.as_ref());
         let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
@@ -1742,7 +1831,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
-        Self { walk, extra, smooth_after, grade_after, clouds, cloud_views, cut, lakes, lake_clear, probes }
+        Self { walk, extra, smooth_after, grade_after, contact_view, contact_drawn: false, clouds, cloud_views, cut, lakes, lake_clear, probes }
     }
 
     /// Ops `range` of `frame` with `cameras`: each op, then what the graph
@@ -1812,6 +1901,13 @@ impl<'a, 'g> Stepped<'a, 'g> {
             }
         }
         for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
+            if self.contact_view == Some(slot.view)
+                && stage.pass() == Some(crate::passes::Pass::Particles)
+                && crate::passes::drawn(crate::passes::Pass::Particles)
+            {
+                self.contact_view = None;
+                self.contact_drawn = cameras.get(slot.view).is_some_and(|camera| self.walk.contact(&camera));
+            }
             self.walk.stage(slot, &mut *stage, view);
         }
         if self.smooth_after == Some(i) {
@@ -1822,7 +1918,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
                 FrameOp::Stage { slot, .. } => Some(*slot),
                 _ => None,
             };
-            self.walk.glamour(slot, slot.and_then(|s| cameras.get(s.view)), view);
+            let lens = slot.filter(|_| !self.contact_drawn).and_then(|s| cameras.get(s.view));
+            self.walk.glamour(slot, lens, view);
         }
     }
 

@@ -1,6 +1,5 @@
-//! The one tab strip below the global bar: the workspace switch (World,
-//! Tags, Scripts, Cinematics) in a recessed well at its left, the open
-//! scenario's name, a rule, then the open documents in shell.tabs order
+//! The scenario name, workspace tabs (World, Tags, Scripts, Cinematics)
+//! and the open documents share one strip in shell.tabs order
 //! (docs/apps/studio/studio-redesign.md, "The document strip").
 //! The level menu is on the global bar (`bar::draw`).
 mod fit;
@@ -28,10 +27,10 @@ const CHAIN_NEEDS: f32 = 640.0;
 /// The gap after the switch, with the rule in its middle.
 const HOME_RULE: f32 = 13.0;
 /// The gap between the switch and the map's name.
-const NOTE_GAP: f32 = 8.0;
+const NOTE_GAP: f32 = 20.0;
 /// The widest a document's name or the map's name is drawn.
 const TAB_TEXT_MAX: f32 = 160.0;
-const NOTE_MAX: f32 = 150.0;
+const NOTE_MAX: f32 = 200.0;
 
 /// Where a switch goes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -53,7 +52,7 @@ struct Switch {
 }
 
 /// Draw the workspace switch and the documents. An empty Home has no strip.
-pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) -> f32 {
+pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actions: &mut Vec<Action>) -> f32 {
     app.frame.hovered = None;
     if app.frame.home && app.tabs().is_empty() {
         return 0.0;
@@ -174,8 +173,20 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), None)).collect();
         let icon: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, "", Some(s.glyph), None)).collect();
         let current = switches.iter().position(|s| s.on);
-        let note_text = map_name.as_deref().filter(|_| !app.frame.home).map(|name| controls::fit_text(ui, name, NOTE_MAX));
-        let note_w = note_text.as_deref().map_or(0.0, |t| NOTE_GAP + ui.calc_text_size(t)[0]);
+        // Measure in the same weight we draw. Keep the file extension and
+        // the identifying tail of long store paths when the name is elided.
+        let scenario = map_name.as_ref().filter(|_| !app.frame.home).map(|name| {
+            let dirty = if app.doc_dirty(Doc::Map) { "* " } else { "" };
+            format!("{dirty}{name}.scenario")
+        });
+        let (note_text, note_w) = if let Some(name) = &scenario {
+            let _font = ui.push_font(fonts.bold);
+            let text = theme::fit_middle(ui, name, NOTE_MAX);
+            let width = ui.calc_text_size(&text)[0] + NOTE_GAP;
+            (text, width)
+        } else {
+            (String::new(), 0.0)
+        };
         let others = docs.len() - usize::from(map_at.is_some());
         let more_w = if others > 1 { controls::menu_width(ui, "+99") } else { 0.0 };
         let front_at = front.and_then(|doc| docs.iter().position(|tab| tab.doc == doc)).filter(|&i| Some(i) != map_at);
@@ -201,9 +212,19 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             widths[i] = tab_width(labels[i].as_str(), marks[i]);
         }
 
-        // The switch, in its well.
-        let start = ui.cursor_screen_pos();
-        paint::switch_well(start, plan.switches, height);
+        let mut start = ui.cursor_screen_pos();
+        if plan.note {
+            let _font = ui.push_font(fonts.bold);
+            // Center the title inside the control row. Moving the line
+            // itself down also displaces every SameLine after World.
+            ui.align_text_to_frame_padding();
+            controls::readout(ui, &note_text, Some(theme::TEXT));
+            ui.set_item_tooltip(scenario.as_deref().unwrap_or_default());
+            start[0] += note_w;
+            paint::rule(start[0] - NOTE_GAP * 0.5, start[1], height);
+            ui.same_line_with_spacing(0.0, NOTE_GAP);
+            ui.set_cursor_screen_pos(start);
+        }
         let mut go = None;
         for (i, s) in switches.iter().enumerate() {
             if i > 0 {
@@ -230,15 +251,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 }
             }
         }
-        let mut rule_x = start[0] + plan.switches;
-        if let Some(note) = note_text.as_deref().filter(|_| plan.note) {
-            ui.same_line_with_spacing(0.0, NOTE_GAP);
-            let text_h = ui.calc_text_size(note)[1];
-            ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], start[1] + ((height - text_h) * 0.5).round()]);
-            controls::readout(ui, note, Some(theme::FAINT));
-            ui.set_item_tooltip("The open scenario: World shows it");
-            rule_x = ui.item_rect_max()[0];
-        }
+        let rule_x = start[0] + plan.switches;
         // Only position the next item if a document or its overflow menu follows.
         if others > 0 {
             paint::rule(rule_x + HOME_RULE * 0.5, start[1], height);

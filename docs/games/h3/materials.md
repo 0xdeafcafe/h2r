@@ -56,11 +56,16 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 | Maps | The active BSP's pack wins. For missing maps and on Halo 1 or 2 levels, `h3_render::objects::textures` resolves the exact bitmap key in the sandbox's exported packs. A material's group is made at its first draw in a level. |
 | Pass | `H3Objects` in the objects' opaque slot (`ObjectStage`, `Pass::Objects`); the first person's after its layer 3 in the transparents slot (`Pass::FirstPerson`) |
 | First-person depth | `native_first_person_glue::h3_draws` groups parts by the Halo 2 record's bit 11. The arms and held model use the view's auxiliary rows and clip range through `object_program_gpu::aux_for_display`. `ObjectStage::set_aux_depth` follows the blended camera. The look-down body keeps world depth. |
+| First-person lens | `h3_render::objects::first_person` uses 0.88 times the displayed vertical field of view for the arms and held model. The pitch places their forward axis at the active HUD aim point. Tracked hands, eye views, split layouts, aspect ratios above 1.8 and views without a projected aim retain the host lens. |
 | Per-draw constants | a draw's palette (storage), probe and atmosphere (uniforms) are one blob in the submission's upload ring (`ExternalAttachments::uploads`, `SubmissionUploads::stage_aligned`), each part on the device's offset alignment; the draw group (group 2) has three dynamic offsets and is made once for a ring buffer and a palette class (`draw_slots::Groups`). A palette is padded to 64, 128, ... 4096 rows (at most twice its size; more is cut and named once). A settled scene creates no buffer or bind group per draw; per view it makes the frame block's buffers and group (`h3 object frame`, about five objects). A transparent view's block copy reads the same ring (`Transparents::encode`) |
 | Fragment | `standard.wgsl`'s, the batch's `params.y` 3: albedo and the probe's irradiance, then the world's exposure and tone curve |
 | Change colours | the object's four, as Halo 2 gives its own objects' shaders ("Change colours"); a material that reads them has a material group per colour set |
 | Blended | a material whose blend mode blends draws after the stage's opaque parts, with its blend and no depth write, in the order given (not in the sorted transparent list) |
 | Not drawn | `rmtr` and other families on objects; a multiview pass (logged once) |
+
+The first-person draw in `native_first_person_glue` captures `scene_extract::hud::aim` in the current window. This is the same point the HUD uses before widget offsets. The source observer pitches the view for aim (`0x82205690`) and its pose builder rotates non-camera nodes by the opposite angle (`0x82476890` through `0x8247696c`). The source also has a separate held lens (`0x82170730`, ordinary factor at `0x8273a1a8`).
+
+The draw applies the lens to the displayed auxiliary rows once and solves the pitch using the host aim in that lens. The host camera, skeleton, depth range and HUD stay in their own coordinate systems. The source's dynamic camera effects and separate near planes have no mapping here.
 
 ## Object lighting
 

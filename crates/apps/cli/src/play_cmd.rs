@@ -14,10 +14,17 @@ use timeline::host_clock::Instant;
 
 use agent::editor::{EditorLink, MarkAvailability};
 use agent_proto::editor::Mode;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use cli_help::Help;
 use input::backend::scripted::{ScriptedInput, Timeline};
 use input::bindings::{Bindings, Control, Input};
+
+/// Studio prepares the same cached module that Play will open.
+pub(crate) fn default_image_dir() -> PathBuf {
+    std::env::var_os("H2_IMAGE")
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| std::env::temp_dir().join("h2boot"), PathBuf::from)
+}
 
 static HELP: Help = Help {
     name: "h2 play",
@@ -72,6 +79,9 @@ static HELP: Help = Help {
                 ("--level <MAP>", "start this level instead of the main menu (or $H2_LEVEL)"),
                 ("--difficulty <easy|normal|heroic|legendary>", "a campaign level's difficulty (default: normal, or $H2_DIFFICULTY)"),
                 ("--game-variant <PATH>", "play a multiplayer level with this .h2variant"),
+                ("--variant <NAME>", "play this stock game type (slayer, ctf, ...)"),
+                ("--time-limit <SECS>", "the game variant's time limit, 0 for none"),
+                ("--endless", "no time limit or score to win (multiplayer)"),
             ],
         ),
         (
@@ -493,13 +503,12 @@ fn film_auto_request(lab_job: bool) -> boot::theater::autorecord::Request {
     }
 }
 
-// Windows has no signal watcher yet (Ctrl-C ends the process).
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 /// How long after the first signal the process exits regardless (the
 /// guest's report gets `shutdown_timeout`, 10 s, of this).
 const SIGNAL_DEADLINE: Duration = Duration::from_secs(20);
 
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 /// What a terminal signal does.
 #[derive(Debug, PartialEq, Eq)]
 enum OnSignal {
@@ -509,7 +518,7 @@ enum OnSignal {
     ExitNow,
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 /// The first signal ends the run like a window close: the guest is asked to
 /// stop (waking it from a pause), and the window closes even if the guest
 /// has already exited and the window only shows its outcome. A second
@@ -566,7 +575,48 @@ fn watch_signals(closer: app::Closer) -> Arc<AtomicBool> {
     flag
 }
 
-#[cfg(not(unix))]
+/// Ctrl-C and Ctrl-Break in the console: [`on_signal`] from the console
+/// control handler's own thread, with the same deadline and second-signal
+/// exit as the Unix watcher.
+#[cfg(windows)]
+fn watch_signals(closer: app::Closer) -> Arc<AtomicBool> {
+    use std::sync::OnceLock;
+    static WATCH: OnceLock<(Arc<AtomicBool>, app::Closer)> = OnceLock::new();
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    }
+    unsafe extern "system" fn handler(kind: u32) -> i32 {
+        // CTRL_C_EVENT, CTRL_BREAK_EVENT; a console close or logoff is left to the system.
+        if kind > 1 {
+            return 0;
+        }
+        let Some((flag, closer)) = WATCH.get() else { return 0 };
+        match on_signal(flag, closer) {
+            OnSignal::ExitNow => std::process::exit(130),
+            OnSignal::Stopping => {
+                eprintln!("play: interrupted; stopping the run (again to exit now)");
+                let _ = std::thread::Builder::new().name("signal-deadline".into()).spawn(|| {
+                    std::thread::sleep(SIGNAL_DEADLINE);
+                    eprintln!("play: still running {SIGNAL_DEADLINE:?} after the signal; exiting");
+                    std::process::exit(130);
+                });
+            }
+        }
+        1
+    }
+    let flag = Arc::new(AtomicBool::new(false));
+    if WATCH.set((Arc::clone(&flag), closer)).is_err() {
+        return flag;
+    }
+    // SAFETY: registers a handler that only touches the statics above.
+    if unsafe { SetConsoleCtrlHandler(Some(handler), 1) } == 0 {
+        eprintln!("play: Ctrl-C handler not installed: {}", std::io::Error::last_os_error());
+    }
+    flag
+}
+
+#[cfg(not(any(unix, windows)))]
 fn watch_signals(_: app::Closer) -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(false))
 }
@@ -598,10 +648,7 @@ pub(crate) fn run_with_theater(
     // rows and `--set voice.microphone=...`: listed once, before any
     // setting is read.
     boot::voice_settings::use_host_devices(&audio::voice::HostDevices);
-    let tmp = std::env::temp_dir();
-    let mut out = std::env::var_os("H2_IMAGE")
-        .filter(|value| !value.is_empty())
-        .map_or_else(|| tmp.join("h2boot"), PathBuf::from);
+    let mut out = default_image_dir();
     let mut data = content::store::default_data_root();
     let mut slices = u64::MAX;
     let mut transfers = 50_000_000u64;
@@ -621,6 +668,7 @@ pub(crate) fn run_with_theater(
     let mut film_out = None;
     let mut level_flag: Option<String> = None;
     let mut game_variant = None;
+    let mut variant_flags = VariantFlags::default();
     let mut difficulty_flag: Option<String> = None;
     let mut tier: Option<boot::tier::Choice> = None;
     let mut editor_flag = false;
@@ -732,6 +780,13 @@ pub(crate) fn run_with_theater(
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
+            "--variant" => variant_flags.name = Some(val()?),
+            "--time-limit" => {
+                let v = val()?;
+                variant_flags.time_limit =
+                    Some(v.parse().with_context(|| format!("--time-limit {v:?} is not a number of seconds"))?);
+            }
+            "--endless" => variant_flags.endless = true,
             "--bots" => bots_flag = Some(val()?),
             "--bot-difficulty" => bot_difficulty_flag = Some(val()?),
             "--difficulty" => difficulty_flag = Some(val()?),
@@ -907,6 +962,11 @@ pub(crate) fn run_with_theater(
         let req = level.as_ref().context("--editor-walkthrough needs --level")?;
         editor::walkthrough_level(req.kind)?;
         boot::level_boot::set_editor_walkthrough()?;
+    }
+    if variant_flags.is_set() {
+        ensure!(game_variant.is_none(), "--game-variant is a whole variant file; --variant, --time-limit and --endless are not given with it");
+        let req = level.as_mut().context("--variant, --time-limit and --endless need --level")?;
+        variant_flags.apply(req)?;
     }
     if let Some(path) = game_variant {
         let req = level.as_mut().context("--game-variant needs --level")?;
@@ -1622,6 +1682,22 @@ fn restart_in_place() -> Option<boot::game_code::Restart> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn variant_flags_become_limits() {
+        use super::VariantFlags;
+        let f = |name: Option<&str>, time_limit, endless| VariantFlags {
+            name: name.map(String::from),
+            time_limit,
+            endless,
+        };
+        assert!(!f(None, None, false).is_set());
+        assert!(f(None, None, true).is_set());
+        assert_eq!(f(None, None, true).limits(), (Some(0), Some(0)));
+        assert_eq!(f(Some("ctf"), Some(600), false).limits(), (Some(600), None));
+        assert_eq!(f(None, Some(600), true).limits(), (Some(600), Some(0)));
+        assert_eq!(f(Some("slayer"), None, false).limits(), (None, None));
+    }
+
     use super::*;
 
     #[test]
@@ -2063,5 +2139,46 @@ mod tests {
         assert!(!kb.state().buttons.contains(HostButton::South));
         assert!(kb.key_down("Backspace"));
         assert!(kb.state().buttons.contains(HostButton::East));
+    }
+}
+
+/// `--variant NAME`, `--time-limit SECS` and `--endless`: a stock game type
+/// with its time and score limits, for a local multiplayer level. They reach
+/// the same boot variant as `--game-variant` ([`boot::level_boot::Request::set_stock_variant`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+struct VariantFlags {
+    name: Option<String>,
+    time_limit: Option<u32>,
+    endless: bool,
+}
+
+impl VariantFlags {
+    fn is_set(&self) -> bool {
+        self.name.is_some() || self.time_limit.is_some() || self.endless
+    }
+
+    /// The (time limit, score limit) the flags ask for: `--endless` is no
+    /// time limit and no score to win, and a `--time-limit` beside it wins
+    /// for the time.
+    fn limits(&self) -> (Option<u32>, Option<u32>) {
+        if self.endless {
+            (Some(self.time_limit.unwrap_or(0)), Some(0))
+        } else {
+            (self.time_limit, None)
+        }
+    }
+
+    /// Sets the level's variant. `--endless` alone leaves a campaign level
+    /// as it is; naming a variant or a time limit on one is refused.
+    fn apply(&self, req: &mut boot::level_boot::Request) -> Result<()> {
+        if self.endless
+            && self.name.is_none()
+            && self.time_limit.is_none()
+            && req.kind != boot::level_boot::Kind::Multiplayer
+        {
+            return Ok(());
+        }
+        let (time, score) = self.limits();
+        req.set_stock_variant(self.name.as_deref(), time, score)
     }
 }

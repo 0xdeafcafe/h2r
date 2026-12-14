@@ -411,20 +411,34 @@ pub fn make(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
     let writes = prologue(m)?;
     let mut list = List::read(m, 0)?;
     list.layers = 0;
-    record_loop(m, mode, writes, list, m.u32(SORTED_COUNT)?, None, None)
+    let lists = Lists::Guest { list, sorted_at: m.u32(SORTED_ENTRIES)? };
+    record_loop(m, mode, writes, lists, m.u32(SORTED_COUNT)?, None, None)
 }
+
+/// Where the record loop appends its items and sorted entries.
+enum Lists {
+    /// The guest's scene list 0 ([`LIST`]) as it stands and the sorted
+    /// list's entries ([`SORTED_ENTRIES`]): the appends are writes there.
+    Guest { list: List, sorted_at: u32 },
+    /// The world objects' walk's own: no scene list and no sorted list in
+    /// guest memory. A part's draw is its [`Made`] (no list item, its
+    /// sorted entry counted from 0 and keyed, never written), and the
+    /// loop's layers are those of the parts a list would take.
+    Own,
+}
+
 
 /// The record loop's writes and appends (`0x0003fe48`..`0x0003ff93`),
 /// after the prologue's writes and the first-person effects
 /// (`super::first_person_effects`) are in memory: list 0 and the sorted
 /// list as they left them.
 pub fn records(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, None, None)
+    record_loop(m, mode, Writes::new(), Lists::Guest { list: List::read(m, 0)?, sorted_at: m.u32(SORTED_ENTRIES)? }, m.u32(SORTED_COUNT)?, None, None)
 }
 
 /// The same item walk using the native renderer's mounted section parts.
 pub fn mounted_records(m: &dyn GuestMemory, mode: u32, mounted: &MountedParts) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::Map(mounted)), None)
+    record_loop(m, mode, Writes::new(), Lists::Guest { list: List::read(m, 0)?, sorted_at: m.u32(SORTED_ENTRIES)? }, m.u32(SORTED_COUNT)?, Some(Mounted::Map(mounted)), None)
 }
 
 /// [`mounted_records`] with each model's sections from `of` (by model
@@ -432,13 +446,20 @@ pub fn mounted_records(m: &dyn GuestMemory, mode: u32, mounted: &MountedParts) -
 /// whose models one_frame mounts and never makes resident in the guest's
 /// geometry cache. A model `of` does not hold makes no items. `view`: the
 /// view's globals as the walk publishes them; `None` reads the guest's.
+///
+/// The walk keeps its own lists ([`Lists::Own`]): it never reads or
+/// writes scene list 0 (`0x004c1a48`), the sorted list's count
+/// (`0x004b6280`) or its entries (`[0x004b6288]`). What the guest left in
+/// them changes no part, layer or key the walk answers: a list item's
+/// index and the entries' addresses are the guest's draw's alone, and
+/// the walk's draws are its parts.
 pub fn mounted_records_by<'a>(
     m: &dyn GuestMemory,
     mode: u32,
     of: &(dyn Fn(u32) -> Option<&'a [SectionParts]> + 'a),
     view: Option<ItemView>,
 ) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::By(of)), view)
+    record_loop(m, mode, Writes::new(), Lists::Own, 0, Some(Mounted::By(of)), view)
 }
 
 /// The group data of the record writer (`0x004c152c`, `0x24` a group): its
@@ -649,7 +670,7 @@ fn record_loop(
     m: &dyn GuestMemory,
     mode: u32,
     writes: Writes,
-    mut list: List,
+    mut lists: Lists,
     sorted_count: u32,
     mounted: Option<Mounted<'_, '_>>,
     item_view: Option<ItemView>,
@@ -657,7 +678,8 @@ fn record_loop(
     let mut out = Items { writes, ..Items::default() };
     let filter = filter(mode);
     let mut sorted = sorted_count;
-    let sorted_at = m.u32(SORTED_ENTRIES)?;
+    // The layers of the parts the walk's own list would take.
+    let mut own_layers = 0;
     let camo = item_view.map(|v| v.camo);
     let ItemView { screen_scale: screen, position: view, forward, .. } = match item_view {
         Some(item_view) => item_view,
@@ -724,7 +746,19 @@ fn record_loop(
             // A native family's part leaves the walk here, before any read
             // of a shader (`Lod::read`, the flags `+0x16`) and before an
             // override is taken: its shader is not a `shad`.
-            if part.native() {
+            //
+            // A main-walk record that carries a shader override (a
+            // variant overlay: the shield impact and the overshield, the
+            // hlmt row's `shad`, bit 15) is the exception: its override is
+            // a Halo 2 shader the Halo 2 layers draw over the part's
+            // geometry (`override_sections` compiles every drawn part), so
+            // the part takes the override's items like any other. Handing
+            // it to the family would draw the part's own look again under
+            // the overlay, and the impact would never show on a converted
+            // Halo 3 biped. The material's own shader is not a `shad`, so
+            // the own-shader check below leaves it out.
+            let overlaid = part.native() && matches!(walk, Walk::Main) && shader_override != NONE;
+            if part.native() && !overlaid {
                 if matches!(part.kind(m)?, 0 | 5) {
                     out.skipped.push(Skipped { record: index, part: Some(j), why: "the part's kind is 0 or 5".to_owned() });
                 } else {
@@ -776,7 +810,7 @@ fn record_loop(
             // first level (`0x000411c6`..`0x0004129d`).
             // Only a shader given as an argument gets the check; a shader
             // of none (-1) jumps past it (`0x000411c6`).
-            if given {
+            if given && !part.native() {
                 let own = Lod::read(m, scratch.shader)?;
                 let own_layers = m.u32(own.levels.wrapping_add(level * 10 + 2))?;
                 if own_layers & 0x8080 != 0 && own_layers & 0xa == 0 && lod.layers(m, 0)? & (1 << 21) != 0 {
@@ -833,17 +867,24 @@ fn record_loop(
                 layers,
                 key: None,
             };
-            if layers & 0xffff_7fff != 0 && list.count < list.capacity {
-                made.item = Some(list.count as u32);
-                // 0x0003b9d0 with the and-mask -1 and the or-mask 0.
-                list.append(&mut out.writes, shader, level, layers, argument);
+            match &mut lists {
+                Lists::Guest { list, .. } => {
+                    if layers & 0xffff_7fff != 0 && list.count < list.capacity {
+                        made.item = Some(list.count as u32);
+                        // 0x0003b9d0 with the and-mask -1 and the or-mask 0.
+                        list.append(&mut out.writes, shader, level, layers, argument);
+                    }
+                }
+                Lists::Own => {
+                    if layers & 0xffff_7fff != 0 {
+                        own_layers |= layers;
+                    }
+                }
             }
             if layers & 0x8000 != 0 && sorted < SORTED_CAPACITY {
                 // 0x0001e2d0, then the fill.
-                let entry = sorted_at.wrapping_add(sorted * SORTED_ENTRY);
                 made.sorted = Some(sorted);
                 sorted += 1;
-                out.writes.word(SORTED_COUNT, sorted);
                 let flags = m.u8(tag_data(m, shader)?.wrapping_add(0x16))?;
                 let d = [
                     scratch.centre[0] - view[0],
@@ -857,6 +898,12 @@ fn record_loop(
                     depth,
                     centre: scratch.centre,
                 });
+                let &Lists::Guest { sorted_at, .. } = &lists else {
+                    out.made.push(made);
+                    continue;
+                };
+                let entry = sorted_at.wrapping_add(made.sorted.unwrap_or_default() * SORTED_ENTRY);
+                out.writes.word(SORTED_COUNT, sorted);
                 out.writes.word(entry + 0x24, shader);
                 out.writes.word(entry + 0x28, argument);
                 out.writes.word(entry, sorted_class(flags));
@@ -871,7 +918,10 @@ fn record_loop(
             out.made.push(made);
         }
     }
-    out.layers = list.layers;
+    out.layers = match lists {
+        Lists::Guest { list, .. } => list.layers,
+        Lists::Own => own_layers,
+    };
     Ok(out)
 }
 
@@ -1024,6 +1074,27 @@ mod tests {
         assert_eq!(mounted_records_by(&m, 0, &of, view(none)).unwrap().made[0].layers, 0x4_8008);
     }
 
+    /// The world objects' walk keeps its own lists: what the guest left in
+    /// scene list 0 (`0x004c1a48`: room for items here) and the sorted
+    /// list (`0x004b6280`: five entries taken) changes nothing. It writes
+    /// nothing, takes no list item, and still gives each part its layers
+    /// and a layer-15 part its sorted index, counted from 0, and its key.
+    #[test]
+    fn the_world_walk_reads_no_guest_list() {
+        let sections = part();
+        let of = |_: u32| Some(sections.as_slice());
+        let mut m = world_record(MAIN_GROUP, 0, 0xff, 0x8008);
+        m.put_u32(LIST, 0x100).put_u32(LIST + 0x14, 0x0100_b000).map(0x0100_b000, 0x100);
+        m.put_u32(SORTED_COUNT, 5);
+        let items = mounted_records_by(&m, 0, &of, None).unwrap();
+        assert!(items.writes.is_empty(), "no list or sorted write");
+        assert_eq!(items.made.len(), 1);
+        let made = items.made[0];
+        assert_eq!((made.layers, made.item, made.sorted), (0x8008, None, Some(0)));
+        assert!(made.key.is_some_and(|k| k.class == sorted_class(0)));
+        assert_eq!(items.layers, 0x8008, "the layers a list would take");
+    }
+
     /// Groups of cookie 1 whose rectangles do not overlap share one entry
     /// (`0x000420a0`): class 3, depth 0 less the least `+0`, centre half the
     /// sum of the least and greatest positions. An overlapping group starts
@@ -1099,12 +1170,16 @@ mod tests {
         let mut sections = part();
         sections[0].parts[0].native = true;
         let of = |_: u32| Some(sections.as_slice());
-        for (group, cookie) in [(MAIN_GROUP, 0), (2, 1), (2, 3)] {
+        // A main-walk record with an override is not handed over (below),
+        // so the main group runs once without one.
+        for (group, cookie, overridden) in [(MAIN_GROUP, 0, false), (2, 1, true), (2, 3, true)] {
             let mut m = world_record(group, cookie, 0xff, 0x8008);
             let table = m.u32(TAGS).unwrap();
             // The material's shader (0x11) and an override (0x14), unreadable.
             m.put_u32(table + 0x11 * 16 + 8, UNMAPPED).put_u32(table + 0x14 * 16 + 8, UNMAPPED);
-            m.put_u8(ATTACHMENT_BYTES, 0).put_u32(OVERRIDES, 0x14);
+            if overridden {
+                m.put_u8(ATTACHMENT_BYTES, 0).put_u32(OVERRIDES, 0x14);
+            }
             m.put_u32(record_at(0) + 8, 0).put_u8(record_at(0) + 0x1b, 7).put_f32(BIAS_SCALE, 0.5);
             let items = mounted_records_by(&m, 0, &of, None).unwrap_or_else(|e| panic!("group {group}: {e:?}"));
             assert!(items.made.is_empty(), "group {group}: {:?}", items.made);
@@ -1119,6 +1194,34 @@ mod tests {
         m.put_u32(table + 0x11 * 16 + 8, UNMAPPED);
         let plain = part();
         assert!(mounted_records_by(&m, 0, &|_: u32| Some(plain.as_slice()), None).is_err());
+    }
+
+    /// A variant overlay's record (the shield impact: a main-walk record
+    /// with bit 15 and the hlmt row's `shad` as its override) over a part
+    /// whose material is a native family's (a converted Halo 3 biped's) is
+    /// not handed over to the family: it takes an item with the override's
+    /// shader, as a Halo 2 part does, and reads no shader of the material
+    /// (here unreadable). The same record with no override is handed over.
+    #[test]
+    fn a_native_familys_part_under_a_variant_overlay_draws_the_overlays_shader() {
+        const UNMAPPED: u32 = 0x0f00_0000;
+        let mut sections = part();
+        sections[0].parts[0].native = true;
+        let of = |_: u32| Some(sections.as_slice());
+        let mut m = world_record(MAIN_GROUP, 0, 0xff, 0x8008);
+        let table = m.u32(TAGS).unwrap();
+        // The override (0x14) is a shader like the plain part's (0x11);
+        // the material's own shader (0x11) is not readable as a `shad`.
+        let shader_data = m.u32(table + 0x11 * 16 + 8).unwrap();
+        m.put_u32(table + 0x14 * 16 + 8, shader_data).put_u32(table + 0x11 * 16 + 8, UNMAPPED);
+        m.put_u32(record_at(0) + 8, 0).put_u8(record_at(0) + 0x1b, 7).put_f32(BIAS_SCALE, 0.5);
+        let plain = mounted_records_by(&m, 0, &of, None).unwrap();
+        assert_eq!(plain.native.len(), 1, "no override: the family's part");
+        m.put_u8(ATTACHMENT_BYTES, 0).put_u32(OVERRIDES, 0x14);
+        let items = mounted_records_by(&m, 0, &of, None).unwrap();
+        assert!(items.native.is_empty(), "the overlay's part is not the family's: {:?}", items.native);
+        assert_eq!(items.made.len(), 1, "{:?}", items.skipped);
+        assert_eq!((items.made[0].record, items.made[0].part, items.made[0].shader), (0, 0, 0x14));
     }
 
     /// `0x00042760`: one entry per group of cookie 3, however their

@@ -1,7 +1,7 @@
 //! A Halo 1 map's own card in the map list: its name and description, as
-//! Halo 1's menu shows them, read from the disc's `ui.map`. The picture is
-//! rendered from the level (`h2 h1 cards`, docs/games/h1/level-cards.md),
-//! not taken from Halo 1's menu art.
+//! Halo 1's menu shows them, read from the disc's `ui.map`. The campaign
+//! preview comes from that same menu when the higher-resolution Studio
+//! card is absent (docs/games/h1/level-cards.md).
 //!
 //! D (`ui.map` on the Xbox disc): the multiplayer map select's names are
 //! `ui\shell\main_menu\mp_map_list` (`ustr`, 15 strings) and its
@@ -42,6 +42,45 @@ const MP_NAMES: &str = "ui\\shell\\main_menu\\mp_map_list";
 const MP_TEXT: &str = "ui\\shell\\main_menu\\multiplayer_type_select\\mp_map_select\\map_data";
 const SP_NAMES: &str = "ui\\shell\\main_menu\\map_list";
 const SP_TEXT: &str = "ui\\shell\\main_menu\\solo_level_select\\map_data";
+
+/// The visible rectangle in the top left of an Xbox `sp_levels` image.
+pub const PREVIEW_SIZE: [u32; 2] = [139, 113];
+
+/// The disc's campaign menu pictures in play order. The extra image at
+/// the end of the sequence is a padlock, never a playable level.
+pub fn campaign_preview(ui: &H1Map, stem: &str) -> Result<Option<Vec<u8>>> {
+    use h1_assets::bitmaps::BitmapExt;
+    use h1_map::bitmap::{BITM, Bitmap};
+
+    let Some(index) = CAMPAIGN_ORDER.iter().position(|m| *m == stem) else {
+        return Ok(None);
+    };
+    const PATH: &str = r"ui\shell\bitmaps\sp_levels";
+    let tag = ui
+        .find(BITM, PATH)
+        .ok_or_else(|| Error::Ui(format!("ui.map has no {PATH}")))?;
+    let bitmap = Bitmap::read(ui, tag).map_err(|e| Error::Ui(e.to_string()))?;
+    let levels = bitmap
+        .decode_levels(ui, index)
+        .map_err(|e| Error::Ui(e.to_string()))?;
+    let [w, h] = PREVIEW_SIZE;
+    let image = levels
+        .first()
+        .filter(|l| l.width == 256 && l.height == 128 && l.rgba.len() == 256 * 128 * 4)
+        .ok_or_else(|| {
+            Error::Ui(format!(
+                "{PATH} image {index} is not a 256x128 menu picture"
+            ))
+        })?;
+    Ok(Some(
+        image
+            .rgba
+            .chunks_exact(256 * 4)
+            .take(h as usize)
+            .flat_map(|row| row[..w as usize * 4].iter().copied())
+            .collect(),
+    ))
+}
 
 /// One map's card.
 #[derive(Debug, Clone, PartialEq)]
@@ -139,6 +178,26 @@ mod tests {
             "Covenant Hydro-Processing Center. 4-8 players"
         );
         assert_eq!(tidy("Blood Gulch"), "Blood Gulch");
+    }
+
+    #[test]
+    #[ignore = "reads H1_ISO"]
+    fn disc_campaign_previews_match_the_ten_missions_and_skip_the_lock() {
+        let path = std::env::var_os("H1_ISO").expect("set H1_ISO");
+        let mut iso =
+            xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(path).unwrap())).unwrap();
+        let disc = h1_map::disc::Disc::open(&mut iso).unwrap();
+        let ui = disc.read_map(&mut iso, "ui").unwrap();
+        let mut images = std::collections::HashSet::new();
+        for stem in CAMPAIGN_ORDER {
+            let rgba = campaign_preview(&ui, stem).unwrap().unwrap();
+            assert_eq!(rgba.len(), 139 * 113 * 4);
+            assert!(
+                images.insert(rgba),
+                "{stem} reuses another level's thumbnail"
+            );
+        }
+        assert_eq!(campaign_preview(&ui, "bloodgulch").unwrap(), None);
     }
 
     #[test]

@@ -225,6 +225,51 @@ pub fn dome_weight(day: f32) -> f32 {
     smooth(DAY_LOW, DAY_HIGH, day)
 }
 
+/// The sun's elevation, degrees, at which the sky's air has lost the sun
+/// and the dome is wholly the night's (nautical twilight's end).
+pub const TWILIGHT_NIGHT_DEGREES: f32 = -12.0;
+/// The sun's elevation, degrees, from which the dome is whole: the air
+/// overhead is lit by a sun that has only just set (the ground's
+/// horizon is lower than the air's).
+pub const TWILIGHT_DAY_DEGREES: f32 = -2.0;
+
+/// The dome's share by the sun's elevation alone: the sky's air is lit
+/// from above the horizon, so the sky stays the day's through civil
+/// twilight and gives way over nautical twilight. 1 from
+/// [`TWILIGHT_DAY_DEGREES`], 0 at and under [`TWILIGHT_NIGHT_DEGREES`],
+/// smooth between (0.90 at -4, 0.10 at -10). The dome takes the larger of
+/// this and [`dome_weight`] (`atmosphere::sky_tint`): the model's
+/// zenith, a linear brightness, is a hundredth of noon's by -4 degrees,
+/// which an eye adapted to the dusk reads as a blue sky, not black.
+pub fn twilight_dome(elevation_deg: f32) -> f32 {
+    smooth(TWILIGHT_NIGHT_DEGREES, TWILIGHT_DAY_DEGREES, elevation_deg)
+}
+
+/// The ring's radius, km (`sky_light::sky3d::RING_KM`): a point of the
+/// arch seen at elevation `e` stands `2 R sin^2 e` over the floor.
+pub const RING_KM: f32 = 5_000.0;
+
+/// How far, degrees, the horizon falls away from a ring point seen at
+/// elevation sine `z`: the sun is up for that point until it is this far
+/// under the level's horizon. The point's height over the floor is
+/// `2 R z^2` ([`RING_KM`]), taken to the top of the air at most
+/// (the cloud layers' rule, `atmosphere::sun_at_height`), and the dip is
+/// `acos(R_air / (R_air + h))`: 1.8 degrees at 1 degree up the arch,
+/// 5.3 at 3, 8.8 at 5, 10.1 from 6 degrees.
+pub fn ring_dip_degrees(z: f32) -> f32 {
+    let h = (2.0 * RING_KM * z * z).min(model::TOP - model::BOTTOM);
+    (model::BOTTOM / (model::BOTTOM + h)).acos().to_degrees()
+}
+
+/// The dome's share seen from the ring at elevation sine `z`, the dome's
+/// own `w` and the sun's elevation `sun_deg`: the larger of `w` and the
+/// twilight curve at the sun's elevation as the ring point sees it
+/// (`sun_deg + ring_dip_degrees(z)`). The band's base loses the sun first
+/// and the arch above it later, as the sun sinks. The shader's `ring_dome`.
+pub fn ring_dome(w: f32, sun_deg: f32, z: f32) -> f32 {
+    w.max(twilight_dome(sun_deg + ring_dip_degrees(z)))
+}
+
 /// The night's share of the dome's own texels: [`STAR_GAIN`] when the sky
 /// has a stars part (all that is left of the dome at night), else
 /// [`DOME_GAIN`].
@@ -280,6 +325,31 @@ pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32, stars: bool, cut: f32) -
 /// night's floor, by the share the dome gave up.
 pub fn air_add(inscatter: [f32; 3], floor: [f32; 3], w: f32) -> [f32; 3] {
     std::array::from_fn(|c| (1.0 - w) * (inscatter[c] + NIGHT_AIR * floor[c]))
+}
+
+/// The composed dome pixel as the shader makes it, before the night's floor
+/// (the CPU mirror of `fs_sky_star_cut`, `fs_sky_tint` and `fs_sky_air`; the
+/// floor is a max laid after, [`floored`]): the painted texel less the star
+/// cut (a sky with a stars part only), times [`dome_k`] of the tint, plus
+/// [`air_add`]. `tint` is `SkyTint::at` of the direction, `t_view` the
+/// transmittance along it, `inscatter` the sky-view LUT there, `floor` the
+/// night's floor colour (its [`NIGHT_AIR`] share rides the air) and `w` the
+/// dome's share.
+#[allow(clippy::too_many_arguments)]
+pub fn dome_pixel(
+    paint: [f32; 3],
+    tint: [f32; 3],
+    t_view: [f32; 3],
+    inscatter: [f32; 3],
+    floor: [f32; 3],
+    w: f32,
+    stars: bool,
+    cut: f32,
+) -> [f32; 3] {
+    let texel = if stars { star_cut(paint, w, cut.clamp(0.0, STAR_CUT_MAX)) } else { paint };
+    let k = dome_k(tint, t_view, w, stars, cut);
+    let add = air_add(inscatter, floor, w);
+    std::array::from_fn(|c| texel[c] * k[c] + add[c])
 }
 
 /// The ring's through-air factor at an elevation sine `z`: `T_view` squared
@@ -555,7 +625,7 @@ pub fn wgsl() -> String {
     format!(
         "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
          const TWINKLE_AMP: f32 = {:?};\nconst TWINKLE_P0: f32 = {:?};\nconst TWINKLE_P1: f32 = {:?};\n\
-         const STAR_GAIN: f32 = {:?};\nconst DOME_GAIN: f32 = {:?};\nconst NIGHT_FLOOR: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\nconst SOLID_LOW: f32 = {:?};\nconst SOLID_FULL: f32 = {:?};\nconst EDGE_BAND: f32 = {:?};\n",
+         const STAR_GAIN: f32 = {:?};\nconst DOME_GAIN: f32 = {:?};\nconst NIGHT_FLOOR: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\nconst SOLID_LOW: f32 = {:?};\nconst SOLID_FULL: f32 = {:?};\nconst EDGE_BAND: f32 = {:?};\nconst TWILIGHT_NIGHT: f32 = {:?};\nconst TWILIGHT_DAY: f32 = {:?};\nconst RING_KM: f32 = {:?};\n",
         model::BOTTOM,
         model::TOP - model::BOTTOM,
         model::EYE_ALTITUDE,
@@ -571,6 +641,9 @@ pub fn wgsl() -> String {
         SOLID_LOW,
         SOLID_FULL,
         EDGE_BAND,
+        TWILIGHT_NIGHT_DEGREES,
+        TWILIGHT_DAY_DEGREES,
+        RING_KM,
     )
 }
 
@@ -953,6 +1026,44 @@ mod tests {
             assert!(w >= last, "monotone");
             last = w;
         }
+    }
+
+    /// The dome stays whole through civil twilight and is the night's by
+    /// -12 degrees, whatever the zenith's linear brightness.
+    #[test]
+    fn the_dome_keeps_the_twilights_sky_to_minus_twelve() {
+        assert_eq!(twilight_dome(6.0), 1.0);
+        let at = |e: f32| twilight_dome(e);
+        assert!((at(-4.0) - 0.896).abs() < 1e-3, "{}", at(-4.0));
+        assert!((at(-10.0) - 0.104).abs() < 1e-3, "{}", at(-10.0));
+        assert_eq!(at(-18.0), 0.0);
+        assert_eq!(at(-12.0), 0.0);
+        let mut last = 0.0;
+        for i in -40..=20 {
+            let w = at(i as f32);
+            assert!(w >= last, "monotone at {i}");
+            last = w;
+        }
+    }
+
+    /// The ring's band loses the sun from its base upwards: a point high up
+    /// the arch sees the sun for longer than one near the horizon.
+    #[test]
+    fn the_rings_base_loses_the_sun_before_its_arch() {
+        let sin = |deg: f32| deg.to_radians().sin();
+        assert!(ring_dip_degrees(sin(1.0)) < 2.0);
+        assert!((ring_dip_degrees(sin(5.0)) - 8.8).abs() < 0.3, "{}", ring_dip_degrees(sin(5.0)));
+        assert!((ring_dip_degrees(sin(40.0)) - 10.1).abs() < 0.2, "{}", ring_dip_degrees(sin(40.0)));
+        // Sun at -10: the base (1 degree up) is in the night, the arch (30
+        // degrees up) still has the twilight.
+        let (base, arch) = (ring_dome(0.0, -10.0, sin(1.0)), ring_dome(0.0, -10.0, sin(30.0)));
+        assert!(base < 0.4 && arch > 0.99, "{base} {arch}");
+        // At +6 every part is whole; at -18 the arch goes too (-18 + 10 = -8).
+        assert_eq!(ring_dome(1.0, 6.0, sin(1.0)), 1.0);
+        assert!(ring_dome(0.0, -18.0, sin(1.0)) < 1e-3);
+        assert!(ring_dome(0.0, -18.0, sin(30.0)) < 0.4);
+        // The dome's own share is never taken away.
+        assert_eq!(ring_dome(0.7, -30.0, sin(30.0)), 0.7);
     }
 
     /// The ring's through-air factor is `T_view` squared, and under five

@@ -115,7 +115,7 @@ fn tip_dialog(ui: &Ui, id: &str, section: Section, current: &str) -> Option<Stri
     ui.text_disabled(format!("Tips of a {}", plan_marks::kind_name(section)));
     for tip in section.vocabulary() {
         let s = crate::app::plan_draft::status(section, tip);
-        if ui.selectable_config(format!("{tip}###{id}-{tip}")).selected(*tip == current).build() {
+        if controls::option_row(ui, format!("{tip}###{id}-{tip}"), *tip == current) {
             picked = Some((*tip).to_owned());
         }
         if ui.is_item_hovered() {

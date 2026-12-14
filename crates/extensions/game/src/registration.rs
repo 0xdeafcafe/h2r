@@ -1328,7 +1328,7 @@ pub fn register_late_for_profile(
                 eprintln!("coop-jip: off (coop.join_in_progress)");
             }
         }
-        let on = crate::coop_live::install(features, i.live.clone(), arm, i.settings.clone(), i.disc)?;
+        let on = crate::coop_live::install(features, i.live.clone(), arm, i.settings.clone(), i.disc, i.data_root)?;
         custom_games::set_coop_row(on);
     }
     // The mod repository (docs/formats/content/maps.md §5, "Mod downloads"): the Xbox

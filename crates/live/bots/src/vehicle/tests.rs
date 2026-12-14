@@ -16,6 +16,7 @@ pub(crate) fn vehicle(id: u32, class: Class, at: Vec3, seats: &[SeatRole]) -> Ve
         health: 1.0,
         alternate_fire: false,
         hull: None,
+        gun: None,
         on: None,
         seats: seats
             .iter()
@@ -104,6 +105,40 @@ fn the_type_names_the_class_in_the_tags_order() {
         "a Warthog's driver only drives"
     );
     assert!(Class::Scout.spec().driver_guns);
+}
+
+#[test]
+fn converted_halo_1_and_3_vehicles_land_in_the_class_their_converter_types_them() {
+    // Halo 1 keeps Halo 2's order; the Halo 3 converter types the Mongoose
+    // and Chopper as jeeps (1), the Prowler as a scout (4), the Hornet as a
+    // plane (3), the plasma cannon as a turret (6).
+    for (name, ty, class, drive) in [
+        ("h1 warthog", 1, Class::Jeep, true),
+        ("h1 scorpion", 0, Class::Tank, true),
+        ("h1 ghost", 4, Class::Scout, true),
+        ("h1 banshee", 5, Class::Fighter, true),
+        ("h3 mongoose", 1, Class::Jeep, true),
+        ("h3 chopper", 1, Class::Jeep, true),
+        ("h3 prowler", 4, Class::Scout, true),
+        ("h3 hornet", 3, Class::Plane, false),
+        ("h3 plasma cannon", 6, Class::Turret, false),
+    ] {
+        assert_eq!(Class::from_type(ty), class, "{name}");
+        assert_eq!(class.spec().drive, drive, "{name}");
+    }
+}
+
+#[test]
+fn a_vehicles_own_size_replaces_its_class_constants() {
+    let mut mongoose = vehicle(1, Class::Jeep, [0.0; 3], &[SeatRole::Driver]);
+    assert_eq!(mongoose.spec().half_width, Class::Jeep.spec().half_width);
+    mongoose.hull = read::radius_hull(1.0);
+    let spec = mongoose.spec();
+    assert!((spec.half_width - (0.6 + 0.12)).abs() < 1e-6);
+    assert!((spec.height - (0.7 + 0.12)).abs() < 1e-6);
+    assert_eq!(read::radius_hull(0.0), None);
+    assert_eq!(read::radius_hull(f32::NAN), None);
+    assert_eq!(read::radius_hull(500.0), None);
 }
 
 #[test]

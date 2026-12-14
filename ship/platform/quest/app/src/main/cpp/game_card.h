@@ -6,33 +6,17 @@
 #include <stdbool.h>
 #include <string.h>
 
-// The large dialog (error_dialog_large, screen 240) at two pixels a unit:
-// panel [153 -273 -161 331] is 604 by 314, title [93 -243 73 255], body from
-// y 72 (19 units a line), legend [-83 -243 -103 240] right-justified. Colours
-// and the dim as ui_draw.c's header says.
-#define CARD_W (604 * UI_U)
-#define CARD_H (314 * UI_U)
-
-// The words, in their own case: the bitmap font draws them in capitals, the
-// disc's font as written (quest_game.c passes the same strings to it).
-#define CARD_TITLE_FAILED "Cannot start game"
-#define CARD_TITLE_LOADING "Loading game"
-#define CARD_BODY_LOADING "Playing from local storage.\nNo computer or stream needed."
-#define CARD_RETRY "Retry"
-#define CARD_QUIT "Quit"
-#define CARD_START "Start"
-#define CARD_RECENTER "Hold to recenter"
+#define CARD_W 960
+#define CARD_H 400
 
 static inline void game_card(struct ui_canvas *c, const char *error, bool retry) {
-    const int ox = 273, oy = 153; // the panel's corner in game units
-#define GX(x) (((x) + ox) * UI_U)
-#define GY(y) ((oy - (y)) * UI_U)
-    memset(c->px, 0, (size_t)c->w * c->h * 4);
-    ui_h2_dialog(c, 0, 0, CARD_W, CARD_H);
+    static const uint8_t bg[] = {8, 18, 32, 255}, accent[] = {92, 216, 255, 255},
+        white[] = {232, 244, 255, 255}, line[] = {44, 76, 100, 255};
+    ui_fill(c, 0, 0, CARD_W, CARD_H, bg);
+    ui_fill(c, 0, 0, 8, CARD_H, accent);
+    ui_text_draw(c, 46, 38, 4, accent, "H2  /  STANDALONE");
+    ui_text_draw(c, 46, 100, 6, white, *error ? "CANNOT START GAME" : "LOADING GAME");
     bool failed = *error != 0;
-    ui_text_shadow(c, GX(-243), GY(93), 4, failed ? UI_H2_ALERT : UI_H2_HINT,
-                   failed ? CARD_TITLE_FAILED : CARD_TITLE_LOADING);
-    int y = GY(72);
     if (failed) {
         // Keep long system paths inside the card. Logcat retains the full error.
         for (int i = 0; i < 5 && *error; ++i) {
@@ -46,21 +30,26 @@ static inline void game_card(struct ui_canvas *c, const char *error, bool retry)
             }
             memcpy(row, error, n);
             row[n] = 0;
-            ui_text_shadow(c, GX(-243), y + i * 19 * UI_U, 3, UI_H2_PALE, row);
+            ui_text_draw(c, 46, 170 + i * 29, 3, white, row);
             error += n;
             error += strspn(error, " \n");
         }
+        ui_text_draw(c, 46, 339, 3, accent,
+                     retry ? "A OR X   RETRY       B OR Y   QUIT" : "B OR Y   QUIT");
     } else {
-        ui_text_shadow(c, GX(-243), y, 3, UI_H2_PALE, "Playing from local storage.");
-        ui_text_shadow(c, GX(-243), y + 19 * UI_U, 3, UI_H2_PALE, "No computer or stream needed.");
+        static const char *const rows[][2] = {
+            {"LEFT STICK", "BROWSE MENUS"},
+            {"A / B", "SELECT / BACK"},
+            {"TAP MENU", "START"},
+            {"HOLD MENU", "RECENTER SCREEN"},
+            {"KEEP HOLDING", "RIGHT STICK UP/DOWN TO RESIZE"},
+        };
+        for (size_t i = 0; i < sizeof rows / sizeof *rows; ++i) {
+            int y = 174 + 40 * (int)i;
+            if (i == 2) ui_fill(c, 46, y - 10, CARD_W - 92, 1, line);
+            ui_text_draw(c, 46, y, 3, accent, rows[i][0]);
+            ui_text_draw(c, 355, y, 3, white, rows[i][1]);
+        }
     }
-    if (failed && retry)
-        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{'A', CARD_RETRY}, {'B', CARD_QUIT}}, 2);
-    else if (failed)
-        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{'B', CARD_QUIT}}, 1);
-    else
-        ui_h2_legend(c, GX(240), GY(-83), 3, (struct ui_h2_prompt[]){{'S', CARD_START}, {'S', CARD_RECENTER}}, 2);
-#undef GX
-#undef GY
 }
 #endif

@@ -260,7 +260,7 @@ impl Rows {
         }
     }
 
-    /// The Halo 1 tag a `halo1` build swaps in for the item: the Halo 1 row
+    /// The Halo 1 tag reached through a shared Halo 2 collection. Use the Halo 1 row
     /// of the role the build reads off the Halo 2 tag placed (the first row
     /// of the Halo 2 file naming it, as `workspace::sandbox::resolve` keys
     /// them), which is not always the Halo 3 tag's own role.
@@ -283,6 +283,14 @@ impl Rows {
 /// role and its Halo 2 and Halo 1 tags (each line the report prints), and
 /// each item a `halo1` build does not place, as an unmapped entry.
 pub fn item_rows(rows: &Rows, src: &scenario::Source) -> (Vec<String>, Vec<(TagKey, String)>) {
+    placement_rows(rows, src, None)
+}
+
+fn placement_rows(
+    rows: &Rows,
+    src: &scenario::Source,
+    spiker: Option<&TagKey>,
+) -> (Vec<String>, Vec<(TagKey, String)>) {
     let objects: BTreeSet<&Object> = src
         .placements
         .iter()
@@ -296,7 +304,16 @@ pub fn item_rows(rows: &Rows, src: &scenario::Source) -> (Vec<String>, Vec<(TagK
         let Ok(role) = rows.role_of(o) else {
             continue;
         };
-        let (h2, h1) = (rows.halo2(o), rows.halo1(o));
+        let h2 = rows.halo2(o);
+        // A dedicated collection keeps the source role. Report the CE
+        // preference and its alias even before sandbox resolution.
+        if spiker == Some(&key)
+            && let (Ok(h2), Ok(fallback)) = (&h2, Rows::row(&rows.halo1, role))
+        {
+            lines.push(format!("{key}: {role}: halo2 {h2}, halo1 {key} (fallback {fallback})"));
+            continue;
+        }
+        let h1 = rows.halo1(o);
         let show = |r: &Result<TagKey, String>| match r {
             Ok(k) => k.to_string(),
             Err(_) => "-".to_owned(),
@@ -622,6 +639,63 @@ fn campaign_item(written: &BTreeMap<TagKey, Vec<u8>>, object: &Object) -> Result
     Ok(key)
 }
 
+/// A role that shares a Halo 2 collection with a different weapon needs
+/// its own key until the level build selects the weapons axis. Only use
+/// the local export, including this map's variants. A failed conversion
+/// can leave the root in the store with some of its children missing.
+fn check_spiker(repo: &mut tags::repo::TagRepo, variants: &BTreeMap<TagKey, String>, key: &TagKey) -> Result<(), String> {
+    use tags::defs::{self, Defs, Target, Val};
+    let mut view = h1_store::View::new(repo, variants);
+    let graph = tags::repo::closure(&mut view, std::slice::from_ref(key)).map_err(|e| e.to_string())?;
+    if let Some((missing, from)) = graph.missing.first_key_value() {
+        return Err(format!("{from} requires missing {missing}"));
+    }
+    for tag in &graph.tags {
+        if let Some(tree) = tag.tree()
+            && let Some(raw) = tree.raws.iter().find(|r| !repo.has_raw(r))
+        {
+            return Err(format!("{} requires missing resource {}", tag.key, raw.hex()));
+        }
+    }
+    let root = graph.get(key).ok_or_else(|| format!("missing {key}"))?;
+    let def = Defs::builtin().group(key.group).ok_or("missing weapon definition")?;
+    let weapon = defs::decode(def, root).map_err(|e| e.to_string())?;
+    // A named conversion loss can also leave a null reference. A closure
+    // by itself cannot distinguish that from a complete weapon.
+    for (field, group) in [
+        ("item.obje.model", b"hlmt"),
+        ("hud", b"nhdt"),
+        ("first_person[0].model", b"mode"),
+        ("first_person[0].animations", b"jmad"),
+        ("first_person[1].model", b"mode"),
+        ("first_person[1].animations", b"jmad"),
+        ("barrels[0].projectile", b"proj"),
+    ] {
+        if !matches!(weapon.at(field), Some(Val::Ref { target: Target::Key(k), .. }) if k.group.0 == *group) {
+            return Err(format!("{key} lacks {field}"));
+        }
+    }
+    Ok(())
+}
+
+fn multiplayer_item(
+    rows: &Rows,
+    collections: &Collections,
+    spiker: Option<&(TagKey, TagKey)>,
+    o: &Object,
+) -> Result<TagKey, String> {
+    let key = o.key(Game::Halo3.prefix());
+    if let Some((item, collection)) = spiker && item == &key {
+        return Ok(collection.clone());
+    }
+    match rows.halo2(o) {
+        _ if rows.own_grenade(o) => collections.of(&key, None),
+        Ok(h2) => collections.of(&h2, rows.halo2_variant(o)),
+        Err(_) if rows.deployable(o).is_some() => collections.of(&key, None),
+        Err(why) => Err(why),
+    }
+}
+
 fn convert_and_enter<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
@@ -783,6 +857,7 @@ fn convert_and_enter<R: Read + Seek>(
 
     store_materials(store, source, set, &material_keys, variants, step)?;
 
+    let mut spiker = None;
     let collections = if inputs.campaign.is_some() {
         None
     } else {
@@ -806,6 +881,19 @@ fn convert_and_enter<R: Read + Seek>(
         if wrote {
             collections = Collections::read(store.repo())?;
         }
+        if let Some(item) = objects.spiker.as_ref() {
+            match check_spiker(store.repo(), variants, item) {
+                Ok(()) => {
+                    let out = arsenal::weapon_collection(prefix, item).map_err(|e| e.to_string())?;
+                    let built = out.to_store().map_err(|e| e.to_string())?;
+                    let put = store.put_built(source, CONVERTER, &built).map_err(|e| e.to_string())?;
+                    step.items.add(&put);
+                    note_variant(variants, &out.key, &put);
+                    spiker = Some((item.clone(), out.key));
+                }
+                Err(why) => item_losses.push((item.clone(), format!("using the Halo 2 collection: {why}"))),
+            }
+        }
         Some(collections)
     };
     // A deployable has no Halo 2 tag to name: its placement names the collection the item step wrote
@@ -814,16 +902,7 @@ fn convert_and_enter<R: Read + Seek>(
         let Some(collections) = &collections else {
             return campaign_item(&objects.written, o);
         };
-        match rows.halo2(o) {
-            // The spike and firebomb pickups: the Halo 2 row is the plasma grenade, which a `halo2`
-            // build swaps the pickup's collection back to.
-            _ if rows.own_grenade(o) => collections.of(&o.key(Game::Halo3.prefix()), None),
-            Ok(h2) => collections.of(&h2, rows.halo2_variant(o)),
-            Err(why) => match rows.deployable(o) {
-                Some(_) => collections.of(&o.key(Game::Halo3.prefix()), None),
-                None => Err(why),
-            },
-        }
+        multiplayer_item(&rows, collections, spiker.as_ref(), o)
     };
     let placed = |o: &Object| {
         objects.placed.get(o).cloned().unwrap_or_else(|| Err("the object step did not reach it".into()))
@@ -1123,7 +1202,7 @@ fn convert_and_enter<R: Read + Seek>(
     let (lines, halo1_misses) = if inputs.campaign.is_some() {
         (Vec::new(), Vec::new())
     } else {
-        item_rows(&rows, &src)
+        placement_rows(&rows, &src, spiker.as_ref().map(|(item, _)| item))
     };
     step.rows = lines;
     let mut merged: BTreeMap<TagKey, Vec<String>> = BTreeMap::new();
@@ -1152,10 +1231,8 @@ fn convert_and_enter<R: Read + Seek>(
     for (k, why) in &objects.losses {
         note(k.clone(), why.clone());
     }
-    // The items: no level reaches them but a halo3 build, so their losses
-    // go under the scenario's `items` key, each naming the tag; an item
-    // that did not convert is an error under its own key (its sandbox row
-    // is then unavailable, and named so).
+    // Keep losses on converted items under the scenario's items key.
+    // Failed exports carry an error under the unavailable item's own key.
     let items = items_key(&path);
     for (k, why) in item_losses {
         lost.push((k.clone(), why.clone()));
@@ -1478,7 +1555,17 @@ fn item_step<R: Read + Seek>(
             Ok(())
         });
         match result {
-            Ok(()) => step.items_converted += 1,
+            Ok(()) => {
+                if role == "weapon.spiker"
+                    && inputs.campaign.is_none()
+                    && src.placements.iter().filter_map(|p| p.object.as_ref())
+                        .chain(src.profiles.iter().flat_map(|p| p.primary.iter().chain(&p.secondary)))
+                        .any(|o| o.key(prefix) == *key)
+                {
+                    objects.spiker = Some(key.clone());
+                }
+                step.items_converted += 1;
+            }
             Err(why) => {
                 step.items_failed += 1;
                 losses.push((key.clone(), format!("role {role}: not converted: {why}")));
@@ -1705,6 +1792,8 @@ pub struct Objects {
     library_materials: BTreeSet<TagKey>,
     /// Every key put, with the bytes it was put as.
     pub written: BTreeMap<TagKey, Vec<u8>>,
+    /// A multiplayer pickup or starting Spiker this map exported successfully.
+    spiker: Option<TagKey>,
     /// What the converted chains leave out, by Halo 3 key.
     pub losses: Vec<(TagKey, String)>,
 }

@@ -53,6 +53,14 @@ pub(super) fn call(
     mut lent: Option<&mut crate::play::Play>,
     p: &P,
 ) -> Reply {
+    let components = match p.opt_str("components")? {
+        None => None,
+        Some(_) if window => return Err(err(code::REFUSED, "components requires a serve capture")),
+        Some(_) if p.has("menu") || p.has("chat") => return Err(err(code::INVALID_PARAMS, "choose components, menu or chat")),
+        Some("compact") => Some(crate::theme::Density::Compact),
+        Some("comfortable") => Some(crate::theme::Density::Comfortable),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "components must be compact or comfortable")),
+    };
     let menu = match p.opt_str("menu")? {
         None => None,
         Some(_) if window => return Err(err(code::REFUSED, "menu requires a serve capture")),
@@ -80,7 +88,11 @@ pub(super) fn call(
         Some(o) => PathBuf::from(o),
         None => studio_proto::output_dir().join("shell").join(format!(
             "{}_{}x{}@{}x.png",
-            super::tool_name(app.tool),
+            match components {
+                Some(crate::theme::Density::Compact) => "components-compact",
+                Some(crate::theme::Density::Comfortable) => "components-comfortable",
+                None => super::tool_name(app.tool),
+            },
             size[0],
             size[1],
             scale
@@ -101,6 +113,9 @@ pub(super) fn call(
         std::mem::swap(&mut h.studio.play.play, l);
     }
     let drawn = (|| -> Result<(), RpcError> {
+        if let Some(density) = components {
+            return h.components(density, frames, &out).map_err(|e| err(code::FAILED, format!("{e:#}")));
+        }
         // The Chat runs `rush open` in a PTY: real time passes between
         // frames so its view has painted before the last one.
         let chat_wait = p.opt_u64("chat")?.map(|ms| ms.clamp(100, 20_000));

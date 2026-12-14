@@ -195,6 +195,9 @@ impl Looks {
         files: &mut ResourceFiles,
         shader: TagId,
     ) -> Option<u32> {
+        if let Some(done) = self.read_store(map, files, shader) {
+            return done;
+        }
         let (template, bitmaps) = match live_models::shader_bitmaps(map, shader) {
             Ok(t) => t,
             Err(_) => {
@@ -215,6 +218,52 @@ impl Looks {
             *self.fallbacks.entry(own.to_string()).or_default() += 1;
         }
         look
+    }
+
+    /// A Halo 1 or Halo 3 store shader's look (`live_store_looks`): `None`
+    /// when the shader is neither (the Halo 2 readers go on), else the look
+    /// there is, if any.
+    fn read_store(
+        &mut self,
+        map: &mut MapReader,
+        files: &mut ResourceFiles,
+        shader: TagId,
+    ) -> Option<Option<u32>> {
+        use crate::live_store_looks::{Resolved, resolve};
+        let library = self
+            .library
+            .get_or_insert_with(|| ShaderLibrary::read(map).ok())
+            .as_ref()?;
+        match resolve(map, files, library, shader) {
+            Resolved::NotStore => None,
+            Resolved::NoPicture(why) => {
+                if let Some(why) = why {
+                    *self.fallbacks.entry(why).or_default() += 1;
+                }
+                Some(None)
+            }
+            Resolved::Picture { image, key, scale, mask } => {
+                let cutout = if mask { Cutout::Mask } else { Cutout::Opaque };
+                let texture = self
+                    .decoded
+                    .entry((key, cutout))
+                    .or_insert_with(|| {
+                        Some(Arc::new(Texture {
+                            bitmap: key,
+                            image: surface_image(image, cutout),
+                        }))
+                    })
+                    .clone()?;
+                Some(Some(self.add(Look {
+                    shader: shader.0,
+                    name: shader_name(map, shader),
+                    cutout,
+                    texture,
+                    scale,
+                    plasma: None,
+                })))
+            }
+        }
     }
 
     fn read_solid(

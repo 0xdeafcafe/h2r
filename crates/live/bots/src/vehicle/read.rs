@@ -91,6 +91,7 @@ struct Definition {
     class: Class,
     alternate_fire: bool,
     hull: Option<[f32; 2]>,
+    gun: Option<crate::arms::Profile>,
     seats: Vec<Seat>,
 }
 
@@ -149,13 +150,57 @@ fn definition(
         }
     }
     let alternate_fire = class == Class::Fighter && fighter_secondary(m, vehi).unwrap_or(false);
-    let hull = mode.and_then(|mode| entry::hull(m, mode).ok().flatten());
+    // The collision model's box, then the render model's bounds; the tag's
+    // bounding radius only when neither reads (said once).
+    let hull = entry::collision_hull(m, vehi)
+        .ok()
+        .flatten()
+        .or_else(|| mode.and_then(|mode| entry::hull(m, mode).ok().flatten()))
+        .or_else(|| {
+            let hull = radius_hull(m.f32(vehi + OBJE_BOUNDING_RADIUS).ok()?)?;
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                eprintln!(
+                    "bots: a vehicle's collision and model bounds do not read; its size is a guess from its bounding radius"
+                );
+            });
+            Some(hull)
+        });
+    let gun = vehicle_gun(m, vehi);
     Ok(Some(Definition {
         class,
         alternate_fire,
         hull,
+        gun,
         seats,
     }))
+}
+
+/// `vehi` (`obje`) `+4`: the bounding radius (`f32`, world units).
+pub const OBJE_BOUNDING_RADIUS: u32 = 0x4;
+
+/// The clearance a tag's bounding radius implies, the last resort for a
+/// vehicle whose collision and model bounds do not read (a converted Halo 1 or Halo 3 vehicle's own
+/// size, rather than a Halo 2 constant for its class): the half-width and
+/// the height, `None` when the radius is not a believable one.
+pub fn radius_hull(radius: f32) -> Option<[f32; 2]> {
+    (radius.is_finite() && (0.3..=12.0).contains(&radius))
+        .then(|| [(radius * 0.6).clamp(0.15, 7.0), (radius * 0.7).clamp(0.2, 8.0)])
+}
+
+/// The handling of the vehicle's own first weapon (the unit's weapons block
+/// at `+0x1c0`): its projectile's speed and reach, which the gunner leads
+/// and ranges by. `None` when the vehicle carries none or it does not read.
+fn vehicle_gun(m: &dyn GuestMemory, vehi: u32) -> Option<crate::arms::Profile> {
+    if m.i32(vehi + 0x1c0).ok()? < 1 {
+        return None;
+    }
+    let block = m.u32(vehi + 0x1c4).ok()?;
+    if block == 0 {
+        return None;
+    }
+    let weapon = entry::reference(m, block + 4, *b"weap").ok()??;
+    crate::arms::WeaponDef::profile(m, weapon).ok()
 }
 
 /// The fighter uses the secondary fire input when its weapon has a second
@@ -424,6 +469,7 @@ fn sight_into(
             class,
             alternate_fire,
             hull,
+            gun,
             seats,
         }) = definition(m, def, body, [position, forward, up], buffers)
             .ok()
@@ -452,6 +498,7 @@ fn sight_into(
             health,
             alternate_fire,
             hull,
+            gun,
             on,
             seats,
         });

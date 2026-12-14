@@ -75,6 +75,8 @@ pub struct Fonts {
     /// glyphs at sizes other than 13 through `push_font_with_size`; its
     /// line is the glyph's em box, so a glyph centres in its row.
     pub icons: FontId,
+    /// Three platform marks, kept out of the general UI icon range.
+    pub device_marks: FontId,
     /// JetBrains Mono at [`CODE_SIZE`], for code in the script editor and
     /// the log.
     pub code: FontId,
@@ -199,6 +201,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE)]);
     let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE)]);
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
+    let device_marks = atlas.add_font(&[source(include_bytes!("../assets/fonts/device-marks.ttf"), 18.)]);
     let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
     let mut terminal = vec![source(MONO, TERMINAL_SIZE)];
     terminal.extend(terminal_symbols(TERMINAL_SIZE));
@@ -215,6 +218,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
         caption,
         title,
         hero,
+        device_marks,
         icons,
         code,
     }
@@ -1893,19 +1897,32 @@ pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
     tab_button(ui, label, selected, false, None)
 }
 
-fn tab_colours(document: bool, selected: bool, hovered: bool, held: bool) -> ([f32; 4], [f32; 4]) {
-    if document && selected {
-        // A raised neutral tab and full ink; the accent is the rule under it.
-        (control_fill(true, hovered, held), TEXT)
-    } else {
-        let text = if selected || hovered || held { TEXT } else { DIM };
-        (control_fill(selected, hovered, held), text)
-    }
+fn tab_ink(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
+    if selected || hovered || held { TEXT } else { DIM }
 }
 
-/// A selected document is a raised neutral tab with an accent rule under it.
+/// Navigation has one persistent mark. Filled selection belongs to tools
+/// and list rows, where the hit area itself is the selected item.
+pub(crate) fn tab_face(ui: &Ui, selected: bool, hovered: bool, held: bool) -> [f32; 4] {
+    let [x, y] = ui.item_rect_min();
+    let [right, bottom] = ui.item_rect_max();
+    let dl = paint();
+    if hovered || held {
+        dl.add_rect([x, y], [right, bottom], ink(control_fill(false, hovered, held)))
+            .rounding(CONTROL_R)
+            .filled(true)
+            .build();
+    }
+    if selected {
+        dl.add_rect([x + 2.0, bottom - 2.0], [right - 2.0, bottom], ink(ACCENT))
+            .filled(true)
+            .build();
+    }
+    tab_ink(selected, hovered, held)
+}
+
 pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
-    tab_with_underline(ui, label, selected, document, glyph, DIM)
+    tab_with_underline(ui, label, selected, document, glyph)
 }
 
 /// A tab's width for `text` and its glyph: what [`tab_button`] takes.
@@ -1919,19 +1936,13 @@ fn tab_metrics(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> (f32, f3
     (width, glyph_width)
 }
 
-fn tab_with_underline(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>, underline: [f32; 4]) -> bool {
+fn tab_with_underline(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
     let text = shown(label);
     let (width, glyph_width) = tab_metrics(ui, text, glyph);
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     let [x, y] = ui.item_rect_min();
+    let colour = tab_face(ui, selected, hovered, held);
     let dl = paint();
-    let (fill, colour) = tab_colours(document, selected, hovered, held);
-    if selected || hovered || held {
-        dl.add_rect([x, y], [x + width, y + control_h()], ink(fill))
-            .rounding(CONTROL_R)
-            .filled(true)
-            .build();
-    }
     // The selected tab's text is Medium, centred in the width the body
     // face measured, so a tab keeps its place when it is picked.
     let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
@@ -1941,13 +1952,8 @@ fn tab_with_underline(ui: &Ui, label: &str, selected: bool, document: bool, glyp
         dl.add_text([tx, text_top(ui, y, control_h())], ink(ink_colour), shape);
     }
     dl.add_text([tx + glyph_width, text_top(ui, y, control_h())], ink(colour), text);
-    if selected && !document {
-        dl.add_rect([tx, y + control_h() - 2.0], [tx + glyph_width + mw, y + control_h()], ink(underline))
-            .filled(true)
-            .build();
-    }
     if document && selected && keyboard_focus(ui) {
-        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(BG)).build();
+        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).build();
     } else {
         nav_ring(ui);
     }
@@ -1970,14 +1976,8 @@ pub(crate) fn document_tab_marked(
     let width = document_tab_marked_width(ui, text, glyph, chip);
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     let [x, y] = ui.item_rect_min();
+    let colour = tab_face(ui, selected, hovered, held);
     let dl = paint();
-    let (fill, colour) = tab_colours(true, selected, hovered, held);
-    if selected || hovered || held {
-        dl.add_rect([x, y], [x + width, y + control_h()], ink(fill))
-            .rounding(CONTROL_R)
-            .filled(true)
-            .build();
-    }
     let colour = if preview && !selected { FAINT } else { colour };
     let mut at = x + space().bar_control_pad;
     if let Some((shape, ink_colour)) = glyph {
@@ -2005,11 +2005,6 @@ pub(crate) fn document_tab_marked(
             .rounding(2.0)
             .build();
         caption_text(ui, &dl, [left + 4.0, top + (16.0 - CAPTION_SIZE) * 0.5], ink(colour), chip);
-    }
-    if selected {
-        dl.add_rect([x + 2.0, y + control_h() - 2.0], [x + width - 2.0, y + control_h()], ink(ACCENT))
-            .filled(true)
-            .build();
     }
     if selected && keyboard_focus(ui) {
         dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).build();
@@ -3720,7 +3715,15 @@ mod tests {
     }
 
     #[test]
-    fn commands_stay_neutral_and_the_current_document_reads_on_blue() {
+    fn tab_titles_brighten_on_selection_hover_or_press() {
+        assert_eq!(tab_ink(false, false, false), DIM);
+        assert_eq!(tab_ink(true, false, false), TEXT);
+        assert_eq!(tab_ink(false, true, false), TEXT);
+        assert_eq!(tab_ink(false, false, true), TEXT);
+    }
+
+    #[test]
+    fn command_surfaces_stay_neutral_until_selected() {
         assert_eq!(bytes(ACCENT), [150, 188, 242]);
         assert!(contrast(BG, ACCENT) >= 7.0);
         for (hovered, held, normal, selected) in [
@@ -3730,8 +3733,6 @@ mod tests {
         ] {
             assert_eq!(control_fill(false, hovered, held), normal);
             assert_eq!(button_ink(ButtonKind::Primary, hovered, held), TEXT);
-            assert_eq!(tab_colours(true, true, hovered, held), (selected, TEXT));
-            assert_eq!(tab_colours(false, true, hovered, held), (selected, TEXT));
             assert_eq!(control_fill(true, hovered, held), selected);
         }
     }

@@ -82,12 +82,12 @@ static void place_ahead(const XrPosef *head, float pos[3], float quat[4], float 
 }
 
 int ui_init(XrSession session) {
-    if (surface_make(&g_panel, session, UI_PANEL_W, UI_PANEL_H) ||
+    if (surface_make(&g_panel, session, UI_PANEL_PX, UI_PANEL_PX) ||
         surface_make(&g_stats_surf, session, UI_STATS_W, UI_STATS_H)) {
         LOGE("ui: swapchains failed");
         return -1;
     }
-    LOGI("ui: panel %dx%d, stats %dx%d", UI_PANEL_W, UI_PANEL_H, UI_STATS_W, UI_STATS_H);
+    LOGI("ui: panel %dx%d, stats %dx%d", UI_PANEL_PX, UI_PANEL_PX, UI_STATS_W, UI_STATS_H);
     return 0;
 }
 
@@ -190,7 +190,7 @@ void ui_frame(const struct ui_frame_in *in) {
     }
 
     // The menu: Menu's tap opens and closes it. The tap is the app's, never the game's.
-    bool tap = (pad->edge & PAD_START) != 0 || (g_menu.open && (pad->edge & PAD_B)); // B is BACK
+    bool tap = (pad->edge & PAD_START) != 0;
     bool trig[2] = {pad->lt > 0.6f, pad->rt > 0.6f};
     bool was_open = g_menu.open;
     bool on[2] = {false, false};
@@ -204,7 +204,7 @@ void ui_frame(const struct ui_frame_in *in) {
             if (hand->ok != 3)
                 continue;
             tracked[h] = true;
-            xm_panel_ray(hand->aim_p, hand->aim_q, g_pos, g_quat, UI_PANEL_M_W, UI_PANEL_M_H,
+            xm_panel_ray(hand->aim_p, hand->aim_q, g_pos, g_quat, UI_PANEL_M, UI_PANEL_M,
                          ray[h][0], ray[h][1], ray[h][2], &on[h], uv[h]);
         }
     }
@@ -222,7 +222,7 @@ void ui_frame(const struct ui_frame_in *in) {
         mi.on_panel = true;
         mi.u = uv[hand][0];
         mi.v = uv[hand][1];
-        mi.trigger = trig[hand] || (pad->b & PAD_A); // A is SELECT
+        mi.trigger = trig[hand];
     }
     g_cursor = hand >= 0 && g_menu.open;
     g_cursor_u = mi.u;
@@ -292,7 +292,7 @@ static struct ui_status status_now(void) {
 /// Redraws the panel's bitmap when what it shows has changed.
 static void panel_refresh(bool menu) {
     struct ui_status s = status_now();
-    int cu = (int)(g_cursor_u * UI_PANEL_W), cv = (int)(g_cursor_v * UI_PANEL_H);
+    int cu = (int)(g_cursor_u * UI_PANEL_PX), cv = (int)(g_cursor_v * UI_PANEL_PX);
     bool cursor = menu && g_cursor;
     unsigned age_s = menu ? 0 : s.age_s;
     if (g_drawn.visible_menu == menu && !memcmp(&g_drawn.menu, &g_menu, sizeof g_menu) &&
@@ -338,10 +338,10 @@ uint32_t ui_layers(const XrCompositionLayerBaseHeader **out, uint32_t cap, XrSpa
                 .space = local,
                 .eyeVisibility = XR_EYE_VISIBILITY_BOTH,
                 .subImage = {.swapchain = g_panel.sc,
-                             .imageRect = {{0, 0}, {UI_PANEL_W, UI_PANEL_H}},
+                             .imageRect = {{0, 0}, {UI_PANEL_PX, UI_PANEL_PX}},
                              .imageArrayIndex = 0},
                 .pose = {{q[0], q[1], q[2], q[3]}, {p[0], p[1], p[2]}},
-                .size = {UI_PANEL_M_W, UI_PANEL_M_H},
+                .size = {UI_PANEL_M, UI_PANEL_M},
             };
             out[n++] = (XrCompositionLayerBaseHeader *)&g_panel_layer;
         }

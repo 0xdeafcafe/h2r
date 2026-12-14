@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Game Types**, **Maps** or [**Device builds**](home.md#device-builds).
+Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, **Rules**, **Maps** or [**Device builds**](home.md#device-builds).
 
 Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Workspace → Home** brings the page forward while the map and its edits remain open.
 
@@ -300,9 +300,10 @@ as its cards need, up to 80 % of the window, then scrolls.
 The scenario viewport frames the open map and takes the full height of its pane.
 The initial split gives it 75 percent of the editing width.
 
-Select, Move and Rotate stay together on the toolbar. As space shrinks,
-Find placements and BSPs move into **More**, then the three tools switch
-to icons. If the icons no longer fit, all three move into **More**.
+Select, Move and Rotate share one group of square icon buttons. Scale,
+Add placement, Axes and Ground appear as space allows. **More** holds
+the tools that do not fit, including the whole transform group when
+necessary. Camera, View and More stay together on the right.
 The menus at the right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
 `ui/layers.rs`):
 
@@ -492,6 +493,7 @@ without editable geometry expose their tag fields.
 
 The viewport status line shows the pointer's world hit, camera coordinates,
 fly speed, selection count and viewport dimensions. An absent hit shows a dash.
+Narrow viewports omit whole fields. Hover over the line for all readings.
 **Placement tool** and the toolbar options share the same settings.
 
 Open **BSPs → Draw BSP switch volume…** and draw the trigger in the viewport.

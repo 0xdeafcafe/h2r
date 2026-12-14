@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::ai::{
     convert::{Options, Plan},
     h1::{Encounter, H1Ai, PlatoonTrigger, Squad},
-    h2::{AreaRef, Order},
+    h2::Order,
+    order_areas,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -541,14 +542,14 @@ pub fn install_automatic_destinations(
             let host = hosts.get(&encounter).copied();
             let orders = if id.is_none() {
                 let mut order = |posture: usize| -> crate::ai::Result<u16> {
-                    let mask = squad.groups[posture * 3];
-                    let key = (encounter, mask, masks[posture]);
+                    let groups = order_areas::masks(squad, posture == 1);
+                    let key = (encounter, groups);
                     if let Some(&existing) = orders.get(&key) {
                         return Ok(existing);
                     }
-                    let index = order_from_mask(
-                        plan, opts, encounter, mask,
-                        format!("h1_auto_{encounter}_{mask:x}_{:x}", masks[posture]),
+                    let index = order_from_masks(
+                        plan, opts, encounter, groups,
+                        format!("h1_auto_{encounter}_{}", orders.len()),
                     )?;
                     orders.insert(key, index);
                     Ok(index)
@@ -818,61 +819,24 @@ fn build_order(
     {
         return Ok(index);
     }
-    let mask = if operation == Operation::Defend {
-        source.groups[3]
-    } else {
-        source.attacking()
-    };
-    let mode = if operation == Operation::Defend { "defend" } else { "attack" };
-    order_from_mask(plan, opts, encounter, mask, format!("h1_{mode}_{squad}"))
+    let defending = operation == Operation::Defend;
+    let mode = if defending { "defend" } else { "attack" };
+    order_from_masks(
+        plan, opts, encounter, order_areas::masks(source, defending), format!("h1_{mode}_{squad}"),
+    )
 }
 
-fn order_from_mask(
+fn order_from_masks(
     plan: &mut Plan,
     opts: &Options,
     encounter: u16,
-    mask: u32,
+    groups: [u32; 4],
     name: String,
 ) -> crate::ai::Result<u16> {
-    let zone = &plan.ai.zones[usize::from(encounter)];
-    let mut primary_areas = Vec::new();
-    for (index, area) in zone.areas.iter().enumerate() {
-        let Some(letter) = area
-            .name
-            .as_bytes()
-            .first()
-            .and_then(|l| l.checked_sub(b'a'))
-        else {
-            continue;
-        };
-        if letter < 26 && mask & (1 << letter) != 0 {
-            primary_areas.push(AreaRef {
-                kind: opts.area_kind,
-                zone: encounter as i16,
-                area: index as i16,
-            });
-        }
-    }
-    if primary_areas.is_empty() {
-        primary_areas.extend((0..zone.areas.len()).map(|i| AreaRef {
-            kind: opts.area_kind,
-            zone: encounter as i16,
-            area: i as i16,
-        }));
-    }
-    push_order(plan, Order {
-        name,
-        style: opts.order_style,
-        flags: 0,
-        force_combat_status: 0,
-        entry_script: String::new(),
-        entry_script_index: -1,
-        follow_squad: -1,
-        follow_radius: 0.0,
-        primary_areas,
-        secondary_areas: Vec::new(),
-        endings: 0,
-    })
+    let order = plan.choices.order(
+        name, plan.ai.orders.len(), encounter as i16, &plan.ai.zones[usize::from(encounter)], opts, groups,
+    );
+    push_order(plan, order)
 }
 
 fn push_order(plan: &mut Plan, order: Order) -> crate::ai::Result<u16> {
@@ -941,6 +905,7 @@ fn follow_actions(
             }
             order.follow_radius = radius;
             let index = push_order(plan, order)?;
+            plan.choices.copy(base, index);
             orders.insert((squad, request.operation, target), index);
             index
         };

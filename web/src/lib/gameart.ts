@@ -5,7 +5,7 @@
 
 import clankerKernel from "./clanker-kernel.json";
 import { titleCase } from "./format";
-import { parseMapFiles } from "../map/views";
+import { parseMapFiles, stemCandidates } from "../map/views";
 import { parseModels, type PlayerModels } from "../viewer/models";
 
 export interface GameArtImage { file: string; width: number; height: number }
@@ -122,24 +122,26 @@ export interface MapNameSources {
   maps?: Record<string, { name?: string }> | null;
 }
 
-/** The stem a map's names and art are keyed by. A converted Halo 1 map is
- *  keyed `h1_<map>`; when a game reports Halo 1's bare name ("bloodgulch")
- *  and nothing knows that stem, the `h1_` entry the manifest has stands in.
- *  A stem the server knows as itself (Halo 2's "beavercreek") stays. */
+/** The stem a map's names and art are keyed by: the first of the map's
+ *  candidate stems (map/views.ts `stemCandidates`) the server knows, so
+ *  Halo 1's bare "bloodgulch" finds `h1_bloodgulch` or `halo1_bloodgulch`
+ *  and Halo 3's bare "guardian" finds `halo3_guardian`. A stem the server
+ *  knows as itself (Halo 2's "beavercreek") stays. */
 export function resolveMapStem(stem: string, src: MapNameSources, hasArt: (stem: string) => boolean = () => false): string {
-  if (!stem || src.names.has(stem) || src.maps?.[stem] || hasArt(stem)) return stem;
-  const h1 = "h1_" + stem;
-  return !stem.startsWith("h1_") && (src.maps?.[h1] || hasArt(h1)) ? h1 : stem;
+  if (!stem) return stem;
+  const known = (s: string) => src.names.has(s) || !!src.maps?.[s] || hasArt(s);
+  return stemCandidates(stem).find(known) ?? stem;
 }
 
 /** A map's display name, first match wins: the disc catalog's name, the
  *  art manifest's name (converted Halo 1 maps), else the stem title-cased
- *  without a campaign level's ordering prefix ("01b_") or Halo 1's `h1_`. */
+ *  without a campaign level's ordering prefix ("01b_") or another game's
+ *  (`h1_`, `halo1_`, `halo3_`). */
 export function mapDisplayName(stem: string, src: MapNameSources, hasArt?: (stem: string) => boolean): string {
   const s = resolveMapStem(stem, src, hasArt);
   const known = src.names.get(s) ?? src.maps?.[s]?.name;
   if (known) return known;
-  return titleCase(s.replace(/^(\d{1,2}[a-z]?|h1)_(?=.)/, ""));
+  return titleCase(s.replace(/^(\d{1,2}[a-z]?|h1|halo[13])_(?=.)/, ""));
 }
 
 // ---- keys ----

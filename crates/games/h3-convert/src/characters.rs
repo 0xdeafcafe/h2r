@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1_store::Refs;
-use h3_map::biped::{Biped, DamageInformation, InstantResponse};
+use h3_map::biped::{Biped, DamageInformation, InstantResponse, ModelTarget};
 use h3_map::resource::MapSet;
 use h3_map::{FourCc, TagId as H3Id};
 use h1_assets::models::h1 as h1m;
@@ -446,6 +446,38 @@ pub const CHIEF: Player = Player {
     halo2_template: r"objects\characters\masterchief\masterchief",
     ..SPARTAN
 };
+
+/// The Arbiter's player body in a co-op campaign seat: the player biped
+/// `dervish`, not the AI Arbiter's `dervish_ai`.
+pub const ARBITER_SEAT_BIPED: &str = r"objects\characters\dervish\dervish";
+
+/// The body a retail Halo 3 co-op seat plays, as its biped tag path under the
+/// import prefix: seat 0 the Chief, seat 1 the Arbiter, seats 2 and 3 the
+/// Elites (N'tho and Usze). A seat past the fourth plays an Elite.
+pub fn h3_coop_seat_body(seat: usize) -> &'static str {
+    match seat {
+        0 => CHIEF.biped,
+        1 => ARBITER_SEAT_BIPED,
+        _ => ELITE.biped,
+    }
+}
+
+/// The tag key a seat's biped has in the store and so in the loaded map's
+/// tag names: its path under the Halo 3 import prefix.
+pub fn h3_coop_seat_key(seat: usize) -> String {
+    format!("{}{}", h1_store::key::Game::Halo3.prefix(), h3_coop_seat_body(seat))
+}
+
+/// The role a start's `campaign_player_type` (0 Chief, 1 Arbiter, 4 Elite)
+/// plays; `None` for any other value.
+pub fn coop_seat_role(player_type: u16) -> Option<&'static str> {
+    match player_type {
+        0 => Some("chief"),
+        1 => Some("arbiter"),
+        4 => Some("elite"),
+        _ => None,
+    }
+}
 
 /// The multiplayer Elite (V: every multiplayer map on the disc holds
 /// these, scripts/h3-sandbox-inventory.py): `mp_elite`, its hands and body
@@ -978,6 +1010,9 @@ pub fn convert_character<R: Read + Seek>(
         }
         None => DamageMaterials::default(),
     };
+    let targets = h3_map::biped::read_model_targets(&mut set.main, hlmt)?;
+    let target_markers: Vec<String> = targets.iter().map(|t| set.main.string_id(t.marker).unwrap_or("").to_owned()).collect();
+    let model_markers: Vec<String> = m.markers.iter().map(|g| g.name.clone()).collect();
     let mut damage_losses = Vec::new();
     let variants = match character {
         Character::Player(_) => Vec::new(),
@@ -1010,6 +1045,7 @@ pub fn convert_character<R: Read + Seek>(
             if let Some(i) = &info {
                 damage_losses = damage_information(r, i, &section_names, &damage_materials, &|sid| set.main.string_id(sid).unwrap_or("").to_owned())?;
             }
+            damage_losses.extend(model_targets(r, &targets, &target_markers, &model_markers, section_names.len())?);
             let looks = match character {
                 Character::Player(p) => shield_looks(p),
                 Character::Actor { halo2_template: r"objects\characters\dervish\dervish" | r"objects\characters\elite\elite", .. } => Some(&ELITE_LOOKS),
@@ -1323,6 +1359,64 @@ pub fn biped_numbers(r: &mut Record, b: &Biped) -> Result<Vec<String>> {
         "dead sphere, pill and sphere shapes and autoaim: Halo 2's player's stay; Halo 3's pills are the collision step's"
             .to_owned(),
     );
+    Ok(losses)
+}
+
+/// Halo 3's target `lock_on_flags` bits Halo 2's `targets.flags` names:
+/// human tracking, plasma tracking, headshot, vulnerable, always plasma
+/// tracking (bits 0 to 4, the same order in both).
+pub const TARGET_FLAGS_RETAIL: u32 = 0x1f;
+
+/// A model's aim-assist targets in Halo 2's `hlmt +0x68` block
+/// (`targets`, `0x1c` each), which Halo 2's target search (`0x1a5d18`) and
+/// shot aim (`0x1a6ca3`) read and resolve by marker: without one, a unit
+/// has no point for the red reticle, the sticky pull or the shot bend, and
+/// no weapon's cone finds it. Each of Halo 3's (`markers` names them, in
+/// order) becomes one: marker, `size` as the radius, `cone_angle`,
+/// `targeting_relevance` as the weight, the lock-on flags
+/// ([`TARGET_FLAGS_RETAIL`]) and distance. A damage section index is kept
+/// when the model has that section (`sections`), else -1. The variant index
+/// is -1 (the target serves every variant): converted variants are not in
+/// Halo 3's order. A target whose marker the converted model lacks is left
+/// out, as Halo 2's lookup could not place it. Returns the losses.
+pub fn model_targets(
+    r: &mut Record,
+    targets: &[ModelTarget],
+    markers: &[String],
+    model_markers: &[String],
+    sections: usize,
+) -> Result<Vec<String>> {
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).expect("a Halo 2 definition");
+    let td = d.child("targets").expect("hlmt targets");
+    let put = |r: &mut Record, path: &str, v: Val| r.set(path, v).map_err(|e| invalid(format!("hlmt targets {path}: {e}")));
+    let mut losses = Vec::new();
+    let mut out = Vec::new();
+    for (t, name) in targets.iter().zip(markers) {
+        if !model_markers.iter().any(|m| m == name) {
+            losses.push(format!("aim target on marker {name:?}: the converted model has no such marker"));
+            continue;
+        }
+        if t.lock_on_flags & !TARGET_FLAGS_RETAIL != 0 {
+            losses.push(format!("aim target {name:?}: lock-on flags {:#x} have no Halo 2 bit", t.lock_on_flags & !TARGET_FLAGS_RETAIL));
+        }
+        if t.variant_index >= 0 {
+            losses.push(format!("aim target {name:?}: Halo 3's variant {} is not kept, the target serves every variant", t.variant_index));
+        }
+        let mut e = defs::default_record(td);
+        put(&mut e, "marker", Val::text(name))?;
+        put(&mut e, "radius", Val::Float(t.size))?;
+        put(&mut e, "cone_angle", Val::Float(t.cone_angle))?;
+        let section = if usize::try_from(t.damage_section_index).is_ok_and(|i| i < sections) { t.damage_section_index } else { -1 };
+        put(&mut e, "damage_section_index", Val::Int(section))?;
+        put(&mut e, "variant_index", Val::Int(-1))?;
+        put(&mut e, "weight", Val::Float(t.targeting_relevance))?;
+        put(&mut e, "flags", Val::Int(i64::from(t.lock_on_flags & TARGET_FLAGS_RETAIL)))?;
+        put(&mut e, "lock_on_distance", Val::Float(t.lock_on_distance))?;
+        out.push(e);
+    }
+    if !out.is_empty() {
+        r.set("targets", Val::Block(out)).map_err(|e| invalid(format!("hlmt targets: {e}")))?;
+    }
     Ok(losses)
 }
 

@@ -9,9 +9,10 @@
 //!
 //! | Part | What it holds |
 //! |---|---|
-//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
+//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `hud_role`, `no_zoom_hud`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
+//! | `weapon_ports` | prefer a generated weapon or another sandbox's installed role over a local alias |
 //! | `weapon_list` | player alternatives for AI roles, only in the multiplayer globals' weapon list |
 //! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms (its HUD is the role ladder's, [`crate::facets`]), and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
@@ -20,6 +21,7 @@
 //! | `damage` | (optionally) the globals sheet (`matg`) whose damage table a build merges into its globals' damage table ([`crate::sandbox_globals::merge_damage_table`]) |
 //! | `player_globals` | (optionally) the globals sheet (`matg`) whose engine extension a build copies into its globals and marks as that game's ([`crate::sandbox_globals::copy_extension`]); the sandbox is not offered while the store lacks it |
 //! | `homes` | (optionally) per facet of the catalogue, the models this sandbox's objects carry that facet for, when more than the sandbox's own ([`crate::facets`]) |
+//! | `zoom_donors` | (optionally) weapon roles, most preferred first, whose HUD gives the zoom pieces a zooming weapon of another game lacks, among those that fit its zoom equally ([`crate::sandbox_zoom_hud`]); a role's row may say `no_zoom_hud: true` |
 //! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
@@ -125,7 +127,11 @@ struct Doc {
     #[serde(default)]
     donors: BTreeMap<String, String>,
     #[serde(default)]
+    zoom_donors: Vec<String>,
+    #[serde(default)]
     roles: IndexMap<String, RowDoc>,
+    #[serde(default)]
+    weapon_ports: BTreeMap<String, WeaponPort>,
     #[serde(default)]
     characters: IndexMap<String, CharDoc>,
     #[serde(default)]
@@ -192,9 +198,24 @@ struct PickDoc {
     #[serde(default)]
     precision: Option<String>,
     #[serde(default)]
+    hud_role: Option<String>,
+    /// A zooming weapon that opts out of the zoom HUD it would otherwise
+    /// be given ([`Pick::no_zoom_hud`]).
+    #[serde(default)]
+    no_zoom_hud: bool,
+    #[serde(default)]
     variant: Option<String>,
     #[serde(default)]
     also: Vec<String>,
+}
+
+/// A preference over a local weapon alias. A port names either an
+/// installed sandbox's native role or a generated weapon in this package.
+#[derive(Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum WeaponPort {
+    Source { from: String },
+    Local { path: String },
 }
 
 #[derive(Deserialize)]
@@ -229,6 +250,11 @@ pub struct Pick {
     pub key: TagKey,
     /// The tag a precision variant uses instead (same group).
     pub precision: Option<TagKey>,
+    /// A more specific alias for this tag's panel if the HUD has a direct row.
+    pub hud_role: Option<String>,
+    /// The weapon zooms and its sandbox accepts a HUD with no zoom pieces:
+    /// the build does not fail for it ([`crate::sandbox_zoom_hud`]).
+    pub no_zoom_hud: bool,
     /// The variant name the placed object takes.
     pub variant: Option<String>,
     /// Other tags of this game that are this role when met as a source.
@@ -388,6 +414,8 @@ pub struct Sandbox {
     /// Additional unit keys used to recognise variants in the source game.
     pub character_units: BTreeMap<TagKey, String>,
     pub aliases: BTreeMap<String, String>,
+    /// Native weapon rows to borrow, by role and source sandbox.
+    pub weapon_sources: BTreeMap<String, String>,
     /// Role substitutions for variant starts in multiplayer globals. The
     /// same roles keep their original tags in the scenario and collections.
     pub weapon_list: BTreeMap<String, String>,
@@ -404,6 +432,10 @@ pub struct Sandbox {
     /// [`crate::facets`]): `player.multiplayer` gives a borrowed Elite this
     /// sandbox's player's HUD.
     pub donors: BTreeMap<String, String>,
+    /// Weapon roles, most preferred first, whose HUD gives zoom pieces to a
+    /// zooming weapon whose own HUD has none, when several fit its zoom
+    /// equally ([`crate::sandbox_zoom_hud`]).
+    pub zoom_donors: Vec<String>,
     /// A mixed sandbox's axes, each the id of a sandbox of the set
     /// ([`Resolved::compose`]); `None` for a sandbox file.
     pub axes: Option<Mix>,
@@ -474,9 +506,19 @@ impl Sandbox {
                 under(&format!("{row}.also"), &ak)?;
                 also.push(ak);
             }
+            if let Some(alias) = &p.hud_role
+                && (p.group != "weap"
+                    || !alias.starts_with("weapon.")
+                    || !row.starts_with("roles.weapon.")
+                    || doc.aliases.get(alias).map(String::as_str) != row.strip_prefix("roles."))
+            {
+                return Err(row_err(row, format!("hud_role {alias:?} must alias this weapon role")));
+            }
             Ok(Pick {
                 key: k,
                 precision,
+                hud_role: p.hud_role.clone(),
+                no_zoom_hud: p.no_zoom_hud,
                 variant: p.variant.clone(),
                 also,
             })
@@ -607,6 +649,32 @@ impl Sandbox {
                 return Err(row_err(&row, format!("{to:?} is not a role of this file")));
             }
         }
+        let mut weapon_sources = BTreeMap::new();
+        for (role, port) in &doc.weapon_ports {
+            let row = format!("weapon_ports.{role}");
+            let local = doc.aliases.get(role).and_then(|a| roles.get(a));
+            if !role.starts_with("weapon.")
+                || !matches!(local, Some(Row::Tag(p)) if p.key.group == FourCC(*b"weap"))
+            {
+                return Err(row_err(&row, "a port requires a local weapon alias".into()));
+            }
+            match port {
+                WeaponPort::Source { from } => {
+                    if from.trim().is_empty() || from == &doc.sandbox {
+                        return Err(row_err(&row, "expected another sandbox".into()));
+                    }
+                    weapon_sources.insert(role.clone(), from.clone());
+                }
+                WeaponPort::Local { path } => {
+                    let key = key(file, &row, "weap", path)?;
+                    under(&row, &key)?;
+                    roles.insert(role.clone(), Row::Tag(Pick {
+                        key, precision: None, hud_role: doc.aliases.get(role).cloned(),
+                        no_zoom_hud: false, variant: None, also: Vec::new(),
+                    }));
+                }
+            }
+        }
         for (from, to) in &doc.weapon_list {
             let row = format!("weapon_list.{from}");
             for role in [from, to] {
@@ -647,6 +715,14 @@ impl Sandbox {
                 return Err(row_err(&row, format!("{role:?} is not a role with a tag in this file")));
             }
         }
+        for role in &doc.zoom_donors {
+            let row = "zoom_donors".to_string();
+            if !role.starts_with("weapon.")
+                || !matches!(roles.get(role), Some(Row::Tag(p)) if p.key.group == FourCC(*b"weap"))
+            {
+                return Err(row_err(&row, format!("{role:?} is not a weapon role with a tag in this file")));
+            }
+        }
         Ok(Sandbox {
             file: file.into(),
             id: doc.sandbox,
@@ -671,11 +747,13 @@ impl Sandbox {
             characters,
             character_units,
             aliases: doc.aliases,
+            weapon_sources,
             weapon_list: doc.weapon_list,
             starting: doc.starting,
             keep: doc.keep,
             homes: doc.homes,
             donors: doc.donors,
+            zoom_donors: doc.zoom_donors,
             axes: None,
         })
     }
@@ -993,6 +1071,22 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
         }
         out.sandboxes.push(s);
     }
+    // Install preferences only after indexing native keys. A port never
+    // steals a source key or imports a second sandbox's fallback alias.
+    let mut ports = Vec::new();
+    for (i, s) in out.sandboxes.iter().enumerate() {
+        for (role, from) in &s.weapon_sources {
+            let Some(source) = out.plain(from) else { continue };
+            if let Some(Row::Tag(p)) = source.roles.get(role)
+                && p.key.group == FourCC(*b"weap")
+            {
+                ports.push((i, role.clone(), p.clone()));
+            }
+        }
+    }
+    for (i, role, pick) in ports {
+        out.sandboxes[i].roles.insert(role, Row::Tag(pick));
+    }
     Ok(out)
 }
 
@@ -1141,12 +1235,14 @@ impl Resolved {
             characters,
             character_units: cast.character_units.clone(),
             aliases,
+            weapon_sources: weapons.weapon_sources.clone(),
             weapon_list: weapons.weapon_list.clone(),
             starting,
             keep,
             // The ladder reads each axis's own sandbox (`crate::facets`).
             homes: BTreeMap::new(),
             donors: BTreeMap::new(),
+            zoom_donors: Vec::new(),
             axes: Some(mix.clone()),
         })
     }
@@ -1171,7 +1267,29 @@ impl Resolved {
                 out.push(g);
             }
         }
+        // Only the selected weapons bring their source store variants.
+        if let Some(weapons) = self.plain(&mix.weapons) {
+            for (role, source) in &weapons.weapon_sources {
+                if weapons.roles.contains_key(role)
+                    && let Some(game) = self.plain(source).and_then(Sandbox::store_game)
+                    && !out.contains(&game)
+                {
+                    out.push(game);
+                }
+            }
+        }
         out
+    }
+
+    /// Whether a build for `target` reads Halo 3 tags: its own prefix is
+    /// `halo3\`, or one of a mix's axes (or a selected weapon's source) is
+    /// Halo 3's. Such tags index the global materials past Halo 2's
+    /// (docs/games/h3/geometry.md, "Global materials"), whatever the level.
+    pub fn takes_halo3_tags(&self, target: &Sandbox) -> bool {
+        match &target.axes {
+            Some(mix) => self.games_of(mix).contains(&level_store::key::Game::Halo3),
+            None => target.store_game() == Some(level_store::key::Game::Halo3),
+        }
     }
 
     /// The role of a placed object's tag, in whichever file holds it.

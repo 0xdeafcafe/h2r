@@ -1420,3 +1420,122 @@ fn a_wall_standing_on_a_seam_or_a_ledge_is_not_walked_or_dropped_through() {
     assert!(kinds(&walled, 1, 0).is_empty());
     assert!(kinds(&walled, 1, 2).is_empty());
 }
+
+fn linked_under(quads: &[(f32, f32, f32, f32, f32)], profile: &crate::movement::MovementProfile) -> NavMesh {
+    let bsp = floors_bsp(quads);
+    let pf = generate(&bsp, 0, 0, &Options::default()).unwrap();
+    NavMesh::from_collision(
+        &pf,
+        &Build::for_profile(profile),
+        &Walls::default(),
+        Threads { count: 1, background: false },
+    )
+}
+
+#[test]
+fn the_jump_limits_follow_the_movement_profile() {
+    use crate::movement::MovementProfile;
+    let h2 = MovementProfile::default();
+    assert_eq!(Build::for_profile(&h2).max_gap, Build::default().max_gap);
+    assert_eq!(Build::for_profile(&h2).max_jump_up, Build::default().max_jump_up);
+    // A floatier jump (a lower gravity, a harder push) reaches further and
+    // higher; a weaker one less.
+    let high = MovementProfile::new(4.0, 0.77, 2.0);
+    let low = MovementProfile::new(2.2, 1.0, 2.0);
+    assert!(Build::for_profile(&high).max_gap > Build::default().max_gap);
+    assert!(Build::for_profile(&low).max_gap < Build::default().max_gap);
+    assert!(Build::for_profile(&high).max_jump_up > Build::default().max_jump_up);
+    assert!(Build::for_profile(&low).max_jump_up < Build::default().max_jump_up);
+    // The step and the drop are the body's, not the jump's.
+    assert_eq!(Build::for_profile(&high).step, Build::default().step);
+    assert_eq!(Build::for_profile(&high).max_drop, Build::default().max_drop);
+}
+
+#[test]
+fn a_gap_is_jumped_only_by_a_jump_that_clears_it() {
+    use crate::movement::MovementProfile;
+    let high = MovementProfile::new(4.0, 0.77, 2.0);
+    let low = MovementProfile::new(2.2, 1.0, 2.0);
+    // A gap of 1.0 is past Halo 2's reach (0.8) and inside the high jump's.
+    let wide = [(0.0, 0.0, 2.0, 2.0, 0.0), (3.0, 0.0, 5.0, 2.0, 0.0)];
+    assert!(kinds(&linked_under(&wide, &MovementProfile::default()), 0, 1).is_empty());
+    assert!(kinds(&linked_under(&wide, &high), 0, 1).contains(&Kind::Jump));
+    // A gap of 0.6 is Halo 2's and not the low jump's.
+    let narrow = [(0.0, 0.0, 2.0, 2.0, 0.0), (2.6, 0.0, 4.6, 2.0, 0.0)];
+    assert!(kinds(&linked_under(&narrow, &MovementProfile::default()), 0, 1).contains(&Kind::Jump));
+    assert!(kinds(&linked_under(&narrow, &low), 0, 1).is_empty());
+}
+
+#[test]
+fn a_ledge_is_jumped_onto_standing_only_by_a_jump_that_tops_it() {
+    use crate::movement::MovementProfile;
+    let high = MovementProfile::new(4.0, 0.77, 2.0);
+    let low = MovementProfile::new(2.2, 1.0, 2.0);
+    // 0.9 up is past Halo 2's jump and under the high one.
+    let tall = [(0.0, 0.0, 2.0, 2.0, 0.0), (2.0, 0.0, 3.0, 2.0, 0.9)];
+    assert!(!kinds(&linked_under(&tall, &MovementProfile::default()), 0, 1).contains(&Kind::Jump));
+    assert!(kinds(&linked_under(&tall, &high), 0, 1).contains(&Kind::Jump));
+    // 0.5 up is a standing jump for Halo 2 and not for the low one.
+    let sill = [(0.0, 0.0, 2.0, 2.0, 0.0), (2.0, 0.0, 2.3, 2.0, 0.5)];
+    assert!(kinds(&linked_under(&sill, &MovementProfile::default()), 0, 1).contains(&Kind::Jump));
+    assert!(!kinds(&linked_under(&sill, &low), 0, 1).contains(&Kind::Jump));
+}
+
+#[test]
+fn a_wide_vehicle_is_refused_a_narrow_passage_a_narrow_one_takes() {
+    let polys = vec![
+        floor_quad(0.0, 0.0, 0.0, 4.0, 4.0),
+        floor_quad(4.0, 1.6, 0.0, 2.0, 0.8),
+        floor_quad(6.0, 0.0, 0.0, 4.0, 4.0),
+        floor_quad(0.0, 4.0, 0.0, 10.0, 4.0),
+    ];
+    let edge = |from, to, a, b| Edge {
+        from,
+        to,
+        a,
+        b,
+        kind: Kind::Walk,
+    };
+    let nav = NavMesh::new(
+        polys,
+        vec![
+            edge(0, 1, [4.0, 1.6, 0.0], [4.0, 2.4, 0.0]),
+            edge(1, 2, [6.0, 1.6, 0.0], [6.0, 2.4, 0.0]),
+            edge(0, 3, [0.0, 4.0, 0.0], [4.0, 4.0, 0.0]),
+            edge(3, 2, [6.0, 4.0, 0.0], [10.0, 4.0, 0.0]),
+        ],
+    );
+    let m = crate::cache::MapData {
+        places: Default::default(),
+        nav,
+        walls: Walls::default(),
+    };
+    let (start, end) = ([2.0, 2.0, 0.0], [8.0, 2.0, 0.0]);
+    // A vehicle sized by its collision box (the model's half-width and
+    // height), as the reader gives it: 1.2 wide, or 0.15.
+    let sized = |hull: [f32; 2]| {
+        let mut v = crate::vehicle::Vehicle {
+            id: 1,
+            class: crate::vehicle::Class::Jeep,
+            position: start,
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            health: 1.0,
+            alternate_fire: false,
+            hull: None,
+            gun: None,
+            on: None,
+            seats: Vec::new(),
+        };
+        v.hull = Some(hull);
+        v.spec()
+    };
+    let (wide, narrow) = (sized([1.2, 1.4]), sized([0.15, 0.4]));
+    let path = |spec: crate::vehicle::Spec| {
+        VehiclePaths::default().vehicle_path(&m, 1, start, end, spec.half_width, spec.height)
+    };
+    // The wide one goes round by the open road, the narrow one straight
+    // through the gap.
+    assert_eq!(path(wide).unwrap(), [[2.0, 4.0, 0.0], [8.0, 4.0, 0.0], end]);
+    assert_ne!(path(narrow), path(wide));
+}

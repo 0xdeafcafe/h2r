@@ -99,13 +99,23 @@ cd web && bun install && bun run dev
 
 Then open http://localhost:5174/couch. `bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out shots` boots it in Chrome and reports how far it got. The [browser guide](docs/apps/h2-web/web-play.md) has the rest.
 
+### Windows
+
+Download `h2recomp-windows-x64.zip` from the rolling [`windows-latest` release](https://github.com/0xdeafcafe/h2r/releases/tag/windows-latest) and unzip it. It needs Windows 10 version 1803 or later and a DirectX 12 GPU, and nothing else installed.
+
+```bat
+h2.exe play "D:\Games\Halo 2.iso"
+```
+
+The first start builds the game from your disc, which takes a few minutes. Booting a disc through to the menu on a real PC is still unverified; [the Windows page](docs/apps/app/windows.md) says what is checked, and how to build from source.
+
 ## Platforms
 
 | Target | What runs |
 |---|---|
 | [macOS](#macos-on-apple-silicon) and [Linux](#linux-and-steamos) | Native desktop game. The Mac renderer uses Metal. |
 | [SteamOS](docs/apps/app/steamos.md) | A Steam Machine boots to the main menu. Steam Deck is untested. |
-| [Windows](docs/apps/app/windows.md) | x64 desktop build. Booting from disc on a PC still needs verification. |
+| [Windows](#windows) | x64 desktop build, as a zip. Booting from disc on a PC still needs verification. |
 | [iPhone and iPad](docs/apps/h2host/ios.md) | iOS 17+, touch or controller. Load the disc from Files or bundle it. |
 | [Apple TV](docs/apps/h2host/tvos.md) | Controller and remote support, full disc or separate ISO. Performance is experimental. |
 | [Xbox Series X](docs/apps/uwp-host/xbox.md) | The Developer Mode app draws frames during boot. Controllers and levels are unverified. |
@@ -161,8 +171,10 @@ A game type can turn the clock on with `day_night = true` in its [settings block
 
 Open Outskirts, pick a Warthog and have a poke around. From the vehicle you can get to its model, from there to the shader on the tyres and from there to the bitmap. Turn on **World beside** and you can see what your edit looks like on the Warthog, in the level, as you make it. Press **P** to [play from the camera](docs/apps/studio/editor-play.md#edit-and-play). Press it again to go back to editing.
 
+With both programs installed together, run `h2 studio`. From a checkout, build and launch them together.
+
 ```sh
-cargo run --release -p studio -- --disc disc/halo2.iso
+cargo run --release -p cli --bin h2 -- studio --disc disc/halo2.iso
 ```
 
 ![Studio’s Motion editor showing the Warthog from Outskirts, its suspension rig and the scenario’s tags](docs/images/readme/studio.png)

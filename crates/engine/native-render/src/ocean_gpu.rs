@@ -25,7 +25,7 @@
 //! Fresnel term of the angle the fragment is seen at, its eye ray taken
 //! from the view's rows ([`fresnel_block`]) at binding 3 of group 0
 //! (docs/engine/native-render/post/graphics-options.md, "The ocean's
-//! Fresnel"). Retail and Planar draw the retail program.
+//! Fresnel"). Planar uses the projected mirror with retail weights.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -204,7 +204,17 @@ pub fn reflection_stages(imp: &ResolvedImplementation) -> u8 {
 pub fn fresnel_block(view: &ViewInputs) -> shaders::psh::water_fresnel::Block {
     let c = &view.constants;
     let eye = shaders::psh::water_fresnel::eye_rows(c[0], c[1], c[3], c[10], c[11], view.guest_size, view.size);
-    shaders::psh::water_fresnel::Block::water(eye)
+    let mut block = shaders::psh::water_fresnel::Block::water(eye);
+    if block.on {
+        // Undo the main view's viewport, including split-screen origin.
+        // Target 0x15 uses the full reflected window for each eye.
+        for (i, (guest, host)) in [(view.guest_size.0, view.size.0), (view.guest_size.1, view.size.1)].into_iter().enumerate() {
+            let span = 2.0 * c[10][i].abs();
+            block.uv[i] = guest as f32 / host as f32 / span;
+            block.uv[i + 2] = 0.5 - (c[11][i] - crate::program::PIXEL_CENTRE) / span;
+        }
+    }
+    block
 }
 
 /// One draw's inputs.
@@ -377,6 +387,8 @@ pub struct OceanDraw<'a> {
     /// The Reflections row is Full: the draw takes
     /// [`OceanProgram::full`] where the pass has it.
     pub fresnel: bool,
+    /// Planar uses the projected mirror with the original combiner weights.
+    pub planar: bool,
 }
 
 /// One program of the set: its pipelines per attachment formats and its
@@ -391,9 +403,9 @@ struct Variant {
 /// buffers, the bitmap stages, and the grid last uploaded.
 pub struct OceanSet {
     program: Arc<OceanProgram>,
-    /// The retail program, which Retail and Planar draw.
+    /// The unmodified retail program.
     retail: Variant,
-    /// Reflections Full's ([`OceanProgram::full`]), and its Fresnel block
+    /// The projected mirror program ([`OceanProgram::full`]) and its Fresnel block
     /// at binding 3.
     full: Option<(Variant, wgpu::Buffer)>,
     vertices: OwnedVertexBufferLayout,
@@ -644,7 +656,7 @@ impl OceanSet {
         }
         // Reflections Full: the mirror weighed by the angle it is seen at.
         let choice = OceanChoice::of(draw.fresnel, self.full.is_some());
-        let full = choice == OceanChoice::Fresnel;
+        let full = choice == OceanChoice::Fresnel || (draw.planar && self.full.is_some());
         let (pipeline, uniforms) = self.pipeline(t.device, full, t.color_format, t.depth_format)?;
         self.upload_grid(t.device, draw.grid);
         let mut entries = Vec::new();
@@ -661,7 +673,9 @@ impl OceanSet {
             uploads.write(&self.vertex_buffer, 0, &vertex.to_bytes());
             uploads.write(&self.pixel_buffer, 0, &pixel.to_bytes());
             if let Some((_, block)) = self.full.as_ref().filter(|_| full) {
-                uploads.write(block, 0, &fresnel_block(&inputs.view).to_bytes());
+                let mut rows = fresnel_block(&inputs.view);
+                rows.on &= draw.fresnel;
+                uploads.write(block, 0, &rows.to_bytes());
             }
         }
         let (_, vertices, indices, count) = self.grid.as_ref().ok_or("grid")?;
@@ -705,7 +719,7 @@ impl OceanSet {
 /// ocean's Fresnel").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OceanChoice {
-    /// Retail or Planar: the retail program.
+    /// Retail or Planar: the original combiner weights.
     Retail,
     /// Full: the mirror weighed by the angle it is seen at
     /// ([`OceanProgram::full`]).
@@ -743,7 +757,7 @@ impl OceanChoice {
     /// The log line's words.
     pub fn note(self) -> &'static str {
         match self {
-            Self::Retail => "Fresnel ocean off: the retail program (Reflections Retail or Planar)",
+            Self::Retail => "Fresnel ocean off: retail weights (Reflections Retail or Planar)",
             Self::Fresnel => "Fresnel ocean on: the mirror weighed by the angle it is seen at (Reflections Full)",
             Self::FresnelWithoutMirror => "Fresnel ocean off: Reflections Full, but the pass has no stage on target 0x15; the retail program",
         }
@@ -942,7 +956,7 @@ mod tests {
 
     /// Reflections Full's program is the pass with its reflection stage
     /// marked: the mirror kept at its fetch and blended after the
-    /// combiners. The retail program, which Retail and Planar draw, is the
+    /// combiners. The retail program, which Retail draws, is the
     /// pass as it always compiled, the scope gone with its guard.
     #[test]
     fn reflections_full_compiles_the_mirror_weighed_and_retail_stays_as_it_was() {
@@ -1012,12 +1026,20 @@ mod tests {
                 assert!((d[k] / dl - e[k] / el).abs() < 1e-3, "{p:?}: {d:?} against {e:?}");
             }
         }
+        let mut bottom = view;
+        bottom.constants[10] = [320., -120., 0., 0.];
+        bottom.constants[11] = [320.5, 360.5, 0., 0.];
+        let [sx, sy, ox, oy] = fresnel_block(&bottom).uv;
+        for (x, y, expected) in [(640., 720., 0.5), (0., 480., 0.)] {
+            let uv = [x * sx + ox, y * sy + oy];
+            assert!(uv.iter().all(|v| (*v - expected).abs() < 1e-6), "split viewport ({x}, {y}) maps to {uv:?}");
+        }
         let empty = ViewInputs { constants: [[0.0; 4]; crate::program::VIEW_CONSTANTS], ..view };
         assert!(!fresnel_block(&empty).on, "no rows: the retail colour");
     }
 
-    /// Full with a reflection stage draws the Fresnel program; Retail and
-    /// Planar, or a pass with no stage on target `0x15`, the retail one.
+    /// Full with a reflection stage uses Fresnel. Retail and Planar keep
+    /// the original weights, as does a pass without a mirror.
     /// Each choice has its own `water.drawn` count.
     #[test]
     fn the_row_and_the_pass_pick_the_ocean_program_and_its_count() {

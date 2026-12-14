@@ -8,7 +8,7 @@
 //! Live join, the editor) changes what `maps\<name>.map` serves, a slot
 //! still holding the old copy would be served stale. This feature watches
 //! once a frame (after the sound service that follows `RENDER_FRAME`, on the main thread, where the copy
-//! machine `0x2141f0` also runs), at most twice a second: for each
+//! machine `0x2141f0` also runs), outside active campaign play, at most twice a second: for each
 //! multiplayer or campaign slot (3, 4, 5) that is not the current map's,
 //! while the copy machine is idle, it asks the VFS whether the map that
 //! slot holds would now be served from another package than when it was
@@ -230,9 +230,13 @@ fn idle<M: Gm>(m: &M) -> Option<u32> {
     (m.u32(STATE)? == 0).then(|| m.u32(CURRENT)).flatten()
 }
 
-/// The slots that may be dropped now, with the file each was copied from
-/// ([`slot_file`]): none while a copy is in flight.
+/// Slots for a periodic check. Resolving an inactive level can read the
+/// entire sandbox and its variant tables. Campaign transitions already
+/// check all keys at OPTIONS_QUEUE, including the current map on a restart.
 pub fn candidates<M: Gm>(m: &M) -> Vec<(u32, String)> {
+    if crate::level_boot::active_mode(m) == Some(crate::level_boot::MODE_CAMPAIGN) {
+        return Vec::new();
+    }
     let Some(current) = idle(m) else {
         return Vec::new();
     };
@@ -350,6 +354,8 @@ impl hooks::Feature for MapSlots {
                     count(Counter::MapSlotVfsWaitNs, acquired.saturating_sub(start));
                     count(Counter::MapSlotCheckNs, finished.saturating_sub(acquired));
                 }
+                // Even a slow sweep must leave a full interval before the next one.
+                *last.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
                 if stale.is_empty() {
                     return;
                 }
@@ -532,6 +538,25 @@ mod tests {
             .into_iter()
             .filter(|(s, n)| drop_slot(m, *s, n))
             .collect()
+    }
+
+    #[test]
+    fn active_campaign_defers_hashing_but_the_next_queue_checks_both_slots() {
+        use crate::level_boot::{GAME_GLOBALS, GLOBALS_ACTIVE, GLOBALS_OPTIONS, MODE_CAMPAIGN, MODE_MAINMENU, OPT_MODE};
+        let mut m = world(4, PATHS);
+        let globals = 0x10000;
+        m.set_u32(GAME_GLOBALS, globals);
+        m.wr(globals + GLOBALS_ACTIVE, &[1]);
+        m.set_u32(globals + GLOBALS_OPTIONS + OPT_MODE, MODE_CAMPAIGN);
+        for _ in 0..3 {
+            assert!(sweep(&mut m, |_| panic!("campaign frame queried the VFS")).is_empty());
+        }
+        let queued = queued_candidates(&m);
+        assert_eq!(queued, vec![(3, disc("lockout")), (4, disc("01a_tutorial"))]);
+        m.set_u32(globals + GLOBALS_OPTIONS + OPT_MODE, MODE_MAINMENU);
+        assert_eq!(candidates(&m), vec![(3, disc("lockout"))]);
+        assert_eq!(retire_keys(&mut m, &queued), vec![3, 4]);
+        assert!(queued_candidates(&m).is_empty());
     }
 
     #[test]

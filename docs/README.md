@@ -24,6 +24,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [x87-native.md](recompiler/emit/x87-native.md): the guarded native binary64 x87 path, on by default (`H2_X87_NATIVE=0` disables it): range proof, status bits, fallbacks
 - [x87-transcendentals.md](recompiler/x87/x87-transcendentals.md): the guarded 128-bit first pass for FYL2X, F2XM1 and the trig ops, and the table-driven FYL2X and F2XM1: guards and rules
 - [sse-native.md](recompiler/emit/sse-native.md): guarded native SSE arithmetic, on by default (`H2_SSE_NATIVE=0` disables it): eligibility and range proof
+- [fp-unread-flags.md](recompiler/emit/fp-unread-flags.md): the whole-image census of floating-point exception flags no live code reads, and the native SSE and x87 forms that skip them (`H2_FP_DEAD_FLAGS=0` keeps them)
 - [simd.md](recompiler/simd/simd.md): bit-exact SSE1 reference semantics (`crates/recompiler/simd`), its C twin and how it is tested
 - [oracle.md](recompiler/oracle/oracle.md): independent x86 instruction oracle on Unicorn (`crates/recompiler/oracle`)
 - [sse-oracle.md](recompiler/sse-oracle/sse-oracle.md): SSE/MMX results measured on Rosetta 2 (`crates/recompiler/sse-oracle`)
@@ -219,7 +220,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [dynamic-cluster-light.md](engine/native-render/lighting/dynamic-cluster-light.md): Dynamic's lightmap stage with no lightmap: per-cluster hemisphere, bounce, lights and sun, built once and followed with the sky
 - [dynamic-gpu-memory.md](engine/native-render/lighting/dynamic-gpu-memory.md): Lighting Dynamic's per-frame values in kept buffers written in record order (casters, local lights, clouds, volumetrics), no buffer or group a settled frame, and the `gfx.churn_*` probes that show it
 - [dynamic-live-gi.md](engine/native-render/lighting/dynamic-live-gi.md): Dynamic lighting from cluster lights, sun shadows, the sky and adaptive exposure.
-- [adaptive-exposure.md](engine/native-render/lighting/adaptive-exposure.md): Dynamic's adaptive exposure for every game: the feedback law, luminance measure and late readback as one engine module (Halo 3's constants through a seam), the day band of half a stop that widens at night and in deep interiors, the per-map settings and their runtime getter and setter
+- [adaptive-exposure.md](engine/native-render/lighting/adaptive-exposure.md): Dynamic's adaptive exposure for every game: the feedback law, luminance measure and late readback as one engine module (Halo 3's constants through a seam), the day band of half a stop that widens at night, the per-map settings and their runtime getter and setter
 - [clouds-sun-fog.md](engine/native-render/lighting/clouds-sun-fog.md): what the viewport draws of the clouds, the sun under them and the fog: the one source of the layer, cover dimming the sun, low cloud as ground fog, which fog each Lighting draws, what Studio's preview feeds the game's graph
 - [day-night.md](engine/native-render/lighting/day-night.md): the clock, sun, moon, sky tint and stars across the lighting settings.
 - [sun-soft-shadows.md](engine/native-render/lighting/sun-soft-shadows.md): how the world and moving shadow maps combine at a pixel.
@@ -541,6 +542,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [crate-structure.md](dev/crate-structure.md): crate domains, dependency checks, composition and the crate table
 - [multi-game.md](dev/multi-game.md): other games in the engine: the `games` domain, `<game>-<role>` names and the seams
 - [cross-game-data.md](dev/cross-game-data.md): one game's content in another's sandbox: facets a converter fills once, gaps the build fills by role, steps routed by the match's model; the pairwise patches it replaces
+- [game-import.md](dev/game-import.md): importing Halo 1 and Halo 3: census, uniques, convert once, export from stored tags; every injection and its fate ([store census note](dev/notes/2026-12-06-game-import-store-census.md))
 - [build-iteration-plan.md](dev/build-iteration-plan.md) covers warm desktop builds, crate dependencies and live shader and Rust reload.
 - [2026-12-03-build-iteration.md](dev/notes/2026-12-03-build-iteration.md) records the two-day desktop build audit and the plan review.
 

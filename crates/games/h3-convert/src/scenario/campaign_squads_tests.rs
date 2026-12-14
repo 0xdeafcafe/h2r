@@ -1012,3 +1012,12 @@ fn disc_substation_reverts_and_ground_reinforcements() {
         assert_eq!(host.counts[&293], 28);
     }
 }
+
+#[test]
+fn arbiter_squad_is_solo_only_and_marines_stop_after_two_players() {
+    assert!(placed(Condition::Always, 4));
+    assert!(placed(Condition::Solo, 1));
+    assert!(!placed(Condition::Solo, 2));
+    assert!(placed(Condition::AtMostPlayers(2), 2));
+    assert!(!placed(Condition::AtMostPlayers(2), 3));
+}

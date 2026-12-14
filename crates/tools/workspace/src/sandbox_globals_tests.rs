@@ -1229,3 +1229,95 @@ player:
         assert_eq!([0x94, 0x98, 0x9c].map(|at| f32_at(info, at)), expected);
     }
 }
+
+// ---- material indices resolved by name ---------------------------------------
+
+/// A converted `proj` and `foot` hold material names and an index made against
+/// the table their conversion read; a build gives them the index of the name
+/// in the globals it writes, whatever the gameplay axis
+/// (docs/games/h1/asset-store.md, "Mixed sandboxes").
+mod by_name {
+    use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS};
+
+    use super::*;
+
+    fn string(t: &mut T, n: usize, at: usize, s: &str) {
+        let f = &mut t.0.nodes[n].fields;
+        f.push((at as u32, Value::String(s.to_owned())));
+        f.sort_by_key(|f| f.0);
+    }
+
+    fn globals(names: &[&str]) -> Tree {
+        let mut t = T::new(0x284);
+        let m = t.block(0, GLOBAL_MATERIALS, names.len(), SIZE, 0);
+        for (i, n) in names.iter().enumerate() {
+            string(&mut t, m, i * SIZE, n);
+        }
+        t.0
+    }
+
+    /// A projectile with one response, `stone` written against another table (index 5).
+    fn proj(path: &str) -> (LooseTag, usize) {
+        let mut t = T::new(0x1ec);
+        let m = t.block(0, 0x19c, 2, 0x58, 0);
+        string(&mut t, m, 0xc, "hard_terrain_stone");
+        t.put(m, 0x10, &5i16.to_le_bytes());
+        t.put(m, 0x58 + 0x10, &(-1i16).to_le_bytes());
+        (t.loose(k(b"proj", path)), m)
+    }
+
+    fn index(tag: &LooseTag, node: usize, at: usize) -> i16 {
+        let Body::Tree(t) = &tag.body else { panic!("tree") };
+        i16::from_le_bytes(t.nodes[node].bytes[at..at + 2].try_into().unwrap())
+    }
+
+    #[test]
+    fn a_halo1_response_takes_the_index_of_its_name_in_the_levels_globals() {
+        let names = material_names(&globals(&["default_material", "hard_metal_thin", "hard_terrain_stone"])).unwrap();
+        assert_eq!(names, ["default_material", "hard_metal_thin", "hard_terrain_stone"]);
+        let (mut tag, m) = proj(r"halo1\weapons\pistol\bullet");
+        assert_eq!(resolve_material_names(&mut tag, &names), Ok(1));
+        assert_eq!(index(&tag, m, 0x10), 2);
+        assert_eq!(index(&tag, m, 0x58 + 0x10), -1, "a row with no name keeps its index");
+        assert_eq!(resolve_material_names(&mut tag, &names), Ok(0), "settled");
+    }
+
+    #[test]
+    fn a_name_the_table_lacks_is_an_error_and_retail_halo2_tags_are_left_alone() {
+        let names = vec!["default_material".to_owned()];
+        let (mut tag, _) = proj(r"halo1\weapons\pistol\bullet");
+        let e = resolve_material_names(&mut tag, &names).unwrap_err();
+        assert!(e.contains("hard_terrain_stone"), "{e}");
+        let (mut retail, m) = proj(r"weapons\pistol\bullet");
+        assert_eq!(resolve_material_names(&mut retail, &names), Ok(0));
+        assert_eq!(index(&retail, m, 0x10), 5);
+    }
+
+    #[test]
+    fn a_halo3_tag_takes_the_last_element_of_a_name_and_any_other_the_first() {
+        let names: Vec<String> = ["default_material", "hard_terrain_stone", "hard_terrain_stone"].map(String::from).into();
+        let (mut h3, m3) = proj(r"halo3\objects\bullet");
+        resolve_material_names(&mut h3, &names).unwrap();
+        assert_eq!(index(&h3, m3, 0x10), 2);
+        let (mut h1, m1) = proj(r"halo1\objects\bullet");
+        resolve_material_names(&mut h1, &names).unwrap();
+        assert_eq!(index(&h1, m1, 0x10), 1);
+    }
+
+    #[test]
+    fn a_foots_sounds_and_effects_are_resolved_by_name() {
+        let names: Vec<String> = ["default_material", "hard_metal_thin", "hard_terrain_stone"].map(String::from).into();
+        let mut t = T::new(8);
+        let kinds = t.block(0, 0, 1, 0x18, 0);
+        let sound = t.block(kinds, 8, 1, 0x18, 0);
+        let effect = t.block(kinds, 0x10, 1, 0x18, 0);
+        string(&mut t, sound, 0x10, "hard_metal_thin");
+        string(&mut t, effect, 0x10, "hard_terrain_stone");
+        t.put(sound, 0x14, &9i16.to_le_bytes());
+        t.put(effect, 0x14, &9i16.to_le_bytes());
+        let mut tag = t.loose(k(b"foot", r"halo1\weapons\pistol\bullet impact"));
+        assert_eq!(resolve_material_names(&mut tag, &names), Ok(2));
+        assert_eq!(index(&tag, sound, 0x14), 1);
+        assert_eq!(index(&tag, effect, 0x14), 2);
+    }
+}

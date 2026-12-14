@@ -477,6 +477,11 @@ on from it; `ExecCtx::discard_fault` and `ExecCtx::open_fault_pc` go with it
 faults leave EFLAGS inexact; `Runtime::module_features` reports the
 registered modules' bits, and the census counts going on from such a fault
 as `continued_imprecise`.
+`generated::FEATURE_SSE_FLAGS_UNREAD` (256) and
+`generated::FEATURE_X87_FLAGS_UNREAD` (512) mark a module whose native
+arithmetic skips floating-point exception flags no live guest code reads;
+registration refuses mixing them in one dispatch
+(`RegistrationError::MixedFpFlags`, docs/recompiler/emit/fp-unread-flags.md).
 
 ## One call at a handler's exit
 

@@ -86,25 +86,9 @@ impl Tab {
         let id = format!("{label}###drawer-{}", self.drawer.id());
         let (clicked, hover, held) = cell.hit(ui, &id);
         controls::record(controls::Kind::Tab, &id);
+        let text = theme::tab_face(ui, active, hover, held);
+        let colour = if active { theme::ACCENT } else { text };
         let dl = theme::paint();
-        theme::paint_face(
-            &dl,
-            cell.min(),
-            cell.max(),
-            theme::Face::Bare,
-            theme::Press {
-                selected: active,
-                hovered: hover,
-                held,
-            },
-        );
-        let colour = if active {
-            theme::ACCENT
-        } else if hover {
-            theme::TEXT
-        } else {
-            theme::DIM
-        };
         let glyph_x = if compact {
             cell.x + cell.w * 0.5
         } else {

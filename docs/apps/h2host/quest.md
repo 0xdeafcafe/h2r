@@ -30,6 +30,10 @@ CMake 3.22.1 and platform-tools. The setup script keeps the existing
 Android debug keystore or creates one. Standalone uses Rust's Android
 standard library or builds it from rust-src.
 
+The Android runtime builds in
+`target/quest-cross`. The Mac packer keeps its own build files in
+`target/release` so changing the Android toolchain leaves them intact.
+
 Both apps use a native C/OpenXR activity. Standalone also links the Rust
 game host and generated module. The JDK runs SDK tools and the APK signer
 on the build Mac. Neither app ships Java bytecode.
@@ -42,17 +46,33 @@ over USB and close H2 Standalone.
 just quest-install
 ```
 
-`just quest-run` launches the installed game; when the headset's game files are missing or from another build than this checkout's pack, it sends them first (`scripts/device.sh`). `just quest-debug` follows
-its logs. Studio exposes the same actions under **Home → Device builds**.
+`just quest-run` launches the installed game. `just quest-debug` follows
+its logs. If it has already closed, the same command shows up to 80
+matching launch and crash lines retained by Android. Studio exposes the same actions under **Home → Device builds**.
 
 To check the package without a headset, run
 `python3 ship/platform/quest/test/verify_native.py`. To resume an
 interrupted data transfer, close the game and run `just quest-data`.
 
+The installer creates the disc and staged boot cache directories with
+`adb shell` before copying files. This avoids the Quest sync service's
+`remote secure_mkdirs failed` error on nested paths. After a successful
+APK install, `just quest-data` followed by `just quest-run` needs no rebuild.
+
 The installer compares SHA-256 hashes for each disc and boot cache file
 on the Mac and headset. It recopies mismatches once and checks again.
 A failed check leaves the game locked until a successful transfer.
 Each successful transfer clears the launch report shown in Studio.
+
+Keep the headset awake after **Install**. The installer checks that the
+app is running and the Rust host recorded its first game frame. If the
+frame is pending, it waits up to 45 seconds for a process-specific log
+event, then reads the report again. The log alone cannot confirm a launch.
+
+For an unconfirmed launch, open H2 Standalone and run `make quest-check`.
+It checks the app, install stamp, executable and menu on the selected Quest,
+then reports the last launch time or failure, even after the app closes.
+Use `device=SERIAL` to select one of several headsets.
 
 Open **H2 Standalone**. The app reads the installation from the headset.
 It needs no stream, reverse route or paired computer.
@@ -65,6 +85,16 @@ and boots the guest.
 The default build packs all maps. Append `--maps demo` after the ISO for
 a smaller development pack containing the menu, The Heretic, Zanzibar
 and shared resources. Other levels need the full pack.
+
+On full builds the optional `halo1=`, `halo3=` and `mappack=` inputs
+select additional discs. The [Devices tab](../studio/home.md#device-builds)
+offers the same choices. Halo 3 supplies multiplayer levels.
+
+`ship/platform/pack-content.sh` stages the selected games in a fresh
+`bootcache/h2data`. The `device-imports` marker names the games and a
+transfer ID. At launch the host validates the level records, copies the
+permitted assets and rebuilds the level index. Existing saves and player
+variants stay in place. Omitting a game leaves prior installed data intact.
 
 Close the game before replacing its data. Use the same signing key for
 updates to keep the app's saved data.
@@ -88,10 +118,13 @@ The receiving Mac verifies the APK against the receipt and checks the
 module stamp against the disc before installing. The receipt detects
 corruption in transit. Only use a kit you built or trust.
 
+Open `check.command` in the standalone folder to read the same status as
+`make quest-check` over USB. This leaves the app and game data untouched.
+
 ### The emit target
 
-The Mac packer (`crates/apps/h2host/examples/pack.rs`, `--platform quest`)
-uses `boot::build` with the Android target. `emit::compile::Arch::Arm64Android`
+The Mac packer (`crates/apps/device-pack/src/main.rs`, `--platform quest`)
+uses `recomp::build` with the Android target. `emit::compile::Arch::Arm64Android`
 selects NDK clang and the API 32 sysroot. The module is an arm64 ELF shared
 library with a 16 KiB maximum page size. Its default optimisation level is
 2 on both the builder and the device. See [switches](../../runtime/switches.md)
@@ -100,7 +133,11 @@ for `H2_ANDROID_NDK`, `H2_EMIT_TARGET` and the shared object cache.
 ### The Rust runtime
 
 `native.sh` builds the host packer first, then cross-compiles the Rust
-runtime. CMake links the activity against it. Android extracts native
+runtime. The linker receives the NDK compiler-rt archive for arm64
+atomic operations. The APK verifier rejects unresolved `__aarch64_`
+helper imports before installation.
+
+CMake links the activity against the runtime. Android extracts native
 libraries into the installed app's library directory.
 
 | APK path | Purpose |
@@ -134,7 +171,7 @@ the extension.
 ## The frame
 
 ```text
-Touch actions -> quest_frame -> Headset -> guest input
+Touch -> quest_screen_step -> quest_frame -> Headset -> guest input
                                              |
                                  local simulation and draw
                                              |
@@ -153,16 +190,33 @@ and its window before destroying the swapchain.
 ## What is shared with the streamed path
 
 Both apps use `main.c`, `xr.c`, Touch action bindings, `pose.c` button
-packing, screen placement, the card drawing helpers and the game's
+packing, the card drawing helpers and the game's
 `input_hands::headset` pad mapping. The local app has no eye-wire client,
 video decoder, host knock or network audio buffer. Its game audio goes to
 the local output device.
 
 ## Input, audio and data
 
-Tap Menu for Start, hold it for 0.7 seconds to recenter the screen, or
-hold the left grip and tap Menu for Back. The game sends motor strengths
-back through the same two OpenXR haptic actions as the viewer.
+The Rust module `crates/apps/quest-host/src/screen.rs` owns placement,
+resize and card controls. `test/game_screen_test.c` links that policy to
+the C Touch sampler and compares placement with the viewer.
+
+The standalone game, menus and cutscenes share one room anchor. The screen
+is 3.36 m wide at 2.4 m by default. A recenter requested during tracking
+loss takes effect when tracking returns.
+
+| Task | Touch control |
+| --- | --- |
+| Navigate, select, go back | Left stick, A, B |
+| Start or Back | Tap Menu, or hold the left grip and tap Menu |
+| Recenter | Hold Menu for 0.7 seconds |
+| Resize | Keep holding Menu and flick the right stick up or down. Return it to centre between steps. Five widths span 2.56 to 4.16 m |
+| Retry or quit on a startup error | A or X to retry, B or Y to quit |
+
+The game sends motor strengths back through the same two OpenXR haptic
+actions as the viewer. The full pack includes the intro, attract clip
+and credits. The Rust Bink player reads these from the disc through the
+virtual filesystem.
 
 | Under `/sdcard/Android/data/com.h2recomp.quest.game/files` | Owner |
 | --- | --- |
@@ -193,7 +247,7 @@ layer. Use the streaming app for that mode.
 
 - Cold launch, restart, first menu, sound and Touch feedback on hardware.
 - Level loading, save and resume, sustained frame rate, heat and peak memory.
-- Movie playback. The standalone app has no Android movie decoder.
+- Movie playback, audio sync and the transition to the first interactive frame on hardware.
 
 ## Related
 

@@ -213,6 +213,68 @@ with the Halo 2 disc's shared maps.
   `map/<stem>/cinematic` under `skipped` (all its BSPs are drawn). Nothing
   of the maps is in the repository; the tests build invented packages.
 
+### Store levels
+
+The Halo 1 and Halo 3 levels the tag store builds (`<data>/tags/<game>/levels/<stem>.toml`,
+[asset-store.md](../../../games/h1/asset-store.md)) get the same art as the
+disc's maps, extracted by the same code (`live_store_levels`). Each level's
+image is built as the game builds it
+(`SandboxLevels::image`, a hit when the game or Studio built it already) and
+opened as the game opens it (`vfs::store_map::open_image`); the extractor
+reads maps from files, so `live_store_levels::write` lays each image down
+under `<data>/live-art-levels/` for the run and removes it after.
+
+- **Names.** A level is keyed by its qualified map name,
+  `level_store::key::Game::map_name`: `halo1_<stem>`, `halo3_<stem>`. The
+  game reports the same name: `live_telemetry::game_info` takes the active
+  cache slot's file (`d:\maps\halo3_guardian.map`) when it is the header's
+  bare stem behind one more `<game>_` word, so `GameInfo.map` is
+  `halo3_guardian` and never meets Halo 2's `zanzibar` or `beavercreek`.
+  A Halo 2 map, or a slot that cannot be read, keeps the header's name.
+- **Manifest.** The entry carries `"game": "halo1"` or `"halo3"` and
+  `"name"` (the level's English name from `LevelInfo`, else any language it
+  has). `map/<stem>/preview` is `level_store::preview_path`'s picture, as
+  stored; a level without one lists it under `skipped`. Store levels are not
+  in the catalogue (`catalog.json`).
+- **Cache key.** Each level's header, size and image build id (what it was
+  built from: tags, sandbox, packages) join the art's cache key, so a
+  re-imported or rebuilt level extracts again and an untouched store does
+  not. A level whose image does not build is left out and said.
+- **Looks.** A store level's materials are not Halo 2 `shad` tags, so
+  `live_looks` asks `live_store_looks::resolve` first (the same call
+  textures the model sources' materials, the sky's among them):
+  - *Halo 3.* A material is a stored Halo 3 shader (`rmsh`,
+    `h3_tags::shader::Halo3Shader`) that names its maps by key; the built
+    map holds no Halo 3 bitmap. The pixels are in the level's texture packs
+    (`<data>/materials/<stem>-bsp<N>/textures.h2tp`,
+    `level_packs::texture_pack`, one per BSP, opened for the thread that
+    loads the level: `live_store_levels::texture_packs`, `live_store_looks::activate`).
+    The first drawn layer's base map is the picture (BC blocks decoded, a
+    linear map encoded as sRGB), tiled by that layer's base transform scale,
+    cut out when the material is alpha tested. A blended material (glass,
+    halogram) and a normal-only map get no picture.
+  - *Halo 1.* A material is a Halo 1 shader tag (`senv`, `soso`;
+    `h1_contract::shaders`) in the map; its base map is a converted `bitm`,
+    decoded as any Halo 2 bitmap, tiled once per texture coordinate. The
+    transparent groups get no picture.
+  - Scenery, machines and other placed objects take their pictures through
+    the same call (Halo 3's object materials are in every BSP's pack), and
+    the geometry, the 2D views (drawn from the textured mesh), the sky and
+    the features come from the shared extractor as for Halo 2.
+- **Gaps.** A level's pictures that are not found are named in the
+  manifest's `map/<stem>/shaders` note by reason (`halo 3 shader: base map
+  not in the texture pack`, `halo 1 shader: no base map`). Not drawn from
+  the packs: the albedo tint and detail, bump and self-illumination maps,
+  the terrain's blend of layers (its first drawn layer stands for the
+  surface), and decal and effect layers (`live_layers`), which keep Halo 2's
+  reading. A map whose load fails or panics (a reader that assumes Halo 2's
+  tags) is listed under `skipped` as `map/<stem>/geometry` with the reason;
+  the rest of the art builds. A Halo 3 level's preview is the disc's JPEG
+  (`preview.jpg`), copied as it is.
+- **Where.** The `--installed DATA` data root (default: the one `h2 play`
+  uses); `h2 play --live-local` reads the default. Levels the store lacks
+  are not drawn; run `h2 import` first.
+
 ### Mods
 
 The Mods catalogue serves each release's cover and gallery from Live. On the

@@ -20,7 +20,7 @@ use crate::metrics::{Report, Winner};
 /// its bounce rate, primes, chain bounces, mean and best launch height in
 /// world units, Bounced deaths, and seconds to its first bounce;
 /// docs/live/sim-bench/sim.md, "Bounce practice").
-pub const METRICS: [&str; 23] = [
+pub const METRICS: [&str; 24] = [
     "kills",
     "deaths",
     "kd",
@@ -29,6 +29,7 @@ pub const METRICS: [&str; 23] = [
     "score",
     "stuck_s",
     "grenades",
+    "objective_ticks",
     "win",
     "ttk_s",
     "aim_error",
@@ -144,6 +145,13 @@ pub fn samples(run: &str, r: &Report) -> Vec<ArmSample> {
             v.insert("score".into(), mean(&|p| f64::from(p.score)));
             v.insert("stuck_s".into(), mean(&|p| p.stuck_ticks as f64 / 30.0));
             v.insert("grenades".into(), mean(&|p| p.grenades as f64));
+            // Diagnostics, not in METRICS: shots and alive seconds a bot.
+            v.insert("shots".into(), mean(&|p| p.shots as f64));
+            v.insert("alive_s".into(), mean(&|p| p.alive_ticks as f64 / 30.0));
+            v.insert(
+                "objective_ticks".into(),
+                mean(&|p| p.objective_ticks as f64),
+            );
             // Each of these is a mean over what it counts (kills with a
             // time, tracked views, flicks), pooled over the arm's bots.
             let mut pooled =
@@ -239,12 +247,46 @@ const T975: [f64; 30] = [
     2.052, 2.048, 2.045, 2.042,
 ];
 
-fn t975(df: f64) -> f64 {
+/// The two-sided 97.5% Student t quantile for `df` degrees of freedom.
+pub fn t975(df: f64) -> f64 {
     if !df.is_finite() || df > 30.0 {
         return 1.96;
     }
     let i = (df.floor().max(1.0) as usize).min(30);
     T975[i - 1]
+}
+
+/// A mean over independent units (matched pairs) with its Student-t 95%
+/// interval: `mean +- t * sd / sqrt(n)`. For arms that were played on the
+/// same units, so the units, not the runs, are the sample.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Paired {
+    pub n: usize,
+    pub mean: f64,
+    pub sd: f64,
+    /// The interval's half width; `None` with fewer than two units.
+    pub half: Option<f64>,
+}
+
+impl Paired {
+    pub fn of(xs: &[f64]) -> Paired {
+        let s = Stat::of(xs);
+        let half = (s.n >= 2).then(|| t975((s.n - 1) as f64) * s.sd / (s.n as f64).sqrt());
+        Paired {
+            n: s.n,
+            mean: s.mean,
+            sd: s.sd,
+            half,
+        }
+    }
+
+    pub fn lower(&self) -> Option<f64> {
+        self.half.map(|h| self.mean - h)
+    }
+
+    pub fn upper(&self) -> Option<f64> {
+        self.half.map(|h| self.mean + h)
+    }
 }
 
 /// Welch's difference of means, `b - a`.
@@ -290,6 +332,9 @@ pub struct Comparison {
     /// Runs with no report, or none that parsed.
     #[serde(default)]
     pub missing: Vec<String>,
+    /// Runs whose report says the bots' nav mesh was not loaded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nav_missing: Vec<String>,
     /// The same statistics over each skill's runs alone, when the runs
     /// are of more than one skill (a batch's `skills`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -504,6 +549,11 @@ pub fn compare(arms: &[String], reports: &[(String, Report)], missing: Vec<Strin
         diff,
         samples,
         missing,
+        nav_missing: reports
+            .iter()
+            .filter(|(_, r)| r.nav != "loaded")
+            .map(|(id, _)| id.clone())
+            .collect(),
         by_skill,
         bounce: bounce_arms(reports),
     }
@@ -773,6 +823,17 @@ mod tests {
             assert!(!net.contains_key(name), "{name}");
         }
         assert_eq!(net["kills"], 2.0);
+    }
+
+    #[test]
+    fn objective_ticks_are_a_per_bot_mean() {
+        let mut a = bot(0, "code", 0, 1, 1, 1, 1);
+        a.objective_ticks = 300;
+        let r = report(vec![a, bot(2, "net", 1, 1, 1, 1, 1)], None);
+        let s = samples("r", &r);
+        assert_eq!(s[0].values["objective_ticks"], 300.0);
+        assert_eq!(s[1].values["objective_ticks"], 0.0);
+        assert!(METRICS.contains(&"objective_ticks"));
     }
 
     #[test]

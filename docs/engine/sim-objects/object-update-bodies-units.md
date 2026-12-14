@@ -271,7 +271,14 @@ integer flags in `sim_objects::x86::Fl`; the normaliser `2b400` and the clamp
 `a75d0` are `vehicle_physics::leaves`; the root velocity `ba1d0`, `d1210`,
 `30bf0` and the solver stay callouts; checked by `sim_vehicle::type_tests`).
 `f4800` is a typed kernel too (`sim_objects::vehicle_physics::f4800`, over its
-guest callees; `sim_vehicle::type_tests`). `f1cd0`, `f1f80` and `2056e0` stay
+guest callees; `sim_vehicle::type_tests`). Its first sixteen blocks (the attach
+counter and timer, the heading and tilt, the unit scale, the root velocity, the
+drive vector, the attach ratio and the two `f1380` differences, the zero-reach
+push, the cell flips, the attach ramp, the speed blend; `0xf4800` to `0xf51ad`) are
+named values on `sim_objects::sse::Sse` and `Fpu` like `f2360`, with `Xmm` only
+across the calls that leave `xmm3..xmm7` live. From `0xf51ad` (the lean forces
+and the contact solver's push) the body is still one arm per basic block over the
+registers. `f1cd0`, `f1f80` and `2056e0` stay
 callouts, so the Halo 1 drive model's hooks on them run as before.
 
 **Not ported.** The rest of the tree stays guest: the type physics
@@ -448,14 +455,25 @@ by `+2b8` times the tick toward 1 (bit 3) or 0, clamped; reaching 1 with
 an effect at `+d4` calls `b58c0(+d4, mask)`. The level `+2b4` moves by
 the tick times a constant toward 1 (bit 4) or 0, clamped.
 
-**Light `c50a0`.** For a player's unit in the campaign only. Without
+**Light `c50a0`.** For a player's unit, in every game mode: retail's
+body returns at once outside the campaign, and `unit_update::light` lifts
+that gate so a multiplayer or System Link player has the flashlight.
+A feature that hooks this point keeps the guest body (`keep_guest_body`),
+and `unit_update::update` runs that body through the hook chain; outside
+the campaign the body does nothing, so the kernel runs after it
+(`unit_update/tests.rs`, `a_kept_guest_light_body_leaves_the_multiplayer_flashlight`).
+Halo 1's scope and flashlight hooks are on every map, so without that the
+multiplayer flashlight was lost on all of them.
+
+The toggle is a control flag (bit 2, beside jump's bit 1), so it travels
+with the player's input as any control does. In the campaign, without
 the player record's flag `+88` and without the Envy skull, the toggle
 (body `+148` bit 2) switches `+134` bit 29 with `c5890(4)` or
 `c5890(5)` (the latter starting the timer `+268`); the timer counts
 down by the tick, and bit 29 clears when the unit has a parent, is
 dying (`+10a` bit 2), or the timer ran out while the game runs
 (`[[5107e8]]`). The level `+264` then moves toward 1 or 0 by one tick
-over a tick-rate-scaled time. With the flag or Envy: the camouflage
+over a tick-rate-scaled time. With the flag or Envy (the campaign only): the camouflage
 toggle through `c5740(unit, 1)` and `+134` bit 15, and the timer `+2be`
 ending in `c5890(3)` (`+2bc` 2, then cleared) or `c5740(unit, 0)`
 (`+2bc` 1). The Halo 1 flashlight and scope hook this point

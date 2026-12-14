@@ -164,7 +164,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     for (i, l) in sets.iter().enumerate() {
         let on = page.source.as_ref().is_some_and(|s| s.package == l.package && s.path == l.path);
         let label = format!("{}  ({} on)###skull-set-{i}", l.set.name, l.set.on.len());
-        if ui.selectable_config(&label).selected(on).build() {
+        if controls::option_row(ui, &label, on) {
             send(actions, SetupAction::OpenSkulls { package: l.package.clone(), path: l.path.clone() });
         }
         ui.set_item_tooltip(format!("{} in {}", l.path, l.package));
@@ -310,7 +310,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     for (i, (package, path, m)) in list.iter().enumerate() {
         let on = e.source.as_ref().is_some_and(|(p, r)| p == package && r == path);
         let label = format!("{}  ({} missions)###campaign-{i}", m.campaign.name, m.levels.len());
-        if ui.selectable_config(&label).selected(on).build() {
+        if controls::option_row(ui, &label, on) {
             send(actions, SetupAction::OpenCampaign { package: package.clone(), path: path.clone() });
         }
         ui.set_item_tooltip(format!("{path} in {package}"));
@@ -548,7 +548,7 @@ pub fn modes_hub(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             let _panel = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::PANEL);
             theme::inset_pane(ui, "##rule-list", [list_w, if across { 0.0 } else { 140.0 }], || {
                 for (i, entry) in entries.iter().enumerate() {
-                    if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(i == at).build() {
+                    if controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), i == at) {
                         app.game_setup.rule_pick.clone_from(&entry.label);
                         at = i;
                     }
@@ -771,7 +771,7 @@ fn ff_map_page(
     let width = ui.content_region_avail()[0];
     if let Some(_c) = theme::combo(ui, "##ff-item", pick.as_deref().unwrap_or("No item collection on this map"), width) {
         for it in items {
-            if ui.selectable_config(it).selected(pick.as_deref() == Some(it)).build() {
+            if controls::option_row(ui, it, pick.as_deref() == Some(it)) {
                 firefight(actions, FirefightEdit::Item(it.clone()));
             }
         }
@@ -791,7 +791,7 @@ fn ff_map_page(
     for (i, s) in t.supplies.iter().enumerate() {
         let short = s.item.rsplit('\\').next().unwrap_or(&s.item);
         let on = t.selected == Some(i);
-        if ui.selectable_config(format!("{} · {short}###ff-crate-{i}", s.kind.word())).selected(on).build() {
+        if controls::option_row(ui, format!("{} · {short}###ff-crate-{i}", s.kind.word()), on) {
             firefight(actions, FirefightEdit::SelectSupply(Some(i)));
         }
         if on {
@@ -930,7 +930,7 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, problems: &[forge_doc::waves::Prob
             ui.same_line();
             if let Some(_c) = theme::combo(ui, &format!("##{id}-class"), &squad.class, third - 12.0) {
                 for c in forge_doc::waves::CLASSES {
-                    if ui.selectable_config(c).selected(squad.class == c).build() {
+                    if controls::option_row(ui, c, squad.class == c) {
                         set(actions, json!({"class": c}));
                     }
                 }
@@ -938,18 +938,18 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, problems: &[forge_doc::waves::Prob
             ui.same_line();
             if let Some(_c) = theme::combo(ui, &format!("##{id}-arrival"), ARRIVAL_LABELS[arrival_index(squad.arrival)], third - 12.0) {
                 for (n, label) in ARRIVAL_LABELS.iter().enumerate() {
-                    if ui.selectable_config(*label).selected(n == arrival_index(squad.arrival)).build() {
+                    if controls::option_row(ui, *label, n == arrival_index(squad.arrival)) {
                         set(actions, json!({"arrival": Arrival::ALL[n].word()}));
                     }
                 }
             }
             ui.same_line();
             if let Some(_c) = theme::combo(ui, &format!("##{id}-drop"), &drop_label(&squad.drop), third - 30.0) {
-                if ui.selectable_config("Edge").selected(squad.drop == Drop::Edge).build() {
+                if controls::option_row(ui, "Edge", squad.drop == Drop::Edge) {
                     set(actions, json!({"drop": "edge"}));
                 }
                 for z in 0..drops.max(1) as u8 {
-                    if ui.selectable_config(format!("Drop {}", z + 1)).selected(squad.drop == Drop::PreferZone(z)).build() {
+                    if controls::option_row(ui, format!("Drop {}", z + 1), squad.drop == Drop::PreferZone(z)) {
                         set(actions, json!({"drop": {"prefer_zone": z}}));
                     }
                 }
@@ -1003,7 +1003,7 @@ fn siege_entry(ui: &Ui, id: &str, name: &str, selected: bool, phase: i32, phases
     let now = phases.iter().find(|p| p.0 == phase).map_or_else(String::new, |p| p.1.clone());
     if let Some(_c) = theme::combo(ui, &format!("##{id}-phase"), &now, width * 0.4) {
         for (p, label) in phases {
-            if ui.selectable_config(label).selected(*p == phase).build() {
+            if controls::option_row(ui, label, *p == phase) {
                 out = Some(Some(*p));
             }
         }
@@ -1109,7 +1109,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 siege(actions, SiegeEdit::Goal(None));
             }
             for f in 0..flags as u32 {
-                if ui.selectable_config(format!("Flag {f}")).selected(l.goal == Some(f)).build() {
+                if controls::option_row(ui, format!("Flag {f}"), l.goal == Some(f)) {
                     siege(actions, SiegeEdit::Goal(Some(f)));
                 }
             }
@@ -1499,7 +1499,7 @@ pub fn variants_form(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 }
             } else if let Some(_list) = controls::field_menu(ui, &e.value_text(*id, value), &key, &def.help) {
                 for c in &def.choices {
-                    if ui.selectable_config(format!("{}##{key}-{}", c.label, c.value)).selected(c.value == value).build() {
+                    if controls::option_row(ui, format!("{}##{key}-{}", c.label, c.value), c.value == value) {
                         edit_variants(actions, VariantsEdit::Set { id: *id, value: c.value });
                     }
                 }

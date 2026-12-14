@@ -10,8 +10,12 @@ use crate::cluster_light::{
 use crate::world::{Owner, World};
 
 /// Read the fixed cluster inputs and the daylight colours before upload.
+/// `world` is the BSP's drawn world, whose geometry measures each cluster's
+/// sky view ([`super::sky_view::measure`]).
+#[allow(clippy::too_many_arguments)]
 pub fn read<R: Read + Seek>(
     map: &mut map::Map<R>,
+    world: &World,
     name: &str,
     bsp_tag: map::TagId,
     index: usize,
@@ -19,10 +23,16 @@ pub fn read<R: Read + Seek>(
     sun: [f32; 3],
 ) -> Result<(&'static str, ClusterInputs), String> {
     let bsp = tags::structure::StructureRender::read(map, bsp_tag).map_err(|e| format!("the BSP's clusters do not read ({e})"))?;
+    let seen = super::sky_view::measure(world, bsp.clusters.len());
     let geoms: Vec<ClusterGeom> = bsp
         .clusters
         .iter()
-        .map(|c| ClusterGeom { bounds: c.bounds.iter().all(|v| v.is_finite()).then_some(c.bounds), sees_sky: c.sky_index >= 0 })
+        .zip(seen)
+        .map(|(c, sky_view)| ClusterGeom {
+            bounds: c.bounds.iter().all(|v| v.is_finite()).then_some(c.bounds),
+            sees_sky: c.sky_index >= 0,
+            sky_view,
+        })
         .collect();
     let sky = super::scenario_sky(map, index);
     let lights = placed_lights(map, index);
@@ -73,15 +83,38 @@ fn at_open_sky(colour: [f32; 3]) -> [f32; 3] {
 }
 
 /// The authored sky from a sky tag: its fallback colour's hue is the
-/// upper hemisphere's, a warm share of it the lower's, and its first fog
-/// tint the fog's. `sun` is the sun's colour times power.
+/// upper hemisphere's, a warm share of it the lower's. A shut cluster's
+/// ambient leans to the sky light's hue (`fog_tint`), the light a bake
+/// bounces into rooms: Midship's is purple, Old Mombasa's warm. A black
+/// fallback (a sky in space) takes the sky light's hue for the upper
+/// hemisphere too. The first fog tint, where a sky has one, stands before
+/// the light's. `sun` is the sun's colour times power.
 pub fn authored_sky(sky: Option<&map::sky::Sky>, sun: [f32; 3]) -> AuthoredSky {
-    let upper = sky.map_or(crate::sky_visibility::OPEN_SKY, |s| at_open_sky(s.fallback_rgb));
+    let light = sky.and_then(|s| s.lights.iter().find_map(|l| l.params.as_ref())).map(|p| p.color).filter(|c| lit(*c)).map(at_open_sky);
+    let upper = match sky {
+        Some(s) if lit(s.fallback_rgb) => at_open_sky(s.fallback_rgb),
+        _ => light.unwrap_or(crate::sky_visibility::OPEN_SKY),
+    };
     let lum = 0.2126 * upper[0] + 0.7152 * upper[1] + 0.0722 * upper[2];
     // Sunlit ground returns a warm, restrained share of the sky's brightness.
     let lower = [1.0, 0.85, 0.65].map(|w| w * lum * 0.45);
-    let fog = sky.and_then(|s| s.tints.first()).map_or(upper, |t| at_open_sky(t.color));
+    let fog = sky.and_then(|s| s.tints.first()).map(|t| at_open_sky(t.color)).or(light).unwrap_or(upper);
     AuthoredSky { hemisphere: [upper, lower], fog_tint: fog, sun }
+}
+
+/// A colour with some light in it (finite, not black).
+fn lit(c: [f32; 3]) -> bool {
+    c.iter().all(|v| v.is_finite() && *v >= 0.0) && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 1e-4
+}
+
+/// Convert the value of a fixture swatch to page intensity. Treat the
+/// brightest channel as display brightness (an approximation), preserving
+/// the authored channel ratios. A fully saturated lamp keeps its power.
+/// The same value feeds direct light, room fill and the probe tracer.
+fn fixture_colour(rgb: [f32; 3], power: f32) -> [f32; 3] {
+    let peak = rgb.into_iter().fold(0.0_f32, f32::max).min(1.0);
+    let gain = power * peak.powf(1.2);
+    rgb.map(|c| c * gain)
 }
 
 /// The baked light placements of BSP `bsp` in the scenario: where each is,
@@ -116,7 +149,7 @@ pub fn placed_lights<R: Read + Seek>(map: &mut map::Map<R>, bsp: usize) -> Vec<P
             let light: Light = effects::read(map, reference.id).ok()?;
             let k = light.brightness[1];
             let k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
-            let colour = light.colour().map(|c| c * k);
+            let colour = fixture_colour(light.colour(), k);
             Some((light, colour))
         });
         let Some((light, colour)) = def else { continue };
@@ -159,6 +192,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dim_fixtures_keep_their_hue_without_washing_out_a_room() {
+        let swatch = [0.396, 0.451, 0.588];
+        let [r, g, b] = fixture_colour(swatch, 1.2);
+        assert!((b - 1.2 * 0.588_f32.powf(2.2)).abs() < 1e-6);
+        assert!((r / b - swatch[0] / swatch[2]).abs() < 1e-6);
+        assert!((g / b - swatch[1] / swatch[2]).abs() < 1e-6);
+        assert_eq!(fixture_colour([1.0, 0.5, 0.0], 2.0), [2.0, 1.0, 0.0]);
+        assert_eq!(fixture_colour([0.0; 3], 2.0), [0.0; 3]);
+    }
+
+    #[test]
     fn the_authored_sky_keeps_the_skys_hue_at_the_open_skys_brightness() {
         let warm = map_sky([0.9, 0.5, 0.2]);
         let a = authored_sky(Some(&warm), [1.0; 3]);
@@ -170,6 +214,41 @@ mod tests {
         assert_eq!(none.hemisphere[0], crate::sky_visibility::OPEN_SKY, "no sky: the open sky");
         let black = authored_sky(Some(&map_sky([0.0; 3])), [0.0; 3]);
         assert_eq!(black.hemisphere[0], crate::sky_visibility::OPEN_SKY);
+    }
+
+    #[test]
+    fn rooms_lean_to_the_sky_lights_hue_and_a_black_sky_takes_it() {
+        let mut space = map_sky([0.0; 3]);
+        space.lights.push(sky_light([0.65, 0.42, 0.7]));
+        let a = authored_sky(Some(&space), [1.0; 3]);
+        let purple = |c: [f32; 3]| c[0] > c[1] && c[2] > c[1];
+        assert!(purple(a.hemisphere[0]), "Midship's black sky is its light's purple: {:?}", a.hemisphere[0]);
+        assert!(purple(a.fog_tint), "and its rooms lean to it: {:?}", a.fog_tint);
+        let mut day = map_sky([0.5, 0.6, 0.9]);
+        day.lights.push(sky_light([0.8, 0.6, 0.5]));
+        let d = authored_sky(Some(&day), [1.0; 3]);
+        assert!(d.hemisphere[0][2] > d.hemisphere[0][0], "a blue sky keeps its own hue above");
+        assert!(d.fog_tint[0] > d.fog_tint[2], "and rooms lean to the warm light: {:?}", d.fog_tint);
+    }
+
+    fn sky_light(color: [f32; 3]) -> map::sky::SkyLight {
+        map::sky::SkyLight {
+            head: [0; 3],
+            yaw: 0.0,
+            pitch: 0.6,
+            lens_flare: map::sky::Ref { group: 0, id: map::TagId::NULL },
+            mid: [0; 4],
+            params: Some(map::sky::LightParams {
+                flags: 0xc,
+                word_04: 0,
+                color,
+                power: 50.0,
+                falloff_distance: 0.0,
+                word_1c: 0.0,
+                word_20: 0.0,
+                cutoff_angle: 0.01,
+            }),
+        }
     }
 
     #[test]

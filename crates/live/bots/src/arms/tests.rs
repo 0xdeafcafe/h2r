@@ -1227,14 +1227,14 @@ fn named_dual_preference_rolls_on_each_genuine_pickup_and_keeps_its_answer() {
 }
 
 #[test]
-fn the_tag_flag_and_the_maps_multiplayer_list_identify_offhand_candidates() {
+fn the_weapon_tags_own_flag_and_handling_identify_offhand_candidates() {
     let mut w = world();
     let g = &mut w.g;
-    let matg = TAGS + 0x1000;
-    let mulg = matg + 0x400;
-    let universal = mulg + 0x100;
-    let list = universal + 0x100;
-    let pistol = def_raw(PP, 1);
+    // The plasma pistol: a charge trigger, a battery.
+    let triggers = PP_TAG + 0x340;
+    g.put_u32(PP_TAG + WEAP_TRIGGERS, 1)
+        .put_u32(PP_TAG + WEAP_TRIGGERS + 4, triggers)
+        .put_u16(triggers + TRIGGER_DEF_BEHAVIOUR, 2);
     let read = |g: &FakeGuest| {
         super::gun(g, DatumHandle::new(0xb002, 2))
             .unwrap()
@@ -1243,28 +1243,42 @@ fn the_tag_flag_and_the_maps_multiplayer_list_identify_offhand_candidates() {
             .profile
             .dual
     };
-    g.put_u32(points::GLOBALS_TAG.base, matg)
-        .put_u32(matg + 0x16c, 0xf001_0003)
-        .put_u32(TAG_INDEX + 0x18, 4)
-        .put_u32(TAG_ENTRIES + 0x30, u32::from_be_bytes(*b"mulg"))
-        .put_u32(TAG_ENTRIES + 0x34, 0xf001_0003)
-        .put_u32(TAG_ENTRIES + 0x38, mulg)
-        .put_u32(mulg + 8, 1)
-        .put_u32(mulg + 12, universal)
-        .put_u32(universal + 0x68, 10)
-        .put_u32(universal + 0x6c, list)
-        .map(list, 80)
-        .put_u32(list + 6 * 8 + 4, pistol);
     for (flags, expected) in [
         (0, None),
         (1 << 22, Some(DualGun::PlasmaPistol)),
         (1 << 23, Some(DualGun::PlasmaPistol)),
     ] {
         g.put_u32(PP_TAG + 0x12c, flags);
-        assert_eq!(read(g), expected);
+        assert_eq!(read(g), expected, "flags {flags:#x}");
     }
-    g.put_u32(list + 6 * 8 + 4, pistol ^ (1 << 16));
-    assert_eq!(read(g), None, "stale salted reference");
+}
+
+#[test]
+fn converted_halo_1_and_3_weapons_pair_by_their_handling() {
+    let p = |trigger, shot_speed| Profile {
+        trigger,
+        shot_speed,
+        ..Profile::default()
+    };
+    let battery = Ammo::Battery(1.0);
+    let mags = rounds(60, 60, 120, 120);
+    let cases = [
+        // H2 and H3 SMG, H3 and H1 plasma rifle, needler, plasma pistol.
+        ("smg", mags, p(Trigger::Automatic, 0.0), Some(DualGun::Smg)),
+        ("h3 spiker", mags, p(Trigger::Automatic, 300.0), Some(DualGun::Smg)),
+        ("h3 magnum", mags, p(Trigger::Single, 0.0), Some(DualGun::Smg)),
+        ("plasma rifle", battery, p(Trigger::Automatic, 0.0), Some(DualGun::PlasmaRifle)),
+        ("plasma pistol", battery, p(Trigger::Charge, 0.0), Some(DualGun::PlasmaPistol)),
+        ("needler", mags, p(Trigger::Automatic, 40.0), Some(DualGun::Needler)),
+        ("sword", Ammo::None, p(Trigger::Absent, 0.0), None),
+        ("unread", mags, p(Trigger::Unknown, 0.0), None),
+    ];
+    for (name, ammo, profile, expected) in cases {
+        assert_eq!(DualGun::classify(ammo, &profile), expected, "{name}");
+    }
+    assert!(DualGun::Smg.pairs(DualGun::PlasmaRifle));
+    assert!(DualGun::Needler.pairs(DualGun::Needler));
+    assert!(!DualGun::Needler.pairs(DualGun::Smg));
 }
 
 #[test]
@@ -1387,4 +1401,48 @@ fn it_draws_the_rifle_as_soon_as_an_smg_cannot_reach() {
     assert_eq!(decide_by_range(&pair, Some(9.1), false, false, &[]), Kit::Fine);
     let long = arms(Some(with(BR, rifle(), full())), Some(with(SNIPER, sniper(), full())));
     assert_eq!(decide_by_range(&long, Some(25.0), false, false, &[]), Kit::Switch);
+}
+
+#[test]
+fn converted_halo_1_and_3_weapons_get_their_role_from_the_profile() {
+    let p = |trigger, zoom, pellets, shot_speed| Profile {
+        trigger,
+        zoom,
+        pellets,
+        shot_speed,
+        ..Profile::default()
+    };
+    use Trigger::*;
+    for (name, profile, role) in [
+        ("h1 pistol", p(Single, 1, 1, 300.0), Role::Precise),
+        ("h1 assault rifle", p(Automatic, 0, 1, 300.0), Role::Spray),
+        ("h1 shotgun", p(Single, 0, 12, 300.0), Role::Scatter),
+        ("h1 sniper", p(Single, 2, 1, 0.0), Role::Sniper),
+        ("h1 rocket launcher", p(Single, 1, 1, 40.0), Role::Blast),
+        ("h1 needler", p(Automatic, 0, 1, 50.0), Role::Spray),
+        ("h1 plasma pistol", p(Charge, 0, 1, 80.0), Role::Spray),
+        ("h1 plasma rifle", p(Automatic, 0, 1, 80.0), Role::Spray),
+        ("h3 spartan laser", p(Charge, 1, 1, 0.0), Role::Sniper),
+        ("h3 brute shot", p(Single, 0, 1, 30.0), Role::Blast),
+        ("h3 mauler", p(Single, 0, 10, 300.0), Role::Scatter),
+        ("h3 spiker", p(Automatic, 0, 1, 200.0), Role::Spray),
+    ] {
+        assert_eq!(profile.role(), role, "{name}");
+    }
+}
+
+#[test]
+fn a_charging_trigger_reads_its_charge_time() {
+    let mut w = world();
+    let g = &mut w.g;
+    let triggers = PP_TAG + 0x340;
+    g.put_u32(PP_TAG + WEAP_TRIGGERS, 1)
+        .put_u32(PP_TAG + WEAP_TRIGGERS + 4, triggers)
+        .put_u16(triggers + TRIGGER_DEF_BEHAVIOUR, 3)
+        .put_f32(triggers + TRIGGER_DEF_CHARGING_TIME, 2.5);
+    let p = WeaponDef::profile(&*g, PP_TAG).unwrap();
+    assert_eq!((p.trigger, p.charge_time), (Trigger::Charge, 2.5));
+    // A trigger that does not charge keeps none.
+    g.put_u16(triggers + TRIGGER_DEF_BEHAVIOUR, 1);
+    assert_eq!(WeaponDef::profile(&*g, PP_TAG).unwrap().charge_time, 0.0);
 }

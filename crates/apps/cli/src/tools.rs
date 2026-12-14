@@ -13,6 +13,9 @@
 //! code changed rather than an older `h2-tools` in the target directory
 //! being run.
 
+#[cfg(feature = "desktop")]
+pub(crate) mod studio;
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;

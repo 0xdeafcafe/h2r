@@ -18,7 +18,7 @@
 //! agent API's `sound.read`, `sound.play` and `sound.mouth` use the same
 //! calls.
 //!
-//! Above the track, the **Actor** row picks whose face shows; the face
+//! Only takes with mouth ticks show the **Actor** row. The face
 //! draws beside the track and its keys (under them in a narrow window),
 //! its mouth at the weight the curve gives at the playhead
 //! ([`super::lipsync_face`], docs/apps/studio/rich-editors.md, "Lipsync
@@ -78,7 +78,7 @@ pub struct SoundUi {
     mouth: Option<((Key, (usize, usize)), Result<Option<Arc<[u8]>>, SoundError>)>,
     peaks: Option<((Key, (usize, usize), usize), Vec<[i16; 2]>)>,
     problem: Option<String>,
-    face: super::lipsync_face::FaceUi,
+    pub(super) face: super::lipsync_face::FaceUi,
     /// The curve being drawn (one stroke), and the last tick the stroke
     /// touched.
     draft: Option<(Vec<u8>, usize)>,
@@ -107,6 +107,14 @@ impl SoundUi {
         self.selection = None;
         self.anchor = None;
         self.draft = None;
+        self.mouth = None;
+        self.keys.reset_take();
+        self.face.reset_take();
+    }
+
+    fn voiced(&self) -> Option<Arc<[u8]>> {
+        let (_, Ok(Some(curve))) = self.mouth.as_ref()? else { return None };
+        (!curve.is_empty()).then(|| Arc::clone(curve))
     }
 
     /// The window's state with **From the sound**'s numbers at their
@@ -493,6 +501,19 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     }
     replace_row(ui, app, st, id);
 
+    // Effects and unvoiced takes need neither a character lookup nor a GPU
+    // allocation. A read failure still belongs to the selected take.
+    let Some(curve) = st.voiced() else {
+        st.face.clear(gpu);
+        if let Some((_, Err(error))) = &st.mouth {
+            crate::ui::states::failed(ui, "The mouth curve could not be read", error.to_string());
+        }
+        if let Some(p) = &st.problem {
+            crate::ui::states::failed(ui, "The sound was not changed", p);
+        }
+        return;
+    };
+
     // The actor, then the mouth track and its keys with the actor's face
     // beside them, or under them when the window is narrow
     // (docs/apps/studio/rich-editors.md, "Lipsync face").
@@ -507,23 +528,21 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         crate::ui::states::failed(ui, "The sound was not changed", p);
     }
     let Some(actor) = actor else {
-        ui.text_disabled("No actor: pick one to see the mouth move.");
+        st.face.clear(gpu);
+        ui.text_disabled("Choose an actor to preview lip sync.");
         return;
     };
-    // An unvoiced permutation's face keeps its mouth closed.
-    let curve = drawn
-        .or_else(|| app.sound_mouth(id, range, permutation).ok().flatten().map(|c| c.to_vec()))
-        .unwrap_or_default();
+    let curve = drawn.as_deref().unwrap_or(&curve);
     let playing = heard.then_some(state.position_ms);
     if column > 0.0 {
         let left_bottom = ui.cursor_screen_pos()[1];
         ui.set_cursor_screen_pos([top[0] + track_w + super::lipsync_face::GAP, top[1]]);
-        ui.group(|| super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, &curve, playing, column));
+        ui.group(|| super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, curve, playing, column));
         let right_bottom = ui.item_rect_max()[1];
         ui.set_cursor_screen_pos([top[0], left_bottom.max(right_bottom)]);
         ui.dummy([0.0, 0.0]);
     } else {
-        super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, &curve, playing, width.min(560.0));
+        super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, curve, playing, width.min(720.0));
     }
 }
 
@@ -553,8 +572,7 @@ fn mouth(
     let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     // The mouth track, under the waveform on the same time axis: one
     // filled column per 30 Hz tick, the playhead over it, a drag redraws it.
-    // A permutation with no curve says so in its place; the track shows
-    // even when the audio cannot be decoded here.
+    // Show a readable track even when the audio cannot be decoded.
     let mouth = match st.mouth.as_ref().map(|m| &m.1) {
         Some(Ok(m)) => m.clone(),
         Some(Err(e)) => {
@@ -563,9 +581,6 @@ fn mouth(
         }
         None => return None,
     };
-    if mouth.is_none() {
-        ui.text_colored(theme::WARN, format!("{} No mouth track on this take", icon::ALERT));
-    }
     if let Some(curve) = mouth {
         let ticks = curve.len();
         let curve_ms = ticks as u64 * 1000 / u64::from(MOUTH_HZ);
@@ -708,6 +723,22 @@ mod tests {
         assert_eq!(st.pick, (1, 2));
         assert!(st.note.is_none() && st.problem.is_none() && st.selection.is_none());
         assert!(st.anchor.is_none() && st.draft.is_none());
+    }
+
+    #[test]
+    fn only_a_take_with_mouth_ticks_has_a_character_preview() {
+        let mut st = SoundUi::new();
+        let slot = ((None, TagId(7)), (0, 0));
+        assert!(st.voiced().is_none());
+        st.mouth = Some((slot.clone(), Ok(None)));
+        assert!(st.voiced().is_none());
+        st.mouth = Some((slot.clone(), Ok(Some(Arc::from([])))));
+        assert!(st.voiced().is_none());
+        // A flat curve is still editable and can be redrawn.
+        st.mouth = Some((slot, Ok(Some(Arc::from([0, 0])))));
+        assert!(st.voiced().is_some());
+        st.select_take((0, 1));
+        assert!(st.voiced().is_none());
     }
 
     /// Draw the same voiced track and controls in one frame: each painter must

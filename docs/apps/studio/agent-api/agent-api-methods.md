@@ -832,13 +832,15 @@ Notes on some:
   the mouth at the weight the curve gives at `tick` (or `at_ms`, default
   the playhead), or at a `weight` in place of the sound; `actor` (else the
   sound's), `overlay` (in place of `talk`), `yaw` and `pitch` (degrees,
-  0 0 the front), `zoom`, `size` (default 512 by 512, drawn at twice that
+  0 0 by default), `zoom`, `size` (default 1080 by 1080, drawn at twice that
   and filtered down), `cpu` (grey on the CPU), `out`. It answers `png`,
   `width`, `height`, `drawn`, `renderer` (`gpu` or `cpu`), `covered`,
   `actor`, `weight`, `tick`, `ticks`, `byte`, `voiced`, `drive`
   `{kind: talk|overlay|jaw|none, what, schematic}`, `base`, `framing`
-  `{by: head_vertices|head_node|top, node}` and `notes`. No actor is
-  `REFUSED`; `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
+  `{by: head_vertices|head_node|top, node}` and `notes`. The mouth moves
+  over the rest pose. A separate hat or helmet is hidden when the selected
+  head has its own geometry. A missing actor or a sound with no mouth
+  ticks returns `REFUSED`. Combining `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
   or less is `INVALID_PARAMS`.
 - **Music.** `lsnd.read` gives an `lsnd` tag as the Music window draws
   it: its `tracks`, each with its flags (and `flag_names`), gain, fades,

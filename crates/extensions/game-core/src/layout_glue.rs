@@ -1936,6 +1936,9 @@ pub fn install(
             .add(&crate::skulls_mp_row::VariantRow(mp))
             .map_err(|e| anyhow::anyhow!("skulls variant row: {e}"))?;
     }
+    if let Some(rally) = crate::campaign_menu::rally_screen::class() {
+        registry.add(&rally).map_err(|e| anyhow::anyhow!("campaign rally: {e}"))?;
+    }
     if let Some(home) = crate::campaign_menu::home_class() {
         registry.add(&home).map_err(|e| anyhow::anyhow!("campaign home: {e}"))?;
     }

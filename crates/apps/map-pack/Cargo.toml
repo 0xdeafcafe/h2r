@@ -1,0 +1,21 @@
+[package]
+name = "map-pack"
+description = "Convert the Multiplayer Map Pack disc into individual content offers for desktop and device installs"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+cli-common = { path = "../cli-common" }
+mappack-layout = { path = "../../formats/mappack-layout" }
+kernel = { path = "../../runtime/kernel", default-features = false }
+vfs.workspace = true
+xiso.workspace = true
+
+[[bin]]
+name = "device-mappack"
+path = "src/main.rs"
+
+[lints]
+workspace = true

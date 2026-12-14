@@ -11,6 +11,8 @@ device=$2
 bundle=$3
 iso=$4
 mappack=$5
+halo1=${6:-}
+halo3=${7:-}
 # Refuse unrelated files before touching a device. The app also checks the
 # directory tree, menu and XBE stamp. Offsets match crates/formats/xiso.
 python3 -I - "$iso" <<'PYTHON'
@@ -27,8 +29,8 @@ stage=$(mktemp -d "${TMPDIR:?}/h2-data.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Incoming"
 printf 'pending\n' >"$stage/Incoming/ready"
-if [ -n "$mappack" ]; then
-  "$here/pack-maps.sh" "$iso" "$mappack" "$stage/Incoming/h2data"
+if [ -n "$mappack$halo1$halo3" ]; then
+  "$here/pack-maps.sh" "$iso" "$mappack" "$stage/Incoming/h2data" "$halo1" "$halo3"
 fi
 send() {
   xcrun devicectl device copy to --device "$device" --domain-type appDataContainer \

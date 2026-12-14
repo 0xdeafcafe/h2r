@@ -47,6 +47,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
+| `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
 | `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
 
@@ -88,6 +89,23 @@ Closing the lightmap queue leaves its jobs running.
 widths, pane edges and row pitch. Use `shell.capture` at 1024 × 700 and
 at a wider size to check the whole editor, including its layout findings.
 
+### Inspect the native kit
+
+The headless [Studio API](agent-api/agent-api.md) renders the real widgets
+with sample values in `ui/controls/catalogue.rs`. Capture both densities
+when changing shared controls. The catalogue exercises selection, list
+rows, switches, form columns, wrapping commands, disabled actions and
+status colours without starting a game or changing a document.
+
+```sh
+h2 studio shell.capture '{"components":"comfortable","size":[900,640]}'
+h2 studio shell.capture '{"components":"compact","size":[900,640]}'
+```
+
+Check the same controls in a working editor. The catalogue tests the
+shared styles. The enclosing editor owns its available width, overflow
+and what happens after a command.
+
 ## Toolbar controls
 
 | Element | Treatment |
@@ -96,10 +114,10 @@ at a wider size to check the whole editor, including its layout findings.
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#283748`, then `#314153` on hover and `#23303F` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
-| Documents | The active document uses a raised surface, Medium type and an accent underline. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
+| Documents | The active document uses Medium type and an accent underline. Hover adds neutral fill. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
 | Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
-| Homes | **World**, **Tags**, **Scripts** and **Cinematics** share one recessed switch before the map name and document tabs. Collapse inactive words to icons before cutting the active document name |
-| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
+| Homes | **World**, **Tags**, **Scripts** and **Cinematics** share a row between the scenario name and document tabs. Collapse inactive words to icons before cutting the active document name |
+| Navigation | Selected lenses and drawer tabs use the same accent underline as documents. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
 | Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
 | Viewport | Title on the left. Camera, View and More are rich menus ([Menus](#menus)): Camera groups framing, fly speed and mode; View the shading, presets, settings and every layer; More the tools that did not fit, by group. Add placement is a tile menu |

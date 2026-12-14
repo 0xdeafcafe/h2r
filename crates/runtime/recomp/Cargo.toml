@@ -37,8 +37,9 @@ memmap2 = "0.9"
 guest-layout = { path = "../../hooking/guest-layout" }
 
 [features]
-# The Cranelift fast tier and the clang build (tier.rs, `build`).
-desktop-runtime = ["dep:clif"]
+# Cross-packers emit clang modules without compiling the Cranelift tier.
+clang-build = []
+desktop-runtime = ["clang-build", "dep:clif"]
 
 [[test]]
 name = "fast_tier"

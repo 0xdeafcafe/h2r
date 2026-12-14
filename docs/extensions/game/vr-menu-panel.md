@@ -12,15 +12,15 @@ the head.
 | Piece | Behaviour |
 |---|---|
 | Frame | Every menu draw is a floating frame (mode 0 of the render record): both eyes ride the retail camera and the pair is the panel's texture. The main menu draws this way like Pause (`latch_for_draw`); `menu.panel: false` returns it to the tracked eyes with no laser |
-| Placement | `Panel::place`: `menu.distance_m` ahead of the head along its level heading (a head pitched up or down keeps its heading, straight up or down uses the head's up), `menu.drop_m` below the eye, upright, facing the head; `menu.width_m` wide, its height from the frame's aspect (the headset's eye extent) |
-| Cutscene | `Panel::place_cinema` while the cinematic byte is set and no menu is up (`Screen::Cinema`): `menu.cinema_distance_m` ahead at eye height, `menu.cinema_width_m` wide, no laser (the header names a laser 0 thick, which the headset does not draw) and no pointer. A menu over a cutscene is placed afresh as a menu, and again as the cutscene when the menu closes |
+| Placement | `Panel::place`: `menu.distance_m` ahead of the head along its level heading (a head pitched up or down keeps its heading, straight up or down uses the head's up), `menu.drop_m` below the eye, upright, facing the head; `menu.width_m` wide, its height from the frame's aspect (the drawn eye including overscan and the inset mode's periphery) |
+| Cutscene | `Panel::place_cinema` during a full-screen movie or while a scripted cutscene has no menu over it (`Screen::Cinema`): `menu.cinema_distance_m` ahead at eye height, `menu.cinema_width_m` wide, no laser (the header names a laser 0 thick, which the headset does not draw) and no pointer. Pause takes priority over a scripted camera. Intro, attract and credits movies cover the menu director and take priority even with `menu.panel` disabled |
 | When | When a menu opens or a cutscene starts (`menu_panel::screen_now` turns from none), and when the headset's epoch changes, which is a Menu long press (0.7 s, [vr-head-look.md](vr-head-look.md#immersive-pose)). A frame of another shape or a width edit resizes it in place |
-| Follow | A panel whose centre is more than `menu.follow_view_deg` from where the head faces for `menu.follow_delay_s` (1.5 s) glides to a fresh placement in the head's gaze over `menu.follow_glide_s` (0.4 s): the centre in a line, the heading the short way round, eased at both ends (`Panel::glide`). A glance back into view restarts the wait. Menus and cutscenes follow by the same rule (`MenuPanel::step`) |
+| Follow | A panel whose centre is more than `menu.follow_view_deg` from where the head faces for `menu.follow_delay_s` (1.5 s) glides to a fresh placement in the head's gaze over `menu.follow_glide_s` (0.4 s): the centre arcs around the viewer as the heading turns the short way round, easing at both ends. A glance back into view restarts the wait. Menus and cutscenes follow by the same rule (`MenuPanel::step`) |
 | Space | The headset's LOCAL space, the space the head and hands are posted in. The headset draws the screen at the panel's pose and size in place of its own (`xr.c`, `scr_pos`), so the frame is its texture |
 | Answer | The panel rides every immersive pose answer as `x-h2-panel: px,py,pz,qx,qy,qz,qw,width,height,ray_width_m,dot_m,hand` (`menu_panel::header`); no header unless the game shows a menu or plays a cutscene right now: the header is built from the state at the answer, not from the last accepted sample, so a rejected or late sample never carries a stale panel. A headset that stops or goes away drops the panel (`clear_immersive`, `menu_panel::reset`) |
 | Hit | `Panel::hit`: the dominant controller's aim ray against the panel's plane; a hit inside the panel is a position in the frame, 0..1 from the top left; a ray that points away, runs along or lands outside is none |
 | Pointer | `drive` returns the hand samples `input::pointer::set_hand_samples` takes, the path the PC cursor and the agent's pointers use. The dominant hand is the right, or the left with `menu.dominant_left`; the other hand has no ray. The headset's own `pointers` field is not read |
-| Click | The dominant trigger: down at `menu.trigger_press`, up at `menu.trigger_release`; the rise is the press edge. The stick and the d-pad still navigate through the pad |
+| Click | The dominant trigger: down at `menu.trigger_press`, up at `menu.trigger_release`; the rise is the press edge. A tracked release arms the first click. Recentring, tracking loss, changing hands, a missed pull or panel movement during follow disarms it. The left stick navigates, A selects and B backs out |
 | Laser | The headset draws it from its own aim pose of the hand the answer names: a thin quad turned to each eye, to the panel's plane (or 1.5 m out when it points away), and a disc of `menu.dot_m` on the panel where it lands (`draw_laser`, `gl_draw_solid`) |
 
 ## Coming back
@@ -36,6 +36,14 @@ picture's record, whether the newest pose answer was accepted
 | immersive | the immersive picture, at once |
 | flat, the game has answered a pose of this run or named a panel | the flat screen, at the panel when the answer names one |
 | flat, no answer yet, within 2 s of the session starting | nothing: the game's own frame from before it had the head again is not shown |
+
+Cinema has a dark surround. Menus can float over passthrough. A menu
+and a movie can share the same flat record format.
+
+When a pose answer
+changes the role before the video catches up, the headset waits for a
+new picture or the end of the 400 ms grace period. Only the panel
+geometry can linger. The pointer and laser require a fresh menu answer.
 
 The panel and the rumble are read only from the answer to an immersive sample
 (`answer_apply`, `view.h`): the game puts `x-h2-panel` and `x-h2-rumble` on
@@ -55,44 +63,6 @@ immersive frames, and the headset switches with no input.
 
 The layers rule holds: the HUD layer, the pickup bracket and the scope are not
 drawn in a menu frame ([vr-head-look.md](vr-head-look.md#the-hud-layer-mac-side)).
-
-## The app's own screens
-
-The Quest apps' menu and cards are Halo 2's dialogs. Two paths draw them:
-
-| App | Path | When |
-|---|---|---|
-| Standalone game | `h2quest_ui_draw` (`quest-host/src/ui.rs`) calls `ui_kit::quest_screens::draw`, which builds a `ScreenSpec` and `DialogSpec`, runs `dialog_view` and `render_overlay` on the disc's own tags, bitmaps and fonts (`Disc::open_pack` on the app's `disc/` folder), crops the 640 by 480 canvas to the panel, lays the disc's overlay colour `{0,20,44,217}` under it and scales it two pixels a unit | the pack is on the headset |
-| Both | `ui_draw.c`, `game_card.h`, `ui_text.c`: the same geometry in C with the app's 5 by 7 bitmap font and plain shapes | no disc (first launch before the push) and the streaming viewer, which has no disc |
-
-`quest_ui.h` is the C side of the seam. The screens: the app menu is Quick
-Options (screen 222: header layout 1, `setting_lists` rows, name and help
-lines, footer layout 1), 604 by 410 units, 1.2 m wide; the status and game
-cards are `error_dialog_large` (screen 240: panel [153 -273 -161 331], title
-[93 -243 73 255], body from y 72, legend [-83 -243 -103 240]), 604 by 314 units.
-The geometry of the C fallback is the same numbers, from
-[ui-builder-dialogs.md](ui-builder-dialogs.md) ("What the retail dialogs
-are", "Quick Options inside"); colours are `content/ui/design.yaml`; the
-legend is `<glyph> SELECT  <glyph> BACK` ([ui-screens.md](ui-screens.md)).
-In the menu A selects the hovered row and B closes it.
-
-The C side passes its words in their own case (`game_card.h`'s `CARD_*`,
-`ui_state.h`'s row labels); the bitmap font draws them in capitals, the disc's
-font as written. A row that cannot be used keeps an unlit row's bar and has
-its label and value in `pale_blue` (`content/ui/design.yaml`, the colour of
-Quick Options' help line) in place of white; the app keeps the selection off it
-(`ui_row_enabled`), and a focus past the last row lights none.
-
-`quest_screens::tests::the_screens_draw_from_the_disc` draws every screen
-from the disc (`disc/halo2.iso`, or `H2_DISC`) and, with `H2_QUEST_UI_OUT`
-set, writes a PNG of each to that folder; nothing is kept in the repository.
-`ship/platform/quest/test/ui_render.c` draws the C fallback to PNG.
-
-Procedural: the C fallback; the dialog's frame is the disc's `dialog1` and
-`dialog2` art only on the disc path. The disc path draws at the game's 640 by
-480 units and scales two to one, so its type is as sharp as the game's.
-The streaming viewer keeps the C fallback; it has no disc, and sending the
-panel art from the Mac over the app link is not built.
 
 ## Tuning
 

@@ -46,6 +46,7 @@ struct h2_pad {
     uint32_t edge; // PAD_* bits pressed since the last sample the game got
     float lx, ly, rx, ry; // sticks, -1..1, up positive
     float lt, rt, lg, rg; // index triggers and grips, 0..1 (the game reads the grips as its triggers)
+    uint32_t touch; // PAD_TOUCH_* bits: fingers resting on a control, pressed or not
 };
 
 /// One immersive pose sample, all in LOCAL space, metres, quaternions
@@ -118,10 +119,19 @@ void pointer_eye_step(struct h2_pointer *out, bool *trigger, bool active,
 
 bool pad_hysteresis(bool down, float v);
 
+/// `h2_pad.touch` bits (the host's `input::backend::headset::touch`).
+enum {
+    PAD_TOUCH_LTRIGGER = 1u << 0, // left index finger on the trigger
+    PAD_TOUCH_LTHUMB = 1u << 1,   // left thumb on the stick, thumb rest, X or Y
+    PAD_TOUCH_RTRIGGER = 1u << 2,
+    PAD_TOUCH_RTHUMB = 1u << 3,   // right thumb on the stick, thumb rest, A or B
+};
+
 /// What the controllers say this frame (inactive inputs read 0 / false).
 struct pad_in {
     bool a, b, x, y, menu, lclick, rclick;
     float lx, ly, rx, ry, lt, rt, lg, rg;
+    bool ltt, lth, rtt, rth; // capacitive touch: left/right trigger, left/right thumb
 };
 
 /// Persistent button state across frames.

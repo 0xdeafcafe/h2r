@@ -103,6 +103,8 @@ Halo 3's global materials come across as themselves. The import reads every mate
 | Unmatched | one error from `to_store` naming all; never index 0 |
 | Names from | `h2 import halo3` reads the exported Halo 2 multiplayer material names in order and the Halo 3 map’s own globals |
 
+A build appends the materials whenever it reads Halo 3 tags (`Resolved::takes_halo3_tags`): on a Halo 3 level, and on any level whose mix takes a Halo 3 axis, such as Halo 3 weapons on a Halo 2 level. Their projectile material responses and material effects hold indices `N + k`; without the appended materials those rows name no material of the level and the weapon plays no impact effect or decal. Under a `materials` row (Halo 3 gameplay) the elements keep Halo 3's own values; under any other gameplay each is its Halo 2 alias.
+
 The level step stores the materials as a sheet, `halo3\globals\materials` (`matg`; `h3_store_level::material_step`, `materials::port`, `materials::sheet_out`). Its element is Halo 2's `0xb4` element followed by a `0x60` extension (`h1_convert::materials::sheet`):
 
 ```text
