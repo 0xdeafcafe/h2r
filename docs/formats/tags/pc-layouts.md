@@ -1,7 +1,7 @@
 # Halo 2 PC tag layouts (`pc-tags`)
 
-Status: Partly built. The table, the PC schemas, element conversion and reading a map into tag trees are built; the MCC edits and reading the owner's maps whole are not verified.
-Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`.
+Status: Partly built. The table, the PC schemas, element conversion, reading a map into tag trees and laying tags out as a map are built; the MCC edits and reading the owner's maps whole are not verified.
+Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`.
 Switch: none.
 
 Halo 2 Vista and Halo 2 in MCC keep most Xbox tag layouts. `pc-tags` writes
@@ -130,6 +130,42 @@ every own tag of every map in `H2_PC_MAPS`
 and the first failure, and fails on a group outside its `KNOWN_UNREAD`
 list.
 
+## Laying out a PC map
+
+`to_pc_set` (`src/lay.rs`) turns PC-layout `LooseTag`s into a
+`map_pc::build::PcSet`, as `tag_repo_build::build::to_tag_set` does for an
+Xbox `TagSet`. `PcOptions` gives the header fields, the scenario and
+globals keys, the starting string ids, and `shared`: the shared map's tags
+and their datums (empty for a map that holds every tag).
+
+```text
+LooseTag trees --node to Block, field to fixup--> PcSlot::Built  --+
+PcOptions::shared (key, datum) ------------------> PcSlot::Shared --+--> PcSet --build--> PcMap
+src.raw (local resources, once per hash) --------> PcSet::raws -----+
+```
+
+| Value | Becomes |
+|---|---|
+| `Block`, `Data` | `FixupKind::Block` (count from the bytes), `FixupKind::Data`; the node's alignment kept; a node reached twice is one shared block |
+| `Ref` | `FixupKind::TagId` at its offset (a tag reference's group word stays in the bytes) |
+| `String` | `FixupKind::StringId` |
+| `Raw` | `FixupKind::Raw`: a local resource goes into `PcSet::raws`; a shared cache's keeps its file and offset |
+| `Bsp` | three zero words: PC scenarios hold no region for a BSP |
+
+| Rule | Meaning |
+|---|---|
+| Slots | the globals in slot 0 (unless the shared map holds them), the scenario next, then the rest in the order given; slot `n`'s salt is `0xe174 + n` |
+| Shared tags | each `shared` entry is a `PcPayload::Shared` slot at its datum's index, at or past `PcKind::shared_base`; a reference to its key resolves there |
+| Mask | 0 with `shared` empty; else `0x01400000` for Vista, `0x03200000` for MCC |
+| Groups | `pc_groups()`: the retail table without `fkcu`, with `pixl` and `mcsr` (no parents), sorted as the retail table is |
+| Errors | a reference to a key in neither the set nor `shared` (naming both tags), an alias body (PC maps have none), a group outside `pc_groups()`, a scenario not in the set, globals in neither, a tag given twice |
+
+Tests: `src/lay_tests.rs` (**Test**) builds invented tags under real group
+names, parses the image with `PcMap` and reads it back through `PcSource`
+on Vista and MCC: the trees match, a shared reference lands on its slot, a
+shared node is placed once, a local raw is in the file at the pointer, and
+a missing reference and an alias are refused.
+
 ## Left out
 
 | Row | Why |
@@ -147,6 +183,7 @@ list.
 - `DECR` and the `scnr` decorator cache blocks on Vista.
 - Whether the havok size and count words hold the same values on MCC.
 - Reading the owner's Vista maps whole with `PcSource`: the ignored test has not run.
+- Whether a map laid out by `to_pc_set` loads in Halo 2 Vista or MCC, and whether those engines accept a mask of 0 for a map with no shared tags.
 - Raw pointers on MCC, whose resource stores can be outside the map, and whether `matg`'s locale pointers carry a file selector on PC (`MapSource` reads them as offsets in the map).
 
 ## Related

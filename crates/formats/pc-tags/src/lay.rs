@@ -131,7 +131,7 @@ pub fn to_pc_set(src: &mut dyn TagSource, tags: &[LooseTag], opts: &PcOptions) -
     for (slot, &i) in order.iter().enumerate() {
         let key = &tags[i].key;
         let salt = SALT_BASE.wrapping_add(slot as u16);
-        let id = TagId(u32::from(salt) << 16 | slot as u32);
+        let id = TagId((u32::from(salt) << 16) | slot as u32);
         if local.insert(key.clone(), id).is_some() {
             return Err(invalid(format!("{key} is in the set twice")));
         }
@@ -251,7 +251,7 @@ impl Ctx<'_, '_> {
         let mut b = Block::new(node.bytes.clone()).aligned(node.align.max(1));
         if n != 0 {
             // One key per node of this tag: the builder places it once.
-            b = b.shared(t.no << 32 | u64::from(n));
+            b = b.shared((t.no << 32) | u64::from(n));
         }
         for (o, v) in &node.fields {
             let o = *o;
