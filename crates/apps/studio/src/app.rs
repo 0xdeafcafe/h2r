@@ -28,6 +28,7 @@ pub mod game_window;
 pub mod window_capture;
 mod favourites;
 pub(crate) mod new_map;
+pub mod structure;
 pub mod history;
 mod restore;
 pub mod hud;

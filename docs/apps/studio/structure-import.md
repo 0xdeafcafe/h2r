@@ -1,7 +1,7 @@
 # Structure import and export
 
 Status: Built. One cluster only: no portals, no second BSP, no instanced geometry on import ("Not built").
-Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
+Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/structure.rs` (what the API and the File menu share), `crates/apps/studio/src/ui/menu_commands.rs` (the File items), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
 Switch: none.
 
 A mesh file becomes the structure of a map, and a map's structure becomes a mesh file. The importer sits between a modelling tool and the same `Brushed` structure the block-out build produces, so the stage installs it as the level's structure BSP. The rule that must hold: the build is deterministic, so the same scene and options give the same structure and report.
@@ -130,6 +130,18 @@ The hidden shaders are left out of the shader match, so a material named for a s
 | GLB layout | One node and glTF mesh per mesh; one primitive per material used, in first-use order; every scene material is written in order; identical pictures are written once, as PNG |
 | Refused | A BSP index past the scenario's BSPs (`INVALID_PARAMS`); a BSP with no geometry |
 
+## In the window
+
+Three File menu items run the importer without the agent API. Each opens a file dialog and calls the `App` method the matching `structure.*` call calls (`app/structure.rs`); a disabled item shows its reason as a tooltip. The window does not wait for a build: it starts it and `poll_new_map` finishes it, opening the map. The result or the refusal goes to the status line.
+
+| Item (id) | Enabled when | Does |
+|---|---|---|
+| **New map from mesh...** (`import-mesh`) | A Halo 2 disc is open and no new map is building | Picks a `.glb`, `.gltf` or `.obj`; builds a multiplayer map titled by the file's stem over the `empty` template with the default options (`structure.import {file}`) |
+| **Replace structure from mesh...** (`replace-structure`) | The open package was made by New map (its directory has a `report.json`), has no unsaved edits, and a disc is open | Picks a mesh; replaces the package's structure and keeps its placements (`structure.import {file, map}`) |
+| **Export structure as GLB...** (`export-structure`) | A map is open | Saves a `.glb` of BSP 0 (`structure.export {file}`) |
+
+A scale, an up axis, a template, another kind or another BSP need the API.
+
 ## Round trip with Blender
 
 ```
@@ -160,7 +172,7 @@ Material names are shader tag paths, so a material left alone matches its shader
 | A second BSP in one scenario | One structure per import |
 | Replacing a retail map's structure | Only a map made by `map.new` |
 | Instanced geometry on import | The importer reads meshes; a placed instance is not rebuilt as an instance |
-| Dropping a file on the window | `structure.import` is the entry point ([studio-redesign.md](studio-redesign.md)) |
+| Dropping a file on the window | Not built; the File menu items (see "In the window") take a file through a dialog |
 
 ## Related
 

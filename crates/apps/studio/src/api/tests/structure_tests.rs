@@ -92,3 +92,25 @@ fn an_export_needs_an_open_map_and_a_glb_path() {
         );
     }
 }
+
+#[test]
+fn the_file_menu_lists_the_three_mesh_items_off_with_nothing_open() {
+    let t = Temp::new("structure-menu");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
+    let file = file["items"].as_array().unwrap();
+    for (id, label) in [
+        ("import-mesh", "New map from mesh..."),
+        ("replace-structure", "Replace structure from mesh..."),
+        ("export-structure", "Export structure as GLB..."),
+    ] {
+        let row = file.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id} is in the File menu"));
+        assert_eq!(row["label"], label);
+        assert_eq!(row["enabled"], false, "{id}");
+    }
+    // Each item's reason with nothing open (`Studio::item_off` reads these).
+    assert!(app.import_mesh_off().is_some());
+    assert!(app.replace_structure_off().is_some());
+    assert!(app.export_structure_off().is_some());
+}
