@@ -779,3 +779,13 @@ fn auto_planes_fall_between_face_centroids() {
     assert_eq!(zs.iter().copied().fold(f32::NEG_INFINITY, f32::max), 1.0);
     assert!(p.points.iter().all(|q| q[0].fract() == 0.0), "{:?}", p.points);
 }
+
+#[test]
+fn a_collision_past_a_limit_says_what_to_do() {
+    let big = collision_build::Error::TooBig { what: "surface", value: 42_478, max: 32_767 };
+    let Error::Build(text) = compile_error(&big) else { panic!() };
+    assert!(text.starts_with("collision does not compile: surface count 42478 is over the limit of 32767; "), "{text}");
+    assert!(text.contains("`!` (drawn only)") && text.contains("`@` (collision only)"), "{text}");
+    let Error::Build(text) = compile_error(&collision_build::Error::Empty) else { panic!() };
+    assert_eq!(text, "collision does not compile: no polygon is left to compile");
+}
