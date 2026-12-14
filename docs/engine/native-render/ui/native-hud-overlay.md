@@ -321,7 +321,7 @@ is) and the walk answers the marks:
 
 | Mark (bitmap widget) | Walk (`hud_kit_core::walk`) |
 |---|---|
-| input 4 `0x12` and special `0x0803` (`FOLLOW_RETICLE`) or a dual half (`0x0400`, `0x0401`) | drawn always; on a target its colour is `TARGET_COLOUR` (`#f02525`, Halo 3's HUD flash red) in place of any seam colour (`target_colour`) |
+| input 4 `0x12` and special `0x0803` (`FOLLOW_RETICLE`) or a dual half (`0x0400`, `0x0401`) | drawn always; on a target its colour is `TARGET_COLOUR` (`#f60606`, Halo 3's enemy crosshair red) in place of any seam colour (`target_colour`) |
 | input 4 `0x12` and special `0x0802` (`REST_RETICLE`) | drawn only off a target (`target_shown`) |
 | input 4 `0x12` and special `0x0801` (`TARGET_RETICLE`) | drawn only on a target, in `TARGET_COLOUR` |
 

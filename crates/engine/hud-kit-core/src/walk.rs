@@ -271,10 +271,9 @@ pub const SCOPE_BORDER: u16 = 0x0804;
 /// type for the crop.
 pub const RETICLE_HALVES: [u16; 2] = [0x0400, 0x0401];
 
-/// The colour a converted reticle takes on a target, ARGB: Halo 3's HUD
-/// flash red (`ui\chud\globals` `flash`, `#f02525`), the red the
-/// depletion warning pulses to.
-pub const TARGET_COLOUR: u32 = 0xfff0_2525;
+/// The colour a converted reticle takes on a target, ARGB: Halo 3's enemy
+/// crosshair red (`ui\chud\globals` `crosshair_enemy`, `#f60606`).
+pub const TARGET_COLOUR: u32 = 0xfff6_0606;
 
 fn special(widget: &[u8]) -> Option<u16> {
     widget.get(0x60..0x62).map(|b| u16::from_le_bytes([b[0], b[1]]))
