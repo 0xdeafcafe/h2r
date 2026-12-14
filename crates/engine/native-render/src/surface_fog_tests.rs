@@ -31,11 +31,13 @@ fn test_air(@builtin(global_invocation_id) id: vec3u) {
     a.rows[4] = vec4f(0.4, 0.5, 0.6, 20);
     a.rows[5] = vec4f(0.1, 0.1, 0.1, 10);
     if (id.x == 2u) { a.rows[1].w = -1.0; }
+    if (id.x == 3u) { a.rows[1].w = -2.0; a.rows[0] = vec4f(0.125, 0.25, 0.5, 0.0); }
     let d = select(24.0, 2.0, id.x == 0u);
     let eye = vec3f(10, -2, 3);
     let world = eye + vec3f(d, d/4.0, d/6.0);
     let actual = object_scatter(a, vec4f(960, 180, 0, d));
-    let expected = surface_scatter(a, world, eye);
+    var expected = surface_scatter(a, world, eye);
+    if (id.x == 3u) { expected = SurfaceScatter(vec3f(0.125, 0.25, 0.5), vec3f(0.0)); }
     let delta = abs(actual.extinction - expected.extinction) + abs(actual.inscatter - expected.inscatter);
     textureStore(results, vec2u(id.x, 0), vec4f(delta, actual.extinction.r));
 }
@@ -62,7 +64,7 @@ fn test_air(@builtin(global_invocation_id) id: vec3u) {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
-            width: 3,
+            width: 4,
             height: 1,
             depth_or_array_layers: 1,
         },
@@ -87,10 +89,10 @@ fn test_air(@builtin(global_invocation_id) id: vec3u) {
         let mut pass = encoder.begin_compute_pass(&Default::default());
         pass.set_pipeline(&pipeline);
         pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(3, 1, 1);
+        pass.dispatch_workgroups(4, 1, 1);
     }
     ctx.queue.submit([encoder.finish()]);
-    let bytes = gfx::readback::read_texture(&ctx, &texture, wgpu::TextureAspect::All, 16, (3, 1));
+    let bytes = gfx::readback::read_texture(&ctx, &texture, wgpu::TextureAspect::All, 16, (4, 1));
     let values: Vec<_> = bytes
         .chunks_exact(4)
         .map(|x| f32::from_le_bytes(x.try_into().unwrap()))
@@ -106,6 +108,12 @@ fn test_air(@builtin(global_invocation_id) id: vec3u) {
         "{values:?}"
     );
     assert_eq!(values[11], 1.0);
+    assert_eq!(values[15], 0.125);
+    assert!(first_person(crate::lighting::Lighting::Retail).is_none());
+    assert!(!for_projection(&OFF, true));
+    let mut viewmodel = OFF;
+    viewmodel[1][3] = -2.0;
+    assert!(for_projection(&viewmodel, true));
 }
 
 #[test]

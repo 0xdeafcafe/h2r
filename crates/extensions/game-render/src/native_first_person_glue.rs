@@ -397,9 +397,7 @@ impl Host for Glue {
         let mut row20 = layer_entry.c18.row20();
         {
             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-            let tint = owner_tint();
             for instance in scene.instances_of(view) {
-                let owner = lit_instance(instance, tint);
                 if !set.definitions.contains_key(&(instance.model as u16)) {
                     if let Some(why) = models.failed.lock().unwrap_or_else(|e| e.into_inner()).get(&instance.model) {
                         panic!("one_frame: first-person model {:#x} failed to load: {why}", instance.model);
@@ -412,7 +410,7 @@ impl Host for Glue {
                 }
                 let lit = lit.as_ref().expect("one_frame: first-person geometry unavailable");
                 for part in scene.parts_of(instance) {
-                    let mut draw = lit.plan_part_of(instance.model, scene, &owner, part, &states, time,
+                    let mut draw = lit.plan_part_of(instance.model, scene, instance, part, &states, time,
                         view.structure_parameters.as_ref(), false, row20).unwrap_or_else(|why| {
                             panic!("one_frame: first-person model {:#x} part {:?}: {why}", instance.model, part.key)
                         });
@@ -429,12 +427,7 @@ impl Host for Glue {
             for pass in scene.layers_of(view) {
                 let mut planned = Vec::new();
                 for item in scene.items_of(pass) {
-                    let mut item = std::borrow::Cow::Borrowed(item);
-                    if let Some(tint) = tint && item.lighting.is_some() {
-                        let light = &mut item.to_mut().lighting;
-                        *light = light.take().map(|l| tint_owner(l, tint));
-                    }
-                    match lit.plan_layer_item(item.model, pass.layer, scene, pass, &item, &layer_entry) {
+                    match lit.plan_layer_item(item.model, pass.layer, scene, pass, item, &layer_entry) {
                         Ok(made) => {
                             layer_entry.c18 = lit.c18_after(item.model, layer_entry.c18, &made);
                             layer_names.extend(std::iter::repeat_n(
@@ -957,7 +950,6 @@ fn plan_parts(
     };
     // Hardware `c[20]` through the parts: the bank's register 2, then
     // what each drawn pass that declares it leaves.
-    let tint = owner_tint();
     let mut row20 = crate::native_objects_glue::bank_row20(mem);
     for &index in parts {
         let planned = (|| -> Result<(u32, PlannedDraw), String> {
@@ -991,8 +983,7 @@ fn plan_parts(
                 return Err("the stencil bracket of the geometry draw, where the draw state does not hold stencil mode 1, which its epilogue leaves".into());
             }
             let lit = lit.as_ref().ok_or("no first-person model is uploaded")?;
-            let owner = lit_instance(instance, tint);
-            let mut draw = lit.plan_part_of(model, scene, &owner, part, &entry.states, time, entry.structure.as_ref(), false, row20)?;
+            let mut draw = lit.plan_part_of(model, scene, instance, part, &entry.states, time, entry.structure.as_ref(), false, row20)?;
             row20 = lit.row20_after(model, row20, &draw);
             if marked {
                 native_render::object_state::mark(&mut draw.state);
@@ -1099,39 +1090,6 @@ fn h3_draws(
     out
 }
 
-/// The same owner lights the layer 1 accumulation and the layer 3 parts
-/// that read it. Tint the inputs before either material resolves its rows.
-fn owner_tint() -> Option<[f32; 3]> {
-    if !native_render::sun_world::receive_enabled() {
-        return None;
-    }
-    let mut tint = native_render::sky_visibility::day_scale();
-    if let Some(n) = native_render::cluster_light::night_now() {
-        let open = native_render::sky_visibility::OPEN_SKY;
-        tint = std::array::from_fn(|k| tint[k] * (1.0 - n.night) + n.night * n.sky_hemi[0][k] / open[k]);
-    }
-    (tint != [1.0; 3]).then_some(tint)
-}
-
-/// Keep directions, animation inputs, change colours and emissive maps.
-fn tint_owner(mut light: frame_scene::Lighting, tint: [f32; 3]) -> frame_scene::Lighting {
-    // Object lighting +0x10, +0x30, +0x48 (level_light::ObjectLight).
-    for start in [4, 12, 18] {
-        for (word, gain) in light.words[start..start + 3].iter_mut().zip(tint) {
-            *word = (f32::from_bits(*word) * gain).to_bits();
-        }
-    }
-    light
-}
-
-fn lit_instance(instance: &frame_scene::Instance, tint: Option<[f32; 3]>) -> std::borrow::Cow<'_, frame_scene::Instance> {
-    let mut out = std::borrow::Cow::Borrowed(instance);
-    if let (Some(tint), Some(light)) = (tint, &instance.lighting) {
-        out.to_mut().lighting = Some(tint_owner(light.clone(), tint));
-    }
-    out
-}
-
 /// One first-person call's preplanned draws.
 struct FirstPersonPass {
     models: Arc<Models>,
@@ -1160,7 +1118,7 @@ impl FirstPersonPass {
         }
         let view = ViewInputs { size: target.size, ..*request };
         let accumulation = crate::native_objects_glue::texaccum_level(target, self.texaccum)?;
-        let draws = lit.draws(
+        let draws = lit.draws_with_view(
             &target.device,
             &target.queue,
             &target.uploads,
@@ -1171,6 +1129,7 @@ impl FirstPersonPass {
             crate::native_world_glue::projection_factor(),
             &self.draws,
             accumulation,
+            None, None, None, native_render::surface_fog::first_person(target.lighting), None, false,
         )?;
         Ok(draws)
     }
@@ -1212,23 +1171,6 @@ impl native_render::stage::Stage for FirstPersonPass {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn first_person_daylight_tracks_the_sky_without_tinting_directions_or_functions() {
-        let light = frame_scene::Lighting {
-            words: [0.5f32.to_bits(); frame_scene::LIGHTING_WORDS],
-            root: Some(42), functions: Default::default(),
-        };
-        assert_eq!(tint_owner(light.clone(), [1.0; 3]), light);
-        let dusk = tint_owner(light.clone(), [0.5, 0.25, 0.125]);
-        for start in [4, 12, 18] {
-            assert_eq!(dusk.words[start..start + 3], [0.25f32, 0.125, 0.0625].map(f32::to_bits));
-        }
-        assert_eq!(dusk.words[15..18], light.words[15..18]);
-        assert_eq!(dusk.words[21..], light.words[21..]);
-        assert_eq!(dusk.root, light.root);
-        assert_eq!(dusk.functions, light.functions);
-    }
 
     #[test]
     fn a_committed_pass_draws_every_planned_part_and_names_each_drop() {
