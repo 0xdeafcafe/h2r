@@ -37,6 +37,8 @@ pub(super) struct Host {
     weapon_yes: bool,
     rates: [f32; 5],
     campaign: bool,
+    /// A feature kept the guest's light body (`light_guest` answers true).
+    guest_light: bool,
     unpowered: bool,
     seat_seconds: Vec<f32>,
     mode: u32,
@@ -272,6 +274,12 @@ impl UnitHost for Host {
     }
     async fn entity_event(&mut self, entity: u32, flags: u32) {
         self.log.push(format!("event({entity},{flags:x})"));
+    }
+    async fn light_guest(&mut self, _: Datum) -> bool {
+        if self.guest_light {
+            self.log.push("light_guest".into());
+        }
+        self.guest_light
     }
     async fn light_state(&mut self, _: Datum, state: u16) {
         self.log.push(format!("light_state({state})"));
@@ -650,6 +658,31 @@ fn a_multiplayer_player_has_the_flashlight() {
     block_on(light(&mut h, u));
     assert_eq!(h.log, ["light_state(5)"]);
     assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 15), 0, "no camouflage flip");
+}
+
+/// A feature that hooks `c50a0` keeps the guest body (Halo 1's scope and
+/// flashlight hooks do, on every map). Retail's body returns at once outside
+/// the campaign, so the kernel must still run there: the flashlight of a
+/// multiplayer or sandbox player works with the hook installed. In the
+/// campaign the guest body replaces the kernel.
+#[test]
+fn a_kept_guest_light_body_leaves_the_multiplayer_flashlight() {
+    let mut h = Host { dt: 0.5, guest_light: true, ..Default::default() };
+    let u = h.add(0);
+    h.campaign = false;
+    h.rec(u).set_unit_field(UnitPart::PLAYER, Datum(3));
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 4);
+    block_on(update(&mut h, u));
+    assert!(h.log.contains(&"light_guest".to_string()), "the hook chain still runs");
+    assert!(h.log.contains(&"light_state(5)".to_string()), "{:?}", h.log);
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 29), 1 << 29);
+
+    let mut h = Host { dt: 0.5, guest_light: true, ..Default::default() };
+    let u = player_unit(&mut h);
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 4);
+    block_on(update(&mut h, u));
+    assert!(h.log.contains(&"light_guest".to_string()));
+    assert!(!h.log.iter().any(|l| l.starts_with("light_state")), "the guest body does the campaign's: {:?}", h.log);
 }
 
 #[test]
