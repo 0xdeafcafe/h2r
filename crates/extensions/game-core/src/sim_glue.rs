@@ -55,7 +55,6 @@ use sim_bench::metrics::{
 
 use crate::level_boot;
 use std::collections::BTreeMap;
-mod components;
 mod film_state;
 pub mod hosted;
 pub mod spatial;
@@ -130,7 +129,6 @@ struct State {
     machines: BTreeMap<u8, [u8; 6]>,
     bindings: BTreeMap<u8, u8>,
     tally: Tally,
-    worker: Option<components::Worker>,
     phase: Phase,
     end: Option<End>,
     first_tick: Option<Instant>,
@@ -649,7 +647,6 @@ impl Sim {
                 machines: Default::default(),
                 bindings: Default::default(),
                 tally,
-                worker: None,
                 phase: Phase::Waiting,
                 end: None,
                 first_tick: None,
@@ -953,8 +950,7 @@ impl Sim {
         // Metered holds the pad source while recording to the sim tally.
         // Release the tally before locking a source to read its diagnostics.
         let (mut report, machines) = {
-            let mut state = inner.lock();
-            state.flush_components();
+            let state = inner.lock();
             (build_report(inner, &state), state.machines.clone())
         };
         for player in &mut report.players {
@@ -1688,7 +1684,6 @@ impl hooks::Feature for SimMetrics {
             }
             let mut s = me.lock();
             s.bindings.clear();
-            s.flush_components();
             s.tally.start((tick & 0xffff_ffff) as u32);
             s.trace_start((tick & 0xffff_ffff) as u32);
             if let Some(r) = s.spatial.as_mut() {
@@ -1728,27 +1723,18 @@ impl hooks::Feature for SimMetrics {
         // arena hash cannot cover the heap, so its digest joins the named
         // components when the report has them.
         let havok_digest = full_detail && me.matched.config.components != Some(false);
-        if havok_digest && b.switches().implementation("sim.component-worker", true) {
-            match components::Worker::start() {
-                Ok(worker) => me.lock().worker = Some(worker),
-                Err(e) => logging::warn!(target: "sim", "recording components inline: {e}"),
-            }
-        }
         b.frame().on_tick("sim: tick sample", move |o| {
             let _report = timeline::sim_loop::work("report");
-            let (binding, want_pages, heap_buffer) = {
-                let mut state = me.lock();
-                if !matches!(state.phase, Phase::Playing | Phase::Binding) {
-                    return;
-                }
-                (state.phase == Phase::Binding, state.pages.wanted, state.heap_buffer())
-            };
+            if !matches!(me.lock().phase, Phase::Playing | Phase::Binding) {
+                return;
+            }
             let g = o.guest();
             // The baseline of the page census, the tick after counting
             // begins (the lock is not held while the pages are hashed).
-            let page_base = (page_census && want_pages)
+            let page_base = (page_census && me.lock().pages.wanted)
                 .then(|| crate::sim_pages::hashes(&g));
-            if binding && bots::phantom::session::host_session(&*g).is_err()
+            if me.lock().phase == Phase::Binding
+                && bots::phantom::session::host_session(&*g).is_err()
             {
                 if let Some(hle) = &audio {
                     let tick = telemetry::game_tick(&g).unwrap_or(0) as u32;
@@ -1803,14 +1789,12 @@ impl hooks::Feature for SimMetrics {
                     .map(|s| s.tick)
                     .unwrap_or_else(|_| telemetry::game_tick(&g).unwrap_or(0)) as u32
             });
-            let heap = havok_digest.then(|| {
-                use live_telemetry::havok_agents::digest;
-                let _heap = timeline::sim_loop::work("heap_digest");
-                match heap_buffer {
-                    Some(bytes) => components::Heap::Pending(digest::capture(&*g, bytes)),
-                    None => components::Heap::Ready(digest::read(&*g).ok()),
-                }
-            });
+            let havok = havok_digest
+                .then(|| {
+                    let _heap = timeline::sim_loop::work("heap_digest");
+                    live_telemetry::havok_agents::digest::read(&*g).ok()
+                })
+                .flatten();
             drop(g);
             let voice_events = audio.as_ref().zip(voice_tick)
                 .and_then(|(hle, tick)| hle.direct_sound().voice_events(tick));
@@ -1853,6 +1837,31 @@ impl hooks::Feature for SimMetrics {
                     };
                     s.tally.tick_hashed(sample, gameplay, arena);
                     s.tally.tick_census(tick, &census);
+                    // `components = false` in the match file leaves the
+                    // breakdown out (a timing arm); the digests above stay.
+                    // `detail = "training"` or "spatial" leaves it out too,
+                    // with all but a sparse few of the digests.
+                    if full_detail && me.matched.config.components != Some(false) {
+                        let _components = timeline::sim_loop::work("components");
+                        let mut components = state_hash::components(&snap, rng);
+                        if let Some(events) = voice_events {
+                            components.push(("sound.voices".into(), events));
+                        }
+                        // The Havok walk names the first tick where physics
+                        // differs when the arena hash cannot.
+                        let havok = havok.map_or_else(
+                            || "unreadable".to_owned(),
+                            |d| {
+                                format!(
+                                    "hash={:016x} bodies={} constraints={} pairs={} heap={}",
+                                    d.hash, d.bodies, d.constraints, d.pairs, d.heap_used
+                                )
+                            },
+                        );
+                        components.push(("havok.world".into(), havok));
+                        s.tally
+                            .tick_components_blocks(tick, arena_base, components, &arena_blocks);
+                    }
                     if arena_buffer.is_some() && arena.is_none() {
                         const NOTE: &str = "arena hash unavailable on one or more sampled ticks";
                         if !s.notes.iter().any(|n| n == NOTE) {
@@ -1893,17 +1902,6 @@ impl hooks::Feature for SimMetrics {
                                 );
                             }
                         }
-                    }
-                    if let Some(heap) = heap {
-                        s.record_components(components::Sample {
-                            tick,
-                            snap,
-                            rng,
-                            voices: voice_events,
-                            heap,
-                            arena_base,
-                            blocks: arena_blocks,
-                        });
                     }
                 }
                 Err(e) => {
@@ -1946,7 +1944,6 @@ impl hooks::Feature for SimMetrics {
             let mut s = me.lock();
             if ended && s.phase == Phase::Playing {
                 if let Some(snap) = last {
-                    s.flush_components();
                     s.tally.tick(&tick_sample(&snap));
                 }
                 me.end(&mut s, End::GameOver);
@@ -2827,36 +2824,6 @@ mod tests {
         let c = sim_bench::config::parse_match(text, false).unwrap();
         let m = sim_bench::config::resolve(c, &|_| Err("no files".into())).unwrap();
         Sim::new(PathBuf::from("/tmp/m.toml"), m, report)
-    }
-
-    #[test]
-    fn component_worker_matches_inline_on_repeat_rewind_and_live_report() {
-        let run = |worker| {
-            let sim = sim_with("map='midship'\n[[bot]]\n");
-            let mut state = sim.0.lock();
-            state.worker = worker;
-            state.tally.start(1);
-            for (i, tick) in [1, 2, 2, 3, 1, 2].into_iter().enumerate() {
-                state.flush_components();
-                let snap = telemetry::Snapshot {
-                    tick: u64::from(tick),
-                    players: vec![player(0, None, 0xe001)],
-                    objects: vec![Some(object(Some(0xa1), None, 1.0, 2))],
-                    ..Default::default()
-                };
-                state.tally.tick_hashed(tick_sample(&snap), 7, Some(11));
-                state.record_components(components::Sample {
-                    tick, snap, rng: Some(i as u32), voices: Some(format!("events {i}")),
-                    heap: components::Heap::Ready(None), arena_base: Some(4096),
-                    blocks: vec![i as u64, 2],
-                });
-            }
-            drop(state);
-            let first = sim.report().state_components_v1.unwrap();
-            assert_eq!(sim.report().state_components_v1.as_ref(), Some(&first));
-            first
-        };
-        assert_eq!(run(None), run(Some(components::Worker::start().unwrap())));
     }
 
     /// Forty ticks of a two-player match through the observers' state

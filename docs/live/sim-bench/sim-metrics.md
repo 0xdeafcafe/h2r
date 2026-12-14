@@ -171,18 +171,6 @@ without the observers. Keep the same observer setting across arms.
 A guest scope pauses during another thread's slice and the host pumps.
 No report work after the last tick or before the first counts.
 
-For full reports with components, `game-core/src/sim_glue/components.rs`
-sends one owned observation and the delta recorder to a worker. The
-machine thread still reads every field and computes the gameplay hash.
-`heap_digest` covers the ordered guest reads. The worker hashes those
-bytes, formats values and records changes.
-
-The next sample, a reset,
-a film restore or a report first collects the recorder. The `components`
-row charges dispatch and any wait on the machine thread. Concurrent CPU
-time stays out of the wall total. The [inline arm](../../runtime/switches.md)
-does all that work on the machine thread.
-
 For [lab sim](../../apps/cli/lab-runs.md) arms named `base` and `fast`,
 run `python3 scripts/sim-attribution/loop.py DIR` on the fetched directory.
 The default is three repeats of 5,400 ticks. Use `--repeat` and `--ticks`

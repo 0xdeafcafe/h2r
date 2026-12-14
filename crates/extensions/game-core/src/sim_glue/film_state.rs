@@ -43,7 +43,6 @@ impl Playing {
             return Err("invalid film sim seat bindings".into());
         }
         let mut state = sim.lock();
-        state.flush_components();
         state.tally.resume_playback(self.clock)?;
         state.phase = Phase::Playing;
         state.set_up = true;
