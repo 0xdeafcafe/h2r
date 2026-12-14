@@ -101,7 +101,11 @@ the same block:
 |---|---|
 | `phantom_setup_ns_per_tick` | nanoseconds in the setup writes: the view's globals, the pad and the seat's history |
 | `phantom_call_ns_per_tick` | nanoseconds in each guest call, keyed by role: `bind` (`0x1872d0`), `look_rates` (`0x190c34`), `camera` (`0x1557c0`), `input` (`0x124c00`), `remap` (`0x217c40`), `builder` (`0x186ab0`) |
-| `phantom_call_accesses_per_tick` | guest accesses of each call (`CallOutcome::accesses`), keyed the same way |
+| `phantom_call_accesses_per_tick` | logical clock charges of each successful call (`CallOutcome::accesses`), keyed the same way. These include block-clock charges where enabled and do not count slow paths separately |
+| `phantom_call_bsp_decodes_per_tick` | collision BSP decode attempts within each call on this thread, including failed calls and excluding cache hits |
+| `phantom_declines_per_tick` | Rust seat segments that run the original from the same point |
+| `phantom_inline_returns_per_tick` | calls from Rust seats that return in place |
+| `phantom_handoffs_per_tick` | calls from Rust seats left to the runner, including the search stack probe |
 | `phantom_revert_ns_per_tick` | nanoseconds in `written` plus `revert`, the reset between seats of a tick |
 | `phantom_read_ns_per_tick` | nanoseconds reading the action and history back |
 | `phantom_pages_written_per_seat` | pages a seat wrote, a mean over the seats that were reverted (a tick's last seat is not); absent when none were |

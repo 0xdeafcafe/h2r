@@ -340,6 +340,18 @@ impl Guest {
         (self.layout, self.watch_revision)
     }
 
+    /// Mapping identity shared with the source of a journaled view, while
+    /// its mappings and permissions still match. This identifies *only*
+    /// address translation. Consumers must validate bytes on every change
+    /// of write_watch_epoch and never share watch IDs between Guests.
+    pub fn journal_layout(&self) -> u64 {
+        if self.journaling() && self.cow_source_layout != 0 {
+            self.cow_source_layout
+        } else {
+            self.layout
+        }
+    }
+
     /// Subscribe to the physical pages backing a previously read virtual range.
     /// A layout change requires subscribing to its new backing pages.
     pub fn watch_virtual_read(&mut self, id: crate::WatchId, addr: u32, len: usize)
@@ -987,6 +999,7 @@ impl Guest {
     fn apply_unmap(&mut self, start: u64, end: u64) {
         self.fold_cards();
         self.layout = fresh_layout();
+        self.cow_source_layout = 0;
         self.split_at(start);
         self.split_at(end);
         self.mappings
@@ -1028,6 +1041,7 @@ impl Guest {
     // so this is where the layout moves on.
     fn refresh_fast_range(&mut self, start: u64, end: u64) {
         self.layout = fresh_layout();
+        self.cow_source_layout = 0;
         self.refresh_window(start, end);
         if let Some(pages) = &mut self.fast_pages {
             pages[(start >> 12) as usize..(page_end(end) >> 12) as usize].fill(FastPage::default());

@@ -53,6 +53,7 @@ static MISMATCHES: AtomicU64 = AtomicU64::new(0);
 static SETUP_NS: AtomicU64 = AtomicU64::new(0);
 static CALL_NS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static CALL_ACCESSES: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static CALL_BSP_DECODES: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 static REVERT_NS: AtomicU64 = AtomicU64::new(0);
 static READ_NS: AtomicU64 = AtomicU64::new(0);
 /// Pages the reverted seats had written, and how many seats that is.
@@ -104,6 +105,10 @@ pub fn build_costs() -> sim_bench::metrics::PhantomCosts {
         setup_ns: SETUP_NS.load(Ordering::Relaxed),
         call_ns: load6(&CALL_NS),
         call_accesses: load6(&CALL_ACCESSES),
+        call_bsp_decodes: load6(&CALL_BSP_DECODES),
+        declined: body::DECLINED.load(Ordering::Relaxed),
+        returned: body::RETURNED.load(Ordering::Relaxed),
+        handed: body::HANDED.iter().map(|n| n.load(Ordering::Relaxed)).sum(),
         revert_ns: REVERT_NS.load(Ordering::Relaxed),
         read_ns: READ_NS.load(Ordering::Relaxed),
         pages_written: PAGES_WRITTEN.load(Ordering::Relaxed),
@@ -685,9 +690,11 @@ impl Builder {
                 ecx,
                 ..cpu
             };
+            let decodes = sim_bridge::sim_native::thread_bsp_decodes();
             let started = Instant::now();
             let outcome = exec.call(&mut regs, addr, args);
             add(&CALL_NS[role], elapsed_ns(started));
+            add(&CALL_BSP_DECODES[role], sim_bridge::sim_native::thread_bsp_decodes().wrapping_sub(decodes));
             add(&CALL_ACCESSES[role], outcome?.accesses);
             Ok(regs.eax)
         };

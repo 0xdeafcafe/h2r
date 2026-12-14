@@ -91,6 +91,7 @@ pub const TABLE: &[Switch] = &[
     sw("impl.sim.page-census", On, "sim", "2026-11-22",
         "the guest page census in the report (docs/live/sim-bench/sim-light.md, L1): a timing arm turns it off; deleted when the page figures are measured for good"),
     sw("impl.sim.native_simd", On, "sim", "2026-11-20", EXACT),
+    sw("impl.sim.phantom-bsp", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-alias", On, "sim", "2026-11-22",
         "the phantoms' action build on live RAM with an undo journal (docs/live/sim-bench/sim-phantom-build.md, P1): the view path stays as the check mode's reference and the flat-RAM path; the switch goes once a release has run with it on"),
 ];

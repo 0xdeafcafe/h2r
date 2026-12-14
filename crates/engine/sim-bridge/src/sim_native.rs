@@ -11,6 +11,11 @@ mod manager_arm;
 #[cfg(test)]
 mod hs_differential;
 
+/// Counter sampled around the private camera and action calls.
+pub fn thread_bsp_decodes() -> u64 {
+    sim_collision::CollisionWorld::thread_bsp_decodes()
+}
+
 pub struct SimNative {
     exported_anim: Vec<AnimBody>,
 }
@@ -73,6 +78,9 @@ impl Feature for SimNative {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         sim::set_simd(simd_on(b.switches()));
+        sim_collision_bridge::sources::set_journal_reuse(
+            b.switches().implementation("sim.phantom-bsp", true),
+        );
         for &(_, calls) in engine::sim_native::GUEST_CALL_LISTS {
             b.calls_guest_slice(calls);
         }
