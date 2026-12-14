@@ -1,5 +1,19 @@
-//! `director-trace/1`: every row of a run, one JSON line each (types
-//! only; the file comes with the trace slice).
+//! `director-trace/1`: every row of a run, one JSON line each. `writer`
+//! writes the file, `windows` closes the outcome and reaction windows,
+//! `score` rates a run and `runs` is `director.rate` / `director.runs`.
+
+mod runs;
+mod score;
+mod windows;
+mod writer;
+
+#[cfg(test)]
+mod tests;
+
+pub use runs::{rate, runs};
+pub use score::of as score_of;
+pub use windows::Windows;
+pub use writer::{Writer, read_rows, run_id};
 
 use serde::{Deserialize, Serialize};
 
