@@ -20,6 +20,7 @@
 use std::sync::{Arc, Mutex};
 
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
+use guest_layout::memory::GuestMemory;
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy, points};
 
 use super::profile;
@@ -97,6 +98,22 @@ impl EditorHost {
 fn seats() -> usize {
     let minimum = usize::from(!super::requested().is_some_and(|r| r.count == 0));
     bots::phantom::list().len().max(minimum)
+}
+
+/// A patrol leaving, including the last defender dying, must not award a
+/// forfeit to the driver. Only the boot's own private team game qualifies.
+pub(super) fn patrol_round(m: &dyn GuestMemory, owner: Option<SquadId>) -> bool {
+    use bots::phantom::session;
+    use crate::variant_ext::{SESSION_NETWORK_CLASS, SYSTEM_LINK};
+
+    let Ok(s) = session::host_session(m) else { return false };
+    owner.is_some_and(|id| id.hosted_here(m))
+        && m.u32(bots::lobby::SESSION) == Ok(s)
+        && m.u32(s + SESSION_NETWORK_CLASS) == Ok(SYSTEM_LINK)
+        && session::team_game(m, s) == Ok(true)
+        && session::solo_host(m, s) == Ok(true)
+        && crate::health::read_map_name(m, &mut [0; 32])
+            .is_ok_and(|name| name.eq_ignore_ascii_case("incursion"))
 }
 
 /// The lobby's players at the start: controller 0's and one per bot.
@@ -271,6 +288,15 @@ pub fn install(
     // session, as a person's System Link lobby gives them.
     bots::phantom::global().set_playerless_host(false);
     if request.count == 0 {
+        let state = Arc::downgrade(&host.state);
+        anyhow::ensure!(
+            engine::game_shared::update::keep_round_open_when(move |m| {
+                let Some(state) = state.upgrade() else { return false };
+                let owner = state.lock().unwrap_or_else(|e| e.into_inner()).owned_squad;
+                patrol_round(m, owner)
+            }),
+            "editor bots: a last-player policy is already installed"
+        );
         logging::info!(target: "editor_bots", "Incursion starts on loopback, defenders join in play");
         return Ok(());
     }

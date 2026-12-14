@@ -151,7 +151,10 @@ After 90 ticks (three seconds) the host seats opposing
 from its landing to the selected area.
 
 A patrol that cannot deploy withdraws, leaving the control available.
-Stop retires this encounter's phantoms.
+Stop retires this encounter's phantoms. Defeating or retiring the last
+defender keeps the round open for the next patrol. Only the private
+Incursion host skips the last-player forfeit, while its original squad
+still has one human. Explicit game ends remain available.
 
 Hold the marked control for 60 consecutive living ticks, within 3 units
 horizontally and 1.5 vertically. A rider uses the vehicle position.
