@@ -171,5 +171,8 @@ runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo"] }
+
 [lints]
 workspace = true
