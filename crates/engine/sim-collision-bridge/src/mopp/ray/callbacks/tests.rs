@@ -153,6 +153,82 @@ fn a_level_surface_key_builds_its_polygon_and_a_broken_one_the_empty_shape() {
     assert_eq!(level_key(&g, 0), Err(Bail::Data));
 }
 
+/// The faces of the box `-1..=1` published as the only live hull; the key
+/// of the one facing up.
+fn publish_box() -> u32 {
+    use sim_collision::live_faces::{self, Lookup};
+    let planes = vec![
+        [1., 0., 0., 1.],
+        [-1., 0., 0., 1.],
+        [0., 1., 0., 1.],
+        [0., -1., 0., 1.],
+        [0., 0., 1., 1.],
+        [0., 0., -1., 1.],
+    ];
+    sim_collision::hulls::publish(vec![sim_collision::hulls::Hull { planes }]);
+    let mut keys = Vec::new();
+    live_faces::overlapping([-2.; 3], [2.; 3], &mut keys);
+    *keys
+        .iter()
+        .find(|&&k| matches!(live_faces::face(k), Lookup::Live(f) if f.plane[2] > 0.99))
+        .unwrap()
+}
+
+/// One structure material row with a valid id, for a live polygon's row.
+fn live_material(g: &mut Guest) {
+    use sim_collision::layout as lay;
+    let (structure, table, scenario) = (ARENA + 0x7000, ARENA + 0x7100, ARENA + 0x7200);
+    g.set_u32(lay::ACTIVE_STRUCTURE, structure).unwrap();
+    g.set_u32(structure + lay::STRUCTURE_MATERIAL_COUNT, 1).unwrap();
+    g.set_u32(structure + lay::STRUCTURE_MATERIALS, table).unwrap();
+    g.set_u32(lay::SCENARIO, scenario).unwrap();
+    g.set_u32(scenario + lay::GLOBAL_MATERIAL_COUNT, 100).unwrap();
+    g.set_u16(table + lay::STRUCTURE_MATERIAL_ID, 7).unwrap();
+}
+
+#[test]
+fn a_live_key_is_there_and_a_stale_one_is_not() {
+    let _lock = crate::mopp::live_child::tests::FACES.lock().unwrap_or_else(|e| e.into_inner());
+    let g = guest();
+    let key = publish_box();
+    assert!(level_key(&g, key).unwrap());
+    sim_collision::hulls::publish(Vec::new());
+    assert!(!level_key(&g, key).unwrap());
+    // A type 6 key that never named a face is as stale.
+    assert!(!level_key(&g, sim_collision::live_faces::key(0xfff0, 3)).unwrap());
+}
+
+#[test]
+fn a_live_key_builds_the_polygon_the_guest_getter_writes() {
+    let _lock = crate::mopp::live_child::tests::FACES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = guest();
+    live_material(&mut g);
+    let key = publish_box();
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
+    // The getter itself, into another buffer.
+    for (k, w) in [0xabcd_ef00, key, OUT].into_iter().enumerate() {
+        g.set_u32(STACK + 4 * k as u32, w).unwrap();
+    }
+    let mut c = CpuAbi { esp: STACK, ..CpuAbi::default() };
+    assert!(crate::mopp::live_child::level_child_live(&mut c, &mut g).unwrap().is_some());
+    let words = |at: u32| (0..0x18).map(|i| g.u32(at + 4 * i).unwrap()).collect::<Vec<_>>();
+    assert_eq!(words(SHAPE), words(OUT));
+    assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
+    assert_eq!(g.u32(SHAPE + 0x10).unwrap(), key);
+    // A null buffer writes nothing and returns 0.
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, 0).unwrap(), 0);
+    // A stale key gets the empty shape.
+    sim_collision::hulls::publish(Vec::new());
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
+    assert_eq!(g.u32(SHAPE).unwrap(), data::EMPTY_SHAPE);
+    // A live key with no valid material row is the empty shape too.
+    let key = publish_box();
+    g.set_u32(sim_collision::layout::ACTIVE_STRUCTURE, 0).unwrap();
+    g.set_u32(SHAPE, 0).unwrap();
+    assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, SHAPE).unwrap(), SHAPE);
+    assert_eq!(g.u32(SHAPE).unwrap(), data::EMPTY_SHAPE);
+}
+
 /// Instance 1 of the active structure, definition 0, placed with scale
 /// one at `(0, 0, 2)`: the triangle as its definition's surface 0.
 fn instance_scene(g: &mut Guest) {

@@ -14,7 +14,7 @@
 //! | collection `vt[+0x38]` (from the filter) | `0x0011ca70`, filter info 0 | [`group_filter`] |
 //! | collection `vt[+0x38]` (from the filter) | `0x002fc1e0`, a list collection's element info | [`group_filter`] |
 //! | collection `vt[+0x34]` | `0x002fc1d0`, a list collection's element (vtables `0x00455e00`, `0x00455fc0`) | [`list_child`] |
-//! | collection `vt[+0x34]` | `0x001ef950`, the level (vtable `0x004560f8`) | [`level_child`]: key types 1, 2, 5 and filtered keys; 3 and 4 through `0x001ef070` ([`object_child`]) |
+//! | collection `vt[+0x34]` | `0x001ef950`, the level (vtable `0x004560f8`) | [`level_child`]: key types 1, 2, 5 and filtered keys; 3 and 4 through `0x001ef070` ([`object_child`]); 6, a live hull's face (not retail) |
 //! | collection `vt[+0x34]` | `0x001ee4d0`, an object BSP (vtable `0x00456194`) | [`bsp_child`] |
 //! | collection `vt[+0x34]` | `0x00244bb0`, instanced geometry (vtable `0x00459e0c`) | [`instance_child`] |
 //! | child `vt[+0x24]` | `0x002df110`, the convex ray with a collector | [`convex_ray`] |
@@ -687,7 +687,8 @@ fn breakable_intact(g: &impl Memory, index: u32, instance: u32) -> Result<bool, 
 
 /// `0x001ef3e0` (edx the key): whether the level's key names something
 /// still there. Type 1 a structure surface, intact unless breakable and
-/// broken; 2 always; 3 and 4 an object key; 5 an instance surface.
+/// broken; 2 always; 3 and 4 an object key; 5 an instance surface; 6 (not
+/// retail) a face of a live hull that is still published.
 pub fn level_key(g: &impl Memory, key: u32) -> Result<bool, Bail> {
     let index = key & 0xffff;
     let part = (key >> 16) & 0x1fff;
@@ -733,8 +734,11 @@ pub fn level_key(g: &impl Memory, key: u32) -> Result<bool, Bail> {
             let breakable = u32::from(rd_u8(g, surface.wrapping_add(5))?);
             breakable_intact(g, breakable, index)
         }
-        // Types 0, 6 and 7 index past retail's jump table.
-        // Retail jumps through garbage for these (table[-1], table[5], table[6]).
+        // A live hull's face ([`sim_collision::live_faces`]), not retail's: only
+        // the ray collector's live keys have this type.
+        6 => Ok(matches!(sim_collision::live_faces::face(key), sim_collision::live_faces::Lookup::Live(_))),
+        // Types 0 and 7 index past retail's jump table.
+        // Retail jumps through garbage for these (table[-1], table[6]).
         kind => Err(data_bail("level_key", format_args!("key {key:#010x} has type {kind}, retail's jump table covers 1..=5"))),
     }
 }
@@ -862,9 +866,11 @@ fn transform_shape(g: &mut impl CollisionMemory, buffer: u32, child: u32) -> Res
 /// (`0x002de890`) over the instance definition's tree with the instance's
 /// placement (`0x00181f80`); type 5 (`0x001ee500`) the definition
 /// surface's polygon under the instance's transform (flag 0, the
-/// collection's owner, tail the key); any other type `0x001ef070`
-/// ([`object_child`]). [`level_key`] has refused 0, 6 and 7, so that is 3
-/// and 4. `fp` carries the guest's MXCSR in and the flags raised out.
+/// collection's owner, tail the key); type 6 (not retail) the polygon of a
+/// live hull's face; any other type `0x001ef070` ([`object_child`]), after [`level_key`] has refused 0 and 7 and a stale 6
+/// (so that is 3 and 4). The type 6 polygon is the one
+/// [`crate::mopp::live_child::write_face`] writes for a box query's live key.
+/// `fp` carries the guest's MXCSR in and the flags raised out.
 pub fn level_child(g: &mut impl CollisionMemory, fp: &mut Fp, key: u32, buffer: u32) -> Result<u32, Bail> {
     if !level_key(&*g, key)? {
         return empty_shape(g, buffer);
@@ -893,6 +899,12 @@ pub fn level_child(g: &mut impl CollisionMemory, fp: &mut Fp, key: u32, buffer: 
             Ok(buffer)
         }
         5 if buffer == 0 => Ok(0),
+        6 if buffer == 0 => Ok(0),
+        6 => match crate::mopp::live_child::write_face(g, key, buffer) {
+            Ok(true) => Ok(buffer),
+            Ok(false) => Err(data_bail("level child 0x001ef950", format_args!("live key {key:#010x}: its polygon could not be written to {buffer:#010x}"))),
+            Err(_) => Err(Bail::Fault),
+        },
         5 => {
             let (instance, collection) = instance_collection(&*g, index)?;
             let a = Args {

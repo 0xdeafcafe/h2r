@@ -131,6 +131,18 @@ allocator model; `live_faces::Stats::declined` counts those, and
 `keys`, `children` and `stale`. With no face held both entries decline
 before any read.
 
+Rays. The level's Havok ray (entry I, `0x301800`) walks the tree's keys
+and then, for a collection whose `vt[+0x34]` is the level's getter, yields
+each live face key over the ray segment's box (`live_faces::overlapping`,
+the segment grown by the polygon radius), once per cast and only when
+`live_faces::bodies` is set. Each key takes the path a tree key takes: the
+filter if the VM has one, then the child, then the child's ray.
+`ray::callbacks::level_key` keeps a type 6 key that names a held face, and
+`level_child` writes the polygon `live_child::write_face` writes for a box
+query.
+
+With no face held the call sequence is the tree's alone.
+
 Installed by `sim_native::install_live_keys` and `install_live_child`;
 `live_faces::register_bodies` is what `world.instance.*` answers
 `bodies: true` from. Tests: `live_faces::tests`, the unit tests of

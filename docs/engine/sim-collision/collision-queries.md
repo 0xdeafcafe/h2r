@@ -355,6 +355,8 @@ calls `sim_collision::hulls::register`, which is what `world.instance.*`
 answers `collides: true` from. Tests: `hulls::tests`,
 `agent::hot::instances::tests`.
 
+The level's Havok ray (entry I) also sees the hulls' faces, as extra keys after the tree's own ([havok-structure.md](../sim-havok/havok-structure.md), "Live hull faces"), so a vehicle's wheel rays find a live hull as ground.
+
 A hull's hit has no leaf run (`+0x4c` is -1), and the lighting's structure
 hit `0x0014ac60` indexes the structure's run table with that word. Both of
 its callers get the same answer for such a hit, nothing resolved, as for a

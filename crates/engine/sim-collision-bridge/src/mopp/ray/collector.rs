@@ -9,7 +9,9 @@ use crate::glue::Memory;
 use sim_collision::layout::{self, mopp_ray as l};
 use sim_collision::mopp::ray::{Constants, Event, Precision, Raised, RayWalk};
 use crate::preflight::CollisionMemory;
+use sim_collision::live_faces;
 use sim_collision::{Bail, CollisionWorld, GuestRead, data_bail};
+use sim_havok::structure::POLYGON_RADIUS;
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
 use sim_collision::mopp::{Source, Tree};
@@ -167,6 +169,11 @@ pub struct CollectorCast<'w> {
     precision: Precision,
     walk: RayWalk<Program>,
     resume: Resume,
+    /// The walk has returned `None`; it is never asked again.
+    walked: bool,
+    /// The live hull faces over the ray, gathered once when the walk ends
+    /// on a level collection and still to be yielded.
+    live: Option<std::vec::IntoIter<u32>>,
 }
 
 impl<'w> CollectorCast<'w> {
@@ -190,6 +197,8 @@ impl<'w> CollectorCast<'w> {
             precision: Precision::from_control(cpu.x87.control)?,
             walk,
             resume: Resume::Walk,
+            walked: false,
+            live: None,
         })
     }
 
@@ -308,31 +317,87 @@ impl<'w> CollectorCast<'w> {
         // The callbacks ran under the flags the walk had raised; the walk
         // goes on from what they left.
         self.walk.absorb(cpu.mxcsr, cpu.x87.status);
-        let fraction = self.vm_word(g, l::FRACTION)?;
-        while let Some(step) = self.walk.next(fraction)? {
-            let Event::Key(key) = step else { continue };
-            // The walk has popped this terminal's frame; the levels left
-            // are precisely its ancestors.
-            let sp = self
-                .root_sp
-                .checked_sub(self.walk.depth() as u32 * 0x1c0)
-                .ok_or(Bail::Depth)?;
-            let terminal = Terminal { key, sp };
-            let filter = self.vm_word(g, VM_FILTER)?;
-            if filter == 0 {
-                return self.child(g, terminal).map(Some);
+        if !self.walked {
+            let fraction = self.vm_word(g, l::FRACTION)?;
+            while let Some(step) = self.walk.next(fraction)? {
+                let Event::Key(key) = step else { continue };
+                // The walk has popped this terminal's frame; the levels left
+                // are precisely its ancestors.
+                let sp = self
+                    .root_sp
+                    .checked_sub(self.walk.depth() as u32 * 0x1c0)
+                    .ok_or(Bail::Depth)?;
+                return self.dispatch(g, Terminal { key, sp }).map(Some);
             }
-            let collection = self.vm_word(g, l::COLLECTION)?;
-            let call = self.method(g, filter, 0, terminal)?;
-            self.resume = Resume::Filter(terminal);
-            return Ok(Some(call.eax(sp + 0x3b).esi(collection).args([
-                sp + 0x3b,
-                self.vm.wrapping_add(VM_INPUT),
-                collection,
-                key,
-            ])));
+            self.walked = true;
         }
-        Ok(None)
+        // The tree is spent. A level collection goes on to the live hull
+        // faces, each as a key at the root's depth.
+        match self.live_key(g)? {
+            Some(key) => {
+                let terminal = Terminal { key, sp: self.root_sp };
+                self.dispatch(g, terminal).map(Some)
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// A terminal's first call: the filter if the VM has one, else the
+    /// collection's child.
+    fn dispatch(&mut self, g: &mut impl CollisionMemory, terminal: Terminal) -> Result<GuestCall, Bail> {
+        let filter = self.vm_word(g, VM_FILTER)?;
+        if filter == 0 {
+            return self.child(g, terminal);
+        }
+        let (sp, key) = (terminal.sp, terminal.key);
+        let collection = self.vm_word(g, l::COLLECTION)?;
+        let call = self.method(g, filter, 0, terminal)?;
+        self.resume = Resume::Filter(terminal);
+        Ok(call.eax(sp + 0x3b).esi(collection).args([
+            sp + 0x3b,
+            self.vm.wrapping_add(VM_INPUT),
+            collection,
+            key,
+        ]))
+    }
+
+    /// The next live face key over the ray, from the set gathered at the
+    /// first ask. With no live bodies, or a collection that is not the
+    /// level, there are none and nothing is read.
+    fn live_key(&mut self, g: &impl Memory) -> Result<Option<u32>, Bail> {
+        if self.live.is_none() {
+            let mut keys = Vec::new();
+            if live_faces::bodies() && self.collection_is_level(g) {
+                let at = |off: u32| -> Result<[f32; 3], Bail> {
+                    let mut p = [0.0; 3];
+                    for (k, v) in p.iter_mut().enumerate() {
+                        let word = g
+                            .u32(self.vm.wrapping_add(off + 4 * k as u32))
+                            .map_err(|_| Bail::Fault)?;
+                        *v = f32::from_bits(word);
+                    }
+                    Ok(p)
+                };
+                let (from, to) = (at(VM_INPUT)?, at(VM_INPUT + l::INPUT_TO)?);
+                // The polygon radius word, as the polygon builder reads it.
+                let radius = f32::from_bits(g.u32(POLYGON_RADIUS).map_err(|_| Bail::Fault)?);
+                let min = std::array::from_fn(|k| from[k].min(to[k]) - radius);
+                let max = std::array::from_fn(|k| from[k].max(to[k]) + radius);
+                live_faces::overlapping(min, max, &mut keys);
+            }
+            self.live = Some(keys.into_iter());
+        }
+        Ok(self.live.as_mut().and_then(Iterator::next))
+    }
+
+    /// Whether the VM's collection has the level's child method.
+    fn collection_is_level(&self, g: &impl Memory) -> bool {
+        let child = || {
+            let collection = self.vm_word(g, l::COLLECTION).ok()?;
+            let table = g.u32(collection).ok()?;
+            g.u32(table.wrapping_add(l::COLLECTION_CHILD)).ok()
+        };
+        child() == Some(callbacks::target::LEVEL_CHILD)
     }
 }
 
@@ -378,5 +443,148 @@ mod tests {
         // A write into the bytecode is what the walk cannot follow.
         g.set_u8(code + HEADER_BYTES, 0x31).unwrap();
         assert!(setup.check_code(&mut g).is_err());
+    }
+
+    mod live {
+        use super::*;
+        use crate::mopp::live_child::tests::FACES;
+        use callbacks::{data, target};
+        use sim_collision::hulls::{self, Hull};
+        use sim_havok::structure::POLYGON_VTABLE;
+
+        const ARENA: u32 = 0x0001_0000;
+        const GLOBALS: u32 = 0x0040_0000;
+        const COLLECTION: u32 = ARENA + 0x600;
+        const COLLECTION_VT: u32 = ARENA + 0x700;
+        const INPUT: u32 = ARENA + 0x2000;
+        const BODY: u32 = ARENA + 0x2100;
+        const MOTION: u32 = ARENA + 0x2200;
+        const COLLECTOR: u32 = ARENA + 0x2400;
+        const COLLECTOR_VT: u32 = ARENA + 0x2480;
+        const RESULT: u32 = ARENA + 0x2500;
+        const VM: u32 = ARENA + 0x5000;
+        const CODE: u32 = ARENA + 0x6000;
+        const STACK: u32 = ARENA + 0xf000;
+
+        fn f(v: f32) -> u32 {
+            v.to_bits()
+        }
+
+        /// A level collection over a tree that yields no key, a downward
+        /// ray, the phantom collector, and a structure material row.
+        fn scene() -> Guest {
+            let mut g = Guest::new();
+            g.map(ARENA, 0x1_0000, 0, Permissions::RW).unwrap();
+            g.map(GLOBALS, 0x12_0000, 0x1_0000, Permissions::RW).unwrap();
+            for (at, v) in [
+                (data::ONE, f(1.0)),
+                (data::NEG_ONE, f(-1.0)),
+                (data::MIN_LENGTH, 0x38d1_b717),
+                (sim_havok::structure::POLYGON_RADIUS, 0x3c23_d70a),
+                (POLYGON_VTABLE + 0x20, target::POLYGON_CAST),
+                (POLYGON_VTABLE + 0x24, target::CONVEX_RAY),
+                (l::ROOT_SCALE, f(1.0)),
+                (COLLECTION, COLLECTION_VT),
+                (COLLECTION_VT + l::COLLECTION_CHILD, target::LEVEL_CHILD),
+            ] {
+                g.set_u32(at, v).unwrap();
+            }
+            for k in 0..4 {
+                g.set_u32(l::UNIT + 4 * k, f(1.0)).unwrap();
+            }
+            let rows = [0x10002, 0x10000, 0x2, 0x20000, 0x20001, 0x10000, 0x1, 0x2, 0x20001, 0x10002];
+            for (k, w) in rows.into_iter().enumerate() {
+                g.set_u32(data::PROJECTION + 4 * k as u32, w).unwrap();
+            }
+            let (structure, table, scenario) = (ARENA + 0x7000, ARENA + 0x7100, ARENA + 0x7200);
+            g.set_u32(layout::ACTIVE_STRUCTURE, structure).unwrap();
+            g.set_u32(structure + layout::STRUCTURE_MATERIAL_COUNT, 1).unwrap();
+            g.set_u32(structure + layout::STRUCTURE_MATERIALS, table).unwrap();
+            g.set_u32(layout::SCENARIO, scenario).unwrap();
+            g.set_u32(scenario + layout::GLOBAL_MATERIAL_COUNT, 100).unwrap();
+            g.set_u16(table + layout::STRUCTURE_MATERIAL_ID, 7).unwrap();
+            // The code: origin zero, scale one, one byte (`00`: no node).
+            g.set_u32(CODE + 0xc, f(1.0)).unwrap();
+            g.set_u32(CODE + SIZE, HEADER_BYTES + 1).unwrap();
+            // The ray from above the box to below it.
+            let (from, to) = ([0.0, 0.0, 3.0], [0.0, 0.0, -3.0]);
+            for k in 0..3 {
+                g.set_u32(INPUT + 4 * k, f(from[k as usize])).unwrap();
+                g.set_u32(INPUT + 0x10 + 4 * k, f(to[k as usize])).unwrap();
+                g.set_u32(RESULT + 0x0c + 4 * k, f(to[k as usize] - from[k as usize])).unwrap();
+            }
+            g.set_u32(BODY + 4, 0x55).unwrap();
+            g.set_u32(BODY + 8, MOTION).unwrap();
+            for c in 0..3 {
+                g.set_u32(MOTION + 0x20 + 0x10 * c + 4 * c, f(1.0)).unwrap();
+            }
+            g.set_u32(COLLECTOR, COLLECTOR_VT).unwrap();
+            g.set_u32(COLLECTOR_VT, target::PHANTOM_COLLECTOR).unwrap();
+            g.set_u32(COLLECTOR + 4, f(1.0)).unwrap();
+            g.set_u32(COLLECTOR + 8, RESULT).unwrap();
+            g.set_u32(COLLECTOR + 0x0c, u32::MAX).unwrap();
+            g.set_u32(RESULT + 0x18, f(1.0)).unwrap();
+            for (k, w) in [COLLECTION, CODE, INPUT, BODY, COLLECTOR].into_iter().enumerate() {
+                g.set_u32(STACK + 4 + 4 * k as u32, w).unwrap();
+            }
+            g
+        }
+
+        fn cpu() -> CpuAbi {
+            let mut c = CpuAbi { mxcsr: 0x1f80, esp: STACK, ecx: VM, eax: CODE, ..CpuAbi::default() };
+            c.x87.control = 0x027f;
+            c.x87.tag = 0xffff;
+            c
+        }
+
+        fn publish_box() {
+            let planes = vec![
+                [1., 0., 0., 1.],
+                [-1., 0., 0., 1.],
+                [0., 1., 0., 1.],
+                [0., -1., 0., 1.],
+                [0., 0., 1., 1.],
+                [0., 0., -1., 1.],
+            ];
+            hulls::publish(vec![Hull { planes }]);
+        }
+
+        fn begin<'w>(g: &mut Guest, c: &CpuAbi, world: &'w CollisionWorld) -> CollectorCast<'w> {
+            CollectorCast::begin(c, g, world).unwrap()
+        }
+
+        #[test]
+        fn a_level_cast_whose_tree_yields_nothing_hits_the_live_hulls_top_face() {
+            static EPOCH: Epoch = Epoch::new();
+            let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+            let world = CollisionWorld::new(&EPOCH);
+            live_faces::register_bodies();
+            publish_box();
+            let mut g = scene();
+            let mut c = cpu();
+            begin(&mut g, &c, &world).run(&mut g, &mut c).unwrap();
+            hulls::publish(Vec::new());
+            assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 1, "the hit byte");
+            let fraction = f32::from_bits(g.u32(RESULT + 0x18).unwrap());
+            assert!((fraction - 1.0 / 3.0).abs() < 0.01, "{fraction}");
+            let normal = [0x1c, 0x20, 0x24].map(|o| f32::from_bits(g.u32(RESULT + o).unwrap()));
+            assert!(normal[0].abs() < 1e-3 && normal[1].abs() < 1e-3 && normal[2] > 0.99, "{normal:?}");
+        }
+
+        #[test]
+        fn the_same_cast_with_nothing_published_makes_no_callback() {
+            static EPOCH: Epoch = Epoch::new();
+            let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+            let world = CollisionWorld::new(&EPOCH);
+            live_faces::register_bodies();
+            hulls::publish(Vec::new());
+            let mut g = scene();
+            let c = cpu();
+            let mut cast = begin(&mut g, &c, &world);
+            assert!(cast.next(&mut g, &c).unwrap().is_none());
+            assert!(cast.next(&mut g, &c).unwrap().is_none());
+            assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0);
+            assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(1.0));
+        }
     }
 }

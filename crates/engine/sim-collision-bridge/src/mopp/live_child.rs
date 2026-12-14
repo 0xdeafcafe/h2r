@@ -14,7 +14,9 @@
 //!
 //! Not retail: the level never has a type 6 key (its filter `0x001ef3e0`
 //! has entries for types 1 to 5 only; [`super::live_keys`] appends them
-//! after filtering). See `docs/engine/sim-havok/havok-structure.md`,
+//! after filtering to box queries, and the ray collector feeds them to
+//! [`super::ray::callbacks::level_key`] and `level_child`, which write the
+//! same polygon through [`write_face`]). See `docs/engine/sim-havok/havok-structure.md`,
 //! "Live hull faces".
 
 use crate::glue::Memory;
@@ -69,6 +71,43 @@ impl<M: Memory> Words for View<'_, M> {
     }
 }
 
+/// The shape `0x001ef950` gives a type 6 `key` in `buffer` (not null): a
+/// live face's polygon with a valid material row, or the empty shape for a
+/// stale key or a table with no valid row (counted as declined). `false`
+/// when nothing could be written (an unwritable buffer, a ring the builder
+/// refuses). Shared by the guest getter above and the Rust level child
+/// ([`super::ray::callbacks::level_child`]).
+pub(crate) fn write_face(
+    g: &mut impl CollisionMemory,
+    key: u32,
+    buffer: u32,
+) -> Result<bool, GuestFault> {
+    match live_faces::face(key) {
+        Lookup::Live(face) => {
+            let Some(material) = material_row(&*g) else {
+                live_faces::note_declined();
+                return Ok(empty_shape(g, buffer).is_ok());
+            };
+            let writes = {
+                let view = View(&*g);
+                let mut j = Journal::new(&view);
+                if build_live(&mut j, buffer, key, &face.ring, material).is_err() {
+                    return Ok(false);
+                }
+                j.finish()
+            };
+            if writes.keys().any(|&at| !g.writable(at, 4)) {
+                return Ok(false);
+            }
+            for (at, v) in writes {
+                g.write_bytes(at, &v.to_le_bytes(), 1)?;
+            }
+            Ok(true)
+        }
+        Lookup::Stale => Ok(empty_shape(g, buffer).is_ok()),
+    }
+}
+
 /// `0x001ef950` at its entry. `Ok(None)` for a key that is not type 6, or
 /// one this cannot write (an unwritable buffer, a ring the builder refuses):
 /// the guest runs and answers as it does. Otherwise the shape is written,
@@ -83,38 +122,8 @@ pub fn level_child_live(
         return Ok(None);
     }
     let buffer = g.u32(c.esp.wrapping_add(8))?;
-    if buffer != 0 {
-        match live_faces::face(key) {
-            Lookup::Live(face) => {
-                let Some(material) = material_row(&*g) else {
-                    live_faces::note_declined();
-                    if empty_shape(g, buffer).is_err() {
-                        return Ok(None);
-                    }
-                    c.eax = buffer;
-                    return Ok(Some(g.ret(c, 8)?));
-                };
-                let writes = {
-                    let view = View(&*g);
-                    let mut j = Journal::new(&view);
-                    if build_live(&mut j, buffer, key, &face.ring, material).is_err() {
-                        return Ok(None);
-                    }
-                    j.finish()
-                };
-                if writes.keys().any(|&at| !g.writable(at, 4)) {
-                    return Ok(None);
-                }
-                for (at, v) in writes {
-                    g.write_bytes(at, &v.to_le_bytes(), 1)?;
-                }
-            }
-            Lookup::Stale => {
-                if empty_shape(g, buffer).is_err() {
-                    return Ok(None);
-                }
-            }
-        }
+    if buffer != 0 && !write_face(g, key, buffer)? {
+        return Ok(None);
     }
     c.eax = buffer;
     Ok(Some(g.ret(c, 8)?))
