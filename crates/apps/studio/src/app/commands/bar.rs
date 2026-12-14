@@ -227,7 +227,7 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
             format!("menu:{}", item.label),
             "command",
             item.label,
-            "Menu command",
+            item.detail.unwrap_or_else(|| "Menu command".to_owned()),
             item.action.map_or(BarTarget::Disabled, BarTarget::Action),
         );
         row.shortcut = item.shortcut.to_owned();

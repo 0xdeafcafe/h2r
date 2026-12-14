@@ -1,6 +1,7 @@
 //! App state and commands without a window, on the scenario crate's
 //! invented cache (no game data).
 use super::*;
+use super::edit_owner::EditOwner;
 use scenario_edit::{Command, Value, fixture};
 
 struct Temp(PathBuf);
@@ -1439,4 +1440,76 @@ fn quit_and_restart_protect_inactive_pixels_fonts_and_other_drafts() {
     assert_eq!(app.pending_drafts().unwrap().len(), 2);
     app.resolve(Answer::Discard);
     assert!(app.should_quit());
+}
+
+/// The edit owner's one answer (`app::edit_owner`): the menu, the key and
+/// the prompt agree. An editor with unsaved changes either has a step to
+/// undo, or Undo's text names it.
+fn assert_edit_agrees(app: &App) {
+    use super::commands::MenuCommand;
+    assert_eq!(app.can_undo(), app.edit_owner(true).is_some());
+    assert_eq!(app.can_redo(), app.edit_owner(false).is_some());
+    assert_eq!(MenuCommand::Undo.item(app).action.is_some(), app.can_undo(), "the menu enables Undo on the owner");
+    assert_eq!(MenuCommand::Redo.item(app).action.is_some(), app.can_redo());
+    if app.is_dirty() {
+        let named = app.dirty_names();
+        assert!(!named.is_empty(), "dirty means a name to show");
+        let text = app.edit_menu_text(true);
+        assert!(
+            app.can_undo() || named.iter().all(|n| text.contains(n.as_str())),
+            "dirty with nothing to undo must say who: {text}"
+        );
+    } else {
+        assert!(app.dirty_names().is_empty());
+    }
+}
+
+#[test]
+fn undo_and_discard_ask_the_same_owner() {
+    let t = Temp::new("edit-owner");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    assert_edit_agrees(&app);
+    assert_eq!(app.edit_menu_text(true), "Nothing to undo");
+
+    move_flag(&mut app, flag_x(&app) + 5.0);
+    assert_edit_agrees(&app);
+    assert!(app.is_dirty() && app.can_undo());
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Scenario)));
+    assert_eq!(app.dirty_names(), ["example".to_string()]);
+    assert_eq!(app.edit_menu_text(true), "Undo in example");
+}
+
+#[test]
+fn undo_reaches_the_map_from_a_tool_whose_own_stack_is_empty() {
+    let t = Temp::new("edit-owner-front");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x0 = flag_x(&app);
+    move_flag(&mut app, x0 + 5.0);
+    // The Hud tool has no stack of its own, and the map is dirty: Undo
+    // finds the map's step rather than saying there is nothing.
+    app.tool = ToolKind::Hud;
+    assert_edit_agrees(&app);
+    assert!(app.can_undo());
+    assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Scenario)));
+    app.dispatch(Action::Undo);
+    assert_eq!(flag_x(&app), x0);
+    assert!(!app.is_dirty());
+    assert_edit_agrees(&app);
+    assert!(app.can_redo());
+    assert_eq!(app.edit_owner(false), Some(EditOwner::Tool(ToolKind::Scenario)));
+}
+
+#[test]
+fn other_dirty_editors_are_named_in_the_prompt_list() {
+    let t = Temp::new("edit-owner-others");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    move_flag(&mut app, flag_x(&app) + 5.0);
+    assert!(app.other_dirty_names(ToolKind::Scenario).is_empty());
+    assert_eq!(app.other_dirty_names(ToolKind::Playlists), ["example".to_string()]);
 }
