@@ -132,6 +132,7 @@ struct Doc {
     zoom_donors: Vec<String>,
     #[serde(default)]
     weapon_icon: Option<WeaponIconDoc>,
+    #[serde(default)]
     zoom_labels: BTreeMap<String, Vec<u32>>,
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
