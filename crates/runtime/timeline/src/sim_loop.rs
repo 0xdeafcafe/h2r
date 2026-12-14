@@ -53,6 +53,14 @@ const ROWS: &[&str] = &[
     "observer",
     "rumble",
     "sound",
+    "film",
+    "voice_link",
+    "slice_hooks",
+    "agent",
+    "snapshots",
+    "between_slices",
+    "verify_wait",
+    "verify_handoff",
 ];
 
 impl Default for Totals {
