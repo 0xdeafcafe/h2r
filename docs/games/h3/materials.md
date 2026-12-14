@@ -492,24 +492,7 @@ out      = sqrt(max((albedo * E / pi * diffuse + highlights + env) * exposure, 0
 
 The batch's `ext.w` is the unused layer index plus one, or zero without detail. A bump flag of 2 reads the extra normal. Missing maps leave the layer's original normal intact. This keeps the 16 sampled textures and the same bind group for all families.
 
-Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there).
-
-`terrain_specular.wgsl` evaluates one lobe about the reflection of the mixed normal. A page or vertex stream supplies the four SH rows. The [Riverworld shader instructions](notes/2026-12-14-terrain-highlights.md) give the following weights. Here `q` keeps only the `diffuse_plus_specular` channels of `w`.
-
-```text
-mask       = sum(w * base.a * detail.a)
-power      = (0.001 + dot(q, specular_power)) / (0.001 + sum(q))
-steepness  = (0.005 + dot(q, fresnel_curve_steepness)) / (0.001 + sum(q))
-F0         = sum(q * mix(specular_tint, albedo, albedo_specular_tint_blend))
-F          = mix(F0, 1, (1 - saturate(N.V)) ^ steepness)
-area       = dot(q, specular_coefficient * area_specular_contribution)
-analytical = dot(q, specular_coefficient * analytical_specular_contribution)
-highlights = mask * F * (area * reflected_SH / pi + analytical * direct)
-```
-
-The reflected SH term uses the full RGB constant and first band along the reflection. The direct term uses the dominant light times `(power + 1) / (2 pi) * max(R.L, 0)^power` on front-lit, front-facing surfaces. Both terms replace the authored sun with the visible moving sun, sharing the diffuse shadow sample.
-
-The five layer scalars at `0x640` share storage with nonterrain scrolls. Extras bits 12 through 15 select specular channels. The shared `TerrainEnv` rows carry tint and steepness even without a cube. The batch packs the channel mask, powers and scaled light strengths into the four vectors used by other families for self-illumination. The mask uses existing texture samples.
+Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there). For specular layers, `terrain_specular.wgsl` combines [area and directional highlights](notes/2026-12-14-terrain-highlights.md) using the mixed normal, texture alpha and the diffuse shadow sample.
 
 A terrain's `environment_map` (`per_pixel` or `dynamic`) reflects a cube map the shading normal reflects the eye vector in, lit by the SH irradiance along the reflection (`h3::reference::terrain_environment`, `standard.wgsl`'s `env_add`):
 

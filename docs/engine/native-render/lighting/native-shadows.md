@@ -191,7 +191,9 @@ A test no stage changes is uniform: solid when it passes, nothing cast when it f
 
 Materials without an alpha test or with `ALWAYS` cast solid shadows. The loader reports unreadable tests and keeps those casters solid.
 
-Halo 3 structure and object casters use `h3_render::objects::alpha_cutout`. For `alpha_test=simple`, the test reads one mask from the level pack. For `alpha_test=multiply_map`, it multiplies two alpha samples. Each map applies its own scale and offset to the mesh UV, wraps and filters bilinearly. Alpha below one half lets light through. Each missing map contributes one, so a lone map still cuts holes.
+Halo 3 structure and object casters use `h3_render::objects::alpha_cutout`. For `alpha_test=simple`, the test reads one mask from the level pack. For `alpha_test=multiply_map`, it multiplies two alpha samples.
+
+Each map applies its own scale and offset to the mesh UV, wraps and filters bilinearly. Alpha below one half lets light through. Each missing map contributes one, so a lone map still cuts holes.
 
 The structure loader adds each mask by BSP material slot before `GpuWorld::attach_sun`. Slots with matching texture keys and transforms for both maps share the same mask and GPU buffer (`h3_render::world::sun_cutouts`). Models can load before the pack, so `native_objects_glue::ModelCutouts` resolves their masks when the first caster pass asks.
 
